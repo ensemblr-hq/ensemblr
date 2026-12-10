@@ -26,6 +26,8 @@ create_from-nothing-branches-2 = No branches.
 create_from-nothing-issues = No matching issues are waiting to start for this repository. Open started issues in the Linear view.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = No issues are waiting to start for this repository. Open started issues in the Linear view.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = No issues match the filters.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = This Project has no GitHub remote, so it has no pull requests here.
 # The default choice in the Issues tab's Linear project filter.

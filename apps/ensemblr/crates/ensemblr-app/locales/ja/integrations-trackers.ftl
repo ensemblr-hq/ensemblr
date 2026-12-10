@@ -78,7 +78,7 @@ integrations-trackers-create-workspace = 課題からワークスペースを作
 # The card menu's.
 integrations-trackers-dismiss = バックログから除外
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = 「{ board-column-in-progress }」にドラッグするか、カードメニューで「{ integrations-trackers-create-workspace }」を選びます。
+integrations-trackers-issue-card-tip = ダブルクリックするか「{ board-column-in-progress }」にドラッグして、ワークスペースを作成します。
 # A card waiting for its Workspace.
 integrations-trackers-creating = ワークスペースを作成中…
 # The repository choice's title.

@@ -8,7 +8,7 @@ use ensemblr_ui::dialog::{BODY_FOOT, BODY_TOP, LIST_INSET, RING_ROOM};
 use gpui::{AppContext as _, Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::{LIST, ROW, SEARCH, VISIBLE};
-use crate::model::create_from::Tab;
+use crate::model::create_from::{LinearProject, Tab};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
 
@@ -343,18 +343,15 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
             assert_eq!(dialog.failed.as_ref().map(|(key, _)| key), Some(&key));
         });
 
-        reload(vec![second], cx);
+        reload(vec![second.clone()], cx);
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
-            assert!(dialog.selected_key().is_none());
+            assert_eq!(
+                dialog.selected_key(),
+                Some(&super::RowKey::Issue(second.key.clone())),
+                "the vanished row's selection moves to the first row"
+            );
         });
-    });
-    window.simulate_keystrokes("enter");
-    window.update(|_, cx| assert!(dialog.read(cx).creating.is_none()));
-    window.simulate_keystrokes("down");
-    window.update(|_, cx| {
-        let dialog = dialog.read(cx);
-        assert_eq!(dialog.selected_key(), Some(&dialog.rows[0].key));
     });
 }
 
@@ -374,7 +371,7 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
                 cx,
             );
             dialog.filter(
-                super::filters::IssueFilter::Project(Some("Helix".to_owned())),
+                super::filters::IssueFilter::Project(Some(linear_project("org-acme", "Helix"))),
                 cx,
             );
             assert_eq!(dialog.rows.len(), 2);
@@ -391,7 +388,11 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
         reopened.update(cx, |dialog, cx| {
             assert_eq!(dialog.rows.len(), 2);
             dialog.filter(super::filters::IssueFilter::Organization(None), cx);
-            assert_eq!(dialog.rows.len(), 3);
+            assert_eq!(
+                dialog.rows.len(),
+                2,
+                "Acme's Helix no longer takes Orbit's Helix issue with it"
+            );
             dialog.filter(super::filters::IssueFilter::Project(None), cx);
             assert_eq!(dialog.rows.len(), 15);
         });
@@ -404,7 +405,7 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
     window.update(|_, cx| {
         let app = dialog.read(cx).app.clone();
         app.update(cx, |app, _| {
-            app.create_from.linear_project = Some("Elsewhere".to_owned());
+            app.create_from.linear_project = Some(linear_project("org-acme", "Elsewhere"));
         });
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
@@ -414,11 +415,140 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
             let orbit = ensemblr_core::integrations::LinearOrganizationId::new("org-orbit");
             dialog.filter(super::filters::IssueFilter::Organization(Some(orbit)), cx);
             dialog.filter(
-                super::filters::IssueFilter::Project(Some("CVRD".to_owned())),
+                super::filters::IssueFilter::Project(Some(linear_project("org-orbit", "CVRD"))),
                 cx,
             );
             assert_eq!(dialog.linear_project(cx), None, "CVRD has no Orbit issue");
             assert_eq!(dialog.rows.len(), 1);
+        });
+    });
+}
+
+/// The Linear project `name` of `organization`.
+fn linear_project(organization: &str, name: &str) -> LinearProject {
+    LinearProject {
+        organization: ensemblr_core::integrations::LinearOrganizationId::new(organization),
+        name: name.to_owned(),
+    }
+}
+
+#[gpui::test]
+fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
+    cx: &mut TestAppContext,
+) {
+    use super::filters::IssueFilter;
+    use ensemblr_core::integrations::LinearOrganizationId;
+
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            let helix = |dialog: &super::CreateFrom, cx: &gpui::App| {
+                dialog
+                    .linear_project_choices(cx)
+                    .into_iter()
+                    .filter(|(project, _)| project.name == "Helix")
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                helix(dialog, cx),
+                [
+                    (
+                        linear_project("org-acme", "Helix"),
+                        "Acme · Helix".to_owned()
+                    ),
+                    (
+                        linear_project("org-orbit", "Helix"),
+                        "Orbit · Helix".to_owned()
+                    ),
+                ],
+                "two organizations' Helix stay two choices, each with its organization"
+            );
+
+            dialog.filter(
+                IssueFilter::Organization(Some(LinearOrganizationId::new("org-orbit"))),
+                cx,
+            );
+            let choices = dialog.linear_project_choices(cx);
+            assert_eq!(
+                choices,
+                [(linear_project("org-orbit", "Helix"), "Helix".to_owned())]
+            );
+
+            dialog.filter(
+                IssueFilter::Project(Some(linear_project("org-orbit", "Helix"))),
+                cx,
+            );
+            assert_eq!(dialog.rows.len(), 1);
+
+            dialog.filter(
+                IssueFilter::Organization(Some(LinearOrganizationId::new("org-acme"))),
+                cx,
+            );
+            assert!(
+                dialog.app.read(cx).create_from.linear_project.is_none(),
+                "a project of another organization is cleared"
+            );
+            assert_eq!(dialog.rows.len(), 14);
+        });
+    });
+}
+
+#[gpui::test]
+fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppContext) {
+    use ensemblr_core::integrations::{LinearIssueId, LinearOrganizationId, TrackerKey};
+
+    let key = |number: u32| {
+        super::RowKey::Issue(TrackerKey::Linear {
+            organization: LinearOrganizationId::new("org-acme"),
+            issue: LinearIssueId::new(format!("issue-{number}")),
+        })
+    };
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    let first = window.update(|_, cx| dialog.read(cx).selected_key().cloned());
+    let typed = if first == Some(key(205)) { 206 } else { 205 };
+    window.simulate_input(&format!("AA-{typed}"));
+    window.run_until_parked();
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert_eq!(dialog.rows.len(), 1);
+        assert_eq!(dialog.rows[0].key, key(typed));
+        assert_eq!(dialog.selected_key(), Some(&key(typed)));
+    });
+}
+
+#[gpui::test]
+fn a_filter_that_hides_every_issue_is_named_while_the_search_is_empty(cx: &mut TestAppContext) {
+    use super::filters::IssueFilter;
+    use ensemblr_core::integrations::LinearOrganizationId;
+
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|_, cx| {
+        let app = dialog.read(cx).app.clone();
+        app.update(cx, |app, _| {
+            crate::state::trackers::receive(
+                &mut app.trackers.backlog,
+                TrackersEvent::Resubscribed {
+                    issues: super::testing::long_backlog(),
+                    freshness: Vec::new(),
+                },
+            );
+        });
+        dialog.update(cx, |dialog, cx| {
+            dialog.filter(
+                IssueFilter::Organization(Some(LinearOrganizationId::new("org-orbit"))),
+                cx,
+            );
+            assert!(dialog.rows.is_empty());
+            assert_eq!(
+                dialog.status(cx),
+                crate::strings::create_from::NOTHING_FILTERED.get()
+            );
+
+            "AA".clone_into(&mut dialog.text);
+            assert_eq!(
+                dialog.status(cx),
+                crate::strings::create_from::nothing(Tab::Issues, true)
+            );
         });
     });
 }

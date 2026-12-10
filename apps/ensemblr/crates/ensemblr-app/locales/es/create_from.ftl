@@ -27,6 +27,8 @@ create_from-nothing-branches-2 = No hay ramas.
 create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan. Abre las ya iniciadas en la vista de Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Ninguna incidencia coincide con los filtros.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Este proyecto no tiene un remoto de GitHub, así que aquí no aparecen pull requests.
 # The default choice in the Issues tab's Linear project filter.

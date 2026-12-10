@@ -94,7 +94,7 @@ integrations-linear-priority = 優先度
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = このマシンに接続している組織です。 課題をプロジェクトに割り当てるには、.ensemblr/settings.toml で [linear] teams を設定します。
+integrations-linear-accounts-line = このマシンに接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
 # Not connected.
 integrations-linear-not-connected = 接続している Linear アカウントはありません。
 # All organizations.
@@ -228,6 +228,8 @@ integrations-linear-script-refused-other-command = Linear の Custom script は 
 
 integrations-linear-open-integrations = 連携設定を開く
 integrations-linear-new-workspace = 新規ワークスペース
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = ワークスペースを開く
 integrations-linear-apply-immediately = 変更はすぐに適用されます
 integrations-linear-open-in-view = Linear ビューで開く
 integrations-linear-open-in-browser = ブラウザーで開く

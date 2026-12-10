@@ -78,7 +78,7 @@ integrations-trackers-create-workspace = 이슈에서 워크스페이스 만들�
 # The card menu's.
 integrations-trackers-dismiss = 백로그에서 숨기기
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = 「{ board-column-in-progress }」으로 끌어 놓거나 카드 메뉴에서 「{ integrations-trackers-create-workspace }」를 선택하세요.
+integrations-trackers-issue-card-tip = 두 번 클릭하거나 「{ board-column-in-progress }」으로 끌어 놓아 워크스페이스를 만드세요.
 # A card waiting for its Workspace.
 integrations-trackers-creating = 워크스페이스를 만드는 중…
 # The repository choice's title.

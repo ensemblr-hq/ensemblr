@@ -10,7 +10,7 @@
 //! fetches it first as New workspace does.
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
-use ensemblr_core::integrations::LinearOrganizationId;
+use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 use crate::model::workspaces::Store;
@@ -39,8 +39,32 @@ pub(crate) struct Preferences {
     pub(crate) tab: Tab,
     /// The selected Linear organization, if narrowed.
     pub(crate) organization: Option<LinearOrganizationId>,
-    /// The selected Linear project name, if narrowed.
-    pub(crate) linear_project: Option<String>,
+    /// The selected Linear project, if narrowed.
+    pub(crate) linear_project: Option<LinearProject>,
+}
+
+/// A Linear project by its organization and its name, so two organizations'
+/// projects of one name stay two.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LinearProject {
+    /// Its organization.
+    pub(crate) organization: LinearOrganizationId,
+    /// Its name.
+    pub(crate) name: String,
+}
+
+impl LinearProject {
+    /// The Linear project `issue` belongs to: none for a GitHub issue or an
+    /// issue outside any project.
+    pub(crate) fn of(issue: &TrackerIssue) -> Option<Self> {
+        let TrackerKey::Linear { organization, .. } = &issue.key else {
+            return None;
+        };
+        Some(Self {
+            organization: organization.clone(),
+            name: issue.project_name.clone()?,
+        })
+    }
 }
 
 /// What picking a branch or a pull request does.

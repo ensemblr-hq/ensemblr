@@ -36,7 +36,7 @@ use crate::ui::projects::Loaded;
 mod filters;
 mod rows;
 
-use filters::organizations;
+pub(crate) use filters::organizations;
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -316,7 +316,9 @@ impl CreateFrom {
     }
 
     /// Rebuilds the rows, preserving the selected key if it is still visible.
-    /// A new source or destination (`reset`) starts at the first row.
+    /// A new source or destination (`reset`) starts at the first row. On
+    /// Issues, a selection that is not among the rows moves to the first row,
+    /// so typing an ID and pressing Enter acts on the match.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
         self.made_at = revisions(&self.app, cx);
         let rows = self.lines(cx);
@@ -340,6 +342,13 @@ impl CreateFrom {
                 }
             }
             Selection::None => {}
+        }
+        if self.tab == Tab::Issues
+            && matches!(self.selected, Selection::None)
+            && let Some(first) = rows.first()
+        {
+            self.selected = Selection::Key(first.key.clone());
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         self.rows = Rc::from(rows);
         cx.notify();
@@ -632,9 +641,12 @@ impl CreateFrom {
                     .then(|| words::LOADING.to_string())
             }
         };
-        let narrowed = !self.text.is_empty()
-            || (self.tab == Tab::Issues
-                && (self.made_at.3.is_some() || self.linear_project(cx).is_some()));
+        let filtered = self.tab == Tab::Issues
+            && (self.made_at.3.is_some() || self.linear_project(cx).is_some());
+        if filtered && self.text.is_empty() {
+            return waiting.unwrap_or_else(|| words::NOTHING_FILTERED.to_string());
+        }
+        let narrowed = !self.text.is_empty() || filtered;
         waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed).to_owned())
     }
 }

@@ -31,6 +31,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("backlog-issues", backlog),
         scene("backlog-stale", stale),
+        scene("backlog-issue-selected", issue_selected),
         scene("new-workspace-issues", picker),
         scene("new-workspace-issues-empty", picker_empty),
         scene("backlog-teams", teams),
@@ -189,6 +190,23 @@ fn window_holding(
 
 pub(super) fn backlog(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     window(false, chrome, window_handle, cx).1.into()
+}
+
+/// The Board with the first Tracker issue selected: the toolbar's primary
+/// button reads Create Workspace from Issue.
+fn issue_selected(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window(false, chrome, window_handle, cx);
+    app.update(cx, |app, cx| {
+        let first = app
+            .trackers
+            .backlog
+            .issues()
+            .first()
+            .map(|issue| issue.key.clone());
+        app.trackers.backlog.selected = first;
+        cx.notify();
+    });
+    main.into()
 }
 
 /// The snapshots' frozen clock, as the trackers' timestamps count it.

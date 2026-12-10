@@ -27,6 +27,8 @@ create_from-nothing-branches-2 = Δεν υπάρχουν κλάδοι.
 create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιριάζει με τα φίλτρα.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub, γι' αυτό δεν έχει pull requests εδώ.
 # The default choice in the Issues tab's Linear project filter.

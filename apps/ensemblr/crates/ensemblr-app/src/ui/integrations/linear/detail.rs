@@ -4,6 +4,7 @@
 //! foot writes what changed.
 
 use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
+use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -17,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title, tag,
@@ -25,6 +26,7 @@ use super::{
 use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
+use crate::strings::integrations::trackers;
 
 /// How tall the description's editor starts: it edits at reading length.
 const DESCRIPTION_EDITOR: f32 = 220.;
@@ -128,11 +130,13 @@ impl LinearView {
             .when_some(detail.issue.account.filter(|_| !editing), |row, account| {
                 let app = self.app.clone();
                 let identifier = detail.issue.identifier.clone();
+                let (label, creating) = self.workspace_button(account, &identifier, cx);
                 row.child(
                     Button::new("linear-new-workspace")
                         .outline()
                         .dense()
-                        .label(words::NEW_WORKSPACE)
+                        .label(label)
+                        .disabled(creating)
                         .on_click(move |_, window, cx| {
                             app.update(cx, |app, cx| {
                                 app.work_on_linear_issue(
@@ -170,6 +174,34 @@ impl LinearView {
                     ),
                 )
             })
+    }
+
+    /// The workspace button's words for `identifier` in `account` and whether
+    /// it is disabled: Creating Workspace… from the click to the answer, Open
+    /// Workspace while a live Workspace the daemon answered with holds the
+    /// issue, New Workspace otherwise.
+    pub(super) fn workspace_button(
+        &self,
+        account: LinearAccountId,
+        identifier: &str,
+        cx: &App,
+    ) -> (&'static str, bool) {
+        let app = self.app.read(cx);
+        if app.linear().is_opening(account, identifier) {
+            return (trackers::CREATING.get(), true);
+        }
+        let holds = app
+            .linear()
+            .opened_workspace(account, identifier)
+            .is_some_and(|workspace| app.store().live().any(|live| live.id == workspace));
+        (
+            if holds {
+                words::OPEN_WORKSPACE.get()
+            } else {
+                words::NEW_WORKSPACE.get()
+            },
+            false,
+        )
     }
 
     /// The description as it reads, parsed once per text so a selection

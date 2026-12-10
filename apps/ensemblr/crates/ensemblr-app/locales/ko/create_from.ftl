@@ -26,6 +26,8 @@ create_from-nothing-branches-2 = 브랜치가 없어요.
 create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = 이 프로젝트에 GitHub 원격 저장소가 없어 풀 리퀘스트를 표시할 수 없어요.
 # The default choice in the Issues tab's Linear project filter.

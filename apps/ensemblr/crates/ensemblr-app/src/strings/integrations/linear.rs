@@ -85,6 +85,9 @@ pub(crate) const RETRY: Msg = msg("integrations-linear-retry");
 pub(crate) const OPEN_INTEGRATIONS: Msg = msg("integrations-linear-open-integrations");
 /// Opens a Workspace for the issue in the Linear view.
 pub(crate) const NEW_WORKSPACE: Msg = msg("integrations-linear-new-workspace");
+
+/// The Linear view's button when a live Workspace already holds the issue.
+pub(crate) const OPEN_WORKSPACE: Msg = msg("integrations-linear-open-workspace");
 /// Explains when the editor writes changes to issue properties.
 pub(crate) const APPLY_IMMEDIATELY: Msg = msg("integrations-linear-apply-immediately");
 /// Tooltip action for a linked issue that opens inside Ensemblr.

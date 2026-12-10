@@ -17,7 +17,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex,
 
 use super::filters::issue_tag;
 use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, ready};
-use crate::model::create_from::{self, Pick, Tab};
+use crate::model::create_from::{self, LinearProject, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::strings::create_from as words;
 
@@ -73,7 +73,9 @@ impl CreateFrom {
                     .filter(|issue| {
                         organization.as_ref().is_none_or(|selected| {
                             matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
-                        }) && linear_project.as_deref().is_none_or(|selected| issue.project_name.as_deref() == Some(selected))
+                        }) && linear_project
+                            .as_ref()
+                            .is_none_or(|selected| LinearProject::of(issue).as_ref() == Some(selected))
                     })
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),

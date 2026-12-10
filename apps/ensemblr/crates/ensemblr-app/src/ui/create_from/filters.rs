@@ -1,9 +1,9 @@
 //! The Issues toolbar and organization labels in Create from…
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
-use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
@@ -16,6 +16,7 @@ use gpui_component::h_flex;
 use gpui_component::menu::DropdownMenu as _;
 
 use super::CreateFrom;
+use crate::model::create_from::LinearProject;
 use crate::state::app::AppState;
 use crate::strings::create_from as words;
 
@@ -27,8 +28,8 @@ const FILTER_LABEL_WIDTH: f32 = 160.;
 pub(super) enum IssueFilter {
     /// An organization, or every connected organization.
     Organization(Option<LinearOrganizationId>),
-    /// A Linear project name, or every project.
-    Project(Option<String>),
+    /// A Linear project, or every project.
+    Project(Option<LinearProject>),
 }
 
 impl CreateFrom {
@@ -36,7 +37,7 @@ impl CreateFrom {
     /// available in `cx`, followed by Refresh.
     pub(super) fn issue_toolbar(&self, cx: &Context<'_, Self>) -> AnyElement {
         let accounts = organizations(self.app.read(cx)).collect::<Vec<_>>();
-        let projects = self.linear_project_names(cx);
+        let projects = self.linear_project_choices(cx);
         let linear_project = self.linear_project(cx);
         let all_organizations = crate::strings::integrations::linear::ALL_ORGANIZATIONS;
         let mut toolbar = h_flex().w_full().justify_end().gap_1();
@@ -67,7 +68,7 @@ impl CreateFrom {
         .chain(
             projects
                 .into_iter()
-                .map(|name| (IssueFilter::Project(Some(name.clone())), name)),
+                .map(|(project, label)| (IssueFilter::Project(Some(project)), label)),
         )
         .collect();
         toolbar
@@ -82,32 +83,53 @@ impl CreateFrom {
             .into_any_element()
     }
 
-    /// The Linear project names the Issues toolbar offers: those of the
-    /// issues this repository takes, within the chosen organization.
-    pub(super) fn linear_project_names(&self, cx: &App) -> BTreeSet<String> {
-        let organization = &self.made_at.3;
-        self.app
+    /// The Linear projects the Issues toolbar offers, each with its label:
+    /// those of the issues this repository takes, within the chosen
+    /// organization, keyed by organization and name. While several
+    /// organizations are connected and none is chosen, a label leads with
+    /// its organization.
+    pub(super) fn linear_project_choices(&self, cx: &App) -> Vec<(LinearProject, String)> {
+        let (_, _, multiple, organization) = &self.made_at;
+        let mut found: BTreeMap<LinearProject, String> = BTreeMap::new();
+        for issue in self
+            .app
             .read(cx)
             .trackers
             .backlog
             .issues()
             .iter()
             .filter(|issue| issue.takers.contains(&self.project))
-            .filter(|issue| {
-                organization.as_ref().is_none_or(|selected| {
-                    matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
-                })
-            })
-            .filter_map(|issue| issue.project_name.clone())
-            .collect()
+        {
+            let Some(project) = LinearProject::of(issue) else {
+                continue;
+            };
+            if organization
+                .as_ref()
+                .is_some_and(|selected| *selected != project.organization)
+            {
+                continue;
+            }
+            let label = match (
+                &issue.organization_name,
+                *multiple && organization.is_none(),
+            ) {
+                (Some(organization), true) => format!("{organization} · {}", project.name),
+                _ => project.name.clone(),
+            };
+            found.entry(project).or_insert(label);
+        }
+        let mut choices: Vec<_> = found.into_iter().collect();
+        choices.sort_by(|(_, one), (_, other)| one.cmp(other));
+        choices
     }
 
     /// The remembered Linear project filter, or none when it is not among
     /// the choices the toolbar offers for this repository and organization.
-    pub(super) fn linear_project(&self, cx: &App) -> Option<String> {
+    pub(super) fn linear_project(&self, cx: &App) -> Option<LinearProject> {
         let remembered = self.app.read(cx).create_from.linear_project.clone()?;
-        self.linear_project_names(cx)
-            .contains(&remembered)
+        self.linear_project_choices(cx)
+            .iter()
+            .any(|(project, _)| *project == remembered)
             .then_some(remembered)
     }
 
@@ -176,17 +198,26 @@ impl CreateFrom {
     }
 
     /// Remembers the Issues toolbar `choice` and updates the visible rows through `cx`.
+    /// Choosing an organization clears a remembered Linear project of another one.
     pub(super) fn filter(&mut self, choice: IssueFilter, cx: &mut Context<'_, Self>) {
         self.app.update(cx, |app, _| match choice {
-            IssueFilter::Organization(id) => app.create_from.organization = id,
-            IssueFilter::Project(name) => app.create_from.linear_project = name,
+            IssueFilter::Organization(id) => {
+                let preferences = &mut app.create_from;
+                if let (Some(selected), Some(project)) = (&id, &preferences.linear_project)
+                    && project.organization != *selected
+                {
+                    preferences.linear_project = None;
+                }
+                preferences.organization = id;
+            }
+            IssueFilter::Project(project) => app.create_from.linear_project = project,
         });
         self.refilter(false, cx);
     }
 }
 
 /// Iterates the connected Linear organizations in `app`.
-pub(super) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccountInfo> {
+pub(crate) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccountInfo> {
     app.linear()
         .info
         .iter()

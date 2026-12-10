@@ -27,6 +27,8 @@ create_from-nothing-branches-2 = Keine Branches.
 create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearbeitung warten, passen zur Auswahl. Bereits begonnene Vorgänge findest du in der Linear-Ansicht.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung. Bereits begonnene Vorgänge findest du in der Linear-Ansicht.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Keine Vorgänge passen zu den Filtern.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Dieses Projekt hat kein GitHub-Remote, daher gibt es hier keine Pull Requests.
 # The default choice in the Issues tab's Linear project filter.

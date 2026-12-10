@@ -9,6 +9,7 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
     LinearMetadata, LinearScope,
 };
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue, TrackerKey,
 };
@@ -264,6 +265,12 @@ pub(crate) struct LinearModel {
     pub(crate) sign_in_starting: bool,
     /// The organization requested by an in-flight reconnect.
     pub(crate) reconnect_organization: Option<String>,
+    /// The issues, by account and identifier, whose Workspace the daemon is
+    /// making or opening for the New Workspace button.
+    pub(crate) opening: BTreeSet<(LinearAccountId, String)>,
+    /// The Workspace the daemon answered with for an issue, by account and
+    /// identifier, since the app started.
+    pub(crate) opened: BTreeMap<(LinearAccountId, String), WorkspaceId>,
     /// A linked issue for a snapshot whose offline state has no detail
     /// subscription.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -271,6 +278,22 @@ pub(crate) struct LinearModel {
 }
 
 impl LinearModel {
+    /// Whether the daemon is making or opening the Workspace of `identifier`
+    /// in `account`.
+    pub(crate) fn is_opening(&self, account: LinearAccountId, identifier: &str) -> bool {
+        self.opening.contains(&(account, identifier.to_owned()))
+    }
+
+    /// The Workspace the daemon opened for `identifier` in `account`, if one
+    /// was answered since the app started.
+    pub(crate) fn opened_workspace(
+        &self,
+        account: LinearAccountId,
+        identifier: &str,
+    ) -> Option<WorkspaceId> {
+        self.opened.get(&(account, identifier.to_owned())).copied()
+    }
+
     /// Whether a Linear account is on this computer, signed in or due to
     /// sign in again: the sidebar's Linear row shows then.
     pub(crate) fn connected(&self) -> bool {

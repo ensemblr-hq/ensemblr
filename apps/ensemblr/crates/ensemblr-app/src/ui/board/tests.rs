@@ -172,3 +172,55 @@ fn issue_drop_only_offers_creation_and_dismissal() {
         assert_eq!(issue_drop(column), None);
     }
 }
+
+#[gpui::test]
+fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_issue(
+    cx: &mut TestAppContext,
+) {
+    use gpui::Action as _;
+
+    use crate::command::NewWorkspace;
+    use crate::command::integrations::{CreateWorkspaceFromIssue, IntegrationsCommand};
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    let primary =
+        |cx: &mut gpui::VisualTestContext| board.read_with(cx, super::toolbar::primary_action);
+
+    let (label, action) = primary(cx);
+    assert_eq!(label, crate::strings::board::NEW_WORKSPACE.get());
+    assert_eq!(action.name(), NewWorkspace.name());
+
+    app.update(cx, |app, _| {
+        let key = app.trackers.backlog.issues()[0].key.clone();
+        app.trackers.backlog.selected = Some(key);
+    });
+    let (label, action) = primary(cx);
+    assert_eq!(
+        label,
+        crate::strings::integrations::label(IntegrationsCommand::CreateWorkspaceFromIssue)
+    );
+    assert_eq!(action.name(), CreateWorkspaceFromIssue.name());
+}

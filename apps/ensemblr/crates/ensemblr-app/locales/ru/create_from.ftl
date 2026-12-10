@@ -26,6 +26,8 @@ create_from-nothing-branches-2 = Веток нет.
 create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Нет задач, подходящих под фильтры.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = У этого проекта нет удалённого репозитория на GitHub, поэтому pull request здесь нет.
 # The default choice in the Issues tab's Linear project filter.

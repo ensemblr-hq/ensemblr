@@ -94,7 +94,7 @@ integrations-linear-priority = 优先级
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 此计算机上已连接的组织。 在 .ensemblr/settings.toml 中设置 [linear] teams，将问题关联到项目。
+integrations-linear-accounts-line = 此计算机上已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
 # Not connected.
 integrations-linear-not-connected = 尚未连接 Linear 账户。
 # All organizations.
@@ -228,6 +228,8 @@ integrations-linear-script-refused-other-command = Linear 的 Custom script 运�
 
 integrations-linear-open-integrations = 打开集成设置
 integrations-linear-new-workspace = 新建工作区
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = 打开工作区
 integrations-linear-apply-immediately = 更改立即生效
 integrations-linear-open-in-view = 在 Linear 视图中打开
 integrations-linear-open-in-browser = 在浏览器中打开

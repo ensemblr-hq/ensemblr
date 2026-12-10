@@ -26,8 +26,11 @@ impl AppState {
     /// Opens a Workspace for `identifier` in the selected Linear `account`.
     /// The daemon picks the Project by the issue's team; only when several
     /// Projects take it and the selected Workspace's Project is one of them
-    /// does the request go again with that Project's checkout.
-    /// Shows the Workspace or a refusal in `window` once the request in `cx` answers.
+    /// does the request go again with that Project's checkout. When several
+    /// take it and the selected Workspace's Project isn't among them, the
+    /// repository chooser asks which, then the request goes again with that
+    /// Project's checkout. Shows the Workspace or a refusal in `window` once
+    /// the request in `cx` answers.
     pub(crate) fn work_on_linear_issue(
         &mut self,
         account: LinearAccountId,
@@ -35,11 +38,46 @@ impl AppState {
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some(client), Some(io)) = (self.client().cloned(), self.io()) else {
+        let checkout = self.selected_checkout();
+        self.ask_for_linear_issue(account, identifier, (checkout, false), window, cx);
+    }
+
+    /// Opens a Workspace for `identifier` in `account` in `project`, the
+    /// Project the repository chooser returned, using its checkout.
+    pub(crate) fn work_on_linear_issue_in(
+        &mut self,
+        account: LinearAccountId,
+        identifier: String,
+        project: ProjectId,
+        window: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let checkout = self
+            .own_store()
+            .project(project)
+            .map(|found| (project, found.path.clone()));
+        self.ask_for_linear_issue(account, identifier, (checkout, true), window, cx);
+    }
+
+    /// Sends Work on issue for `identifier` in `account`, marking it as
+    /// opening until the answer. `checkout` is a Project and its checkout to
+    /// ask again with when several Projects take the issue and it is one of
+    /// them, and `chosen` says the user already picked it in the chooser, so
+    /// a refusal is a toast and the chooser doesn't open again.
+    fn ask_for_linear_issue(
+        &mut self,
+        account: LinearAccountId,
+        identifier: String,
+        (checkout, chosen): (Option<(ProjectId, PathBuf)>, bool),
+        window: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io)) = (self.client().cloned(), self.io().cloned()) else {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
-        let checkout = self.selected_checkout();
+        self.linear.opening.insert((account, identifier.clone()));
+        cx.notify();
         let wanted = identifier.clone();
         let asked = io.run(async move {
             let first = client
@@ -63,9 +101,34 @@ impl AppState {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             cx.update(|cx| {
                 let Some(app) = app.upgrade() else { return };
+                app.update(cx, |app, cx| {
+                    app.linear.opening.remove(&(account, identifier.clone()));
+                    cx.notify();
+                });
                 match answer {
-                    Ok(result) => opened(&app, result.workspace, result.created, Some(window), cx),
+                    Ok(result) => {
+                        app.update(cx, |app, _| {
+                            app.linear
+                                .opened
+                                .insert((account, identifier.clone()), result.workspace);
+                        });
+                        opened(&app, result.workspace, result.created, Some(window), cx);
+                    }
                     Err(ClientError::Daemon(failure)) => {
+                        if !chosen
+                            && let Failure::Integrations(
+                                IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
+                            ) = &failure
+                            && crate::ui::integrations::trackers::choose_linear_repository(
+                                &app,
+                                (account, identifier.clone()),
+                                projects,
+                                window,
+                                cx,
+                            )
+                        {
+                            return;
+                        }
                         let text = refusal_text(&app, &failure, Some(&identifier), cx);
                         crate::state::toast::error(window, text, cx);
                     }

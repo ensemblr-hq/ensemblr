@@ -95,7 +95,7 @@ integrations-linear-priority = 우선순위
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 이 기기에 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 .ensemblr/settings.toml에서 [linear] teams를 설정하세요.
+integrations-linear-accounts-line = 이 기기에 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 { settings-rows-repository } › { settings-pane-settings-file }에서 [linear] teams를 설정하세요.
 # Not connected.
 integrations-linear-not-connected = 연결된 Linear 계정이 없어요.
 # All organizations.
@@ -229,6 +229,8 @@ integrations-linear-script-refused-other-command = Linear의 Custom script가 { 
 
 integrations-linear-open-integrations = 연동 설정 열기
 integrations-linear-new-workspace = 새 작업 공간
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = 작업 공간 열기
 integrations-linear-apply-immediately = 변경 사항이 즉시 적용됩니다
 integrations-linear-open-in-view = Linear 보기에서 열기
 integrations-linear-open-in-browser = 브라우저에서 열기

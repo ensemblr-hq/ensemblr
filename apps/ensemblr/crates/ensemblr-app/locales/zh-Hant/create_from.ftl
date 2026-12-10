@@ -26,6 +26,8 @@ create_from-nothing-branches-2 = 沒有分支。
 create_from-nothing-issues = 此儲存庫中沒有符合條件的待開始議題。已開始的議題可在 Linear 檢視中開啟。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。已開始的議題可在 Linear 檢視中開啟。
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = 沒有符合篩選條件的議題。
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = 此專案沒有 GitHub 遠端儲存庫，因此這裡沒有拉取請求。
 # The default choice in the Issues tab's Linear project filter.

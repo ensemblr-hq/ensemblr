@@ -78,7 +78,7 @@ integrations-trackers-create-workspace = Workspace aus Issue erstellen…
 # The card menu's.
 integrations-trackers-dismiss = Aus Backlog ausblenden
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = Nach „{ board-column-in-progress }“ ziehen oder im Kartenmenü „{ integrations-trackers-create-workspace }“ wählen.
+integrations-trackers-issue-card-tip = Doppelklicken oder nach „{ board-column-in-progress }“ ziehen, um einen Workspace zu erstellen.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Workspace wird erstellt…
 # The repository choice's title.

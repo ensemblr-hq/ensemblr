@@ -38,6 +38,10 @@ pub(crate) fn nothing(tab: Tab, typed: bool) -> &'static str {
     }
 }
 
+/// The Issues list with nothing in it while an organization or Linear
+/// project filter is set and the search is empty.
+pub(crate) const NOTHING_FILTERED: Msg = msg("create_from-nothing-issues-filtered");
+
 /// The Pull requests tab of a Project with no GitHub remote.
 pub(crate) const NOT_ON_GITHUB: Msg = msg("create_from-not-on-github");
 

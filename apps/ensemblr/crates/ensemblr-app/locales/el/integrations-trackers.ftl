@@ -77,7 +77,7 @@ integrations-trackers-create-workspace = Δημιουργία χώρου εργ�
 # The card menu's.
 integrations-trackers-dismiss = Αφαίρεση από το Backlog
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = Σύρετε την κάρτα στη στήλη «{ board-column-in-progress }» ή επιλέξτε «{ integrations-trackers-create-workspace }» στο μενού της.
+integrations-trackers-issue-card-tip = Κάντε διπλό κλικ ή σύρετε την κάρτα στη στήλη «{ board-column-in-progress }» για να δημιουργήσετε χώρο εργασίας.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Δημιουργία χώρου εργασίας…
 # The repository choice's title.

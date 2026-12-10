@@ -95,7 +95,7 @@ integrations-linear-priority = Prioridad
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizaciones conectadas en este equipo. Configura [linear] teams en .ensemblr/settings.toml para asignar incidencias a un proyecto.
+integrations-linear-accounts-line = Organizaciones conectadas en este equipo. Configura [linear] teams en { settings-rows-repository } › { settings-pane-settings-file } para asignar incidencias a un proyecto.
 # Not connected.
 integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada.
 # All organizations.
@@ -229,6 +229,8 @@ integrations-linear-script-refused-other-command = Custom script de Linear ejecu
 
 integrations-linear-open-integrations = Abrir integraciones
 integrations-linear-new-workspace = Nuevo espacio de trabajo
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = Abrir espacio de trabajo
 integrations-linear-apply-immediately = Los cambios se aplican de inmediato
 integrations-linear-open-in-view = Abrir en la vista de Linear
 integrations-linear-open-in-browser = Abrir en el navegador

@@ -80,7 +80,7 @@ integrations-trackers-create-workspace = Создать рабочее прос�
 # The card menu's.
 integrations-trackers-dismiss = Скрыть из бэклога
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = Перетащите карточку в «{ board-column-in-progress }» или выберите «{ integrations-trackers-create-workspace }» в её меню.
+integrations-trackers-issue-card-tip = Дважды щёлкните или перетащите карточку в «{ board-column-in-progress }», чтобы создать рабочее пространство.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Создаётся рабочее пространство…
 # The repository choice's title.

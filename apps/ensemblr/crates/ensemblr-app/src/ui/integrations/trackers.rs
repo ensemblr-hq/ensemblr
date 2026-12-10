@@ -4,8 +4,8 @@ mod picker;
 mod repository;
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::TrackerKey;
-use gpui::{App, ClickEvent, Entity, KeyboardButton, Window};
+use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
+use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, Window};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
@@ -91,10 +91,83 @@ pub(crate) fn choose(
         .is_some_and(|issue| issue.takers.len() > 1);
     match selected {
         Some(issue) if several => {
-            repository::show(app, issue, window, cx);
+            repository::show(app, repository::Target::Backlog(issue), window, cx);
         }
         selected => {
             picker::show(app, selected, window, cx);
         }
     }
+}
+
+/// Asks in `window`, with the repository chooser, which of `projects` the
+/// Linear issue `(account, identifier)` is for, then opens its Workspace in
+/// the one chosen. Returns `false` and shows nothing when none of `projects`
+/// is in `app`'s Store.
+pub(crate) fn choose_linear_repository(
+    app: &Entity<AppState>,
+    (account, identifier): (LinearAccountId, String),
+    projects: &[ProjectId],
+    window: AnyWindowHandle,
+    cx: &mut App,
+) -> bool {
+    let known = app
+        .read(cx)
+        .store()
+        .projects()
+        .any(|project| projects.contains(&project.id));
+    if !known {
+        return false;
+    }
+    let target = repository::Target::Linear {
+        account,
+        identifier,
+        projects: projects.to_vec(),
+    };
+    window
+        .update(cx, |_, window, cx| {
+            repository::show(app, target, window, cx);
+        })
+        .is_ok()
+}
+
+/// An app connected to `fake` once it holds Project 1, and a window whose
+/// root view takes dialogs, for the dialogs' tests. Returns the app, the
+/// client's runtime, which the test keeps alive, and the window.
+#[cfg(test)]
+fn connected<'a>(
+    fake: &crate::state::fake_daemon::FakeDaemon,
+    cx: &'a mut gpui::TestAppContext,
+) -> (
+    Entity<AppState>,
+    tokio::runtime::Runtime,
+    &'a mut gpui::VisualTestContext,
+) {
+    use gpui::AppContext as _;
+
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+
+    FakeDaemon::allow(cx);
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let places = ensemblr_core::paths::Places {
+        root: fake.socket().with_file_name("root"),
+        config_dir: fake.socket().with_file_name("config"),
+        data_dir: fake.socket().with_file_name("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+    });
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    (app, runtime, window)
 }

@@ -2,7 +2,7 @@
 //! that take it, Cancel and Create, and nothing else.
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::TrackerKey;
+use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -27,10 +27,27 @@ const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const LIST_MAX_HEIGHT: f32 = ROW * 10.;
 const AVATAR: f32 = 16.;
 
+/// What the choice is for.
+#[derive(Debug, Clone)]
+pub(super) enum Target {
+    /// A Backlog issue, which the Projects in its `takers` take.
+    Backlog(TrackerKey),
+    /// A Linear issue the Linear view asked a Workspace for, which several
+    /// of `projects` take: the daemon's refusal named them.
+    Linear {
+        /// The account that read it.
+        account: LinearAccountId,
+        /// Its identifier, `TSC-312`.
+        identifier: String,
+        /// The Projects the refusal named.
+        projects: Vec<ProjectId>,
+    },
+}
+
 /// The choice's state.
 pub(crate) struct RepositoryChoice {
     app: Entity<AppState>,
-    issue: TrackerKey,
+    target: Target,
     chosen: Option<ProjectId>,
     _app_changed: Subscription,
 }
@@ -39,12 +56,16 @@ impl RepositoryChoice {
     /// The Projects that take the issue, in the sidebar's order.
     fn takers(&self, cx: &App) -> Vec<(ProjectId, SharedString)> {
         let app = self.app.read(cx);
-        let Some(issue) = app.trackers.backlog.issue(&self.issue) else {
-            return Vec::new();
+        let takes: Vec<ProjectId> = match &self.target {
+            Target::Backlog(key) => match app.trackers.backlog.issue(key) {
+                Some(issue) => issue.takers.clone(),
+                None => return Vec::new(),
+            },
+            Target::Linear { projects, .. } => projects.clone(),
         };
         app.store()
             .projects()
-            .filter(|project| issue.takers.contains(&project.id))
+            .filter(|project| takes.contains(&project.id))
             .map(|project| (project.id, project.name.as_str().to_owned().into()))
             .collect()
     }
@@ -54,41 +75,54 @@ impl RepositoryChoice {
         let Some(project) = self.chosen else {
             return;
         };
-        let issue = self
-            .app
-            .read(cx)
-            .trackers
-            .backlog
-            .issue(&self.issue)
-            .cloned();
-        let Some(issue) = issue.filter(|issue| issue.takers.contains(&project)) else {
-            return;
-        };
-        crate::state::trackers::create(
-            &self.app,
-            &issue,
-            project,
-            Some(window.window_handle()),
-            cx,
-        );
+        let handle = window.window_handle();
+        match &self.target {
+            Target::Backlog(key) => {
+                let issue = self.app.read(cx).trackers.backlog.issue(key).cloned();
+                let Some(issue) = issue.filter(|issue| issue.takers.contains(&project)) else {
+                    return;
+                };
+                crate::state::trackers::create(&self.app, &issue, project, Some(handle), cx);
+            }
+            Target::Linear {
+                account,
+                identifier,
+                projects,
+            } => {
+                if !projects.contains(&project) {
+                    return;
+                }
+                let (account, identifier) = (*account, identifier.clone());
+                self.app.update(cx, |app, cx| {
+                    app.work_on_linear_issue_in(account, identifier, project, handle, cx);
+                });
+            }
+        }
         window.close_dialog(cx);
     }
 }
 
-/// Shows and returns the repository dialog for `issue` in `app`, using
-/// `window` and `cx`. Cancel sits beside Create.
+/// Shows and returns the repository dialog for `target` in `app`, using
+/// `window` and `cx`. The first of the Projects that take it is chosen, and
+/// Cancel sits beside Create.
 pub(super) fn show(
     app: &Entity<AppState>,
-    issue: TrackerKey,
+    target: Target,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<RepositoryChoice> {
-    let chosen = super::default_repository(app.read(cx), Some(&issue));
-    let view = cx.new(|cx| RepositoryChoice {
-        app: app.clone(),
-        issue,
-        chosen,
-        _app_changed: cx.observe(app, |_, _, cx| cx.notify()),
+    let view = cx.new(|cx| {
+        let mut choice = RepositoryChoice {
+            app: app.clone(),
+            target,
+            chosen: None,
+            _app_changed: cx.observe(app, |_, _, cx| cx.notify()),
+        };
+        choice.chosen = match &choice.target {
+            Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
+            Target::Linear { .. } => choice.takers(cx).first().map(|(id, _)| *id),
+        };
+        choice
     });
     let shown = view.clone();
     ensemblr_ui::dialog::open(
@@ -181,7 +215,7 @@ mod tests {
     use gpui::{AppContext as _, KeyUpEvent, Keystroke, TestAppContext};
     use serde_json::json;
 
-    use crate::model::workspaces::testing::{project, project_id};
+    use crate::model::workspaces::testing::{project, project_id, workspace_id};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 
@@ -274,5 +308,126 @@ mod tests {
             window.debug_bounds(row(3)).is_none(),
             "Enter confirmed the row"
         );
+    }
+
+    /// A fake daemon with three Projects that refuses a Linear issue's first
+    /// ask as taken by Projects 1 and 3, and opens a Workspace for any ask
+    /// that carries a checkout.
+    fn linear_daemon() -> FakeDaemon {
+        FakeDaemon::start(|request| {
+            match (request["type"].as_str(), request["integrations"].as_str()) {
+                (Some("subscribe_workspaces"), _) => subscribed(
+                    &json!([
+                        project(1, "concierge"),
+                        project(2, "helix"),
+                        project(3, "weho")
+                    ]),
+                    &json!([]),
+                ),
+                (Some("integrations"), Some("open_linear_issue"))
+                    if request["work_dir"].is_null() =>
+                {
+                    json!({"err": {
+                        "code": "integrations",
+                        "problem": "several_projects_for_issue",
+                        "identifier": "ENG-1",
+                        "projects": [project_id(1), project_id(3)],
+                    }})
+                }
+                (Some("integrations"), Some("open_linear_issue")) => json!({"ok": {
+                    "type": "integrations",
+                    "integrations": "linear_issue_opened",
+                    "workspace": workspace_id(1),
+                    "created": false,
+                    "shown": false,
+                }}),
+                _ => done(),
+            }
+        })
+    }
+
+    /// Checks that the chooser for a Linear issue lists only the Projects the
+    /// refusal named and starts on the first of them.
+    #[gpui::test]
+    fn the_linear_chooser_lists_the_named_projects_and_chooses_the_first(cx: &mut TestAppContext) {
+        let fake = linear_daemon();
+        let (app, _runtime, window) = super::super::connected(&fake, cx);
+        wait_until_projects(&app, window);
+        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+        let choice = window.update(|window, cx| {
+            super::show(
+                &app,
+                super::Target::Linear {
+                    account,
+                    identifier: "ENG-1".to_owned(),
+                    projects: vec![project_id(3), project_id(1)],
+                },
+                window,
+                cx,
+            )
+        });
+        window.update(|_, cx| {
+            let choice = choice.read(cx);
+            assert_eq!(choice.chosen, Some(project_id(1)));
+            let names: Vec<_> = choice.takers(cx).into_iter().map(|(id, _)| id).collect();
+            assert_eq!(names, [project_id(1), project_id(3)]);
+        });
+    }
+
+    /// Checks that several Projects for a Linear issue open the chooser
+    /// instead of a toast, and that choosing one asks again with its checkout.
+    #[gpui::test]
+    fn several_projects_for_a_linear_issue_ask_which_and_retry_with_its_checkout(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = linear_daemon();
+        let (app, _runtime, window) = super::super::connected(&fake, cx);
+        wait_until_projects(&app, window);
+        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+        window.update(|window, cx| {
+            let handle = window.window_handle();
+            app.update(cx, |app, cx| {
+                app.work_on_linear_issue(account, "ENG-1".to_owned(), handle, cx);
+            });
+        });
+        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
+
+        let row = |n| format!("choose-repository-{}", project_id(n)).leak() as &'static str;
+        crate::ui::chat::view::tests::settle(window, |cx| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.debug_bounds(row(1)).is_some()
+        });
+        window.update(|_, cx| assert!(!app.read(cx).linear().is_opening(account, "ENG-1")));
+        assert!(window.debug_bounds(row(3)).is_some());
+        assert!(window.debug_bounds(row(2)).is_none());
+        assert_eq!(asked_linear(&fake).len(), 1, "only the first ask");
+
+        let bounds = window.debug_bounds(row(3)).expect("a named Project's row");
+        window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("enter");
+        window.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse("enter").expect("Enter is a valid keystroke"),
+        });
+        crate::ui::chat::view::tests::settle(window, |_| asked_linear(&fake).len() >= 3);
+        let asked = asked_linear(&fake);
+        assert_eq!(asked[2]["work_dir"], "/home/you/code/weho");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds(row(3)).is_none(), "the chooser closed");
+    }
+
+    /// The asks for a Linear issue's Workspace that `fake` has had.
+    fn asked_linear(fake: &FakeDaemon) -> Vec<serde_json::Value> {
+        fake.requests("integrations")
+            .into_iter()
+            .filter(|request| request["integrations"] == "open_linear_issue")
+            .collect()
+    }
+
+    /// Runs `window` until the app holds Projects 1 to 3.
+    fn wait_until_projects(app: &gpui::Entity<AppState>, window: &mut gpui::VisualTestContext) {
+        crate::ui::chat::view::tests::settle(window, |cx| {
+            cx.update(|_, cx| app.read(cx).store().project(project_id(3)).is_some())
+        });
     }
 }

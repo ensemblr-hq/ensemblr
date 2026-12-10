@@ -26,6 +26,8 @@ create_from-nothing-branches-2 = ブランチはありません。
 create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
 create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = このプロジェクトには GitHub リモートがないため、ここにプルリクエストはありません。
 # The default choice in the Issues tab's Linear project filter.

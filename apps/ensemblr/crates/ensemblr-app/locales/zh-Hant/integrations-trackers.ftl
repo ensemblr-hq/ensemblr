@@ -78,7 +78,7 @@ integrations-trackers-create-workspace = 從議題建立工作區…
 # The card menu's.
 integrations-trackers-dismiss = 從待處理欄隱藏
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = 將卡片拖到「{ board-column-in-progress }」，或在卡片選單中選擇「{ integrations-trackers-create-workspace }」。
+integrations-trackers-issue-card-tip = 按兩下卡片，或將其拖到「{ board-column-in-progress }」，即可建立工作區。
 # A card waiting for its Workspace.
 integrations-trackers-creating = 正在建立工作區…
 # The repository choice's title.

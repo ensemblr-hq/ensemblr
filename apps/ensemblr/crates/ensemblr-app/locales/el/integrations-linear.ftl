@@ -94,7 +94,7 @@ integrations-linear-priority = Προτεραιότητα
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Οργανισμοί συνδεδεμένοι σε αυτό το μηχάνημα. Ορίστε το [linear] teams στο .ensemblr/settings.toml για να αντιστοιχίσετε ζητήματα σε ένα έργο.
+integrations-linear-accounts-line = Οργανισμοί συνδεδεμένοι σε αυτό το μηχάνημα. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
 # Not connected.
 integrations-linear-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Linear.
 # All organizations.
@@ -228,6 +228,8 @@ integrations-linear-script-refused-other-command = Το Custom script του Lin
 
 integrations-linear-open-integrations = Άνοιγμα ενσωματώσεων
 integrations-linear-new-workspace = Νέος χώρος εργασίας
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = Άνοιγμα χώρου εργασίας
 integrations-linear-apply-immediately = Οι αλλαγές ισχύουν αμέσως
 integrations-linear-open-in-view = Άνοιγμα στην προβολή Linear
 integrations-linear-open-in-browser = Άνοιγμα στο πρόγραμμα περιήγησης

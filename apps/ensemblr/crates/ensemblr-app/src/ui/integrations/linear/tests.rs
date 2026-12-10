@@ -111,6 +111,77 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
+    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_core::integrations::LinearAccountId;
+    use gpui::AppContext as _;
+
+    use super::LinearView;
+    use crate::model::linear::LinearModel;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+    use crate::state::layout::Layout;
+    use crate::strings::integrations::{linear as words, trackers};
+
+    cx.update(ensemblr_ui::theme::init);
+    let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "one")],
+                workspaces: vec![workspace(1, 1, "w")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    let button = |cx: &mut gpui::VisualTestContext| {
+        view.read_with(cx, |view, cx| view.workspace_button(account, "ENG-1", cx))
+    };
+    let held_by = |workspace, opening: bool| LinearModel {
+        opened: [((account, "ENG-1".to_owned()), workspace)].into(),
+        opening: opening
+            .then(|| (account, "ENG-1".to_owned()))
+            .into_iter()
+            .collect(),
+        ..LinearModel::default()
+    };
+
+    assert_eq!(button(cx), (words::NEW_WORKSPACE.get(), false));
+
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(held_by(workspace_id(1), false), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (words::OPEN_WORKSPACE.get(), false),
+        "a live Workspace holds the issue"
+    );
+
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(held_by(workspace_id(9), false), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (words::NEW_WORKSPACE.get(), false),
+        "the Workspace the daemon answered with is gone"
+    );
+
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(held_by(workspace_id(1), true), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (trackers::CREATING.get(), true),
+        "from the click to the answer"
+    );
+}
+
 #[test]
 fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
     assert!(!list_shown(960., true));

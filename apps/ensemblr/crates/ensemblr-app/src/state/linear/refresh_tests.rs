@@ -680,6 +680,47 @@ fn several_projects_without_the_selected_one_ask_once(cx: &mut TestAppContext) {
     assert_eq!(harness.asked("open_linear_issue").len(), 1);
 }
 
+#[gpui::test]
+fn the_issue_is_opening_from_the_click_until_the_answer_and_its_workspace_is_remembered(
+    cx: &mut TestAppContext,
+) {
+    let harness = work_on_harness(cx, opened());
+    let window = root_window(cx);
+    harness.app.update(cx, |app, cx| {
+        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+    });
+    harness.app.read_with(cx, |app, _| {
+        assert!(app.linear.is_opening(account(), "ENG-1"));
+        assert_eq!(app.linear.opened_workspace(account(), "ENG-1"), None);
+    });
+
+    harness.wait_for("open_linear_issue", 1, cx);
+    settle(cx);
+    harness.app.read_with(cx, |app, _| {
+        assert!(!app.linear.is_opening(account(), "ENG-1"));
+        assert_eq!(
+            app.linear.opened_workspace(account(), "ENG-1"),
+            Some(workspace_id(1))
+        );
+    });
+}
+
+#[gpui::test]
+fn a_refused_ask_ends_the_opening_and_remembers_no_workspace(cx: &mut TestAppContext) {
+    let harness = work_on_harness(cx, several(&[3]));
+    let window = root_window(cx);
+    harness.app.update(cx, |app, cx| {
+        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+    });
+
+    harness.wait_for("open_linear_issue", 1, cx);
+    settle(cx);
+    harness.app.read_with(cx, |app, _| {
+        assert!(!app.linear.is_opening(account(), "ENG-1"));
+        assert_eq!(app.linear.opened_workspace(account(), "ENG-1"), None);
+    });
+}
+
 /// A window whose root view takes toasts.
 fn root_window(cx: &mut TestAppContext) -> gpui::AnyWindowHandle {
     cx.update(gpui_component::init);

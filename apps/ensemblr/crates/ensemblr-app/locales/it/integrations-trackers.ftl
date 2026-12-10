@@ -78,7 +78,7 @@ integrations-trackers-create-workspace = Crea spazio di lavoro da issue…
 # The card menu's.
 integrations-trackers-dismiss = Rimuovi dal backlog
 # How to start work on a Board issue.
-integrations-trackers-issue-card-tip = Trascina la scheda su «{ board-column-in-progress }» o scegli «{ integrations-trackers-create-workspace }» nel suo menu.
+integrations-trackers-issue-card-tip = Fai doppio clic o trascina la scheda su «{ board-column-in-progress }» per creare uno spazio di lavoro.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Creazione dello spazio di lavoro…
 # The repository choice's title.

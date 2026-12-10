@@ -15,7 +15,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
+    Action, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -25,7 +25,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::BoardView;
 use crate::command::NewWorkspace;
-use crate::command::integrations::RefreshIssues;
+use crate::command::integrations::{IntegrationsCommand, RefreshIssues};
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet, Team};
 use crate::strings::board as words;
 use crate::strings::integrations::linear::{ALL_TEAMS, TEAM};
@@ -106,14 +106,42 @@ pub(super) fn toolbar(
         .child(h_flex().flex_1())
         .children(stamp(view, wide, cx))
         .child(refresh_button(view, wide, cx))
-        .child(
-            Button::new("board-new-workspace")
-                .primary()
-                .dense()
-                .icon(IconName::Plus)
-                .label(words::NEW_WORKSPACE)
-                .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
+        .child(new_workspace_button(view, cx))
+}
+
+/// The one primary button: New Workspace, or, while a Tracker issue is
+/// selected on the Board, Create Workspace from Issue, which runs what Enter
+/// on the card runs.
+fn new_workspace_button(view: &BoardView, cx: &App) -> Button {
+    let (label, action) = primary_action(view, cx);
+    Button::new("board-new-workspace")
+        .primary()
+        .dense()
+        .icon(IconName::Plus)
+        .label(label)
+        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+}
+
+/// What the primary button of `view` says and dispatches, from the
+/// Backlog's selection in `cx`: New Workspace, or, with a Tracker issue
+/// selected, the label and action of Create Workspace from Issue.
+pub(super) fn primary_action(view: &BoardView, cx: &App) -> (&'static str, Box<dyn Action>) {
+    let from_issue = view
+        .app
+        .read(cx)
+        .trackers
+        .backlog
+        .selected_issue()
+        .is_some();
+    if from_issue {
+        let id = IntegrationsCommand::CreateWorkspaceFromIssue;
+        (
+            crate::strings::integrations::label(id),
+            crate::command::integrations::action(id),
         )
+    } else {
+        (words::NEW_WORKSPACE.get(), NewWorkspace.boxed_clone())
+    }
 }
 
 /// Whether the wells run past either edge of the Board.
