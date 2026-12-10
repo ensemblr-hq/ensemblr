@@ -39,9 +39,11 @@ pub(super) struct Held {
     pub(super) assignee: Option<String>,
     pub(super) description: Option<String>,
     pub(super) comments: Vec<(String, String)>,
+    pub(super) archived: bool,
 }
 
 impl Org {
+    /// Keeps the seeded organization and turns its issues into editable rows.
     pub(super) fn new(mut data: Organization) -> Self {
         let issues = std::mem::take(&mut data.issues)
             .into_iter()
@@ -51,6 +53,7 @@ impl Org {
                 assignee: None,
                 description: None,
                 comments: Vec::new(),
+                archived: false,
             })
             .collect();
         Self {
@@ -206,6 +209,7 @@ fn data(value: &Value) -> Response {
     status(StatusCode::OK, json!({ "data": value }))
 }
 
+/// Answers the named GraphQL operation against the fake organization and its variables.
 fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
     match operation {
         "Viewer" => data(&json!({
@@ -213,7 +217,7 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
             "organization": {"id": org.data.id, "name": org.data.name, "urlKey": org.data.url_key},
         })),
         "Metadata" => data(&metadata(org)),
-        "IssuesPage" => data(&page(org, variables)),
+        "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
         "SearchIssues" => {
             let term = variables
                 .get("term")
@@ -235,12 +239,13 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
                 .collect();
             data(&json!({"searchIssues": {"nodes": hits}}))
         }
-        "IssueDetail" => match variables
+        "IssueDetail" | "IssueLookup" => match variables
             .get("id")
             .and_then(Value::as_str)
             .and_then(|id| org.find(id))
             .and_then(|at| org.issues.get(at))
         {
+            Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
             Some(held) => data(&json!({"issue": org.detail(held)})),
             None => status(
                 StatusCode::OK,
@@ -317,6 +322,7 @@ fn metadata(org: &Org) -> Value {
     })
 }
 
+/// Returns the page of the organization’s rows that matches the query variables.
 fn page(org: &Org, variables: &Value) -> Value {
     let kinds: Option<Vec<&str>> = variables
         .pointer("/filter/state/type/in")
@@ -325,6 +331,7 @@ fn page(org: &Org, variables: &Value) -> Value {
     let team = variables
         .pointer("/filter/team/id/eq")
         .and_then(Value::as_str);
+    let since = variables.get("since").and_then(Value::as_str);
     let mut matching: Vec<&Held> = org
         .issues
         .iter()
@@ -334,6 +341,11 @@ fn page(org: &Org, variables: &Value) -> Value {
                 .is_none_or(|kinds| kinds.contains(&held.data.state_type.as_str()))
         })
         .filter(|held| team.is_none_or(|team| held.data.team_id == team))
+        .filter(|held| {
+            since.map_or(!held.archived, |since| {
+                held.data.updated_at.as_str() >= since
+            })
+        })
         .collect();
     matching.sort_by(|a, b| b.data.updated_at.cmp(&a.data.updated_at));
     let after = variables
@@ -343,12 +355,25 @@ fn page(org: &Org, variables: &Value) -> Value {
         .unwrap_or(0);
     let first =
         usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
+    let first = if since.is_some() { 50 } else { first };
     let end = (after + first).min(matching.len());
     let nodes: Vec<Value> = matching
         .get(after..end)
         .unwrap_or_default()
         .iter()
-        .map(|held| org.row(held))
+        .map(|held| {
+            let mut row = org.row(held);
+            if since.is_some()
+                && let Some(fields) = row.as_object_mut()
+            {
+                fields.insert(
+                    "archivedAt".to_owned(),
+                    json!(held.archived.then_some(&held.data.updated_at)),
+                );
+                fields.insert("trashed".to_owned(), Value::Null);
+            }
+            row
+        })
         .collect();
     json!({"issues": {"nodes": nodes, "pageInfo": {
         "hasNextPage": end < matching.len(),
@@ -400,6 +425,7 @@ fn update(org: &mut Org, variables: &Value) -> Response {
     data(&json!({"issueUpdate": {"success": true, "issue": issue}}))
 }
 
+/// Files an issue in the fake organization from the supplied mutation variables.
 fn create(org: &mut Org, variables: &Value) -> Response {
     let input = variables.get("input").unwrap_or(&Value::Null);
     let team_id = input.get("teamId").and_then(Value::as_str).unwrap_or("");
@@ -439,6 +465,7 @@ fn create(org: &mut Org, variables: &Value) -> Response {
             .and_then(Value::as_str)
             .map(str::to_owned),
         comments: Vec::new(),
+        archived: false,
     };
     let row = org.row(&held);
     org.issues.push(held);

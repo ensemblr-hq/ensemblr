@@ -299,6 +299,19 @@ impl FakeLinear {
         .map_err(|error| error.to_string())?
     }
 
+    /// Marks a seeded issue in `organization` archived. Its seeded timestamp
+    /// is the time of the archive.
+    pub fn archive(&self, organization: &str, id: &str) {
+        if let Some(held) = lock(&self.world)
+            .orgs
+            .iter_mut()
+            .find(|org| org.data.id == organization)
+            .and_then(|org| org.issues.iter_mut().find(|held| held.data.id == id))
+        {
+            held.archived = true;
+        }
+    }
+
     /// Makes `organization`'s requests fail as `failure`.
     pub fn fail(&self, organization: &str, failure: Failure) {
         lock(&self.world)

@@ -8,7 +8,7 @@ use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearIssueId, LinearTeamId, Person, TeamRef, TrackerIssue,
     TrackerKey,
 };
-use ensemblr_linear::model::{Issue, Metadata};
+use ensemblr_linear::model::{DeltaIssue, Issue, Metadata};
 use rusqlite::{OptionalExtension as _, Row as SqlRow, Transaction, params};
 
 use super::accounts::Row as Account;
@@ -16,7 +16,7 @@ use crate::integrations::local::{SCOPE_SEARCH, SCOPE_STARTED, SCOPE_UNSTARTED, S
 use crate::shared::Shared;
 use crate::store::StoreError;
 
-/// The scopes an own write keeps; the state's own is set again.
+/// The scopes that survive a change of state.
 const KEPT: i64 = SCOPE_WINDOW | SCOPE_SEARCH;
 
 /// The scope an issue in workflow type `kind` belongs to by its state.
@@ -35,73 +35,59 @@ pub(super) fn priority(value: f64) -> u8 {
         .unwrap_or(0)
 }
 
-/// Writes `issues` of `account` into the cache with `bits` added to each;
-/// with `own`, an own write's, the state's scope is set again. Whether a
-/// row is new or changed.
+/// Writes `issues` for `account` with their state-derived scopes and
+/// `bits`. Reports whether the cache changed.
 pub(super) fn upsert(
     shared: &Shared,
     account: LinearAccountId,
     issues: &[Issue],
     bits: i64,
-    own: bool,
 ) -> Result<bool, StoreError> {
     let mut changed = false;
     shared.state.store().local(|sql| {
         for issue in issues {
-            changed |= upsert_one(sql, account, issue, bits, own)?;
+            changed |= upsert_one(sql, account, issue, bits)?;
         }
         Ok(())
     })?;
     Ok(changed)
 }
 
+/// Replaces one account's issue row if it is at least as recent as the
+/// stored row, recomputing scopes. Reports whether the row changed.
 fn upsert_one(
     sql: &Transaction<'_>,
     account: LinearAccountId,
     issue: &Issue,
     bits: i64,
-    own: bool,
 ) -> Result<bool, StoreError> {
     let account = account.to_string();
-    let held: Option<(String, String, i64, String, String)> = sql
+    let held: Option<(String, i64)> = sql
         .query_row(
-            "SELECT updated_at, state_id, scopes, title, state_name FROM linear_issues \
-             WHERE account = ?1 AND id = ?2",
+            "SELECT updated_at, scopes FROM linear_issues WHERE account = ?1 AND id = ?2",
             params![account, issue.id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let before = held.as_ref().map_or(0, |held| held.2);
-    let scopes = if own {
-        (before & KEPT) | scope_of(&issue.state.kind) | bits
-    } else {
-        before | bits
-    };
+    if held
+        .as_ref()
+        .is_some_and(|(updated, _)| *updated > issue.updated_at)
+    {
+        return Ok(false);
+    }
+    let before = held.as_ref().map_or(0, |held| held.1);
+    let scopes = (before & KEPT) | scope_of(&issue.state.kind) | bits;
     if scopes == 0 {
-        sql.execute(
+        return Ok(sql.execute(
             "DELETE FROM linear_issues WHERE account = ?1 AND id = ?2",
             params![account, issue.id],
-        )?;
-        return Ok(held.is_some());
+        )? != 0);
     }
-    let detail = issue
-        .description
-        .is_some()
-        .then(|| serde_json::to_string(issue).unwrap_or_default());
-    sql.execute(
+    let changed = sql.execute(
         "INSERT INTO linear_issues (account, id, identifier, team_id, team_key, title, state_id, \
          state_type, priority, assignee_id, assignee_name, project_name, url, branch_name, \
-         updated_at, scopes, detail_json, detail_fetched_at, state_name) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
-         ?19) \
+         updated_at, scopes, state_name) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
          ON CONFLICT(account, id) DO UPDATE SET identifier = excluded.identifier, \
          team_id = excluded.team_id, team_key = excluded.team_key, title = excluded.title, \
          state_id = excluded.state_id, state_type = excluded.state_type, \
@@ -109,9 +95,10 @@ fn upsert_one(
          priority = excluded.priority, assignee_id = excluded.assignee_id, \
          assignee_name = excluded.assignee_name, project_name = excluded.project_name, \
          url = excluded.url, branch_name = excluded.branch_name, updated_at = excluded.updated_at, \
-         scopes = excluded.scopes, \
-         detail_json = coalesce(excluded.detail_json, detail_json), \
-         detail_fetched_at = coalesce(excluded.detail_fetched_at, detail_fetched_at)",
+         scopes = excluded.scopes \
+         WHERE (identifier, team_id, team_key, title, state_id, state_type, priority, assignee_id, \
+                assignee_name, project_name, url, branch_name, updated_at, scopes, state_name) \
+         IS NOT (?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             account,
             issue.id,
@@ -132,35 +119,32 @@ fn upsert_one(
             issue.branch_name,
             issue.updated_at,
             scopes,
-            detail,
-            detail.as_ref().map(|_| super::now_ms()),
             issue.state.name,
         ],
     )?;
-    Ok(held.is_none_or(|(updated, state, mask, title, name)| {
-        updated != issue.updated_at
-            || state != issue.state.id
-            || mask != scopes
-            || title != issue.title
-            || name != issue.state.name
-    }))
+    Ok(changed != 0)
 }
 
-/// Clears `bit` on `account`'s rows that a complete sync didn't see, and
-/// drops the rows left with no scope. Whether any went or changed.
+/// Clears `bit` on unseen rows in the account's covered timestamp range.
+/// Reports whether any row lost the scope or was removed.
 pub(super) fn prune(
     shared: &Shared,
     account: LinearAccountId,
     bit: i64,
     seen: &HashSet<String>,
+    oldest: Option<&str>,
+    newest: &str,
 ) -> Result<bool, StoreError> {
     let account = account.to_string();
     let mut changed = false;
     shared.state.store().local(|sql| {
         let held: Vec<String> = {
-            let mut statement = sql
-                .prepare("SELECT id FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0")?;
-            let ids = statement.query_map(params![account, bit], |row| row.get(0))?;
+            let mut statement = sql.prepare(
+                "SELECT id FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0 \
+                 AND (?3 IS NULL OR updated_at >= ?3) AND updated_at <= ?4",
+            )?;
+            let ids =
+                statement.query_map(params![account, bit, oldest, newest], |row| row.get(0))?;
             ids.collect::<Result<_, _>>()?
         };
         for id in held.iter().filter(|id| !seen.contains(*id)) {
@@ -251,50 +235,63 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
     })
 }
 
-/// The accounts among `accounts` whose cache holds `issue` (an id or an
-/// identifier), with its id.
-pub(super) fn holders(
-    shared: &Shared,
-    accounts: &[Account],
-    issue: &str,
-) -> Vec<(LinearAccountId, String)> {
-    let read = shared.state.store().read(|db| {
-        let mut statement = db.prepare(
-            "SELECT id FROM linear_issues WHERE account = ?1 AND (id = ?2 OR identifier = ?2)",
-        )?;
-        let mut found = Vec::new();
-        for account in accounts {
-            let id: Option<String> = statement
-                .query_row(params![account.id.to_string(), issue], |row| row.get(0))
-                .optional()?;
-            if let Some(id) = id {
-                found.push((account.id, id));
-            }
-        }
-        Ok(found)
-    });
-    read.unwrap_or_default()
-}
-
-/// Replaces `account`'s search hits with `issues`.
+/// Replaces the account's search membership, keeping returned hits that
+/// already have fresher rows. Reports whether any cache row changed.
 pub(super) fn replace_search(
     shared: &Shared,
     account: LinearAccountId,
     issues: &[Issue],
 ) -> Result<bool, StoreError> {
+    let hits: HashSet<&str> = issues.iter().map(|issue| issue.id.as_str()).collect();
     let mut changed = false;
     shared.state.store().local(|sql| {
         let account_text = account.to_string();
-        sql.execute(
-            "UPDATE linear_issues SET scopes = scopes & ~?2 WHERE account = ?1",
-            params![account_text, SCOPE_SEARCH],
-        )?;
+        let mut statement =
+            sql.prepare("SELECT id FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0")?;
+        let ids = statement
+            .query_map(params![account_text, SCOPE_SEARCH], |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for id in ids.iter().filter(|id| !hits.contains(id.as_str())) {
+            changed |= sql.execute(
+                "UPDATE linear_issues SET scopes = scopes & ~?3 WHERE account = ?1 AND id = ?2",
+                params![account_text, id, SCOPE_SEARCH],
+            )? != 0;
+        }
         sql.execute(
             "DELETE FROM linear_issues WHERE account = ?1 AND scopes = 0",
-            params![account_text],
+            [&account_text],
         )?;
         for issue in issues {
-            changed |= upsert_one(sql, account, issue, SCOPE_SEARCH, false)?;
+            changed |= upsert_one(sql, account, issue, SCOPE_SEARCH)?;
+        }
+        Ok(())
+    })?;
+    Ok(changed)
+}
+
+/// Applies a complete delta for the account in one transaction. Reports
+/// whether any live issue changed or an archived or trashed issue was removed.
+pub(super) fn apply_delta(
+    shared: &Shared,
+    account: LinearAccountId,
+    issues: &[DeltaIssue],
+) -> Result<bool, StoreError> {
+    let mut ordered: Vec<_> = issues.iter().collect();
+    ordered.sort_by(|first, second| first.issue.updated_at.cmp(&second.issue.updated_at));
+    let mut changed = false;
+    shared.state.store().local(|sql| {
+        for item in ordered {
+            let issue = &item.issue;
+            if item.archived_at.is_some() || item.trashed == Some(true) {
+                changed |= sql.execute(
+                    "DELETE FROM linear_issues WHERE account = ?1 AND id = ?2 AND updated_at <= ?3",
+                    params![account.to_string(), issue.id, issue.updated_at],
+                )? != 0;
+            } else {
+                changed |= upsert_one(sql, account, issue, SCOPE_WINDOW)?;
+            }
         }
         Ok(())
     })?;
@@ -401,10 +398,10 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
             "SELECT id, identifier, team_id, team_key, title, state_id, state_type, priority, \
              assignee_id, assignee_name, project_name, url, branch_name, updated_at, \
              coalesce(nullif(state_name, ''), state_type) \
-             FROM linear_issues WHERE account = ?1 AND (?2 IS NULL OR team_id = ?2) \
+             FROM linear_issues WHERE account = ?1 AND (?2 IS NULL OR team_id = ?2) AND scopes & ?3 != 0 \
              ORDER BY updated_at DESC",
         )?;
-        let rows = statement.query_map(params![account.to_string(), team], |row| {
+        let rows = statement.query_map(params![account.to_string(), team, SCOPE_WINDOW], |row| {
             Ok(Issue {
                 id: row.get(0)?,
                 identifier: row.get(1)?,

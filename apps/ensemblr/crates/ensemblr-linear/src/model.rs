@@ -239,6 +239,36 @@ pub struct IssuesPage {
     pub issues: Page,
 }
 
+/// A changed issue and whether Linear removed it from the live list.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeltaIssue {
+    /// Its list fields.
+    #[serde(flatten)]
+    pub issue: Issue,
+    /// When it was archived, if it was.
+    pub archived_at: Option<String>,
+    /// Whether Linear marked it as trashed.
+    pub trashed: Option<bool>,
+}
+
+/// A page of changed issues.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeltaPage {
+    /// Live, archived and trashed rows.
+    pub nodes: Vec<DeltaIssue>,
+    /// Where this page ends.
+    pub page_info: PageInfo,
+}
+
+/// `IssuesDelta`'s answer.
+#[derive(Debug, Deserialize)]
+pub struct IssuesDelta {
+    /// Its page.
+    pub issues: DeltaPage,
+}
+
 /// `SearchIssues`' answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,7 +277,7 @@ pub struct SearchIssues {
     pub search_issues: Nodes<Issue>,
 }
 
-/// `IssueDetail`'s answer.
+/// The answer to an issue lookup or detail request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IssueDetail {
     /// The issue, `None` when there is none such.

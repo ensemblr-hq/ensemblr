@@ -90,6 +90,7 @@ async fn blocking(
         .unwrap_or(Err(LinearError::Unreachable))
 }
 
+/// Reads an HTTP response up to `limit` bytes, including its rate limit reset.
 fn read(
     answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     limit: u64,
@@ -99,11 +100,7 @@ fn read(
         LinearError::Unreachable
     })?;
     let status = answer.status().as_u16();
-    let reset_at_ms = answer
-        .headers()
-        .get("X-RateLimit-Requests-Reset")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().parse().ok());
+    let reset_at_ms = reset_at(answer.headers());
     let body = answer
         .body_mut()
         .with_config()
@@ -120,6 +117,14 @@ fn read(
     })
 }
 
+/// Returns the later of the request and complexity reset times in `headers`.
+fn reset_at(headers: &ureq::http::HeaderMap) -> Option<i64> {
+    ["X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"]
+        .into_iter()
+        .filter_map(|name| headers.get(name)?.to_str().ok()?.trim().parse().ok())
+        .max()
+}
+
 /// What kind of failure `error` was, for a debug line: never its text,
 /// which may name the address.
 const fn error_kind(error: &ureq::Error) -> &'static str {
@@ -128,5 +133,18 @@ const fn error_kind(error: &ureq::Error) -> &'static str {
         ureq::Error::Io(_) => "io",
         ureq::Error::HostNotFound => "host not found",
         _ => "other",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The complexity limit can last longer than the request limit.
+    #[test]
+    fn uses_the_later_rate_limit_reset() {
+        let mut headers = ureq::http::HeaderMap::new();
+        headers.insert("x-ratelimit-requests-reset", "100".parse().unwrap());
+        headers.insert("x-ratelimit-complexity-reset", "200".parse().unwrap());
+
+        assert_eq!(super::reset_at(&headers), Some(200));
     }
 }

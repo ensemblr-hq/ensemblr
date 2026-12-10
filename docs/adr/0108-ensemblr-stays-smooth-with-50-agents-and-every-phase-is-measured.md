@@ -28,7 +28,7 @@ The Harness CLIs' own processes are excluded. They are reported separately, beca
 - Nothing renders that isn't visible. The timeline, sidebar, board, diff and file tree are virtualized, and a terminal is drawn only while it's on screen.
 - The daemon coalesces deltas to at most one update per frame for each visible view. A session that isn't on screen gets status only: state, unread count and the last line.
 - Every subscriber has its own bounded queue. A slow client drops to status for what it can't keep up with and never stalls the daemon.
-- Nothing polls. File watching is bounded: never one watch per file, and never inside `node_modules` or `.git`. Timers are coalesced.
+- Nothing polls, with the Linear exception in [ADR 0238](0238-refresh-linear-while-it-is-visible.md). File watching is bounded: never one watch per file, and never inside `node_modules` or `.git`. Timers are coalesced.
 - Markdown parsing, syntax highlighting and diffing run off the UI thread, incrementally, cached by content hash.
 - Transcripts are paged from disk, not held whole in memory.
 - Measure before optimizing. A report that misses a budget includes a flamegraph of the miss.

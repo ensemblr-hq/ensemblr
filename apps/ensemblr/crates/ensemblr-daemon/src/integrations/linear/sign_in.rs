@@ -289,9 +289,16 @@ async fn finish(
     )
     .await
     .map_err(refused)?;
-    // Two browser callbacks may select the same organization at once. Keep
-    // choosing its local id and installing its tokens as one operation so
-    // the later sign-in replaces the first instead of leaving orphan keys.
+    install(shared, viewer, &tokens).await
+}
+
+/// Installs the account identified by `viewer` with its `tokens`, then
+/// warms its cache. Returns the signed-in account or the installation failure.
+async fn install(
+    shared: &Arc<Shared>,
+    viewer: Viewer,
+    tokens: &oauth::Tokens,
+) -> Result<Response, Failure> {
     let _connecting = shared.integrations.linear.connecting.lock().await;
     let organization = LinearOrganizationId::new(viewer.organization.id);
     let previous = accounts::by_organization(shared, &organization);
@@ -299,6 +306,7 @@ async fn finish(
         || LinearAccountId::from_uuid(uuid::Uuid::now_v7()),
         |row| row.id,
     );
+    let _credentials = accounts::credentials(shared, account).write_owned().await;
     let row = Row {
         id: account,
         organization,
@@ -306,19 +314,31 @@ async fn finish(
         url_key: viewer.organization.url_key,
         viewer_id: viewer.viewer.id,
         viewer_name: viewer.viewer.name,
-        access_expires_at: tokens::expires_at(&tokens),
+        access_expires_at: tokens::expires_at(tokens),
         reconnect: false,
     };
-    if tokens::keep(shared, account, &tokens).await.is_err() {
-        // A new account must not leave partial secrets. An existing one
-        // keeps its row and cache; a rotated refresh token may already be
-        // the only credential that remains valid.
-        if previous.is_none() {
-            let _forgotten = shared
+    let replacing_viewer = previous
+        .as_ref()
+        .is_some_and(|previous| previous.viewer_id != row.viewer_id);
+    if replacing_viewer {
+        accounts::prepare_replacement(shared, account).map_err(|error| {
+            tracing::warn!(%error, "couldn't clear the previous Linear viewer's cache");
+            Failure::Internal
+        })?;
+        sync::forget(shared, account);
+        changed(shared);
+        if tokens.refresh.is_none() {
+            shared
                 .integrations
                 .keyring
-                .delete_prefix(&keys::linear_all(account))
-                .await;
+                .delete(&keys::linear_refresh(account))
+                .await?;
+        }
+    }
+    if let Err(problem) = tokens::keep(shared, account, tokens).await {
+        tracing::warn!(?problem, "couldn't install a Linear account's tokens");
+        if previous.is_none() {
+            forget_keys(shared, account).await;
         }
         let keyring = match shared.integrations.keyring.state() {
             ensemblr_protocol::KeyringState::Unavailable { problem } => problem,
@@ -330,11 +350,7 @@ async fn finish(
         Ok(account) => account,
         Err(error) => {
             if previous.is_none() {
-                let _forgotten = shared
-                    .integrations
-                    .keyring
-                    .delete_prefix(&keys::linear_all(account))
-                    .await;
+                forget_keys(shared, account).await;
             }
             tracing::warn!(%error, "couldn't keep a Linear account");
             return Err(Failure::Internal);
@@ -347,10 +363,7 @@ async fn finish(
         if let Err(problem) = super::reads::load_metadata(&warming, account).await {
             tracing::debug!(?problem, "couldn't read a new Linear account's tables");
         }
-        let synced = sync::sync(&warming, account, LinearScope::Unstarted).await;
-        if synced == Ok(true) {
-            crate::integrations::trackers::changed(&warming);
-        }
+        let _ = sync::sync(&warming, account, LinearScope::Unstarted).await;
     });
     shared.state.keep_task(task.abort_handle());
     let info = accounts::get(shared, account)
@@ -361,11 +374,23 @@ async fn finish(
     ))
 }
 
+/// Removes provisional keys for `account` if its initial install failed.
+async fn forget_keys(shared: &Shared, account: LinearAccountId) {
+    if let Err(error) = shared
+        .integrations
+        .keyring
+        .delete_prefix(&keys::linear_all(account))
+        .await
+    {
+        tracing::warn!(%error, "couldn't remove a failed Linear account install's tokens");
+    }
+}
+
 /// An account came or went: the feed, the Backlog and the setup check
 /// hear of it.
 fn changed(shared: &Arc<Shared>) {
     feed::changed(shared);
-    crate::integrations::trackers::changed(shared);
+    super::changed(shared, None);
     if let Err(failure) = crate::setup::recheck(shared, Some(vec![CheckId::Linear])) {
         tracing::debug!(%failure, "couldn't check Linear again");
     }
@@ -377,11 +402,13 @@ pub(super) async fn sign_out(
     shared: &Arc<Shared>,
     account: LinearAccountId,
 ) -> Result<Response, Failure> {
+    let _connecting = shared.integrations.linear.connecting.lock().await;
     if accounts::get(shared, account).is_none() {
         return Err(failure(IntegrationsFailure::UnknownLinearAccount {
             account,
         }));
     }
+    let _credentials = accounts::credentials(shared, account).write_owned().await;
     let access = shared
         .integrations
         .keyring
@@ -409,6 +436,7 @@ pub(super) async fn sign_out(
         tracing::warn!(%error, "couldn't forget a Linear account");
         Failure::Internal
     })?;
+    sync::forget(shared, account);
     tracing::info!(%account, revoked, "a Linear account is disconnected");
     changed(shared);
     Ok(feed::overview(shared))

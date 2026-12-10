@@ -78,6 +78,28 @@ pub const ISSUES_PAGE: Operation = Operation {
     ),
 };
 
+/// Changed issues, including archived and trashed rows, newest first.
+pub const ISSUES_DELTA: Operation = Operation {
+    name: "IssuesDelta",
+    document: concat!(
+        "query IssuesDelta($since: DateTimeOrDuration!, $after: String) { \
+         issues(filter: {updatedAt: {gte: $since}}, includeArchived: true, \
+         after: $after, first: 50, orderBy: updatedAt) { nodes { ",
+        issue_fields!(),
+        " archivedAt trashed } pageInfo { hasNextPage endCursor } } }"
+    ),
+};
+
+/// The row of one issue by id or identifier, without its description or comments.
+pub const ISSUE_LOOKUP: Operation = Operation {
+    name: "IssueLookup",
+    document: concat!(
+        "query IssueLookup($id: String!) { issue(id: $id) { ",
+        issue_fields!(),
+        " } }"
+    ),
+};
+
 /// Linear's search: `$term: String!, $first: Int!`.
 pub const SEARCH_ISSUES: Operation = Operation {
     name: "SearchIssues",
@@ -139,10 +161,12 @@ pub const ISSUE_CREATE: Operation = Operation {
 };
 
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 9] = [
+pub const ALL: [Operation; 11] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
+    ISSUES_DELTA,
+    ISSUE_LOOKUP,
     SEARCH_ISSUES,
     ISSUE_DETAIL,
     ISSUE_COMMENTS,

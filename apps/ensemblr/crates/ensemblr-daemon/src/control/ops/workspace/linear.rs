@@ -202,6 +202,15 @@ pub(crate) trait Backend: Send + Sync + fmt::Debug {
         account: &'a str,
         issue: &'a str,
     ) -> Answer<'a, Option<Issue>>;
+    /// One issue's list fields by id or key in `account`, or no match.
+    fn lookup<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+    ) -> Answer<'a, Option<Issue>> {
+        self.issue(shared, account, issue)
+    }
     /// `account`'s tables.
     fn metadata<'a>(&'a self, shared: &'a Arc<Shared>, account: &'a str) -> Answer<'a, Metadata>;
     /// Comments on `issue`: the comment's id.
@@ -401,7 +410,7 @@ pub(crate) async fn lookup_issue(
     }
     let mut found = Vec::new();
     for account in accounts {
-        match backend.issue(shared, &account, issue).await {
+        match backend.lookup(shared, &account, issue).await {
             Ok(Some(issue)) => found.push((account, issue)),
             Ok(None) | Err(Trouble::NotFound) => {}
             Err(problem) => return Err(IssueLookupFailure::Backend(problem)),
@@ -512,7 +521,7 @@ pub(super) async fn get_issue(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let (account, mut issue) = match find_issue(
+    let (account, found) = match find_issue(
         shared,
         &*backend,
         args.account_id.as_deref(),
@@ -524,13 +533,16 @@ pub(super) async fn get_issue(
         Ok(found) => found,
         Err(answer) => return answer,
     };
+    let mut issue = match backend.issue(shared, &account, &found.id).await {
+        Ok(Some(issue)) => issue,
+        Ok(None) => return trouble(Trouble::NotFound, origin),
+        Err(problem) => return trouble(problem, origin),
+    };
     port.seen_teams(&account, [issue.team_id.clone()]);
     issue.description = issue.description.map(|text| clamp(&text, DESCRIPTION_MAX));
-    // Measured without its comments, which are charged one by one below.
     let mut comments = std::mem::take(&mut issue.comments);
     let mut budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(json!(issue).to_string().len());
     let total = comments.len();
-    // The newest are kept: they come last.
     let mut kept = Vec::new();
     while let Some(comment) = comments.pop() {
         let size = json!(comment).to_string().len();

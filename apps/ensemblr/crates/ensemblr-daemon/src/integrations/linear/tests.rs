@@ -2,6 +2,7 @@
 //! pruning (plan §4 test 6), phase 12's rules over the real backend (test
 //! 10), the close-out (test 9), the directive and `getLinkedIssue`.
 
+mod audit;
 mod paging;
 mod relay;
 mod work_on_issue;
@@ -188,21 +189,63 @@ async fn a_keyring_refusal_keeps_the_account_addressing_its_tokens() {
     assert!(accounts::get(shared, account).is_some());
 }
 
+/// A detail read observes the state change in the Backlog.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_complete_sync_prunes_what_it_didnt_see_and_a_capped_one_doesnt() {
+async fn a_detail_read_removes_a_started_issue_from_the_backlog() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
     sync::sync(shared, account, LinearScope::Unstarted)
         .await
         .unwrap();
-    let held = |shared: &Shared| {
+    assert!(
+        backlog(shared)
+            .iter()
+            .any(|issue| issue.identifier == "ENG-1")
+    );
+
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("a-1", "ENG-1", "team-a", "started", 10)],
+    ));
+    super::reads::fetch_detail(shared, account, "a-1")
+        .await
+        .unwrap();
+
+    assert!(
+        backlog(shared)
+            .iter()
+            .all(|issue| issue.identifier != "ENG-1")
+    );
+}
+
+/// A full sync prunes only unseen rows within the range it covered.
+#[tokio::test(flavor = "multi_thread")]
+async fn full_syncs_prune_only_within_the_covered_timestamps() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![
+            issue("old", "ENG-1", "team-a", "unstarted", 1),
+            issue("middle", "ENG-2", "team-a", "unstarted", 15),
+            issue("new", "ENG-3", "team-a", "unstarted", 27),
+        ],
+    ));
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let held = || {
         backlog(shared)
             .into_iter()
             .map(|issue| issue.identifier)
             .collect::<Vec<_>>()
     };
-    assert!(held(shared).contains(&"ENG-2".to_owned()));
 
     let many = (10..610)
         .map(|n| {
@@ -211,7 +254,7 @@ async fn a_complete_sync_prunes_what_it_didnt_see_and_a_capped_one_doesnt() {
                 &format!("ENG-{n}"),
                 "team-a",
                 "unstarted",
-                20,
+                if n < 310 { 10 } else { 25 },
             )
         })
         .collect();
@@ -219,23 +262,173 @@ async fn a_complete_sync_prunes_what_it_didnt_see_and_a_capped_one_doesnt() {
     sync::sync(shared, account, LinearScope::Unstarted)
         .await
         .unwrap();
-    let after_capped = held(shared);
-    assert!(
-        after_capped.contains(&"ENG-2".to_owned()),
-        "a capped sync prunes nothing"
-    );
-    assert_eq!(after_capped.len(), 502);
+    let capped = held();
+    assert!(capped.contains(&"ENG-1".to_owned()));
+    assert!(!capped.contains(&"ENG-2".to_owned()));
+    assert!(capped.contains(&"ENG-3".to_owned()));
+    assert_eq!(capped.len(), 502);
 
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("a-1", "ENG-4", "team-a", "unstarted", 25)],
+    ));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    assert_eq!(held(), ["ENG-3", "ENG-4"]);
+    fake.seed(org("org-a", "Acme", "team-a", Vec::new()));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    assert_eq!(held(), [] as [String; 0]);
+}
+
+/// An earlier page cannot put back the issue fields held before a newer read.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_sync_page_preserves_the_newer_issue() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let renamed = issue("a-1", "ENG-1", "team-a", "started", 20);
+    fake.seed(org("org-a", "Acme", "team-a", vec![renamed]));
+    super::reads::write(
+        shared,
+        account,
+        "a-1",
+        json!({"title": "Renamed in Linear"}),
+    )
+    .await
+    .unwrap();
     fake.seed(org(
         "org-a",
         "Acme",
         "team-a",
         vec![issue("a-1", "ENG-1", "team-a", "unstarted", 1)],
     ));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, LinearScope::Window)
         .await
         .unwrap();
-    assert_eq!(held(shared), ["ENG-1"]);
+
+    let row = accounts::get(shared, account).unwrap();
+    let listed = super::cache::rows(shared, &[row], 0, None);
+    assert_eq!(
+        listed
+            .iter()
+            .find(|row| row.identifier == "ENG-1")
+            .unwrap()
+            .title,
+        "Renamed in Linear"
+    );
+    assert!(backlog(shared).iter().all(|row| row.identifier != "ENG-1"));
+}
+
+/// A detail read persists its row fields without writing the unused JSON.
+#[tokio::test(flavor = "multi_thread")]
+async fn fetching_details_does_not_store_the_full_payload() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    fake.describe("a-1", "full detail");
+    let found = super::reads::fetch_detail(shared, account, "a-1")
+        .await
+        .unwrap();
+    assert_eq!(found.description.as_deref(), Some("full detail"));
+    let cached = shared
+        .state
+        .store()
+        .read(|sql| {
+            Ok(sql.query_row(
+                "SELECT detail_json, detail_fetched_at FROM linear_issues WHERE id = 'a-1'",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                    ))
+                },
+            )?)
+        })
+        .unwrap();
+    assert_eq!(cached, (None, None));
+}
+
+/// A live lookup can resolve an identifier whose other cached match is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn cached_duplicates_do_not_refuse_a_unique_live_issue() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let acme = sign_in(shared, &fake, "org-a").await;
+    let bolt = sign_in(shared, &fake, "org-b").await;
+    sync::sync(shared, acme, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    sync::sync(shared, bolt, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    fake.seed(org("org-b", "Bolt", "team-b", Vec::new()));
+    assert!(super::reads::issue(shared, None, "ENG-1").await.is_ok());
+}
+
+/// The agent's Window list excludes cache entries obtained only through search.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_window_excludes_search_only_rows() {
+    use crate::control::ops::workspace::linear::Backend as _;
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Window)
+        .await
+        .unwrap();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("only-search", "ENG-42", "team-a", "started", 5)],
+    ));
+    super::reads::search(shared, "ENG-42", Some(account), None, false)
+        .await
+        .unwrap();
+
+    let listed = super::port::Daemon
+        .issues(shared, &account.to_string(), None, None, false)
+        .await
+        .unwrap();
+    assert!(listed.iter().any(|issue| issue.identifier == "ENG-1"));
+    assert!(listed.iter().all(|issue| issue.identifier != "ENG-42"));
+}
+
+/// A replacement viewer starts with only the cached rows and tables they can read.
+#[tokio::test(flavor = "multi_thread")]
+async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Window)
+        .await
+        .unwrap();
+    let mut replacement = org("org-a", "Acme", "team-a", Vec::new());
+    replacement.viewer = ("new-viewer".to_owned(), "New viewer".to_owned());
+    fake.seed(replacement);
+    assert_eq!(sign_in(shared, &fake, "org-a").await, account);
+
+    assert_eq!(
+        backlog(shared),
+        [] as [ensemblr_core::integrations::TrackerIssue; 0]
+    );
+    assert_eq!(
+        super::cache::found(shared, account, None),
+        [] as [ensemblr_linear::model::Issue; 0]
+    );
+    assert!(!sync::fresh(shared, account, LinearScope::Window));
+    assert_ne!(
+        super::cache::metadata(shared, account).map(|(tables, _)| tables.viewer.id),
+        Some("org-a-viewer".to_owned())
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -769,7 +769,7 @@ async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
             Ok(IntegrationsEvent::Notice { workspace, notice }) => {
                 IntegrationFeed::Notice { workspace, notice }
             }
-            Ok(IntegrationsEvent::Disconnected) => continue,
+            Ok(IntegrationsEvent::Disconnected | IntegrationsEvent::LinearChanged(_)) => continue,
             Err(error) => {
                 tracing::warn!(%error, "the integrations feed stopped");
                 return;

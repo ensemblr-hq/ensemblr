@@ -151,6 +151,9 @@ pub enum IntegrationsRequest {
         /// Refresh does.
         #[serde(default)]
         force: bool,
+        /// Reports narrowing in the reply without posting a notice.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
     /// `Integrations(LinearIssues)` (B).
@@ -178,6 +181,9 @@ pub enum IntegrationsRequest {
     LinearMetadata {
         /// The account.
         account: LinearAccountId,
+        /// Read from Linear even if the cached tables are fresh.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
     },
     /// The user's edit of an issue; any state, completed or canceled
     /// included → `Integrations(LinearIssue)` (B).
@@ -505,6 +511,11 @@ pub enum IntegrationsUpdate {
     Changed {
         /// All of it.
         info: IntegrationsInfo,
+    },
+    /// Linear’s issue cache changed.
+    LinearChanged {
+        /// Issues changed by writes through Ensemblr.
+        written: Vec<LinearIssueId>,
     },
     /// Something went differently: a fallback was used, an account
     /// narrowed a list, a team key is ambiguous.

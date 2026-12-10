@@ -218,13 +218,19 @@ impl Client {
     ///
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues(&self, filter: LinearFilter) -> Result<LinearList, ClientError> {
-        list(
-            self.integrations(IntegrationsRequest::LinearIssues {
-                filter,
-                force: false,
-            })
-            .await?,
-        )
+        self.read_linear_issues(filter, false, false).await
+    }
+
+    /// Reads the selected Linear scope without posting narrowed notices.
+    ///
+    /// # Errors
+    ///
+    /// Returns the account failure reported by the daemon.
+    pub async fn linear_issues_quiet(
+        &self,
+        filter: LinearFilter,
+    ) -> Result<LinearList, ClientError> {
+        self.read_linear_issues(filter, false, true).await
     }
 
     /// The same list, synced from Linear first though the cache is fresh.
@@ -236,10 +242,22 @@ impl Client {
         &self,
         filter: LinearFilter,
     ) -> Result<LinearList, ClientError> {
+        self.read_linear_issues(filter, true, false).await
+    }
+
+    /// Reads `filter`, optionally forcing a full sync or suppressing feed
+    /// notices. Returns the list with any narrowed account failures.
+    async fn read_linear_issues(
+        &self,
+        filter: LinearFilter,
+        force: bool,
+        quiet: bool,
+    ) -> Result<LinearList, ClientError> {
         list(
             self.integrations(IntegrationsRequest::LinearIssues {
                 filter,
-                force: true,
+                force,
+                quiet,
             })
             .await?,
         )
@@ -297,8 +315,22 @@ impl Client {
         &self,
         account: LinearAccountId,
     ) -> Result<LinearMetadata, ClientError> {
+        self.linear_metadata_with_refresh(account, false).await
+    }
+
+    /// Returns an account's teams, states, users, projects and labels.
+    /// With `force`, fetches the tables even if the cache is fresh.
+    ///
+    /// # Errors
+    ///
+    /// Returns the account or Linear failure reported by the daemon.
+    pub async fn linear_metadata_with_refresh(
+        &self,
+        account: LinearAccountId,
+        force: bool,
+    ) -> Result<LinearMetadata, ClientError> {
         match self
-            .integrations(IntegrationsRequest::LinearMetadata { account })
+            .integrations(IntegrationsRequest::LinearMetadata { account, force })
             .await?
         {
             IntegrationsResponse::LinearMetadata { metadata } => Ok(metadata),
@@ -370,6 +402,8 @@ impl Client {
 pub enum IntegrationsEvent {
     /// The keyring or an account changed: all of it.
     Changed(IntegrationsInfo),
+    /// Linear’s issue cache changed, with the ids written through Ensemblr.
+    LinearChanged(Vec<LinearIssueId>),
     /// Something went differently.
     Notice {
         /// The Workspace it is about, if one.
@@ -418,6 +452,9 @@ impl IntegrationsFeed {
                     Update::Integrations(IntegrationsUpdate::Changed { info }) => {
                         self.info.clone_from(&info);
                         return Ok(IntegrationsEvent::Changed(info));
+                    }
+                    Update::Integrations(IntegrationsUpdate::LinearChanged { written }) => {
+                        return Ok(IntegrationsEvent::LinearChanged(written));
                     }
                     Update::Integrations(IntegrationsUpdate::Notice { workspace, notice }) => {
                         return Ok(IntegrationsEvent::Notice { workspace, notice });

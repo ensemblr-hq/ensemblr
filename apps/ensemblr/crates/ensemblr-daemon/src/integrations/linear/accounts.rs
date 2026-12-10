@@ -108,11 +108,23 @@ pub(crate) fn by_organization(shared: &Shared, organization: &LinearOrganization
     .flatten()
 }
 
+/// Returns the gate that keeps operations on `account` from crossing a
+/// credential replacement or sign-out.
+pub(super) fn credentials(
+    shared: &Shared,
+    account: LinearAccountId,
+) -> std::sync::Arc<tokio::sync::RwLock<()>> {
+    std::sync::Arc::clone(
+        crate::state::lock(&shared.integrations.linear.credentials)
+            .entry(account)
+            .or_default(),
+    )
+}
+
 /// Writes `account` as connected: a new organization gets `account.id`,
 /// one already here keeps its id and gets the rest. The id it has.
 pub(crate) fn upsert(shared: &Shared, account: &Row) -> Result<LinearAccountId, StoreError> {
-    let existing = by_organization(shared, &account.organization).map(|held| held.id);
-    let id = existing.unwrap_or(account.id);
+    let id = by_organization(shared, &account.organization).map_or(account.id, |held| held.id);
     shared.state.store().local(|sql| {
         sql.execute(
             "INSERT INTO linear_accounts (id, organization_id, organization_name, url_key, \
@@ -166,20 +178,44 @@ pub(crate) fn require_reconnect(shared: &Shared, id: LinearAccountId) -> bool {
     changed
 }
 
+/// Disables `account` and clears its cache before writing a different
+/// viewer's credentials. The account stays disabled if installation stops.
+pub(super) fn prepare_replacement(
+    shared: &Shared,
+    account: LinearAccountId,
+) -> Result<(), StoreError> {
+    shared.state.store().local(|sql| {
+        sql.execute(
+            "UPDATE linear_accounts SET state = 'reconnect_required' WHERE id = ?1",
+            [account.to_string()],
+        )?;
+        clear_cache(sql, account)
+    })
+}
+
 /// Forgets `id`: its row, its tables, its cached issues and its source.
 pub(crate) fn delete(shared: &Shared, id: LinearAccountId) -> Result<(), StoreError> {
-    let id = id.to_string();
     shared.state.store().local(|sql| {
-        sql.execute("DELETE FROM linear_issues WHERE account = ?1", params![id])?;
+        clear_cache(sql, id)?;
         sql.execute(
-            "DELETE FROM linear_metadata WHERE account = ?1",
-            params![id],
+            "DELETE FROM linear_accounts WHERE id = ?1",
+            [id.to_string()],
         )?;
-        sql.execute(
-            "DELETE FROM tracker_sources WHERE source = ?1",
-            params![format!("linear:{id}")],
-        )?;
-        sql.execute("DELETE FROM linear_accounts WHERE id = ?1", params![id])?;
         Ok(())
     })
+}
+
+/// Clears the cached rows, tables and Backlog source for `account` in `sql`.
+fn clear_cache(
+    sql: &rusqlite::Transaction<'_>,
+    account: LinearAccountId,
+) -> Result<(), StoreError> {
+    let id = account.to_string();
+    sql.execute("DELETE FROM linear_issues WHERE account = ?1", [&id])?;
+    sql.execute("DELETE FROM linear_metadata WHERE account = ?1", [&id])?;
+    sql.execute(
+        "DELETE FROM tracker_sources WHERE source = ?1",
+        [format!("linear:{id}")],
+    )?;
+    Ok(())
 }
