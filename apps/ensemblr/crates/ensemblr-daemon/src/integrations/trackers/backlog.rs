@@ -46,14 +46,15 @@ pub(crate) struct Delta {
     pub(crate) upserts: Vec<TrackerIssue>,
     /// Issues gone.
     pub(crate) removed: Vec<TrackerKey>,
-    /// The sources whose standing changed.
-    pub(crate) freshness: Vec<SourceFreshness>,
+    /// Every source, when the set or any standing changed: the complete list
+    /// replaces the follower's, so a source that went is gone from it.
+    pub(crate) freshness: Option<Vec<SourceFreshness>>,
 }
 
 impl Delta {
     /// Whether nothing changed.
     pub(crate) fn is_empty(&self) -> bool {
-        self.upserts.is_empty() && self.removed.is_empty() && self.freshness.is_empty()
+        self.upserts.is_empty() && self.removed.is_empty() && self.freshness.is_none()
     }
 }
 
@@ -71,17 +72,27 @@ pub(crate) fn diff(old: &Snapshot, new: &Snapshot) -> Delta {
         .filter(|key| !new.issues.contains_key(*key))
         .cloned()
         .collect();
-    let freshness = new
-        .freshness
-        .iter()
-        .filter(|source| !old.freshness.contains(source))
-        .cloned()
-        .collect();
+    let freshness = (!same_sources(&old.freshness, &new.freshness)).then(|| new.freshness.clone());
     Delta {
         upserts,
         removed,
         freshness,
     }
+}
+
+/// Whether `old` and `new` hold the same sources in the same standing,
+/// whatever their order.
+///
+/// # Arguments
+///
+/// * `old` - The earlier list.
+/// * `new` - The later list.
+///
+/// # Returns
+///
+/// `true` when neither holds a source the other lacks.
+fn same_sources(old: &[SourceFreshness], new: &[SourceFreshness]) -> bool {
+    old.len() == new.len() && new.iter().all(|source| old.contains(source))
 }
 
 /// One Project as the Backlog sees it.
@@ -325,6 +336,8 @@ mod tests {
         TrackerKey,
     };
 
+    use ensemblr_protocol::{SourceFreshness, TrackerSource};
+
     use super::{Snapshot, Taker, ambiguous, diff, merge, taken_by};
 
     fn project(n: u128) -> ProjectId {
@@ -448,5 +461,39 @@ mod tests {
         assert_eq!(delta.upserts, [renamed]);
         assert_eq!(delta.removed, [two.key]);
         assert!(diff(&new, &new).is_empty());
+    }
+
+    /// The source of Project `n`'s repository, answered at `fetched_at`.
+    fn source(n: u128, fetched_at: i64) -> SourceFreshness {
+        SourceFreshness {
+            source: TrackerSource::Github {
+                project: project(n),
+                repo: None,
+            },
+            fetched_at: Some(fetched_at),
+            refreshing: false,
+            failure: None,
+            failure_since: None,
+        }
+    }
+
+    #[test]
+    fn a_delta_carries_the_complete_sources_when_one_changed_or_went() {
+        let held = |freshness| Snapshot {
+            issues: HashMap::new(),
+            freshness,
+        };
+        let both = held(vec![source(1, 5), source(2, 5)]);
+
+        assert!(diff(&both, &held(vec![source(2, 5), source(1, 5)])).is_empty());
+        assert_eq!(
+            diff(&both, &held(vec![source(1, 5)])).freshness,
+            Some(vec![source(1, 5)])
+        );
+        assert_eq!(diff(&both, &held(Vec::new())).freshness, Some(Vec::new()));
+        assert_eq!(
+            diff(&both, &held(vec![source(1, 6), source(2, 5)])).freshness,
+            Some(vec![source(1, 6), source(2, 5)])
+        );
     }
 }

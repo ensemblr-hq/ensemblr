@@ -465,3 +465,97 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
     });
     assert!(!model.connected(), "the feed, but no account");
 }
+
+/// A detail of `issue`, as the pane holds it, opened in `model`.
+fn open_in(model: &mut LinearModel, issue: TrackerIssue) {
+    use ensemblr_client::integrations::LinearIssueDetail;
+
+    model.open = Some(super::OpenIssue {
+        account: issue.account,
+        identifier: issue.identifier.clone(),
+    });
+    model.detail = Some(LinearIssueDetail {
+        issue,
+        state_id: String::new(),
+        state_name: String::new(),
+        description: None,
+        comments: Vec::new(),
+        cycle: None,
+        branch_name: None,
+    });
+}
+
+/// The titles of `model`'s shown rows.
+fn shown_titles(model: &LinearModel) -> Vec<String> {
+    model
+        .shown()
+        .into_iter()
+        .map(|row| row.title.clone())
+        .collect()
+}
+
+#[test]
+fn a_hit_fresher_than_its_row_replaces_it_and_an_older_hit_does_not() {
+    let mut model = LinearModel::default();
+    model.set_list(vec![issue("ENG-1", "2026-01-02T00:00:00Z")], Vec::new());
+    model.set_search("eng");
+    let mut newer = issue("ENG-1", "2026-01-03T00:00:00Z");
+    "Renamed upstream".clone_into(&mut newer.title);
+    model.set_found("eng", vec![newer]);
+    assert_eq!(shown_titles(&model), ["Renamed upstream"]);
+
+    let mut older = issue("ENG-1", "2026-01-01T00:00:00Z");
+    "Stale hit".clone_into(&mut older.title);
+    model.set_found("eng", vec![older]);
+    assert_eq!(shown_titles(&model), ["Title ENG-1"]);
+}
+
+#[test]
+fn the_open_detail_fresher_than_the_list_shows_in_place_before_the_filters() {
+    use super::StateKey;
+
+    let mut model = LinearModel::default();
+    model.set_list(
+        vec![
+            issue("ENG-1", "2026-01-01T00:00:00Z"),
+            issue("ENG-2", "2026-01-01T00:00:00Z"),
+        ],
+        Vec::new(),
+    );
+    let mut moved = issue("ENG-1", "2026-01-05T00:00:00Z");
+    moved.state = IssueState::Completed;
+    "Done now".clone_into(&mut moved.state_name);
+    open_in(&mut model, moved);
+    model.state = Some(StateKey::Named("Done now".to_owned()));
+
+    assert_eq!(shown_titles(&model), ["Title ENG-1"]);
+    model.state = None;
+    assert_eq!(shown_titles(&model), ["Title ENG-2", "Title ENG-1"]);
+}
+
+#[test]
+fn the_open_issue_outside_the_list_and_the_filters_is_still_shown_once() {
+    let mut model = LinearModel::default();
+    model.set_list(vec![issue("ENG-1", "2026-01-01T00:00:00Z")], Vec::new());
+    open_in(&mut model, issue("ENG-9", "2026-01-09T00:00:00Z"));
+    model.assignee = super::AssigneeFilter::Me;
+
+    assert_eq!(shown_titles(&model), ["Title ENG-9"]);
+    assert_eq!(model.open_index(), Some(0));
+}
+
+#[test]
+fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
+    let mut model = LinearModel {
+        loading: true,
+        refreshing: true,
+        failure: Some("offline".to_owned()),
+        ..LinearModel::default()
+    };
+    let rows = vec![issue("ENG-1", "2026-01-01T00:00:00Z")];
+
+    assert!(model.take_list(rows.clone(), Vec::new()));
+    assert!(!model.take_list(rows, Vec::new()));
+    assert!(model.loading && model.refreshing);
+    assert_eq!(model.failure.as_deref(), Some("offline"));
+}

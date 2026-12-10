@@ -12,6 +12,8 @@ The delta queries `issues` with `updatedAt >= since`, `includeArchived: true`, `
 
 The daemon remembers the later of Linear's request and complexity reset headers for each account. Calls during that interval are refused locally, and a delta skips the account. Quiet refreshes leave narrowed notices off the Integrations feed.
 
+The app's quiet reads show no spinner, leave a shown list in place when they fail, and ask for no editor tables and no search. They never replace the open issue while its editor is open or a Save is on its way, and they drop an answer that arrives after either began, since Save compares the fields with the issue held. The Board's feed sends the complete list of sources whenever any source or standing changed, and the app replaces the list it holds, so a signed-out source's banner goes (protocol 69).
+
 ## Consequences
 
 The Integrations feed batches cache changes by frame. It includes the ids of issues written through Ensemblr so the app can also refresh an open issue after a write. The visible timer refreshes the open detail even if the list has no changes, since a comment may leave the issue's update timestamp alone. The app preserves edits and skips detail reads during editing or saving.

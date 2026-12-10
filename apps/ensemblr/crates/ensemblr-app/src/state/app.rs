@@ -159,6 +159,11 @@ pub(crate) struct AppState {
     pub(super) secrets_dismissed: BTreeSet<WsKey>,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
+    /// The main window is the active window.
+    pub(super) window_active: bool,
+    /// The refresh a visible Linear view or Board gets, and which of the two
+    /// it is for (`state::refresh`).
+    pub(super) visible_refresh: Option<(View, Task<()>)>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The one-time Release cutover review (phase 17).

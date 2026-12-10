@@ -112,8 +112,9 @@ pub enum TrackersEvent {
         upserts: Vec<TrackerIssue>,
         /// Issues gone.
         removed: Vec<TrackerKey>,
-        /// The sources whose standing changed.
-        freshness: Vec<SourceFreshness>,
+        /// Every source, when the set or any standing changed: it replaces
+        /// the one held, so a source that went is gone.
+        freshness: Option<Vec<SourceFreshness>>,
     },
     /// The connection dropped; the next call subscribes again.
     Disconnected,

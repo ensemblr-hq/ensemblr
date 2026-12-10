@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
-use ensemblr_protocol::{IntegrationsUpdate, RequestId, SourceFreshness, TrackerSource, Update};
+use ensemblr_protocol::{IntegrationsUpdate, RequestId, SourceFreshness, Update};
 
 use super::backlog::Delta;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
@@ -39,10 +39,12 @@ struct Follower {
 struct Unsent {
     upserts: HashMap<TrackerKey, TrackerIssue>,
     removed: HashSet<TrackerKey>,
-    freshness: HashMap<TrackerSource, SourceFreshness>,
+    freshness: Option<Vec<SourceFreshness>>,
 }
 
 impl Unsent {
+    /// Folds `delta` into what is unsent: the latest of each issue, each
+    /// removal, and the latest complete list of sources.
     fn add(&mut self, delta: &Delta) {
         for issue in &delta.upserts {
             self.removed.remove(&issue.key);
@@ -52,20 +54,22 @@ impl Unsent {
             self.upserts.remove(key);
             self.removed.insert(key.clone());
         }
-        for source in &delta.freshness {
-            self.freshness.insert(source.source.clone(), source.clone());
+        if let Some(freshness) = &delta.freshness {
+            self.freshness = Some(freshness.clone());
         }
     }
 
+    /// Whether nothing is waiting to be sent.
     fn is_empty(&self) -> bool {
-        self.upserts.is_empty() && self.removed.is_empty() && self.freshness.is_empty()
+        self.upserts.is_empty() && self.removed.is_empty() && self.freshness.is_none()
     }
 
+    /// The one update that carries everything unsent.
     fn update(&self) -> Update {
         Update::Integrations(IntegrationsUpdate::Trackers {
             upserts: self.upserts.values().cloned().collect(),
             removed: self.removed.iter().cloned().collect(),
-            freshness: self.freshness.values().cloned().collect(),
+            freshness: self.freshness.clone(),
         })
     }
 }
@@ -141,8 +145,11 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::ProjectId;
     use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
-    use ensemblr_protocol::{IntegrationsUpdate, RequestId, ServerFrame, Update};
+    use ensemblr_protocol::{
+        IntegrationsUpdate, RequestId, ServerFrame, SourceFreshness, TrackerSource, Update,
+    };
 
     use super::Feed;
     use crate::hub::tests::subscriber;
@@ -184,6 +191,17 @@ mod tests {
         }
     }
 
+    /// The sources an update carries, if it carries any.
+    fn sources(frame: ServerFrame) -> Option<Vec<SourceFreshness>> {
+        match frame {
+            ServerFrame::Update {
+                update: Update::Integrations(IntegrationsUpdate::Trackers { freshness, .. }),
+                ..
+            } => freshness,
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn deltas_before_a_flush_fold_into_one_update_with_the_latest_of_each() {
         let feed = Feed::default();
@@ -205,6 +223,41 @@ mod tests {
         assert_eq!(upserts, [issue(1, "one again")]);
         assert_eq!(removed, [issue(2, "").key]);
         assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_latest_complete_sources_are_sent_even_when_they_are_none() {
+        let feed = Feed::default();
+        let (follower, mut received) = subscriber(1, 7, 8);
+        feed.follow(follower);
+        let source = SourceFreshness {
+            source: TrackerSource::Github {
+                project: ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
+                repo: None,
+            },
+            fetched_at: Some(5),
+            refreshing: false,
+            failure: None,
+            failure_since: None,
+        };
+
+        feed.put(&Delta {
+            freshness: Some(vec![source]),
+            ..Delta::default()
+        });
+        feed.put(&Delta {
+            freshness: Some(Vec::new()),
+            ..Delta::default()
+        });
+        assert!(!feed.flush());
+        assert_eq!(sources(received.try_recv().unwrap()), Some(Vec::new()));
+
+        feed.put(&Delta {
+            upserts: vec![issue(1, "one")],
+            ..Delta::default()
+        });
+        assert!(!feed.flush());
+        assert_eq!(sources(received.try_recv().unwrap()), None);
     }
 
     #[test]

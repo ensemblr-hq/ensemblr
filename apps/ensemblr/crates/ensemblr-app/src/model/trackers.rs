@@ -70,12 +70,14 @@ impl Backlog {
         self.revision += 1;
     }
 
-    /// A delta: issues new or changed, issues gone, sources' standing.
+    /// A delta: issues new or changed, issues gone, and every source when
+    /// the set or a standing changed, which replaces the sources held so a
+    /// source that went is gone.
     pub(crate) fn apply(
         &mut self,
         upserts: Vec<TrackerIssue>,
         removed: &[TrackerKey],
-        freshness: Vec<SourceFreshness>,
+        freshness: Option<Vec<SourceFreshness>>,
     ) {
         self.issues.retain(|issue| !removed.contains(&issue.key));
         for issue in upserts {
@@ -84,15 +86,8 @@ impl Backlog {
                 None => self.issues.push(issue),
             }
         }
-        for source in freshness {
-            match self
-                .freshness
-                .iter_mut()
-                .find(|held| held.source == source.source)
-            {
-                Some(held) => *held = source,
-                None => self.freshness.push(source),
-            }
+        if let Some(freshness) = freshness {
+            self.freshness = freshness;
         }
         self.forget_the_gone();
         self.revision += 1;

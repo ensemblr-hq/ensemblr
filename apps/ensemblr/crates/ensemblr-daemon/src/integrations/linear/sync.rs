@@ -423,7 +423,7 @@ mod tests {
             else {
                 panic!("expected Backlog freshness, got {frame:?}");
             };
-            assert!(freshness.iter().any(|source| source.refreshing));
+            assert!(freshness.iter().flatten().any(|source| source.refreshing));
             drop(held);
         };
         tokio::time::timeout(std::time::Duration::from_secs(5), async {

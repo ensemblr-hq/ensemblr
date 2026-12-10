@@ -2,7 +2,7 @@
 //! selection, detail and optimistic editor. I/O stays in `state::linear`.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
     LinearMetadata, LinearScope,
 };
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue,
+    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue, TrackerKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -233,6 +233,8 @@ pub(crate) struct LinearModel {
     pub(crate) loading: bool,
     /// Latest list request; older answers are ignored.
     pub(crate) list_request: u64,
+    /// Latest quiet list read; an older quiet answer is ignored.
+    pub(crate) quiet_request: u64,
     /// Latest detail request; older answers and images are ignored.
     pub(crate) detail_request: u64,
     /// Latest edit request; an older answer cannot replace a later edit.
@@ -295,12 +297,36 @@ impl LinearModel {
             .is_some_and(|info| !matches!(info.keyring, KeyringState::Unavailable { .. }))
     }
 
-    /// Takes a list answer, in the order the surface promises.
-    pub(crate) fn set_list(
+    /// Takes a list answer a request waited for, in the order the surface
+    /// promises, and ends the spinners that waited for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `issues` - The rows the daemon answered.
+    /// * `narrowed` - The organizations the read left out.
+    pub(crate) fn set_list(&mut self, issues: Vec<TrackerIssue>, narrowed: Vec<AccountFailure>) {
+        let _changed = self.take_list(issues, narrowed);
+        self.loading = false;
+        self.refreshing = false;
+        self.failure = None;
+    }
+
+    /// Takes a list answer in the order the surface promises and touches
+    /// nothing else: no spinner ends, no failure clears. A quiet read's way.
+    ///
+    /// # Arguments
+    ///
+    /// * `issues` - The rows the daemon answered.
+    /// * `narrowed` - The organizations the read left out.
+    ///
+    /// # Returns
+    ///
+    /// Whether the rows or the left-out organizations differ from the ones held.
+    pub(crate) fn take_list(
         &mut self,
         mut issues: Vec<TrackerIssue>,
         narrowed: Vec<AccountFailure>,
-    ) {
+    ) -> bool {
         issues.sort_by(order);
         for team in issues.iter().filter_map(|issue| {
             issue
@@ -312,11 +338,10 @@ impl LinearModel {
             self.known_teams.insert(id, KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
+        let changed = self.issues != issues || self.narrowed != narrowed;
         self.issues = issues;
         self.narrowed = narrowed;
-        self.loading = false;
-        self.refreshing = false;
-        self.failure = None;
+        changed
     }
 
     /// Takes an account's editor choices; its teams join the team filter.
@@ -489,21 +514,67 @@ impl LinearModel {
 
     /// Rows after this surface's Assignee and state choices, and the open
     /// issue in its place though they leave it out, so the list always
-    /// shows what the detail reads.
+    /// shows what the detail reads. Each issue is the freshest copy the
+    /// list, the search and the open detail hold.
     pub(crate) fn shown(&self) -> Vec<&TrackerIssue> {
-        let mut shown = self.filtered_rows();
-        let open = self
-            .detail
-            .as_ref()
-            .map(|detail| &detail.issue)
-            .filter(|issue| self.open.as_ref().is_some_and(|open| open.is(issue)));
-        if let Some(issue) = open
-            && !shown.iter().any(|row| row.key == issue.key)
+        let merged = self.merged_rows();
+        let mut shown = self.filtered_rows(&merged);
+        if let Some(open) = self.open_issue()
+            && !shown.iter().any(|row| row.key == open.key)
         {
+            let issue = merged
+                .iter()
+                .find(|row| row.key == open.key)
+                .copied()
+                .unwrap_or(open);
             let at = shown.partition_point(|row| order(row, issue).is_le());
             shown.insert(at, issue);
         }
         shown
+    }
+
+    /// The open detail's issue, while it is the one asked for.
+    fn open_issue(&self) -> Option<&TrackerIssue> {
+        self.detail
+            .as_ref()
+            .map(|detail| &detail.issue)
+            .filter(|issue| self.open.as_ref().is_some_and(|open| open.is(issue)))
+    }
+
+    /// Linear's hits for what the box holds now.
+    fn hits(&self) -> &[TrackerIssue] {
+        self.found
+            .as_ref()
+            .filter(|found| found.query == self.search)
+            .map(|found| found.issues.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// The list's rows, Linear's hits and the open detail's issue as one
+    /// set by issue key, each key's copy the one updated last (the list's
+    /// on a tie), in the list's order.
+    fn merged_rows(&self) -> Vec<&TrackerIssue> {
+        let mut at: HashMap<&TrackerKey, usize> = HashMap::new();
+        let mut rows: Vec<&TrackerIssue> = Vec::new();
+        for issue in self
+            .issues
+            .iter()
+            .chain(self.hits())
+            .chain(self.open_issue())
+        {
+            if let Some(&index) = at.get(&issue.key) {
+                if let Some(held) = rows.get_mut(index)
+                    && issue.updated_at > held.updated_at
+                {
+                    *held = issue;
+                }
+            } else {
+                at.insert(&issue.key, rows.len());
+                rows.push(issue);
+            }
+        }
+        rows.sort_by(|left, right| order(left, right));
+        rows
     }
 
     /// Whether the list the latest jump asked for has answered.
@@ -517,37 +588,19 @@ impl LinearModel {
         self.shown().iter().position(|issue| open.is(issue))
     }
 
-    /// The rows the search lets through: what the loaded list holds that
-    /// matches it, and Linear's hits for it that the list doesn't hold.
-    fn searched_rows(&self) -> Vec<&TrackerIssue> {
-        let hits = self
-            .found
-            .as_ref()
-            .filter(|found| found.query == self.search)
-            .map(|found| found.issues.as_slice())
-            .unwrap_or_default();
-        let from_linear = |issue: &TrackerIssue| hits.iter().any(|hit| hit.key == issue.key);
-        let mut rows: Vec<_> = self
-            .issues
+    /// The rows of `merged` the search, the state filter and the Assignee
+    /// filter let through: what matches the box's words, and Linear's hits
+    /// for them.
+    fn filtered_rows<'a>(&self, merged: &[&'a TrackerIssue]) -> Vec<&'a TrackerIssue> {
+        let hits: HashSet<&TrackerKey> = self.hits().iter().map(|hit| &hit.key).collect();
+        merged
             .iter()
+            .copied()
             .filter(|issue| {
-                self.search.is_empty() || from_linear(issue) || matches_search(&self.search, issue)
+                self.search.is_empty()
+                    || hits.contains(&issue.key)
+                    || matches_search(&self.search, issue)
             })
-            .collect();
-        let extra = hits
-            .iter()
-            .filter(|hit| !self.issues.iter().any(|issue| issue.key == hit.key))
-            .collect::<Vec<_>>();
-        if !extra.is_empty() {
-            rows.extend(extra);
-            rows.sort_by(|left, right| order(left, right));
-        }
-        rows
-    }
-
-    fn filtered_rows(&self) -> Vec<&TrackerIssue> {
-        self.searched_rows()
-            .into_iter()
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,

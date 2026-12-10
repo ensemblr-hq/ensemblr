@@ -531,7 +531,8 @@ pub enum IntegrationsUpdate {
         upserts: Vec<TrackerIssue>,
         /// Issues gone.
         removed: Vec<TrackerKey>,
-        /// The sources whose standing changed.
-        freshness: Vec<SourceFreshness>,
+        /// Every source, when the set or any standing changed: the whole
+        /// list replaces the follower's, so a source that went is gone.
+        freshness: Option<Vec<SourceFreshness>>,
     },
 }

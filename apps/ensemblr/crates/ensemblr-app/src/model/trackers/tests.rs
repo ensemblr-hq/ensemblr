@@ -332,7 +332,7 @@ fn deltas_change_issues_in_place_and_drop_a_gone_selection() {
     backlog.apply(
         vec![renamed.clone(), github(8, "2026-10-27")],
         &[gone],
-        vec![source(1, Some(9), None)],
+        Some(vec![source(1, Some(9), None)]),
     );
 
     assert!(backlog.revision() > first);
@@ -340,6 +340,28 @@ fn deltas_change_issues_in_place_and_drop_a_gone_selection() {
     assert_eq!(backlog.issue(&renamed.key).unwrap().title, "Renamed");
     assert_eq!(backlog.selected, None);
     assert_eq!(backlog.freshness()[0].fetched_at, Some(9));
+}
+
+#[test]
+fn a_complete_list_of_sources_replaces_the_held_ones_and_none_keeps_them() {
+    let mut backlog = Backlog::default();
+    backlog.reset(
+        issues(),
+        vec![
+            source(1, Some(1), Some(SourceProblem::GhNotAuthenticated)),
+            source(2, Some(1), None),
+        ],
+    );
+
+    backlog.apply(Vec::new(), &[], None);
+    assert_eq!(backlog.freshness().len(), 2);
+
+    backlog.apply(Vec::new(), &[], Some(vec![source(2, Some(3), None)]));
+    assert_eq!(backlog.freshness(), [source(2, Some(3), None)]);
+    assert!(!stale(backlog.freshness()));
+
+    backlog.apply(Vec::new(), &[], Some(Vec::new()));
+    assert_eq!(backlog.freshness(), []);
 }
 
 #[test]

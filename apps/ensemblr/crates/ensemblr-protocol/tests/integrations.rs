@@ -67,7 +67,7 @@ fn answers_updates_and_failures_carry_their_tags() {
             repo: "o/n".to_owned(),
             number: 3,
         }],
-        freshness: Vec::new(),
+        freshness: Some(Vec::new()),
     }));
     assert_eq!(json["integrations"], "trackers");
     let json = round_trip(&Failure::Integrations(
