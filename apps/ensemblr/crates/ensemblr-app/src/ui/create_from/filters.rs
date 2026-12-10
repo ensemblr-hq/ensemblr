@@ -133,6 +133,20 @@ impl CreateFrom {
             .then_some(remembered)
     }
 
+    /// Forgets the stored Linear project once the Backlog has loaded and the
+    /// choices no longer hold it, so an issue that brings the project back
+    /// doesn't silently narrow the rows again. `cx` updates the app.
+    pub(super) fn forget_missing_linear_project(&self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let missing = app.trackers.backlog.loaded
+            && app.create_from.linear_project.is_some()
+            && self.linear_project(cx).is_none();
+        if missing {
+            self.app
+                .update(cx, |app, _| app.create_from.linear_project = None);
+        }
+    }
+
     /// Builds the Issues Refresh button using the Backlog's state in `cx`.
     fn refresh_issues(&self, cx: &App) -> AnyElement {
         let app = self.app.clone();

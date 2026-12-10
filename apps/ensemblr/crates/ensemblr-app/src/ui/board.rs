@@ -126,7 +126,8 @@ impl BoardView {
     }
 
     /// Rebuilds the columns and remeasures the cards when the store in `cx`
-    /// changes, or with `force` when the filter or facet changes.
+    /// changes, or with `force` when the filter or facet changes. A selected
+    /// Tracker issue the filters or the facet now hide is no longer selected.
     fn refresh(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let backlog = &app.trackers.backlog;
@@ -151,10 +152,24 @@ impl BoardView {
             &self.filter_text,
             &app.linear().me(),
         );
+        let selection_hidden = backlog.selected.as_ref().is_some_and(|key| {
+            !issues.iter().any(|index| {
+                backlog
+                    .issues()
+                    .get(*index)
+                    .is_some_and(|issue| issue.key == *key)
+            })
+        });
         self.columns = board::with_issues(columns, &issues);
         self.revision = Some(revision);
         for list in &self.lists {
             list.remeasure();
+        }
+        if selection_hidden {
+            self.app.update(cx, |app, cx| {
+                app.trackers.backlog.selected = None;
+                cx.notify();
+            });
         }
     }
 

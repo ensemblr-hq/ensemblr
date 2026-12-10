@@ -211,6 +211,7 @@ fn summary() -> WorkspaceSummary {
         children: Vec::new(),
         asked_from_another_machine: false,
         running: Vec::new(),
+        linear_issue: None,
     }
 }
 

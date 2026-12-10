@@ -204,17 +204,6 @@ impl IssuePicker {
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.project = Some(id);
-                                if picker.selected.as_ref().is_some_and(|key| {
-                                    picker
-                                        .app
-                                        .read(cx)
-                                        .trackers
-                                        .backlog
-                                        .issue(key)
-                                        .is_none_or(|issue| !issue.takers.contains(&id))
-                                }) {
-                                    picker.selected = None;
-                                }
                                 picker.keep_selection(cx);
                                 cx.notify();
                             });

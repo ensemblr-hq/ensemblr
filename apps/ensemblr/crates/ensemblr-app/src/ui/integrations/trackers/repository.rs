@@ -1,6 +1,8 @@
 //! Which repository takes an issue that several can: the repositories
 //! that take it, Cancel and Create, and nothing else.
 
+use std::cell::Cell;
+
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
@@ -49,10 +51,32 @@ pub(crate) struct RepositoryChoice {
     app: Entity<AppState>,
     target: Target,
     chosen: Option<ProjectId>,
+    submitted: Cell<bool>,
     _app_changed: Subscription,
 }
 
 impl RepositoryChoice {
+    /// Ends the Linear view's opening mark of the issue when the dialog goes
+    /// without a Create: Cancel, Escape or a click outside. `cx` updates the
+    /// app.
+    fn closed(&mut self, cx: &mut App) {
+        let Target::Linear {
+            account,
+            identifier,
+            ..
+        } = &self.target
+        else {
+            return;
+        };
+        if self.submitted.get() {
+            return;
+        }
+        let (account, identifier) = (*account, identifier.clone());
+        self.app.update(cx, |app, cx| {
+            app.finish_opening_linear_issue(account, &identifier, cx);
+        });
+    }
+
     /// The Projects that take the issue, in the sidebar's order.
     fn takers(&self, cx: &App) -> Vec<(ProjectId, SharedString)> {
         let app = self.app.read(cx);
@@ -92,6 +116,7 @@ impl RepositoryChoice {
                 if !projects.contains(&project) {
                     return;
                 }
+                self.submitted.set(true);
                 let (account, identifier) = (*account, identifier.clone());
                 self.app.update(cx, |app, cx| {
                     app.work_on_linear_issue_in(account, identifier, project, handle, cx);
@@ -116,8 +141,10 @@ pub(super) fn show(
             app: app.clone(),
             target,
             chosen: None,
+            submitted: Cell::new(false),
             _app_changed: cx.observe(app, |_, _, cx| cx.notify()),
         };
+        cx.on_release(RepositoryChoice::closed).detach();
         choice.chosen = match &choice.target {
             Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
             Target::Linear { .. } => choice.takers(cx).first().map(|(id, _)| *id),
@@ -397,7 +424,7 @@ mod tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.debug_bounds(row(1)).is_some()
         });
-        window.update(|_, cx| assert!(!app.read(cx).linear().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
         assert!(window.debug_bounds(row(3)).is_some());
         assert!(window.debug_bounds(row(2)).is_none());
         assert_eq!(asked_linear(&fake).len(), 1, "only the first ask");
@@ -409,11 +436,42 @@ mod tests {
         window.simulate_event(KeyUpEvent {
             keystroke: Keystroke::parse("enter").expect("Enter is a valid keystroke"),
         });
-        crate::ui::chat::view::tests::settle(window, |_| asked_linear(&fake).len() >= 3);
+        crate::ui::chat::view::tests::settle(window, |_| asked_linear(&fake).len() >= 2);
         let asked = asked_linear(&fake);
-        assert_eq!(asked[2]["work_dir"], "/home/you/code/weho");
+        assert_eq!(asked.len(), 2, "the chosen checkout is the second ask");
+        assert!(asked[0]["work_dir"].is_null());
+        assert_eq!(asked[1]["work_dir"], "/home/you/code/weho");
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert!(window.debug_bounds(row(3)).is_none(), "the chooser closed");
+    }
+
+    /// Checks that closing the Linear chooser without a Create ends the
+    /// issue's opening mark, which the open chooser keeps.
+    #[gpui::test]
+    fn closing_the_linear_chooser_without_creating_ends_the_opening(cx: &mut TestAppContext) {
+        let fake = linear_daemon();
+        let (app, _runtime, window) = super::super::connected(&fake, cx);
+        wait_until_projects(&app, window);
+        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+        window.update(|window, cx| {
+            let handle = window.window_handle();
+            app.update(cx, |app, cx| {
+                app.work_on_linear_issue(account, "ENG-1".to_owned(), handle, cx);
+            });
+        });
+        let row = format!("choose-repository-{}", project_id(1)).leak() as &'static str;
+        crate::ui::chat::view::tests::settle(window, |cx| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.debug_bounds(row).is_some()
+        });
+        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
+
+        window.simulate_keystrokes("escape");
+        crate::ui::chat::view::tests::settle(window, |cx| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|_, cx| !app.read(cx).linear().is_opening(account, "ENG-1"))
+        });
+        assert_eq!(asked_linear(&fake).len(), 1, "no second ask");
     }
 
     /// The asks for a Linear issue's Workspace that `fake` has had.

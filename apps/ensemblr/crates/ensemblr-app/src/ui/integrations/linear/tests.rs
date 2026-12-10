@@ -76,6 +76,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
             state_name: "In Progress".to_owned(),
             description: None,
             comments: Vec::new(),
+            comments_incomplete: false,
             cycle: None,
             branch_name: None,
         }),
@@ -114,12 +115,18 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
     use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::integrations::LinearAccountId;
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    };
+    use ensemblr_core::Lifecycle;
+    use ensemblr_core::integrations::{
+        LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    };
     use gpui::AppContext as _;
 
     use super::LinearView;
     use crate::model::linear::LinearModel;
-    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::model::workspaces::testing::{project, workspace};
     use crate::state::app::{AppState, Feed};
     use crate::state::layout::Layout;
     use crate::strings::integrations::{linear as words, trackers};
@@ -143,37 +150,63 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     let button = |cx: &mut gpui::VisualTestContext| {
         view.read_with(cx, |view, cx| view.workspace_button(account, "ENG-1", cx))
     };
-    let held_by = |workspace, opening: bool| LinearModel {
-        opened: [((account, "ENG-1".to_owned()), workspace)].into(),
+    let model = |opening: bool| LinearModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            linear: vec![LinearAccountInfo {
+                id: account,
+                organization: LinearOrganizationId::new("org-a"),
+                organization_name: "Acme".to_owned(),
+                url_key: "acme".to_owned(),
+                viewer_id: "user-ada".to_owned(),
+                viewer_name: "Ada".to_owned(),
+                state: LinearAccountState::Connected,
+            }],
+            infisical: Vec::new(),
+        }),
         opening: opening
             .then(|| (account, "ENG-1".to_owned()))
             .into_iter()
             .collect(),
         ..LinearModel::default()
     };
+    let made_from_eng_1 = |lifecycle| {
+        let mut summary = workspace(1, 1, "w");
+        summary.lifecycle = lifecycle;
+        summary.linear_issue = Some(Box::new(LinearIssueRef {
+            organization: LinearOrganizationId::new("org-a"),
+            issue: LinearIssueId::new("i-1"),
+            identifier: "ENG-1".to_owned(),
+            team: LinearTeamId::new("team-a"),
+        }));
+        Feed::Event(WorkspacesEvent::WorkspaceChanged(summary))
+    };
 
+    app.update(cx, |app, cx| app.set_linear_fixture(model(false), cx));
     assert_eq!(button(cx), (words::NEW_WORKSPACE.get(), false));
 
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(held_by(workspace_id(1), false), cx);
+        app.receive(made_from_eng_1(Lifecycle::Live), cx);
     });
     assert_eq!(
         button(cx),
         (words::OPEN_WORKSPACE.get(), false),
-        "a live Workspace holds the issue"
+        "a live Workspace the app lists was made from the issue"
     );
 
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(held_by(workspace_id(9), false), cx);
+        app.receive(made_from_eng_1(Lifecycle::Archived), cx);
     });
     assert_eq!(
         button(cx),
         (words::NEW_WORKSPACE.get(), false),
-        "the Workspace the daemon answered with is gone"
+        "an archived Workspace doesn't hold the issue"
     );
 
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(held_by(workspace_id(1), true), cx);
+        app.receive(made_from_eng_1(Lifecycle::Live), cx);
+        app.set_linear_fixture(model(true), cx);
     });
     assert_eq!(
         button(cx),
@@ -219,6 +252,7 @@ fn a_blank_description_is_no_description() {
         state_name: "Canceled".to_owned(),
         description: None,
         comments: Vec::new(),
+        comments_incomplete: false,
         cycle: None,
         branch_name: None,
     };

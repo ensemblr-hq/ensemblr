@@ -6,10 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearScope,
+    AccountFailure, IntegrationsInfo, KeyringState, LinearAccountState, LinearFilter,
+    LinearIssueDetail, LinearMetadata, LinearScope,
 };
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue, TrackerKey,
 };
@@ -204,6 +203,10 @@ pub(crate) struct LinearModel {
     pub(crate) listed: u64,
     /// The merged rows, sorted newest first.
     pub(crate) issues: Vec<TrackerIssue>,
+    /// Accounts the last read that asked Linear left out for a problem that
+    /// may pass, whose rows stayed on the list; a cache-only read keeps
+    /// them too, until a read that asks Linear says otherwise.
+    pub(crate) kept: BTreeSet<LinearAccountId>,
     /// Accounts a read left out.
     pub(crate) narrowed: Vec<AccountFailure>,
     /// The issue open in the detail pane.
@@ -268,9 +271,6 @@ pub(crate) struct LinearModel {
     /// The issues, by account and identifier, whose Workspace the daemon is
     /// making or opening for the New Workspace button.
     pub(crate) opening: BTreeSet<(LinearAccountId, String)>,
-    /// The Workspace the daemon answered with for an issue, by account and
-    /// identifier, since the app started.
-    pub(crate) opened: BTreeMap<(LinearAccountId, String), WorkspaceId>,
     /// A linked issue for a snapshot whose offline state has no detail
     /// subscription.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -284,22 +284,93 @@ impl LinearModel {
         self.opening.contains(&(account, identifier.to_owned()))
     }
 
-    /// The Workspace the daemon opened for `identifier` in `account`, if one
-    /// was answered since the app started.
-    pub(crate) fn opened_workspace(
-        &self,
-        account: LinearAccountId,
-        identifier: &str,
-    ) -> Option<WorkspaceId> {
-        self.opened.get(&(account, identifier.to_owned())).copied()
-    }
-
     /// Whether a Linear account is on this computer, signed in or due to
     /// sign in again: the sidebar's Linear row shows then.
     pub(crate) fn connected(&self) -> bool {
         self.info
             .as_ref()
             .is_some_and(|info| !info.linear.is_empty())
+    }
+
+    /// Whether at least one Linear account works now: an account that must
+    /// sign in again is on this computer but reads nothing.
+    pub(crate) fn any_connected(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| {
+            info.linear
+                .iter()
+                .any(|account| account.state == LinearAccountState::Connected)
+        })
+    }
+
+    /// Whether rows, a detail or a hit of `account` may be shown: it is
+    /// connected, or no account is meant, or the accounts aren't known yet.
+    /// An answer for an account that signed out or must sign in again is
+    /// refused by it.
+    pub(crate) fn allows(&self, account: Option<LinearAccountId>) -> bool {
+        let (Some(info), Some(account)) = (&self.info, account) else {
+            return true;
+        };
+        info.linear
+            .iter()
+            .any(|held| held.id == account && held.state == LinearAccountState::Connected)
+    }
+
+    /// Whether the accounts are unknown yet or `account` is one of them,
+    /// connected or not.
+    fn has(&self, account: LinearAccountId) -> bool {
+        self.info
+            .as_ref()
+            .is_none_or(|info| info.linear.iter().any(|held| held.id == account))
+    }
+
+    /// Takes the accounts the daemon reports. What belongs to an account
+    /// that is gone or must sign in again goes: its rows and search hits,
+    /// the issue open in the pane, and, for a signed-out account, the
+    /// organization filter naming it. Answers on their way for it are
+    /// refused by `allows` and `take_list`.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - The accounts and keyring state, as the integrations feed says.
+    pub(crate) fn set_info(&mut self, info: IntegrationsInfo) {
+        self.info = Some(info);
+        let issues = std::mem::take(&mut self.issues);
+        self.issues = issues
+            .into_iter()
+            .filter(|row| self.allows(row.account))
+            .collect();
+        let narrowed = std::mem::take(&mut self.narrowed);
+        self.narrowed = narrowed
+            .into_iter()
+            .filter(|failure| self.has(failure.account))
+            .collect();
+        if let Some(mut found) = self.found.take() {
+            found.issues.retain(|row| self.allows(row.account));
+            self.found = Some(found);
+        }
+        if self
+            .filter
+            .account
+            .is_some_and(|account| !self.has(account))
+        {
+            self.filter.account = None;
+            self.filter.team = None;
+        }
+        let detail_lost = self
+            .detail
+            .as_ref()
+            .is_some_and(|detail| !self.allows(detail.issue.account));
+        let open_lost = self
+            .open
+            .as_ref()
+            .is_some_and(|open| !self.allows(open.account));
+        if detail_lost || open_lost {
+            self.detail_request = self.detail_request.wrapping_add(1);
+            self.detail = None;
+            self.open = None;
+            self.editing = false;
+            self.loading = false;
+        }
     }
 
     /// Who the user is signed in to Linear as, for "assigned to me".
@@ -338,6 +409,7 @@ impl LinearModel {
     /// * `narrowed` - The organizations the read left out.
     pub(crate) fn set_list(&mut self, issues: Vec<TrackerIssue>, narrowed: Vec<AccountFailure>) {
         let _changed = self.take_list(issues, narrowed);
+        self.kept.clear();
         self.loading = false;
         self.refreshing = false;
         self.failure = None;
@@ -357,8 +429,10 @@ impl LinearModel {
     pub(crate) fn take_list(
         &mut self,
         mut issues: Vec<TrackerIssue>,
-        narrowed: Vec<AccountFailure>,
+        mut narrowed: Vec<AccountFailure>,
     ) -> bool {
+        issues.retain(|row| self.allows(row.account));
+        narrowed.retain(|failure| self.has(failure.account));
         issues.sort_by(order);
         for team in issues.iter().filter_map(|issue| {
             issue

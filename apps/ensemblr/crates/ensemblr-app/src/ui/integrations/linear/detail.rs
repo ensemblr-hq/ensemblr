@@ -178,7 +178,7 @@ impl LinearView {
 
     /// The workspace button's words for `identifier` in `account` and whether
     /// it is disabled: Creating Workspace… from the click to the answer, Open
-    /// Workspace while a live Workspace the daemon answered with holds the
+    /// Workspace while a live Workspace the app lists was made from the
     /// issue, New Workspace otherwise.
     pub(super) fn workspace_button(
         &self,
@@ -190,10 +190,7 @@ impl LinearView {
         if app.linear().is_opening(account, identifier) {
             return (trackers::CREATING.get(), true);
         }
-        let holds = app
-            .linear()
-            .opened_workspace(account, identifier)
-            .is_some_and(|workspace| app.store().live().any(|live| live.id == workspace));
+        let holds = app.live_linear_workspace(account, identifier).is_some();
         (
             if holds {
                 words::OPEN_WORKSPACE.get()

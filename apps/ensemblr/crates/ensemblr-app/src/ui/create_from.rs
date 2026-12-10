@@ -321,6 +321,7 @@ impl CreateFrom {
     /// so typing an ID and pressing Enter acts on the match.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
         self.made_at = revisions(&self.app, cx);
+        self.forget_missing_linear_project(cx);
         let rows = self.lines(cx);
         if reset {
             self.selected = Selection::First;

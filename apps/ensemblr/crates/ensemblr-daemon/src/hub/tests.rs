@@ -56,6 +56,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             children: Vec::new(),
             asked_from_another_machine: false,
             running: Vec::new(),
+            linear_issue: None,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,

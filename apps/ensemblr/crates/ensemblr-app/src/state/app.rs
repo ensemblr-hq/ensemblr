@@ -564,7 +564,8 @@ impl AppState {
         cx.notify();
     }
 
-    /// Moves the Board's selection to `workspace`.
+    /// Moves the Board's selection to `workspace`; a Workspace card takes
+    /// the selection from a Tracker issue.
     pub(crate) fn set_cursor(
         &mut self,
         workspace: Option<WorkspaceId>,
@@ -573,6 +574,9 @@ impl AppState {
         let workspace = workspace.map(|id| self.key(id));
         if self.cursor != workspace {
             self.cursor = workspace;
+            if workspace.is_some() {
+                self.trackers.backlog.selected = None;
+            }
             cx.notify();
         }
     }

@@ -4,7 +4,9 @@
 //! daemon's push and when the editor closes.
 
 use ensemblr_client::ClientError;
-use ensemblr_client::integrations::{LinearIssueDetail, LinearList, LinearProblem};
+use std::collections::BTreeSet;
+
+use ensemblr_client::integrations::{LinearComment, LinearIssueDetail, LinearList, LinearProblem};
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
@@ -112,10 +114,12 @@ impl AppState {
     }
 
     /// Takes the refreshed `list` and notifies `cx` if it changed.
-    /// A `cache_only` answer keeps the exclusions from the last read. An
-    /// answer that asks Linear keeps the rows shown of an account it left
-    /// out for a problem that may pass, which is every one but a sign-in
-    /// that must be redone.
+    /// A `cache_only` answer keeps the exclusions from the last read, and
+    /// hides the rows of an excluded account unless the last answer that
+    /// asked Linear kept them. An answer that asks Linear keeps the rows
+    /// shown of an account it left out for a problem that may pass, which
+    /// is every one but a sign-in that must be redone, and remembers which
+    /// accounts that was.
     fn take_quiet_linear_list(
         &mut self,
         mut list: LinearList,
@@ -123,22 +127,27 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         if cache_only {
-            for failure in &self.linear.narrowed {
-                if !list
-                    .narrowed
-                    .iter()
-                    .any(|row| row.account == failure.account)
-                {
-                    list.narrowed.push(failure.clone());
-                }
-            }
+            let carried: Vec<_> = self
+                .linear
+                .narrowed
+                .iter()
+                .filter(|failure| {
+                    !list
+                        .narrowed
+                        .iter()
+                        .any(|row| row.account == failure.account)
+                })
+                .cloned()
+                .collect();
+            list.narrowed.extend(carried);
             list.issues.retain(|row| {
-                !list
-                    .narrowed
-                    .iter()
-                    .any(|failure| Some(failure.account) == row.account)
+                !list.narrowed.iter().any(|failure| {
+                    Some(failure.account) == row.account
+                        && !self.linear.kept.contains(&failure.account)
+                })
             });
         } else {
+            let mut kept = BTreeSet::new();
             for failure in &list.narrowed {
                 let answered = list
                     .issues
@@ -147,14 +156,17 @@ impl AppState {
                 if failure.problem == LinearProblem::ReconnectRequired || answered {
                     continue;
                 }
-                list.issues.extend(
-                    self.linear
-                        .issues
-                        .iter()
-                        .filter(|row| row.account == Some(failure.account))
-                        .cloned(),
-                );
+                kept.insert(failure.account);
+                let held: Vec<_> = self
+                    .linear
+                    .issues
+                    .iter()
+                    .filter(|row| row.account == Some(failure.account))
+                    .cloned()
+                    .collect();
+                list.issues.extend(held);
             }
+            self.linear.kept = kept;
         }
         if self.linear.take_list(list.issues, list.narrowed) {
             cx.notify();
@@ -217,18 +229,22 @@ impl AppState {
     }
 
     /// Shows `fresh` in the detail pane if it differs from the detail held,
-    /// reading only the images not yet held. An answer with fewer comments
-    /// than the pane shows is taken to have lost a later page of them, so
-    /// the comments shown stay.
+    /// reading only the images not yet held. A complete answer is shown as
+    /// returned, so a deleted comment goes. An answer that says more
+    /// comments follow is merged with the comments shown, by comment id.
+    /// An answer for an account that can no longer be read is dropped.
     fn take_fresh_linear_detail(
         &mut self,
         mut fresh: LinearIssueDetail,
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
+        if !self.linear.allows(fresh.issue.account) {
+            return;
+        }
         if let Some(held) = &self.linear.detail {
-            if held.comments.len() > fresh.comments.len() {
-                fresh.comments.clone_from(&held.comments);
+            if fresh.comments_incomplete {
+                fresh.comments = merge_comments(&held.comments, fresh.comments);
             }
             if *held == fresh {
                 return;
@@ -238,4 +254,17 @@ impl AppState {
         self.load_linear_assets(&fresh, request, false, cx);
         cx.notify();
     }
+}
+
+/// `held` and `fresh` as one list, oldest first: a comment in both is the
+/// fresh one, and one only in `held` stays.
+fn merge_comments(held: &[LinearComment], fresh: Vec<LinearComment>) -> Vec<LinearComment> {
+    let kept: Vec<LinearComment> = held
+        .iter()
+        .filter(|comment| !fresh.iter().any(|new| new.id == comment.id))
+        .cloned()
+        .collect();
+    let mut merged: Vec<LinearComment> = kept.into_iter().chain(fresh).collect();
+    merged.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    merged
 }

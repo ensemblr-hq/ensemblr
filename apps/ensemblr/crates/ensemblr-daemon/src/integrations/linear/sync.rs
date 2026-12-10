@@ -365,6 +365,23 @@ async fn read_delta(
     Ok(changed)
 }
 
+/// Whether the account has a delta range it has not finished reading. A
+/// scheduled read finishes it before a due full sync may drop its cursor,
+/// or a bulk change older than the cursor hides the changes that follow it.
+async fn draining(shared: &Shared, account: LinearAccountId) -> bool {
+    delta_state(shared, account)
+        .lock()
+        .await
+        .continuation
+        .is_some()
+}
+
+#[cfg(test)]
+/// Makes the account's Backlog scope stale, as [`STALE`] idle minutes would.
+pub(super) fn expire(shared: &Shared, account: LinearAccountId) {
+    lock(&shared.integrations.linear.synced).insert((account, LinearScope::Unstarted), None);
+}
+
 #[cfg(test)]
 /// Sets the account's newest applied update to `at`, as an earlier delta would have.
 pub(super) async fn set_watermark(shared: &Shared, account: LinearAccountId, at: DateTime<Utc>) {
@@ -378,8 +395,8 @@ pub(super) async fn make_delta_due(shared: &Shared, account: LinearAccountId) {
 }
 
 /// Refreshes the requested scope across accounts in parallel. Returns each
-/// account's read source or failure. Fresh scopes use the delta unless
-/// `force` is set.
+/// account's read source or failure. Fresh scopes, and accounts with an
+/// unfinished delta range, use the delta unless `force` is set.
 pub(super) async fn each(
     shared: &Arc<Shared>,
     accounts: &[LinearAccountId],
@@ -395,7 +412,7 @@ pub(super) async fn each(
                 forced(&shared, account, scope)
                     .await
                     .map(|_| ReadSource::Remote)
-            } else if fresh(&shared, account, scope) {
+            } else if fresh(&shared, account, scope) || draining(&shared, account).await {
                 Ok(delta(&shared, account).await)
             } else {
                 sync(&shared, account, scope)

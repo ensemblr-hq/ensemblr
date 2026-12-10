@@ -10,7 +10,7 @@ use ensemblr_core::integrations::{
     TrackerKey,
 };
 use ensemblr_linear::assets::strip_signatures_in;
-use ensemblr_linear::model::{Issue, IssueDetail, IssueUpdate, Metadata, SearchIssues};
+use ensemblr_linear::model::{Issue, IssueDetail, IssueUpdate, Metadata, Nodes, SearchIssues};
 use ensemblr_linear::queries;
 use ensemblr_protocol::{
     AccountFailure, Assignee, Failure, IntegrationsFailure, IntegrationsNotice,
@@ -346,6 +346,7 @@ pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> LinearIssueDe
             .as_deref()
             .map(|text| strip_signatures_in(text, &host)),
         comments,
+        comments_incomplete: found.comments.as_ref().is_some_and(Nodes::has_next_page),
         cycle: found.cycle.as_ref().and_then(|cycle| {
             cycle
                 .name

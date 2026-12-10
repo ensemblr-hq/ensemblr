@@ -129,7 +129,7 @@ impl AppState {
                 match answer {
                     Ok(info) => {
                         app.linear.failure = None;
-                        app.linear.info = Some(info);
+                        app.linear.set_info(info);
                     }
                     Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
                 }

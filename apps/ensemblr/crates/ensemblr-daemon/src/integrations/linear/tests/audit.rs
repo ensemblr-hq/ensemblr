@@ -213,6 +213,39 @@ async fn a_full_sync_drops_an_unfinished_delta_cursor() {
     assert_eq!(restarted["since"], since);
 }
 
+/// A due full sync waits while a delta range is unfinished, so a bulk change
+/// older than the cursor can't hide the archive that follows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_due_full_sync_waits_for_an_unfinished_delta_range() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let now = Utc::now();
+    let stamp = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::Millis, true);
+    let mut cached = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
+    cached.updated_at = stamp(now - Duration::from_mins(2));
+    fake.seed(org("org-a", "Acme", "team-a", vec![cached.clone()]));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let mut issues = recent_issues(201, now - Duration::from_mins(1));
+    cached.updated_at = stamp(now);
+    issues.push(cached);
+    fake.seed(org("org-a", "Acme", "team-a", issues));
+    fake.archive("org-a", "a-1");
+    linear::refresh(shared, false).await;
+    assert!(backlog(shared).iter().any(|row| row.identifier == "ENG-1"));
+
+    sync::expire(shared, account);
+    sync::make_delta_due(shared, account).await;
+    let start = fake.requests().len();
+    linear::refresh(shared, false).await;
+
+    let resumed = deltas(fake.requests()[start..].to_vec());
+    assert!(!resumed.first().unwrap().variables["after"].is_null());
+    assert!(backlog(shared).iter().all(|row| row.identifier != "ENG-1"));
+}
+
 /// A delta that follows a long idle spell starts at the watermark, so an
 /// archive older than any floor still reaches a row a capped sync kept.
 #[tokio::test(flavor = "multi_thread")]

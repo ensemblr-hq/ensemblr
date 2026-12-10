@@ -23,8 +23,9 @@ use crate::strings::integrations::linear_script as words;
 const LIVE_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
-    /// Opens a Workspace for `identifier` in the selected Linear `account`.
-    /// The daemon picks the Project by the issue's team; only when several
+    /// Opens a Workspace for `identifier` in the selected Linear `account`,
+    /// or selects the live Workspace the app already lists for it, with no
+    /// request. Otherwise the daemon picks the Project by the issue's team; only when several
     /// Projects take it and the selected Workspace's Project is one of them
     /// does the request go again with that Project's checkout. When several
     /// take it and the selected Workspace's Project isn't among them, the
@@ -38,8 +39,54 @@ impl AppState {
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
+        if let Some((workspace, project)) = self.live_linear_workspace(account, &identifier) {
+            cx.emit(Ask::Reveal(project));
+            self.select(workspace, cx);
+            return;
+        }
         let checkout = self.selected_checkout();
         self.ask_for_linear_issue(account, identifier, (checkout, false), window, cx);
+    }
+
+    /// Ends the opening mark of `identifier` in `account`: the repository
+    /// chooser closed without a Create, or the request answered. `cx`
+    /// redraws what shows the mark.
+    pub(crate) fn finish_opening_linear_issue(
+        &mut self,
+        account: LinearAccountId,
+        identifier: &str,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.linear
+            .opening
+            .remove(&(account, identifier.to_owned()));
+        cx.notify();
+    }
+
+    /// The live Workspace made from `identifier` in `account`'s
+    /// organization, and its Project, from the Workspaces the app already
+    /// lists; the first one when several hold the issue.
+    pub(crate) fn live_linear_workspace(
+        &self,
+        account: LinearAccountId,
+        identifier: &str,
+    ) -> Option<(WorkspaceId, ProjectId)> {
+        let organization = &self
+            .linear
+            .info
+            .as_ref()?
+            .linear
+            .iter()
+            .find(|held| held.id == account)?
+            .organization;
+        self.store()
+            .live()
+            .find(|workspace| {
+                workspace.linear_issue.as_ref().is_some_and(|issue| {
+                    issue.identifier == identifier && issue.organization == *organization
+                })
+            })
+            .map(|workspace| (workspace.id, workspace.project))
     }
 
     /// Opens a Workspace for `identifier` in `account` in `project`, the
@@ -60,10 +107,13 @@ impl AppState {
     }
 
     /// Sends Work on issue for `identifier` in `account`, marking it as
-    /// opening until the answer. `checkout` is a Project and its checkout to
-    /// ask again with when several Projects take the issue and it is one of
-    /// them, and `chosen` says the user already picked it in the chooser, so
-    /// a refusal is a toast and the chooser doesn't open again.
+    /// opening until the answer, or, when the repository chooser opens, until
+    /// it closes. `checkout` is a Project and its checkout.
+    /// With `chosen` the user already picked it in the chooser, so the first
+    /// and only request carries that checkout and a refusal is a toast; the
+    /// chooser doesn't open again. Otherwise the first request leaves the
+    /// Project to the daemon and asks again with `checkout` only when
+    /// several Projects take the issue and it is one of them.
     fn ask_for_linear_issue(
         &mut self,
         account: LinearAccountId,
@@ -79,11 +129,16 @@ impl AppState {
         self.linear.opening.insert((account, identifier.clone()));
         cx.notify();
         let wanted = identifier.clone();
+        let first_path = checkout
+            .as_ref()
+            .filter(|_| chosen)
+            .map(|(_, path)| path.clone());
+        let retry = checkout.filter(|_| !chosen);
         let asked = io.run(async move {
             let first = client
-                .open_linear_issue_in_account(wanted.clone(), None, Some(account))
+                .open_linear_issue_in_account(wanted.clone(), first_path, Some(account))
                 .await;
-            match (first, checkout) {
+            match (first, retry) {
                 (
                     Err(ClientError::Daemon(Failure::Integrations(
                         IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
@@ -101,17 +156,14 @@ impl AppState {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             cx.update(|cx| {
                 let Some(app) = app.upgrade() else { return };
-                app.update(cx, |app, cx| {
-                    app.linear.opening.remove(&(account, identifier.clone()));
-                    cx.notify();
-                });
+                let finished = |cx: &mut App| {
+                    app.update(cx, |app, cx| {
+                        app.finish_opening_linear_issue(account, &identifier, cx);
+                    });
+                };
                 match answer {
                     Ok(result) => {
-                        app.update(cx, |app, _| {
-                            app.linear
-                                .opened
-                                .insert((account, identifier.clone()), result.workspace);
-                        });
+                        finished(cx);
                         opened(&app, result.workspace, result.created, Some(window), cx);
                     }
                     Err(ClientError::Daemon(failure)) => {
@@ -129,10 +181,14 @@ impl AppState {
                         {
                             return;
                         }
+                        finished(cx);
                         let text = refusal_text(&app, &failure, Some(&identifier), cx);
                         crate::state::toast::error(window, text, cx);
                     }
-                    Err(error) => crate::state::toast::error(window, failures::of(&error), cx),
+                    Err(error) => {
+                        finished(cx);
+                        crate::state::toast::error(window, failures::of(&error), cx);
+                    }
                 }
             });
         })

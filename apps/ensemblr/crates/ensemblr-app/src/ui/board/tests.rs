@@ -4,6 +4,7 @@ use gpui::{AppContext as _, TestAppContext};
 
 use super::BoardView;
 use crate::model::board::{CardRef, Direction};
+use crate::model::trackers::{Filters, SourceFacet};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
@@ -190,7 +191,7 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
         app.receive(
             Feed::Event(WorkspacesEvent::Resubscribed {
                 projects: vec![project(1, "ensemblr")],
-                workspaces: Vec::new(),
+                workspaces: vec![workspace(1, 1, "Build")],
                 sessions: Vec::new(),
                 harnesses: Vec::new(),
             }),
@@ -223,4 +224,29 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
         crate::strings::integrations::label(IntegrationsCommand::CreateWorkspaceFromIssue)
     );
     assert_eq!(action.name(), CreateWorkspaceFromIssue.name());
+
+    app.update(cx, |app, cx| app.set_cursor(Some(workspace_id(1)), cx));
+    let (label, _) = primary(cx);
+    assert_eq!(
+        label,
+        crate::strings::board::NEW_WORKSPACE.get(),
+        "a Workspace card took the selection"
+    );
+
+    app.update(cx, |app, _| {
+        let key = app.trackers.backlog.issues()[0].key.clone();
+        app.trackers.backlog.selected = Some(key);
+    });
+    assert_eq!(
+        primary(cx).0,
+        crate::strings::integrations::label(IntegrationsCommand::CreateWorkspaceFromIssue)
+    );
+    board.update(cx, |board, cx| {
+        board.set_issue_filters(Filters::default().with_source(SourceFacet::Github), cx);
+    });
+    assert_eq!(
+        primary(cx).0,
+        crate::strings::board::NEW_WORKSPACE.get(),
+        "the filter hides the selected issue"
+    );
 }

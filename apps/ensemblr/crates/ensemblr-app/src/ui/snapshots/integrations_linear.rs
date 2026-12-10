@@ -124,6 +124,10 @@ fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::LinearTe
 /// script row with nothing read yet.
 ///
 /// `editing` is whether the account editor is open. Returns the model.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the scene's data, one literal after another"
+)]
 pub(crate) fn fixture(editing: bool) -> LinearModel {
     let acme = account(1, LinearAccountState::Connected);
     let acme_id = acme.id;
@@ -150,6 +154,7 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
             body: "The module should expose both the package and service options.".to_owned(),
             created_at: "2026-10-21T09:30:00Z".to_owned(),
         }],
+        comments_incomplete: false,
         cycle: Some("October".to_owned()),
         branch_name: Some("ps/tsc-312-master-flake".to_owned()),
     };

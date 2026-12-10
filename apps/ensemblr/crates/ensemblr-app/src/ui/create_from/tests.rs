@@ -410,6 +410,11 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
             assert_eq!(dialog.linear_project(cx), None);
+            assert_eq!(
+                dialog.app.read(cx).create_from.linear_project,
+                None,
+                "the refreshed choices don't hold it, so it is forgotten"
+            );
             assert_eq!(dialog.rows.len(), 15);
 
             let orbit = ensemblr_core::integrations::LinearOrganizationId::new("org-orbit");

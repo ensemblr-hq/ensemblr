@@ -225,7 +225,7 @@ impl AppState {
                                 app.linear_cache_changed(&written, cx);
                             }
                             IntegrationFeed::Info(info) => {
-                                app.linear.info = Some(info);
+                                app.linear.set_info(info);
                                 // A new or removed Machine Identity may fix
                                 // them; the next launch says again if not.
                                 app.secrets_notices.clear();
@@ -422,6 +422,9 @@ impl AppState {
                 }
                 app.linear.loading = false;
                 match answer {
+                    Ok(detail) if !app.linear.allows(detail.issue.account) => {
+                        app.linear.open = None;
+                    }
                     Ok(detail) => {
                         // Its account is known now, if the ask didn't know it.
                         app.linear.open = Some(OpenIssue {
