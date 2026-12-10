@@ -379,3 +379,71 @@ fn a_seed_puts_the_prompt_then_the_issue_as_a_token() {
     assert_eq!(seeded.tokens[0].attachment, attachment);
     assert!(seeded.check().is_ok());
 }
+
+#[test]
+fn repository_default_prefers_the_facet_then_the_workspace_then_the_first_taker() {
+    let first = project_id(1);
+    let workspace = project_id(2);
+    let facet = project_id(3);
+    let unrelated = project_id(4);
+    let takers = [first, workspace, facet];
+
+    assert_eq!(
+        super::preferred_repository(&takers, Some(facet), Some(workspace)),
+        Some(facet)
+    );
+    assert_eq!(
+        super::preferred_repository(&takers, Some(unrelated), Some(workspace)),
+        Some(workspace)
+    );
+    assert_eq!(
+        super::preferred_repository(&takers, None, Some(unrelated)),
+        Some(first)
+    );
+    assert_eq!(
+        super::preferred_repository(&[], Some(facet), Some(workspace)),
+        None
+    );
+}
+
+#[test]
+fn an_issue_hidden_by_search_or_assignee_cannot_be_created() {
+    let issue = linear(1, 0, "2026-10-25");
+    let key = issue.key.clone();
+    let issues = [issue, linear(2, 0, "2026-10-25")];
+    for (search, filter, visible) in [
+        ("ENG-1", AssigneeFilter::Anyone, true),
+        ("ENG-2", AssigneeFilter::Anyone, false),
+        ("", AssigneeFilter::Person(ada().id), false),
+    ] {
+        let indexes = picker(&issues, project_id(1), search, &filter, &[]);
+        let rows: Vec<_> = indexes
+            .into_iter()
+            .map(|index| issues[index].clone())
+            .collect();
+        assert_eq!(
+            super::visible_selection(&rows, Some(&key)).is_some(),
+            visible
+        );
+    }
+}
+
+#[test]
+fn dropping_an_issue_creates_directly_only_with_a_matching_facet_or_a_sole_taker() {
+    let first = project_id(1);
+    let facet = project_id(2);
+    let unrelated = project_id(3);
+    assert_eq!(
+        super::drop_repository(&[first, facet], Some(facet)),
+        Some(facet)
+    );
+    assert_eq!(
+        super::drop_repository(&[first, facet], Some(unrelated)),
+        None
+    );
+    assert_eq!(
+        super::drop_repository(&[first], Some(unrelated)),
+        Some(first)
+    );
+    assert_eq!(super::drop_repository(&[], Some(facet)), None);
+}

@@ -74,13 +74,13 @@ fn offline_row(
 }
 
 #[gpui::test]
-fn each_state_offers_its_button_but_an_unreadable_file_and_a_pending_read_offer_none(
+fn each_state_offers_its_button_but_an_installed_script_and_unavailable_states_offer_none(
     cx: &mut TestAppContext,
 ) {
     let cases = [
         (None, false),
         (Some(LinearScriptKind::Missing), true),
-        (Some(LinearScriptKind::Ensemblr), true),
+        (Some(LinearScriptKind::Ensemblr), false),
         (
             Some(LinearScriptKind::OtherEnsemblr {
                 path: PathBuf::from("/opt/ensemblr"),

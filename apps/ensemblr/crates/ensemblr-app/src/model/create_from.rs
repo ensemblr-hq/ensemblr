@@ -10,6 +10,7 @@
 //! fetches it first as New workspace does.
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
+use ensemblr_core::integrations::LinearOrganizationId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 use crate::model::workspaces::Store;
@@ -29,6 +30,17 @@ pub(crate) enum Tab {
 impl Tab {
     /// Every tab, in order.
     pub(crate) const ALL: [Self; 3] = [Self::PullRequests, Self::Branches, Self::Issues];
+}
+
+/// The dialog choices remembered until the app closes.
+#[derive(Default)]
+pub(crate) struct Preferences {
+    /// The last tab the user selected.
+    pub(crate) tab: Tab,
+    /// The selected Linear organization, if narrowed.
+    pub(crate) organization: Option<LinearOrganizationId>,
+    /// The selected Linear project name, if narrowed.
+    pub(crate) linear_project: Option<String>,
 }
 
 /// What picking a branch or a pull request does.

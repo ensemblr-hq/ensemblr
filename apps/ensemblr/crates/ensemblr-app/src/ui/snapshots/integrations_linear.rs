@@ -21,7 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::View;
-use crate::model::linear::{LinearModel, LinkedIssue, OpenIssue};
+use crate::model::linear::{KnownTeam, LinearModel, LinkedIssue, OpenIssue};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -60,8 +60,8 @@ fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
     }
 }
 
+/// Returns issue `n` for `account`, rotating through the workflow states.
 fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
-    // Every state the list draws a mark for, In Review among them.
     let (state, state_name) = match n % 5 {
         0 => (IssueState::Backlog, "Backlog"),
         1 => (IssueState::Started, "In Progress"),
@@ -90,7 +90,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             311_u16 + u16::from(n)
         ),
         team: Some(TeamRef {
-            id: ensemblr_core::integrations::LinearTeamId::new("team-tsc"),
+            id: team_id(account),
             key: "TSC".to_owned(),
         }),
         project_name: Some(
@@ -113,6 +113,11 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
         takers: Vec::new(),
         updated_at: format!("2026-10-{n:02}T10:00:00Z"),
     }
+}
+
+/// Returns the distinct ID of the TSC team in `account`'s organization.
+fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::LinearTeamId {
+    ensemblr_core::integrations::LinearTeamId::new(format!("team-tsc-{}", account.url_key))
 }
 
 /// Linear's view model for the scenes: two accounts, their issues, and the
@@ -155,7 +160,7 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
             name: "Priya Shah".to_owned(),
         },
         teams: vec![LinearTeam {
-            id: ensemblr_core::integrations::LinearTeamId::new("team-tsc"),
+            id: team_id(&acme),
             key: "TSC".to_owned(),
             name: "Desktop".to_owned(),
             states: vec![
@@ -188,6 +193,18 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
         labels: Vec::new(),
     };
     LinearModel {
+        known_teams: [&acme, &northstar]
+            .into_iter()
+            .map(|account| {
+                (
+                    team_id(account),
+                    KnownTeam {
+                        account: Some(account.id),
+                        key: "TSC".to_owned(),
+                    },
+                )
+            })
+            .collect(),
         info: Some(IntegrationsInfo {
             keyring: KeyringState::Unavailable {
                 problem: KeyringProblem::NoKeyring,
@@ -287,8 +304,17 @@ fn secrets_notice(app: &gpui::Entity<AppState>, cx: &mut App) {
     });
 }
 
+/// Returns the editor and its immediate-change label inside the Linear view.
+/// `chrome`, `window` and `cx` are the scene's rendering context.
 fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_with(fixture(true), View::Linear, chrome, window, cx).0
+    let mut model = fixture(true);
+    let team = model
+        .detail
+        .as_ref()
+        .and_then(|detail| detail.issue.team.as_ref())
+        .map(|team| team.id.clone());
+    model.set_team(team);
+    main_with(model, View::Linear, chrome, window, cx).0
 }
 
 fn integrations_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

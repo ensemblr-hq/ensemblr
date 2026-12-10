@@ -95,7 +95,7 @@ integrations-linear-priority = Prioridad
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizaciones conectadas en este equipo.
+integrations-linear-accounts-line = Organizaciones conectadas en este equipo. Configura [linear] teams en .ensemblr/settings.toml para asignar incidencias a un proyecto.
 # Not connected.
 integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada.
 # All organizations.
@@ -187,7 +187,7 @@ integrations-linear-script-checking = Leyendo el archivo de herramientas de prog
 # The row's words when Linear's file has no Work on issue command.
 integrations-linear-script-missing = Configura Work on issue → Custom script de Linear para abrir una incidencia aquí, en un espacio de trabajo nuevo con la incidencia en un borrador.
 # The row's words when Linear's file runs this install.
-integrations-linear-script-ensemblr = Work on issue → Custom script de Linear abre una incidencia aquí, en un espacio de trabajo nuevo con la incidencia en un borrador.
+integrations-linear-script-ensemblr = Script instalado.
 # The row's words when Linear's file runs an Ensemblr at another path.
 integrations-linear-script-other-ensemblr = Custom script de Linear ejecuta un Ensemblr desde { $path }. Actualízalo para que ejecute este.
 # The row's words when Linear's file runs another program's command.
@@ -195,13 +195,11 @@ integrations-linear-script-other = Custom script de Linear ejecuta { $path }. Re
 # The row's words when Linear's file can't be read as JSON.
 integrations-linear-script-unreadable = El archivo de herramientas de programación de Linear en { $path } no se puede leer como JSON, así que Ensemblr lo deja como está. Corrígelo o elimínalo y vuelve a abrir Ajustes.
 # The note that Custom script is also a switch in Linear's settings.
-integrations-linear-script-turn-on = Custom script también debe estar activado en los ajustes de Linear.
+integrations-linear-script-turn-on = Activa Custom script en los ajustes de Linear.
 # The link to Linear's coding tools settings.
 integrations-linear-script-open-linear = Abrir los ajustes de Linear
 # The row's button when Linear's file has no entry.
 integrations-linear-script-set-up = Configurar
-# The row's button when the entry is Ensemblr's already.
-integrations-linear-script-set-up-again = Configurar de nuevo
 # The row's button when the entry runs an Ensemblr at another path.
 integrations-linear-script-update = Actualizar
 # The row's button when the entry runs another command, and the confirmation's button.
@@ -213,13 +211,13 @@ integrations-linear-script-replace-title = ¿Reemplazar el custom script de Line
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Custom script de Linear ejecuta { $path }. Ensemblr copia primero el archivo de Linear a coding-tools.json.bak y cambia solo el comando de Work on issue; el resto del archivo se queda igual.
 # The toast after the command wrote the entry.
-integrations-linear-script-done = Work on issue de Linear ahora abre las incidencias en Ensemblr.
+integrations-linear-script-done = Script instalado. Activa Custom script en los ajustes de Linear.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Ninguna organización de Linear conectada tiene { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Más de una organización de Linear conectada tiene { $identifier }. Ábrela desde la vista de Linear.
+integrations-linear-script-refused-ambiguous = Más de una organización de Linear conectada tiene { $identifier }. En la vista de Linear, elige la organización de la incidencia y pulsa «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Ningún proyecto encaja con { $identifier }: la carpeta que pasó Linear no está en ninguno, y el equipo de la incidencia no figura en los equipos de Linear de ningún proyecto.
+integrations-linear-script-refused-no-project = Ningún proyecto encaja con { $identifier }. Elige en Linear una carpeta de un proyecto que admita la incidencia o añade su equipo a [linear] teams en el archivo de ajustes del proyecto.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Elige en Linear una carpeta de uno de ellos.
 # A toast: several Projects fit the issue.
@@ -228,3 +226,13 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } en
 integrations-linear-script-refused-unreadable = Ensemblr no puede leer el archivo de herramientas de programación de Linear en { $path } y lo dejó como estaba.
 # A toast: another program's command is in Linear's file and was left alone.
 integrations-linear-script-refused-other-command = Custom script de Linear ejecuta { $path }, así que Ensemblr lo dejó como estaba. Reemplázalo desde Ajustes → Integraciones → Linear.
+
+integrations-linear-open-integrations = Abrir integraciones
+integrations-linear-new-workspace = Nuevo espacio de trabajo
+integrations-linear-apply-immediately = Los cambios se aplican de inmediato
+integrations-linear-open-in-view = Abrir en la vista de Linear
+integrations-linear-open-in-browser = Abrir en el navegador
+integrations-linear-another-organization = Otra organización
+integrations-linear-waiting-for-organization = Selecciona { $organization } en el navegador para volver a conectarla.
+integrations-linear-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. Puedes asignar incidencias con [linear] teams en el archivo de ajustes del proyecto.
+integrations-linear-view-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Selecciona un espacio de trabajo de uno de ellos y vuelve a intentarlo aquí.

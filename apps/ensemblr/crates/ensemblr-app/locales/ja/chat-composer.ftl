@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = エージェントにメッセージ。@ でファイルやチャットを添付、/ でコマンド、! でシェル
+chat-composer-placeholder = エージェントにメッセージ。@ でファイルやチャットを添付、# で課題やプルリクエストを添付、/ でコマンド、! でシェル
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = ドックの新しいターミナルで実行します。エージェントもその出力を確認します。

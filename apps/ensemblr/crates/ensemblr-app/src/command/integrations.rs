@@ -123,10 +123,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         IntegrationsCommand::AddInfisicalAccount,
         &[(MenuPlace::App, 2)],
     ),
-    command(
-        IntegrationsCommand::NewWorkspaceFromIssue,
-        &[(MenuPlace::File, 1)],
-    ),
+    Command {
+        id: CommandId::Integrations(IntegrationsCommand::NewWorkspaceFromIssue),
+        places: &[(MenuPlace::File, 1)],
+        keys: Keys::Global("alt-secondary-n"),
+        scope: Scope::Window,
+    },
     command(IntegrationsCommand::OpenIssue, &[(MenuPlace::File, 1)]),
     command(
         IntegrationsCommand::CreateWorkspaceFromIssue,

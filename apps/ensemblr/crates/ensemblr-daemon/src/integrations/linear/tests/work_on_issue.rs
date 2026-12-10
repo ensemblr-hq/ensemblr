@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlUpdate, Failure, IntegrationsFailure,
     IntegrationsRequest, IntegrationsResponse, Request, RequestId, Response, ServerFrame, Update,
@@ -60,9 +60,51 @@ async fn open(
         Request::Integrations(IntegrationsRequest::OpenLinearIssue {
             identifier: identifier.to_owned(),
             work_dir,
+            account: None,
         }),
     )
     .await
+}
+
+/// Opens the named account's issue despite duplicate identifiers and reuses the linked Workspace.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_linear_view_opens_and_reopens_a_started_issue_in_the_selected_account() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    let account = sign_in(shared, &fake, "org-b").await;
+    fake.seed(super::org(
+        "org-b",
+        "Bolt",
+        "team-b",
+        vec![super::issue("b-1", "ENG-1", "team-b", "started", 4)],
+    ));
+    let request = Request::Integrations(IntegrationsRequest::OpenLinearIssue {
+        identifier: "ENG-1".to_owned(),
+        work_dir: Some(fixture.temp.path().join("repo")),
+        account: Some(account),
+    });
+    let (_, mut feed) = subscribe(shared, 1, true);
+    let (workspace, created, shown) =
+        opened(&crate::ops::answer(shared, request.clone()).await.unwrap());
+    assert!(created);
+    assert!(!shown);
+    {
+        let records = shared.state.records();
+        let source = &records.workspaces[&workspace].workspace.source;
+        assert!(
+            matches!(source, Source::Issue { tracker: Tracker::Linear(linked), .. }
+            if linked.organization.as_str() == "org-b" && linked.issue.as_str() == "b-1")
+        );
+    }
+    assert_eq!(
+        opened(&crate::ops::answer(shared, request).await.unwrap()),
+        (workspace, false, false)
+    );
+    assert!(matches!(
+        feed.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 /// Registers an app with connection `id` to `shared`, returning its snapshot and live feed.
@@ -192,7 +234,7 @@ async fn a_work_dir_matches_a_checkout_or_a_live_workspace_worktree() {
     );
 }
 
-/// Verifies that only explicit matching teams count for fallback and a folder doesn't bypass them.
+/// Verifies that a matching team takes priority and a folder doesn't bypass team routing.
 #[tokio::test(flavor = "multi_thread")]
 async fn teams_fallback_requires_one_matching_project_and_path_still_checks_the_team() {
     let (fake, fixture) = world().await;
@@ -201,22 +243,13 @@ async fn teams_fallback_requires_one_matching_project_and_path_still_checks_the_
     let root = fixture.temp.path().join("repo");
     let (other, second) = second_project(&fixture).await;
     let identifier = "ENG-1";
-    assert_eq!(
-        open(shared, identifier, None).await,
-        Err(Failure::Integrations(
-            IntegrationsFailure::NoProjectForIssue {
-                identifier: identifier.to_owned()
-            }
-        ))
-    );
-    takes(&other, "team-a");
-    takes(&root, "OTHER");
     assert!(matches!(
-        open(shared, identifier, Some(root.clone())).await,
-        Err(Failure::Integrations(
-            IntegrationsFailure::IssueNotTaken { .. }
-        ))
+        open(shared, identifier, None).await,
+        Err(Failure::Integrations(IntegrationsFailure::SeveralProjectsForIssue {
+            projects, ..
+        })) if projects.len() == 2 && projects.contains(&second)
     ));
+    takes(&other, "team-a");
     let (workspace, _, _) = opened(&open(shared, identifier, None).await.unwrap());
     assert_eq!(
         shared.state.records().workspaces[&workspace]
@@ -225,11 +258,63 @@ async fn teams_fallback_requires_one_matching_project_and_path_still_checks_the_
         second
     );
 
+    takes(&root, "OTHER");
+    assert!(matches!(
+        open(shared, "ENG-2", Some(root.clone())).await,
+        Err(Failure::Integrations(
+            IntegrationsFailure::IssueNotTaken { .. }
+        ))
+    ));
     takes(&root, "eng");
     let answer = open(shared, "ENG-2", None).await;
     assert!(matches!(answer, Err(Failure::Integrations(
         IntegrationsFailure::SeveralProjectsForIssue { identifier, projects }
     )) if identifier == "ENG-2" && projects.len() == 2 && projects.contains(&second)));
+}
+
+/// Opens issues in the sole Project without team mappings, including an explicit empty list.
+#[tokio::test(flavor = "multi_thread")]
+async fn falls_back_to_the_sole_project_without_linear_teams() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    let (other, _) = second_project(&fixture).await;
+    takes(&other, "OTHER");
+    let (workspace, _, _) = opened(&open(shared, "ENG-1", None).await.unwrap());
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    assert_eq!(
+        shared.state.records().workspaces[&workspace]
+            .workspace
+            .project,
+        project
+    );
+
+    let root = fixture.temp.path().join("repo");
+    takes(&root, "OTHER");
+    assert!(matches!(
+        open(shared, "ENG-2", None).await,
+        Err(Failure::Integrations(
+            IntegrationsFailure::NoProjectForIssue { .. }
+        ))
+    ));
+    fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[linear]\nteams = []\n",
+    )
+    .unwrap();
+    let (workspace, _, _) = opened(
+        &open(shared, "ENG-2", Some(fixture.temp.path().join("missing")))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        shared.state.records().workspaces[&workspace]
+            .workspace
+            .project,
+        project
+    );
 }
 
 /// Verifies typed failures and replacement of the held refusal by the most recent request.

@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Message the agent. @ to attach a file or a chat, / for commands, ! for a shell
+chat-composer-placeholder = Message the agent. @ for files or chats, # for issues or pull requests, / for commands, ! for a shell
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Runs in a new terminal in the Dock. The agent watches it.

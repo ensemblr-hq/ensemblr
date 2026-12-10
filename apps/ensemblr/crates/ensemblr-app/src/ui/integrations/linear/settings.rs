@@ -1,7 +1,7 @@
 //! Linear accounts in Settings → Integrations.
 
 use ensemblr_client::integrations::LinearAccountState;
-use ensemblr_core::integrations::{LinearAccountId, SignInId};
+use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
@@ -14,7 +14,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
-use crate::command::integrations::IntegrationsCommand;
+use crate::model::linear::LinearModel;
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
 
@@ -49,6 +49,7 @@ pub(crate) fn section(
                     viewer: &account.viewer_name,
                     armed,
                     blocked,
+                    signing_in: model.sign_in_starting || model.sign_in.is_some(),
                 },
                 cx,
             )
@@ -83,13 +84,7 @@ pub(crate) fn section(
                 .into_any_element(),
         );
     }
-    rows.push(connect_row(
-        app,
-        model.sign_in,
-        model.sign_in_starting,
-        blocked,
-        cx,
-    ));
+    rows.push(connect_row(app, model, blocked, cx));
     rows.push(super::script::script_row(app, cx));
     settings_section(
         words::ACCOUNTS.get(),
@@ -109,8 +104,11 @@ struct AccountRow<'a> {
     armed: Option<LinearAccountId>,
     /// Why signing in can't start now.
     blocked: Option<&'static str>,
+    signing_in: bool,
 }
 
+/// Renders the connected organization described by `row_data`; actions update
+/// `app` and rendering uses `cx`. A blocked reconnect says why in the row.
 fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> AnyElement {
     let AccountRow {
         id,
@@ -119,11 +117,12 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         viewer,
         armed,
         blocked,
+        signing_in,
     } = row_data;
     let reconnect = state == LinearAccountState::ReconnectRequired;
-    // A Reconnect that can't run says why on its own row.
     let blocked = blocked.filter(|_| reconnect);
     let action = app.clone();
+    let name = organization.to_owned();
     let label = if state == LinearAccountState::ReconnectRequired {
         words::RECONNECT
     } else if armed == Some(id) {
@@ -149,13 +148,10 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
             )
             .dense()
             .label(label)
-            .disabled(blocked.is_some())
+            .disabled(reconnect && (signing_in || blocked.is_some()))
             .on_click(move |_, window, cx| {
-                if state == LinearAccountState::ReconnectRequired {
-                    window.dispatch_action(
-                        crate::command::integrations::action(IntegrationsCommand::ConnectLinear),
-                        cx,
-                    );
+                if reconnect {
+                    action.update(cx, |app, cx| app.reconnect_linear(name.clone(), cx));
                 } else {
                     disconnect_confirm(action.clone(), id, window, cx);
                 }
@@ -166,18 +162,37 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     )
 }
 
+/// Renders the connect or cancel action for `model` in `app`. The subtitle
+/// names the reconnect target or the reason signing in is `blocked`.
+/// `cx` provides the theme. Returns the Settings row.
 fn connect_row(
     app: &Entity<AppState>,
-    sign_in: Option<SignInId>,
-    starting: bool,
+    model: &LinearModel,
     blocked: Option<&'static str>,
     cx: &App,
 ) -> AnyElement {
     let connect = app.clone();
-    // The row names what it is; the button says what it does.
+    let sign_in = model.sign_in;
+    let starting = model.sign_in_starting;
+    let connected = model.info.as_ref().is_some_and(|info| {
+        info.linear
+            .iter()
+            .any(|account| account.state == LinearAccountState::Connected)
+    });
+    let reconnect = model
+        .reconnect_organization
+        .as_deref()
+        .filter(|_| sign_in.is_some())
+        .map(words::waiting_for_organization);
     row(
-        words::SIGN_IN,
-        blocked.map(SharedString::from),
+        if connected {
+            words::ANOTHER_ORGANIZATION
+        } else {
+            words::SIGN_IN
+        },
+        reconnect
+            .map(SharedString::from)
+            .or_else(|| blocked.map(SharedString::from)),
         Button::new("linear-connect-settings")
             .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
             .dense()

@@ -5,39 +5,38 @@
 //! Open with New branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
-use ensemblr_ui::state::Fill;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
-use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, px, uniform_list,
+    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString, Styled as _,
+    Subscription, UniformListScrollHandle, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::View;
-use crate::model::create_from::{self, Pick, Tab};
-use crate::model::trackers::{self, AssigneeFilter};
+use crate::model::create_from::{Pick, Tab};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
 use crate::ui::projects::Loaded;
+
+mod filters;
+mod rows;
+
+use filters::organizations;
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -67,12 +66,27 @@ enum Act {
     Issue(Box<TrackerIssue>),
 }
 
+/// A row's identity across search and refresh.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RowKey {
+    Source(SharedString),
+    Issue(TrackerKey),
+}
+
+/// What Enter targets. First applies only while a newly opened list loads.
+enum Selection {
+    First,
+    Key(RowKey),
+    None,
+}
+
+/// The cache inputs for the displayed rows: store, Backlog and organization scope.
+type Revisions = (u64, u64, bool, Option<LinearOrganizationId>);
+
 /// One row, as it shows.
 #[derive(Clone)]
 struct Line {
-    /// What it stands for, kept while the rows are worked out again: its
-    /// kind and number or name.
-    key: SharedString,
+    key: RowKey,
     /// Its glyph.
     glyph: Icon,
     /// Its number or identifier, in the code face.
@@ -95,21 +109,23 @@ pub(crate) struct CreateFrom {
     branches: Loaded<Vec<BranchInfo>>,
     pulls: Loaded<Vec<PullRequestInfo>>,
     rows: Rc<[Line]>,
-    /// The store's and the Backlog's revisions the rows were made at.
-    made_at: (u64, u64),
-    selected: usize,
+    made_at: Revisions,
+    selected: Selection,
     scroll: UniformListScrollHandle,
     /// The chosen row's Workspace on its way: the row's key and the id
     /// picked for it. Nothing else is made until it shows, then the
     /// dialog closes.
-    creating: Option<(SharedString, WorkspaceId)>,
+    creating: Option<(RowKey, WorkspaceId)>,
     /// The row whose Workspace couldn't be made, and why: said on the row,
     /// whose button tries again.
-    failed: Option<(SharedString, String)>,
+    failed: Option<(RowKey, String)>,
     _subscriptions: [Subscription; 3],
 }
 
-/// Opens Create from… on `project`'s pull requests, and answers its view.
+/// Opens Create from… for `project` in `app`'s last-used tab, or on Branches
+/// if the last tab was Pull requests and the Project has no GitHub remote.
+/// Returns the view in `window`. Defers refreshing cached issues through `cx`
+/// until the caller has released the app entity.
 pub(crate) fn open(
     app: &Entity<AppState>,
     project: ProjectId,
@@ -123,9 +139,6 @@ pub(crate) fn open(
         cx,
         |window, cx| CreateFrom::new(app.clone(), project, window, cx),
     );
-    // Every opening reads Linear's and GitHub's issues again, so the list is
-    // never a stale one; what is cached shows meanwhile. Deferred: the
-    // caller may hold the app.
     let app = app.clone();
     window.defer(cx, move |window, cx| {
         crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
@@ -186,23 +199,24 @@ pub(crate) fn step_through(
 }
 
 impl CreateFrom {
+    /// Builds the dialog for `project` in `app`, preparing the search in `window`
+    /// and subscribing to changes in `cx`. Off GitHub, Pull requests falls
+    /// back to Branches.
     fn new(
         app: Entity<AppState>,
         project: ProjectId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        // A Project not on GitHub has no pull requests to start from.
-        let tab = if on_github(&app, project, cx) {
-            Tab::default()
-        } else {
-            Tab::Branches
+        let tab = match app.read(cx).create_from.tab {
+            Tab::PullRequests if !on_github(&app, project, cx) => Tab::Branches,
+            tab => tab,
         };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(words::search(tab)));
         let typed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
-                this.refilter(true, cx);
+                this.refilter(this.tab != Tab::Issues, cx);
             }
         });
         let language = ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
@@ -211,10 +225,8 @@ impl CreateFrom {
                 search.set_placeholder(words::search(tab), window, cx);
             });
         });
-        // The issues and which Workspace has which branch follow the app.
         let followed = cx.observe(&app, |this, _, cx| {
             if revisions(&this.app, cx) == this.made_at {
-                // The Backlog's refresh starting or ending changes the bar.
                 cx.notify();
             } else {
                 this.refilter(false, cx);
@@ -229,8 +241,8 @@ impl CreateFrom {
             branches: Loaded::Loading,
             pulls: Loaded::Loading,
             rows: Rc::from(Vec::new()),
-            made_at: (0, 0),
-            selected: 0,
+            made_at: Revisions::default(),
+            selected: Selection::First,
             scroll: UniformListScrollHandle::new(),
             creating: None,
             failed: None,
@@ -303,87 +315,46 @@ impl CreateFrom {
         .detach();
     }
 
-    /// Works the rows out again; `reset` puts the selection on the first.
+    /// Rebuilds the rows, preserving the selected key if it is still visible.
+    /// A new source or destination (`reset`) starts at the first row.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
         self.made_at = revisions(&self.app, cx);
         let rows = self.lines(cx);
-        self.selected = if reset {
-            0
-        } else {
-            self.selected.min(rows.len().saturating_sub(1))
-        };
         if reset {
+            self.selected = Selection::First;
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+        match &self.selected {
+            Selection::First => {
+                if let Some(first) = rows.first() {
+                    self.selected = Selection::Key(first.key.clone());
+                }
+            }
+            Selection::Key(key) => {
+                if let Some(index) = rows.iter().position(|row| row.key == *key) {
+                    if self.rows.get(index).is_none_or(|row| row.key != *key) {
+                        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                    }
+                } else {
+                    self.selected = Selection::None;
+                }
+            }
+            Selection::None => {}
         }
         self.rows = Rc::from(rows);
         cx.notify();
     }
 
-    /// The tab's rows that match what was typed.
-    fn lines(&self, cx: &App) -> Vec<Line> {
-        let app = self.app.read(cx);
-        let (store, project) = (app.store(), self.project);
-        match self.tab {
-            Tab::PullRequests => ready(&self.pulls)
-                .map(|pulls| {
-                    create_from::pulls(pulls, &self.text)
-                        .into_iter()
-                        .filter_map(|at| pulls.get(at))
-                        .map(|pull| Line {
-                            key: format!("pull-{}", pull.number).into(),
-                            glyph: Icon::default().path("icons/git-pull-request.svg"),
-                            lead: Some(format!("#{}", pull.number).into()),
-                            title: pull.title.clone().into(),
-                            tag: Some(if pull.draft {
-                                words::author_draft(&pull.author).into()
-                            } else {
-                                pull.author.clone().into()
-                            }),
-                            act: Act::Source(create_from::pull_pick(store, project, pull)),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            Tab::Branches => ready(&self.branches)
-                .map(|branches| {
-                    create_from::branches(branches, &self.text)
-                        .into_iter()
-                        .filter_map(|at| branches.get(at))
-                        .map(|branch| Line {
-                            key: format!("branch-{}", branch.name).into(),
-                            glyph: Icon::default().path("icons/git-branch.svg"),
-                            lead: None,
-                            title: branch.name.clone().into(),
-                            tag: (!branch.local).then(|| words::REMOTE.into()),
-                            act: Act::Source(create_from::branch_pick(store, project, branch)),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            Tab::Issues => {
-                let issues = app.trackers.backlog.issues();
-                trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone, &[])
-                    .into_iter()
-                    .filter_map(|at| issues.get(at))
-                    .map(|issue| Line {
-                        key: format!("issue-{}", issue.identifier).into(),
-                        glyph: if issue.key.source() == IssueSource::Github {
-                            Icon::new(IconName::Github)
-                        } else {
-                            Icon::default().path("icons/linear.svg")
-                        },
-                        lead: Some(format!("[{}]", issue.identifier).into()),
-                        title: issue.title.clone().into(),
-                        tag: issue.project_name.clone().map(Into::into),
-                        act: Act::Issue(Box::new(issue.clone())),
-                    })
-                    .collect()
-            }
+    /// The currently selected row's key, if Enter has a target.
+    fn selected_key(&self) -> Option<&RowKey> {
+        match &self.selected {
+            Selection::Key(key) => Some(key),
+            Selection::First | Selection::None => None,
         }
     }
 
-    /// Takes the Project's lists, as a scene gives them, and shows `tab`
-    /// with row `selected` picked.
+    /// Shows the fixture's `branches` and `pulls` on `tab` with row `selected`
+    /// picked, using `window` and `cx` to update search focus.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn receive(
         &mut self,
@@ -397,14 +368,17 @@ impl CreateFrom {
         self.pulls = Loaded::Ready(pulls);
         self.show_tab(tab, window, cx);
         self.refilter(true, cx);
-        self.selected = selected;
+        self.selected = self
+            .rows
+            .get(selected)
+            .map_or(Selection::None, |row| Selection::Key(row.key.clone()));
     }
 
     /// Shows the selected row's Workspace on its way, or, with `failed`,
     /// why it wasn't made, for the scenes.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_made(&mut self, failed: Option<&str>, cx: &mut Context<'_, Self>) {
-        let Some(key) = self.rows.get(self.selected).map(|line| line.key.clone()) else {
+        let Some(key) = self.selected_key().cloned() else {
             return;
         };
         match failed {
@@ -417,8 +391,10 @@ impl CreateFrom {
         cx.notify();
     }
 
-    /// Shows `tab`, its search kept.
+    /// Switches to `tab`, remembers it in the app, and refocuses the existing
+    /// search in `window` through `cx`.
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |app, _| app.create_from.tab = tab);
         if self.tab == tab {
             return;
         }
@@ -430,10 +406,8 @@ impl CreateFrom {
         self.refilter(true, cx);
     }
 
-    /// Shows `project`'s sources instead.
+    /// Shows `project`'s sources in `cx`, preferring a clone on the current Environment.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
-        // The same Project here is the clone on the Environment this
-        // dialog is already working on, when it has one.
         let app = self.app.read(cx);
         let here = app.project_key(self.project).env;
         let project = crate::model::project::merge(app.project_stores())
@@ -450,33 +424,56 @@ impl CreateFrom {
         }
     }
 
+    /// Moves to the previous row when the search field handles Up.
     fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.step(-1, cx);
     }
 
+    /// Moves to the next row when the search field handles Down.
     fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.step(1, cx);
     }
 
+    /// Runs the selected row's primary action when the search field handles Enter.
     fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
-        self.act(self.selected, false, window, cx);
+        if let Some(key) = self.selected_key().cloned() {
+            self.act(&key, false, window, cx);
+        }
     }
 
+    /// Moves `by` rows, beginning at the nearest end when nothing is selected.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
-        step_through(&mut self.selected, by, self.rows.len(), &self.scroll);
+        let count = self.rows.len();
+        if count == 0 {
+            return;
+        }
+        let current = self
+            .selected_key()
+            .and_then(|key| self.rows.iter().position(|row| row.key == *key));
+        let mut next = current.unwrap_or(if by < 0 { 0 } else { count - 1 });
+        step_through(&mut next, by, count, &self.scroll);
+        self.selected = Selection::Key(self.rows[next].key.clone());
         cx.notify();
     }
 
-    /// Does what row `at` offers: its first button, or with `duplicate`
-    /// New branch. Open closes at once; a new Workspace keeps the
-    /// dialog with "Creating…" on the row until the Workspace shows, then
-    /// closes with it selected, or says on the row why it wasn't made.
-    /// Nothing else is made meanwhile.
-    fn act(&mut self, at: usize, duplicate: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(line) = self.rows.get(at).cloned() else {
+    /// Runs the row identified by `key` using `cx`. When `duplicate` is set,
+    /// cuts a new branch. Acts on at most one create at a time and keeps
+    /// the dialog in `window` open until the Workspace appears or fails.
+    /// If the user already closed it, a toast reports any failure.
+    fn act(
+        &mut self,
+        key: &RowKey,
+        duplicate: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if revisions(&self.app, cx) != self.made_at {
+            self.refilter(false, cx);
+        }
+        let Some(line) = self.rows.iter().find(|line| line.key == *key).cloned() else {
             return;
         };
         if self.creating.is_some() {
@@ -535,11 +532,9 @@ impl CreateFrom {
                 cx.notify();
             });
             match (shown, made) {
-                // Made and in the store: the dialog goes, the Workspace selected.
                 (Ok(()), Ok(Some(_))) => {
                     let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
                 }
-                // The dialog was closed meanwhile: a toast says why instead.
                 (Err(_), Err(error)) => cx.update(|cx| {
                     crate::state::toast::error(handle, failures::of(&error), cx);
                 }),
@@ -552,7 +547,7 @@ impl CreateFrom {
 
 /// What the dialog draws: its bar, its list and its status line.
 impl CreateFrom {
-    /// The tabs, then the Project's picker at the right.
+    /// Builds the source tabs and destination Project picker in `cx`.
     fn bar(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let tabs = Tab::ALL.map(|tab| {
             Button::new(SharedString::from(format!(
@@ -570,38 +565,14 @@ impl CreateFrom {
             .gap_1()
             .children(tabs)
             .child(div().flex_1())
-            .children(self.refresh_issues(cx))
             .child(self.project_picker(cx))
             .into_any_element()
     }
 
-    /// The Issues tab's Refresh, whose icon turns while the issues are read
-    /// again; the dialog's own opening starts that read.
-    fn refresh_issues(&self, cx: &App) -> Option<AnyElement> {
-        if self.tab != Tab::Issues {
-            return None;
-        }
-        let app = self.app.clone();
-        let refreshing = app.read(cx).trackers.backlog.refreshing;
-        Some(
-            Refresh::new("create-from-refresh", refreshing)
-                .map(|button| {
-                    button
-                        .ghost()
-                        .dense()
-                        .tip(crate::strings::integrations::trackers::REFRESH)
-                })
-                .on_click(move |_, window, cx| {
-                    crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
-                })
-                .into_any_element(),
-        )
-    }
-
-    /// The Project's avatar and name, which opens a menu of every Project.
+    /// Builds the destination button and menu in `cx`, listing each Project
+    /// once even when several Environments hold a clone.
     fn project_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
-        // One entry for each Project, whichever Environments hold a clone.
         let projects: Vec<(ProjectId, SharedString)> =
             crate::model::project::merge(app.project_stores())
                 .into_iter()
@@ -621,6 +592,7 @@ impl CreateFrom {
         Button::new("create-from-project")
             .ghost()
             .dense()
+            .tip(words::WORKSPACE_DESTINATION)
             .child(
                 h_flex()
                     .gap_2()
@@ -645,70 +617,29 @@ impl CreateFrom {
             .into_any_element()
     }
 
-    /// The rows, or one line saying why there are none.
-    fn list(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let rows = Rc::clone(&self.rows);
-        let count = rows.len();
-        if count == 0 {
-            return status(self.status(cx), cx);
-        }
-        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
-        let selected = self.selected;
-        let this = cx.entity().downgrade();
-        let (creating, failed) = (
-            self.creating.as_ref().map(|(key, _)| key.clone()),
-            self.failed.clone(),
-        );
-        let list = uniform_list("create-from-rows", count, move |range, _, cx| {
-            range
-                .filter_map(|at| Some((at, rows.get(at)?)))
-                .map(|(at, line)| {
-                    let shown = Shown {
-                        selected: at == selected,
-                        creating: creating.as_ref().map(|key| *key == line.key),
-                        failed: failed
-                            .as_ref()
-                            .filter(|(key, _)| *key == line.key)
-                            .map(|(_, why)| why.as_str()),
-                    };
-                    row(at, line, &shown, &this, cx)
-                })
-                .collect()
-        })
-        .h(height)
-        .track_scroll(&self.scroll);
-        div()
-            .relative()
-            .child(list)
-            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
-            .into_any_element()
-    }
-
-    /// Why the list is empty: still loading, a failure, or nothing.
+    /// Returns why the list is empty using the source state in `cx`.
+    /// An initial Backlog read or an active refresh is still loading.
     fn status(&self, cx: &App) -> String {
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
-            // The Backlog answers through its own feed; until it has, the
-            // list is loading, not empty.
             Tab::Issues => {
                 let app = self.app.read(cx);
-                // A refresh under way may still add rows, so it isn't "nothing".
                 let backlog = &app.trackers.backlog;
                 (app.client().is_some() && (!backlog.loaded || backlog.refreshing))
                     .then(|| words::LOADING.to_string())
             }
         };
-        let typed = !self.text.is_empty();
-        // Like Pull requests, Issues says why a Project off GitHub lists none.
-        if self.tab == Tab::Issues && !typed && !on_github(&self.app, self.project, cx) {
-            return waiting.unwrap_or_else(|| words::NO_ISSUES_OFF_GITHUB.to_string());
-        }
-        waiting.unwrap_or_else(|| words::nothing(self.tab, typed).to_owned())
+        let narrowed = !self.text.is_empty()
+            || (self.tab == Tab::Issues
+                && (self.made_at.3.is_some()
+                    || self.app.read(cx).create_from.linear_project.is_some()));
+        waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed).to_owned())
     }
 }
 
 impl Render for CreateFrom {
+    /// Renders the dialog body with its search actions wired through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let bar = self.bar(cx);
         let list = self.list(cx);
@@ -724,6 +655,9 @@ impl Render for CreateFrom {
                     .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small())),
             )
             .child(bar)
+            .when(self.tab == Tab::Issues, |view| {
+                view.child(self.issue_toolbar(cx))
+            })
             .child(
                 v_flex()
                     .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
@@ -732,10 +666,20 @@ impl Render for CreateFrom {
     }
 }
 
-/// The store's and the Backlog's revisions: what the rows follow.
-fn revisions(app: &Entity<AppState>, cx: &App) -> (u64, u64) {
+/// The inputs the rows follow, including a remembered organization if
+/// at least two organizations are connected and it is among them.
+fn revisions(app: &Entity<AppState>, cx: &App) -> Revisions {
     let app = app.read(cx);
-    (app.store().revision(), app.trackers.backlog.revision())
+    let multiple = organizations(app).count() >= 2;
+    let organization = app.create_from.organization.as_ref().filter(|selected| {
+        multiple && organizations(app).any(|account| account.organization == **selected)
+    });
+    (
+        app.store().revision(),
+        app.trackers.backlog.revision(),
+        multiple,
+        organization.cloned(),
+    )
 }
 
 /// Whether `project` has a GitHub remote, which pull requests need.
@@ -770,200 +714,6 @@ fn waiting<T>(loaded: &Loaded<T>) -> Option<String> {
         Loaded::Ready(_) => None,
         Loaded::Failed(why) => Some(why.clone()),
     }
-}
-
-/// One line where the rows go.
-fn status(text: String, cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(ROW * 2.))
-        .justify_center()
-        .text_body()
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
-}
-
-/// How a row shows besides its line.
-struct Shown<'a> {
-    /// The keyboard's row.
-    selected: bool,
-    /// While a Workspace is made: whether it is this row's.
-    creating: Option<bool>,
-    /// Why this row's Workspace couldn't be made.
-    failed: Option<&'a str>,
-}
-
-/// Row `at`: its glyph, number, title and tag, and, selected, its buttons;
-/// its Workspace on its way, "Creating…" whether selected or not; why it
-/// couldn't be made under its title, with Try again.
-fn row(
-    at: usize,
-    line: &Line,
-    shown: &Shown<'_>,
-    this: &gpui::WeakEntity<CreateFrom>,
-    cx: &App,
-) -> AnyElement {
-    let selected = shown.selected;
-    let muted = cx.theme().muted_foreground;
-    let pick = this.clone();
-    h_flex()
-        .id(SharedString::from(format!("create-from-{at}")))
-        .debug_selector(move || format!("create-from-row-{at}"))
-        .w_full()
-        .h(px(ROW))
-        .gap_3()
-        .px_3()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        // The pointer's row a step lighter than the keyboard's, so only one
-        // row ever reads as selected.
-        .when(!selected, |row| {
-            row.hover(|row| row.bg(Fill::Hover.color(cx)))
-        })
-        .on_click(move |event, window, cx| {
-            let _gone = pick.update(cx, |this, cx| {
-                this.selected = at;
-                cx.notify();
-                // A double click does what Enter does on the row.
-                if event.click_count() >= 2 {
-                    this.act(at, false, window, cx);
-                }
-            });
-        })
-        .child(line.glyph.clone().size(px(16.)).text_color(muted))
-        .when_some(line.lead.clone(), |row, lead| {
-            row.child(
-                div()
-                    .flex_none()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_small()
-                    .text_color(muted)
-                    .child(lead),
-            )
-        })
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().text_body().child(line.title.clone()))
-                .when_some(shown.failed, |title, why| {
-                    title.child(
-                        div()
-                            .debug_selector(move || format!("create-from-failed-{at}"))
-                            .truncate()
-                            .text_small()
-                            .text_color(cx.theme().danger)
-                            .child(SharedString::from(why.to_owned())),
-                    )
-                }),
-        )
-        .when_some(line.tag.clone(), |row, tag| {
-            row.child(
-                div()
-                    .flex_none()
-                    .max_w(px(160.))
-                    .truncate()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .text_small()
-                    .text_color(muted)
-                    .child(tag),
-            )
-        })
-        .map(|row| match shown.creating {
-            Some(true) => row.child(creating()),
-            Some(false) if selected => row.child(buttons(at, &line.act, (true, false), this, cx)),
-            _ if selected => {
-                let failed = shown.failed.is_some();
-                row.child(buttons(at, &line.act, (false, failed), this, cx))
-            }
-            _ => row,
-        })
-        .into_any_element()
-}
-
-/// The chosen row's button while its Workspace is made: a spinner and
-/// "Creating…", which takes no press.
-fn creating() -> AnyElement {
-    // Loading is as inert as disabled, and keeps the button's colours.
-    Button::new("create-from-creating")
-        .primary()
-        .dense()
-        .icon(Icon::default().path("icons/loader-circle.svg"))
-        .loading(true)
-        .label(words::CREATING)
-        .into_any_element()
-}
-
-/// The selected row's buttons: what Enter does, with ↵ in it, and New
-/// branch beside Open or Continue; none pressable while another row's
-/// Workspace is made (`busy`), and Try again on a one-button row whose
-/// Workspace couldn't be made (`failed`).
-fn buttons(
-    at: usize,
-    act: &Act,
-    (busy, failed): (bool, bool),
-    this: &gpui::WeakEntity<CreateFrom>,
-    cx: &App,
-) -> AnyElement {
-    let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
-        let this = this.clone();
-        let one_button = matches!(act, Act::Source(Pick::New { .. }) | Act::Issue(_));
-        let label = if failed && enter && one_button {
-            words::TRY_AGAIN.get()
-        } else {
-            label
-        };
-        let button = Button::new(id)
-            .dense()
-            .label(label)
-            .disabled(busy)
-            .on_click(move |_, window, cx| {
-                let _gone = this.update(cx, |this, cx| this.act(at, duplicate, window, cx));
-            });
-        if enter {
-            button.primary().child(div().ml_1().opacity(0.6).child("↵"))
-        } else {
-            button.outline()
-        }
-    };
-    let new_branch = || {
-        button(
-            "create-from-duplicate",
-            words::NEW_BRANCH.get(),
-            false,
-            true,
-        )
-        .tip(words::NEW_BRANCH_TIP)
-    };
-    let row = h_flex().flex_none().gap_2();
-    match act {
-        Act::Source(Pick::Fork) => row
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::FROM_A_FORK),
-        Act::Source(Pick::Held { .. }) => row.child(new_branch()).child(button(
-            "create-from-open",
-            words::OPEN.get(),
-            true,
-            false,
-        )),
-        Act::Source(Pick::Free { .. }) => row.child(new_branch()).child(
-            button("create-from-continue", words::CONTINUE.get(), true, false)
-                .tip(words::CONTINUE_TIP),
-        ),
-        Act::Source(Pick::New { .. }) | Act::Issue(_) => row.child(button(
-            "create-from-create",
-            words::CREATE.get(),
-            true,
-            false,
-        )),
-    }
-    .into_any_element()
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]

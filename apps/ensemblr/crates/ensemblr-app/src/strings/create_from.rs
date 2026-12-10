@@ -41,9 +41,11 @@ pub(crate) fn nothing(tab: Tab, typed: bool) -> &'static str {
 /// The Pull requests tab of a Project with no GitHub remote.
 pub(crate) const NOT_ON_GITHUB: Msg = msg("create_from-not-on-github");
 
-/// The Issues tab of a Project with no GitHub remote, with no Linear issue
-/// either: Linear's are the only ones it can take.
-pub(crate) const NO_ISSUES_OFF_GITHUB: Msg = msg("create_from-no-issues-off-github");
+/// The default choice in the Issues tab's Linear project filter.
+pub(crate) const ALL_LINEAR_PROJECTS: Msg = msg("create_from-all-linear-projects");
+
+/// The destination Project button's tooltip.
+pub(crate) const WORKSPACE_DESTINATION: Msg = msg("create_from-workspace-destination");
 
 /// The button that cuts a new branch.
 pub(crate) const CREATE: Msg = msg("create_from-create");

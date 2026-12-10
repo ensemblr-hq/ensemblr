@@ -12,7 +12,7 @@ create_from-search-pull-requests = Buscar por título, número o autor
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Buscar por nombre
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Buscar por número de incidencia, título o descripción
+create_from-search-issues = Buscar por ID o título de la incidencia
 # The list while the daemon is asked.
 create_from-loading = Cargando…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -24,13 +24,15 @@ create_from-nothing-branches = No hay ramas que coincidan con tu búsqueda.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No hay ramas.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No hay incidencias que coincidan con tu búsqueda.
+create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan. Abre las ya iniciadas en la vista de Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No hay incidencias desde las que iniciar el trabajo.
+create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Este proyecto no tiene un remoto de GitHub, así que aquí no aparecen pull requests.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = Este proyecto no tiene un remoto de GitHub. Aquí solo se pueden mostrar sus incidencias de Linear.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = Todos los proyectos de Linear
+# The destination Project button's tooltip.
+create_from-workspace-destination = Destino del espacio de trabajo
 # The button that cuts a new branch.
 create_from-create = Crear
 # The button that takes a branch over, its pull request with it.

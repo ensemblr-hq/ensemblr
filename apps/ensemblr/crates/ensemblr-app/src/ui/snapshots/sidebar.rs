@@ -109,12 +109,12 @@ fn create_from(
     cx: &mut App,
 ) -> AnyView {
     let app = cx.new(|_| crowded());
-    // Twice the issues the list shows, so the Issues tab scrolls.
-    app.update(cx, |app, _| {
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(crate::ui::create_from::testing::two_organizations(), cx);
         crate::state::trackers::receive(
             &mut app.trackers.backlog,
             TrackersEvent::Resubscribed {
-                issues: crate::ui::create_from::testing::long_backlog(),
+                issues: crate::ui::create_from::testing::multi_org_backlog(),
                 freshness: Vec::new(),
             },
         );

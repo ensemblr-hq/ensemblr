@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use ensemblr_client::integrations::IntegrationsFailure;
 use ensemblr_client::{ClientError, Failure};
+use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{AnyWindowHandle, App, Entity, Subscription};
+use gpui::{AnyWindowHandle, App, Context, Entity, Subscription};
 
 use super::app::{AppState, Ask};
 use super::trackers::seed_draft;
@@ -19,6 +20,51 @@ use crate::strings::integrations::linear_script as words;
 /// about a new Workspace on its own feed, which may arrive after the
 /// update that names it.
 const LIVE_WAIT: Duration = Duration::from_secs(30);
+
+impl AppState {
+    /// Opens a Workspace for `identifier` in the selected Linear `account`.
+    /// The local selected Workspace's Project checkout hints the daemon.
+    /// Shows the Workspace or a refusal in `window` once the request in `cx` answers.
+    pub(crate) fn work_on_linear_issue(
+        &mut self,
+        account: LinearAccountId,
+        identifier: String,
+        window: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io)) = (self.client().cloned(), self.io()) else {
+            crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
+            return;
+        };
+        let store = self.own_store();
+        let work_dir = self
+            .selected()
+            .and_then(|id| store.workspaces.get(&id))
+            .and_then(|workspace| store.project(workspace.project))
+            .map(|project| project.path.clone());
+        let wanted = identifier.clone();
+        let asked = io.run(async move {
+            client
+                .open_linear_issue_in_account(wanted, work_dir, Some(account))
+                .await
+        });
+        cx.spawn(async move |app, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            cx.update(|cx| {
+                let Some(app) = app.upgrade() else { return };
+                match answer {
+                    Ok(result) => opened(&app, result.workspace, result.created, Some(window), cx),
+                    Err(ClientError::Daemon(failure)) => {
+                        let text = refusal_text(&app, &failure, Some(&identifier), cx);
+                        crate::state::toast::error(window, text, cx);
+                    }
+                    Err(error) => crate::state::toast::error(window, failures::of(&error), cx),
+                }
+            });
+        })
+        .detach();
+    }
+}
 
 /// Shows `workspace`, which Linear's Work on issue opened: selects it once
 /// it is live in the store, unfolds its Project and, when `seed` is set,
@@ -138,12 +184,18 @@ pub(crate) fn refused(
     let Some(window) = window else {
         return;
     };
-    let text = refusal_text(app, failure, cx);
+    let text = refusal_text(app, failure, None, cx);
     crate::state::toast::error(window, text, cx);
 }
 
-/// The words of `failure`, naming the Projects it lists.
-fn refusal_text(app: &Entity<AppState>, failure: &Failure, cx: &App) -> String {
+/// Returns `failure` in the UI language from `cx`, naming Projects in `app`.
+/// `view_issue` is the identifier for a request from the Linear view.
+fn refusal_text(
+    app: &Entity<AppState>,
+    failure: &Failure,
+    view_issue: Option<&str>,
+    cx: &App,
+) -> String {
     if let Failure::Integrations(
         integrations @ IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
     ) = failure
@@ -154,9 +206,27 @@ fn refusal_text(app: &Entity<AppState>, failure: &Failure, cx: &App) -> String {
             .filter_map(|project| state.store().project(*project))
             .map(|project| project.name.to_string())
             .collect();
-        if !names.is_empty() {
-            return words::refusal(integrations, Some(&names.join(", ")));
+        let names = (!names.is_empty()).then(|| names.join(", "));
+        if let Some(identifier) = view_issue {
+            return crate::strings::integrations::linear::workspace_project_refusal(
+                identifier,
+                names.as_deref(),
+            );
         }
+        if let Some(names) = names {
+            return words::refusal(integrations, Some(&names));
+        }
+    }
+    if let Some(identifier) = view_issue
+        && matches!(
+            failure,
+            Failure::Integrations(
+                IntegrationsFailure::NoProjectForIssue { .. }
+                    | IntegrationsFailure::IssueNotTaken { .. }
+            )
+        )
+    {
+        return crate::strings::integrations::linear::workspace_project_refusal(identifier, None);
     }
     failures::refused(failure)
 }

@@ -11,7 +11,7 @@ create_from-search-pull-requests = Cerca per titolo, numero o autore
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Cerca per nome
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Cerca per numero, titolo o descrizione dell’issue
+create_from-search-issues = Cerca per ID o titolo del ticket
 # The list while the daemon is asked.
 create_from-loading = Caricamento…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,15 @@ create_from-nothing-branches = Nessun branch corrisponde alla ricerca.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Nessun branch.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Nessuna issue corrisponde alla ricerca.
+create_from-nothing-issues = Nessun ticket da avviare in questo repository corrisponde. Apri i ticket già avviati nella vista Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Nessuna issue da cui partire.
+create_from-nothing-issues-2 = Non ci sono ticket da avviare in questo repository. Apri i ticket già avviati nella vista Linear.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Il progetto non ha un remoto GitHub, quindi qui non ci sono pull request.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = Il progetto non ha un remoto GitHub, quindi qui puoi vedere solo le issue Linear.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = Tutti i progetti Linear
+# The destination Project button's tooltip.
+create_from-workspace-destination = Destinazione dello spazio di lavoro
 # The button that cuts a new branch.
 create_from-create = Crea
 # The button that takes a branch over, its pull request with it.

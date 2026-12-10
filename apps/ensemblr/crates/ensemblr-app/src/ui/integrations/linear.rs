@@ -361,7 +361,7 @@ impl LinearView {
     fn team_filter(&self, model: &LinearModel) -> impl IntoElement {
         pickers::picker(
             "linear-team-filter",
-            model.team_label().to_owned(),
+            model.team_label(),
             model.team_options(),
             Some(model.filter.team.clone()),
             self.setter(AppState::set_linear_team),
@@ -488,6 +488,59 @@ impl LinearView {
         .arrow_keys()
         .into_any_element()
     }
+
+    /// Renders the list notice for `model` using `cx`, with the actions that
+    /// apply to its failure causes.
+    fn notice(&self, model: &LinearModel, cx: &App) -> Option<impl IntoElement> {
+        let reconnect = model.narrowed.iter().any(|failure| {
+            failure.problem == ensemblr_client::integrations::LinearProblem::ReconnectRequired
+        });
+        let retryable = model.narrowed.iter().any(|failure| {
+            failure.problem != ensemblr_client::integrations::LinearProblem::ReconnectRequired
+        });
+        let retry = self.app.clone();
+        model
+            .narrowed_message()
+            .or_else(|| model.notice.clone())
+            .map(|notice| {
+                h_flex()
+                    .px_3()
+                    .py_1()
+                    .gap_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().secondary.opacity(0.45))
+                    .text_body()
+                    .child(div().flex_1().min_w_0().py_1().child(notice))
+                    .when(reconnect, |strip| {
+                        strip.child(
+                            Button::new("linear-open-integrations")
+                                .outline()
+                                .dense()
+                                .label(words::OPEN_INTEGRATIONS)
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(
+                                        Box::new(crate::command::settings::OpenSettingsPane {
+                                            pane: ensemblr_core::setup::SettingsPane::Integrations,
+                                        }),
+                                        cx,
+                                    );
+                                }),
+                        )
+                    })
+                    .when(retryable, |strip| {
+                        strip.child(
+                            Button::new("linear-retry")
+                                .outline()
+                                .dense()
+                                .label(words::RETRY)
+                                .on_click(move |_, _, cx| {
+                                    retry.update(cx, AppState::refresh_linear);
+                                }),
+                        )
+                    })
+            })
+    }
 }
 
 impl Render for LinearView {
@@ -539,37 +592,10 @@ impl Render for LinearView {
                     .text_body()
                     .child(failure)
             });
-        let narrowed = !model.narrowed.is_empty();
-        let retry = self.app.clone();
-        let notice = model
-            .narrowed_message()
-            .or_else(|| model.notice.clone())
-            .map(|notice| {
-                h_flex()
-                    .px_3()
-                    .py_1()
-                    .gap_3()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().secondary.opacity(0.45))
-                    .text_body()
-                    .child(div().flex_1().min_w_0().py_1().child(notice))
-                    .when(narrowed, |strip| {
-                        strip.child(
-                            Button::new("linear-retry")
-                                .outline()
-                                .dense()
-                                .label(words::RETRY)
-                                .on_click(move |_, _, cx| {
-                                    retry.update(cx, AppState::refresh_linear);
-                                }),
-                        )
-                    })
-            });
         let top = v_flex()
             .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
             .children(failure)
-            .children(notice);
+            .children(self.notice(&model, cx));
         v_flex()
             .size_full()
             .key_context(LINEAR_CONTEXT)
@@ -751,11 +777,26 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
 /// The selected Workspace's linked issue in the title band.
 pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     let linked = app.read(cx).linked_issue(cx)?;
-    let tooltip = format!("{} · {}", linked.label(), linked.title());
+    let in_app = matches!(&linked, LinkedIssue::Linear { .. });
+    let destination = if in_app {
+        words::OPEN_IN_LINEAR_VIEW
+    } else {
+        words::OPEN_IN_BROWSER
+    };
+    let tooltip = format!(
+        "{} · {} · {}",
+        destination.get(),
+        linked.label(),
+        linked.title()
+    );
     let button = Button::new("linked-issue")
         .ghost()
         .dense()
-        .icon(IconName::ExternalLink)
+        .when_else(
+            in_app,
+            |button| button.icon(Icon::default().path("icons/linear.svg")),
+            |button| button.icon(IconName::ExternalLink),
+        )
         .label(linked.label().to_owned())
         .tip(tooltip);
     Some(match linked {

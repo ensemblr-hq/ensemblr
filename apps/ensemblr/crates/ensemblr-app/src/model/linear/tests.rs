@@ -559,3 +559,26 @@ fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
     assert!(model.loading && model.refreshing);
     assert_eq!(model.failure.as_deref(), Some("offline"));
 }
+
+/// Two connected organizations can both use the same team key.
+#[test]
+fn shared_team_keys_name_their_organizations_in_the_filter() {
+    let mut model = LinearModel::default();
+    let first = team_issue("ENG-1", "ENG");
+    let second = TrackerIssue {
+        account: Some("00000000-0000-0000-0000-000000000002".parse().unwrap()),
+        organization_name: Some("Northstar".to_owned()),
+        team: Some(TeamRef {
+            id: LinearTeamId::new("northstar-eng"),
+            key: "ENG".to_owned(),
+        }),
+        ..issue("ENG-2", "2026-04-01T00:00:00Z")
+    };
+    model.set_list(vec![first, second], Vec::new());
+    assert_eq!(
+        team_keys(&model),
+        ["All teams", "ENG · Acme", "ENG · Northstar"]
+    );
+    model.set_team(Some(LinearTeamId::new("northstar-eng")));
+    assert_eq!(model.team_label(), "ENG · Northstar");
+}

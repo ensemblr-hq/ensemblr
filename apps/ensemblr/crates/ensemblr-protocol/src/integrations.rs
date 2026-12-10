@@ -58,12 +58,15 @@ pub enum IntegrationsRequest {
     /// Use the weaker file store from now on, as the user accepted →
     /// `Integrations(Info)` (A).
     AcceptWeakSecretStore,
-    /// Open an issue from Linear's custom script → `Integrations(LinearIssueOpened)`.
+    /// Open a Workspace from a Linear issue → `Integrations(LinearIssueOpened)`.
     OpenLinearIssue {
-        /// The issue identifier Linear passed.
+        /// The issue identifier.
         identifier: String,
-        /// The folder Linear passed, when it supplied one.
+        /// A checkout or worktree that identifies the preferred Project.
         work_dir: Option<PathBuf>,
+        /// The account selected in the Linear view, when the request came from there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<LinearAccountId>,
     },
     /// Read the custom script's state → `Integrations(LinearScript)`.
     LinearScript,
@@ -405,13 +408,13 @@ pub enum IntegrationsResponse {
         /// All of it.
         info: IntegrationsInfo,
     },
-    /// The Workspace opened by Linear's custom script.
+    /// The Workspace opened for a Linear issue.
     LinearIssueOpened {
         /// The Workspace to show.
         workspace: WorkspaceId,
         /// Whether a Workspace was created for the issue.
         created: bool,
-        /// Whether a connected app received the update.
+        /// Whether a connected app received the script's control update.
         shown: bool,
     },
     /// The state of Linear's custom script configuration.
