@@ -67,7 +67,7 @@ axum = { version = "0.8.9", default-features = false, features = [
 ] }
 # The Sync server mails its sign-in codes over SMTP: rustls over ring with
 # Mozilla's roots, as `ureq` has them; no native-tls, no OpenSSL.
-lettre = { version = "0.11.24", default-features = false, features = [
+lettre = { version = "0.11.26", default-features = false, features = [
   "builder",
   "hostname",
   "ring",
