@@ -37,9 +37,10 @@ fn narrowed(row: &Row, problem: LinearProblem) -> AccountFailure {
     }
 }
 
-/// Tells the feed about the accounts a read left out.
-fn notice_narrowed(shared: &Shared, failures: &[AccountFailure]) {
-    if super::newly_narrowed(shared, failures) {
+/// Posts a feed notice for new `failures` and forgets accounts in `answered`
+/// that recovered on this read.
+fn notice_narrowed(shared: &Shared, failures: &[AccountFailure], answered: &[LinearAccountId]) {
+    if super::newly_narrowed(shared, failures, answered) {
         feed::notice(
             shared,
             None,
@@ -50,17 +51,21 @@ fn notice_narrowed(shared: &Shared, failures: &[AccountFailure]) {
     }
 }
 
-/// `LinearIssues`: the scope synced where it is stale (everywhere with
-/// `force`), then the cache.
+/// Returns the cached list for `filter`. When `refresh` is set, refreshes
+/// beforehand, forcing a full sync if true. `quiet` suppresses feed notices.
 pub(super) async fn issues(
     shared: &Arc<Shared>,
     filter: &LinearFilter,
-    force: bool,
+    refresh: Option<bool>,
     quiet: bool,
 ) -> Result<Response, Failure> {
     let (live, gone) = super::reach(shared, filter.account)?;
-    let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
-    let outcomes = sync::each(shared, &ids, filter.scope, force).await;
+    let outcomes = if let Some(force) = refresh {
+        let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
+        sync::each(shared, &ids, filter.scope, force).await
+    } else {
+        Vec::new()
+    };
     let mut failures: Vec<AccountFailure> = gone
         .iter()
         .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
@@ -75,7 +80,11 @@ pub(super) async fn issues(
     let bit = scope_bit(filter.scope);
     let issues = cache::rows(shared, &answering, bit, filter.team.as_ref());
     if !quiet {
-        notice_narrowed(shared, &failures);
+        let answered: Vec<_> = outcomes
+            .iter()
+            .filter_map(|(id, result)| result.is_ok().then_some(*id))
+            .collect();
+        notice_narrowed(shared, &failures, &answered);
     }
     Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
         issues,
@@ -93,8 +102,8 @@ const fn scope_bit(scope: LinearScope) -> i64 {
     }
 }
 
-/// `LinearSearch`: Linear's search on every account (or one), its hits
-/// into the cache; `started` syncs the started scope too.
+/// Returns Linear search hits for `phrase` from the requested `account`
+/// and `team`, caching results. `started` refreshes the Started scope first.
 pub(super) async fn search(
     shared: &Arc<Shared>,
     phrase: &str,
@@ -134,12 +143,14 @@ pub(super) async fn search(
         });
     }
     let mut issues = Vec::new();
+    let mut answered = Vec::new();
     while let Some((account, found)) = next_read(&mut running).await {
         let Some(row) = live.iter().find(|row| row.id == account) else {
             continue;
         };
         match found {
             Ok(found) => {
+                answered.push(account);
                 let hits = found.search_issues.nodes;
                 issues.extend(
                     hits.iter()
@@ -151,7 +162,7 @@ pub(super) async fn search(
         }
     }
     issues.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    notice_narrowed(shared, &failures);
+    notice_narrowed(shared, &failures, &answered);
     Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
         issues,
         narrowed: failures,

@@ -265,8 +265,17 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
     let capped = held();
     assert!(capped.contains(&"ENG-1".to_owned()));
     assert!(!capped.contains(&"ENG-2".to_owned()));
-    assert!(capped.contains(&"ENG-3".to_owned()));
-    assert_eq!(capped.len(), 502);
+    assert!(!capped.contains(&"ENG-3".to_owned()));
+    assert_eq!(capped.len(), 501);
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("new", "ENG-3", "team-a", "unstarted", 27)],
+    ));
+    super::reads::fetch_detail(shared, account, "new")
+        .await
+        .unwrap();
 
     fake.seed(org(
         "org-a",
@@ -277,7 +286,7 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
     sync::sync(shared, account, LinearScope::Unstarted)
         .await
         .unwrap();
-    assert_eq!(held(), ["ENG-3", "ENG-4"]);
+    assert_eq!(held(), ["ENG-4"]);
     fake.seed(org("org-a", "Acme", "team-a", Vec::new()));
     sync::sync(shared, account, LinearScope::Unstarted)
         .await
@@ -285,9 +294,9 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
     assert_eq!(held(), [] as [String; 0]);
 }
 
-/// An earlier page cannot put back the issue fields held before a newer read.
+/// An older Window page adds membership while preserving the newer issue fields.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_old_sync_page_preserves_the_newer_issue() {
+async fn an_old_sync_page_adds_window_membership_without_overwriting_the_newer_issue() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
@@ -315,7 +324,12 @@ async fn an_old_sync_page_preserves_the_newer_issue() {
         .unwrap();
 
     let row = accounts::get(shared, account).unwrap();
-    let listed = super::cache::rows(shared, &[row], 0, None);
+    let listed = super::cache::rows(
+        shared,
+        &[row],
+        crate::integrations::local::SCOPE_WINDOW,
+        None,
+    );
     assert_eq!(
         listed
             .iter()
@@ -447,7 +461,12 @@ async fn a_synced_issue_lists_with_its_states_own_name() {
         .unwrap();
 
     let row = accounts::get(shared, account).unwrap();
-    let listed = super::cache::rows(shared, &[row], 0, None);
+    let listed = super::cache::rows(
+        shared,
+        &[row],
+        crate::integrations::local::SCOPE_WINDOW,
+        None,
+    );
     let named: Vec<_> = listed
         .iter()
         .map(|issue| (issue.identifier.as_str(), issue.state_name.as_str()))

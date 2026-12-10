@@ -85,11 +85,14 @@ pub struct Issue {
 pub enum Failure {
     /// GraphQL answers HTTP 500.
     Http500,
-    /// GraphQL answers `RATELIMITED`, resetting at `reset_at_ms`.
+    /// The request bucket is exhausted and resets at `reset_at_ms`. The
+    /// complexity bucket still has budget and resets later.
     RateLimited {
         /// When, ms since the epoch.
         reset_at_ms: i64,
     },
+    /// Delta pages after the first have data and an uncoded GraphQL error.
+    PartialDeltaAfterFirstPage,
     /// GraphQL refuses the token, and the refresh is `invalid_grant`.
     Auth,
     /// GraphQL answers after a minute.

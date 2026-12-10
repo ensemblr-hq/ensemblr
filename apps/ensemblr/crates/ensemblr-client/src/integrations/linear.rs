@@ -245,6 +245,22 @@ impl Client {
         self.read_linear_issues(filter, true, false).await
     }
 
+    /// Returns cached issues matching `filter`, with any narrowed account
+    /// failures, without refreshing Linear or posting notices.
+    ///
+    /// # Errors
+    ///
+    /// `linear_not_connected`, `unknown_linear_account`.
+    pub async fn linear_issues_cached(
+        &self,
+        filter: LinearFilter,
+    ) -> Result<LinearList, ClientError> {
+        list(
+            self.integrations(IntegrationsRequest::LinearIssuesCached { filter })
+                .await?,
+        )
+    }
+
     /// Reads `filter`, optionally forcing a full sync or suppressing feed
     /// notices. Returns the list with any narrowed account failures.
     async fn read_linear_issues(
