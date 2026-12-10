@@ -31,7 +31,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("backlog-issues", backlog),
         scene("backlog-stale", stale),
+        scene("backlog-issue-selected", issue_selected),
         scene("new-workspace-issues", picker),
+        scene("new-workspace-issues-empty", picker_empty),
         scene("backlog-teams", teams),
         scene("backlog-refreshing", refreshing),
         scene("backlog-choose-repository", choose_repository),
@@ -190,6 +192,23 @@ pub(super) fn backlog(chrome: Chrome, window_handle: &mut Window, cx: &mut App) 
     window(false, chrome, window_handle, cx).1.into()
 }
 
+/// The Board with the first Tracker issue selected: the toolbar's primary
+/// button reads Create Workspace from Issue.
+fn issue_selected(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window(false, chrome, window_handle, cx);
+    app.update(cx, |app, cx| {
+        let first = app
+            .trackers
+            .backlog
+            .issues()
+            .first()
+            .map(|issue| issue.key.clone());
+        app.trackers.backlog.selected = first;
+        cx.notify();
+    });
+    main.into()
+}
+
 /// The snapshots' frozen clock, as the trackers' timestamps count it.
 #[expect(
     clippy::cast_possible_wrap,
@@ -201,16 +220,49 @@ fn stale(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     window(true, chrome, window_handle, cx).1.into()
 }
 
+/// Shows the Issues picker with the Board faceted to the second Project.
 fn picker(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window(false, chrome, window_handle, cx);
+    let issues = team_issues()
+        .into_iter()
+        .map(|issue| TrackerIssue {
+            takers: vec![project_id(2)],
+            ..issue
+        })
+        .collect();
+    picker_at(issues, chrome, window_handle, cx)
+}
+
+/// Shows the Issues picker for a repository with nothing waiting to start.
+fn picker_empty(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    picker_at(Vec::new(), chrome, window_handle, cx)
+}
+
+/// Renders the Board and opens its Issues picker with `issues` for Website.
+fn picker_at(
+    issues: Vec<TrackerIssue>,
+    chrome: Chrome,
+    window_handle: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let held = Held {
+        issues,
+        failed: false,
+        refreshing: false,
+        projects: &["ensemblr", "website"],
+    };
+    let (app, main) = window_holding(held, chrome, window_handle, cx);
+    app.update(cx, |app, cx| {
+        app.trackers.backlog.board_project = Some(project_id(2));
+        cx.notify();
+    });
     window_handle.defer(cx, move |window, cx| {
         crate::ui::integrations::trackers::choose(&app, None, window, cx);
     });
     main.into()
 }
 
-/// An issue three repositories take, dropped on a working well: the
-/// dialog asks only which of them.
+/// Asks where to create an issue that three repositories take on an
+/// unfiltered Board, with the first taker already selected.
 fn choose_repository(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     let mut issues = team_issues();
     let key = issues.get_mut(3).map(|issue| {

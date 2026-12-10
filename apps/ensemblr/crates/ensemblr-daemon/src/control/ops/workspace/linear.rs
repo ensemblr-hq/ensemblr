@@ -202,6 +202,15 @@ pub(crate) trait Backend: Send + Sync + fmt::Debug {
         account: &'a str,
         issue: &'a str,
     ) -> Answer<'a, Option<Issue>>;
+    /// One issue's list fields by id or key in `account`, or no match.
+    fn lookup<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+    ) -> Answer<'a, Option<Issue>> {
+        self.issue(shared, account, issue)
+    }
     /// `account`'s tables.
     fn metadata<'a>(&'a self, shared: &'a Arc<Shared>, account: &'a str) -> Answer<'a, Metadata>;
     /// Comments on `issue`: the comment's id.
@@ -401,7 +410,7 @@ pub(crate) async fn lookup_issue(
     }
     let mut found = Vec::new();
     for account in accounts {
-        match backend.issue(shared, &account, issue).await {
+        match backend.lookup(shared, &account, issue).await {
             Ok(Some(issue)) => found.push((account, issue)),
             Ok(None) | Err(Trouble::NotFound) => {}
             Err(problem) => return Err(IssueLookupFailure::Backend(problem)),
@@ -428,23 +437,28 @@ async fn find_issue(
     let accounts = accounts(shared, backend, named)?;
     lookup_issue(shared, backend, accounts, issue)
         .await
-        .map_err(|why| match why {
-            IssueLookupFailure::Missing => answer(
-                "not-found",
-                format!(
-                    "No connected Linear account has `{issue}`. Search with `{}`.",
-                    origin.spelling.tool("linear_list_issues")
-                ),
+        .map_err(|why| lookup_refusal(why, issue, origin))
+}
+
+/// Formats a lookup failure for the requested `issue` and tool spelling in `origin`.
+fn lookup_refusal(why: IssueLookupFailure, issue: &str, origin: &Origin) -> Value {
+    match why {
+        IssueLookupFailure::Missing => answer(
+            "not-found",
+            format!(
+                "No connected Linear account has `{issue}`. Search with `{}`.",
+                origin.spelling.tool("linear_list_issues")
             ),
-            IssueLookupFailure::Ambiguous(accounts) => json!({
-                "status": "refused",
-                "message": format!(
-                    "`{issue}` is in more than one connected account. Name the `accountId` to use."
-                ),
-                "accounts": accounts,
-            }),
-            IssueLookupFailure::Backend(problem) => trouble(problem, origin),
-        })
+        ),
+        IssueLookupFailure::Ambiguous(accounts) => json!({
+            "status": "refused",
+            "message": format!(
+                "`{issue}` is in more than one connected account. Name the `accountId` to use."
+            ),
+            "accounts": accounts,
+        }),
+        IssueLookupFailure::Backend(problem) => trouble(problem, origin),
+    }
 }
 
 /// `linear_list_issues`: every account's, or one's; no descriptions.
@@ -503,8 +517,8 @@ pub(super) async fn list_issues(
     })
 }
 
-/// `linear_get_issue`: one issue, its description clamped and its newest
-/// comments.
+/// Returns the issue from `args` for `origin` through the Linear backend
+/// in `shared`. Resolves its account when needed and bounds the reply size.
 pub(super) async fn get_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -512,25 +526,28 @@ pub(super) async fn get_issue(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let (account, mut issue) = match find_issue(
-        shared,
-        &*backend,
-        args.account_id.as_deref(),
-        &args.issue_id,
-        origin,
-    )
-    .await
-    {
-        Ok(found) => found,
+    let reachable = match accounts(shared, &*backend, args.account_id.as_deref()) {
+        Ok(reachable) => reachable,
         Err(answer) => return answer,
+    };
+    let (account, issue_id) = if let [account] = reachable.as_slice() {
+        (account.clone(), args.issue_id.clone())
+    } else {
+        match lookup_issue(shared, &*backend, reachable, &args.issue_id).await {
+            Ok((account, found)) => (account, found.id),
+            Err(why) => return lookup_refusal(why, &args.issue_id, origin),
+        }
+    };
+    let mut issue = match backend.issue(shared, &account, &issue_id).await {
+        Ok(Some(issue)) => issue,
+        Ok(None) => return trouble(Trouble::NotFound, origin),
+        Err(problem) => return trouble(problem, origin),
     };
     port.seen_teams(&account, [issue.team_id.clone()]);
     issue.description = issue.description.map(|text| clamp(&text, DESCRIPTION_MAX));
-    // Measured without its comments, which are charged one by one below.
     let mut comments = std::mem::take(&mut issue.comments);
     let mut budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(json!(issue).to_string().len());
     let total = comments.len();
-    // The newest are kept: they come last.
     let mut kept = Vec::new();
     while let Some(comment) = comments.pop() {
         let size = json!(comment).to_string().len();

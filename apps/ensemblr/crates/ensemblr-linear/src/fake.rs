@@ -85,11 +85,16 @@ pub struct Issue {
 pub enum Failure {
     /// GraphQL answers HTTP 500.
     Http500,
-    /// GraphQL answers `RATELIMITED`, resetting at `reset_at_ms`.
+    /// The request bucket is exhausted and resets at `reset_at_ms`. The
+    /// complexity bucket still has budget and resets later.
     RateLimited {
         /// When, ms since the epoch.
         reset_at_ms: i64,
     },
+    /// Delta pages after the first have data and an uncoded GraphQL error.
+    PartialDeltaAfterFirstPage,
+    /// Delta requests carrying an after cursor are rejected as invalid.
+    InvalidDeltaCursor,
     /// GraphQL refuses the token, and the refresh is `invalid_grant`.
     Auth,
     /// GraphQL answers after a minute.
@@ -297,6 +302,19 @@ impl FakeLinear {
         })
         .await
         .map_err(|error| error.to_string())?
+    }
+
+    /// Marks a seeded issue in `organization` archived. Its seeded timestamp
+    /// is the time of the archive.
+    pub fn archive(&self, organization: &str, id: &str) {
+        if let Some(held) = lock(&self.world)
+            .orgs
+            .iter_mut()
+            .find(|org| org.data.id == organization)
+            .and_then(|org| org.issues.iter_mut().find(|held| held.data.id == id))
+        {
+            held.archived = true;
+        }
     }
 
     /// Makes `organization`'s requests fail as `failure`.

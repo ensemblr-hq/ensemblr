@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, / εντολές, ! κέλυφος
+chat-composer-placeholder = Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή pull request, / εντολές, ! κέλυφος
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Εκτελείται σε νέο τερματικό στο Dock. Ο πράκτορας το παρακολουθεί.

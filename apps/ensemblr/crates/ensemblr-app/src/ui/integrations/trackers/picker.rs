@@ -10,6 +10,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -17,7 +18,7 @@ use gpui::{
     Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
@@ -40,9 +41,11 @@ pub(crate) struct IssuePicker {
     assignee: AssigneeFilter,
     selected: Option<TrackerKey>,
     _changed: Subscription,
+    _app_changed: Subscription,
 }
 
 impl IssuePicker {
+    /// Opens the picker for `app`, optionally selecting an issue in `window`.
     fn new(
         app: Entity<AppState>,
         selected: Option<TrackerKey>,
@@ -55,21 +58,16 @@ impl IssuePicker {
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
+                this.keep_selection(cx);
                 cx.notify();
             }
         });
-        let project = selected
-            .as_ref()
-            .and_then(|key| app.read(cx).trackers.backlog.issue(key))
-            .and_then(|issue| issue.takers.first().copied())
-            .or_else(|| {
-                app.read(cx)
-                    .store()
-                    .projects()
-                    .next()
-                    .map(|project| project.id)
-            });
-        Self {
+        let project = super::default_repository(app.read(cx), selected.as_ref());
+        let app_changed = cx.observe(&app, |this, _, cx| {
+            this.keep_selection(cx);
+            cx.notify();
+        });
+        let mut picker = Self {
             app,
             search,
             text: String::new(),
@@ -77,9 +75,28 @@ impl IssuePicker {
             assignee: AssigneeFilter::Anyone,
             selected,
             _changed: changed,
+            _app_changed: app_changed,
+        };
+        picker.keep_selection(cx);
+        picker
+    }
+
+    /// Selects the first visible row in `cx` when the selection is empty or
+    /// not among the visible rows, so Enter in the search always has a target.
+    fn keep_selection(&mut self, cx: &App) {
+        let rows = self.rows(cx);
+        if trackers::visible_selection(&rows, self.selected.as_ref()).is_none() {
+            self.selected = rows.first().map(|issue| issue.key.clone());
         }
     }
 
+    /// Creates from the selected visible row when the search field handles Enter.
+    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        self.create(window, cx);
+    }
+
+    /// Returns the issues visible under the current repository, search, and assignee filters.
     fn rows(&self, cx: &App) -> Vec<TrackerIssue> {
         let Some(project) = self.project else {
             return Vec::new();
@@ -97,24 +114,21 @@ impl IssuePicker {
         .collect()
     }
 
-    fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(project), Some(key)) = (self.project, self.selected.clone()) else {
+    /// Creates from the selected visible row and closes the picker in `window`.
+    fn create(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let rows = self.rows(cx);
+        let (Some(project), Some(issue)) = (
+            self.project,
+            trackers::visible_selection(&rows, self.selected.as_ref()),
+        ) else {
             return;
         };
-        let issue = self.app.read(cx).trackers.backlog.issue(&key).cloned();
-        let Some(issue) = issue else {
-            return;
-        };
-        crate::state::trackers::create(
-            &self.app,
-            &issue,
-            project,
-            Some(window.window_handle()),
-            cx,
-        );
+        crate::state::trackers::create(&self.app, issue, project, Some(window.window_handle()), cx);
         window.close_dialog(cx);
     }
 
+    /// Renders the filtered `rows`, or the `empty` message when there are none.
+    /// `cx` routes the dialog's Confirm action to the focused issue row.
     fn issue_list(
         &self,
         rows: Vec<TrackerIssue>,
@@ -122,37 +136,53 @@ impl IssuePicker {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         if rows.is_empty() {
-            return h_flex()
-                .h(px(ROW * 2.))
+            return v_flex()
+                .min_h(px(ROW * 2.))
                 .justify_center()
+                .px_2()
+                .text_center()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(empty)
                 .into_any_element();
         }
         let selected = self.selected.clone();
+        let multiple = crate::ui::create_from::organizations(self.app.read(cx)).count() >= 2;
         let this = cx.entity().downgrade();
         v_flex()
             .max_h(px(LIST_MAX_HEIGHT))
             .overflow_y_scrollbar()
-            // Tab reaches the issues, ↑ ↓ step them, ↵ or Space picks one.
             .arrow_keys()
             .children(rows.into_iter().map(|issue| {
                 let key = issue.key.clone();
                 let this = this.clone();
-                issue_row(&issue, selected.as_ref() == Some(&key), cx)
-                    .on_click(move |_, _, cx| {
+                let confirm = this.clone();
+                let confirmed_key = key.clone();
+                issue_row(&issue, (selected.as_ref() == Some(&key), multiple), cx)
+                    .on_click(move |event, window, cx| {
                         let key = key.clone();
                         let _gone = this.update(cx, |this, cx| {
                             this.selected = Some(key);
                             cx.notify();
+                            if super::confirms(event) {
+                                this.create(window, cx);
+                            }
+                        });
+                    })
+                    .on_action(move |_: &Confirm, window, cx| {
+                        let _gone = confirm.update(cx, |picker, cx| {
+                            picker.selected = Some(confirmed_key.clone());
+                            picker.create(window, cx);
                         });
                     })
                     .reachable()
+                    .taking_focus()
             }))
             .into_any_element()
     }
 
+    /// Builds the repository menu for `projects` with `label` on its button.
+    /// The checked item is `current` and `cx` routes selection to the picker.
     fn project_button(
         projects: Vec<(ProjectId, SharedString)>,
         label: SharedString,
@@ -174,17 +204,7 @@ impl IssuePicker {
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.project = Some(id);
-                                if picker.selected.as_ref().is_some_and(|key| {
-                                    picker
-                                        .app
-                                        .read(cx)
-                                        .trackers
-                                        .backlog
-                                        .issue(key)
-                                        .is_none_or(|issue| !issue.takers.contains(&id))
-                                }) {
-                                    picker.selected = None;
-                                }
+                                picker.keep_selection(cx);
                                 cx.notify();
                             });
                         }))
@@ -194,6 +214,8 @@ impl IssuePicker {
             .into_any_element()
     }
 
+    /// Builds the assignee menu for `assignees` with `label` on its button.
+    /// The checked filter is `current`; the choices match the Board's. `cx` routes selection.
     fn assignee_button(
         assignees: Vec<ensemblr_core::integrations::Person>,
         label: SharedString,
@@ -215,11 +237,11 @@ impl IssuePicker {
                             let filter = filter.clone();
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.assignee = filter;
+                                picker.keep_selection(cx);
                                 cx.notify();
                             });
                         })
                 };
-                // As the Board's issue view offers them.
                 let rows = Menu::new()
                     .row(item(words::ANYONE.into(), AssigneeFilter::Anyone))
                     .row(item(words::ME.into(), AssigneeFilter::Me))
@@ -239,6 +261,9 @@ impl IssuePicker {
     }
 }
 
+/// Shows and returns the Issues picker for `app` in `window`, with optional
+/// `selected` issue; without one, the first visible row is selected. The
+/// dialog in `cx` uses Cancel beside Create, and the search field takes focus.
 pub(super) fn show(
     app: &Entity<AppState>,
     selected: Option<TrackerKey>,
@@ -246,8 +271,8 @@ pub(super) fn show(
     cx: &mut App,
 ) -> Entity<IssuePicker> {
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
+    let search = view.read(cx).search.clone();
     let shown = view.clone();
-    // It has Cancel beside Create: no ×.
     ensemblr_ui::dialog::open(
         ensemblr_ui::dialog::Kind::Confirm,
         ensemblr_ui::dialog::Size::Large,
@@ -255,10 +280,15 @@ pub(super) fn show(
         cx,
         move |dialog, _, _| (words::PICKER_TITLE.into(), dialog.child(shown.clone())),
     );
+    window.defer(cx, move |window, cx| {
+        search.update(cx, |search, cx| search.focus(window, cx));
+    });
     view
 }
 
 impl Render for IssuePicker {
+    /// Renders the picker, its current filters, and visible rows using `cx`.
+    /// The dialog owns the supplied window.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let projects: Vec<(ProjectId, SharedString)> = self
             .app
@@ -285,27 +315,20 @@ impl Render for IssuePicker {
         let count = rows.len();
         let empty = if self.project.is_none() {
             words::PICKER_NO_PROJECT
-        } else if self.text.is_empty() {
+        } else if self.text.is_empty() && self.assignee == AssigneeFilter::Anyone {
             words::PICKER_EMPTY
         } else {
             words::PICKER_NO_MATCH
         };
+        let can_create = trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
         let list = self.issue_list(rows, empty.get(), cx);
-        let can_create = self.project.is_some()
-            && self.selected.as_ref().is_some_and(|key| {
-                self.app
-                    .read(cx)
-                    .trackers
-                    .backlog
-                    .issue(key)
-                    .is_some_and(|issue| self.project.is_some_and(|id| issue.takers.contains(&id)))
-            });
         let project_button = Self::project_button(projects, project_name, self.project, cx);
         let assignee_button =
             Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
         v_flex()
             .w_full()
             .gap_3()
+            .capture_action(cx.listener(Self::on_enter))
             .child(
                 h_flex()
                     .gap_2()
@@ -351,9 +374,18 @@ impl Render for IssuePicker {
     }
 }
 
-fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+/// Renders an issue with its selection state and available assignee,
+/// organization and project. `(selected, multiple)` says whether the row is
+/// selected and whether several Linear organizations are connected, which
+/// is when the organization shows.
+fn issue_row(
+    issue: &TrackerIssue,
+    (selected, multiple): (bool, bool),
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let detail = detail_line(issue, multiple);
     h_flex()
-        .id(SharedString::from(format!("pick-{}", issue.identifier)))
+        .id(SharedString::from(format!("pick-{:?}", issue.key)))
         .h(px(ROW))
         .gap_3()
         .px_2()
@@ -383,17 +415,158 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
                         .font_weight(FontWeight::MEDIUM)
                         .child(issue.title.clone()),
                 )
-                .child(
-                    div()
-                        .truncate()
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(issue.project_name.clone().unwrap_or_else(|| {
-                            issue
-                                .assignee
-                                .as_ref()
-                                .map_or_else(|| words::UNASSIGNED.to_string(), |p| p.name.clone())
-                        })),
-                ),
+                .when(!detail.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .truncate()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail),
+                    )
+                }),
         )
+}
+
+/// The row's second line: the issue's assignee, its organization while
+/// `multiple` Linear organizations are connected, and its project, as far as
+/// each is known, joined by a middle dot.
+fn detail_line(issue: &TrackerIssue, multiple: bool) -> String {
+    [
+        issue.assignee.as_ref().map(|person| person.name.as_str()),
+        issue.organization_name.as_deref().filter(|_| multiple),
+        issue.project_name.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|text| !text.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::integrations::TrackersEvent;
+    use ensemblr_core::integrations::{LinearAccountId, Person, TrackerIssue};
+    use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+    use serde_json::json;
+
+    use super::IssuePicker;
+    use crate::model::workspaces::testing::{project, project_id};
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
+
+    /// A daemon with Project 1 that refuses every Workspace it is asked for.
+    fn refusing_daemon() -> FakeDaemon {
+        FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => {
+                subscribed(&json!([project(1, "concierge")]), &json!([]))
+            }
+            Some("create_workspace") => json!({"err": {"code": "unsupported"}}),
+            _ => done(),
+        })
+    }
+
+    /// Opens the picker on the long Backlog, each issue read through
+    /// `account`, with nothing preselected. Returns the picker, the window
+    /// after two frames, and the client's runtime.
+    fn opened<'a>(
+        fake: &FakeDaemon,
+        account: LinearAccountId,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<IssuePicker>,
+        &'a mut VisualTestContext,
+        tokio::runtime::Runtime,
+    ) {
+        let (app, runtime, window) = super::super::connected(fake, cx);
+        let picker = window.update(|window, cx| {
+            let issues = crate::ui::create_from::testing::long_backlog()
+                .into_iter()
+                .map(|issue| TrackerIssue {
+                    account: Some(account),
+                    ..issue
+                })
+                .collect();
+            app.update(cx, |app, cx| {
+                crate::state::trackers::receive(
+                    &mut app.trackers.backlog,
+                    TrackersEvent::Resubscribed {
+                        issues,
+                        freshness: Vec::new(),
+                    },
+                );
+                cx.notify();
+            });
+            super::show(&app, None, window, cx)
+        });
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        (picker, window, runtime)
+    }
+
+    /// Checks that the picker opens with the search field focused and the
+    /// first visible row selected.
+    #[gpui::test]
+    fn the_picker_opens_with_the_search_focused_and_the_first_row_selected(
+        cx: &mut TestAppContext,
+    ) {
+        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+        let fake = refusing_daemon();
+        let (picker, window, _runtime) = opened(&fake, account, cx);
+        window.update(|window, cx| {
+            let picker = picker.read(cx);
+            assert!(picker.search.read(cx).focus_handle(cx).is_focused(window));
+            let rows = picker.rows(cx);
+            assert!(rows.len() > 1);
+            assert_eq!(picker.selected.as_ref(), rows.first().map(|row| &row.key));
+        });
+    }
+
+    /// Checks that typing an issue's ID moves the selection to its row, and
+    /// Enter in the search creates from it.
+    #[gpui::test]
+    fn typing_an_id_selects_its_row_and_enter_creates_from_it(cx: &mut TestAppContext) {
+        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+        let fake = refusing_daemon();
+        let (picker, window, _runtime) = opened(&fake, account, cx);
+        window.simulate_input("AA-205");
+        window.run_until_parked();
+        window.update(|_, cx| {
+            let picker = picker.read(cx);
+            let rows = picker.rows(cx);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].identifier, "AA-205");
+            assert_eq!(picker.selected.as_ref(), Some(&rows[0].key));
+        });
+
+        window.simulate_keystrokes("enter");
+        crate::ui::chat::view::tests::settle(window, |_| {
+            !fake.requests("create_workspace").is_empty()
+        });
+        let asked = fake.requests("create_workspace");
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["project"], json!(project_id(1)));
+        assert_eq!(
+            asked[0]["source"],
+            json!({"kind": "linear_issue", "account": account, "issue": "issue-205"})
+        );
+    }
+
+    /// Checks that a row's second line names the organization only while
+    /// several are connected.
+    #[test]
+    fn the_second_line_names_the_organization_only_with_several_connected() {
+        let issue = TrackerIssue {
+            assignee: Some(Person {
+                id: "sam".to_owned(),
+                name: "Sam Rivera".to_owned(),
+            }),
+            ..crate::ui::create_from::testing::long_backlog().remove(1)
+        };
+        assert_eq!(
+            super::detail_line(&issue, true),
+            "Sam Rivera · Acme · Helix"
+        );
+        assert_eq!(super::detail_line(&issue, false), "Sam Rivera · Helix");
+    }
 }

@@ -29,7 +29,8 @@ pub(super) fn endpoints(shared: &Shared) -> Result<Endpoints, Problem> {
         .ok_or(Problem::NotConnected)
 }
 
-/// Runs `operation` as `account`.
+/// Runs `operation` as `account` with `variables` and returns the decoded
+/// response. The caller holds the account credential gate through any cache writes.
 pub(super) async fn run<T: DeserializeOwned>(
     shared: &Arc<Shared>,
     account: LinearAccountId,
@@ -51,6 +52,9 @@ pub(super) async fn image(
     account: LinearAccountId,
     url: &str,
 ) -> Result<Vec<u8>, Problem> {
+    let _credentials = super::accounts::credentials(shared, account)
+        .read_owned()
+        .await;
     let endpoints = endpoints(shared)?;
     as_account(shared, account, |token| {
         let endpoints = endpoints.clone();
@@ -60,6 +64,8 @@ pub(super) async fn image(
     .await
 }
 
+/// Runs `call` with the account's token, retrying once after authentication
+/// fails. Returns the response or the reason the account could not answer.
 async fn as_account<T, F>(
     shared: &Arc<Shared>,
     account: LinearAccountId,
@@ -68,12 +74,54 @@ async fn as_account<T, F>(
 where
     F: Future<Output = Result<T, LinearError>>,
 {
+    if let Some(limit) = limited(shared, account) {
+        return Err(limit);
+    }
     let lane = Arc::clone(
         lock(&shared.integrations.linear.lanes)
             .entry(account)
             .or_insert_with(|| Arc::new(Semaphore::new(LANE))),
     );
     let _permit = lane.acquire().await.map_err(|_| Problem::Unreachable)?;
+    if let Some(limit) = limited(shared, account) {
+        return Err(limit);
+    }
+    let result = authenticated(shared, account, call).await;
+    if let Err(Problem::RateLimited {
+        reset_at_ms: Some(reset),
+    }) = result
+    {
+        let mut limits = lock(&shared.integrations.linear.limited);
+        let reset = limits
+            .get(&account)
+            .copied()
+            .map_or(reset, |held| held.max(reset));
+        limits.insert(account, reset);
+    }
+    result
+}
+
+/// Returns a local rate-limit problem while the account's reset is in the future.
+pub(super) fn limited(shared: &Shared, account: LinearAccountId) -> Option<Problem> {
+    lock(&shared.integrations.linear.limited)
+        .get(&account)
+        .copied()
+        .filter(|reset| *reset > super::now_ms())
+        .map(|reset| Problem::RateLimited {
+            reset_at_ms: Some(reset),
+        })
+}
+
+/// Executes the account's authorized request with at most one token refresh.
+/// Returns its payload or Linear's failure.
+async fn authenticated<T, F>(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    call: impl Fn(Token) -> F,
+) -> Result<T, Problem>
+where
+    F: Future<Output = Result<T, LinearError>>,
+{
     let token = tokens::access(shared, account).await?;
     match call(token.clone()).await {
         Err(LinearError::Authentication) => {

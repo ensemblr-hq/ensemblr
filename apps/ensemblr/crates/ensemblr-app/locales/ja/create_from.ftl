@@ -11,7 +11,7 @@ create_from-search-pull-requests = タイトル、番号、作成者で検索
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = 名前で検索
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = 課題番号、タイトル、説明で検索
+create_from-search-issues = 課題 ID またはタイトルで検索
 # The list while the daemon is asked.
 create_from-loading = 読み込み中…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,17 @@ create_from-nothing-branches = 検索に一致するブランチはありませ�
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = ブランチはありません。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 検索に一致する課題はありません。
+create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 作業を始められる課題はありません。
+create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = このプロジェクトには GitHub リモートがないため、ここにプルリクエストはありません。
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = このプロジェクトには GitHub リモートがないため、ここには Linear の課題だけが表示されます。
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = すべての Linear プロジェクト
+# The destination Project button's tooltip.
+create_from-workspace-destination = ワークスペースの作成先
 # The button that cuts a new branch.
 create_from-create = 作成
 # The button that takes a branch over, its pull request with it.

@@ -1,0 +1,264 @@
+//! The Linear view’s focus, navigation and issue details.
+
+use super::{description_of, list_shown};
+
+#[gpui::test]
+fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+
+    use super::LinearView;
+    use crate::model::View;
+    use crate::state::app::AppState;
+    use crate::state::layout::Layout;
+
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| AppState::offline());
+    let layout = cx.new(|_| Layout::in_memory());
+    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    cx.run_until_parked();
+    let focused = |cx: &mut gpui::VisualTestContext| {
+        view.update_in(cx, |view, window, cx| {
+            view.focus.contains_focused(window, cx)
+        })
+    };
+    assert!(!focused(cx), "hidden, it leaves the keyboard alone");
+
+    app.update(cx, |app, cx| app.show(View::Linear, cx));
+    cx.run_until_parked();
+    assert!(focused(cx), "shown, Cmd/Ctrl+F's context is on the path");
+}
+
+#[gpui::test]
+fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
+    use ensemblr_core::integrations::{
+        IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+    };
+    use gpui::AppContext as _;
+
+    use super::LinearView;
+    use crate::model::linear::{LinearModel, OpenIssue};
+    use crate::state::app::AppState;
+    use crate::state::layout::Layout;
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let row = |n: usize| TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: LinearOrganizationId::new("o"),
+            issue: LinearIssueId::new(format!("i-{n}")),
+        },
+        identifier: format!("ENG-{n}"),
+        title: format!("Issue {n}"),
+        url: String::new(),
+        team: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Started,
+        state_name: "In Progress".to_owned(),
+        assignee: None,
+        organization_name: None,
+        account: None,
+        takers: Vec::new(),
+        updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
+    };
+    // The jump's issue answers first, on a cold start: pinned alone in
+    // the list, whose own request (1) hasn't answered yet.
+    let jumped = |issues: Vec<TrackerIssue>, listed: u64| LinearModel {
+        issues,
+        open: Some(OpenIssue {
+            account: None,
+            identifier: "ENG-50".to_owned(),
+        }),
+        detail: Some(ensemblr_client::integrations::LinearIssueDetail {
+            issue: row(50),
+            state_id: "started".to_owned(),
+            state_name: "In Progress".to_owned(),
+            description: None,
+            comments: Vec::new(),
+            comments_incomplete: false,
+            cycle: None,
+            branch_name: None,
+        }),
+        reveal: 1,
+        reveal_list: 1,
+        listed,
+        ..LinearModel::default()
+    };
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(jumped(Vec::new(), 0), cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.revealed, 0, "the jump waits for its list");
+    });
+
+    // Then the list answers with the issue sixty rows down.
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(jumped((0..60).map(row).collect(), 1), cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.revealed, 1, "the jump is settled");
+        let scroll = view.list_scroll.0.borrow();
+        let top = -scroll.base_handle.offset().y;
+        let row = gpui::px(super::ROW_HEIGHT);
+        // Centred, ENG-50 sits mid-list: at least 30 rows went past.
+        assert!(top > row * 30., "the list scrolled toward ENG-50: {top:?}");
+    });
+}
+
+#[gpui::test]
+fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
+    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    };
+    use ensemblr_core::Lifecycle;
+    use ensemblr_core::integrations::{
+        LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    };
+    use gpui::AppContext as _;
+
+    use super::LinearView;
+    use crate::model::linear::LinearModel;
+    use crate::model::workspaces::testing::{project, workspace};
+    use crate::state::app::{AppState, Feed};
+    use crate::state::layout::Layout;
+    use crate::strings::integrations::{linear as words, trackers};
+
+    cx.update(ensemblr_ui::theme::init);
+    let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "one")],
+                workspaces: vec![workspace(1, 1, "w")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    let button = |cx: &mut gpui::VisualTestContext| {
+        view.read_with(cx, |view, cx| view.workspace_button(account, "ENG-1", cx))
+    };
+    let model = |opening: bool| LinearModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            linear: vec![LinearAccountInfo {
+                id: account,
+                organization: LinearOrganizationId::new("org-a"),
+                organization_name: "Acme".to_owned(),
+                url_key: "acme".to_owned(),
+                viewer_id: "user-ada".to_owned(),
+                viewer_name: "Ada".to_owned(),
+                state: LinearAccountState::Connected,
+            }],
+            infisical: Vec::new(),
+        }),
+        opening: opening
+            .then(|| (account, "ENG-1".to_owned()))
+            .into_iter()
+            .collect(),
+        ..LinearModel::default()
+    };
+    let made_from_eng_1 = |lifecycle| {
+        let mut summary = workspace(1, 1, "w");
+        summary.lifecycle = lifecycle;
+        summary.linear_issue = Some(Box::new(LinearIssueRef {
+            organization: LinearOrganizationId::new("org-a"),
+            issue: LinearIssueId::new("i-1"),
+            identifier: "ENG-1".to_owned(),
+            team: LinearTeamId::new("team-a"),
+        }));
+        Feed::Event(WorkspacesEvent::WorkspaceChanged(summary))
+    };
+
+    app.update(cx, |app, cx| app.set_linear_fixture(model(false), cx));
+    assert_eq!(button(cx), (words::NEW_WORKSPACE.get(), false));
+
+    app.update(cx, |app, cx| {
+        app.receive(made_from_eng_1(Lifecycle::Live), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (words::OPEN_WORKSPACE.get(), false),
+        "a live Workspace the app lists was made from the issue"
+    );
+
+    app.update(cx, |app, cx| {
+        app.receive(made_from_eng_1(Lifecycle::Archived), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (words::NEW_WORKSPACE.get(), false),
+        "an archived Workspace doesn't hold the issue"
+    );
+
+    app.update(cx, |app, cx| {
+        app.receive(made_from_eng_1(Lifecycle::Live), cx);
+        app.set_linear_fixture(model(true), cx);
+    });
+    assert_eq!(
+        button(cx),
+        (trackers::CREATING.get(), true),
+        "from the click to the answer"
+    );
+}
+
+#[test]
+fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
+    assert!(!list_shown(960., true));
+    assert!(list_shown(960., false));
+    assert!(list_shown(1200., true));
+    assert!(list_shown(1440., true));
+}
+
+#[test]
+fn a_blank_description_is_no_description() {
+    use ensemblr_core::integrations::{
+        IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+    };
+    let mut detail = ensemblr_client::integrations::LinearIssueDetail {
+        issue: TrackerIssue {
+            key: TrackerKey::Linear {
+                organization: LinearOrganizationId::new("o"),
+                issue: LinearIssueId::new("i"),
+            },
+            identifier: "AA-100".to_owned(),
+            title: "Scan weho.org for business pages".to_owned(),
+            url: "https://linear.app/aa/issue/AA-100".to_owned(),
+            team: None,
+            project_name: None,
+            priority: 0,
+            state: IssueState::Canceled,
+            state_name: String::new(),
+            assignee: None,
+            organization_name: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: String::new(),
+        },
+        state_id: "canceled".to_owned(),
+        state_name: "Canceled".to_owned(),
+        description: None,
+        comments: Vec::new(),
+        comments_incomplete: false,
+        cycle: None,
+        branch_name: None,
+    };
+    assert_eq!(description_of(&detail), None);
+    detail.description = Some(" \n".to_owned());
+    assert_eq!(description_of(&detail), None);
+    detail.description = Some("## Goal".to_owned());
+    assert_eq!(description_of(&detail), Some("## Goal"));
+}

@@ -81,6 +81,48 @@ pub(crate) fn narrowed(failures: &[AccountFailure]) -> String {
 /// Loads the list again after some organizations failed.
 pub(crate) const RETRY: Msg = msg("integrations-linear-retry");
 
+/// Opens Settings at Integrations so the user can reconnect a Linear account.
+pub(crate) const OPEN_INTEGRATIONS: Msg = msg("integrations-linear-open-integrations");
+/// Opens a Workspace for the issue in the Linear view.
+pub(crate) const NEW_WORKSPACE: Msg = msg("integrations-linear-new-workspace");
+
+/// The Linear view's button when a live Workspace already holds the issue.
+pub(crate) const OPEN_WORKSPACE: Msg = msg("integrations-linear-open-workspace");
+/// Explains when the editor writes changes to issue properties.
+pub(crate) const APPLY_IMMEDIATELY: Msg = msg("integrations-linear-apply-immediately");
+/// Tooltip action for a linked issue that opens inside Ensemblr.
+pub(crate) const OPEN_IN_LINEAR_VIEW: Msg = msg("integrations-linear-open-in-view");
+/// Tooltip action for a linked issue that opens a website.
+pub(crate) const OPEN_IN_BROWSER: Msg = msg("integrations-linear-open-in-browser");
+/// The connect row's name when another account is already connected.
+pub(crate) const ANOTHER_ORGANIZATION: Msg = msg("integrations-linear-another-organization");
+
+/// Returns instructions for the browser sign-in targeting `organization`.
+pub(crate) fn waiting_for_organization(organization: &str) -> String {
+    tr_with(
+        "integrations-linear-waiting-for-organization",
+        &[("organization", organization.into())],
+    )
+}
+
+/// Returns the Linear view's routing instructions for `identifier`, naming
+/// the candidate `projects` when the app knows them.
+pub(crate) fn workspace_project_refusal(identifier: &str, projects: Option<&str>) -> String {
+    match projects {
+        Some(names) => tr_with(
+            "integrations-linear-view-refused-several-projects",
+            &[
+                ("identifier", identifier.into()),
+                ("projects", names.into()),
+            ],
+        ),
+        None => tr_with(
+            "integrations-linear-view-refused-project",
+            &[("identifier", identifier.into())],
+        ),
+    }
+}
+
 /// What `notice` says.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;

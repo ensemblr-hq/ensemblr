@@ -60,21 +60,18 @@ fn path_arg(path: &Path) -> (&'static str, ensemblr_lang::Arg) {
 
 /// Writes the entry into a file with none.
 pub(crate) const SET_UP: Msg = msg("integrations-linear-script-set-up");
-/// Writes the entry again, over Ensemblr's own.
-pub(crate) const SET_UP_AGAIN: Msg = msg("integrations-linear-script-set-up-again");
 /// Points an Ensemblr at another path to this install.
 pub(crate) const UPDATE: Msg = msg("integrations-linear-script-update");
 /// Replaces another program's command; also the confirmation's button.
 pub(crate) const REPLACE: Msg = msg("integrations-linear-script-replace");
 
-/// The row's button for `kind`: `None` when the file can't be written.
+/// The row's write button for `kind`, if the file needs a change and is writable.
 pub(crate) fn button(kind: &LinearScriptKind) -> Option<&'static str> {
     match kind {
         LinearScriptKind::Missing => Some(SET_UP.get()),
-        LinearScriptKind::Ensemblr => Some(SET_UP_AGAIN.get()),
         LinearScriptKind::OtherEnsemblr { .. } => Some(UPDATE.get()),
         LinearScriptKind::Other { .. } => Some(REPLACE.get()),
-        LinearScriptKind::Unreadable => None,
+        LinearScriptKind::Ensemblr | LinearScriptKind::Unreadable => None,
     }
 }
 

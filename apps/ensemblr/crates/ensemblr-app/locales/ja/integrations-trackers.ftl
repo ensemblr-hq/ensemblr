@@ -77,6 +77,8 @@ integrations-trackers-open-in-github = GitHub で開く
 integrations-trackers-create-workspace = 課題からワークスペースを作成…
 # The card menu's.
 integrations-trackers-dismiss = バックログから除外
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = ダブルクリックするか「{ board-column-in-progress }」にドラッグして、ワークスペースを作成します。
 # A card waiting for its Workspace.
 integrations-trackers-creating = ワークスペースを作成中…
 # The repository choice's title.
@@ -92,9 +94,9 @@ integrations-trackers-picker-create = ワークスペースを作成
 # Its cancel button.
 integrations-trackers-picker-cancel = キャンセル
 # Its list with nothing in it.
-integrations-trackers-picker-empty = このリポジトリにオープン中の課題はありません。
+integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 一致する課題はありません。
+integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
 # How many issues the picker lists.

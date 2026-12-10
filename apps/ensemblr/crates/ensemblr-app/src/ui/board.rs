@@ -46,7 +46,6 @@ pub(crate) struct BoardView {
     state: BoardState,
     filter: Option<Entity<InputState>>,
     filter_text: String,
-    facet: Option<ProjectId>,
     /// A collapsed column the user opened.
     opened: Option<BoardColumn>,
     /// A collapsed well's compact list.
@@ -107,7 +106,6 @@ impl BoardView {
             state: BoardState::default(),
             filter: None,
             filter_text: String::new(),
-            facet: None,
             opened: None,
             scrolls: std::array::from_fn(|_| UniformListScrollHandle::new()),
             lists: std::array::from_fn(|_| ListState::new(0, ListAlignment::Top, px(200.))),
@@ -127,8 +125,9 @@ impl BoardView {
         view
     }
 
-    /// Works the columns out again when the store, or with `force` the
-    /// filter or facet, changed.
+    /// Rebuilds the columns and remeasures the cards when the store in `cx`
+    /// changes, or with `force` when the filter or facet changes. A selected
+    /// Tracker issue the filters or the facet now hide is no longer selected.
     fn refresh(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let backlog = &app.trackers.backlog;
@@ -140,7 +139,7 @@ impl BoardView {
         if !force && self.revision == Some(revision) {
             return;
         }
-        let faceted = self.facet.and_then(|facet| {
+        let faceted = backlog.board_project.and_then(|facet| {
             crate::model::project::merge(app.project_stores())
                 .into_iter()
                 .find(|project| project.holds(facet))
@@ -149,15 +148,28 @@ impl BoardView {
         let issues = crate::model::trackers::shown(
             backlog.issues(),
             &backlog.board,
-            self.facet,
+            backlog.board_project,
             &self.filter_text,
             &app.linear().me(),
         );
+        let selection_hidden = backlog.selected.as_ref().is_some_and(|key| {
+            !issues.iter().any(|index| {
+                backlog
+                    .issues()
+                    .get(*index)
+                    .is_some_and(|issue| issue.key == *key)
+            })
+        });
         self.columns = board::with_issues(columns, &issues);
         self.revision = Some(revision);
-        // A card's content may have changed its height.
         for list in &self.lists {
             list.remeasure();
+        }
+        if selection_hidden {
+            self.app.update(cx, |app, cx| {
+                app.trackers.backlog.selected = None;
+                cx.notify();
+            });
         }
     }
 
@@ -293,7 +305,10 @@ impl BoardView {
 
     /// Shows one Project's cards, or every Project's.
     pub(crate) fn set_facet(&mut self, facet: Option<ProjectId>, cx: &mut Context<'_, Self>) {
-        self.facet = facet;
+        self.app.update(cx, |app, cx| {
+            app.trackers.backlog.board_project = facet;
+            cx.notify();
+        });
         self.refresh(true, cx);
         cx.notify();
     }
@@ -329,17 +344,19 @@ impl BoardView {
         let Some(issue) = issue else {
             return;
         };
-        match column {
-            BoardColumn::Backlog => {}
-            BoardColumn::Canceled => {
+        match board::issue_drop(column) {
+            None => {}
+            Some(board::IssueDrop::Dismiss) => {
                 crate::state::trackers::dismiss(&self.app, key, Some(window.window_handle()), cx);
             }
-            BoardColumn::InProgress | BoardColumn::InReview | BoardColumn::Done => {
-                if let [project] = issue.takers.as_slice() {
+            Some(board::IssueDrop::Create) => {
+                let facet = self.app.read(cx).trackers.backlog.board_project;
+                let direct = crate::model::trackers::drop_repository(&issue.takers, facet);
+                if let Some(project) = direct {
                     crate::state::trackers::create(
                         &self.app,
                         &issue,
-                        *project,
+                        project,
                         Some(window.window_handle()),
                         cx,
                     );

@@ -332,7 +332,7 @@ fn deltas_change_issues_in_place_and_drop_a_gone_selection() {
     backlog.apply(
         vec![renamed.clone(), github(8, "2026-10-27")],
         &[gone],
-        vec![source(1, Some(9), None)],
+        Some(vec![source(1, Some(9), None)]),
     );
 
     assert!(backlog.revision() > first);
@@ -340,6 +340,28 @@ fn deltas_change_issues_in_place_and_drop_a_gone_selection() {
     assert_eq!(backlog.issue(&renamed.key).unwrap().title, "Renamed");
     assert_eq!(backlog.selected, None);
     assert_eq!(backlog.freshness()[0].fetched_at, Some(9));
+}
+
+#[test]
+fn a_complete_list_of_sources_replaces_the_held_ones_and_none_keeps_them() {
+    let mut backlog = Backlog::default();
+    backlog.reset(
+        issues(),
+        vec![
+            source(1, Some(1), Some(SourceProblem::GhNotAuthenticated)),
+            source(2, Some(1), None),
+        ],
+    );
+
+    backlog.apply(Vec::new(), &[], None);
+    assert_eq!(backlog.freshness().len(), 2);
+
+    backlog.apply(Vec::new(), &[], Some(vec![source(2, Some(3), None)]));
+    assert_eq!(backlog.freshness(), [source(2, Some(3), None)]);
+    assert!(!stale(backlog.freshness()));
+
+    backlog.apply(Vec::new(), &[], Some(Vec::new()));
+    assert_eq!(backlog.freshness(), []);
 }
 
 #[test]
@@ -356,4 +378,72 @@ fn a_seed_puts_the_prompt_then_the_issue_as_a_token() {
     assert_eq!(seeded.tokens.len(), 1);
     assert_eq!(seeded.tokens[0].attachment, attachment);
     assert!(seeded.check().is_ok());
+}
+
+#[test]
+fn repository_default_prefers_the_facet_then_the_workspace_then_the_first_taker() {
+    let first = project_id(1);
+    let workspace = project_id(2);
+    let facet = project_id(3);
+    let unrelated = project_id(4);
+    let takers = [first, workspace, facet];
+
+    assert_eq!(
+        super::preferred_repository(&takers, Some(facet), Some(workspace)),
+        Some(facet)
+    );
+    assert_eq!(
+        super::preferred_repository(&takers, Some(unrelated), Some(workspace)),
+        Some(workspace)
+    );
+    assert_eq!(
+        super::preferred_repository(&takers, None, Some(unrelated)),
+        Some(first)
+    );
+    assert_eq!(
+        super::preferred_repository(&[], Some(facet), Some(workspace)),
+        None
+    );
+}
+
+#[test]
+fn an_issue_hidden_by_search_or_assignee_cannot_be_created() {
+    let issue = linear(1, 0, "2026-10-25");
+    let key = issue.key.clone();
+    let issues = [issue, linear(2, 0, "2026-10-25")];
+    for (search, filter, visible) in [
+        ("ENG-1", AssigneeFilter::Anyone, true),
+        ("ENG-2", AssigneeFilter::Anyone, false),
+        ("", AssigneeFilter::Person(ada().id), false),
+    ] {
+        let indexes = picker(&issues, project_id(1), search, &filter, &[]);
+        let rows: Vec<_> = indexes
+            .into_iter()
+            .map(|index| issues[index].clone())
+            .collect();
+        assert_eq!(
+            super::visible_selection(&rows, Some(&key)).is_some(),
+            visible
+        );
+    }
+}
+
+#[test]
+fn dropping_an_issue_creates_directly_only_with_a_matching_facet_or_a_sole_taker() {
+    let first = project_id(1);
+    let facet = project_id(2);
+    let unrelated = project_id(3);
+    assert_eq!(
+        super::drop_repository(&[first, facet], Some(facet)),
+        Some(facet)
+    );
+    assert_eq!(
+        super::drop_repository(&[first, facet], Some(unrelated)),
+        None
+    );
+    assert_eq!(
+        super::drop_repository(&[first], Some(unrelated)),
+        Some(first)
+    );
+    assert_eq!(super::drop_repository(&[], Some(facet)), None);
 }

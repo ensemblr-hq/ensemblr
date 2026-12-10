@@ -79,6 +79,8 @@ integrations-trackers-open-in-github = Открыть в GitHub
 integrations-trackers-create-workspace = Создать рабочее пространство из задачи…
 # The card menu's.
 integrations-trackers-dismiss = Скрыть из бэклога
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = Дважды щёлкните или перетащите карточку в «{ board-column-in-progress }», чтобы создать рабочее пространство.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Создаётся рабочее пространство…
 # The repository choice's title.
@@ -94,9 +96,9 @@ integrations-trackers-picker-create = Создать рабочее простр
 # Its cancel button.
 integrations-trackers-picker-cancel = Отмена
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Нет открытых задач для этого репозитория.
+integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы. Начатые задачи можно открыть в представлении Linear.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Подходящих задач нет.
+integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы. Начатые задачи можно открыть в представлении Linear.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Сначала откройте проект.
 # How many issues the picker lists.

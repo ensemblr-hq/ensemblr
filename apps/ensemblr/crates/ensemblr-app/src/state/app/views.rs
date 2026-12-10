@@ -17,6 +17,7 @@ impl AppState {
         }
         self.cutover_view_change(view, cx);
         self.view = view;
+        self.sync_visible_refresh(cx);
         if view.covers_window() {
             cx.notify();
             return;

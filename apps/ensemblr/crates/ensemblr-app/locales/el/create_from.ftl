@@ -12,7 +12,7 @@ create_from-search-pull-requests = Αναζήτηση με τίτλο, αριθ�
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Αναζήτηση με όνομα
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Αναζήτηση με αριθμό, τίτλο ή περιγραφή ζητήματος
+create_from-search-issues = Αναζήτηση με αναγνωριστικό ή τίτλο ζητήματος
 # The list while the daemon is asked.
 create_from-loading = Φόρτωση…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -24,13 +24,17 @@ create_from-nothing-branches = Κανένας κλάδος δεν ταιριάζ
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Δεν υπάρχουν κλάδοι.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Κανένα ζήτημα δεν ταιριάζει με την αναζήτησή σας.
+create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα για να ξεκινήσετε.
+create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιριάζει με τα φίλτρα.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub, γι' αυτό δεν έχει pull requests εδώ.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub, γι' αυτό εδώ μπορούν να εμφανιστούν μόνο τα ζητήματά του στο Linear.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = Όλα τα έργα Linear
+# The destination Project button's tooltip.
+create_from-workspace-destination = Προορισμός χώρου εργασίας
 # The button that cuts a new branch.
 create_from-create = Δημιουργία
 # The button that takes a branch over, its pull request with it.

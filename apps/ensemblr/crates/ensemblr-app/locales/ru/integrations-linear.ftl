@@ -95,7 +95,7 @@ integrations-linear-priority = Приоритет
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Организации, подключённые на этом компьютере.
+integrations-linear-accounts-line = Организации, подключённые на этом компьютере. Чтобы связать задачи с проектом, укажите [linear] teams в разделе { settings-rows-repository } › { settings-pane-settings-file }.
 # Not connected.
 integrations-linear-not-connected = Ни один аккаунт Linear не подключён.
 # All organizations.
@@ -187,7 +187,7 @@ integrations-linear-script-checking = Чтение файла инструмен
 # The row's words when Linear's file has no Work on issue command.
 integrations-linear-script-missing = Настройте Work on issue → Custom script в Linear, чтобы открывать задачу здесь, в новом пространстве с задачей в черновике.
 # The row's words when Linear's file runs this install.
-integrations-linear-script-ensemblr = Work on issue → Custom script в Linear открывает задачу здесь, в новом пространстве с задачей в черновике.
+integrations-linear-script-ensemblr = Скрипт установлен.
 # The row's words when Linear's file runs an Ensemblr at another path.
 integrations-linear-script-other-ensemblr = Custom script в Linear запускает Ensemblr по пути { $path }. Обновите его, чтобы он запускал этот.
 # The row's words when Linear's file runs another program's command.
@@ -195,13 +195,11 @@ integrations-linear-script-other = Custom script в Linear запускает { 
 # The row's words when Linear's file can't be read as JSON.
 integrations-linear-script-unreadable = Файл инструментов кодинга Linear по пути { $path } не читается как JSON, поэтому Ensemblr его не трогает. Исправьте или удалите его и снова откройте настройки.
 # The note that Custom script is also a switch in Linear's settings.
-integrations-linear-script-turn-on = Custom script нужно ещё включить в настройках Linear.
+integrations-linear-script-turn-on = Включите Custom script в настройках Linear.
 # The link to Linear's coding tools settings.
 integrations-linear-script-open-linear = Открыть настройки Linear
 # The row's button when Linear's file has no entry.
 integrations-linear-script-set-up = Настроить
-# The row's button when the entry is Ensemblr's already.
-integrations-linear-script-set-up-again = Настроить заново
 # The row's button when the entry runs an Ensemblr at another path.
 integrations-linear-script-update = Обновить
 # The row's button when the entry runs another command, and the confirmation's button.
@@ -213,13 +211,13 @@ integrations-linear-script-replace-title = Заменить custom script в Lin
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Custom script в Linear запускает { $path }. Ensemblr сначала копирует файл Linear в coding-tools.json.bak, а затем меняет только команду Work on issue, остальное в файле остаётся.
 # The toast after the command wrote the entry.
-integrations-linear-script-done = Теперь Work on issue в Linear открывает задачи в Ensemblr.
+integrations-linear-script-done = Скрипт установлен. Включите Custom script в настройках Linear.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Ни в одной подключённой организации Linear нет { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = { $identifier } есть в нескольких подключённых организациях Linear. Откройте задачу из раздела Linear.
+integrations-linear-script-refused-ambiguous = { $identifier } есть в нескольких подключённых организациях Linear. В разделе Linear выберите организацию задачи, затем нажмите «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Для { $identifier } не нашлось проекта: папки, которую передал Linear, нет ни в одном, а команда задачи не входит в команды Linear ни у одного проекта.
+integrations-linear-script-refused-no-project = Для { $identifier } не нашлось проекта. Выберите в Linear папку проекта, который принимает задачу, или добавьте её команду в [linear] teams в файле настроек проекта.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } подходит нескольким проектам: { $projects }. Выберите в Linear папку одного из них.
 # A toast: several Projects fit the issue.
@@ -228,3 +226,15 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } п
 integrations-linear-script-refused-unreadable = Ensemblr не может прочитать файл инструментов кодинга Linear по пути { $path } и оставил его как есть.
 # A toast: another program's command is in Linear's file and was left alone.
 integrations-linear-script-refused-other-command = Custom script в Linear запускает { $path }, поэтому Ensemblr оставил его как есть. Замените его в настройках → Интеграции → Linear.
+
+integrations-linear-open-integrations = Открыть интеграции
+integrations-linear-new-workspace = Новое рабочее пространство
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = Открыть рабочее пространство
+integrations-linear-apply-immediately = Изменения применяются сразу
+integrations-linear-open-in-view = Открыть в разделе Linear
+integrations-linear-open-in-browser = Открыть в браузере
+integrations-linear-another-organization = Другая организация
+integrations-linear-waiting-for-organization = Выберите { $organization } в браузере, чтобы восстановить подключение.
+integrations-linear-view-refused-project = Выберите рабочее пространство проекта, который принимает { $identifier }, и повторите попытку здесь. Настроить распределение задач можно в разделе [linear] teams файла настроек проекта.
+integrations-linear-view-refused-several-projects = { $identifier } подходит нескольким проектам: { $projects }. Выберите рабочее пространство одного из них и повторите попытку здесь.

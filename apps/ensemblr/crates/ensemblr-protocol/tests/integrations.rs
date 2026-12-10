@@ -67,7 +67,7 @@ fn answers_updates_and_failures_carry_their_tags() {
             repo: "o/n".to_owned(),
             number: 3,
         }],
-        freshness: Vec::new(),
+        freshness: Some(Vec::new()),
     }));
     assert_eq!(json["integrations"], "trackers");
     let json = round_trip(&Failure::Integrations(
@@ -123,6 +123,7 @@ fn work_on_issue_requests_and_answers_round_trip() {
     for wire in [
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": "/checkout"}),
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null}),
+        json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null, "account": "00000000-0000-0000-0000-000000000001"}),
         json!({"type": "integrations", "integrations": "linear_script"}),
         json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": true}),
     ] {

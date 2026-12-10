@@ -442,6 +442,7 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
         state_name: "Done".to_owned(),
         description: None,
         comments: Vec::new(),
+        comments_incomplete: false,
         cycle: None,
         branch_name: None,
     });
@@ -464,4 +465,233 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
         infisical: Vec::new(),
     });
     assert!(!model.connected(), "the feed, but no account");
+}
+
+/// A detail of `issue`, as the pane holds it, opened in `model`.
+fn open_in(model: &mut LinearModel, issue: TrackerIssue) {
+    use ensemblr_client::integrations::LinearIssueDetail;
+
+    model.open = Some(super::OpenIssue {
+        account: issue.account,
+        identifier: issue.identifier.clone(),
+    });
+    model.detail = Some(LinearIssueDetail {
+        issue,
+        state_id: String::new(),
+        state_name: String::new(),
+        description: None,
+        comments: Vec::new(),
+        comments_incomplete: false,
+        cycle: None,
+        branch_name: None,
+    });
+}
+
+/// The titles of `model`'s shown rows.
+fn shown_titles(model: &LinearModel) -> Vec<String> {
+    model
+        .shown()
+        .into_iter()
+        .map(|row| row.title.clone())
+        .collect()
+}
+
+#[test]
+fn a_hit_fresher_than_its_row_replaces_it_and_an_older_hit_does_not() {
+    let mut model = LinearModel::default();
+    model.set_list(vec![issue("ENG-1", "2026-01-02T00:00:00Z")], Vec::new());
+    model.set_search("eng");
+    let mut newer = issue("ENG-1", "2026-01-03T00:00:00Z");
+    "Renamed upstream".clone_into(&mut newer.title);
+    model.set_found("eng", vec![newer]);
+    assert_eq!(shown_titles(&model), ["Renamed upstream"]);
+
+    let mut older = issue("ENG-1", "2026-01-01T00:00:00Z");
+    "Stale hit".clone_into(&mut older.title);
+    model.set_found("eng", vec![older]);
+    assert_eq!(shown_titles(&model), ["Title ENG-1"]);
+}
+
+#[test]
+fn the_open_detail_fresher_than_the_list_shows_in_place_before_the_filters() {
+    use super::StateKey;
+
+    let mut model = LinearModel::default();
+    model.set_list(
+        vec![
+            issue("ENG-1", "2026-01-01T00:00:00Z"),
+            issue("ENG-2", "2026-01-01T00:00:00Z"),
+        ],
+        Vec::new(),
+    );
+    let mut moved = issue("ENG-1", "2026-01-05T00:00:00Z");
+    moved.state = IssueState::Completed;
+    "Done now".clone_into(&mut moved.state_name);
+    open_in(&mut model, moved);
+    model.state = Some(StateKey::Named("Done now".to_owned()));
+
+    assert_eq!(shown_titles(&model), ["Title ENG-1"]);
+    model.state = None;
+    assert_eq!(shown_titles(&model), ["Title ENG-2", "Title ENG-1"]);
+}
+
+#[test]
+fn the_open_issue_outside_the_list_and_the_filters_is_still_shown_once() {
+    let mut model = LinearModel::default();
+    model.set_list(vec![issue("ENG-1", "2026-01-01T00:00:00Z")], Vec::new());
+    open_in(&mut model, issue("ENG-9", "2026-01-09T00:00:00Z"));
+    model.assignee = super::AssigneeFilter::Me;
+
+    assert_eq!(shown_titles(&model), ["Title ENG-9"]);
+    assert_eq!(model.open_index(), Some(0));
+}
+
+#[test]
+fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
+    let mut model = LinearModel {
+        loading: true,
+        refreshing: true,
+        failure: Some("offline".to_owned()),
+        ..LinearModel::default()
+    };
+    let rows = vec![issue("ENG-1", "2026-01-01T00:00:00Z")];
+
+    assert!(model.take_list(rows.clone(), Vec::new()));
+    assert!(!model.take_list(rows, Vec::new()));
+    assert!(model.loading && model.refreshing);
+    assert_eq!(model.failure.as_deref(), Some("offline"));
+}
+
+/// Two connected organizations can both use the same team key.
+#[test]
+fn shared_team_keys_name_their_organizations_in_the_filter() {
+    let mut model = LinearModel::default();
+    let first = team_issue("ENG-1", "ENG");
+    let second = TrackerIssue {
+        account: Some("00000000-0000-0000-0000-000000000002".parse().unwrap()),
+        organization_name: Some("Northstar".to_owned()),
+        team: Some(TeamRef {
+            id: LinearTeamId::new("northstar-eng"),
+            key: "ENG".to_owned(),
+        }),
+        ..issue("ENG-2", "2026-04-01T00:00:00Z")
+    };
+    model.set_list(vec![first, second], Vec::new());
+    assert_eq!(
+        team_keys(&model),
+        ["All teams", "ENG · Acme", "ENG · Northstar"]
+    );
+    model.set_team(Some(LinearTeamId::new("northstar-eng")));
+    assert_eq!(model.team_label(), "ENG · Northstar");
+}
+
+/// The account `n` as the integrations feed names it.
+fn account_id(n: u128) -> ensemblr_core::integrations::LinearAccountId {
+    ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n))
+}
+
+/// The feed's answer with each of `accounts` in the state given.
+fn info_of(
+    accounts: &[(u128, ensemblr_client::integrations::LinearAccountState)],
+) -> ensemblr_client::integrations::IntegrationsInfo {
+    use ensemblr_client::integrations::{IntegrationsInfo, KeyringState, LinearAccountInfo};
+    IntegrationsInfo {
+        keyring: KeyringState::Memory,
+        linear_client_id: true,
+        linear: accounts
+            .iter()
+            .map(|(n, state)| LinearAccountInfo {
+                id: account_id(*n),
+                organization: LinearOrganizationId::new(format!("org-{n}")),
+                organization_name: format!("Org {n}"),
+                url_key: format!("org-{n}"),
+                viewer_id: String::new(),
+                viewer_name: "Ada".to_owned(),
+                state: *state,
+            })
+            .collect(),
+        infisical: Vec::new(),
+    }
+}
+
+/// An issue of the account `n`.
+fn row_of(n: u128, identifier: &str) -> TrackerIssue {
+    TrackerIssue {
+        account: Some(account_id(n)),
+        ..issue(identifier, "2026-01-01T00:00:00Z")
+    }
+}
+
+/// A model that holds a row, the detail and the filter of each account,
+/// with the open issue and the organization filter on the account 1.
+fn holding_two_accounts() -> LinearModel {
+    use ensemblr_client::integrations::{LinearAccountState::Connected, LinearIssueDetail};
+    let mut model = LinearModel::default();
+    model.set_info(info_of(&[(1, Connected), (2, Connected)]));
+    model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
+    model.filter.account = Some(account_id(1));
+    model.open = Some(super::OpenIssue {
+        account: Some(account_id(1)),
+        identifier: "ONE-1".to_owned(),
+    });
+    model.detail = Some(LinearIssueDetail {
+        issue: row_of(1, "ONE-1"),
+        state_id: "started".to_owned(),
+        state_name: "Started".to_owned(),
+        description: None,
+        comments: Vec::new(),
+        comments_incomplete: false,
+        cycle: None,
+        branch_name: None,
+    });
+    model
+}
+
+#[test]
+fn an_account_that_signed_out_loses_its_rows_detail_and_filter() {
+    use ensemblr_client::integrations::LinearAccountState::Connected;
+    let mut model = holding_two_accounts();
+    assert_eq!(model.issues.len(), 2);
+
+    model.set_info(info_of(&[(2, Connected)]));
+
+    let held: Vec<_> = model
+        .issues
+        .iter()
+        .map(|row| row.identifier.as_str())
+        .collect();
+    assert_eq!(held, ["TWO-1"]);
+    assert!(model.detail.is_none() && model.open.is_none());
+    assert_eq!(model.filter.account, None);
+
+    let late = model.take_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
+    assert!(
+        !late,
+        "an answer in flight for the signed-out account is ignored"
+    );
+    assert_eq!(model.issues.len(), 1);
+}
+
+#[test]
+fn an_account_that_must_sign_in_again_loses_its_rows_and_detail_but_keeps_its_filter() {
+    use ensemblr_client::integrations::LinearAccountState::{Connected, ReconnectRequired};
+    let mut model = holding_two_accounts();
+
+    model.set_info(info_of(&[(1, ReconnectRequired), (2, Connected)]));
+
+    let held: Vec<_> = model
+        .issues
+        .iter()
+        .map(|row| row.identifier.as_str())
+        .collect();
+    assert_eq!(held, ["TWO-1"]);
+    assert!(model.detail.is_none() && model.open.is_none());
+    assert_eq!(
+        model.filter.account,
+        Some(account_id(1)),
+        "Reconnect brings the same account back"
+    );
+    assert!(model.any_connected());
+    model.set_info(info_of(&[(1, ReconnectRequired)]));
+    assert!(!model.any_connected());
 }

@@ -11,7 +11,7 @@ create_from-search-pull-requests = 제목, 번호 또는 작성자로 검색
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = 이름으로 검색
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = 이슈 번호, 제목 또는 설명으로 검색
+create_from-search-issues = 이슈 ID 또는 제목으로 검색
 # The list while the daemon is asked.
 create_from-loading = 불러오는 중…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,17 @@ create_from-nothing-branches = 검색에 맞는 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 검색에 맞는 이슈가 없어요.
+create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 워크스페이스를 만들 이슈가 없어요.
+create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = 이 프로젝트에 GitHub 원격 저장소가 없어 풀 리퀘스트를 표시할 수 없어요.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = 이 프로젝트에 GitHub 원격 저장소가 없어 Linear 이슈만 표시돼요.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = 모든 Linear 프로젝트
+# The destination Project button's tooltip.
+create_from-workspace-destination = 작업 공간을 만들 위치
 # The button that cuts a new branch.
 create_from-create = 생성
 # The button that takes a branch over, its pull request with it.

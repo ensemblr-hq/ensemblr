@@ -3678,3 +3678,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** a program started with the variable removed passes, and so does a script typed into a shell the user opened. A long-lived process an agent starts, such as a tmux server or an editor, passes the mark to the terminals the user opens inside it.
 - **How to undo:** remove `ensemblr-daemon`'s `agent_mark` module and its callers (`connection::serve_local` and `refuse_agent`, `fleet::tunnel::admit`, `control::launch`, `terminals::start_as`'s `mark`, `children::cut`'s `setup_in`, `compute_queue::Submit::mark`), `ensemblr-policy`'s `runs_ensemblr` and its check in `write_terminal`, `ClientError::AgentProcess`, `ensemblr-cli`'s `marked` module, and the app's `fold::quits`. About an hour.
 - **ADR:** 0237.
+
+
+### 2026-12-10 · The Linear delta has a per-account request budget
+
+- **Phase:** 14, Integrations.
+- **Decision:** The user chose a refresh on activation and every 60 seconds while the main window is active and the Linear view or Board is visible. The daemon leaves at least 30 seconds between delta attempts on one account, overlaps the last Linear timestamp by up to 60 seconds, and resumes from the cursor on the next eligible read if four pages of 50 leave more results. A full sync prunes up to the later of its start time and the newest result. An Integrations follower queues at most 64 written issue ids per frame.
+- **Why:** Several windows can ask the same Environment at once. The gap coalesces their requests, the overlap catches updates near the timestamp boundary, and the page and feed caps bound the work of one refresh.
+- **Known limits:** A bulk edit can make the next read run a full sync. Once a follower's write list reaches its cap, further writes still invalidate the list, and the next visible refresh fetches the open detail.
+- **How to undo:** Change the thresholds in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/sync.rs` and the feed cap in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/feed.rs`.
+- **ADR:** 0238.

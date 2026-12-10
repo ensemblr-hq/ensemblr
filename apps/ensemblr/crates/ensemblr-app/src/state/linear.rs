@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, TrackerKey};
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, LinearTeamId, TrackerKey};
 use gpui::{App, Context};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -221,8 +221,11 @@ impl AppState {
                     .update(cx, |app, cx| {
                         let changed = matches!(&update, IntegrationFeed::Info(_));
                         match update {
+                            IntegrationFeed::LinearChanged(written) => {
+                                app.linear_cache_changed(&written, cx);
+                            }
                             IntegrationFeed::Info(info) => {
-                                app.linear.info = Some(info);
+                                app.linear.set_info(info);
                                 // A new or removed Machine Identity may fix
                                 // them; the next launch says again if not.
                                 app.secrets_notices.clear();
@@ -250,15 +253,20 @@ impl AppState {
         self.read_linear(false, cx);
     }
 
-    /// Reloads the window from Linear, as the Refresh button asks.
+    /// Reloads the window from Linear, as the Refresh button asks: the
+    /// list, each organization's choices and the open issue.
     pub(crate) fn reload_linear(&mut self, cx: &mut Context<'_, Self>) {
-        // A forced read asks each organization's teams again too, so a team
-        // made since shows in the menu.
-        self.linear.metadata_asked.clear();
         self.read_linear(true, cx);
+        self.refresh_open_linear_issue(cx);
     }
 
+    /// Reads the list for the filters, and each organization's choices;
+    /// `force` syncs from Linear past the daemon's caches and resets the
+    /// organization's choices already requested. `cx` applies the answers.
     fn read_linear(&mut self, force: bool, cx: &mut Context<'_, Self>) {
+        if force {
+            self.linear.metadata_asked.clear();
+        }
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
@@ -294,6 +302,7 @@ impl AppState {
                     }
                 }
                 cx.notify();
+                app.run_pending_cache_read(cx);
             });
         })
         .detach();
@@ -305,7 +314,7 @@ impl AppState {
             .flat_map(|info| info.linear.iter().map(|account| account.id))
             .collect();
         for account in accounts {
-            self.load_linear_metadata(account, cx);
+            self.load_linear_metadata(account, force, cx);
         }
         // What was searched for follows the filters it is narrowed by.
         if !self.linear.search.is_empty() {
@@ -413,6 +422,9 @@ impl AppState {
                 }
                 app.linear.loading = false;
                 match answer {
+                    Ok(detail) if !app.linear.allows(detail.issue.account) => {
+                        app.linear.open = None;
+                    }
                     Ok(detail) => {
                         // Its account is known now, if the ask didn't know it.
                         app.linear.open = Some(OpenIssue {
@@ -420,7 +432,7 @@ impl AppState {
                             identifier: detail.issue.identifier.clone(),
                         });
                         app.linear.detail = Some(detail.clone());
-                        app.load_linear_assets(&detail, request, cx);
+                        app.load_linear_assets(&detail, request, true, cx);
                         app.load_linear_metadata_of(&detail, cx);
                     }
                     Err(error) => {
@@ -453,10 +465,14 @@ impl AppState {
         self.open_linear_issue(account, identifier, cx);
     }
 
+    /// Reads the images `detail` shows. `fresh` forgets the ones held first;
+    /// otherwise only those not held are read, so a quiet refresh leaves
+    /// the pictures on screen.
     fn load_linear_assets(
         &mut self,
         detail: &LinearIssueDetail,
         request: u64,
+        fresh: bool,
         cx: &mut Context<'_, Self>,
     ) {
         let (Some(client), Some(io), Some(account)) = (
@@ -466,8 +482,13 @@ impl AppState {
         ) else {
             return;
         };
-        self.linear.assets.clear();
+        if fresh {
+            self.linear.assets.clear();
+        }
         for url in asset_urls(detail) {
+            if self.linear.assets.contains_key(&url) {
+                continue;
+            }
             let asked = io.run({
                 let client = client.clone();
                 let url = url.clone();
@@ -495,13 +516,19 @@ impl AppState {
     /// Reads the open issue's account's editor choices, once.
     fn load_linear_metadata_of(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
         if let Some(account) = detail.issue.account {
-            self.load_linear_metadata(account, cx);
+            self.load_linear_metadata(account, false, cx);
         }
     }
 
     /// Reads `account`'s teams, users and the rest, once: the editor and
-    /// the team filter both use them.
-    fn load_linear_metadata(&mut self, account: LinearAccountId, cx: &mut Context<'_, Self>) {
+    /// the team filter both use them. `force` asks Linear, past the
+    /// daemon's cache of them.
+    fn load_linear_metadata(
+        &mut self,
+        account: LinearAccountId,
+        force: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
@@ -510,7 +537,7 @@ impl AppState {
         }
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_metadata(account).await }
+            async move { client.linear_metadata_with_refresh(account, force).await }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -543,6 +570,9 @@ impl AppState {
     /// Shows or hides the editor rail.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
         self.linear.editing = editing;
+        if !editing {
+            self.refresh_open_linear_issue(cx);
+        }
         cx.notify();
     }
 
@@ -631,7 +661,7 @@ impl AppState {
                 self.linear.failure = None;
                 self.linear.detail = Some(detail.clone());
                 let request = self.linear.detail_request;
-                self.load_linear_assets(&detail, request, cx);
+                self.load_linear_assets(&detail, request, true, cx);
                 self.load_linear_metadata_of(&detail, cx);
             }
             Err(error) => {
@@ -705,9 +735,12 @@ fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 mod account;
+mod refresh;
 
 #[cfg(test)]
 mod notice_tests;
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod save_tests;
 
@@ -745,12 +778,16 @@ fn upsert_account(model: &mut LinearModel, account: LinearAccountInfo) {
 #[derive(Debug)]
 enum IntegrationFeed {
     Info(IntegrationsInfo),
+    /// Linear's cache changed; these issues were written through Ensemblr.
+    LinearChanged(Vec<LinearIssueId>),
     Notice {
         workspace: Option<WorkspaceId>,
         notice: IntegrationsNotice,
     },
 }
 
+/// Follows the integrations feed on the I/O runtime, handing each change
+/// and notice to `sender`, until the feed ends or nobody listens.
 async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
     let Ok(mut feed) = client.subscribe_integrations().await else {
         return;
@@ -768,6 +805,9 @@ async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
             }
             Ok(IntegrationsEvent::Notice { workspace, notice }) => {
                 IntegrationFeed::Notice { workspace, notice }
+            }
+            Ok(IntegrationsEvent::LinearChanged(written)) => {
+                IntegrationFeed::LinearChanged(written)
             }
             Ok(IntegrationsEvent::Disconnected) => continue,
             Err(error) => {

@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 use super::{Failure, Fake, Issue, Organization, Recorded, Team, lock, status};
 use crate::queries::{COMMENTS_PAGE, DETAIL_COMMENTS};
 
+/// How much later the fake's complexity budget resets than its request budget.
+const COMPLEXITY_RESET_LAG: i64 = 60_000;
+
 /// A team's states: name, workflow type, and the id's suffix.
 const STATES: [(&str, &str, &str); 6] = [
     ("Backlog", "backlog", "backlog"),
@@ -39,9 +42,11 @@ pub(super) struct Held {
     pub(super) assignee: Option<String>,
     pub(super) description: Option<String>,
     pub(super) comments: Vec<(String, String)>,
+    pub(super) archived: bool,
 }
 
 impl Org {
+    /// Keeps the seeded organization and turns its issues into editable rows.
     pub(super) fn new(mut data: Organization) -> Self {
         let issues = std::mem::take(&mut data.issues)
             .into_iter()
@@ -51,6 +56,7 @@ impl Org {
                 assignee: None,
                 description: None,
                 comments: Vec::new(),
+                archived: false,
             })
             .collect();
         Self {
@@ -77,6 +83,7 @@ impl Org {
             )
     }
 
+    /// Returns the GraphQL row for `held`, including its archive state.
     fn row(&self, held: &Held) -> Value {
         let issue = &held.data;
         let key = self
@@ -102,6 +109,8 @@ impl Org {
             "team": {"id": issue.team_id, "key": key},
             "assignee": assignee,
             "project": null,
+            "archivedAt": held.archived.then_some(&held.data.updated_at),
+            "trashed": false,
         })
     }
 
@@ -145,7 +154,8 @@ impl Org {
     }
 }
 
-/// `POST /graphql`.
+/// Answers the fake GraphQL request from `body` as the account in `headers`,
+/// recording it on the fake server.
 pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: Bytes) -> Response {
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let operation = request
@@ -171,7 +181,7 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
             .orgs
             .iter_mut()
             .find(|held| held.data.id == org)
-            .map(|held| dispatch(held, &operation, &variables));
+            .map(|held| dispatch(held, &operation, &variables, failure));
         (failure, answered)
     };
     match failure {
@@ -181,7 +191,15 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
             let body = json!({"errors": [{"message": "Rate limit exceeded", "extensions": {"code": "RATELIMITED"}}]});
             return (
                 StatusCode::BAD_REQUEST,
-                [("X-RateLimit-Requests-Reset", reset_at_ms.to_string())],
+                [
+                    ("X-RateLimit-Requests-Remaining", "0".to_owned()),
+                    ("X-RateLimit-Requests-Reset", reset_at_ms.to_string()),
+                    ("X-RateLimit-Complexity-Remaining", "100".to_owned()),
+                    (
+                        "X-RateLimit-Complexity-Reset",
+                        reset_at_ms.saturating_add(COMPLEXITY_RESET_LAG).to_string(),
+                    ),
+                ],
                 axum::Json(body),
             )
                 .into_response();
@@ -190,7 +208,19 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
             tokio::time::sleep(Duration::from_secs(60)).await;
             return StatusCode::GATEWAY_TIMEOUT.into_response();
         }
-        None => {}
+        Some(Failure::InvalidDeltaCursor)
+            if operation == "IssuesDelta"
+                && variables.get("after").is_some_and(Value::is_string) =>
+        {
+            return status(
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "data": {"issues": null},
+                    "errors": [{"extensions": {"code": "INVALID_INPUT"}}]
+                }),
+            );
+        }
+        Some(Failure::PartialDeltaAfterFirstPage | Failure::InvalidDeltaCursor) | None => {}
     }
     answered.unwrap_or_else(|| error(StatusCode::UNAUTHORIZED, "AUTHENTICATION_ERROR"))
 }
@@ -206,14 +236,33 @@ fn data(value: &Value) -> Response {
     status(StatusCode::OK, json!({ "data": value }))
 }
 
-fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
+/// Returns the fake organization's response to `operation` and `variables`,
+/// including partial data when the specified `failure` applies.
+fn dispatch(
+    org: &mut Org,
+    operation: &str,
+    variables: &Value,
+    failure: Option<Failure>,
+) -> Response {
     match operation {
         "Viewer" => data(&json!({
             "viewer": {"id": org.data.viewer.0, "name": org.data.viewer.1},
             "organization": {"id": org.data.id, "name": org.data.name, "urlKey": org.data.url_key},
         })),
         "Metadata" => data(&metadata(org)),
-        "IssuesPage" => data(&page(org, variables)),
+        "IssuesDelta"
+            if failure == Some(Failure::PartialDeltaAfterFirstPage)
+                && variables.get("after").is_some_and(Value::is_string) =>
+        {
+            status(
+                StatusCode::OK,
+                json!({
+                    "data": page(org, variables),
+                    "errors": [{"message": "Could not resolve assignee"}],
+                }),
+            )
+        }
+        "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
         "SearchIssues" => {
             let term = variables
                 .get("term")
@@ -235,12 +284,13 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
                 .collect();
             data(&json!({"searchIssues": {"nodes": hits}}))
         }
-        "IssueDetail" => match variables
+        "IssueDetail" | "IssueLookup" => match variables
             .get("id")
             .and_then(Value::as_str)
             .and_then(|id| org.find(id))
             .and_then(|at| org.issues.get(at))
         {
+            Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
             Some(held) => data(&json!({"issue": org.detail(held)})),
             None => status(
                 StatusCode::OK,
@@ -317,6 +367,9 @@ fn metadata(org: &Org) -> Value {
     })
 }
 
+/// Returns the page of the organization’s rows that matches the query variables.
+/// Returns the page requested by `variables` for `org`. Deltas page in
+/// ascending timestamp order and include archived issues.
 fn page(org: &Org, variables: &Value) -> Value {
     let kinds: Option<Vec<&str>> = variables
         .pointer("/filter/state/type/in")
@@ -325,6 +378,7 @@ fn page(org: &Org, variables: &Value) -> Value {
     let team = variables
         .pointer("/filter/team/id/eq")
         .and_then(Value::as_str);
+    let since = variables.get("since").and_then(Value::as_str);
     let mut matching: Vec<&Held> = org
         .issues
         .iter()
@@ -334,8 +388,17 @@ fn page(org: &Org, variables: &Value) -> Value {
                 .is_none_or(|kinds| kinds.contains(&held.data.state_type.as_str()))
         })
         .filter(|held| team.is_none_or(|team| held.data.team_id == team))
+        .filter(|held| {
+            since.map_or(!held.archived, |since| {
+                held.data.updated_at.as_str() >= since
+            })
+        })
         .collect();
-    matching.sort_by(|a, b| b.data.updated_at.cmp(&a.data.updated_at));
+    if since.is_some() {
+        matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));
+    } else {
+        matching.sort_by(|a, b| b.data.updated_at.cmp(&a.data.updated_at));
+    }
     let after = variables
         .get("after")
         .and_then(Value::as_str)
@@ -343,6 +406,7 @@ fn page(org: &Org, variables: &Value) -> Value {
         .unwrap_or(0);
     let first =
         usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
+    let first = if since.is_some() { 50 } else { first };
     let end = (after + first).min(matching.len());
     let nodes: Vec<Value> = matching
         .get(after..end)
@@ -400,6 +464,7 @@ fn update(org: &mut Org, variables: &Value) -> Response {
     data(&json!({"issueUpdate": {"success": true, "issue": issue}}))
 }
 
+/// Files an issue in the fake organization from the supplied mutation variables.
 fn create(org: &mut Org, variables: &Value) -> Response {
     let input = variables.get("input").unwrap_or(&Value::Null);
     let team_id = input.get("teamId").and_then(Value::as_str).unwrap_or("");
@@ -439,6 +504,7 @@ fn create(org: &mut Org, variables: &Value) -> Response {
             .and_then(Value::as_str)
             .map(str::to_owned),
         comments: Vec::new(),
+        archived: false,
     };
     let row = org.row(&held);
     org.issues.push(held);

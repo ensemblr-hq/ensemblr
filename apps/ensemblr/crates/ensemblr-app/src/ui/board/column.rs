@@ -197,7 +197,9 @@ fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> A
         .into_any_element()
 }
 
-/// One well: expanded at `width`, or collapsed.
+/// Builds the well for `column` on `view`, expanded at `width` or collapsed,
+/// using `scroll` and `cards` for the two list layouts and `cx` to wire actions.
+/// Cards own their inset so measured list items can span the whole well.
 fn well(
     view: &BoardView,
     column: &Column,
@@ -212,7 +214,6 @@ fn well(
     let id = ElementId::from(SharedString::from(format!("well-{kind:?}")));
     let tracked = scroll.clone();
     let measured = cards.clone();
-    // Concierge's Task list's drop: the hover fill.
     let drop_target = Fill::Hover.color(cx);
     v_flex()
         .id(id)
@@ -222,9 +223,11 @@ fn well(
         .rounded(cx.theme().radius_lg)
         .bg(cx.theme().muted)
         .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(drop_target))
-        // An issue already waits in the Backlog: only the other wells take one.
-        .when(kind != BoardColumn::Backlog, |well| {
+        .when(crate::model::board::issue_drop(kind).is_some(), |well| {
             well.drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
+                .on_drop(cx.listener(move |this, issue: &DraggedIssue, window, cx| {
+                    this.drop_issue(issue.key.clone(), kind, window, cx);
+                }))
         })
         .on_drag_move(
             cx.listener(move |this, event: &DragMoveEvent<DraggedCard>, _, cx| {
@@ -251,9 +254,6 @@ fn well(
             }),
         )
         .on_drop(cx.listener(|this, _: &DraggedCard, window, cx| this.dropped(window, cx)))
-        .on_drop(cx.listener(move |this, issue: &DraggedIssue, window, cx| {
-            this.drop_issue(issue.key.clone(), kind, window, cx);
-        }))
         .child(header(
             kind,
             count,
@@ -266,8 +266,8 @@ fn well(
                 return well.child(compact_list(kind, shown.len(), &tracked, cx));
             }
             if shown.is_empty() {
-                // With a filter or a facet, an empty well says nothing matched.
-                let filtered = !view.filter_text.trim().is_empty() || view.facet.is_some();
+                let filtered = !view.filter_text.trim().is_empty()
+                    || view.app.read(cx).trackers.backlog.board_project.is_some();
                 let says = if filtered {
                     words::NO_MATCHES.get()
                 } else if kind == BoardColumn::Backlog
@@ -292,8 +292,6 @@ fn well(
                             Some(None) => card::placeholder(cx),
                             None => div().into_any_element(),
                         };
-                        // The inset sits on each card: a `list` lays its items
-                        // out across its whole width, past its own padding.
                         div()
                             .px(px(INSET))
                             .pb(px(CARD_GAP))

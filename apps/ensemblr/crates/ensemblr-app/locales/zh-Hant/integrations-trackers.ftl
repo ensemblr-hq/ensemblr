@@ -77,6 +77,8 @@ integrations-trackers-open-in-github = 在 GitHub 開啟
 integrations-trackers-create-workspace = 從議題建立工作區…
 # The card menu's.
 integrations-trackers-dismiss = 從待處理欄隱藏
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = 按兩下卡片，或將其拖到「{ board-column-in-progress }」，即可建立工作區。
 # A card waiting for its Workspace.
 integrations-trackers-creating = 正在建立工作區…
 # The repository choice's title.
@@ -92,9 +94,9 @@ integrations-trackers-picker-create = 建立工作區
 # Its cancel button.
 integrations-trackers-picker-cancel = 取消
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 此儲存庫沒有未結案的議題。
+integrations-trackers-picker-empty = 此儲存庫沒有待開始的事項。請在 Linear 檢視中開啟已開始的事項。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 沒有符合的議題。
+integrations-trackers-picker-no-match = 此儲存庫沒有符合條件的待開始事項。請在 Linear 檢視中開啟已開始的事項。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 請先開啟專案。
 # How many issues the picker lists.

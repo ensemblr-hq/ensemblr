@@ -4,6 +4,7 @@
 //! foot writes what changed.
 
 use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
+use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -17,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title, tag,
@@ -25,6 +26,7 @@ use super::{
 use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
+use crate::strings::integrations::trackers;
 
 /// How tall the description's editor starts: it edits at reading length.
 const DESCRIPTION_EDITOR: f32 = 220.;
@@ -106,14 +108,13 @@ impl LinearView {
             .into_any_element()
     }
 
-    /// The row naming the issue: its identifier and state, then Open in
-    /// Linear and, unless `editing`, Edit. Both belong to `detail`'s issue,
-    /// so they sit with its identity rather than under its sections; `cx`
-    /// draws the marks. Returns the row.
+    /// Returns the identity row for `detail` with its Workspace, browser and
+    /// edit actions. Edit is hidden while `editing`. `cx` draws the marks.
     fn identity(&self, detail: &LinearIssueDetail, editing: bool, cx: &App) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
         h_flex()
+            .flex_wrap()
             .gap_2()
             .child(tag(detail.issue.identifier.clone(), cx))
             .child(
@@ -126,6 +127,28 @@ impl LinearView {
                     .child(state_label(&detail.issue).to_owned()),
             )
             .child(div().flex_1())
+            .when_some(detail.issue.account.filter(|_| !editing), |row, account| {
+                let app = self.app.clone();
+                let identifier = detail.issue.identifier.clone();
+                let (label, creating) = self.workspace_button(account, &identifier, cx);
+                row.child(
+                    Button::new("linear-new-workspace")
+                        .outline()
+                        .dense()
+                        .label(label)
+                        .disabled(creating)
+                        .on_click(move |_, window, cx| {
+                            app.update(cx, |app, cx| {
+                                app.work_on_linear_issue(
+                                    account,
+                                    identifier.clone(),
+                                    window.window_handle(),
+                                    cx,
+                                );
+                            });
+                        }),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "linear-open-in-linear".to_owned())
@@ -151,6 +174,31 @@ impl LinearView {
                     ),
                 )
             })
+    }
+
+    /// The workspace button's words for `identifier` in `account` and whether
+    /// it is disabled: Creating Workspace… from the click to the answer, Open
+    /// Workspace while a live Workspace the app lists was made from the
+    /// issue, New Workspace otherwise.
+    pub(super) fn workspace_button(
+        &self,
+        account: LinearAccountId,
+        identifier: &str,
+        cx: &App,
+    ) -> (&'static str, bool) {
+        let app = self.app.read(cx);
+        if app.linear().is_opening(account, identifier) {
+            return (trackers::CREATING.get(), true);
+        }
+        let holds = app.live_linear_workspace(account, identifier).is_some();
+        (
+            if holds {
+                words::OPEN_WORKSPACE.get()
+            } else {
+                words::NEW_WORKSPACE.get()
+            },
+            false,
+        )
     }
 
     /// The description as it reads, parsed once per text so a selection
@@ -202,9 +250,8 @@ impl LinearView {
             .account
             .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
-        h_flex()
+        let pickers = h_flex()
             .debug_selector(|| "linear-properties".to_owned())
-            .pt_3()
             .flex_wrap()
             .gap_x_6()
             .gap_y_3()
@@ -222,7 +269,15 @@ impl LinearView {
                 words::PRIORITY.get(),
                 pickers::priority(&self.app, detail.issue.priority),
                 cx,
+            ));
+        v_flex()
+            .pt_3()
+            .gap_1()
+            .child(ensemblr_ui::settings_parts::note(
+                words::APPLY_IMMEDIATELY.get(),
+                cx,
             ))
+            .child(pickers)
             .into_any_element()
     }
 

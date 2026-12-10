@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::activity::Activity;
+use ensemblr_core::integrations::LinearIssueRef;
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::product::Product;
@@ -305,6 +306,11 @@ pub struct WorkspaceSummary {
     /// the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub running: Vec<Running>,
+    /// The Linear issue it was made from, so a Linear view can say the issue
+    /// has a live Workspace and select it; `None` for any other source, or
+    /// from a daemon older than the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear_issue: Option<Box<LinearIssueRef>>,
 }
 
 /// How a file differs from the merge base.

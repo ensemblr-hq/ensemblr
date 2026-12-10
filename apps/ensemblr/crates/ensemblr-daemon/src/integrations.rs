@@ -147,6 +147,7 @@ pub(crate) async fn handle(
         | R::CancelLinearSignIn { .. }
         | R::LinearSignOut { .. }
         | R::LinearIssues { .. }
+        | R::LinearIssuesCached { .. }
         | R::LinearSearch { .. }
         | R::LinearIssue { .. }
         | R::LinearMetadata { .. }

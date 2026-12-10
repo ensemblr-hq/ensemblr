@@ -17,6 +17,24 @@ pub(crate) const COLUMNS: [BoardColumn; 5] = [
     BoardColumn::Canceled,
 ];
 
+/// What dropping a Tracker issue does in a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IssueDrop {
+    /// Start a Workspace in In progress.
+    Create,
+    /// Dismiss the issue from the Backlog.
+    Dismiss,
+}
+
+/// Returns the outcome of dropping an issue on `column`, if it accepts issues.
+pub(crate) const fn issue_drop(column: BoardColumn) -> Option<IssueDrop> {
+    match column {
+        BoardColumn::InProgress => Some(IssueDrop::Create),
+        BoardColumn::Canceled => Some(IssueDrop::Dismiss),
+        BoardColumn::Backlog | BoardColumn::InReview | BoardColumn::Done => None,
+    }
+}
+
 /// An expanded column's narrowest.
 pub(crate) const EXPANDED_MIN: f32 = 212.;
 

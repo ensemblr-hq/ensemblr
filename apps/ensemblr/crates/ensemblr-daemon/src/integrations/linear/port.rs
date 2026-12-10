@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::integrations::{IssueState, LinearAccountId, LinearOrganizationId};
+use ensemblr_core::integrations::{
+    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId,
+};
 use ensemblr_linear::assets::strip_signatures_in;
 use ensemblr_linear::model::{CommentCreate, Issue as Found, IssueCreate, Metadata as Tables};
 use ensemblr_linear::queries;
@@ -146,6 +148,8 @@ fn input(entries: Vec<(&str, Option<Value>)>) -> Value {
     Value::Object(input)
 }
 
+/// Lists one account's Window rows or live matches for `query`, optionally
+/// filtered by `team`. A `refresh` requests a new full Window sync.
 async fn list(
     shared: &Arc<Shared>,
     id: &str,
@@ -156,6 +160,7 @@ async fn list(
     let account = account(id)?;
     let names = cache::metadata(shared, account).map(|(tables, _)| tables);
     if let Some(query) = query {
+        let _credentials = accounts::credentials(shared, account).read_owned().await;
         let found: ensemblr_linear::model::SearchIssues = call::run(
             shared,
             account,
@@ -208,6 +213,22 @@ impl Backend for Daemon {
         Box::pin(list(shared, account, query, team, refresh))
     }
 
+    /// Returns one issue's list fields for account `id` and id or key `wanted`.
+    fn lookup<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        id: &'a str,
+        wanted: &'a str,
+    ) -> Answer<'a, Option<Issue>> {
+        Box::pin(async move {
+            match reads::lookup(shared, account(id)?, wanted).await {
+                Ok(found) => Ok(Some(issue(shared, id, &found, None))),
+                Err(Problem::NotFound | Problem::Invalid) => Ok(None),
+                Err(problem) => Err(troubled(problem)),
+            }
+        })
+    }
+
     fn issue<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
@@ -236,6 +257,7 @@ impl Backend for Daemon {
         })
     }
 
+    /// Comments as account `id` on issue `wanted` and returns the comment id.
     fn comment<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
@@ -244,22 +266,27 @@ impl Backend for Daemon {
         body: &'a str,
     ) -> Answer<'a, String> {
         Box::pin(async move {
+            let account = account(id)?;
+            let _credentials = accounts::credentials(shared, account).read_owned().await;
             let made: CommentCreate = call::run(
                 shared,
-                account(id)?,
+                account,
                 queries::COMMENT_CREATE,
                 json!({"input": {"issueId": wanted, "body": body}}),
             )
             .await
             .map_err(troubled)?;
-            made.comment_create
+            let comment = made
+                .comment_create
                 .comment
                 .filter(|_| made.comment_create.success)
-                .map(|comment| comment.id)
-                .ok_or(Trouble::InvalidRequest)
+                .ok_or(Trouble::InvalidRequest)?;
+            super::changed(shared, Some(&LinearIssueId::new(wanted)));
+            Ok(comment.id)
         })
     }
 
+    /// Files `new` as account `id` and returns the new issue.
     fn create<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
@@ -268,6 +295,7 @@ impl Backend for Daemon {
     ) -> Answer<'a, Issue> {
         Box::pin(async move {
             let account = account(id)?;
+            let _credentials = accounts::credentials(shared, account).read_owned().await;
             let fields = input(vec![
                 ("teamId", Some(json!(new.team_id))),
                 ("title", Some(json!(new.title))),
@@ -303,11 +331,15 @@ impl Backend for Daemon {
                 .issue
                 .filter(|_| made.issue_create.success)
                 .ok_or(Trouble::InvalidRequest)?;
-            if cache::upsert(shared, account, std::slice::from_ref(&found), 0, true)
-                .unwrap_or(false)
-            {
-                crate::integrations::trackers::changed(shared);
+            if let Err(error) = cache::upsert(
+                shared,
+                account,
+                std::slice::from_ref(&found),
+                crate::integrations::local::SCOPE_WINDOW,
+            ) {
+                tracing::warn!(%error, "couldn't keep a new Linear issue");
             }
+            super::changed(shared, Some(&LinearIssueId::new(found.id.clone())));
             Ok(issue(shared, id, &found, None))
         })
     }

@@ -96,7 +96,7 @@ integrations-linear-priority = Priorité
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organisations connectées sur cette machine.
+integrations-linear-accounts-line = Organisations connectées sur cette machine. Définissez [linear] teams dans { settings-rows-repository } › { settings-pane-settings-file } pour associer les tickets à un projet.
 # Not connected.
 integrations-linear-not-connected = Aucun compte Linear n'est connecté.
 # All organizations.
@@ -191,7 +191,7 @@ integrations-linear-script-checking = Lecture du fichier des outils de code de L
 # The row's words when Linear's file has no Work on issue command.
 integrations-linear-script-missing = Configurez Work on issue → Custom script de Linear pour ouvrir un ticket ici, dans un nouvel espace de travail avec le ticket en brouillon.
 # The row's words when Linear's file runs this install.
-integrations-linear-script-ensemblr = Work on issue → Custom script de Linear ouvre un ticket ici, dans un nouvel espace de travail avec le ticket en brouillon.
+integrations-linear-script-ensemblr = Script installé.
 # The row's words when Linear's file runs an Ensemblr at another path.
 integrations-linear-script-other-ensemblr = Le Custom script de Linear lance un Ensemblr situé à { $path }. Mettez-le à jour pour lancer celui-ci.
 # The row's words when Linear's file runs another program's command.
@@ -199,13 +199,11 @@ integrations-linear-script-other = Le Custom script de Linear lance { $path }. R
 # The row's words when Linear's file can't be read as JSON.
 integrations-linear-script-unreadable = Le fichier des outils de code de Linear à { $path } n'est pas du JSON lisible, donc Ensemblr n'y touche pas. Corrigez-le ou supprimez-le, puis rouvrez les Réglages.
 # The note that Custom script is also a switch in Linear's settings.
-integrations-linear-script-turn-on = Custom script doit aussi être activé dans les réglages de Linear.
+integrations-linear-script-turn-on = Activez Custom script dans les réglages de Linear.
 # The link to Linear's coding tools settings.
 integrations-linear-script-open-linear = Ouvrir les réglages de Linear
 # The row's button when Linear's file has no entry.
 integrations-linear-script-set-up = Configurer
-# The row's button when the entry is Ensemblr's already.
-integrations-linear-script-set-up-again = Reconfigurer
 # The row's button when the entry runs an Ensemblr at another path.
 integrations-linear-script-update = Mettre à jour
 # The row's button when the entry runs another command, and the confirmation's button.
@@ -217,13 +215,13 @@ integrations-linear-script-replace-title = Remplacer le Custom script de Linear 
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Le Custom script de Linear lance { $path }. Ensemblr copie d'abord le fichier de Linear dans coding-tools.json.bak, puis ne change que la commande Work on issue ; le reste du fichier reste tel quel.
 # The toast after the command wrote the entry.
-integrations-linear-script-done = Work on issue de Linear ouvre désormais les tickets dans Ensemblr.
+integrations-linear-script-done = Script installé. Activez Custom script dans les réglages de Linear.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Aucune organisation Linear connectée n'a { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Ouvrez-le depuis la vue Linear.
+integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Dans la vue Linear, choisissez l’organisation du ticket, puis « { integrations-linear-new-workspace } ».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier } : le dossier transmis par Linear n'est dans aucun, et aucun projet ne liste l'équipe du ticket dans ses équipes Linear.
+integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier }. Dans Linear, choisissez un dossier d’un projet qui accepte le ticket ou ajoutez son équipe à [linear] teams dans le fichier de réglages du projet.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Choisissez dans Linear un dossier de l'un d'eux.
 # A toast: several Projects fit the issue.
@@ -232,3 +230,15 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } co
 integrations-linear-script-refused-unreadable = Ensemblr ne peut pas lire le fichier des outils de code de Linear à { $path } et l'a laissé tel quel.
 # A toast: another program's command is in Linear's file and was left alone.
 integrations-linear-script-refused-other-command = Le Custom script de Linear lance { $path }, donc Ensemblr l'a laissé tel quel. Remplacez-le depuis Réglages → Intégrations → Linear.
+
+integrations-linear-open-integrations = Ouvrir les intégrations
+integrations-linear-new-workspace = Nouvel espace de travail
+# The Linear view's button when a live Workspace already holds the issue.
+integrations-linear-open-workspace = Ouvrir l'espace de travail
+integrations-linear-apply-immediately = Les modifications s’appliquent immédiatement
+integrations-linear-open-in-view = Ouvrir dans la vue Linear
+integrations-linear-open-in-browser = Ouvrir dans le navigateur
+integrations-linear-another-organization = Autre organisation
+integrations-linear-waiting-for-organization = Sélectionnez { $organization } dans le navigateur pour la reconnecter.
+integrations-linear-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous pouvez associer les tickets au projet via [linear] teams dans son fichier de réglages.
+integrations-linear-view-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Sélectionnez un espace de travail dans l’un d’eux, puis réessayez ici.

@@ -2,15 +2,15 @@
 //! selection, detail and optimistic editor. I/O stays in `state::linear`.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearScope,
+    AccountFailure, IntegrationsInfo, KeyringState, LinearAccountState, LinearFilter,
+    LinearIssueDetail, LinearMetadata, LinearScope,
 };
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue,
+    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue, TrackerKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -203,6 +203,10 @@ pub(crate) struct LinearModel {
     pub(crate) listed: u64,
     /// The merged rows, sorted newest first.
     pub(crate) issues: Vec<TrackerIssue>,
+    /// Accounts the last read that asked Linear left out for a problem that
+    /// may pass, whose rows stayed on the list; a cache-only read keeps
+    /// them too, until a read that asks Linear says otherwise.
+    pub(crate) kept: BTreeSet<LinearAccountId>,
     /// Accounts a read left out.
     pub(crate) narrowed: Vec<AccountFailure>,
     /// The issue open in the detail pane.
@@ -233,6 +237,15 @@ pub(crate) struct LinearModel {
     pub(crate) loading: bool,
     /// Latest list request; older answers are ignored.
     pub(crate) list_request: u64,
+    /// Latest quiet list read; an older quiet answer is ignored.
+    pub(crate) quiet_request: u64,
+    /// The latest quiet list read asks Linear, and has not answered yet.
+    pub(crate) quiet_remote: bool,
+    /// A cache-only read was asked for while a read that asks Linear was on
+    /// its way; it runs once that answer lands.
+    pub(crate) cache_pending: bool,
+    /// Latest quiet read of the open issue; an older quiet answer is ignored.
+    pub(crate) quiet_detail_request: u64,
     /// Latest detail request; older answers and images are ignored.
     pub(crate) detail_request: u64,
     /// Latest edit request; an older answer cannot replace a later edit.
@@ -253,6 +266,11 @@ pub(crate) struct LinearModel {
     pub(crate) sign_in: Option<SignInId>,
     /// The request to bind a callback and make the browser URL is running.
     pub(crate) sign_in_starting: bool,
+    /// The organization requested by an in-flight reconnect.
+    pub(crate) reconnect_organization: Option<String>,
+    /// The issues, by account and identifier, whose Workspace the daemon is
+    /// making or opening for the New Workspace button.
+    pub(crate) opening: BTreeSet<(LinearAccountId, String)>,
     /// A linked issue for a snapshot whose offline state has no detail
     /// subscription.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -260,12 +278,99 @@ pub(crate) struct LinearModel {
 }
 
 impl LinearModel {
+    /// Whether the daemon is making or opening the Workspace of `identifier`
+    /// in `account`.
+    pub(crate) fn is_opening(&self, account: LinearAccountId, identifier: &str) -> bool {
+        self.opening.contains(&(account, identifier.to_owned()))
+    }
+
     /// Whether a Linear account is on this computer, signed in or due to
     /// sign in again: the sidebar's Linear row shows then.
     pub(crate) fn connected(&self) -> bool {
         self.info
             .as_ref()
             .is_some_and(|info| !info.linear.is_empty())
+    }
+
+    /// Whether at least one Linear account works now: an account that must
+    /// sign in again is on this computer but reads nothing.
+    pub(crate) fn any_connected(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| {
+            info.linear
+                .iter()
+                .any(|account| account.state == LinearAccountState::Connected)
+        })
+    }
+
+    /// Whether rows, a detail or a hit of `account` may be shown: it is
+    /// connected, or no account is meant, or the accounts aren't known yet.
+    /// An answer for an account that signed out or must sign in again is
+    /// refused by it.
+    pub(crate) fn allows(&self, account: Option<LinearAccountId>) -> bool {
+        let (Some(info), Some(account)) = (&self.info, account) else {
+            return true;
+        };
+        info.linear
+            .iter()
+            .any(|held| held.id == account && held.state == LinearAccountState::Connected)
+    }
+
+    /// Whether the accounts are unknown yet or `account` is one of them,
+    /// connected or not.
+    fn has(&self, account: LinearAccountId) -> bool {
+        self.info
+            .as_ref()
+            .is_none_or(|info| info.linear.iter().any(|held| held.id == account))
+    }
+
+    /// Takes the accounts the daemon reports. What belongs to an account
+    /// that is gone or must sign in again goes: its rows and search hits,
+    /// the issue open in the pane, and, for a signed-out account, the
+    /// organization filter naming it. Answers on their way for it are
+    /// refused by `allows` and `take_list`.
+    ///
+    /// # Arguments
+    ///
+    /// * `info` - The accounts and keyring state, as the integrations feed says.
+    pub(crate) fn set_info(&mut self, info: IntegrationsInfo) {
+        self.info = Some(info);
+        let issues = std::mem::take(&mut self.issues);
+        self.issues = issues
+            .into_iter()
+            .filter(|row| self.allows(row.account))
+            .collect();
+        let narrowed = std::mem::take(&mut self.narrowed);
+        self.narrowed = narrowed
+            .into_iter()
+            .filter(|failure| self.has(failure.account))
+            .collect();
+        if let Some(mut found) = self.found.take() {
+            found.issues.retain(|row| self.allows(row.account));
+            self.found = Some(found);
+        }
+        if self
+            .filter
+            .account
+            .is_some_and(|account| !self.has(account))
+        {
+            self.filter.account = None;
+            self.filter.team = None;
+        }
+        let detail_lost = self
+            .detail
+            .as_ref()
+            .is_some_and(|detail| !self.allows(detail.issue.account));
+        let open_lost = self
+            .open
+            .as_ref()
+            .is_some_and(|open| !self.allows(open.account));
+        if detail_lost || open_lost {
+            self.detail_request = self.detail_request.wrapping_add(1);
+            self.detail = None;
+            self.open = None;
+            self.editing = false;
+            self.loading = false;
+        }
     }
 
     /// Who the user is signed in to Linear as, for "assigned to me".
@@ -295,12 +400,39 @@ impl LinearModel {
             .is_some_and(|info| !matches!(info.keyring, KeyringState::Unavailable { .. }))
     }
 
-    /// Takes a list answer, in the order the surface promises.
-    pub(crate) fn set_list(
+    /// Takes a list answer a request waited for, in the order the surface
+    /// promises, and ends the spinners that waited for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `issues` - The rows the daemon answered.
+    /// * `narrowed` - The organizations the read left out.
+    pub(crate) fn set_list(&mut self, issues: Vec<TrackerIssue>, narrowed: Vec<AccountFailure>) {
+        let _changed = self.take_list(issues, narrowed);
+        self.kept.clear();
+        self.loading = false;
+        self.refreshing = false;
+        self.failure = None;
+    }
+
+    /// Takes a list answer in the order the surface promises and touches
+    /// nothing else: no spinner ends, no failure clears. A quiet read's way.
+    ///
+    /// # Arguments
+    ///
+    /// * `issues` - The rows the daemon answered.
+    /// * `narrowed` - The organizations the read left out.
+    ///
+    /// # Returns
+    ///
+    /// Whether the rows or the left-out organizations differ from the ones held.
+    pub(crate) fn take_list(
         &mut self,
         mut issues: Vec<TrackerIssue>,
-        narrowed: Vec<AccountFailure>,
-    ) {
+        mut narrowed: Vec<AccountFailure>,
+    ) -> bool {
+        issues.retain(|row| self.allows(row.account));
+        narrowed.retain(|failure| self.has(failure.account));
         issues.sort_by(order);
         for team in issues.iter().filter_map(|issue| {
             issue
@@ -312,11 +444,10 @@ impl LinearModel {
             self.known_teams.insert(id, KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
+        let changed = self.issues != issues || self.narrowed != narrowed;
         self.issues = issues;
         self.narrowed = narrowed;
-        self.loading = false;
-        self.refreshing = false;
-        self.failure = None;
+        changed
     }
 
     /// Takes an account's editor choices; its teams join the team filter.
@@ -459,10 +590,29 @@ impl LinearModel {
                         .is_none_or(|info| info.linear.iter().any(|account| account.id == id))
                 })
             })
-            .map(|(id, team)| (id.clone(), team.key.clone()))
-            .collect::<BTreeMap<_, _>>();
+            .map(|(id, team)| {
+                let organization = team
+                    .account
+                    .and_then(|id| {
+                        self.info
+                            .as_ref()
+                            .and_then(|info| info.linear.iter().find(|account| account.id == id))
+                            .map(|account| account.organization_name.as_str())
+                    })
+                    .or_else(|| {
+                        self.issues
+                            .iter()
+                            .find(|issue| issue.team.as_ref().is_some_and(|team| &team.id == id))
+                            .and_then(|issue| issue.organization_name.as_deref())
+                    });
+                (id, (team.key.as_str(), organization))
+            });
         std::iter::once((None, words::ALL_TEAMS.to_string()))
-            .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
+            .chain(
+                super::trackers::labelled_teams(teams)
+                    .into_iter()
+                    .map(|team| (Some(team.id), team.label)),
+            )
             .collect()
     }
 
@@ -472,14 +622,15 @@ impl LinearModel {
         self.drop_search_hits();
     }
 
-    /// The team filter's compact label.
-    pub(crate) fn team_label(&self) -> &str {
-        let Some(selected) = self.filter.team.as_ref() else {
-            return words::ALL_TEAMS.get();
-        };
-        self.known_teams
-            .get(selected)
-            .map_or(words::TEAM.get(), |team| team.key.as_str())
+    /// Returns the selected team filter's label, as shown in its menu.
+    pub(crate) fn team_label(&self) -> String {
+        if self.filter.team.is_none() {
+            return words::ALL_TEAMS.to_string();
+        }
+        self.team_options()
+            .into_iter()
+            .find(|(id, _)| id == &self.filter.team)
+            .map_or_else(|| words::TEAM.to_string(), |(_, label)| label)
     }
 
     /// The issue window's compact label.
@@ -489,21 +640,67 @@ impl LinearModel {
 
     /// Rows after this surface's Assignee and state choices, and the open
     /// issue in its place though they leave it out, so the list always
-    /// shows what the detail reads.
+    /// shows what the detail reads. Each issue is the freshest copy the
+    /// list, the search and the open detail hold.
     pub(crate) fn shown(&self) -> Vec<&TrackerIssue> {
-        let mut shown = self.filtered_rows();
-        let open = self
-            .detail
-            .as_ref()
-            .map(|detail| &detail.issue)
-            .filter(|issue| self.open.as_ref().is_some_and(|open| open.is(issue)));
-        if let Some(issue) = open
-            && !shown.iter().any(|row| row.key == issue.key)
+        let merged = self.merged_rows();
+        let mut shown = self.filtered_rows(&merged);
+        if let Some(open) = self.open_issue()
+            && !shown.iter().any(|row| row.key == open.key)
         {
+            let issue = merged
+                .iter()
+                .find(|row| row.key == open.key)
+                .copied()
+                .unwrap_or(open);
             let at = shown.partition_point(|row| order(row, issue).is_le());
             shown.insert(at, issue);
         }
         shown
+    }
+
+    /// The open detail's issue, while it is the one asked for.
+    fn open_issue(&self) -> Option<&TrackerIssue> {
+        self.detail
+            .as_ref()
+            .map(|detail| &detail.issue)
+            .filter(|issue| self.open.as_ref().is_some_and(|open| open.is(issue)))
+    }
+
+    /// Linear's hits for what the box holds now.
+    fn hits(&self) -> &[TrackerIssue] {
+        self.found
+            .as_ref()
+            .filter(|found| found.query == self.search)
+            .map(|found| found.issues.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// The list's rows, Linear's hits and the open detail's issue as one
+    /// set by issue key, each key's copy the one updated last (the list's
+    /// on a tie), in the list's order.
+    fn merged_rows(&self) -> Vec<&TrackerIssue> {
+        let mut at: HashMap<&TrackerKey, usize> = HashMap::new();
+        let mut rows: Vec<&TrackerIssue> = Vec::new();
+        for issue in self
+            .issues
+            .iter()
+            .chain(self.hits())
+            .chain(self.open_issue())
+        {
+            if let Some(&index) = at.get(&issue.key) {
+                if let Some(held) = rows.get_mut(index)
+                    && issue.updated_at > held.updated_at
+                {
+                    *held = issue;
+                }
+            } else {
+                at.insert(&issue.key, rows.len());
+                rows.push(issue);
+            }
+        }
+        rows.sort_by(|left, right| order(left, right));
+        rows
     }
 
     /// Whether the list the latest jump asked for has answered.
@@ -517,37 +714,19 @@ impl LinearModel {
         self.shown().iter().position(|issue| open.is(issue))
     }
 
-    /// The rows the search lets through: what the loaded list holds that
-    /// matches it, and Linear's hits for it that the list doesn't hold.
-    fn searched_rows(&self) -> Vec<&TrackerIssue> {
-        let hits = self
-            .found
-            .as_ref()
-            .filter(|found| found.query == self.search)
-            .map(|found| found.issues.as_slice())
-            .unwrap_or_default();
-        let from_linear = |issue: &TrackerIssue| hits.iter().any(|hit| hit.key == issue.key);
-        let mut rows: Vec<_> = self
-            .issues
+    /// The rows of `merged` the search, the state filter and the Assignee
+    /// filter let through: what matches the box's words, and Linear's hits
+    /// for them.
+    fn filtered_rows<'a>(&self, merged: &[&'a TrackerIssue]) -> Vec<&'a TrackerIssue> {
+        let hits: HashSet<&TrackerKey> = self.hits().iter().map(|hit| &hit.key).collect();
+        merged
             .iter()
+            .copied()
             .filter(|issue| {
-                self.search.is_empty() || from_linear(issue) || matches_search(&self.search, issue)
+                self.search.is_empty()
+                    || hits.contains(&issue.key)
+                    || matches_search(&self.search, issue)
             })
-            .collect();
-        let extra = hits
-            .iter()
-            .filter(|hit| !self.issues.iter().any(|issue| issue.key == hit.key))
-            .collect::<Vec<_>>();
-        if !extra.is_empty() {
-            rows.extend(extra);
-            rows.sort_by(|left, right| order(left, right));
-        }
-        rows
-    }
-
-    fn filtered_rows(&self) -> Vec<&TrackerIssue> {
-        self.searched_rows()
-            .into_iter()
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,

@@ -5,7 +5,9 @@ use ensemblr_control::Op;
 use ensemblr_core::modes::SessionModes;
 use serde_json::json;
 
-use super::{run, sign_in, world};
+use ensemblr_protocol::{IntegrationsResponse, Response};
+
+use super::{R, handle, run, sign_in, world};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_issues_comments_past_its_detail_page_are_read_too() {
@@ -65,4 +67,39 @@ async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
     assert_eq!(whole["status"], "ok", "{whole}");
     assert_eq!(whole["truncated"], false, "{whole}");
     assert_eq!(cut["truncated"], true, "{cut}");
+}
+
+/// The detail of `ENG-1` as the Linear view reads it: whether more comments
+/// follow the ones read.
+async fn comments_incomplete(
+    shared: &std::sync::Arc<crate::shared::Shared>,
+    account: ensemblr_core::integrations::LinearAccountId,
+) -> bool {
+    let Response::Integrations(IntegrationsResponse::LinearIssue { detail }) = handle(
+        shared,
+        R::LinearIssue {
+            account: Some(account),
+            issue: "a-1".to_owned(),
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected an issue");
+    };
+    detail.comments_incomplete
+}
+
+/// A detail says more comments follow only when the paging stopped before
+/// Linear ran out of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_detail_says_more_comments_follow_only_when_the_paging_stopped_short() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.comment_on("a-1", 170);
+    let acme = sign_in(shared, &fake, "org-a").await;
+
+    assert!(!comments_incomplete(shared, acme).await);
+
+    fake.comment_on("a-1", 2_000);
+    assert!(comments_incomplete(shared, acme).await);
 }

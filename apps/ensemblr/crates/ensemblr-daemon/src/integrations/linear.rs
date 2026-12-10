@@ -47,11 +47,11 @@ use ensemblr_core::integrations::{
 };
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, LinearAccountInfo,
-    LinearAccountState, LinearProblem, LinearScope, Response, SourceFreshness, SourceProblem,
-    TrackerSource,
+    AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
+    LinearAccountInfo, LinearAccountState, LinearProblem, LinearScope, Response, SourceFreshness,
+    SourceProblem, TrackerSource,
 };
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
 pub(crate) use self::close_out::Closer;
 pub(crate) use self::directive::directive;
@@ -69,10 +69,14 @@ pub(crate) struct Linear {
     connecting: tokio::sync::Mutex<()>,
     /// Serializes reopening or creating a Workspace from Linear's custom script.
     opening: tokio::sync::Mutex<()>,
+    credentials: Mutex<HashMap<LinearAccountId, Arc<RwLock<()>>>>,
     refreshing: Mutex<HashMap<LinearAccountId, Arc<tokio::sync::Mutex<()>>>>,
     lanes: Mutex<HashMap<LinearAccountId, Arc<Semaphore>>>,
     syncs: Mutex<HashMap<sync::Key, watch::Receiver<Option<sync::Outcome>>>>,
-    synced: Mutex<HashMap<sync::Key, Instant>>,
+    synced: Mutex<HashMap<sync::Key, Option<Instant>>>,
+    deltas: Mutex<HashMap<LinearAccountId, Arc<AsyncMutex<sync::DeltaState>>>>,
+    limited: Mutex<HashMap<LinearAccountId, i64>>,
+    narrowed: Mutex<HashSet<(LinearAccountId, LinearProblem)>>,
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
@@ -99,7 +103,8 @@ pub(super) async fn handle(
         R::OpenLinearIssue {
             identifier,
             work_dir,
-        } => work_on_issue::open(shared, identifier, work_dir.as_deref()).await,
+            account,
+        } => work_on_issue::open(shared, identifier, work_dir.as_deref(), account).await,
         R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
             state: script::read(&shared.config.harness_homes.home)?,
         })),
@@ -117,7 +122,12 @@ pub(super) async fn handle(
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
-        R::LinearIssues { filter, force } => reads::issues(shared, &filter, force).await,
+        R::LinearIssues {
+            filter,
+            force,
+            quiet,
+        } => reads::issues(shared, &filter, Some(force), quiet).await,
+        R::LinearIssuesCached { filter } => reads::issues(shared, &filter, None, true).await,
         R::LinearSearch {
             term,
             account,
@@ -131,7 +141,7 @@ pub(super) async fn handle(
                 })
             })
         }
-        R::LinearMetadata { account } => reads::metadata(shared, account).await,
+        R::LinearMetadata { account, force } => reads::metadata(shared, account, force).await,
         R::LinearUpdateIssue {
             account,
             issue,
@@ -182,7 +192,7 @@ pub(crate) async fn issue_source(
         .ok_or(Failure::Integrations(
             IntegrationsFailure::UnknownLinearAccount { account },
         ))?;
-    let found = reads::fetch_detail(shared, account, issue.as_str())
+    let found = reads::lookup(shared, account, issue.as_str())
         .await
         .map_err(|problem| problem.failure(account, issue.as_str()))?;
     let team = TeamRef {
@@ -244,21 +254,44 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
         .collect()
 }
 
-/// Syncs each connected account's unstarted issues, one sync per account
-/// at a time (a second call joins it); `force` asks even a fresh one. Once
-/// every account has finished: where each stands. It calls
-/// `trackers::changed` when the cache changed.
+/// Refreshes each connected account's Unstarted scope and returns its
+/// freshness. `force` requests a full sync even if that scope is fresh.
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
     let connected: Vec<LinearAccountId> = accounts::all(shared)
         .into_iter()
         .filter(|row| !row.reconnect)
         .map(|row| row.id)
         .collect();
-    let outcomes = sync::each(shared, &connected, LinearScope::Unstarted, force).await;
-    if outcomes.iter().any(|(_, outcome)| *outcome == Ok(true)) {
-        crate::integrations::trackers::changed(shared);
-    }
+    sync::each(shared, &connected, LinearScope::Unstarted, force).await;
     freshness(shared)
+}
+
+/// Tells the Backlog and Integrations followers about a cache change or a
+/// successful write to `written` through Ensemblr.
+fn changed(shared: &Arc<Shared>, written: Option<&LinearIssueId>) {
+    super::trackers::changed(shared);
+    super::feed::linear_changed(shared, written);
+}
+
+/// Updates deduplication for the accounts that failed or `answered`.
+/// Returns whether `failures` contains a new account or problem.
+fn newly_narrowed(
+    shared: &Shared,
+    failures: &[AccountFailure],
+    answered: &[LinearAccountId],
+) -> bool {
+    let mut previous = state::lock(&shared.integrations.linear.narrowed);
+    let mut changed = false;
+    previous.retain(|(id, problem)| {
+        !answered.contains(id)
+            && !failures
+                .iter()
+                .any(|failure| failure.account == *id && failure.problem != *problem)
+    });
+    for failure in failures {
+        changed |= previous.insert((failure.account, failure.problem));
+    }
+    changed
 }
 
 /// The Linear setup check: a warning while no account is connected, or

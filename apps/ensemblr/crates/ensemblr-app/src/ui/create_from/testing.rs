@@ -75,3 +75,48 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
         })
         .collect()
 }
+
+/// Two connected Linear organizations for the Issues toolbar.
+pub(crate) fn two_organizations() -> crate::model::linear::LinearModel {
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    };
+    use ensemblr_core::integrations::LinearAccountId;
+
+    let linear = [(1, "org-acme", "Acme"), (2, "org-orbit", "Orbit")]
+        .into_iter()
+        .map(|(id, organization, name)| LinearAccountInfo {
+            id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(id)),
+            organization: LinearOrganizationId::new(organization),
+            organization_name: name.to_owned(),
+            url_key: name.to_lowercase(),
+            viewer_id: String::new(),
+            viewer_name: String::new(),
+            state: LinearAccountState::Connected,
+        })
+        .collect();
+    crate::model::linear::LinearModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            linear,
+            infisical: Vec::new(),
+        }),
+        ..Default::default()
+    }
+}
+
+/// A second organization shares one issue identifier and project name.
+pub(crate) fn multi_org_backlog() -> Vec<TrackerIssue> {
+    let mut issues = long_backlog();
+    issues.push(TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: LinearOrganizationId::new("org-orbit"),
+            issue: LinearIssueId::new("orbit-helix"),
+        },
+        organization_name: Some("Orbit".to_owned()),
+        title: "Test invitation links in the preview".to_owned(),
+        ..issues[1].clone()
+    });
+    issues
+}

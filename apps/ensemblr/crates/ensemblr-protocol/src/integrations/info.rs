@@ -154,6 +154,10 @@ pub struct LinearIssueDetail {
     pub description: Option<String>,
     /// Its comments, oldest first.
     pub comments: Vec<LinearComment>,
+    /// Linear said more comments follow the ones read: a later page failed
+    /// or the limit of pages was reached.
+    #[serde(default)]
+    pub comments_incomplete: bool,
     /// Its cycle's name.
     pub cycle: Option<String>,
     /// The branch name Linear suggests.

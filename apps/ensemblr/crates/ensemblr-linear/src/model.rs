@@ -210,6 +210,10 @@ pub struct Issue {
     /// Its comments, in a detail.
     #[serde(default)]
     pub comments: Option<Nodes<Comment>>,
+    /// When it was archived, if it was.
+    pub archived_at: Option<String>,
+    /// Whether Linear marked it as trashed.
+    pub trashed: Option<bool>,
 }
 
 /// Where a page ends.
@@ -247,7 +251,7 @@ pub struct SearchIssues {
     pub search_issues: Nodes<Issue>,
 }
 
-/// `IssueDetail`'s answer.
+/// The answer to an issue lookup or detail request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IssueDetail {
     /// The issue, `None` when there is none such.

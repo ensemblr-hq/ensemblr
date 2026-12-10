@@ -28,6 +28,7 @@ impl LinkedIssueCloser for Closer {
     }
 }
 
+/// Completes the linked issue through its organization's account and reports the outcome.
 async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
     let Tracker::Linear(reference) = &issue.tracker else {
         return IssueCloseOut::Failed;
@@ -46,7 +47,7 @@ async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
         );
         return IssueCloseOut::Failed;
     };
-    let found = match reads::fetch_detail(shared, account, reference.issue.as_str()).await {
+    let found = match reads::lookup(shared, account, reference.issue.as_str()).await {
         Ok(found) => found,
         Err(problem) => {
             tracing::warn!(?problem, "couldn't read the linked Linear issue");

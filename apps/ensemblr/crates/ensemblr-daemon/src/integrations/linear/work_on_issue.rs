@@ -1,4 +1,4 @@
-//! Opens Workspaces from Linear's custom script (ADR 0229).
+//! Opens Workspaces from Linear's custom script (ADR 0229) or the Linear view.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -19,32 +19,37 @@ use crate::shared::Shared;
 use crate::{control, settings, workspaces};
 
 /// Opens Linear's `identifier` on `shared`, using `work_dir` as a Project hint.
-/// Returns the Workspace and whether its update reached the app, or sends and returns the refusal.
+/// A request from the Linear view names its `account` and gets its result directly.
+/// A script request also broadcasts its result and reports whether an app received it.
 pub(super) async fn open(
     shared: &Arc<Shared>,
     identifier: String,
     work_dir: Option<&Path>,
+    account: Option<LinearAccountId>,
 ) -> Result<Response, Failure> {
-    let (workspace, created) = match resolve(shared, &identifier, work_dir).await {
+    let (workspace, created) = match resolve(shared, &identifier, work_dir, account).await {
         Ok(opened) => opened,
         Err(failure) => {
-            control::work_on_issue(
-                shared,
-                WorkOnIssue::Refused {
-                    identifier,
-                    failure: failure.clone(),
-                },
-            );
+            if account.is_none() {
+                control::work_on_issue(
+                    shared,
+                    WorkOnIssue::Refused {
+                        identifier,
+                        failure: failure.clone(),
+                    },
+                );
+            }
             return Err(failure);
         }
     };
-    let shown = control::work_on_issue(
-        shared,
-        WorkOnIssue::Opened {
-            workspace,
-            seed: created,
-        },
-    );
+    let shown = account.is_none()
+        && control::work_on_issue(
+            shared,
+            WorkOnIssue::Opened {
+                workspace,
+                seed: created,
+            },
+        );
     Ok(Response::Integrations(
         IntegrationsResponse::LinearIssueOpened {
             workspace,
@@ -54,13 +59,15 @@ pub(super) async fn open(
     ))
 }
 
-/// Looks up `identifier` across `shared`'s Linear accounts. Reuses its live
+/// Looks up `identifier` in the named `account`, or across `shared`'s accounts.
+/// Reuses its live
 /// Workspace, or makes one in the Project selected by `work_dir` or the issue's
 /// team. Returns the Workspace id and whether it was just created.
 async fn resolve(
     shared: &Arc<Shared>,
     identifier: &str,
     work_dir: Option<&Path>,
+    account: Option<LinearAccountId>,
 ) -> Result<(WorkspaceId, bool), Failure> {
     if identifier.trim().is_empty() {
         return Err(Failure::InvalidRequest {
@@ -68,7 +75,8 @@ async fn resolve(
         });
     }
     let backend = port::Daemon;
-    let (account, found) = lookup_issue(shared, &backend, backend.accounts(shared), identifier)
+    let accounts = account.map_or_else(|| backend.accounts(shared), |id| vec![id.to_string()]);
+    let (account, found) = lookup_issue(shared, &backend, accounts, identifier)
         .await
         .map_err(|why| lookup_failure(identifier, &why))?;
     let account: LinearAccountId = account.parse().map_err(|error| {
@@ -171,6 +179,7 @@ fn existing(
 
 /// Selects a local Project for `identifier` on `shared`. Matches `work_dir`
 /// against its checkouts or worktrees first, then tries Projects that name `team`.
+/// When no team matches, Projects without team mappings are the candidates.
 fn select_project(
     shared: &Shared,
     identifier: &str,
@@ -182,23 +191,7 @@ fn select_project(
         .filter(|path| path.is_dir())
         .map_or_else(Vec::new, |path| projects_at(shared, &path));
     if projects.is_empty() {
-        let roots: Vec<_> = shared
-            .state
-            .records()
-            .projects
-            .values()
-            .map(|entry| (entry.project.id, entry.place.path.clone()))
-            .collect();
-        projects = roots
-            .into_iter()
-            .filter(|(_, root)| {
-                settings::read(root)
-                    .settings
-                    .linear_teams
-                    .is_some_and(|teams| team_claims(&teams, team))
-            })
-            .map(|(project, _)| project)
-            .collect();
+        projects = projects_for_team(shared, team);
     }
     match projects.as_slice() {
         [project] => Ok(*project),
@@ -213,6 +206,32 @@ fn select_project(
                 projects,
             },
         )),
+    }
+}
+
+/// Returns the Projects on `shared` mapping `team`, or those without mappings
+/// when no Project claims it.
+fn projects_for_team(shared: &Shared, team: &TeamRef) -> Vec<ProjectId> {
+    let roots: Vec<_> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| (entry.project.id, entry.place.path.clone()))
+        .collect();
+    let mut matching = Vec::new();
+    let mut unmapped = Vec::new();
+    for (project, root) in roots {
+        match settings::read(&root).settings.linear_teams.as_deref() {
+            None | Some([]) => unmapped.push(project),
+            Some(teams) if team_claims(teams, team) => matching.push(project),
+            Some(_) => {}
+        }
+    }
+    if matching.is_empty() {
+        unmapped
+    } else {
+        matching
     }
 }
 

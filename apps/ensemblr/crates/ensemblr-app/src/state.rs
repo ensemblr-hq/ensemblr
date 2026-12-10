@@ -33,6 +33,7 @@ pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod prefs;
+pub(crate) mod refresh;
 pub(crate) mod repo_settings;
 pub(crate) mod review;
 pub(crate) mod secrets;

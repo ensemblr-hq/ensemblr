@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 傳訊息給代理程式。輸入 @ 附加檔案或聊天、/ 選擇指令、! 執行 Shell 指令
+chat-composer-placeholder = 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或拉取請求、/ 選擇指令、! 執行 Shell 指令
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 會在底部面板的新終端機執行，代理程式會監看。

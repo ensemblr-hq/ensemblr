@@ -11,7 +11,7 @@ create_from-search-pull-requests = Search by title, number, or author
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Search by name
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Search by issue number, title, or description
+create_from-search-issues = Search by issue ID or title
 # The list while the daemon is asked.
 create_from-loading = Loading…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,17 @@ create_from-nothing-branches = No branches match your search.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No branches.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No issues match your search.
+create_from-nothing-issues = No matching issues are waiting to start for this repository. Open started issues in the Linear view.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No issues to start from.
+create_from-nothing-issues-2 = No issues are waiting to start for this repository. Open started issues in the Linear view.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = No issues match the filters.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = This Project has no GitHub remote, so it has no pull requests here.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = This Project has no GitHub remote, so only its Linear issues can show here.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = All Linear projects
+# The destination Project button's tooltip.
+create_from-workspace-destination = Workspace destination
 # The button that cuts a new branch.
 create_from-create = Create
 # The button that takes a branch over, its pull request with it.

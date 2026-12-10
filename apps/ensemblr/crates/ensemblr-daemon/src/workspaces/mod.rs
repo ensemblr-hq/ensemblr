@@ -26,7 +26,7 @@ use ensemblr_core::env::{WorkspaceVars, workspace_env};
 use ensemblr_core::events::{self, WorkspaceEvent, fold_workspace};
 use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId, WorktreeId};
+use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     Failure, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
@@ -192,6 +192,13 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         children: children::summaries(shared, records, entry),
         asked_from_another_machine: shared.state.was_asked_from_another_machine(workspace.id),
         running: shared.live.hub.running(workspace.id),
+        linear_issue: match &workspace.source {
+            Source::Issue {
+                tracker: Tracker::Linear(issue),
+                ..
+            } => Some(issue.clone()),
+            _ => None,
+        },
     }
 }
 

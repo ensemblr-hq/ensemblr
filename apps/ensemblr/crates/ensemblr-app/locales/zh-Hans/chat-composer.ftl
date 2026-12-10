@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 给智能体发消息。用 @ 附加文件或聊天，用 / 选择命令，用 ! 运行 Shell 命令
+chat-composer-placeholder = 给智能体发消息。用 @ 附加文件或聊天，用 # 附加事项或拉取请求，用 / 选择命令，用 ! 运行 Shell 命令
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 在底栏的新终端中运行，智能体会关注其输出。

@@ -58,12 +58,15 @@ pub enum IntegrationsRequest {
     /// Use the weaker file store from now on, as the user accepted →
     /// `Integrations(Info)` (A).
     AcceptWeakSecretStore,
-    /// Open an issue from Linear's custom script → `Integrations(LinearIssueOpened)`.
+    /// Open a Workspace from a Linear issue → `Integrations(LinearIssueOpened)`.
     OpenLinearIssue {
-        /// The issue identifier Linear passed.
+        /// The issue identifier.
         identifier: String,
-        /// The folder Linear passed, when it supplied one.
+        /// A checkout or worktree that identifies the preferred Project.
         work_dir: Option<PathBuf>,
+        /// The account selected in the Linear view, when the request came from there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<LinearAccountId>,
     },
     /// Read the custom script's state → `Integrations(LinearScript)`.
     LinearScript,
@@ -151,6 +154,14 @@ pub enum IntegrationsRequest {
         /// Refresh does.
         #[serde(default)]
         force: bool,
+        /// Reports narrowing in the reply without posting a notice.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
+    },
+    /// Read the cached list without refreshing or posting notices → `Integrations(LinearIssues)` (B).
+    LinearIssuesCached {
+        /// Which cached rows to return.
+        filter: LinearFilter,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
     /// `Integrations(LinearIssues)` (B).
@@ -178,6 +189,9 @@ pub enum IntegrationsRequest {
     LinearMetadata {
         /// The account.
         account: LinearAccountId,
+        /// Read from Linear even if the cached tables are fresh.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
     },
     /// The user's edit of an issue; any state, completed or canceled
     /// included → `Integrations(LinearIssue)` (B).
@@ -394,13 +408,13 @@ pub enum IntegrationsResponse {
         /// All of it.
         info: IntegrationsInfo,
     },
-    /// The Workspace opened by Linear's custom script.
+    /// The Workspace opened for a Linear issue.
     LinearIssueOpened {
         /// The Workspace to show.
         workspace: WorkspaceId,
         /// Whether a Workspace was created for the issue.
         created: bool,
-        /// Whether a connected app received the update.
+        /// Whether a connected app received the script's control update.
         shown: bool,
     },
     /// The state of Linear's custom script configuration.
@@ -506,6 +520,11 @@ pub enum IntegrationsUpdate {
         /// All of it.
         info: IntegrationsInfo,
     },
+    /// Linear’s issue cache changed.
+    LinearChanged {
+        /// Issues changed by writes through Ensemblr.
+        written: Vec<LinearIssueId>,
+    },
     /// Something went differently: a fallback was used, an account
     /// narrowed a list, a team key is ambiguous.
     Notice {
@@ -520,7 +539,8 @@ pub enum IntegrationsUpdate {
         upserts: Vec<TrackerIssue>,
         /// Issues gone.
         removed: Vec<TrackerKey>,
-        /// The sources whose standing changed.
-        freshness: Vec<SourceFreshness>,
+        /// Every source, when the set or any standing changed: the whole
+        /// list replaces the follower's, so a source that went is gone.
+        freshness: Option<Vec<SourceFreshness>>,
     },
 }

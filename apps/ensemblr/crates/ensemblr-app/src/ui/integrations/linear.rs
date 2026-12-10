@@ -361,7 +361,7 @@ impl LinearView {
     fn team_filter(&self, model: &LinearModel) -> impl IntoElement {
         pickers::picker(
             "linear-team-filter",
-            model.team_label().to_owned(),
+            model.team_label(),
             model.team_options(),
             Some(model.filter.team.clone()),
             self.setter(AppState::set_linear_team),
@@ -488,6 +488,59 @@ impl LinearView {
         .arrow_keys()
         .into_any_element()
     }
+
+    /// Renders the list notice for `model` using `cx`, with the actions that
+    /// apply to its failure causes.
+    fn notice(&self, model: &LinearModel, cx: &App) -> Option<impl IntoElement> {
+        let reconnect = model.narrowed.iter().any(|failure| {
+            failure.problem == ensemblr_client::integrations::LinearProblem::ReconnectRequired
+        });
+        let retryable = model.narrowed.iter().any(|failure| {
+            failure.problem != ensemblr_client::integrations::LinearProblem::ReconnectRequired
+        });
+        let retry = self.app.clone();
+        model
+            .narrowed_message()
+            .or_else(|| model.notice.clone())
+            .map(|notice| {
+                h_flex()
+                    .px_3()
+                    .py_1()
+                    .gap_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().secondary.opacity(0.45))
+                    .text_body()
+                    .child(div().flex_1().min_w_0().py_1().child(notice))
+                    .when(reconnect, |strip| {
+                        strip.child(
+                            Button::new("linear-open-integrations")
+                                .outline()
+                                .dense()
+                                .label(words::OPEN_INTEGRATIONS)
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(
+                                        Box::new(crate::command::settings::OpenSettingsPane {
+                                            pane: ensemblr_core::setup::SettingsPane::Integrations,
+                                        }),
+                                        cx,
+                                    );
+                                }),
+                        )
+                    })
+                    .when(retryable, |strip| {
+                        strip.child(
+                            Button::new("linear-retry")
+                                .outline()
+                                .dense()
+                                .label(words::RETRY)
+                                .on_click(move |_, _, cx| {
+                                    retry.update(cx, AppState::refresh_linear);
+                                }),
+                        )
+                    })
+            })
+    }
 }
 
 impl Render for LinearView {
@@ -539,37 +592,10 @@ impl Render for LinearView {
                     .text_body()
                     .child(failure)
             });
-        let narrowed = !model.narrowed.is_empty();
-        let retry = self.app.clone();
-        let notice = model
-            .narrowed_message()
-            .or_else(|| model.notice.clone())
-            .map(|notice| {
-                h_flex()
-                    .px_3()
-                    .py_1()
-                    .gap_3()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().secondary.opacity(0.45))
-                    .text_body()
-                    .child(div().flex_1().min_w_0().py_1().child(notice))
-                    .when(narrowed, |strip| {
-                        strip.child(
-                            Button::new("linear-retry")
-                                .outline()
-                                .dense()
-                                .label(words::RETRY)
-                                .on_click(move |_, _, cx| {
-                                    retry.update(cx, AppState::refresh_linear);
-                                }),
-                        )
-                    })
-            });
         let top = v_flex()
             .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
             .children(failure)
-            .children(notice);
+            .children(self.notice(&model, cx));
         v_flex()
             .size_full()
             .key_context(LINEAR_CONTEXT)
@@ -751,11 +777,26 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
 /// The selected Workspace's linked issue in the title band.
 pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     let linked = app.read(cx).linked_issue(cx)?;
-    let tooltip = format!("{} · {}", linked.label(), linked.title());
+    let in_app = matches!(&linked, LinkedIssue::Linear { .. });
+    let destination = if in_app {
+        words::OPEN_IN_LINEAR_VIEW
+    } else {
+        words::OPEN_IN_BROWSER
+    };
+    let tooltip = format!(
+        "{} · {} · {}",
+        destination.get(),
+        linked.label(),
+        linked.title()
+    );
     let button = Button::new("linked-issue")
         .ghost()
         .dense()
-        .icon(IconName::ExternalLink)
+        .when_else(
+            in_app,
+            |button| button.icon(Icon::default().path("icons/linear.svg")),
+            |button| button.icon(IconName::ExternalLink),
+        )
         .label(linked.label().to_owned())
         .tip(tooltip);
     Some(match linked {
@@ -818,164 +859,4 @@ fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{description_of, list_shown};
-
-    #[gpui::test]
-    fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppContext) {
-        use gpui::AppContext as _;
-
-        use super::LinearView;
-        use crate::model::View;
-        use crate::state::app::AppState;
-        use crate::state::layout::Layout;
-
-        cx.update(ensemblr_ui::theme::init);
-        let app = cx.new(|_| AppState::offline());
-        let layout = cx.new(|_| Layout::in_memory());
-        let (view, cx) =
-            cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
-        cx.run_until_parked();
-        let focused = |cx: &mut gpui::VisualTestContext| {
-            view.update_in(cx, |view, window, cx| {
-                view.focus.contains_focused(window, cx)
-            })
-        };
-        assert!(!focused(cx), "hidden, it leaves the keyboard alone");
-
-        app.update(cx, |app, cx| app.show(View::Linear, cx));
-        cx.run_until_parked();
-        assert!(focused(cx), "shown, Cmd/Ctrl+F's context is on the path");
-    }
-
-    #[gpui::test]
-    fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
-        use ensemblr_core::integrations::{
-            IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
-        };
-        use gpui::AppContext as _;
-
-        use super::LinearView;
-        use crate::model::linear::{LinearModel, OpenIssue};
-        use crate::state::app::AppState;
-        use crate::state::layout::Layout;
-
-        cx.update(|cx| {
-            ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-        });
-        let row = |n: usize| TrackerIssue {
-            key: TrackerKey::Linear {
-                organization: LinearOrganizationId::new("o"),
-                issue: LinearIssueId::new(format!("i-{n}")),
-            },
-            identifier: format!("ENG-{n}"),
-            title: format!("Issue {n}"),
-            url: String::new(),
-            team: None,
-            project_name: None,
-            priority: 0,
-            state: IssueState::Started,
-            state_name: "In Progress".to_owned(),
-            assignee: None,
-            organization_name: None,
-            account: None,
-            takers: Vec::new(),
-            updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
-        };
-        // The jump's issue answers first, on a cold start: pinned alone in
-        // the list, whose own request (1) hasn't answered yet.
-        let jumped = |issues: Vec<TrackerIssue>, listed: u64| LinearModel {
-            issues,
-            open: Some(OpenIssue {
-                account: None,
-                identifier: "ENG-50".to_owned(),
-            }),
-            detail: Some(ensemblr_client::integrations::LinearIssueDetail {
-                issue: row(50),
-                state_id: "started".to_owned(),
-                state_name: "In Progress".to_owned(),
-                description: None,
-                comments: Vec::new(),
-                cycle: None,
-                branch_name: None,
-            }),
-            reveal: 1,
-            reveal_list: 1,
-            listed,
-            ..LinearModel::default()
-        };
-        let app = cx.new(|_| AppState::offline());
-        app.update(cx, |app, cx| {
-            app.set_linear_fixture(jumped(Vec::new(), 0), cx);
-        });
-        let layout = cx.new(|_| Layout::in_memory());
-        let (view, cx) =
-            cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
-        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
-        cx.run_until_parked();
-        view.read_with(cx, |view, _| {
-            assert_eq!(view.revealed, 0, "the jump waits for its list");
-        });
-
-        // Then the list answers with the issue sixty rows down.
-        app.update(cx, |app, cx| {
-            app.set_linear_fixture(jumped((0..60).map(row).collect(), 1), cx);
-        });
-        cx.run_until_parked();
-        view.read_with(cx, |view, _| {
-            assert_eq!(view.revealed, 1, "the jump is settled");
-            let scroll = view.list_scroll.0.borrow();
-            let top = -scroll.base_handle.offset().y;
-            let row = gpui::px(super::ROW_HEIGHT);
-            // Centred, ENG-50 sits mid-list: at least 30 rows went past.
-            assert!(top > row * 30., "the list scrolled toward ENG-50: {top:?}");
-        });
-    }
-
-    #[test]
-    fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
-        assert!(!list_shown(960., true));
-        assert!(list_shown(960., false));
-        assert!(list_shown(1200., true));
-        assert!(list_shown(1440., true));
-    }
-
-    #[test]
-    fn a_blank_description_is_no_description() {
-        use ensemblr_core::integrations::{
-            IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
-        };
-        let mut detail = ensemblr_client::integrations::LinearIssueDetail {
-            issue: TrackerIssue {
-                key: TrackerKey::Linear {
-                    organization: LinearOrganizationId::new("o"),
-                    issue: LinearIssueId::new("i"),
-                },
-                identifier: "AA-100".to_owned(),
-                title: "Scan weho.org for business pages".to_owned(),
-                url: "https://linear.app/aa/issue/AA-100".to_owned(),
-                team: None,
-                project_name: None,
-                priority: 0,
-                state: IssueState::Canceled,
-                state_name: String::new(),
-                assignee: None,
-                organization_name: None,
-                account: None,
-                takers: Vec::new(),
-                updated_at: String::new(),
-            },
-            state_id: "canceled".to_owned(),
-            state_name: "Canceled".to_owned(),
-            description: None,
-            comments: Vec::new(),
-            cycle: None,
-            branch_name: None,
-        };
-        assert_eq!(description_of(&detail), None);
-        detail.description = Some(" \n".to_owned());
-        assert_eq!(description_of(&detail), None);
-        detail.description = Some("## Goal".to_owned());
-        assert_eq!(description_of(&detail), Some("## Goal"));
-    }
-}
+mod tests;

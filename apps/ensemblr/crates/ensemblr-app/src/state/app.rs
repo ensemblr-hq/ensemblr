@@ -159,8 +159,15 @@ pub(crate) struct AppState {
     pub(super) secrets_dismissed: BTreeSet<WsKey>,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
+    /// The main window is the active window.
+    pub(super) window_active: bool,
+    /// The refresh a visible Linear view or Board gets, and which of the two
+    /// it is for (`state::refresh`).
+    pub(super) visible_refresh: Option<(View, Task<()>)>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
     pub(crate) trackers: crate::state::trackers::Trackers,
+    /// The last tab and filters in Create from… for this app session.
+    pub(crate) create_from: crate::model::create_from::Preferences,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
     /// Automatic offers and presentation state shared by Main windows.
@@ -536,6 +543,7 @@ impl AppState {
         }
         self.cutover_view_change(View::Workspace, cx);
         self.view = View::Workspace;
+        self.sync_visible_refresh(cx);
         self.under = View::Workspace;
         self.cursor = Some(key);
         if let Some(evicted) = self.recent.touch(key) {
@@ -556,7 +564,8 @@ impl AppState {
         cx.notify();
     }
 
-    /// Moves the Board's selection to `workspace`.
+    /// Moves the Board's selection to `workspace`; a Workspace card takes
+    /// the selection from a Tracker issue.
     pub(crate) fn set_cursor(
         &mut self,
         workspace: Option<WorkspaceId>,
@@ -565,6 +574,9 @@ impl AppState {
         let workspace = workspace.map(|id| self.key(id));
         if self.cursor != workspace {
             self.cursor = workspace;
+            if workspace.is_some() {
+                self.trackers.backlog.selected = None;
+            }
             cx.notify();
         }
     }

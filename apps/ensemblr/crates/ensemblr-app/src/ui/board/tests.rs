@@ -4,6 +4,7 @@ use gpui::{AppContext as _, TestAppContext};
 
 use super::BoardView;
 use crate::model::board::{CardRef, Direction};
+use crate::model::trackers::{Filters, SourceFacet};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
@@ -156,4 +157,96 @@ fn the_narrow_board_lists_every_column_and_a_pick_pages_to_it(cx: &mut TestAppCo
         let page = super::column::paged(board).expect("the narrow Board pages");
         assert!(page.shows(last), "{page:?} doesn't show Canceled");
     });
+}
+
+#[test]
+fn issue_drop_only_offers_creation_and_dismissal() {
+    use crate::model::board::{IssueDrop, issue_drop};
+
+    assert_eq!(issue_drop(BoardColumn::InProgress), Some(IssueDrop::Create));
+    assert_eq!(issue_drop(BoardColumn::Canceled), Some(IssueDrop::Dismiss));
+    for column in [
+        BoardColumn::Backlog,
+        BoardColumn::InReview,
+        BoardColumn::Done,
+    ] {
+        assert_eq!(issue_drop(column), None);
+    }
+}
+
+#[gpui::test]
+fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_issue(
+    cx: &mut TestAppContext,
+) {
+    use gpui::Action as _;
+
+    use crate::command::NewWorkspace;
+    use crate::command::integrations::{CreateWorkspaceFromIssue, IntegrationsCommand};
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "Build")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    let primary =
+        |cx: &mut gpui::VisualTestContext| board.read_with(cx, super::toolbar::primary_action);
+
+    let (label, action) = primary(cx);
+    assert_eq!(label, crate::strings::board::NEW_WORKSPACE.get());
+    assert_eq!(action.name(), NewWorkspace.name());
+
+    app.update(cx, |app, _| {
+        let key = app.trackers.backlog.issues()[0].key.clone();
+        app.trackers.backlog.selected = Some(key);
+    });
+    let (label, action) = primary(cx);
+    assert_eq!(
+        label,
+        crate::strings::integrations::label(IntegrationsCommand::CreateWorkspaceFromIssue)
+    );
+    assert_eq!(action.name(), CreateWorkspaceFromIssue.name());
+
+    app.update(cx, |app, cx| app.set_cursor(Some(workspace_id(1)), cx));
+    let (label, _) = primary(cx);
+    assert_eq!(
+        label,
+        crate::strings::board::NEW_WORKSPACE.get(),
+        "a Workspace card took the selection"
+    );
+
+    app.update(cx, |app, _| {
+        let key = app.trackers.backlog.issues()[0].key.clone();
+        app.trackers.backlog.selected = Some(key);
+    });
+    assert_eq!(
+        primary(cx).0,
+        crate::strings::integrations::label(IntegrationsCommand::CreateWorkspaceFromIssue)
+    );
+    board.update(cx, |board, cx| {
+        board.set_issue_filters(Filters::default().with_source(SourceFacet::Github), cx);
+    });
+    assert_eq!(
+        primary(cx).0,
+        crate::strings::board::NEW_WORKSPACE.get(),
+        "the filter hides the selected issue"
+    );
 }

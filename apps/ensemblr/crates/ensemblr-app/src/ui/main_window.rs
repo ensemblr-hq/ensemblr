@@ -199,11 +199,17 @@ impl MainWindow {
                 }
             }),
             cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
+                let active = window.is_window_active();
+                this.app
+                    .update(cx, |app, cx| app.set_window_active(active, cx));
+                if active {
                     this.review.update(cx, |review, cx| review.app_focused(cx));
                 }
             }),
         ];
+        app.update(cx, |app, cx| {
+            app.set_window_active(window.is_window_active(), cx);
+        });
         Self {
             app,
             layout,

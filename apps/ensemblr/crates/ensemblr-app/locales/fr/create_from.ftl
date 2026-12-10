@@ -12,7 +12,7 @@ create_from-search-pull-requests = Rechercher par titre, numéro ou auteur
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Rechercher par nom
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Rechercher par numéro, titre ou description du ticket
+create_from-search-issues = Rechercher par identifiant ou titre du ticket
 # The list while the daemon is asked.
 create_from-loading = Chargement…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -24,13 +24,17 @@ create_from-nothing-branches = Aucune branche ne correspond à votre recherche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Aucune branche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Aucun ticket ne correspond à votre recherche.
+create_from-nothing-issues = Aucun ticket en attente dans ce dépôt ne correspond. Ouvrez les tickets déjà commencés dans la vue Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Aucun ticket à partir duquel démarrer.
+create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt. Ouvrez les tickets déjà commencés dans la vue Linear.
+# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
+create_from-nothing-issues-filtered = Aucun ticket ne correspond aux filtres.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = Ce projet n'a pas de dépôt distant GitHub, donc aucune pull request ici.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = Ce projet n'a pas de dépôt distant GitHub, donc seuls ses tickets Linear peuvent s'afficher ici.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = Tous les projets Linear
+# The destination Project button's tooltip.
+create_from-workspace-destination = Destination de l’espace de travail
 # The button that cuts a new branch.
 create_from-create = Créer
 # The button that takes a branch over, its pull request with it.
