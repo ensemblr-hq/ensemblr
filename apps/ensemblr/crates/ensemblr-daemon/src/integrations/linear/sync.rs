@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use ensemblr_core::integrations::LinearAccountId;
-use ensemblr_linear::model::{IssuesDelta, IssuesPage};
+use ensemblr_linear::model::IssuesPage;
 use ensemblr_linear::queries;
 use ensemblr_protocol::LinearScope;
 use serde_json::{Value, json};
@@ -22,6 +22,9 @@ use crate::state::lock;
 /// How old a scope may be before a read syncs it again.
 pub(super) const STALE: Duration = Duration::from_mins(5);
 
+/// Maximum Window issues per account.
+pub(super) const WINDOW_CAP: u16 = 250;
+
 /// One page's size.
 const PAGE: usize = 100;
 
@@ -31,14 +34,15 @@ const DELTA_GAP: Duration = Duration::from_secs(30);
 /// How far behind the last remote update to ask again.
 const OVERLAP: Duration = Duration::from_secs(60);
 
-/// Maximum pages per delta before requiring a full sync.
+/// Maximum pages one delta request applies before yielding.
 const DELTA_PAGES: usize = 4;
 
-/// An account's last delta attempt and most recent remote update.
+/// An account's last attempt, newest applied update and unfinished delta cursor.
 #[derive(Debug, Default)]
 pub(super) struct DeltaState {
     attempted: Option<Instant>,
     watermark: Option<DateTime<Utc>>,
+    continuation: Option<(DateTime<Utc>, String)>,
 }
 
 /// Returns the account's gate for delta attempts and full syncs.
@@ -77,7 +81,7 @@ fn shape(scope: LinearScope) -> (i64, Value, usize) {
             json!({"state": {"type": {"in": ["started"]}}}),
             500,
         ),
-        LinearScope::Window => (SCOPE_WINDOW, Value::Null, 250),
+        LinearScope::Window => (SCOPE_WINDOW, Value::Null, usize::from(WINDOW_CAP)),
     }
 }
 
@@ -188,9 +192,9 @@ async fn forced(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearSco
     }
 }
 
-/// Reads a full scope for the account and prunes unseen issues within its
-/// covered range. A complete empty page uses the sync start as its upper
-/// bound. Reports changes, or the failure that interrupted it.
+/// Reads the account's scope and prunes unseen rows through the later of
+/// sync start and the newest result. A capped state scope keeps older rows.
+/// Returns whether the cache changed or the sync failed.
 async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope) -> Outcome {
     let (bit, filter, cap) = shape(scope);
     let started = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -231,18 +235,20 @@ async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope)
         }
         after = page.page_info.end_cursor;
     }
-    if let Some(newest) = newest
-        .as_deref()
-        .or_else(|| complete.then_some(started.as_str()))
-        && cache::prune(
-            shared,
-            account,
-            bit,
-            &seen,
-            oldest.as_deref().filter(|_| !complete),
-            newest,
-        )
-        .map_err(|_| Problem::Unreachable)?
+    let upper = newest
+        .as_ref()
+        .map_or(&started, |newest| newest.max(&started));
+    if cache::prune(
+        shared,
+        account,
+        bit,
+        &seen,
+        oldest
+            .as_deref()
+            .filter(|_| !complete && scope != LinearScope::Window),
+        upper,
+    )
+    .map_err(|_| Problem::Unreachable)?
     {
         changed = true;
         super::changed(shared, None);
@@ -286,57 +292,66 @@ async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> Outcome {
     }
 }
 
-/// Reads and applies a complete account delta, returning whether any cache
-/// row changed. On page overflow, invalidates the account's full scopes.
+/// Reads up to four pages for the account and applies them in one transaction.
+/// Resumes an unfinished range at its cursor, preserving issues with tied
+/// timestamps. Advances `state` only after a successful cache write.
 async fn read_delta(
     shared: &Arc<Shared>,
     account: LinearAccountId,
     state: &mut DeltaState,
 ) -> Outcome {
-    let since = state
-        .watermark
-        .map_or_else(
-            || Utc::now() - STALE - Duration::from_mins(2),
-            |watermark| watermark - OVERLAP,
-        )
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let (since, mut after) = state.continuation.as_ref().map_or_else(
+        || {
+            let floor = Utc::now() - STALE - Duration::from_mins(2);
+            (
+                state
+                    .watermark
+                    .map_or(floor, |watermark| (watermark - OVERLAP).max(floor)),
+                None,
+            )
+        },
+        |(since, after)| (*since, Some(after.clone())),
+    );
+    let formatted = since.to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut issues = Vec::new();
-    let mut after = None;
     for _ in 0..DELTA_PAGES {
-        let page: IssuesDelta = call::run(
+        let page: IssuesPage = call::run(
             shared,
             account,
             queries::ISSUES_DELTA,
-            json!({"since": since, "after": after}),
+            json!({"since": formatted, "after": after}),
         )
         .await?;
         issues.extend(page.issues.nodes);
-        if !page.issues.page_info.has_next_page {
-            let newest = issues
-                .iter()
-                .map(|item| item.issue.updated_at.as_str())
-                .max()
-                .map(str::parse::<DateTime<Utc>>)
-                .transpose()
-                .map_err(|_| Problem::Unreachable)?;
-            let changed =
-                cache::apply_delta(shared, account, &issues).map_err(|_| Problem::Unreachable)?;
-            state.watermark = state.watermark.into_iter().chain(newest).max();
-            if changed {
-                super::changed(shared, None);
-            }
-            return Ok(changed);
+        let page = page.issues.page_info;
+        if !page.has_next_page {
+            after = None;
+            break;
         }
-        if page.issues.page_info.end_cursor.is_none() || page.issues.page_info.end_cursor == after {
+        if page.end_cursor.is_none() || page.end_cursor == after {
             return Err(Problem::Unreachable);
         }
-        after = page.issues.page_info.end_cursor;
+        after = page.end_cursor;
     }
-    let mut synced = lock(&shared.integrations.linear.synced);
-    synced.retain(|(held, _), _| *held != account);
-    synced.insert((account, LinearScope::Unstarted), None);
-    state.watermark = None;
-    Ok(false)
+    let newest = issues
+        .last()
+        .map(|issue| issue.updated_at.parse::<DateTime<Utc>>())
+        .transpose()
+        .map_err(|_| Problem::Unreachable)?;
+    let changed =
+        cache::upsert(shared, account, &issues, SCOPE_WINDOW).map_err(|_| Problem::Unreachable)?;
+    state.watermark = state.watermark.into_iter().chain(newest).max();
+    state.continuation = after.map(|after| (since, after));
+    if changed {
+        super::changed(shared, None);
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+/// Allows the next test read of the account to attempt a delta without waiting.
+pub(super) async fn make_delta_due(shared: &Shared, account: LinearAccountId) {
+    delta_state(shared, account).lock().await.attempted = None;
 }
 
 /// Refreshes the requested scope across accounts in parallel. Returns each

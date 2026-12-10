@@ -155,6 +155,11 @@ pub enum IntegrationsRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
     },
+    /// Read the cached list without refreshing or posting notices → `Integrations(LinearIssues)` (B).
+    LinearIssuesCached {
+        /// Which cached rows to return.
+        filter: LinearFilter,
+    },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
     /// `Integrations(LinearIssues)` (B).
     LinearSearch {

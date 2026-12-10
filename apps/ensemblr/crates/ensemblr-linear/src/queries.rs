@@ -78,13 +78,13 @@ pub const ISSUES_PAGE: Operation = Operation {
     ),
 };
 
-/// Changed issues, including archived and trashed rows, newest first.
+/// Changed issues, including archived and trashed rows, oldest first.
 pub const ISSUES_DELTA: Operation = Operation {
     name: "IssuesDelta",
     document: concat!(
         "query IssuesDelta($since: DateTimeOrDuration!, $after: String) { \
          issues(filter: {updatedAt: {gte: $since}}, includeArchived: true, \
-         after: $after, first: 50, orderBy: updatedAt) { nodes { ",
+         after: $after, first: 50, sort: [{updatedAt: {order: Ascending}}]) { nodes { ",
         issue_fields!(),
         " archivedAt trashed } pageInfo { hasNextPage endCursor } } }"
     ),
@@ -96,7 +96,7 @@ pub const ISSUE_LOOKUP: Operation = Operation {
     document: concat!(
         "query IssueLookup($id: String!) { issue(id: $id) { ",
         issue_fields!(),
-        " } }"
+        " archivedAt trashed } }"
     ),
 };
 
@@ -118,7 +118,7 @@ pub const ISSUE_DETAIL: Operation = Operation {
     document: concat!(
         "query IssueDetail($id: String!) { issue(id: $id) { ",
         detail_fields!(),
-        " } }"
+        " archivedAt trashed } }"
     ),
 };
 

@@ -117,11 +117,30 @@ fn read(
     })
 }
 
-/// Returns the later of the request and complexity reset times in `headers`.
+/// Returns the latest reset in `headers` for exhausted rate-limit buckets.
+/// When neither bucket reports zero remaining, considers both resets.
 fn reset_at(headers: &ureq::http::HeaderMap) -> Option<i64> {
-    ["X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"]
+    let buckets = [
+        (
+            "X-RateLimit-Requests-Remaining",
+            "X-RateLimit-Requests-Reset",
+        ),
+        (
+            "X-RateLimit-Complexity-Remaining",
+            "X-RateLimit-Complexity-Reset",
+        ),
+    ];
+    let exhausted = |name| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim() == "0")
+    };
+    let known = buckets.iter().any(|(remaining, _)| exhausted(*remaining));
+    buckets
         .into_iter()
-        .filter_map(|name| headers.get(name)?.to_str().ok()?.trim().parse().ok())
+        .filter(|(remaining, _)| !known || exhausted(*remaining))
+        .filter_map(|(_, reset)| headers.get(reset)?.to_str().ok()?.trim().parse().ok())
         .max()
 }
 

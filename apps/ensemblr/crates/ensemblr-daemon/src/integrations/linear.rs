@@ -125,7 +125,8 @@ pub(super) async fn handle(
             filter,
             force,
             quiet,
-        } => reads::issues(shared, &filter, force, quiet).await,
+        } => reads::issues(shared, &filter, Some(force), quiet).await,
+        R::LinearIssuesCached { filter } => reads::issues(shared, &filter, None, true).await,
         R::LinearSearch {
             term,
             account,
@@ -271,18 +272,25 @@ fn changed(shared: &Arc<Shared>, written: Option<&LinearIssueId>) {
     super::feed::linear_changed(shared, written);
 }
 
-/// Records the latest narrowed set and returns whether the feed should post it.
-fn newly_narrowed(shared: &Shared, failures: &[AccountFailure]) -> bool {
-    let next = failures
-        .iter()
-        .map(|failure| (failure.account, failure.problem))
-        .collect();
+/// Updates deduplication for the accounts that failed or `answered`.
+/// Returns whether `failures` contains a new account or problem.
+fn newly_narrowed(
+    shared: &Shared,
+    failures: &[AccountFailure],
+    answered: &[LinearAccountId],
+) -> bool {
     let mut previous = state::lock(&shared.integrations.linear.narrowed);
-    if *previous == next {
-        return false;
+    let mut changed = false;
+    previous.retain(|(id, problem)| {
+        !answered.contains(id)
+            && !failures
+                .iter()
+                .any(|failure| failure.account == *id && failure.problem != *problem)
+    });
+    for failure in failures {
+        changed |= previous.insert((failure.account, failure.problem));
     }
-    *previous = next;
-    !previous.is_empty()
+    changed
 }
 
 /// The Linear setup check: a warning while no account is connected, or

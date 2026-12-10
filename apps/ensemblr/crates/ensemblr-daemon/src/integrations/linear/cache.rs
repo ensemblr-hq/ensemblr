@@ -8,7 +8,7 @@ use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearIssueId, LinearTeamId, Person, TeamRef, TrackerIssue,
     TrackerKey,
 };
-use ensemblr_linear::model::{DeltaIssue, Issue, Metadata};
+use ensemblr_linear::model::{Issue, Metadata};
 use rusqlite::{OptionalExtension as _, Row as SqlRow, Transaction, params};
 
 use super::accounts::Row as Account;
@@ -53,8 +53,9 @@ pub(super) fn upsert(
     Ok(changed)
 }
 
-/// Replaces one account's issue row if it is at least as recent as the
-/// stored row, recomputing scopes. Reports whether the row changed.
+/// Applies an issue observation to the account in `sql`. Archived or trashed
+/// issues remove older rows. Older live issues only add the requested `bits`.
+/// Returns whether the cache changed.
 fn upsert_one(
     sql: &Transaction<'_>,
     account: LinearAccountId,
@@ -62,6 +63,12 @@ fn upsert_one(
     bits: i64,
 ) -> Result<bool, StoreError> {
     let account = account.to_string();
+    if issue.archived_at.is_some() || issue.trashed == Some(true) {
+        return Ok(sql.execute(
+            "DELETE FROM linear_issues WHERE account = ?1 AND id = ?2 AND updated_at <= ?3",
+            params![account, issue.id, issue.updated_at],
+        )? != 0);
+    }
     let held: Option<(String, i64)> = sql
         .query_row(
             "SELECT updated_at, scopes FROM linear_issues WHERE account = ?1 AND id = ?2",
@@ -73,7 +80,11 @@ fn upsert_one(
         .as_ref()
         .is_some_and(|(updated, _)| *updated > issue.updated_at)
     {
-        return Ok(false);
+        return Ok(sql.execute(
+            "UPDATE linear_issues SET scopes = scopes | ?3 \
+             WHERE account = ?1 AND id = ?2 AND scopes & ?3 != ?3",
+            params![account, issue.id, bits],
+        )? != 0);
     }
     let before = held.as_ref().map_or(0, |held| held.1);
     let scopes = (before & KEPT) | scope_of(&issue.state.kind) | bits;
@@ -164,7 +175,7 @@ pub(super) fn prune(
 }
 
 /// The rows of `accounts` with `bit` (any scope for 0), of `team` if one,
-/// most recently updated first.
+/// most recently updated first. Window is capped per account before filtering by team.
 pub(super) fn rows(
     shared: &Shared,
     accounts: &[Account],
@@ -175,14 +186,25 @@ pub(super) fn rows(
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_type, priority, assignee_id, \
-             assignee_name, project_name, url, updated_at, state_name FROM linear_issues \
-             WHERE account = ?1 AND scopes & ?2 != 0 AND (?3 IS NULL OR team_id = ?3) \
-             ORDER BY updated_at DESC",
+             assignee_name, project_name, url, updated_at, state_name FROM ( \
+                 SELECT * FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0 \
+                 ORDER BY updated_at DESC, id LIMIT ?4 \
+             ) WHERE (?3 IS NULL OR team_id = ?3) ORDER BY updated_at DESC, id",
         )?;
         let mut found = Vec::new();
+        let limit = if bit == SCOPE_WINDOW {
+            i64::from(super::sync::WINDOW_CAP)
+        } else {
+            -1
+        };
         for account in accounts {
             let rows = statement.query_map(
-                params![account.id.to_string(), mask, team.map(LinearTeamId::as_str)],
+                params![
+                    account.id.to_string(),
+                    mask,
+                    team.map(LinearTeamId::as_str),
+                    limit
+                ],
                 |row| tracker_issue(account, row),
             )?;
             for row in rows {
@@ -265,33 +287,6 @@ pub(super) fn replace_search(
         )?;
         for issue in issues {
             changed |= upsert_one(sql, account, issue, SCOPE_SEARCH)?;
-        }
-        Ok(())
-    })?;
-    Ok(changed)
-}
-
-/// Applies a complete delta for the account in one transaction. Reports
-/// whether any live issue changed or an archived or trashed issue was removed.
-pub(super) fn apply_delta(
-    shared: &Shared,
-    account: LinearAccountId,
-    issues: &[DeltaIssue],
-) -> Result<bool, StoreError> {
-    let mut ordered: Vec<_> = issues.iter().collect();
-    ordered.sort_by(|first, second| first.issue.updated_at.cmp(&second.issue.updated_at));
-    let mut changed = false;
-    shared.state.store().local(|sql| {
-        for item in ordered {
-            let issue = &item.issue;
-            if item.archived_at.is_some() || item.trashed == Some(true) {
-                changed |= sql.execute(
-                    "DELETE FROM linear_issues WHERE account = ?1 AND id = ?2 AND updated_at <= ?3",
-                    params![account.to_string(), issue.id, issue.updated_at],
-                )? != 0;
-            } else {
-                changed |= upsert_one(sql, account, issue, SCOPE_WINDOW)?;
-            }
         }
         Ok(())
     })?;
@@ -389,8 +384,8 @@ fn state_ref(row: &SqlRow<'_>) -> rusqlite::Result<ensemblr_linear::model::State
 }
 
 /// `account`'s cached rows, of `team` if one, as Linear's own rows: the
-/// control port's list. A row cached before names were kept has its type
-/// for its name.
+/// control port's list. Applies the Window cap before filtering by team.
+/// A row cached before names were kept has its type for its name.
 pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str>) -> Vec<Issue> {
     use ensemblr_linear::model::{NameOnly, TeamKey, User};
     let read = shared.state.store().read(|db| {
@@ -398,42 +393,53 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
             "SELECT id, identifier, team_id, team_key, title, state_id, state_type, priority, \
              assignee_id, assignee_name, project_name, url, branch_name, updated_at, \
              coalesce(nullif(state_name, ''), state_type) \
-             FROM linear_issues WHERE account = ?1 AND (?2 IS NULL OR team_id = ?2) AND scopes & ?3 != 0 \
-             ORDER BY updated_at DESC",
+             FROM (SELECT * FROM linear_issues WHERE account = ?1 AND scopes & ?3 != 0 \
+                   ORDER BY updated_at DESC, id LIMIT ?4) \
+             WHERE (?2 IS NULL OR team_id = ?2) ORDER BY updated_at DESC, id",
         )?;
-        let rows = statement.query_map(params![account.to_string(), team, SCOPE_WINDOW], |row| {
-            Ok(Issue {
-                id: row.get(0)?,
-                identifier: row.get(1)?,
-                team: TeamKey {
-                    id: row.get(2)?,
-                    key: row.get(3)?,
-                },
-                title: row.get(4)?,
-                state: state_ref(row)?,
-                priority: f64::from(u8::try_from(row.get::<_, i64>(7)?).unwrap_or(0)),
-                assignee: row
-                    .get::<_, Option<String>>(8)?
-                    .map(|id| -> rusqlite::Result<User> {
-                        Ok(User {
-                            name: row
-                                .get::<_, Option<String>>(9)?
-                                .unwrap_or_else(|| id.clone()),
-                            id,
+        let rows = statement.query_map(
+            params![
+                account.to_string(),
+                team,
+                SCOPE_WINDOW,
+                super::sync::WINDOW_CAP
+            ],
+            |row| {
+                Ok(Issue {
+                    id: row.get(0)?,
+                    identifier: row.get(1)?,
+                    team: TeamKey {
+                        id: row.get(2)?,
+                        key: row.get(3)?,
+                    },
+                    title: row.get(4)?,
+                    state: state_ref(row)?,
+                    priority: f64::from(u8::try_from(row.get::<_, i64>(7)?).unwrap_or(0)),
+                    assignee: row
+                        .get::<_, Option<String>>(8)?
+                        .map(|id| -> rusqlite::Result<User> {
+                            Ok(User {
+                                name: row
+                                    .get::<_, Option<String>>(9)?
+                                    .unwrap_or_else(|| id.clone()),
+                                id,
+                            })
                         })
-                    })
-                    .transpose()?,
-                project: row
-                    .get::<_, Option<String>>(10)?
-                    .map(|name| NameOnly { name: Some(name) }),
-                url: row.get(11)?,
-                branch_name: row.get(12)?,
-                updated_at: row.get(13)?,
-                description: None,
-                cycle: None,
-                comments: None,
-            })
-        })?;
+                        .transpose()?,
+                    project: row
+                        .get::<_, Option<String>>(10)?
+                        .map(|name| NameOnly { name: Some(name) }),
+                    url: row.get(11)?,
+                    branch_name: row.get(12)?,
+                    updated_at: row.get(13)?,
+                    description: None,
+                    cycle: None,
+                    comments: None,
+                    archived_at: None,
+                    trashed: None,
+                })
+            },
+        )?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     });
     read.unwrap_or_default()
