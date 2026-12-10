@@ -2,6 +2,7 @@
 //! Workspace the daemon opened for an issue, with the issue in a draft when
 //! the Workspace is new, and saying why a request was refused.
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,7 +24,9 @@ const LIVE_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
     /// Opens a Workspace for `identifier` in the selected Linear `account`.
-    /// The local selected Workspace's Project checkout hints the daemon.
+    /// The daemon picks the Project by the issue's team; only when several
+    /// Projects take it and the selected Workspace's Project is one of them
+    /// does the request go again with that Project's checkout.
     /// Shows the Workspace or a refusal in `window` once the request in `cx` answers.
     pub(crate) fn work_on_linear_issue(
         &mut self,
@@ -36,17 +39,25 @@ impl AppState {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
-        let store = self.own_store();
-        let work_dir = self
-            .selected()
-            .and_then(|id| store.workspaces.get(&id))
-            .and_then(|workspace| store.project(workspace.project))
-            .map(|project| project.path.clone());
+        let checkout = self.selected_checkout();
         let wanted = identifier.clone();
         let asked = io.run(async move {
-            client
-                .open_linear_issue_in_account(wanted, work_dir, Some(account))
-                .await
+            let first = client
+                .open_linear_issue_in_account(wanted.clone(), None, Some(account))
+                .await;
+            match (first, checkout) {
+                (
+                    Err(ClientError::Daemon(Failure::Integrations(
+                        IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
+                    ))),
+                    Some((project, path)),
+                ) if projects.contains(&project) => {
+                    client
+                        .open_linear_issue_in_account(wanted, Some(path), Some(account))
+                        .await
+                }
+                (first, _) => first,
+            }
         });
         cx.spawn(async move |app, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -63,6 +74,17 @@ impl AppState {
             });
         })
         .detach();
+    }
+}
+
+impl AppState {
+    /// The selected Workspace's Project and its checkout, if a Workspace is
+    /// selected and its Project is in the Store.
+    fn selected_checkout(&self) -> Option<(ProjectId, PathBuf)> {
+        let store = self.own_store();
+        let workspace = store.workspaces.get(&self.selected()?)?;
+        let project = store.project(workspace.project)?;
+        Some((workspace.project, project.path.clone()))
     }
 }
 

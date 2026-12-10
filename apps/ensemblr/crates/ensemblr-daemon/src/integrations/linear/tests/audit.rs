@@ -147,6 +147,104 @@ async fn an_invalid_delta_cursor_restarts_from_the_watermark() {
     assert_eq!(restarted["since"], since);
 }
 
+/// Any failed read of a saved cursor, not only an invalid one, restarts the
+/// next eligible delta at the watermark.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_resumed_read_restarts_the_next_delta_at_the_watermark() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let timestamp = Utc::now();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        recent_issues(201, timestamp),
+    ));
+    linear::refresh(shared, false).await;
+
+    fake.fail("org-a", FakeFailure::Http500);
+    sync::make_delta_due(shared, account).await;
+    linear::refresh(shared, false).await;
+    let failed = deltas(fake.requests());
+    assert_eq!(failed.last().unwrap().variables["after"], "200");
+
+    fake.heal("org-a");
+    sync::make_delta_due(shared, account).await;
+    linear::refresh(shared, false).await;
+    let attempts = deltas(fake.requests());
+    let restarted = &attempts[failed.len()].variables;
+    assert!(restarted["after"].is_null());
+    let since = (timestamp - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    assert_eq!(restarted["since"], since);
+}
+
+/// A successful full sync of the account drops an unfinished delta cursor.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_sync_drops_an_unfinished_delta_cursor() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let timestamp = Utc::now();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        recent_issues(201, timestamp),
+    ));
+    linear::refresh(shared, false).await;
+    let before = deltas(fake.requests()).len();
+
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    sync::make_delta_due(shared, account).await;
+    linear::refresh(shared, false).await;
+    let attempts = deltas(fake.requests());
+    let restarted = &attempts[before].variables;
+    assert!(restarted["after"].is_null());
+    let since = (timestamp - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    assert_eq!(restarted["since"], since);
+}
+
+/// A delta that follows a long idle spell starts at the watermark, so an
+/// archive older than any floor still reaches a row a capped sync kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delta_after_a_long_idle_spell_starts_at_the_watermark() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let now = Utc::now();
+    let mut row = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
+    row.updated_at = (now - Duration::from_mins(30)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    fake.seed(org("org-a", "Acme", "team-a", vec![row.clone()]));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    assert_eq!(backlog(shared).len(), 1);
+    let watermark = now - Duration::from_mins(30);
+    sync::set_watermark(shared, account, watermark).await;
+
+    row.updated_at = (now - Duration::from_mins(20)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    fake.seed(org("org-a", "Acme", "team-a", vec![row]));
+    fake.archive("org-a", "a-1");
+    linear::refresh(shared, false).await;
+
+    let sent = deltas(fake.requests());
+    let since = (watermark - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    assert_eq!(sent[0].variables["since"], since);
+    assert_eq!(
+        backlog(shared),
+        [] as [ensemblr_core::integrations::TrackerIssue; 0]
+    );
+}
+
 /// A failed page with partial data discards the whole attempt and keeps its since value.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graphql_error_on_delta_page_two_preserves_the_cache_and_watermark() {
@@ -184,8 +282,8 @@ async fn a_graphql_error_on_delta_page_two_preserves_the_cache_and_watermark() {
     assert_eq!(backlog(shared).len(), 51);
 }
 
-/// Delta reads use a seven-minute floor, overlap the last update, and
-/// avoid another request inside the 30-second gap.
+/// A first delta uses a seven-minute floor; later ones overlap the last
+/// update with no floor and avoid another request inside the 30-second gap.
 #[tokio::test(flavor = "multi_thread")]
 async fn delta_since_is_bounded_and_advances_with_overlap_after_the_gap() {
     let (fake, fixture) = world().await;
@@ -215,9 +313,13 @@ async fn delta_since_is_bounded_and_advances_with_overlap_after_the_gap() {
     fake.seed(org("org-a", "Acme", "team-a", recent_issues(1, latest)));
     sync::make_delta_due(shared, account).await;
     linear::refresh(shared, false).await;
-    let second_since = delta_since(&deltas(fake.requests())[1]);
-    assert!(second_since >= first_since);
-    assert!(second_since <= Utc::now() - Duration::from_secs(420));
+    let second = &deltas(fake.requests())[1];
+    let overlapped = (now - Duration::from_secs(470)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    assert_eq!(second.variables["since"], overlapped);
+    assert!(
+        delta_since(second) < first_since,
+        "a watermark has no floor"
+    );
 
     sync::make_delta_due(shared, account).await;
     linear::refresh(shared, false).await;
@@ -563,6 +665,23 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     );
 }
 
+/// Waits until a new account's background warm-up has sent its request for
+/// the Unstarted scope, which is the second page read of a test that also
+/// syncs the Window itself.
+async fn warmed_up(fake: &ensemblr_linear::fake::FakeLinear) {
+    for _ in 0..500 {
+        let pages = fake
+            .requests()
+            .iter()
+            .filter(|request| request.operation.as_deref() == Some("IssuesPage"))
+            .count();
+        if pages >= 2 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// Push reads return cached rows without starting even a due refresh.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
@@ -572,6 +691,7 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
     sync::sync(shared, account, LinearScope::Window)
         .await
         .unwrap();
+    warmed_up(&fake).await;
     let start = fake.requests().len();
     let mut feed = follow(shared);
     fake.fail("org-a", FakeFailure::Http500);

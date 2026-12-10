@@ -54,7 +54,8 @@ pub(super) fn upsert(
 }
 
 /// Applies an issue observation to the account in `sql`. Archived or trashed
-/// issues remove older rows. Older live issues only add the requested `bits`.
+/// issues remove older rows. Older live issues only add the requested `bits`
+/// that are not state memberships: the held row's state decides those.
 /// Returns whether the cache changed.
 fn upsert_one(
     sql: &Transaction<'_>,
@@ -83,7 +84,7 @@ fn upsert_one(
         return Ok(sql.execute(
             "UPDATE linear_issues SET scopes = scopes | ?3 \
              WHERE account = ?1 AND id = ?2 AND scopes & ?3 != ?3",
-            params![account, issue.id, bits],
+            params![account, issue.id, bits & KEPT],
         )? != 0);
     }
     let before = held.as_ref().map_or(0, |held| held.1);

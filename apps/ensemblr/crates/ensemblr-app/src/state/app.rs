@@ -543,6 +543,7 @@ impl AppState {
         }
         self.cutover_view_change(View::Workspace, cx);
         self.view = View::Workspace;
+        self.sync_visible_refresh(cx);
         self.under = View::Workspace;
         self.cursor = Some(key);
         if let Some(evicted) = self.recent.touch(key) {

@@ -66,14 +66,14 @@ impl CreateFrom {
             Tab::Issues => {
                 let issues = app.trackers.backlog.issues();
                 let (_, _, multiple, organization) = &self.made_at;
-                let linear_project = app.create_from.linear_project.as_deref();
+                let linear_project = self.linear_project(cx);
                 trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone, &[])
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .filter(|issue| {
                         organization.as_ref().is_none_or(|selected| {
                             matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
-                        }) && linear_project.is_none_or(|selected| issue.project_name.as_deref() == Some(selected))
+                        }) && linear_project.as_deref().is_none_or(|selected| issue.project_name.as_deref() == Some(selected))
                     })
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),

@@ -302,6 +302,7 @@ impl AppState {
                     }
                 }
                 cx.notify();
+                app.run_pending_cache_read(cx);
             });
         })
         .detach();

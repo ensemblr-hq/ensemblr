@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
-use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue};
+use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
@@ -35,17 +35,9 @@ impl CreateFrom {
     /// Builds both filter menus for the Issues toolbar from the accounts and rows
     /// available in `cx`, followed by Refresh.
     pub(super) fn issue_toolbar(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let app = self.app.read(cx);
-        let accounts = organizations(app).collect::<Vec<_>>();
-        let selected = &app.create_from;
-        let projects = app
-            .trackers
-            .backlog
-            .issues()
-            .iter()
-            .filter(|issue| issue.takers.contains(&self.project))
-            .filter_map(|issue| issue.project_name.as_ref())
-            .collect::<BTreeSet<_>>();
+        let accounts = organizations(self.app.read(cx)).collect::<Vec<_>>();
+        let projects = self.linear_project_names(cx);
+        let linear_project = self.linear_project(cx);
         let all_organizations = crate::strings::integrations::linear::ALL_ORGANIZATIONS;
         let mut toolbar = h_flex().w_full().justify_end().gap_1();
         if accounts.len() >= 2 {
@@ -75,22 +67,48 @@ impl CreateFrom {
         .chain(
             projects
                 .into_iter()
-                .map(|name| (IssueFilter::Project(Some(name.clone())), name.clone())),
+                .map(|name| (IssueFilter::Project(Some(name.clone())), name)),
         )
         .collect();
         toolbar
             .child(Self::filter_menu(
                 "create-from-linear-project",
-                IssueFilter::Project(selected.linear_project.clone()),
+                IssueFilter::Project(linear_project),
                 choices,
-                selected
-                    .linear_project
-                    .as_deref()
-                    .unwrap_or(words::ALL_LINEAR_PROJECTS.get()),
+                words::ALL_LINEAR_PROJECTS.get(),
                 cx,
             ))
             .child(self.refresh_issues(cx))
             .into_any_element()
+    }
+
+    /// The Linear project names the Issues toolbar offers: those of the
+    /// issues this repository takes, within the chosen organization.
+    pub(super) fn linear_project_names(&self, cx: &App) -> BTreeSet<String> {
+        let organization = &self.made_at.3;
+        self.app
+            .read(cx)
+            .trackers
+            .backlog
+            .issues()
+            .iter()
+            .filter(|issue| issue.takers.contains(&self.project))
+            .filter(|issue| {
+                organization.as_ref().is_none_or(|selected| {
+                    matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
+                })
+            })
+            .filter_map(|issue| issue.project_name.clone())
+            .collect()
+    }
+
+    /// The remembered Linear project filter, or none when it is not among
+    /// the choices the toolbar offers for this repository and organization.
+    pub(super) fn linear_project(&self, cx: &App) -> Option<String> {
+        let remembered = self.app.read(cx).create_from.linear_project.clone()?;
+        self.linear_project_names(cx)
+            .contains(&remembered)
+            .then_some(remembered)
     }
 
     /// Builds the Issues Refresh button using the Backlog's state in `cx`.
