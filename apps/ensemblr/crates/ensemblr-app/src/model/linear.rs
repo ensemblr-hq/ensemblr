@@ -235,6 +235,13 @@ pub(crate) struct LinearModel {
     pub(crate) list_request: u64,
     /// Latest quiet list read; an older quiet answer is ignored.
     pub(crate) quiet_request: u64,
+    /// The latest quiet list read asks Linear, and has not answered yet.
+    pub(crate) quiet_remote: bool,
+    /// A cache-only read was asked for while a read that asks Linear was on
+    /// its way; it runs once that answer lands.
+    pub(crate) cache_pending: bool,
+    /// Latest quiet read of the open issue; an older quiet answer is ignored.
+    pub(crate) quiet_detail_request: u64,
     /// Latest detail request; older answers and images are ignored.
     pub(crate) detail_request: u64,
     /// Latest edit request; an older answer cannot replace a later edit.

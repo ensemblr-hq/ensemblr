@@ -159,8 +159,11 @@ async fn one(
         crate::integrations::trackers::changed(shared);
     }
     let gate = delta_state(shared, account);
-    let _delta = gate.lock().await;
+    let mut delta = gate.lock().await;
     let outcome = run(shared, account, scope).await;
+    if outcome.is_ok() {
+        delta.continuation = None;
+    }
     if scope == LinearScope::Unstarted {
         let failure = outcome
             .err()
@@ -280,8 +283,8 @@ pub(super) enum ReadSource {
 
 /// Refreshes an account's cached issues if its delta is due. Concurrent
 /// callers wait for the attempt. A failed or deferred delta serves the cache.
-/// An invalid response drops the saved cursor so the next eligible read
-/// starts again from the watermark.
+/// Any failed read drops the saved cursor so the next eligible read starts
+/// again from the watermark.
 async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> ReadSource {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
     let gate = delta_state(shared, account);
@@ -297,9 +300,7 @@ async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> ReadSource {
     match outcome {
         Ok(_) => ReadSource::Remote,
         Err(problem) => {
-            if problem == Problem::Invalid {
-                state.continuation = None;
-            }
+            state.continuation = None;
             tracing::debug!(%account, ?problem, "couldn't refresh changed Linear issues");
             ReadSource::Cache
         }
@@ -308,7 +309,11 @@ async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> ReadSource {
 
 /// Reads up to four pages for the account and applies them in one transaction.
 /// Resumes an unfinished range at its cursor, preserving issues with tied
-/// timestamps. Advances `state` only after a successful cache write.
+/// timestamps. A new range starts [`OVERLAP`] before the watermark, however
+/// long ago that was, since the ascending cursor bounds each read and a
+/// capped full sync may have kept rows older than any floor; with no
+/// watermark it starts at the five-minute full-sync window and a two-minute
+/// margin. Advances `state` only after a successful cache write.
 async fn read_delta(
     shared: &Arc<Shared>,
     account: LinearAccountId,
@@ -316,13 +321,11 @@ async fn read_delta(
 ) -> Outcome {
     let (since, mut after) = state.continuation.as_ref().map_or_else(
         || {
-            let floor = Utc::now() - STALE - Duration::from_mins(2);
-            (
-                state
-                    .watermark
-                    .map_or(floor, |watermark| (watermark - OVERLAP).max(floor)),
-                None,
-            )
+            let since = state.watermark.map_or_else(
+                || Utc::now() - STALE - Duration::from_mins(2),
+                |watermark| watermark - OVERLAP,
+            );
+            (since, None)
         },
         |(since, after)| (*since, Some(after.clone())),
     );
@@ -360,6 +363,12 @@ async fn read_delta(
         super::changed(shared, None);
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+/// Sets the account's newest applied update to `at`, as an earlier delta would have.
+pub(super) async fn set_watermark(shared: &Shared, account: LinearAccountId, at: DateTime<Utc>) {
+    delta_state(shared, account).lock().await.watermark = Some(at);
 }
 
 #[cfg(test)]

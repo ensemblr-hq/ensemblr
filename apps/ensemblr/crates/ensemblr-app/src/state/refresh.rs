@@ -81,12 +81,14 @@ impl AppState {
 
     /// Asks the daemon to refresh the Board's sources as a read does, which
     /// it may answer from its cache: no spinner and no toast on a failure.
-    /// Nothing is asked while the toolbar's own Refresh runs.
+    /// Nothing is asked while the toolbar's own Refresh runs, or while no
+    /// Linear account is connected: the Board's timer is Linear's, and the
+    /// sources due by their own rule come with it (ADR 0238).
     fn refresh_trackers_quietly(&mut self, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (self.client().cloned(), self.io().cloned()) else {
             return;
         };
-        if self.trackers.backlog.refreshing {
+        if self.trackers.backlog.refreshing || !self.linear.connected() {
             return;
         }
         let asked = io.run(async move { client.refresh_trackers(false).await });

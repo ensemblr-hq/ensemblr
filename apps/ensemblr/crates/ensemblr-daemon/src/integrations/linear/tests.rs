@@ -341,6 +341,40 @@ async fn an_old_sync_page_adds_window_membership_without_overwriting_the_newer_i
     assert!(backlog(shared).iter().all(|row| row.identifier != "ENG-1"));
 }
 
+/// An older page cannot put an issue back in a state list its newer state left.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_sync_page_cannot_restore_the_state_membership_a_newer_read_cleared() {
+    use crate::integrations::local::{SCOPE_STARTED, SCOPE_WINDOW};
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let seeded = |state: &str, updated: u32| {
+        org(
+            "org-a",
+            "Acme",
+            "team-a",
+            vec![issue("a-1", "ENG-1", "team-a", state, updated)],
+        )
+    };
+    fake.seed(seeded("canceled", 20));
+    sync::sync(shared, account, LinearScope::Window)
+        .await
+        .unwrap();
+    fake.seed(seeded("started", 1));
+    sync::sync(shared, account, LinearScope::Started)
+        .await
+        .unwrap();
+
+    let listed = |bit| {
+        let row = accounts::get(shared, account).unwrap();
+        super::cache::rows(shared, &[row], bit, None)
+            .iter()
+            .any(|row| row.identifier == "ENG-1")
+    };
+    assert!(!listed(SCOPE_STARTED), "its newer state is canceled");
+    assert!(listed(SCOPE_WINDOW));
+}
+
 /// A detail read persists its row fields without writing the unused JSON.
 #[tokio::test(flavor = "multi_thread")]
 async fn fetching_details_does_not_store_the_full_payload() {

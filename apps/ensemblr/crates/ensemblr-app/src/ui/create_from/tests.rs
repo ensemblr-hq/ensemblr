@@ -397,3 +397,28 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
         });
     });
 }
+
+#[gpui::test]
+fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppContext) {
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|_, cx| {
+        let app = dialog.read(cx).app.clone();
+        app.update(cx, |app, _| {
+            app.create_from.linear_project = Some("Elsewhere".to_owned());
+        });
+        dialog.update(cx, |dialog, cx| {
+            dialog.refilter(false, cx);
+            assert_eq!(dialog.linear_project(cx), None);
+            assert_eq!(dialog.rows.len(), 15);
+
+            let orbit = ensemblr_core::integrations::LinearOrganizationId::new("org-orbit");
+            dialog.filter(super::filters::IssueFilter::Organization(Some(orbit)), cx);
+            dialog.filter(
+                super::filters::IssueFilter::Project(Some("CVRD".to_owned())),
+                cx,
+            );
+            assert_eq!(dialog.linear_project(cx), None, "CVRD has no Orbit issue");
+            assert_eq!(dialog.rows.len(), 1);
+        });
+    });
+}

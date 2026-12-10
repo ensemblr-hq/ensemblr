@@ -634,8 +634,7 @@ impl CreateFrom {
         };
         let narrowed = !self.text.is_empty()
             || (self.tab == Tab::Issues
-                && (self.made_at.3.is_some()
-                    || self.app.read(cx).create_from.linear_project.is_some()));
+                && (self.made_at.3.is_some() || self.linear_project(cx).is_some()));
         waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed).to_owned())
     }
 }
