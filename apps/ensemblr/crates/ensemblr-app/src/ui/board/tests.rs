@@ -157,3 +157,18 @@ fn the_narrow_board_lists_every_column_and_a_pick_pages_to_it(cx: &mut TestAppCo
         assert!(page.shows(last), "{page:?} doesn't show Canceled");
     });
 }
+
+#[test]
+fn issue_drop_only_offers_creation_and_dismissal() {
+    use crate::model::board::{IssueDrop, issue_drop};
+
+    assert_eq!(issue_drop(BoardColumn::InProgress), Some(IssueDrop::Create));
+    assert_eq!(issue_drop(BoardColumn::Canceled), Some(IssueDrop::Dismiss));
+    for column in [
+        BoardColumn::Backlog,
+        BoardColumn::InReview,
+        BoardColumn::Done,
+    ] {
+        assert_eq!(issue_drop(column), None);
+    }
+}

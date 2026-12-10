@@ -29,14 +29,14 @@ pub struct LinearList {
     pub narrowed: Vec<AccountFailure>,
 }
 
-/// The Workspace opened by Linear’s custom script.
+/// The Workspace opened for a Linear issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinearIssueOpened {
     /// The Workspace to show.
     pub workspace: WorkspaceId,
     /// Whether a Workspace was created for the issue.
     pub created: bool,
-    /// Whether a connected app received the update.
+    /// Whether a connected app received the script's control update.
     pub shown: bool,
 }
 
@@ -84,10 +84,27 @@ impl Client {
         identifier: String,
         work_dir: Option<PathBuf>,
     ) -> Result<LinearIssueOpened, ClientError> {
+        self.open_linear_issue_in_account(identifier, work_dir, None)
+            .await
+    }
+
+    /// Opens Linear's issue `identifier` in `account` when supplied, with
+    /// `work_dir` as a Project hint. Returns the Workspace handoff result.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` on refusal or a failed request.
+    pub async fn open_linear_issue_in_account(
+        &self,
+        identifier: String,
+        work_dir: Option<PathBuf>,
+        account: Option<LinearAccountId>,
+    ) -> Result<LinearIssueOpened, ClientError> {
         match self
             .integrations(IntegrationsRequest::OpenLinearIssue {
                 identifier,
                 work_dir,
+                account,
             })
             .await?
         {

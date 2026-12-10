@@ -94,7 +94,7 @@ integrations-linear-priority = 优先级
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 此计算机上已连接的组织。
+integrations-linear-accounts-line = 此计算机上已连接的组织。 在 .ensemblr/settings.toml 中设置 [linear] teams，将问题关联到项目。
 # Not connected.
 integrations-linear-not-connected = 尚未连接 Linear 账户。
 # All organizations.
@@ -186,7 +186,7 @@ integrations-linear-script-checking = 正在读取 Linear 的编码工具文件�
 # The row's words when Linear's file has no Work on issue command.
 integrations-linear-script-missing = 设置 Linear 的 Work on issue → Custom script，即可在新的工作区中打开事项，并把事项放进草稿。
 # The row's words when Linear's file runs this install.
-integrations-linear-script-ensemblr = Linear 的 Work on issue → Custom script 会在新的工作区中打开事项，并把事项放进草稿。
+integrations-linear-script-ensemblr = 脚本已安装。
 # The row's words when Linear's file runs an Ensemblr at another path.
 integrations-linear-script-other-ensemblr = Linear 的 Custom script 运行的是位于 { $path } 的 Ensemblr。请更新，让它运行当前这个。
 # The row's words when Linear's file runs another program's command.
@@ -194,13 +194,11 @@ integrations-linear-script-other = Linear 的 Custom script 运行的是 { $path
 # The row's words when Linear's file can't be read as JSON.
 integrations-linear-script-unreadable = 位于 { $path } 的 Linear 编码工具文件无法按 JSON 读取，因此 Ensemblr 不会改动它。请修复或删除该文件，然后重新打开设置。
 # The note that Custom script is also a switch in Linear's settings.
-integrations-linear-script-turn-on = 还需要在 Linear 的设置中开启 Custom script。
+integrations-linear-script-turn-on = 请在 Linear 设置中启用 Custom script。
 # The link to Linear's coding tools settings.
 integrations-linear-script-open-linear = 打开 Linear 设置
 # The row's button when Linear's file has no entry.
 integrations-linear-script-set-up = 设置
-# The row's button when the entry is Ensemblr's already.
-integrations-linear-script-set-up-again = 重新设置
 # The row's button when the entry runs an Ensemblr at another path.
 integrations-linear-script-update = 更新
 # The row's button when the entry runs another command, and the confirmation's button.
@@ -212,13 +210,13 @@ integrations-linear-script-replace-title = 替换 Linear 的 Custom script？
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear 的 Custom script 运行的是 { $path }。Ensemblr 会先把 Linear 的文件复制为 coding-tools.json.bak，再只替换 Work on issue 命令，文件里的其他内容保持不变。
 # The toast after the command wrote the entry.
-integrations-linear-script-done = Linear 的 Work on issue 现在会在 Ensemblr 中打开事项。
+integrations-linear-script-done = 脚本已安装。请在 Linear 设置中启用 Custom script。
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 已连接的 Linear 组织中没有 { $identifier }。
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请从 Linear 视图中打开。
+integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请在 Linear 视图中选择事项所属的组织，然后点击「{ integrations-linear-new-workspace }」。
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }：Linear 传来的文件夹不在任何项目中，也没有项目的 Linear 团队包含该事项的团队。
+integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }。请在 Linear 中选择接收该事项的项目文件夹，或在项目设置文件的 [linear] teams 中添加该事项所属的团队。
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在 Linear 中选择其中一个项目里的文件夹。
 # A toast: several Projects fit the issue.
@@ -227,3 +225,13 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } �
 integrations-linear-script-refused-unreadable = Ensemblr 无法读取位于 { $path } 的 Linear 编码工具文件，已保持原样。
 # A toast: another program's command is in Linear's file and was left alone.
 integrations-linear-script-refused-other-command = Linear 的 Custom script 运行的是 { $path }，因此 Ensemblr 保持原样。请在设置 → 集成 → Linear 中替换它。
+
+integrations-linear-open-integrations = 打开集成设置
+integrations-linear-new-workspace = 新建工作区
+integrations-linear-apply-immediately = 更改立即生效
+integrations-linear-open-in-view = 在 Linear 视图中打开
+integrations-linear-open-in-browser = 在浏览器中打开
+integrations-linear-another-organization = 其他组织
+integrations-linear-waiting-for-organization = 请在浏览器中选择 { $organization } 以重新连接。
+integrations-linear-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在项目设置文件中用 [linear] teams 指定接收哪些团队的事项。
+integrations-linear-view-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在其中一个项目中选择工作区，然后在此重试。

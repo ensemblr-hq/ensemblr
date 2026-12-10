@@ -106,14 +106,13 @@ impl LinearView {
             .into_any_element()
     }
 
-    /// The row naming the issue: its identifier and state, then Open in
-    /// Linear and, unless `editing`, Edit. Both belong to `detail`'s issue,
-    /// so they sit with its identity rather than under its sections; `cx`
-    /// draws the marks. Returns the row.
+    /// Returns the identity row for `detail` with its Workspace, browser and
+    /// edit actions. Edit is hidden while `editing`. `cx` draws the marks.
     fn identity(&self, detail: &LinearIssueDetail, editing: bool, cx: &App) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
         h_flex()
+            .flex_wrap()
             .gap_2()
             .child(tag(detail.issue.identifier.clone(), cx))
             .child(
@@ -126,6 +125,26 @@ impl LinearView {
                     .child(state_label(&detail.issue).to_owned()),
             )
             .child(div().flex_1())
+            .when_some(detail.issue.account.filter(|_| !editing), |row, account| {
+                let app = self.app.clone();
+                let identifier = detail.issue.identifier.clone();
+                row.child(
+                    Button::new("linear-new-workspace")
+                        .outline()
+                        .dense()
+                        .label(words::NEW_WORKSPACE)
+                        .on_click(move |_, window, cx| {
+                            app.update(cx, |app, cx| {
+                                app.work_on_linear_issue(
+                                    account,
+                                    identifier.clone(),
+                                    window.window_handle(),
+                                    cx,
+                                );
+                            });
+                        }),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "linear-open-in-linear".to_owned())
@@ -202,9 +221,8 @@ impl LinearView {
             .account
             .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
-        h_flex()
+        let pickers = h_flex()
             .debug_selector(|| "linear-properties".to_owned())
-            .pt_3()
             .flex_wrap()
             .gap_x_6()
             .gap_y_3()
@@ -222,7 +240,15 @@ impl LinearView {
                 words::PRIORITY.get(),
                 pickers::priority(&self.app, detail.issue.priority),
                 cx,
+            ));
+        v_flex()
+            .pt_3()
+            .gap_1()
+            .child(ensemblr_ui::settings_parts::note(
+                words::APPLY_IMMEDIATELY.get(),
+                cx,
             ))
+            .child(pickers)
             .into_any_element()
     }
 

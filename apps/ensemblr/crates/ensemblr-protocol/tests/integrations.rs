@@ -123,6 +123,7 @@ fn work_on_issue_requests_and_answers_round_trip() {
     for wire in [
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": "/checkout"}),
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null}),
+        json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null, "account": "00000000-0000-0000-0000-000000000001"}),
         json!({"type": "integrations", "integrations": "linear_script"}),
         json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": true}),
     ] {

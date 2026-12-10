@@ -103,7 +103,8 @@ pub(super) async fn handle(
         R::OpenLinearIssue {
             identifier,
             work_dir,
-        } => work_on_issue::open(shared, identifier, work_dir.as_deref()).await,
+            account,
+        } => work_on_issue::open(shared, identifier, work_dir.as_deref(), account).await,
         R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
             state: script::read(&shared.config.harness_homes.home)?,
         })),

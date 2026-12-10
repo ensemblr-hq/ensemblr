@@ -16,6 +16,18 @@ impl AppState {
         _window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
+        self.start_linear_sign_in(None, cx);
+    }
+
+    /// Starts browser sign-in with `organization` named in the waiting row.
+    /// `cx` runs the request and opens the authorize page.
+    pub(crate) fn reconnect_linear(&mut self, organization: String, cx: &mut Context<'_, Self>) {
+        self.start_linear_sign_in(Some(organization), cx);
+    }
+
+    /// Starts OAuth for a connect or reconnect and publishes its progress through `cx`.
+    /// `organization` tells the user what to select when reconnecting.
+    fn start_linear_sign_in(&mut self, organization: Option<String>, cx: &mut Context<'_, Self>) {
         if self.linear.sign_in_starting || self.linear.sign_in.is_some() {
             return;
         }
@@ -23,6 +35,7 @@ impl AppState {
             return;
         };
         self.linear.sign_in_starting = true;
+        self.linear.reconnect_organization = organization;
         self.linear.failure = None;
         let started = io.run({
             let client = client.clone();
@@ -36,6 +49,7 @@ impl AppState {
                 Err(error) => {
                     let _gone = this.update(cx, |app, cx| {
                         app.linear.sign_in_starting = false;
+                        app.linear.reconnect_organization = None;
                         app.linear.failure = Some(failures::of(&error).clone());
                         cx.notify();
                     });
@@ -56,6 +70,7 @@ impl AppState {
                     return;
                 }
                 app.linear.sign_in = None;
+                app.linear.reconnect_organization = None;
                 match answer {
                     Ok(account) => {
                         app.linear.failure = None;
@@ -77,6 +92,7 @@ impl AppState {
             return;
         };
         self.linear.sign_in = None;
+        self.linear.reconnect_organization = None;
         let asked = io.run({
             let client = client.clone();
             async move { client.cancel_linear_sign_in(attempt).await }

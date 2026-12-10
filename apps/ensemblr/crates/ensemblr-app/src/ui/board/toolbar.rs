@@ -232,7 +232,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
             (project.rep(), name, remote)
         })
         .collect();
-    let facet = view.facet;
+    let facet = view.app.read(cx).trackers.backlog.board_project;
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
     let label = match chosen {
         Some((id, name, _)) => h_flex()

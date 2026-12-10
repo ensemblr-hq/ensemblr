@@ -1,7 +1,7 @@
 //! Tracker issue cards in the Backlog. They size to their content from the
 //! same minimum as Workspace cards, with the issue identifier where a
 //! Workspace has its activity mark, after a Linear issue's state mark
-//! (ADR 0148) or GitHub's icon. A drag to a working well creates a Workspace; a drag to
+//! (ADR 0148) or GitHub's icon. A drag to In progress creates a Workspace. A drag to
 //! Canceled dismisses the issue on this Machine.
 
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
@@ -9,6 +9,7 @@ use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -21,6 +22,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::BoardView;
 use super::card::COMPACT_PITCH;
+use crate::command::OpenWorkspace;
 use crate::model::board::CARD_MIN_HEIGHT;
 use crate::model::issue_mark::of_issue;
 use crate::strings::integrations::trackers as words;
@@ -141,7 +143,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .child(footer)
 }
 
-/// One full Tracker issue card.
+/// Returns the full Tracker issue card at `index` in `view`, with actions routed by `cx`.
 pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) -> AnyElement {
     let Some(face) = face(view, index, cx) else {
         return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
@@ -158,10 +160,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
     div()
         .child(
             surface(&face, cx)
-                .id(SharedString::from(format!(
-                    "issue-{}",
-                    face.issue.identifier
-                )))
+                .id(SharedString::from(format!("issue-{key:?}")))
                 .probe(format!("issue-{}", face.issue.identifier))
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
@@ -169,12 +168,15 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                     card.bg(Fill::Hover.on(cx.theme().background, cx))
                         .shadow(super::card::selected_edge(cx))
                 })
-                .on_click(open_on_double_click(&key, cx))
+                .tip(words::ISSUE_CARD_TIP)
+                .on_click(activate(&key, cx))
+                .on_action(create_on_enter(&key, cx))
                 .on_drag(dragged, move |dragged, _, window, cx| {
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
                 })
                 .reachable()
+                .taking_focus()
                 .context_menu(move |menu, window, cx| {
                     issue_menu(menu, &menu_app, &key, issue_source, window, cx)
                 }),
@@ -182,7 +184,8 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
         .into_any_element()
 }
 
-/// A Tracker issue in a collapsed Backlog well.
+/// Returns the compact Tracker issue card at `index` in `view`, with actions
+/// routed by `cx`. The entire row takes clicks to meet the hit target floor.
 pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) -> AnyElement {
     let Some(face) = face(view, index, cx) else {
         return div().h(px(COMPACT_PITCH)).into_any_element();
@@ -200,17 +203,15 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
         .h(px(COMPACT_PITCH))
         .child(
             h_flex()
-                .id(SharedString::from(format!(
-                    "compact-issue-{}",
-                    face.issue.identifier
-                )))
-                // The whole pitch: the 28 px hit target floor.
+                .id(SharedString::from(format!("compact-issue-{key:?}")))
                 .h(px(COMPACT_PITCH))
                 .gap_2()
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .when(!selected, |row| row.hover(|style| style.bg(Fill::Hover.color(cx))))
+                .when(!selected, |row| {
+                    row.hover(|style| style.bg(Fill::Hover.color(cx)))
+                })
                 .when(selected, |row| {
                     row.bg(Fill::Selected.color(cx))
                         .shadow(super::card::selected_edge(cx))
@@ -232,12 +233,15 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                         .text_body()
                         .child(face.issue.title),
                 )
-                .on_click(open_on_double_click(&key, cx))
+                .tip(words::ISSUE_CARD_TIP)
+                .on_click(activate(&key, cx))
+                .on_action(create_on_enter(&key, cx))
                 .on_drag(dragged, move |dragged, _, window, cx| {
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
                 })
                 .reachable()
+                .taking_focus()
                 .context_menu(move |menu, window, cx| {
                     issue_menu(menu, &menu_app, &key, issue_source, window, cx)
                 }),
@@ -245,19 +249,30 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
         .into_any_element()
 }
 
-/// A click selects the issue; a double click also opens it in its tracker.
-fn open_on_double_click(
+/// Selects `key` on click and opens its creation flow on Enter or double click.
+fn activate(
     key: &TrackerKey,
     cx: &Context<'_, BoardView>,
 ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
     let key = key.clone();
-    cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
         this.select_issue(key.clone(), cx);
-        if event.click_count() >= 2
-            && let Some(issue) = this.app.read(cx).trackers.backlog.issue(&key)
-        {
-            crate::state::trackers::open(issue, cx);
+        if crate::ui::integrations::trackers::confirms(event) {
+            crate::ui::integrations::trackers::choose(&this.app, Some(key.clone()), window, cx);
         }
+    })
+}
+
+/// Opens creation for `key` using the Board's existing Enter binding.
+fn create_on_enter(
+    key: &TrackerKey,
+    cx: &Context<'_, BoardView>,
+) -> impl Fn(&OpenWorkspace, &mut Window, &mut App) + 'static {
+    let key = key.clone();
+    cx.listener(move |this, _: &OpenWorkspace, window, cx| {
+        this.select_issue(key.clone(), cx);
+        crate::ui::integrations::trackers::choose(&this.app, Some(key.clone()), window, cx);
+        cx.stop_propagation();
     })
 }
 

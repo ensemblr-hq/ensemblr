@@ -11,7 +11,7 @@ create_from-search-pull-requests = 依標題、編號或作者搜尋
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = 依名稱搜尋
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = 依議題編號、標題或說明搜尋
+create_from-search-issues = 依議題 ID 或標題搜尋
 # The list while the daemon is asked.
 create_from-loading = 載入中…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,15 @@ create_from-nothing-branches = 沒有符合搜尋條件的分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 沒有分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 沒有符合搜尋條件的議題。
+create_from-nothing-issues = 此儲存庫中沒有符合條件的待開始議題。已開始的議題可在 Linear 檢視中開啟。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 沒有可用來建立工作區的議題。
+create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。已開始的議題可在 Linear 檢視中開啟。
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = 此專案沒有 GitHub 遠端儲存庫，因此這裡沒有拉取請求。
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = 此專案沒有 GitHub 遠端儲存庫，因此這裡只會顯示 Linear 議題。
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = 所有 Linear 專案
+# The destination Project button's tooltip.
+create_from-workspace-destination = 工作區建立位置
 # The button that cuts a new branch.
 create_from-create = 建立
 # The button that takes a branch over, its pull request with it.

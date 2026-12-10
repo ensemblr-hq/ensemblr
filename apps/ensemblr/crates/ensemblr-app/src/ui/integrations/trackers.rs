@@ -3,8 +3,9 @@
 mod picker;
 mod repository;
 
+use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::TrackerKey;
-use gpui::{App, Entity, Window};
+use gpui::{App, ClickEvent, Entity, KeyboardButton, Window};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
@@ -45,6 +46,35 @@ pub(crate) fn run(
             tracing::warn!(?other, "command reached the wrong integrations handler");
         }
     }
+}
+
+/// Returns whether a row click confirms the action: Enter or a double click.
+pub(crate) fn confirms(event: &ClickEvent) -> bool {
+    event.click_count() >= 2
+        || matches!(event, ClickEvent::Keyboard(key) if key.button == KeyboardButton::Enter)
+}
+
+/// Finds the preferred repository in `app` for `selected`, or any Project
+/// when opening the picker without a preselected issue.
+fn default_repository(app: &AppState, selected: Option<&TrackerKey>) -> Option<ProjectId> {
+    let backlog = &app.trackers.backlog;
+    let issue = match selected {
+        Some(key) => Some(backlog.issue(key)?),
+        None => None,
+    };
+    let eligible: Vec<_> = app
+        .store()
+        .projects()
+        .map(|project| project.id)
+        .filter(|id| issue.is_none_or(|issue| issue.takers.contains(id)))
+        .collect();
+    let on_board = app.view() == crate::model::View::Board;
+    let facet = on_board.then_some(backlog.board_project).flatten();
+    let workspace = app
+        .selected()
+        .and_then(|id| app.store().workspace(id))
+        .map(|workspace| workspace.project);
+    crate::model::trackers::preferred_repository(&eligible, facet, workspace)
 }
 
 /// Opens New Workspace on Issues. `selected` preselects a card or drag;

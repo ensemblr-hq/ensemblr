@@ -408,6 +408,7 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
             Request::Integrations(IntegrationsRequest::OpenLinearIssue {
                 identifier: issue.to_owned(),
                 work_dir: dir.map(|dir| cwd.join(dir)),
+                account: None,
             })
         );
         std::fs::remove_file(&socket).unwrap();

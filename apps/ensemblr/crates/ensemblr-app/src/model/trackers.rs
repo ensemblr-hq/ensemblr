@@ -29,6 +29,8 @@ pub(crate) struct Backlog {
     pub(crate) refreshing: bool,
     /// The issue a drag is making a Workspace of, until the daemon answers.
     pub(crate) pending: Option<TrackerKey>,
+    /// The Project facet selected on the Board.
+    pub(crate) board_project: Option<ProjectId>,
     /// The Board's filters.
     pub(crate) board: Filters,
     /// The picker's Assignee filter, its own (plan §1.2).
@@ -280,6 +282,38 @@ pub(crate) fn shown(
     ordered(issues, kept, filters.sort)
 }
 
+/// Chooses a repository from the eligible IDs, preferring the Board facet
+/// then the selected Workspace's Project, then the first eligible ID.
+pub(crate) fn preferred_repository(
+    eligible: &[ProjectId],
+    facet: Option<ProjectId>,
+    workspace: Option<ProjectId>,
+) -> Option<ProjectId> {
+    [facet, workspace]
+        .into_iter()
+        .flatten()
+        .find(|id| eligible.contains(id))
+        .or_else(|| eligible.first().copied())
+}
+
+/// Returns the repository for a direct drop when `facet` takes the issue
+/// or there is just one taker. Otherwise the drop needs a choice.
+pub(crate) fn drop_repository(takers: &[ProjectId], facet: Option<ProjectId>) -> Option<ProjectId> {
+    match takers {
+        [only] => Some(*only),
+        _ => facet.filter(|id| takers.contains(id)),
+    }
+}
+
+/// Returns the issue with the selected key only when it is on a visible row.
+pub(crate) fn visible_selection<'a>(
+    rows: &'a [TrackerIssue],
+    key: Option<&TrackerKey>,
+) -> Option<&'a TrackerIssue> {
+    let key = key?;
+    rows.iter().find(|issue| &issue.key == key)
+}
+
 /// The picker's rows for `project`: the issues its repository takes (its
 /// GitHub issues and the Linear issues of the teams it claims) that match
 /// `search`, priority then last update.
@@ -323,25 +357,33 @@ pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
                 .or_insert((team.key.as_str(), issue.organization_name.as_deref()));
         }
     }
-    let shared = |key: &str| {
-        by_id
-            .values()
-            .filter(|(other, _)| other.eq_ignore_ascii_case(key))
-            .count()
-            > 1
-    };
-    let mut teams: Vec<Team> = by_id
+    labelled_teams(by_id)
+}
+
+/// Returns `teams` sorted by label, qualifying duplicate keys with their organizations.
+pub(crate) fn labelled_teams<'a>(
+    teams: impl IntoIterator<Item = (&'a LinearTeamId, (&'a str, Option<&'a str>))>,
+) -> Vec<Team> {
+    let teams: Vec<_> = teams.into_iter().collect();
+    let mut labels: Vec<Team> = teams
         .iter()
-        .map(|(id, (key, organization))| Team {
-            id: (*id).clone(),
-            label: match organization {
-                Some(organization) if shared(key) => format!("{key} \u{b7} {organization}"),
-                _ => (*key).to_owned(),
-            },
+        .map(|(id, (key, organization))| {
+            let shared = teams
+                .iter()
+                .filter(|(_, (other, _))| other.eq_ignore_ascii_case(key))
+                .count()
+                > 1;
+            Team {
+                id: (*id).clone(),
+                label: match organization {
+                    Some(organization) if shared => format!("{key} · {organization}"),
+                    _ => (*key).to_owned(),
+                },
+            }
         })
         .collect();
-    teams.sort_by(|a, b| a.label.cmp(&b.label));
-    teams
+    labels.sort_by(|a, b| a.label.cmp(&b.label));
+    labels
 }
 
 /// Whether the Board offers the team facet: with a choice to make, two

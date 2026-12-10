@@ -161,6 +161,8 @@ pub(crate) struct AppState {
     pub(super) integrations_pump: Option<Task<()>>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
     pub(crate) trackers: crate::state::trackers::Trackers,
+    /// The last tab and filters in Create from… for this app session.
+    pub(crate) create_from: crate::model::create_from::Preferences,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
     /// Automatic offers and presentation state shared by Main windows.

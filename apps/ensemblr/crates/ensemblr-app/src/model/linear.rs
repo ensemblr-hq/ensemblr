@@ -253,6 +253,8 @@ pub(crate) struct LinearModel {
     pub(crate) sign_in: Option<SignInId>,
     /// The request to bind a callback and make the browser URL is running.
     pub(crate) sign_in_starting: bool,
+    /// The organization requested by an in-flight reconnect.
+    pub(crate) reconnect_organization: Option<String>,
     /// A linked issue for a snapshot whose offline state has no detail
     /// subscription.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -459,10 +461,29 @@ impl LinearModel {
                         .is_none_or(|info| info.linear.iter().any(|account| account.id == id))
                 })
             })
-            .map(|(id, team)| (id.clone(), team.key.clone()))
-            .collect::<BTreeMap<_, _>>();
+            .map(|(id, team)| {
+                let organization = team
+                    .account
+                    .and_then(|id| {
+                        self.info
+                            .as_ref()
+                            .and_then(|info| info.linear.iter().find(|account| account.id == id))
+                            .map(|account| account.organization_name.as_str())
+                    })
+                    .or_else(|| {
+                        self.issues
+                            .iter()
+                            .find(|issue| issue.team.as_ref().is_some_and(|team| &team.id == id))
+                            .and_then(|issue| issue.organization_name.as_deref())
+                    });
+                (id, (team.key.as_str(), organization))
+            });
         std::iter::once((None, words::ALL_TEAMS.to_string()))
-            .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
+            .chain(
+                super::trackers::labelled_teams(teams)
+                    .into_iter()
+                    .map(|team| (Some(team.id), team.label)),
+            )
             .collect()
     }
 
@@ -472,14 +493,15 @@ impl LinearModel {
         self.drop_search_hits();
     }
 
-    /// The team filter's compact label.
-    pub(crate) fn team_label(&self) -> &str {
-        let Some(selected) = self.filter.team.as_ref() else {
-            return words::ALL_TEAMS.get();
-        };
-        self.known_teams
-            .get(selected)
-            .map_or(words::TEAM.get(), |team| team.key.as_str())
+    /// Returns the selected team filter's label, as shown in its menu.
+    pub(crate) fn team_label(&self) -> String {
+        if self.filter.team.is_none() {
+            return words::ALL_TEAMS.to_string();
+        }
+        self.team_options()
+            .into_iter()
+            .find(|(id, _)| id == &self.filter.team)
+            .map_or_else(|| words::TEAM.to_string(), |(_, label)| label)
     }
 
     /// The issue window's compact label.

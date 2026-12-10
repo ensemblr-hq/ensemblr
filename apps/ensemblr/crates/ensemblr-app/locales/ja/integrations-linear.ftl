@@ -94,7 +94,7 @@ integrations-linear-priority = 優先度
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = このマシンに接続している組織です。
+integrations-linear-accounts-line = このマシンに接続している組織です。 課題をプロジェクトに割り当てるには、.ensemblr/settings.toml で [linear] teams を設定します。
 # Not connected.
 integrations-linear-not-connected = 接続している Linear アカウントはありません。
 # All organizations.
@@ -186,7 +186,7 @@ integrations-linear-script-checking = Linear のコーディングツールの�
 # The row's words when Linear's file has no Work on issue command.
 integrations-linear-script-missing = Linear の Work on issue → Custom script を設定すると、課題を新しいワークスペースで開き、課題を下書きに入れます。
 # The row's words when Linear's file runs this install.
-integrations-linear-script-ensemblr = Linear の Work on issue → Custom script は、課題を新しいワークスペースで開き、課題を下書きに入れます。
+integrations-linear-script-ensemblr = スクリプトをインストールしました。
 # The row's words when Linear's file runs an Ensemblr at another path.
 integrations-linear-script-other-ensemblr = Linear の Custom script は、{ $path } にある Ensemblr を実行します。このインストールを実行するよう更新してください。
 # The row's words when Linear's file runs another program's command.
@@ -194,13 +194,11 @@ integrations-linear-script-other = Linear の Custom script は { $path } を実
 # The row's words when Linear's file can't be read as JSON.
 integrations-linear-script-unreadable = { $path } にある Linear のコーディングツールのファイルを JSON として読めないため、Ensemblr はそのままにしています。修正または削除してから、設定をもう一度開いてください。
 # The note that Custom script is also a switch in Linear's settings.
-integrations-linear-script-turn-on = Linear の設定でも Custom script をオンにする必要があります。
+integrations-linear-script-turn-on = Linear の設定で Custom script を有効にしてください。
 # The link to Linear's coding tools settings.
 integrations-linear-script-open-linear = Linear の設定を開く
 # The row's button when Linear's file has no entry.
 integrations-linear-script-set-up = 設定
-# The row's button when the entry is Ensemblr's already.
-integrations-linear-script-set-up-again = 再設定
 # The row's button when the entry runs an Ensemblr at another path.
 integrations-linear-script-update = 更新
 # The row's button when the entry runs another command, and the confirmation's button.
@@ -212,13 +210,13 @@ integrations-linear-script-replace-title = Linear の Custom script を置き換
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear の Custom script は { $path } を実行します。Ensemblr は先に Linear のファイルを coding-tools.json.bak にコピーし、Work on issue のコマンドだけを置き換えます。ファイルのほかの内容はそのままです。
 # The toast after the command wrote the entry.
-integrations-linear-script-done = Linear の Work on issue が、課題を Ensemblr で開くようになりました。
+integrations-linear-script-done = スクリプトをインストールしました。Linear の設定で Custom script を有効にしてください。
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 接続済みの Linear 組織に { $identifier } はありません。
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。Linear ビューから開いてください。
+integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。Linear ビューで課題の組織を選び、「{ integrations-linear-new-workspace }」を押してください。
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear が渡したフォルダはどのプロジェクトにもなく、課題のチームを Linear チームに挙げたプロジェクトもありません。
+integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear で課題を受け付けるプロジェクトのフォルダを選ぶか、プロジェクトの設定ファイルの [linear] teams に課題のチームを追加してください。
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。Linear でそのうち 1 つのフォルダを選んでください。
 # A toast: several Projects fit the issue.
@@ -227,3 +225,13 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } �
 integrations-linear-script-refused-unreadable = Ensemblr は { $path } にある Linear のコーディングツールのファイルを読めないため、そのままにしました。
 # A toast: another program's command is in Linear's file and was left alone.
 integrations-linear-script-refused-other-command = Linear の Custom script は { $path } を実行するため、Ensemblr はそのままにしました。設定 → 連携 → Linear から置き換えてください。
+
+integrations-linear-open-integrations = 連携設定を開く
+integrations-linear-new-workspace = 新規ワークスペース
+integrations-linear-apply-immediately = 変更はすぐに適用されます
+integrations-linear-open-in-view = Linear ビューで開く
+integrations-linear-open-in-browser = ブラウザーで開く
+integrations-linear-another-organization = 別の組織
+integrations-linear-waiting-for-organization = 再接続するには、ブラウザーで { $organization } を選択してください。
+integrations-linear-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトの設定ファイルで [linear] teams を指定すると、課題の振り分けを設定できます。
+integrations-linear-view-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。そのいずれかのワークスペースを選び、ここでもう一度お試しください。

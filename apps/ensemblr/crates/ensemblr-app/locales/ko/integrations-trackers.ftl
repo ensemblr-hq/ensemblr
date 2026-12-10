@@ -77,6 +77,8 @@ integrations-trackers-open-in-github = GitHub에서 열기
 integrations-trackers-create-workspace = 이슈에서 워크스페이스 만들기…
 # The card menu's.
 integrations-trackers-dismiss = 백로그에서 숨기기
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = 「{ board-column-in-progress }」으로 끌어 놓거나 카드 메뉴에서 「{ integrations-trackers-create-workspace }」를 선택하세요.
 # A card waiting for its Workspace.
 integrations-trackers-creating = 워크스페이스를 만드는 중…
 # The repository choice's title.
@@ -92,9 +94,9 @@ integrations-trackers-picker-create = 워크스페이스 만들기
 # Its cancel button.
 integrations-trackers-picker-cancel = 취소
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 이 저장소에 열린 이슈가 없어요.
+integrations-trackers-picker-empty = 이 저장소에 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 일치하는 이슈가 없어요.
+integrations-trackers-picker-no-match = 이 저장소에 조건에 맞는 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 먼저 프로젝트를 여세요.
 # How many issues the picker lists.

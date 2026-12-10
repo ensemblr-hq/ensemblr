@@ -76,6 +76,8 @@ integrations-trackers-open-in-github = Άνοιγμα στο GitHub
 integrations-trackers-create-workspace = Δημιουργία χώρου εργασίας από ζήτημα…
 # The card menu's.
 integrations-trackers-dismiss = Αφαίρεση από το Backlog
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = Σύρετε την κάρτα στη στήλη «{ board-column-in-progress }» ή επιλέξτε «{ integrations-trackers-create-workspace }» στο μενού της.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Δημιουργία χώρου εργασίας…
 # The repository choice's title.
@@ -91,9 +93,9 @@ integrations-trackers-picker-create = Δημιουργία χώρου εργασ
 # Its cancel button.
 integrations-trackers-picker-cancel = Άκυρο
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Δεν υπάρχουν ανοιχτά ζητήματα για αυτό το αποθετήριο.
+integrations-trackers-picker-empty = Δεν υπάρχουν ζητήματα στο αποθετήριο που περιμένουν να ξεκινήσουν. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Linear.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Κανένα ζήτημα δεν ταιριάζει.
+integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα που να ταιριάζουν και να περιμένουν έναρξη στο αποθετήριο. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Linear.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ανοίξτε πρώτα ένα έργο.
 # How many issues the picker lists.

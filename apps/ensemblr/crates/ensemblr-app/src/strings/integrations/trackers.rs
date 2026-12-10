@@ -185,6 +185,8 @@ pub(crate) const OPEN_IN_GITHUB: Msg = msg("integrations-trackers-open-in-github
 pub(crate) const CREATE_WORKSPACE: Msg = msg("integrations-trackers-create-workspace");
 /// The card menu's.
 pub(crate) const DISMISS: Msg = msg("integrations-trackers-dismiss");
+/// How to start work on a Board issue.
+pub(crate) const ISSUE_CARD_TIP: Msg = msg("integrations-trackers-issue-card-tip");
 /// A card waiting for its Workspace.
 pub(crate) const CREATING: Msg = msg("integrations-trackers-creating");
 

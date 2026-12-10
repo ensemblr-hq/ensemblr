@@ -77,6 +77,8 @@ integrations-trackers-open-in-github = Abrir en GitHub
 integrations-trackers-create-workspace = Crear espacio de trabajo desde una incidencia…
 # The card menu's.
 integrations-trackers-dismiss = Ocultar de pendientes
+# How to start work on a Board issue.
+integrations-trackers-issue-card-tip = Arrastra la tarjeta a «{ board-column-in-progress }» o elige «{ integrations-trackers-create-workspace }» en su menú.
 # A card waiting for its Workspace.
 integrations-trackers-creating = Creando espacio de trabajo…
 # The repository choice's title.
@@ -92,9 +94,9 @@ integrations-trackers-picker-create = Crear espacio de trabajo
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancelar
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Este repositorio no tiene incidencias abiertas.
+integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No hay incidencias que coincidan.
+integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Linear.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Primero abre un proyecto.
 # How many issues the picker lists.

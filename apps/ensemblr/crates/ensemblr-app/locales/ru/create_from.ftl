@@ -11,7 +11,7 @@ create_from-search-pull-requests = Поиск по названию, номер�
 # What the search field says it searches, on `tab`. Case: branches.
 create_from-search-branches = Поиск по названию
 # What the search field says it searches, on `tab`. Case: issues.
-create_from-search-issues = Поиск по номеру, названию или описанию задачи
+create_from-search-issues = Поиск по идентификатору или названию задачи
 # The list while the daemon is asked.
 create_from-loading = Загрузка…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
@@ -23,13 +23,15 @@ create_from-nothing-branches = Нет веток, подходящих под з
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Веток нет.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Нет задач, подходящих под запрос.
+create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Нет задач, с которых можно начать.
+create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
 # The Pull requests tab of a Project with no GitHub remote.
 create_from-not-on-github = У этого проекта нет удалённого репозитория на GitHub, поэтому pull request здесь нет.
-# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
-create_from-no-issues-off-github = У этого проекта нет удалённого репозитория на GitHub, поэтому здесь могут быть только задачи Linear.
+# The default choice in the Issues tab's Linear project filter.
+create_from-all-linear-projects = Все проекты Linear
+# The destination Project button's tooltip.
+create_from-workspace-destination = Куда создать рабочую область
 # The button that cuts a new branch.
 create_from-create = Создать
 # The button that takes a branch over, its pull request with it.

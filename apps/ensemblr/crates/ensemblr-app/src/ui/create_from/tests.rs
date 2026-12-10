@@ -12,9 +12,14 @@ use crate::model::create_from::Tab;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
 
-/// Opens Create from… on the Issues tab of a Backlog twice as long as the
-/// list, in a window `wide` by `high`, and draws it at rest.
-fn issues_open(cx: &mut TestAppContext, wide: f32, high: f32) -> &mut VisualTestContext {
+/// Opens Create from… on Issues with a long Backlog in a `wide` by `high`
+/// window in `cx`. Returns the painted window and dialog after two frames
+/// so the tests can inspect layout or drive interaction.
+fn issues_open(
+    cx: &mut TestAppContext,
+    wide: f32,
+    high: f32,
+) -> (&mut VisualTestContext, gpui::Entity<super::CreateFrom>) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ensemblr_ui::theme::init(cx);
@@ -26,7 +31,7 @@ fn issues_open(cx: &mut TestAppContext, wide: f32, high: f32) -> &mut VisualTest
     });
     window.simulate_resize(size(px(wide), px(high)));
     window.run_until_parked();
-    window.update(|window, cx| {
+    let dialog = window.update(|window, cx| {
         let app = cx.new(|_| AppState::offline());
         app.update(cx, |app, cx| {
             app.receive(
@@ -38,10 +43,11 @@ fn issues_open(cx: &mut TestAppContext, wide: f32, high: f32) -> &mut VisualTest
                 }),
                 cx,
             );
+            app.set_linear_fixture(super::testing::two_organizations(), cx);
             crate::state::trackers::receive(
                 &mut app.trackers.backlog,
                 TrackersEvent::Resubscribed {
-                    issues: super::testing::long_backlog(),
+                    issues: super::testing::multi_org_backlog(),
                     freshness: Vec::new(),
                 },
             );
@@ -50,12 +56,12 @@ fn issues_open(cx: &mut TestAppContext, wide: f32, high: f32) -> &mut VisualTest
         dialog.update(cx, |dialog, cx| {
             dialog.receive(Tab::Issues, (Vec::new(), Vec::new()), 0, window, cx);
         });
+        dialog
     });
     window.run_until_parked();
-    // One frame mounts the dialog's layer, the next paints it at rest.
     window.update(|window, cx| window.draw(cx).clear(cx));
     window.update(|window, cx| window.draw(cx).clear(cx));
-    window
+    (window, dialog)
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
@@ -73,7 +79,7 @@ const WINDOWS: [(f32, f32); 2] = [(960., 600.), (1440., 900.)];
 #[gpui::test]
 fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) {
     for (wide, high) in WINDOWS {
-        let window = issues_open(cx, wide, high);
+        let (window, _) = issues_open(cx, wide, high);
         let field = bounds(window, SEARCH);
         let ring = field.dilate(px(RING_ROOM));
         let body_top = bounds(window, BODY_TOP).top();
@@ -84,7 +90,6 @@ fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) 
             ring.top(),
         );
         assert!(ring.left() > surface.left() && ring.right() < surface.right());
-        // The room comes out of the inset: the field sits where it did.
         assert_eq!(
             field.top() - surface.top(),
             px(1. + ensemblr_ui::dialog::PADDING)
@@ -95,7 +100,7 @@ fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) 
 #[gpui::test]
 fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
     for (wide, high) in WINDOWS {
-        let window = issues_open(cx, wide, high);
+        let (window, _) = issues_open(cx, wide, high);
         let frame = bounds(window, LIST);
         let first = bounds(window, "create-from-row-0");
         let last = bounds(window, LAST_ROW);
@@ -107,7 +112,6 @@ fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
             "at {wide}x{high}"
         );
         assert_eq!(first.size.height, px(ROW));
-        // Seven whole rows, the last on the inset above the dialog's foot.
         assert_eq!(last.bottom() - first.top(), px(ROW * 7.));
         assert_eq!(foot.bottom() - last.bottom(), px(LIST_INSET));
         assert!(foot.bottom() <= surface.bottom(), "at {wide}x{high}");
@@ -194,12 +198,20 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
     let (app, dialog, window, _runtime) = on_branches(&fake, cx);
     let picked = window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
-            dialog.act(0, false, window, cx);
-            // The same update shows the row's Workspace on its way, and a
-            // second Enter makes nothing.
+            dialog.act(
+                &super::RowKey::Source("branch-feature/x".into()),
+                false,
+                window,
+                cx,
+            );
             let (key, picked) = dialog.creating.clone().expect("the row is creating");
-            assert_eq!(key.as_ref(), "branch-feature/x");
-            dialog.act(0, false, window, cx);
+            assert_eq!(key, super::RowKey::Source("branch-feature/x".into()));
+            dialog.act(
+                &super::RowKey::Source("branch-feature/x".into()),
+                false,
+                window,
+                cx,
+            );
             picked
         })
     });
@@ -209,7 +221,6 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
     let asked = fake.requests("create_workspace");
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["id"], serde_json::to_value(picked).unwrap());
-    // Enter continues on the branch itself.
     assert_eq!(
         asked[0]["source"],
         serde_json::json!({"kind": "branch", "name": "feature/x", "duplicate": false})
@@ -222,7 +233,16 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
 fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
     let fake = creating_daemon(false);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, true, window, cx)));
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.act(
+                &super::RowKey::Source("branch-feature/x".into()),
+                true,
+                window,
+                cx,
+            );
+        });
+    });
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 1);
     assert_eq!(
         fake.requests("create_workspace")[0]["source"],
@@ -234,7 +254,16 @@ fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
 fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext) {
     let fake = creating_daemon(true);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, false, window, cx)));
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.act(
+                &super::RowKey::Source("branch-feature/x".into()),
+                false,
+                window,
+                cx,
+            );
+        });
+    });
     crate::ui::chat::view::tests::settle(window, |cx| {
         cx.update(|_, cx| dialog.read(cx).failed.is_some())
     });
@@ -242,7 +271,129 @@ fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext)
     assert!(window.debug_bounds("create-from-failed-0").is_some());
     let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
     assert!(failed, "the row takes a press again");
-    // Try again asks once more.
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, false, window, cx)));
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.act(
+                &super::RowKey::Source("branch-feature/x".into()),
+                false,
+                window,
+                cx,
+            );
+        });
+    });
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 2);
+}
+
+#[gpui::test]
+fn closing_create_from_remembers_the_issues_tab(cx: &mut TestAppContext) {
+    use gpui_component::WindowExt as _;
+
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|window, cx| {
+        let app = dialog.read(cx).app.clone();
+        window.close_dialog(cx);
+        let reopened = super::open(&app, project_id(1), window, cx);
+        assert_eq!(reopened.read(cx).tab, Tab::Issues);
+    });
+}
+
+#[gpui::test]
+fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppContext) {
+    use ensemblr_core::integrations::{LinearIssueId, LinearOrganizationId, TrackerKey};
+
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|window, cx| {
+        let app = dialog.read(cx).app.clone();
+        let mut first = super::testing::long_backlog().remove(0);
+        first.priority = 1;
+        let mut second = first.clone();
+        second.key = TrackerKey::Linear {
+            organization: LinearOrganizationId::new("other-org"),
+            issue: LinearIssueId::new("same-display-id"),
+        };
+        second.priority = 2;
+        let key = super::RowKey::Issue(first.key.clone());
+        let reload = |issues, cx: &mut gpui::App| {
+            app.update(cx, |app, _| {
+                crate::state::trackers::receive(
+                    &mut app.trackers.backlog,
+                    TrackersEvent::Resubscribed {
+                        issues,
+                        freshness: Vec::new(),
+                    },
+                );
+            });
+        };
+        reload(vec![first.clone(), second.clone()], cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Issues, (Vec::new(), Vec::new()), 0, window, cx);
+            dialog.show_made(None, cx);
+            assert_eq!(dialog.creating.as_ref().map(|(key, _)| key), Some(&key));
+            dialog.creating = None;
+            dialog.show_made(Some("refused"), cx);
+        });
+
+        second.priority = 1;
+        first.priority = 2;
+        reload(vec![first, second.clone()], cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.refilter(false, cx);
+            assert_ne!(dialog.rows[0].key, key);
+            assert_eq!(dialog.selected_key(), Some(&key));
+            assert_eq!(dialog.failed.as_ref().map(|(key, _)| key), Some(&key));
+        });
+
+        reload(vec![second], cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.refilter(false, cx);
+            assert!(dialog.selected_key().is_none());
+        });
+    });
+    window.simulate_keystrokes("enter");
+    window.update(|_, cx| assert!(dialog.read(cx).creating.is_none()));
+    window.simulate_keystrokes("down");
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert_eq!(dialog.selected_key(), Some(&dialog.rows[0].key));
+    });
+}
+
+#[gpui::test]
+fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
+    cx: &mut TestAppContext,
+) {
+    use gpui_component::WindowExt as _;
+
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|window, cx| {
+        let app = dialog.read(cx).app.clone();
+        let organization = ensemblr_core::integrations::LinearOrganizationId::new("org-acme");
+        dialog.update(cx, |dialog, cx| {
+            dialog.filter(
+                super::filters::IssueFilter::Organization(Some(organization)),
+                cx,
+            );
+            dialog.filter(
+                super::filters::IssueFilter::Project(Some("Helix".to_owned())),
+                cx,
+            );
+            assert_eq!(dialog.rows.len(), 2);
+            assert!(
+                dialog
+                    .rows
+                    .iter()
+                    .all(|row| row.tag.as_deref() == Some("Acme · Helix"))
+            );
+        });
+
+        window.close_dialog(cx);
+        let reopened = super::open(&app, project_id(1), window, cx);
+        reopened.update(cx, |dialog, cx| {
+            assert_eq!(dialog.rows.len(), 2);
+            dialog.filter(super::filters::IssueFilter::Organization(None), cx);
+            assert_eq!(dialog.rows.len(), 3);
+            dialog.filter(super::filters::IssueFilter::Project(None), cx);
+            assert_eq!(dialog.rows.len(), 15);
+        });
+    });
 }
