@@ -82,7 +82,7 @@ pub(super) async fn issues(
     if !quiet {
         let answered: Vec<_> = outcomes
             .iter()
-            .filter_map(|(id, result)| result.is_ok().then_some(*id))
+            .filter_map(|(id, result)| (*result == Ok(sync::ReadSource::Remote)).then_some(*id))
             .collect();
         notice_narrowed(shared, &failures, &answered);
     }

@@ -4,7 +4,7 @@
 //! daemon's push and when the editor closes.
 
 use ensemblr_client::ClientError;
-use ensemblr_client::integrations::LinearIssueDetail;
+use ensemblr_client::integrations::{LinearIssueDetail, LinearList};
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
@@ -18,13 +18,13 @@ impl AppState {
     ///
     /// * `cx` - The app state's context.
     pub(crate) fn refresh_linear_quietly(&mut self, cx: &mut Context<'_, Self>) {
-        self.read_linear_quietly(cx);
+        self.read_linear_quietly(false, cx);
         self.refresh_open_linear_issue(cx);
     }
 
     /// Takes the daemon's push that Linear's cache changed: while the
-    /// Linear view shows, the list is read again, and the open issue too
-    /// when it is one of the `written` issues.
+    /// Linear view shows, reloads the list from the cache and refreshes the
+    /// open issue when it is one of the `written` issues.
     ///
     /// # Arguments
     ///
@@ -38,7 +38,7 @@ impl AppState {
         if self.view() != View::Linear {
             return;
         }
-        self.read_linear_quietly(cx);
+        self.read_linear_quietly(true, cx);
         let open_was_written = self.linear.detail.as_ref().is_some_and(|detail| {
             matches!(&detail.issue.key, TrackerKey::Linear { issue, .. } if written.contains(issue))
         });
@@ -50,8 +50,9 @@ impl AppState {
     /// Reads the list for the filters again without the spinner, without
     /// asking for the organizations' choices or re-running the search, and
     /// without a failure replacing the list shown. A read the user started
-    /// since, or one still on its way, wins.
-    fn read_linear_quietly(&mut self, cx: &mut Context<'_, Self>) {
+    /// since, or one still on its way, wins. A `cache_only` read uses the
+    /// daemon's cache. `cx` applies the result to this app state.
+    fn read_linear_quietly(&mut self, cache_only: bool, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
@@ -63,7 +64,13 @@ impl AppState {
         let filter = self.linear.filter.clone();
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_issues_quiet(filter).await }
+            async move {
+                if cache_only {
+                    client.linear_issues_cached(filter).await
+                } else {
+                    client.linear_issues_quiet(filter).await
+                }
+            }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -72,16 +79,42 @@ impl AppState {
                     return;
                 }
                 match answer {
-                    Ok(list) => {
-                        if app.linear.take_list(list.issues, list.narrowed) {
-                            cx.notify();
-                        }
-                    }
+                    Ok(list) => app.take_quiet_linear_list(list, cache_only, cx),
                     Err(error) => tracing::debug!(%error, "Linear's list could not be read again"),
                 }
             });
         })
         .detach();
+    }
+
+    /// Takes the refreshed `list` and notifies `cx` if it changed.
+    /// A `cache_only` answer keeps the exclusions from the last read.
+    fn take_quiet_linear_list(
+        &mut self,
+        mut list: LinearList,
+        cache_only: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if cache_only {
+            for failure in &self.linear.narrowed {
+                if !list
+                    .narrowed
+                    .iter()
+                    .any(|row| row.account == failure.account)
+                {
+                    list.narrowed.push(failure.clone());
+                }
+            }
+            list.issues.retain(|row| {
+                !list
+                    .narrowed
+                    .iter()
+                    .any(|failure| Some(failure.account) == row.account)
+            });
+        }
+        if self.linear.take_list(list.issues, list.narrowed) {
+            cx.notify();
+        }
     }
 
     /// Reads the open issue again, without the spinner, keeping the images

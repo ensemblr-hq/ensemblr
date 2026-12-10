@@ -10,6 +10,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -106,6 +107,7 @@ impl IssuePicker {
     }
 
     /// Renders the filtered `rows`, or the `empty` message when there are none.
+    /// `cx` routes the dialog's Confirm action to the focused issue row.
     fn issue_list(
         &self,
         rows: Vec<TrackerIssue>,
@@ -132,6 +134,8 @@ impl IssuePicker {
             .children(rows.into_iter().map(|issue| {
                 let key = issue.key.clone();
                 let this = this.clone();
+                let confirm = this.clone();
+                let confirmed_key = key.clone();
                 issue_row(&issue, selected.as_ref() == Some(&key), cx)
                     .on_click(move |event, window, cx| {
                         let key = key.clone();
@@ -141,6 +145,12 @@ impl IssuePicker {
                             if super::confirms(event) {
                                 this.create(window, cx);
                             }
+                        });
+                    })
+                    .on_action(move |_: &Confirm, window, cx| {
+                        let _gone = confirm.update(cx, |picker, cx| {
+                            picker.selected = Some(confirmed_key.clone());
+                            picker.create(window, cx);
                         });
                     })
                     .reachable()

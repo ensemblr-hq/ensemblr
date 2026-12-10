@@ -464,7 +464,7 @@ async fn a_synced_issue_lists_with_its_states_own_name() {
     let listed = super::cache::rows(
         shared,
         &[row],
-        crate::integrations::local::SCOPE_WINDOW,
+        crate::integrations::local::SCOPE_STARTED,
         None,
     );
     let named: Vec<_> = listed

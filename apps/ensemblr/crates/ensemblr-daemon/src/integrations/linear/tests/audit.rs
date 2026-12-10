@@ -20,7 +20,7 @@ async fn a_fresh_board_uses_a_paged_delta_and_removes_archived_issues() {
     sync::sync(shared, account, LinearScope::Unstarted)
         .await
         .unwrap();
-    let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut issues = (0..51)
         .map(|id| {
             let mut row = issue(
@@ -110,6 +110,41 @@ async fn a_large_delta_resumes_at_its_cursor_on_the_next_eligible_read() {
         fetched.last().unwrap().variables["since"],
         fetched.first().unwrap().variables["since"]
     );
+}
+
+/// A rejected saved cursor restarts the next eligible delta at the watermark.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_delta_cursor_restarts_from_the_watermark() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let timestamp = Utc::now();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        recent_issues(201, timestamp),
+    ));
+    linear::refresh(shared, false).await;
+
+    fake.fail("org-a", FakeFailure::InvalidDeltaCursor);
+    sync::make_delta_due(shared, account).await;
+    linear::refresh(shared, false).await;
+    let rejected = deltas(fake.requests());
+    assert_eq!(rejected.len(), 5);
+    assert_eq!(rejected.last().unwrap().variables["after"], "200");
+
+    fake.heal("org-a");
+    sync::make_delta_due(shared, account).await;
+    linear::refresh(shared, false).await;
+    let attempts = deltas(fake.requests());
+    let restarted = &attempts[rejected.len()].variables;
+    assert!(restarted["after"].is_null());
+    let since = (timestamp - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
+    assert_eq!(restarted["since"], since);
 }
 
 /// A failed page with partial data discards the whole attempt and keeps its since value.
@@ -248,7 +283,7 @@ async fn a_failed_delta_uses_the_exhausted_buckets_reset_for_local_refusals() {
 
     assert_eq!(
         sync::each(shared, &[acme], LinearScope::Unstarted, false).await,
-        [(acme, Ok(false))]
+        [(acme, Ok(sync::ReadSource::Cache))]
     );
     assert_eq!(backlog(shared), before);
     assert_eq!(
@@ -420,6 +455,50 @@ async fn a_successful_read_of_another_account_does_not_repeat_a_narrowed_notice(
     assert_eq!(notices(&mut feed).len(), 1);
 }
 
+/// A failed or deferred delta keeps the narrowed notice deduplicated.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_remote_read_clears_the_accounts_narrowed_notice() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let mut feed = follow(shared);
+    let get = |force| {
+        handle(
+            shared,
+            R::LinearIssues {
+                filter: LinearFilter {
+                    account: Some(account),
+                    scope: LinearScope::Unstarted,
+                    ..LinearFilter::default()
+                },
+                force,
+                quiet: false,
+            },
+        )
+    };
+
+    fake.fail("org-a", FakeFailure::Http500);
+    get(true).await.unwrap();
+    assert_eq!(notices(&mut feed).len(), 1);
+    get(false).await.unwrap();
+    get(false).await.unwrap();
+    get(true).await.unwrap();
+    assert_eq!(
+        notices(&mut feed),
+        [] as [ensemblr_protocol::IntegrationsNotice; 0]
+    );
+
+    fake.heal("org-a");
+    sync::make_delta_due(shared, account).await;
+    get(false).await.unwrap();
+    fake.fail("org-a", FakeFailure::Http500);
+    get(true).await.unwrap();
+    assert_eq!(notices(&mut feed).len(), 1);
+}
+
 /// A named account or the only connected account goes straight to detail.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_issue_in_one_account_needs_only_one_detail_request() {
@@ -438,8 +517,12 @@ async fn an_issue_in_one_account_needs_only_one_detail_request() {
         .await;
         assert_eq!(reply["status"], "ok", "{reply}");
         let requests = fake.requests();
-        assert_eq!(requests.len() - start, 1);
-        assert_eq!(requests[start].operation.as_deref(), Some("IssueDetail"));
+        let lookups: Vec<_> = requests[start..]
+            .iter()
+            .filter_map(|request| request.operation.as_deref())
+            .filter(|operation| matches!(*operation, "IssueLookup" | "IssueDetail"))
+            .collect();
+        assert_eq!(lookups, ["IssueDetail"]);
     }
 }
 
@@ -459,7 +542,10 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     fake.archive("org-a", "a-1");
 
     linear::refresh(shared, false).await;
-    assert!(backlog(shared).is_empty());
+    assert_eq!(
+        backlog(shared),
+        [] as [ensemblr_core::integrations::TrackerIssue; 0]
+    );
     assert!(
         handle(
             shared,
@@ -471,7 +557,10 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
         .await
         .is_ok()
     );
-    assert!(backlog(shared).is_empty());
+    assert_eq!(
+        backlog(shared),
+        [] as [ensemblr_core::integrations::TrackerIssue; 0]
+    );
 }
 
 /// Push reads return cached rows without starting even a due refresh.
@@ -504,10 +593,13 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
         panic!("expected cached issues");
     };
     assert_eq!(issues.len(), 2);
-    assert!(narrowed.is_empty());
+    assert_eq!(narrowed, [] as [ensemblr_protocol::AccountFailure; 0]);
     read(LinearScope::Started).await.unwrap();
     assert_eq!(fake.requests().len(), start);
-    assert!(notices(&mut feed).is_empty());
+    assert_eq!(
+        notices(&mut feed),
+        [] as [ensemblr_protocol::IntegrationsNotice; 0]
+    );
 }
 
 /// Window drops excluded older rows and applies its account cap before any team filter.
@@ -552,7 +644,10 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     fake.seed(org("org-a", "Acme", "team-a", vec![newest]));
     sync::each(shared, &[account], LinearScope::Window, false).await;
     assert_eq!(cache::found(shared, account, None).len(), 250);
-    assert!(cache::found(shared, account, Some("team-alt")).is_empty());
+    assert_eq!(
+        cache::found(shared, account, Some("team-alt")),
+        [] as [ensemblr_linear::model::Issue; 0]
+    );
     let Response::Integrations(IntegrationsResponse::LinearIssues { issues, .. }) = handle(
         shared,
         R::LinearIssuesCached {
@@ -567,5 +662,5 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     .unwrap() else {
         panic!("expected cached issues");
     };
-    assert!(issues.is_empty());
+    assert_eq!(issues, [] as [ensemblr_core::integrations::TrackerIssue; 0]);
 }

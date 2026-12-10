@@ -27,11 +27,10 @@ impl AppState {
     /// * `active` - Whether the window is active now.
     /// * `cx` - The app state's context.
     pub(crate) fn set_window_active(&mut self, active: bool, cx: &mut Context<'_, Self>) {
-        if self.window_active == active {
-            return;
+        if self.window_active != active {
+            self.window_active = active;
+            self.sync_visible_refresh(cx);
         }
-        self.window_active = active;
-        self.sync_visible_refresh(cx);
     }
 
     /// Starts the refresh task when the window is active and the Linear

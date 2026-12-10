@@ -455,8 +455,10 @@ impl CreateFrom {
             .and_then(|key| self.rows.iter().position(|row| row.key == *key));
         let mut next = current.unwrap_or(if by < 0 { 0 } else { count - 1 });
         step_through(&mut next, by, count, &self.scroll);
-        self.selected = Selection::Key(self.rows[next].key.clone());
-        cx.notify();
+        if let Some(row) = self.rows.get(next) {
+            self.selected = Selection::Key(row.key.clone());
+            cx.notify();
+        }
     }
 
     /// Runs the row identified by `key` using `cx`. When `duplicate` is set,

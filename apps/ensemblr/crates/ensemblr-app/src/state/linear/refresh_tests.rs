@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState, LinearIssueDetail,
+    AccountFailure, IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    LinearIssueDetail, LinearProblem,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
@@ -99,12 +100,15 @@ struct Harness {
     _runtime: tokio::runtime::Runtime,
 }
 
+/// Creates the app in `cx` and supplies canned list and detail answers.
 fn harness(cx: &mut TestAppContext, list_answer: Value, issue_answer: Value) -> Harness {
     FakeDaemon::allow(cx);
     let fake = FakeDaemon::start(move |request| {
         match (request["type"].as_str(), request["integrations"].as_str()) {
             (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
-            (Some("integrations"), Some("linear_issues")) => list_answer.clone(),
+            (Some("integrations"), Some("linear_issues" | "linear_issues_cached")) => {
+                list_answer.clone()
+            }
             (Some("integrations"), Some("linear_issue")) => issue_answer.clone(),
             (Some("integrations"), Some("refresh_trackers")) => freshness(),
             _ => crate::state::fake_daemon::done(),
@@ -267,24 +271,39 @@ fn a_quiet_read_that_fails_leaves_the_list_and_the_spinner_state_as_they_were(
     });
 }
 
+/// Checks the push requests sent by the app in `cx` and that the cache
+/// cannot restore rows excluded by an earlier remote failure.
 #[gpui::test]
 fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut TestAppContext) {
     let fresh = detail("Fresh title", "## Goal");
-    let harness = harness(cx, list(&[]), one(&fresh));
+    let harness = harness(cx, list(std::slice::from_ref(&fresh.issue)), one(&fresh));
+    let failure = AccountFailure {
+        account: account(),
+        organization_name: "Acme".to_owned(),
+        problem: LinearProblem::Unreachable,
+    };
+    harness
+        .app
+        .update(cx, |app, _| app.linear.narrowed = vec![failure.clone()]);
     harness.open(detail("Old title", "## Goal"), cx);
     harness.app.update(cx, |app, cx| app.show(View::Linear, cx));
 
     harness
         .app
         .update(cx, |app, cx| app.linear_cache_changed(&[], cx));
-    harness.wait_for("linear_issues", 1, cx);
+    harness.wait_for("linear_issues_cached", 1, cx);
     settle(cx);
     assert_eq!(harness.asked("linear_issue").len(), 0);
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(app.linear.narrowed, [failure]);
+        assert_eq!(app.linear.issues, [] as [TrackerIssue; 0]);
+    });
 
     let written = [LinearIssueId::new("i-1")];
     harness
         .app
         .update(cx, |app, cx| app.linear_cache_changed(&written, cx));
+    harness.wait_for("linear_issues_cached", 2, cx);
     harness.wait_for("linear_issue", 1, cx);
     harness.app.read_with(cx, |app, _| {
         let shown = app.linear.detail.as_ref().expect("the open issue");
@@ -296,7 +315,8 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
         .app
         .update(cx, |app, cx| app.linear_cache_changed(&written, cx));
     settle(cx);
-    assert_eq!(harness.asked("linear_issues").len(), 2);
+    assert_eq!(harness.asked("linear_issues"), [] as [Value; 0]);
+    assert_eq!(harness.asked("linear_issues_cached").len(), 2);
     assert_eq!(harness.asked("linear_issue").len(), 1);
 }
 

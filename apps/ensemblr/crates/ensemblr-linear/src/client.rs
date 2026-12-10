@@ -54,7 +54,8 @@ pub async fn run<T: DeserializeOwned>(
 /// Decodes the GraphQL response `body` and maps HTTP `status` and the first
 /// error to a typed refusal, attaching `reset_at_ms` for rate limits.
 /// When `strict`, rejects partial data accompanied by any GraphQL error. A
-/// failed issue lookup can carry an error with a null issue.
+/// failed non-strict issue lookup can carry an error with a null issue.
+/// A strict response with uncoded errors and partial data is malformed.
 fn data(
     status: u16,
     reset_at_ms: Option<i64>,
@@ -78,9 +79,10 @@ fn data(
     let data = parsed.get("data").filter(|data| !data.is_null());
     match (code, data) {
         (Some(LinearError::NotFound | LinearError::Invalid), Some(data))
-            if data
-                .as_object()
-                .is_some_and(|fields| fields.values().all(Value::is_null)) =>
+            if !strict
+                && data
+                    .as_object()
+                    .is_some_and(|fields| fields.values().all(Value::is_null)) =>
         {
             Err(LinearError::NotFound)
         }
@@ -91,7 +93,7 @@ fn data(
                     errors.as_array().is_none_or(|errors| !errors.is_empty())
                 }) =>
         {
-            Err(LinearError::Invalid)
+            Err(LinearError::Malformed)
         }
         (None, Some(data)) => Ok(data.clone()),
         (None, None) if parsed.get("errors").is_some() => Err(LinearError::Invalid),

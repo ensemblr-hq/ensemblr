@@ -8,6 +8,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -103,6 +104,7 @@ pub(super) fn show(
 impl Render for RepositoryChoice {
     /// Renders the eligible repositories and confirmation in the dialog's `cx`.
     /// The supplied window is used by the row and footer actions.
+    /// A focused row handles the dialog's Confirm action to create from that row.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chosen = self.chosen;
         let takers = self.takers(cx);
@@ -129,6 +131,10 @@ impl Render for RepositoryChoice {
                     if super::confirms(event) {
                         this.create(window, cx);
                     }
+                }))
+                .on_action(cx.listener(move |this, _: &Confirm, window, cx| {
+                    this.chosen = Some(id);
+                    this.create(window, cx);
                 }))
                 .reachable()
                 .taking_focus()

@@ -93,6 +93,8 @@ pub enum Failure {
     },
     /// Delta pages after the first have data and an uncoded GraphQL error.
     PartialDeltaAfterFirstPage,
+    /// Delta requests carrying an after cursor are rejected as invalid.
+    InvalidDeltaCursor,
     /// GraphQL refuses the token, and the refresh is `invalid_grant`.
     Auth,
     /// GraphQL answers after a minute.

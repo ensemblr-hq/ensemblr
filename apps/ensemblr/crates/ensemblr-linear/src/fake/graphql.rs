@@ -208,7 +208,19 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
             tokio::time::sleep(Duration::from_secs(60)).await;
             return StatusCode::GATEWAY_TIMEOUT.into_response();
         }
-        Some(Failure::PartialDeltaAfterFirstPage) | None => {}
+        Some(Failure::InvalidDeltaCursor)
+            if operation == "IssuesDelta"
+                && variables.get("after").is_some_and(Value::is_string) =>
+        {
+            return status(
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "data": {"issues": null},
+                    "errors": [{"extensions": {"code": "INVALID_INPUT"}}]
+                }),
+            );
+        }
+        Some(Failure::PartialDeltaAfterFirstPage | Failure::InvalidDeltaCursor) | None => {}
     }
     answered.unwrap_or_else(|| error(StatusCode::UNAUTHORIZED, "AUTHENTICATION_ERROR"))
 }

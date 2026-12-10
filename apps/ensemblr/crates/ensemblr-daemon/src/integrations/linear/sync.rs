@@ -269,25 +269,39 @@ pub(super) fn fresh(shared: &Shared, account: LinearAccountId, scope: LinearScop
             .is_some_and(|at| super::now_ms().saturating_sub(at) < 5 * 60 * 1000)
 }
 
+/// Where a successful list refresh got its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadSource {
+    /// Linear answered the refresh.
+    Remote,
+    /// The refresh failed or was deferred, so the existing cache is served.
+    Cache,
+}
+
 /// Refreshes an account's cached issues if its delta is due. Concurrent
 /// callers wait for the attempt. A failed or deferred delta serves the cache.
-async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> Outcome {
+/// An invalid response drops the saved cursor so the next eligible read
+/// starts again from the watermark.
+async fn delta(shared: &Arc<Shared>, account: LinearAccountId) -> ReadSource {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
     let gate = delta_state(shared, account);
     let mut state = gate.lock().await;
     if call::limited(shared, account).is_some()
         || state.attempted.is_some_and(|at| at.elapsed() < DELTA_GAP)
     {
-        return Ok(false);
+        return ReadSource::Cache;
     }
     state.attempted = Some(Instant::now());
     let outcome = read_delta(shared, account, &mut state).await;
     state.attempted = Some(Instant::now());
     match outcome {
-        Ok(changed) => Ok(changed),
+        Ok(_) => ReadSource::Remote,
         Err(problem) => {
+            if problem == Problem::Invalid {
+                state.continuation = None;
+            }
             tracing::debug!(%account, ?problem, "couldn't refresh changed Linear issues");
-            Ok(false)
+            ReadSource::Cache
         }
     }
 }
@@ -355,24 +369,29 @@ pub(super) async fn make_delta_due(shared: &Shared, account: LinearAccountId) {
 }
 
 /// Refreshes the requested scope across accounts in parallel. Returns each
-/// account's outcome. Fresh scopes use the delta unless `force` is set.
+/// account's read source or failure. Fresh scopes use the delta unless
+/// `force` is set.
 pub(super) async fn each(
     shared: &Arc<Shared>,
     accounts: &[LinearAccountId],
     scope: LinearScope,
     force: bool,
-) -> Vec<(LinearAccountId, Outcome)> {
+) -> Vec<(LinearAccountId, Result<ReadSource, Problem>)> {
     let mut running = tokio::task::JoinSet::new();
     let mut outcomes = Vec::new();
     for account in accounts.iter().copied() {
         let shared = Arc::clone(shared);
         running.spawn(async move {
             let outcome = if force {
-                forced(&shared, account, scope).await
+                forced(&shared, account, scope)
+                    .await
+                    .map(|_| ReadSource::Remote)
             } else if fresh(&shared, account, scope) {
-                delta(&shared, account).await
+                Ok(delta(&shared, account).await)
             } else {
-                sync(&shared, account, scope).await
+                sync(&shared, account, scope)
+                    .await
+                    .map(|_| ReadSource::Remote)
             };
             (account, outcome)
         });

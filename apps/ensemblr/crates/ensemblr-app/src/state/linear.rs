@@ -256,14 +256,17 @@ impl AppState {
     /// Reloads the window from Linear, as the Refresh button asks: the
     /// list, each organization's choices and the open issue.
     pub(crate) fn reload_linear(&mut self, cx: &mut Context<'_, Self>) {
-        self.linear.metadata_asked.clear();
         self.read_linear(true, cx);
         self.refresh_open_linear_issue(cx);
     }
 
     /// Reads the list for the filters, and each organization's choices;
-    /// `force` syncs from Linear past the daemon's caches.
+    /// `force` syncs from Linear past the daemon's caches and resets the
+    /// organization's choices already requested. `cx` applies the answers.
     fn read_linear(&mut self, force: bool, cx: &mut Context<'_, Self>) {
+        if force {
+            self.linear.metadata_asked.clear();
+        }
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
