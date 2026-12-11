@@ -243,7 +243,15 @@ fn chip(
                 .font_weight(FontWeight::SEMIBOLD)
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_features(parts::tnum())
-                .child(format!("#{}", pr.pr.number)),
+                .child(format!(
+                    "{}{}",
+                    if forge == Some(Forge::Gitlab) {
+                        '!'
+                    } else {
+                        '#'
+                    },
+                    pr.pr.number
+                )),
         )
         .child(Icon::new(IconName::ExternalLink).size_3())
         .tip(tip)
