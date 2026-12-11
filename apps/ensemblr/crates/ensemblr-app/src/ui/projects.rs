@@ -8,11 +8,11 @@
 //! declared here.
 
 mod forge_dialog;
-mod signed_in;
 mod open_input;
 mod open_project;
 mod owners;
 mod quick_start;
+mod signed_in;
 #[cfg(test)]
 mod tests;
 

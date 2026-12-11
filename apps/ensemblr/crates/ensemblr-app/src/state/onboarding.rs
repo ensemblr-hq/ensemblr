@@ -192,7 +192,11 @@ impl Onboarding {
     }
 
     /// Opens `forge`'s quiet rows on the forge step.
-    pub(crate) fn open_forge(&mut self, forge: ensemblr_core::forge::Forge, cx: &mut Context<'_, Self>) {
+    pub(crate) fn open_forge(
+        &mut self,
+        forge: ensemblr_core::forge::Forge,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.wizard.open_forge(forge);
         cx.notify();
     }

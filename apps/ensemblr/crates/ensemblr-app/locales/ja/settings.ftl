@@ -109,7 +109,7 @@ settings-notice-publish-owner-refused = プロジェクトは今のところこ�
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] プロジェクトは今のところこのコンピューターに残ります。GitHub が作成を拒否しました。
-    [gitlab] プロジェクトは今のところこのコンピューターに残ります。GitLab が作成を拒否しました。
+    [gitlab] プロジェクトは今のところこのコンピューターに残ります。GitLab への公開を完了できませんでした。リポジトリがすでに存在する可能性があります。再試行する前に確認してください。
    *[other] プロジェクトは今のところこのコンピューターに残ります。ホスティングサービスが作成を拒否しました。
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

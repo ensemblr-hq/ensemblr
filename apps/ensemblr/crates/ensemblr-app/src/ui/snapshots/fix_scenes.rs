@@ -18,8 +18,8 @@ use crate::model::fix_row::testing::{
     gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, not_installed,
     run, signed_out, with,
 };
-use crate::model::onboarding::testing::{none_ready, ready};
 use crate::model::onboarding::Start;
+use crate::model::onboarding::testing::{none_ready, ready};
 use crate::model::settings::Pane;
 use crate::state::prefs::Prefs;
 use crate::ui::settings::row::scenes as row_scenes;
@@ -211,12 +211,7 @@ fn gitlab_install(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
         glab_signed_out(&[]),
         (true, &[]),
     );
-    github_step(
-        with(none_ready(), rows, Vec::new()),
-        chrome,
-        window,
-        cx,
-    )
+    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
 }
 
 /// GitLab chosen, `glab` installed and signed in to neither of two hosts:
@@ -229,12 +224,7 @@ fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
         glab_signed_out(&hosts),
         (false, &hosts),
     );
-    github_step(
-        with(none_ready(), rows, Vec::new()),
-        chrome,
-        window,
-        cx,
-    )
+    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
 }
 
 /// The GitHub step with git and `gh` missing and GitHub signed out.

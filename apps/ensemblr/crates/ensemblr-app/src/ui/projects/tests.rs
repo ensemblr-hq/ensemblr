@@ -501,7 +501,11 @@ fn switching_environment_asks_that_environment_for_its_sign_ins(cx: &mut TestApp
 
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.discovered(left, Ok(super::signed_in::glab_report(&["elsewhere.example"])), cx);
+        dialog.discovered(
+            left,
+            Ok(super::signed_in::glab_report(&["elsewhere.example"])),
+            cx,
+        );
     });
     assert_ne!(
         dialog.read_with(cx, |dialog, _| dialog.hosts()),
@@ -510,7 +514,11 @@ fn switching_environment_asks_that_environment_for_its_sign_ins(cx: &mut TestApp
     );
 
     dialog.update(cx, |dialog, cx| {
-        dialog.discovered(env, Ok(super::signed_in::glab_report(&["git.corp.example"])), cx);
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
     });
     assert_eq!(
         dialog.read_with(cx, |dialog, _| dialog.hosts()),

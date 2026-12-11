@@ -118,7 +118,7 @@ settings-notice-publish-owner-refused = Проект пока остаётся �
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] Проект пока остаётся в этой системе: GitHub отказался его создавать.
-    [gitlab] Проект пока остаётся в этой системе: GitLab отказался его создавать.
+    [gitlab] Проект пока остаётся в этой системе: опубликовать его на GitLab до конца не удалось. Репозиторий там мог уже появиться; проверьте его, прежде чем пробовать снова.
    *[other] Проект пока остаётся в этой системе: сервис отказался его создавать.
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

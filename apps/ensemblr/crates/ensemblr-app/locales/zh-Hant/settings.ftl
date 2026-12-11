@@ -108,7 +108,7 @@ settings-notice-publish-owner-refused = 該擁有者無法新增儲存庫，專�
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] GitHub 拒絕建立儲存庫，專案暫時留在此電腦。
-    [gitlab] GitLab 拒絕建立儲存庫，專案暫時留在此電腦。
+    [gitlab] 專案暫時留在此電腦：未能完成發佈到 GitLab。儲存庫可能已在那裡建立，請先檢查再重試。
    *[other] 託管服務拒絕建立儲存庫，專案暫時留在此電腦。
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

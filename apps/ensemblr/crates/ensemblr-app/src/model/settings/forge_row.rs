@@ -3,9 +3,9 @@
 //! the user's own one, which then stands stored but shadowed, as for every
 //! repository setting; neither set means `auto`.
 
+use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::forge::ForgeSetting;
 use ensemblr_core::layers::Provenance;
-use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use serde_json::Value;
 
 /// The choices, in the order the picker lists them.

@@ -113,7 +113,7 @@ settings-notice-publish-owner-refused = Per ora il progetto resta su questo comp
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] Per ora il progetto resta su questo computer: GitHub si è rifiutato di crearlo.
-    [gitlab] Per ora il progetto resta su questo computer: GitLab si è rifiutato di crearlo.
+    [gitlab] Per ora il progetto resta su questo computer: non è stato possibile completare la pubblicazione su GitLab. Il repository potrebbe esistere già lì; controllalo prima di riprovare.
    *[other] Per ora il progetto resta su questo computer: il provider si è rifiutato di crearlo.
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

@@ -561,7 +561,7 @@ mod tests {
                 },
                 "4 min ago"
             )
-                .starts_with("Can't ask GitLab: glab isn't signed in")
+            .starts_with("Can't ask GitLab: glab isn't signed in")
         );
         assert!(
             refresh_failed(&RefreshProblem::GhNotAuthenticated, "4 min ago")

@@ -99,11 +99,11 @@ impl DiagnosticsPane {
         let report = setup_report(cx);
         let rows: Vec<AnyElement> = match &report {
             Some(report) => crate::model::setup::shown(report)
-            .into_iter()
-            .map(|check| {
-                crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
-            })
-            .collect(),
+                .into_iter()
+                .map(|check| {
+                    crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
+                })
+                .collect(),
             None => vec![
                 div()
                     .px_4()

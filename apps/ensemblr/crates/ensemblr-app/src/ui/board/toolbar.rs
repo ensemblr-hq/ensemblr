@@ -354,7 +354,11 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
 /// source has gone, so its row stays visible.
 fn source_facets(freshness: &[SourceFreshness], chosen: SourceFacet) -> Vec<SourceFacet> {
     let mut facets = vec![SourceFacet::All];
-    for facet in [SourceFacet::Linear, SourceFacet::Github, SourceFacet::Gitlab] {
+    for facet in [
+        SourceFacet::Linear,
+        SourceFacet::Github,
+        SourceFacet::Gitlab,
+    ] {
         let carried = freshness.iter().any(|fresh| {
             matches!(
                 (&fresh.source, facet),

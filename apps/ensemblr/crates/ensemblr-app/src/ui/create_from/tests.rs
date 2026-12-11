@@ -563,7 +563,12 @@ fn a_remote_alone_does_not_make_a_project_github(cx: &mut TestAppContext) {
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
         let app = dialog.read(cx).app.clone();
-        assert!(app.read(cx).store().project(project_id(1)).is_some_and(|p| p.remote.is_some()));
+        assert!(
+            app.read(cx)
+                .store()
+                .project(project_id(1))
+                .is_some_and(|p| p.remote.is_some())
+        );
         assert_eq!(super::forge_of(&app, project_id(1), cx), None);
     });
 }

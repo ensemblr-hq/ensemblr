@@ -105,7 +105,7 @@ settings-notice-publish-owner-refused = 해당 소유자에 새 저장소를 추
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] GitHub에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
-    [gitlab] GitLab에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
+    [gitlab] 지금은 프로젝트가 이 기기에만 있어요. GitLab에 게시를 끝내지 못했어요. 저장소가 이미 있을 수 있으니 다시 시도하기 전에 확인해 주세요.
    *[other] 호스팅 서비스에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

@@ -67,7 +67,11 @@ fn wants_a_look(check: &Check) -> bool {
 /// (ADR 0242), so a user with one forge never sees the other's rows, however
 /// the other's CLI stands, until a Project is on it.
 pub(crate) fn shown(report: &SetupReport) -> Vec<&Check> {
-    report.checks.iter().filter(|check| check.relevant).collect()
+    report
+        .checks
+        .iter()
+        .filter(|check| check.relevant)
+        .collect()
 }
 
 /// The checks that want a look, the needed failures first, then the
@@ -91,10 +95,7 @@ pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
 const fn is_forge_check(id: CheckId) -> bool {
     matches!(
         id,
-        CheckId::GhInstalled
-            | CheckId::GhSignedIn
-            | CheckId::GlabInstalled
-            | CheckId::GlabSignedIn
+        CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::GlabInstalled | CheckId::GlabSignedIn
     )
 }
 

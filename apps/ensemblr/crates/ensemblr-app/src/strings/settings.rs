@@ -159,9 +159,7 @@ pub(crate) fn notice(notice: &SettingsNotice) -> String {
             PublishProblem::GlabSignedOut => {
                 tr("settings-notice-publish-glab-signed-out").to_owned()
             }
-            PublishProblem::OwnerRefused => {
-                tr("settings-notice-publish-owner-refused").to_owned()
-            }
+            PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused").to_owned(),
             PublishProblem::Failed => tr_with(
                 "settings-notice-publish-failed",
                 &[forge_arg(Some(Forge::Github))],
@@ -203,20 +201,14 @@ pub(crate) const QUICK_START_LOCAL_ONLY: Msg = msg("settings-quick-start-local-o
 
 /// Quick start's owner select while `forge` is asked for its owners.
 pub(crate) fn quick_start_loading(forge: Option<Forge>) -> String {
-    tr_with(
-        "settings-quick-start-loading",
-        &[forge_arg(forge)],
-    )
+    tr_with("settings-quick-start-loading", &[forge_arg(forge)])
 }
 
 /// One entry of Quick start's forge menu: `forge` on `host`.
 pub(crate) fn forge_choice(forge: Option<Forge>, host: &str) -> String {
     tr_with(
         "settings-forge-choice",
-        &[
-            forge_arg(forge),
-            ("host", host.into()),
-        ],
+        &[forge_arg(forge), ("host", host.into())],
     )
 }
 
