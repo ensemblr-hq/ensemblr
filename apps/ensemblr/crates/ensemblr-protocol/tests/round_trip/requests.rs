@@ -104,16 +104,6 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,
-            Request::AddProject { path: path() },
-            Request::CloneProject {
-                repository: "ensemblr-hq/ensemblr".to_owned(),
-                destination: Some(path()),
-            },
-            Request::CloneHostedProject {
-                host: "gitlab.corp".to_owned(),
-                repository: "team/sub/repo".to_owned(),
-                destination: None,
-            },
             Request::RemoveProject { project: project() },
             Request::ListBranches { project: project() },
             Request::ListWorkspaces {
@@ -188,6 +178,27 @@ fn every_request_reads_back_as_it_was_written() {
             Request::InterruptSession { session: session() },
             Request::Metrics,
             Request::SubscribeSession { session: session() },
+        ],
+        "type",
+        request_tag,
+    );
+}
+
+/// The requests that add or clone a project round-trip on the wire.
+#[test]
+fn every_add_and_clone_request_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Request::AddProject { path: path() },
+            Request::CloneProject {
+                repository: "ensemblr-hq/ensemblr".to_owned(),
+                destination: Some(path()),
+            },
+            Request::CloneHostedProject {
+                host: "gitlab.corp".to_owned(),
+                repository: "team/sub/repo".to_owned(),
+                destination: None,
+            },
         ],
         "type",
         request_tag,
