@@ -145,6 +145,10 @@ pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
     }
 }
 
+/// How long a Check again spins when the daemon never answers: a minute is
+/// longer than any probe takes.
+pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(60);
+
 /// How often a sign-in terminal the app opened is looked at, to see whether
 /// its command ended.
 pub(crate) const TERMINAL_POLL: Duration = Duration::from_secs(2);

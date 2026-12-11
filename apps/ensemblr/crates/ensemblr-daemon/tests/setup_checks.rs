@@ -269,12 +269,14 @@ async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
     assert!(!report.ready);
     let ran = fs::read_to_string(bin.join("log")).unwrap();
     assert_eq!(
-        ran.lines().collect::<Vec<_>>(),
+        ran.lines().collect::<std::collections::BTreeSet<_>>(),
         [
             "--version",
             "config get git_protocol",
             "auth status --hostname github.com --active",
         ]
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
     );
 
     fs::write(bin.join("signed-in"), "").unwrap();
@@ -428,5 +430,45 @@ async fn a_root_change_checks_the_new_root_and_counts_its_child_worktrees_as_ens
             dirs: vec![ManagedDir::Worktrees]
         })
     );
+    daemon.shutdown().await;
+}
+
+/// Checks a slow protocol read runs beside sign-in and only supported stdout becomes a fact.
+#[tokio::test(flavor = "multi_thread")]
+async fn gh_protocol_probe_runs_beside_sign_in_and_ignores_stderr() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let gh = program(
+        &bin,
+        "gh",
+        r#"here="$(dirname "$0")"
+case "$1" in
+--version) echo 'gh version 2.62.0' ;;
+config)
+    while [ ! -f "$here/auth-probed" ]; do sleep 0.01; done
+    echo 'configuration warning' >&2
+    echo ' ssh ' ;;
+auth)
+    touch "$here/auth-probed"
+    echo 'Logged in to github.com account octocat' ;;
+esac"#,
+    );
+    let nothing = bin.join("nothing");
+    let daemon = daemon(directory.path(), [&nothing; 3], gh, false).await;
+    let client = Client::connect(daemon.socket(), "protocol concurrency test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    let report = until(
+        &mut subscription,
+        &[CheckId::GhInstalled, CheckId::GhSignedIn],
+    )
+    .await;
+    assert!(
+        check(&report, CheckId::GhInstalled)
+            .facts
+            .contains(&Fact::GitProtocol("ssh".into()))
+    );
+    assert!(check(&report, CheckId::GhSignedIn).state.passes());
     daemon.shutdown().await;
 }

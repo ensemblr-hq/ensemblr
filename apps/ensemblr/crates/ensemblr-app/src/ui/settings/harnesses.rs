@@ -221,6 +221,7 @@ impl HarnessesPane {
                 .child(crate::ui::setup::check_recovery(
                     &check,
                     words::readiness(&readiness),
+                    None,
                     true,
                     cx,
                 ))

@@ -214,3 +214,30 @@ fn the_poll_ends_when_the_view_goes_away(cx: &mut TestAppContext) {
 
     assert_eq!(git_asks(&fake), 1, "Diagnostics is gone");
 }
+
+#[gpui::test]
+fn a_recheck_is_in_flight_until_the_check_finishes_again(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected(cx);
+    let gh = [CheckId::GhInstalled, CheckId::GhSignedIn];
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        assert!(!setup.rechecking(&gh));
+        setup.recheck(Some(gh.to_vec()), cx);
+        assert!(setup.rechecking(&gh));
+        assert!(!setup.rechecking(&[CheckId::Git]), "only the asked checks");
+
+        let mut same = none_ready();
+        same.runs.clear();
+        setup.receive(same, cx);
+        assert!(setup.rechecking(&gh), "an answer that changes nothing");
+
+        let mut finished = none_ready();
+        for check in &mut finished.checks {
+            if gh.contains(&check.id) {
+                check.checked_at_ms = check.checked_at_ms.map(|at| at + 1);
+            }
+        }
+        setup.receive(finished, cx);
+        assert!(!setup.rechecking(&gh), "the checks finished again");
+    });
+}

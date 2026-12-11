@@ -366,6 +366,21 @@ pub(crate) fn fact(fact: &Fact) -> String {
     }
 }
 
+/// A signed-in host as the Git pane's account row names it: the login on the
+/// host, or the host alone when the CLI didn't say the login.
+pub(crate) fn account_on_host(account: &HostAccount) -> String {
+    match &account.user {
+        Some(user) => tr_with(
+            "setup-fact-host-account",
+            &[
+                ("user", user.clone().into()),
+                ("host", account.host.clone().into()),
+            ],
+        ),
+        None => tr_with("setup-fact-host", &[("host", account.host.clone().into())]),
+    }
+}
+
 /// One account `glab` is signed in to, as a line of a row shows it: the
 /// login and the host, and the variable the token comes from when it isn't
 /// `glab`'s own store.

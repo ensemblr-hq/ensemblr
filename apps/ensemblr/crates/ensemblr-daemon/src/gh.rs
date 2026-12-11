@@ -338,7 +338,7 @@ fn shell_quote(value: &str) -> String {
 /// # Returns
 ///
 /// `None` when a bare name is on no `PATH` entry.
-fn resolve_program(config: &Config, program: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_program(config: &Config, program: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
     if program.components().count() > 1 {
         return Some(program.to_path_buf());

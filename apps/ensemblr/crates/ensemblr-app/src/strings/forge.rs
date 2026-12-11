@@ -21,15 +21,6 @@ pub(crate) const fn forge_key(forge: Option<Forge>) -> &'static str {
     }
 }
 
-/// The forge's own name, which no language translates.
-#[must_use]
-pub(crate) const fn name(forge: Forge) -> &'static str {
-    match forge {
-        Forge::Github => "GitHub",
-        Forge::Gitlab => "GitLab",
-    }
-}
-
 /// The argument that sets `$forge` for a message's select.
 ///
 /// # Arguments

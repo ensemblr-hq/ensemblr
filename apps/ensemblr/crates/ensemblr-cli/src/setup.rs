@@ -25,10 +25,17 @@ const DISPLAY_VARIABLES: [&str; 4] = [
 ];
 
 /// Prints `client`'s Setup checks, refreshing them with `recheck`, as JSON when
-/// `json` is true. Returns a connection, serialization or output error on failure.
+/// `json` is true. Rechecks await fresh timestamps for retained passing forge checks.
+/// Returns a connection, serialization or output error on failure.
 pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<(), CliError> {
     let mut subscription = client.subscribe_setup().await?;
     let mut report = subscription.current().clone();
+    let retained = report
+        .checks
+        .iter()
+        .filter(|check| recheck && is_forge_check(check.id) && check.state.passes())
+        .map(|check| (check.id, check.checked_at_ms))
+        .collect::<Vec<_>>();
     if recheck {
         client.recheck_setup(None).await?;
     }
@@ -37,7 +44,11 @@ pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<
     while waiting {
         match tokio::time::timeout_at(deadline, subscription.next()).await {
             Ok(Ok(Followed::Changed(now) | Followed::Resubscribed(now))) => {
-                waiting = running(&now);
+                waiting = running(&now)
+                    || now
+                        .checks
+                        .iter()
+                        .any(|check| retained.contains(&(check.id, check.checked_at_ms)));
                 report = now;
             }
             Ok(Ok(Followed::Disconnected)) => return Err(ClientError::Disconnected.into()),
@@ -60,7 +71,7 @@ fn running(report: &SetupReport) -> bool {
 }
 
 /// Returns `report` as lines: whether Ensemblr is ready, then each check with
-/// its problem, facts and fixes. Checks the daemon marks irrelevant are left out.
+/// its problem, facts and fixes. Unused forges show neutral rows without recovery.
 fn render(report: &SetupReport) -> String {
     let mut text = String::new();
     let ready = if report.ready {
@@ -69,14 +80,30 @@ fn render(report: &SetupReport) -> String {
         "not ready: no Harness is ready"
     };
     let _ = writeln!(text, "{ready}");
-    for check in report.checks.iter().filter(|check| check.relevant) {
+    for check in report
+        .checks
+        .iter()
+        .filter(|check| check.relevant || is_forge_check(check.id))
+    {
+        let unused = !check.relevant;
         let _ = writeln!(
             text,
             "{:<8} {}{}",
-            state(&check.state),
+            if unused {
+                "not used"
+            } else {
+                state(&check.state)
+            },
             name(check.id),
-            problem(check)
+            if unused {
+                String::new()
+            } else {
+                problem(check)
+            }
         );
+        if unused {
+            continue;
+        }
         for fact in &check.facts {
             if let Some(detail) = fact_line(fact) {
                 let _ = writeln!(text, "         {detail}");
@@ -87,6 +114,14 @@ fn render(report: &SetupReport) -> String {
         }
     }
     text.trim_end().to_owned()
+}
+
+/// Returns whether `id` belongs to either forge's installation or sign-in pair.
+const fn is_forge_check(id: CheckId) -> bool {
+    matches!(
+        id,
+        CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::GlabInstalled | CheckId::GlabSignedIn
+    )
 }
 
 /// Returns a readable detail for `fact`, omitting facts without a CLI presentation.
@@ -356,8 +391,9 @@ mod tests {
         assert!(text.contains("run: claude auth login"), "{text}");
     }
 
+    /// Checks unused forge rows stay visible without failure codes or recovery commands.
     #[test]
-    fn a_check_the_daemon_marks_not_relevant_is_not_printed() {
+    fn unused_forges_print_neutral_rows_without_recovery() {
         let check = |id, relevant| Check {
             id,
             state: CheckState::Passed,
@@ -373,13 +409,23 @@ mod tests {
             runs: Vec::new(),
             checks: vec![
                 check(CheckId::GhInstalled, true),
-                check(CheckId::GlabInstalled, false),
+                Check {
+                    state: CheckState::Failed(CheckProblem::GlabMissing),
+                    fixes: vec![Fix::Copy {
+                        command: "install glab".into(),
+                    }],
+                    ..check(CheckId::GlabInstalled, false)
+                },
+                check(CheckId::GlabSignedIn, false),
             ],
         };
 
         let text = render(&report);
 
         assert!(text.contains("gh"), "{text}");
-        assert!(!text.contains("glab"), "{text}");
+        assert!(text.contains("not used glab installed"), "{text}");
+        assert!(text.contains("not used glab signed in"), "{text}");
+        assert!(!text.contains("install glab"), "{text}");
+        assert!(!text.contains("glab_missing"), "{text}");
     }
 }

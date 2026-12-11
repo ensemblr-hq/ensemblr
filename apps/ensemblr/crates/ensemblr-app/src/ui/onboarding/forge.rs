@@ -7,25 +7,16 @@
 //! both ready, both show as ready. The footer's Check again checks every row.
 
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::CheckId;
 use ensemblr_ui::settings_parts::group;
 use gpui::{AnyElement, App, Entity, IntoElement as _, ParentElement as _, Styled as _, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::h_flex;
 
-use crate::model::onboarding::{check, forge_checks, forge_optional, forge_quiet};
+use crate::model::forges;
+use crate::model::onboarding::{check, forge_checks, forge_quiet};
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
 use crate::ui::setup::check_row_in_step;
-
-/// The forge a row of `id` belongs to, `None` for git.
-fn owner_of(id: CheckId) -> Option<Forge> {
-    match id {
-        CheckId::GhInstalled | CheckId::GhSignedIn => Some(Forge::Github),
-        CheckId::GlabInstalled | CheckId::GlabSignedIn => Some(Forge::Gitlab),
-        _ => None,
-    }
-}
 
 /// The forges whose rows stay folded: quiet, and not opened by the user.
 ///
@@ -43,8 +34,8 @@ pub(super) fn folded(onboarding: &Onboarding) -> Vec<Forge> {
 }
 
 /// The rows of git and the forges in use, then one quiet button for each
-/// forge that is folded; a forge opened keeps its rows, dimmed while the
-/// other is ready.
+/// forge that is folded; a forge opened keeps its rows, dimmed while it is
+/// quiet. A sign-in row waits while its CLI isn't installed.
 ///
 /// # Arguments
 ///
@@ -56,9 +47,10 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
     let folded = folded(onboarding);
     let mut rows: Vec<AnyElement> = forge_checks(report)
         .into_iter()
-        .filter(|id| owner_of(*id).is_none_or(|forge| !folded.contains(&forge)))
+        .filter(|id| forges::owner(*id).is_none_or(|forge| !folded.contains(&forge)))
+        .filter(|id| !forges::hidden(report, *id))
         .filter_map(|id| {
-            let dimmed = owner_of(id).is_some_and(|forge| forge_optional(forge, report));
+            let dimmed = forges::owner(id).is_some_and(|forge| forge_quiet(forge, report));
             check(report, id).map(|check| check_row_in_step(check, dimmed, true, cx))
         })
         .collect();

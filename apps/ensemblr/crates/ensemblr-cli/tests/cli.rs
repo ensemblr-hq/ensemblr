@@ -659,3 +659,89 @@ fn assert_launch_environment(report: &str, caller: &Path, extracted: &Path, unpa
         assert_eq!(fields[6], "unset");
     }
 }
+
+/// Checks setup recheck waits for a delayed failed sign-in while old passing evidence remains visible.
+#[tokio::test]
+async fn setup_recheck_waits_for_retained_forge_evidence_to_be_replaced() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use ensemblr_client::{Client, settings::Followed};
+    use ensemblr_core::setup::{CheckId, CheckState, SetupReport};
+
+    let directory = tempfile::tempdir().unwrap();
+    let gh = directory.path().join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+here="$(dirname "$0")"
+case "$1" in
+--version) echo 'gh version 2.62.0' ;;
+config) echo https ;;
+auth)
+    if [ -f "$here/recheck" ]; then
+        touch "$here/auth-waiting"
+        while [ ! -f "$here/release" ]; do sleep 0.01; done
+        exit 1
+    fi
+    echo 'Logged in to github.com account octocat' ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let daemon = Daemon::start(Config {
+        gh,
+        glab: directory.path().join("missing-glab"),
+        harnesses: false,
+        ..Config::new(Places::under(&directory.path().join("places")))
+    })
+    .await
+    .unwrap();
+    let client = Client::connect(daemon.socket(), "CLI recheck test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    timeout(PATIENCE, async {
+        let mut report = subscription.current().clone();
+        while !report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn && check.state == CheckState::Passed)
+        {
+            match subscription.next().await.unwrap() {
+                Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
+                Followed::Disconnected => panic!("recheck test disconnected"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fs::write(directory.path().join("recheck"), "").unwrap();
+    let release = async {
+        timeout(PATIENCE, async {
+            while !directory.path().join("auth-waiting").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        fs::write(directory.path().join("release"), "").unwrap();
+    };
+    let (output, ()) = tokio::join!(
+        ensemblr(daemon.socket(), &["setup", "--recheck", "--json"]),
+        release
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let report: SetupReport = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn
+                && matches!(check.state, CheckState::Failed(_))),
+        "{report:?}"
+    );
+    daemon.shutdown().await;
+}

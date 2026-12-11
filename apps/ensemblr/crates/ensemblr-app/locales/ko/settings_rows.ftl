@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Ensemblr에서 실행할 에이전트 프로그�
 settings-rows-pane-environment = 모든 에이전트, 실행 스크립트, 터미널에 전달할 변수예요.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = 워크스페이스의 브랜치 이름, 푸시 및 정리 방식을 설정해요.
+settings-rows-pane-git = Git 호스팅과 워크스페이스의 브랜치 이름, 푸시 및 정리 방식을 설정해요.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = 테마, 색상, 모션, 코드 및 터미널을 설정해요.
@@ -622,11 +622,14 @@ settings-rows-forges-program = 실행 파일
 # The git protocol a forge CLI sets up, https or ssh.
 settings-rows-forges-protocol = Git 프로토콜
 
-# A host the CLI is signed in to when it didn't name the user.
-settings-rows-forges-signed-in = 로그인됨
-
 # Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
 settings-rows-forges-token-stored = 토큰은 { $cli }이(가) 저장
 
 # Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
 settings-rows-forges-token-environment = 토큰은 { $variable }에서 가져옴
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = 계정
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = 선택 사항이에요. { $forge } 프로젝트를 쓰려면 설정하세요.

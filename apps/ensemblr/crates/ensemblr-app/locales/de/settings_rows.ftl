@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Die Agentenprogramme, die Ensemblr für Sie ausf�
 settings-rows-pane-environment = Variablen, die jeder Agent, jedes Run-Skript und jedes Terminal bekommt.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Wie Workspaces ihre Branches benennen, pushen und aufräumen.
+settings-rows-pane-git = Deine Git-Hoster und wie Workspaces ihre Branches benennen, pushen und aufräumen.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Design, Farbe, Bewegung, Code und Terminal.
@@ -648,11 +648,14 @@ settings-rows-forges-program = Programmdatei
 # The git protocol a forge CLI sets up, https or ssh.
 settings-rows-forges-protocol = Git-Protokoll
 
-# A host the CLI is signed in to when it didn't name the user.
-settings-rows-forges-signed-in = Angemeldet
-
 # Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
 settings-rows-forges-token-stored = Token gespeichert von { $cli }
 
 # Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
 settings-rows-forges-token-environment = Token aus { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Konto
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Optional. Richte es ein, um mit { $forge }-Projekten zu arbeiten.

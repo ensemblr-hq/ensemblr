@@ -14,23 +14,34 @@
 //! [`Setup::recheck`]; they know when they show, so they recheck on step
 //! entry and on the window's activation.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use ensemblr_client::StartTerminal;
 use ensemblr_client::settings::Followed;
 use ensemblr_core::HarnessId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
-use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
+use ensemblr_core::setup::{CheckId, CheckState, FixKind, Program, SetupReport, Way};
 use gpui::{App, Context, Entity, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
 use crate::model::setup::{
-    GIT_POLL, TERMINAL_LOOKS, TERMINAL_POLL, git_poll_wanted, terminal_ended,
+    GIT_POLL, RECHECK_LIMIT, TERMINAL_LOOKS, TERMINAL_POLL, git_poll_wanted, terminal_ended,
 };
 use crate::runtime::Io;
 use crate::state::app::AppState;
+
+/// A recheck the app asked for and the daemon hasn't answered yet.
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    /// When it was asked.
+    at: Instant,
+    /// When the check last finished, as the report said at the click: the
+    /// recheck is answered once the check finishes again.
+    baseline: Option<u64>,
+}
 
 /// The setup report as the daemon last said.
 pub(crate) struct Setup {
@@ -45,6 +56,10 @@ pub(crate) struct Setup {
     details: BTreeSet<Program>,
     /// The git poll's timer, while it runs.
     poll: Option<Task<()>>,
+    /// The checks asked to run again that haven't finished since. A check
+    /// that passes keeps its state while it runs again, so its state can't
+    /// say it is running.
+    rechecks: BTreeMap<CheckId, Asked>,
     _connection: Option<Subscription>,
     _view: Subscription,
 }
@@ -75,6 +90,7 @@ impl Setup {
             wizard_on_forge: false,
             details: BTreeSet::new(),
             poll: None,
+            rechecks: BTreeMap::new(),
             _connection: connection,
             _view: view,
         };
@@ -101,6 +117,13 @@ impl Setup {
     /// snapshots and tests feed it as the daemon does.
     pub(crate) fn receive(&mut self, report: SetupReport, cx: &mut Context<'_, Self>) {
         if self.report.as_ref() != Some(&report) {
+            self.rechecks.retain(|id, asked| {
+                report.checks.iter().any(|check| {
+                    check.id == *id
+                        && (check.checked_at_ms == asked.baseline
+                            || check.state == CheckState::Running)
+                })
+            });
             self.report = Some(report);
             self.ensure_poll(cx);
             cx.notify();
@@ -282,6 +305,8 @@ impl Setup {
     /// Runs the checks again, all or `only` these; the results come on the
     /// subscription, which starts again first when it had ended.
     pub(crate) fn recheck(&mut self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
+        self.note_rechecks(only.as_deref());
+        cx.notify();
         self.follow(cx);
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
             return;
@@ -294,6 +319,35 @@ impl Setup {
                 }
             })
             .detach();
+    }
+
+    /// Whether any of `ids` was asked to run again and hasn't finished since,
+    /// for as long as the daemon answers within [`RECHECK_LIMIT`]: a button
+    /// that checks them spins meanwhile and takes no second click.
+    pub(crate) fn rechecking(&self, ids: &[CheckId]) -> bool {
+        ids.iter().any(|id| {
+            self.rechecks
+                .get(id)
+                .is_some_and(|asked| asked.at.elapsed() < RECHECK_LIMIT)
+        })
+    }
+
+    /// Remembers that `only` (every check, with `None`) were asked to run
+    /// again, with when each last finished.
+    fn note_rechecks(&mut self, only: Option<&[CheckId]>) {
+        self.rechecks
+            .retain(|_, asked| asked.at.elapsed() < RECHECK_LIMIT);
+        let Some(report) = &self.report else {
+            return;
+        };
+        for check in &report.checks {
+            if only.is_none_or(|ids| ids.contains(&check.id)) {
+                self.rechecks.entry(check.id).or_insert(Asked {
+                    at: Instant::now(),
+                    baseline: check.checked_at_ms,
+                });
+            }
+        }
     }
 
     /// Writes `changes` through the daemon's one writer, then runs `check`

@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Τα προγράμματα πρακτόρων π
 settings-rows-pane-environment = Μεταβλητές που παίρνουν όλοι οι πράκτορες, τα σενάρια εκτέλεσης και τα τερματικά.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Πώς ονομάζουν, κάνουν push και καθαρίζουν οι χώροι εργασίας τους κλάδους τους.
+settings-rows-pane-git = Οι πλατφόρμες Git σας και πώς ονομάζουν, κάνουν push και καθαρίζουν οι χώροι εργασίας τους κλάδους τους.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Θέμα, χρώμα, κίνηση, κώδικας και τερματικό.
@@ -638,11 +638,14 @@ settings-rows-forges-program = Εκτελέσιμο
 # The git protocol a forge CLI sets up, https or ssh.
 settings-rows-forges-protocol = Πρωτόκολλο Git
 
-# A host the CLI is signed in to when it didn't name the user.
-settings-rows-forges-signed-in = Συνδεδεμένο
-
 # Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
 settings-rows-forges-token-stored = Διακριτικό αποθηκευμένο από το { $cli }
 
 # Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
 settings-rows-forges-token-environment = Διακριτικό από { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Λογαριασμός
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το για να εργάζεστε με έργα { $forge }.

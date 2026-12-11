@@ -328,7 +328,7 @@ pub(super) async fn git_is_stub(config: &Config) -> bool {
 async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     let installed = match command(config, &config.gh, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
-            let facts = forge_facts(config, &config.gh, version(&ran.text)).await;
+            let facts = forge_facts(config, &config.gh, version(&ran.text));
             Outcome::passed(facts).with_output(Some(ran.text))
         }
         Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
@@ -336,13 +336,17 @@ async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
         Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh(offer)),
         Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
     };
-    let signed_in = if installed.state.passes() {
-        signed_in(config).await
+    let (installed, signed_in) = if installed.state.passes() {
+        tokio::join!(
+            with_git_protocol(config, &config.gh, installed),
+            signed_in(config)
+        )
     } else {
-        Outcome {
+        let signed_in = Outcome {
             output: None,
             ..installed.clone()
-        }
+        };
+        (installed, signed_in)
     };
     vec![
         (CheckId::GhInstalled, installed),
@@ -350,33 +354,36 @@ async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     ]
 }
 
-/// Returns the version, executable path and optional global git protocol for `program`
-/// under `config`'s process environment, using `found` as its parsed version.
-async fn forge_facts(config: &Config, program: &Path, found: Option<String>) -> Vec<Fact> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let resolved = if program.components().count() > 1 {
-        program.to_owned()
-    } else {
-        std::env::split_paths(&config.path)
-            .map(|directory| directory.join(program))
-            .find(|candidate| {
-                candidate.metadata().is_ok_and(|metadata| {
-                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-                })
-            })
-            .unwrap_or_else(|| program.to_owned())
-    };
-    let protocol = command(config, program, ["config", "get", "git_protocol"])
-        .await
-        .ok()
-        .filter(|ran| ran.status == Some(0) && !ran.text.trim().is_empty())
-        .map(|ran| Fact::GitProtocol(ran.text.trim().to_owned()));
+/// Returns the version `found` and executable path for `program` under `config`.
+fn forge_facts(config: &Config, program: &Path, found: Option<String>) -> Vec<Fact> {
+    let resolved =
+        crate::gh::resolve_program(config, program).unwrap_or_else(|| program.to_owned());
     found
         .map(Fact::Version)
         .into_iter()
         .chain(std::iter::once(Fact::Program(resolved)))
-        .chain(protocol)
         .collect()
+}
+
+/// Returns `installed` with the optional global git protocol of `program` under `config`.
+/// Only successful stdout containing a supported transport becomes a fact.
+async fn with_git_protocol(config: &Config, program: &Path, installed: Outcome) -> Outcome {
+    let args = if program == config.glab {
+        vec!["config", "get", "git_protocol", "--global"]
+    } else {
+        vec!["config", "get", "git_protocol"]
+    };
+    let protocol = command(config, program, args)
+        .await
+        .ok()
+        .filter(|ran| ran.status == Some(0))
+        .map(|ran| ran.stdout.trim().to_owned())
+        .filter(|protocol| matches!(protocol.as_str(), "https" | "ssh"))
+        .map(Fact::GitProtocol);
+    Outcome {
+        facts: installed.facts.into_iter().chain(protocol).collect(),
+        ..installed
+    }
 }
 
 /// Returns the active github.com sign-in outcome under `config` from `gh auth status`.
@@ -472,6 +479,8 @@ async fn probed(shared: &Arc<Shared>) -> Vec<HarnessInfo> {
 /// A command check's command, once it ended.
 struct Ran {
     status: Option<i32>,
+    /// Standard output alone, trimmed to [`OUTPUT_MAX`].
+    stdout: String,
     /// Its standard output then its error output, trimmed to
     /// [`OUTPUT_MAX`].
     text: String,
@@ -518,6 +527,7 @@ where
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok(Ran {
         status: output.status.code(),
+        stdout: trimmed(String::from_utf8_lossy(&output.stdout).trim()),
         text: trimmed(text.trim()),
     })
 }
@@ -546,10 +556,13 @@ fn version(text: &str) -> Option<String> {
 async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outcome)> {
     let config = &shared.config;
     let installed = glab_installed(config, offer).await;
-    let signed_in = if installed.state == CheckState::Passed {
-        glab_signed_in(shared, probe).await
+    let (installed, signed_in) = if installed.state == CheckState::Passed {
+        tokio::join!(
+            with_git_protocol(config, &config.glab, installed),
+            glab_signed_in(shared, probe)
+        )
     } else {
-        installed.clone()
+        (installed.clone(), installed)
     };
     vec![
         (CheckId::GlabInstalled, installed),
@@ -577,7 +590,7 @@ async fn glab_installed(config: &Config, offer: Offer) -> Outcome {
         Ok(ran) if ran.status == Some(0) => {
             let found = version(&ran.text);
             if glab_supported(found.as_deref()) {
-                Outcome::passed(forge_facts(config, &config.glab, found).await)
+                Outcome::passed(forge_facts(config, &config.glab, found))
                     .with_output(Some(ran.text))
             } else {
                 Outcome::failed(

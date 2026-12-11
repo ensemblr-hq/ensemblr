@@ -72,6 +72,7 @@ fake_api() {
     exit 0
 }
 if [ "$1 $2 $3" = 'config get git_protocol' ]; then
+    if [ -f "$state/git-protocol.stderr" ]; then cat "$state/git-protocol.stderr" >&2; fi
     if [ -f "$state/git-protocol.fail" ]; then exit 1; fi
     if [ -f "$state/git-protocol" ]; then exec cat "$state/git-protocol"; fi
     printf '%s\n' https

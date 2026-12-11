@@ -253,7 +253,7 @@ fn tag(code: &impl Serialize, key: &str) -> String {
     }
 }
 
-/// Writes every check in `shared` to `out`, including safe facts and captured output.
+/// Writes `shared`'s checks and safe facts to `out`, omitting raw forge sign-in output.
 fn checks(out: &mut String, shared: &Shared) {
     let (report, output) = setup::snapshot(shared);
     line(out, "ready", report.ready);
@@ -292,7 +292,11 @@ fn checks(out: &mut String, shared: &Shared) {
                 _ => {}
             }
         }
-        if let Some(text) = output.get(&check.id) {
+        if !matches!(
+            check.id,
+            ensemblr_core::setup::CheckId::GhSignedIn | ensemblr_core::setup::CheckId::GlabSignedIn
+        ) && let Some(text) = output.get(&check.id)
+        {
             for printed in text.lines() {
                 let _ = writeln!(out, "    {printed}");
             }

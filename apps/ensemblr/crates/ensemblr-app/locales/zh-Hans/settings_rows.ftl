@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Ensemblr 为你运行的智能体程序。
 settings-rows-pane-environment = 所有智能体、运行脚本和终端可用的变量。
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = 设置工作区如何命名、推送和清理分支。
+settings-rows-pane-git = 设置 Git 托管平台，以及工作区如何命名、推送和清理分支。
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = 主题、颜色、动效、代码和终端。
@@ -621,11 +621,14 @@ settings-rows-forges-program = 可执行文件
 # The git protocol a forge CLI sets up, https or ssh.
 settings-rows-forges-protocol = Git 协议
 
-# A host the CLI is signed in to when it didn't name the user.
-settings-rows-forges-signed-in = 已登录
-
 # Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
 settings-rows-forges-token-stored = 令牌由 { $cli } 保存
 
 # Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
 settings-rows-forges-token-environment = 令牌来自 { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = 账户
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = 可选。设置后即可使用 { $forge } 项目。

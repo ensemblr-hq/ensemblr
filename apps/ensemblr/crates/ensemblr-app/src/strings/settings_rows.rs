@@ -660,8 +660,14 @@ pub(crate) mod forges {
     pub(crate) const PROGRAM: Msg = msg("settings-rows-forges-program");
     /// The CLI's global git protocol.
     pub(crate) const PROTOCOL: Msg = msg("settings-rows-forges-protocol");
-    /// A host signed in to with no user the CLI could name.
-    pub(crate) const SIGNED_IN: Msg = msg("settings-rows-forges-signed-in");
+    /// The label of a signed-in host's row.
+    pub(crate) const ACCOUNT: Msg = msg("settings-rows-forges-account");
+
+    /// What an unused forge says under its head in place of what its missing
+    /// CLI breaks: `forge` is its name.
+    pub(crate) fn optional(forge: &str) -> String {
+        tr_with("settings-rows-forges-optional", &[("forge", forge.into())])
+    }
 
     /// Where a token the CLI keeps itself lives: `cli` is `gh` or `glab`.
     pub(crate) fn token_stored(cli: &str) -> String {

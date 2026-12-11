@@ -138,9 +138,14 @@ async fn a_self_managed_account_alone_passes_without_a_project_on_gitlab_com() {
 #[tokio::test]
 async fn gitlab_installed_reports_program_version_and_optional_git_protocol() {
     use ensemblr_core::setup::{CheckId, CheckState, Fact};
-    for (value, failed) in [("ssh", false), ("", false), ("ssh", true)] {
+    for (value, failed) in [("ssh", false), ("", false), ("ftp", false), ("ssh", true)] {
         let fixture = Fixture::new();
         std::fs::write(fixture.glab.join("git-protocol"), value).unwrap();
+        std::fs::write(
+            fixture.glab.join("git-protocol.stderr"),
+            "configuration warning",
+        )
+        .unwrap();
         if failed {
             std::fs::write(fixture.glab.join("git-protocol.fail"), "").unwrap();
         }
@@ -159,12 +164,14 @@ async fn gitlab_installed_reports_program_version_and_optional_git_protocol() {
                 .any(|fact| matches!(fact, Fact::Program(path) if path.ends_with("glab")))
         );
         assert_eq!(
-            installed
-                .facts
-                .iter()
-                .any(|fact| matches!(fact, Fact::GitProtocol(protocol) if protocol == "ssh")),
-            !failed && !value.is_empty()
+            installed.facts.iter().find_map(|fact| match fact {
+                Fact::GitProtocol(protocol) => Some(protocol.as_str()),
+                _ => None,
+            }),
+            (!failed && value == "ssh").then_some("ssh")
         );
+        let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+        assert!(log.contains("config get git_protocol --global"), "{log}");
     }
 }
 

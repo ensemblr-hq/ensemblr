@@ -31,6 +31,15 @@ struct GitPane {
 }
 
 impl std::fmt::Debug for GitPane {
+    /// Names the pane and leaves out its form and subscription.
+    ///
+    /// # Arguments
+    ///
+    /// * `f`: the formatter written to.
+    ///
+    /// # Returns
+    ///
+    /// The formatter's result.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GitPane").finish_non_exhaustive()
     }

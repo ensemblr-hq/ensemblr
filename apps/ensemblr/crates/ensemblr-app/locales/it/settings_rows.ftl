@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = I programmi per agenti che Ensemblr esegue per te
 settings-rows-pane-environment = Le variabili che ricevono tutti gli agenti, gli script di esecuzione e i terminali.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Come gli spazi di lavoro danno il nome ai branch, ne eseguono il push e li ripuliscono.
+settings-rows-pane-git = Le tue piattaforme Git e come gli spazi di lavoro danno il nome ai branch, ne eseguono il push e li ripuliscono.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Tema, colore, animazioni, codice e terminale.
@@ -638,11 +638,15 @@ settings-rows-forges-program = Eseguibile
 # The git protocol a forge CLI sets up, https or ssh.
 settings-rows-forges-protocol = Protocollo Git
 
-# A host the CLI is signed in to when it didn't name the user.
-settings-rows-forges-signed-in = Accesso effettuato
-
 # Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
 settings-rows-forges-token-stored = Token conservato da { $cli }
 
 # Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
 settings-rows-forges-token-environment = Token da { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+# Same as English.
+settings-rows-forges-account = Account
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Facoltativo. Configuralo per lavorare con i progetti { $forge }.

@@ -38,6 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             diagnostics_github_only,
         ),
         scene("onboarding-forge-both-ready", wizard_both_ready),
+        scene("onboarding-forge-one-folded", wizard_one_folded),
     ]
 }
 
@@ -241,12 +242,29 @@ fn wizard_both_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     )
 }
 
+/// The wizard's forge step with GitHub ready and GitLab folded behind its
+/// "Set up GitLab too" button.
+fn wizard_one_folded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        report(github_only()),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{both_ready, report};
     use crate::model::onboarding::forge_quiet;
     use ensemblr_core::forge::Forge;
 
+    /// Both forges ready: neither folds behind a button.
     #[test]
     fn the_fixture_with_both_ready_folds_neither() {
         let report = report(both_ready());

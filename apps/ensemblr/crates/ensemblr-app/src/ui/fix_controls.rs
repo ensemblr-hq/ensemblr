@@ -37,13 +37,35 @@ pub(crate) fn controls(plan: &Plan, key: &str, cx: &App) -> Option<AnyElement> {
 /// [`controls`], with the main way's button the primary when `primary`: for
 /// a place where starting it is the one thing to do.
 pub(crate) fn controls_for(plan: &Plan, key: &str, primary: bool, cx: &App) -> Option<AnyElement> {
+    controls_in(plan, key, (primary, Vec::new()), cx)
+}
+
+/// [`controls`] with `extra` buttons in the row of ways to start an Install:
+/// another choice for the same need, such as a page of instructions, shaped
+/// like the ways beside it. They draw only for a plan that offers ways.
+pub(crate) fn controls_with(
+    plan: &Plan,
+    key: &str,
+    extra: Vec<Button>,
+    cx: &App,
+) -> Option<AnyElement> {
+    controls_in(plan, key, (false, extra), cx)
+}
+
+/// What [`controls_for`] and [`controls_with`] draw.
+fn controls_in(
+    plan: &Plan,
+    key: &str,
+    (primary, extra): (bool, Vec<Button>),
+    cx: &App,
+) -> Option<AnyElement> {
     match plan {
         Plan::Taken => None,
         Plan::Offer {
             program,
             kind,
             choices,
-        } => Some(offer(*program, *kind, choices, (key, primary), cx)),
+        } => Some(offer(*program, *kind, choices, (key, primary), extra, cx)),
         Plan::Terminal { hosts } => Some(terminal_hosts(hosts, key, cx)),
         Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
     }
@@ -117,6 +139,7 @@ fn offer(
     kind: FixKind,
     choices: &[Choice],
     (key, primary): (&str, bool),
+    extra: Vec<Button>,
     cx: &App,
 ) -> AnyElement {
     let buttons = choices.iter().enumerate().map(|(n, choice)| {
@@ -141,7 +164,13 @@ fn offer(
     v_flex()
         .gap_1()
         .pt_0p5()
-        .child(h_flex().flex_wrap().gap_2().children(buttons))
+        .child(
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .children(buttons)
+                .children(extra),
+        )
         .children(choices.first().map(|main| says(&main.says, cx)))
         .into_any_element()
 }

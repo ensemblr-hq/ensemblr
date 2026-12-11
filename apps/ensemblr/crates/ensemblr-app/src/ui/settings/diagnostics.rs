@@ -94,19 +94,15 @@ impl std::fmt::Debug for DiagnosticsPane {
 
 impl DiagnosticsPane {
     /// The checks: each with its fixes and Retry, B's rows. The two forges'
-    /// rows are their own section after the others: GitHub and GitLab are
-    /// equals, and one forge ready is enough. One Check all again sits by the
-    /// Setup heading; each row that isn't Ready keeps its own.
+    /// rows are their own section, first, so both forges' state shows
+    /// without scrolling: GitHub and GitLab are equals, and one forge ready
+    /// is enough. A sign-in row waits while its CLI isn't installed, and the
+    /// ready forge leads. One Check all again sits by the Setup heading; each
+    /// row that isn't Ready keeps its own.
     /// `own`: the rows are this computer's Environment's, where an Install
     /// and a Sign-in run by their buttons.
     fn checks(own: bool, cx: &App) -> Vec<AnyElement> {
         let report = setup_report(cx);
-        let (forges, setup): (Vec<_>, Vec<_>) = report
-            .as_ref()
-            .map(crate::model::setup::shown)
-            .unwrap_or_default()
-            .into_iter()
-            .partition(|check| crate::model::setup::is_forge_check(check.id));
         let rows_of = |checks: Vec<&ensemblr_core::setup::Check>| -> Vec<AnyElement> {
             checks
                 .into_iter()
@@ -127,21 +123,18 @@ impl DiagnosticsPane {
                 section(words::SETUP.get(), None, group(vec![checking], cx), cx).into_any_element(),
             ];
         };
+        let (mut forges, setup): (Vec<_>, Vec<_>) = crate::model::setup::shown(report)
+            .into_iter()
+            .partition(|check| crate::model::setup::is_forge_check(check.id));
+        let order = crate::model::onboarding::forge_checks(report);
+        forges.retain(|check| !crate::model::forges::hidden(report, check.id));
+        forges.sort_by_key(|check| order.iter().position(|id| *id == check.id));
         let line = if report.ready {
             words::READY.get()
         } else {
             words::NOT_READY.get()
         };
-        let mut sections = vec![
-            section_with_action(
-                words::SETUP.get(),
-                Some(line),
-                crate::ui::setup::check_all(&report.checks),
-                group(rows_of(setup), cx),
-                cx,
-            )
-            .into_any_element(),
-        ];
+        let mut sections = Vec::new();
         if !forges.is_empty() {
             sections.push(
                 section(
@@ -153,6 +146,16 @@ impl DiagnosticsPane {
                 .into_any_element(),
             );
         }
+        sections.push(
+            section_with_action(
+                words::SETUP.get(),
+                Some(line),
+                crate::ui::setup::check_all(&report.checks),
+                group(rows_of(setup), cx),
+                cx,
+            )
+            .into_any_element(),
+        );
         sections
     }
 

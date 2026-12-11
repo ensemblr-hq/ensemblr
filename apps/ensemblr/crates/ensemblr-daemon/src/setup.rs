@@ -377,8 +377,8 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
 }
 
 /// Starts new runs of `ids` for `shared`, returning their run numbers.
-/// Successful GitLab evidence stays visible until its replacement arrives,
-/// preserving forge readiness and account discovery during a host recheck.
+/// Successful evidence for both forges stays visible until its replacement arrives,
+/// preserving forge readiness and account discovery during a recheck.
 fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
     let hosts = ids
         .contains(&CheckId::GlabSignedIn)
@@ -393,8 +393,13 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
         inner.runs.insert(*id, run);
         runs.insert(*id, run);
         if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id)
-            && (!matches!(id, CheckId::GlabInstalled | CheckId::GlabSignedIn)
-                || !check.state.passes())
+            && (!matches!(
+                id,
+                CheckId::GhInstalled
+                    | CheckId::GhSignedIn
+                    | CheckId::GlabInstalled
+                    | CheckId::GlabSignedIn
+            ) || !check.state.passes())
         {
             check.state = CheckState::Running;
         }
@@ -530,6 +535,47 @@ esac
         })
         .await
         .unwrap_or_else(|_| panic!("GitHub sign-in never read {state:?}"));
+    }
+
+    /// Checks both forge pairs retain passing evidence when their next runs begin.
+    #[tokio::test]
+    async fn ready_forges_stay_ready_during_rechecks() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            gh: top.path().join("missing-gh"),
+            glab: top.path().join("missing-glab"),
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs")))
+        })
+        .unwrap();
+        gh_sign_in_reads(&shared, CheckState::Failed(CheckProblem::GhMissing)).await;
+        let ids = [
+            CheckId::GhInstalled,
+            CheckId::GhSignedIn,
+            CheckId::GlabInstalled,
+            CheckId::GlabSignedIn,
+        ];
+        {
+            let mut inner = shared.settings.setup.lock();
+            for check in inner
+                .checks
+                .iter_mut()
+                .filter(|check| ids.contains(&check.id))
+            {
+                check.state = CheckState::Passed;
+            }
+        }
+        super::begin(&shared, &ids);
+        let (report, _) = snapshot(&shared);
+        assert!(report.forge_ready);
+        assert!(
+            report
+                .checks
+                .iter()
+                .filter(|check| ids.contains(&check.id))
+                .all(|check| check.state == CheckState::Passed)
+        );
+        shared.close();
     }
 
     #[tokio::test(flavor = "multi_thread")]
