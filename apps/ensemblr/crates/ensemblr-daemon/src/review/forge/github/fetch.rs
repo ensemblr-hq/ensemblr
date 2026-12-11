@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use ensemblr_core::BranchName;
+use ensemblr_core::forge::ForgeRepo;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{Check, ForgeComment, ForgeThread, PrSnapshot, PrState};
@@ -133,7 +134,9 @@ fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
 }
 
 /// Reads GitHub repository metadata using the GitHub CLI from `config`.
-/// Targets `slug` on github.com or uses the checkout default at `root`.
+/// Targets `forge` on its own host (github.com or an Enterprise server), or
+/// uses the checkout default at `root` when none is named; the repository
+/// returned keeps the host gh reports.
 ///
 /// # Errors
 ///
@@ -141,9 +144,9 @@ fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
 pub(in crate::review) async fn repo_view(
     config: &Config,
     root: &Path,
-    slug: Option<&str>,
+    forge: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
-    let repository = slug.map(|slug| format!("github.com/{slug}"));
+    let repository = forge.map(ForgeRepo::host_path);
     let fields = "nameWithOwner,url,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed";
     let args = ["repo", "view"]
         .into_iter()
@@ -173,7 +176,7 @@ pub(in crate::review) async fn pr_view(
     repo: &Repo,
     branch: &BranchName,
 ) -> Result<Option<PrSnapshot>, Failure> {
-    let slug = repo.slug();
+    let slug = repo.target();
     let args = [
         "pr",
         "view",
@@ -232,7 +235,7 @@ pub(in crate::review) async fn pr_checks(
     number: u64,
     required: bool,
 ) -> Result<Vec<Check>, Failure> {
-    let (number, slug) = (number.to_string(), repo.slug());
+    let (number, slug) = (number.to_string(), repo.target());
     let mut args = vec![
         "pr",
         "checks",
@@ -277,6 +280,8 @@ pub(in crate::review) async fn threads(
     let args = [
         "api",
         "graphql",
+        "--hostname",
+        &repo.forge.host,
         "--paginate",
         "-f",
         &query,
@@ -291,7 +296,7 @@ pub(in crate::review) async fn threads(
     let json = output(ran, ReviewGh::ApiGraphql)?;
     let (mut threads, more) = read(parse::threads(&json), ReviewGh::ApiGraphql)?;
     for rest in more {
-        let comments = thread_comments(config, &rest).await?;
+        let comments = thread_comments(config, &repo.forge.host, &rest).await?;
         if let Some(thread) = threads.get_mut(rest.at) {
             thread.comments.extend(comments);
         }
@@ -303,6 +308,7 @@ pub(in crate::review) async fn threads(
 /// them.
 async fn thread_comments(
     config: &Config,
+    host: &str,
     rest: &parse::MoreComments,
 ) -> Result<Vec<ForgeComment>, Failure> {
     let query = format!("query={THREAD_COMMENTS_QUERY}");
@@ -313,6 +319,8 @@ async fn thread_comments(
     let args = [
         "api",
         "graphql",
+        "--hostname",
+        host,
         "--paginate",
         "-f",
         &query,
@@ -337,13 +345,16 @@ pub(in crate::review) async fn deployment(
         repo.owner(),
         repo.name()
     );
-    let ran = run::gh(config, None, ["api", &path], ReviewGh::ApiDeployments).await?;
+    let host = repo.forge.host.as_str();
+    let args = ["api", "--hostname", host, &path];
+    let ran = run::gh(config, None, args, ReviewGh::ApiDeployments).await?;
     let json = output(ran, ReviewGh::ApiDeployments)?;
     let Some(statuses) = parse::deployment_statuses(&json) else {
         return Ok(None);
     };
     let path = format!("{statuses}?per_page=5");
-    let ran = run::gh(config, None, ["api", &path], ReviewGh::ApiDeployments).await?;
+    let args = ["api", "--hostname", host, &path];
+    let ran = run::gh(config, None, args, ReviewGh::ApiDeployments).await?;
     let json = output(ran, ReviewGh::ApiDeployments)?;
     Ok(parse::deployment_url(&json))
 }
@@ -358,7 +369,7 @@ pub(in crate::review) async fn pr_merge(
     method: MergeMethod,
     admin: bool,
 ) -> Result<Ran, Failure> {
-    let (number, slug, head) = (number.to_string(), repo.slug(), head.to_string());
+    let (number, slug, head) = (number.to_string(), repo.target(), head.to_string());
     let method = match method {
         MergeMethod::Squash => "--squash",
         MergeMethod::Merge => "--merge",
@@ -387,7 +398,7 @@ pub(in crate::review) async fn pr_ready(
     repo: &Repo,
     number: u64,
 ) -> Result<(), Failure> {
-    let (number, slug) = (number.to_string(), repo.slug());
+    let (number, slug) = (number.to_string(), repo.target());
     let args = ["pr", "ready", &number, "--repo", &slug];
     let ran = run::gh(config, Some(dir), args, ReviewGh::PrReady).await?;
     output(ran, ReviewGh::PrReady).map(|_| ())
@@ -401,7 +412,7 @@ pub(in crate::review) async fn pr_edit_base(
     number: u64,
     base: &str,
 ) -> Result<(), Failure> {
-    let (number, slug) = (number.to_string(), repo.slug());
+    let (number, slug) = (number.to_string(), repo.target());
     let args = ["pr", "edit", &number, "--repo", &slug, "--base", base];
     let ran = run::gh(config, Some(dir), args, ReviewGh::PrEdit).await?;
     output(ran, ReviewGh::PrEdit).map(|_| ())

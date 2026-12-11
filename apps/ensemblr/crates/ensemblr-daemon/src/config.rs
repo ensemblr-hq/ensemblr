@@ -28,7 +28,7 @@ pub(crate) const LOGIN_REREAD: Duration = Duration::from_secs(10);
 /// The variables the forge CLIs take their token, host and configuration
 /// from (ADR 0240). Every value is a secret: none is logged, shown or
 /// stored outside [`LoginEnvironment`].
-pub(crate) const FORGE_VARIABLES: [&str; 15] = [
+pub(crate) const FORGE_VARIABLES: [&str; 18] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
@@ -40,9 +40,12 @@ pub(crate) const FORGE_VARIABLES: [&str; 15] = [
     "OAUTH_TOKEN",
     "GITLAB_HOST",
     "GITLAB_URI",
+    "GITLAB_URL",
     "GL_HOST",
     "GITLAB_API_HOST",
     "GITLAB_API_PROTOCOL",
+    "GLAB_API_PROTOCOL",
+    "API_PROTOCOL",
     "GLAB_CONFIG_DIR",
 ];
 
@@ -139,7 +142,9 @@ impl LoginEnvironment {
     /// Takes the forge variables `environment` sets, replacing the ones
     /// kept. An empty `environment` is a read that failed and changes
     /// nothing; a variable it doesn't set, or sets empty or not as text, is
-    /// no longer kept, so the child inherits the daemon's.
+    /// no longer kept. A shell family replaces that forge's entire inherited
+    /// family when it contains any tracked variable; credentials and authority
+    /// are never borrowed across sources.
     pub(crate) fn adopt(&self, environment: &ShellEnvironment) {
         if environment.is_empty() {
             return;

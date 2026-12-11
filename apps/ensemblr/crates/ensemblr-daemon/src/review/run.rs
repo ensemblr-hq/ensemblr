@@ -186,8 +186,9 @@ where
         .into_iter()
         .map(|arg| arg.as_ref().to_owned())
         .collect();
-    let target = github_target(config, dir, &args).await;
     let mut started = spawn::command(config, &config.gh);
+    let default_host = command_default_host(&started);
+    let target = github_target(config, dir, &args, &default_host).await;
     crate::gh::scope_tokens(config, &mut started, target.as_deref());
     started.args(args);
     if let Some(dir) = dir {
@@ -196,20 +197,49 @@ where
     with_patience(patience, started).await
 }
 
+/// The GitHub host `command` would reach by default: the `GH_HOST` the
+/// command itself was built with (set, or removed for github.com), else the
+/// daemon's own environment, else github.com. Reading the built command keeps
+/// the host and the token scoping on one snapshot.
+fn command_default_host(command: &Command) -> String {
+    let set = command
+        .as_std()
+        .get_envs()
+        .find(|(name, _)| name.to_str() == Some("GH_HOST"));
+    match set {
+        Some((_, Some(host))) => host.to_string_lossy().into_owned(),
+        Some((_, None)) => "github.com".to_owned(),
+        None => std::env::var("GH_HOST").unwrap_or_else(|_| "github.com".to_owned()),
+    }
+}
+
+/// The host a repository operand names: the authority of a URL or scp
+/// address, the first segment of `host/owner/name`, else `default_host` for
+/// a bare `owner/name`.
+fn operand_host(repo: &str, default_host: &str) -> String {
+    if repo.contains("://") || repo.contains('@') {
+        return ensemblr_core::project_key::authority_and_path(repo)
+            .map_or_else(|| default_host.to_owned(), |(host, _)| host);
+    }
+    let mut segments = repo.split('/');
+    match (segments.next(), segments.count()) {
+        (Some(host), count) if count >= 2 => host.to_owned(),
+        _ => default_host.to_owned(),
+    }
+}
+
 /// Resolves `args`' GitHub authority, reading `dir`'s origin only for checkout
-/// calls. Uses `config` for git and the default host; returns no host when an
-/// address cannot be classified, so environment tokens cannot cross SSH aliases.
+/// calls. A `repo view` that names its repository positionally is explicit, so
+/// origin never overrides it. Uses `config` for git and `default_host` for
+/// operands that name none; returns no host when an address cannot be
+/// classified, so environment tokens cannot cross SSH aliases.
 async fn github_target(
     config: &Config,
     dir: Option<&Path>,
     args: &[std::ffi::OsString],
+    default_host: &str,
 ) -> Option<String> {
-    let mut default_host = std::env::var("GH_HOST").unwrap_or_else(|_| "github.com".to_owned());
-    config.login.for_each(|name, value| {
-        if name == "GH_HOST" {
-            value.clone_into(&mut default_host);
-        }
-    });
+    let default_host = default_host.to_owned();
     if let Some(pair) = args.windows(2).find(|pair| pair[0] == "--hostname") {
         return pair[1].to_str().map(str::to_owned);
     }
@@ -217,11 +247,14 @@ async fn github_target(
         .windows(2)
         .find(|pair| pair[0] == "--repo" || pair[0] == "-R")
     {
-        let repo = pair[1].to_str()?;
-        return Some(
-            ensemblr_core::project_key::authority_and_path(repo)
-                .map_or(default_host.clone(), |(host, _)| host),
-        );
+        return Some(operand_host(pair[1].to_str()?, &default_host));
+    }
+    if let [first, second, target, ..] = args
+        && first == "repo"
+        && second == "view"
+        && let Some(target) = target.to_str().filter(|target| !target.starts_with('-'))
+    {
+        return Some(operand_host(target, &default_host));
     }
     if args
         .first()
@@ -273,9 +306,9 @@ mod tests {
 
     use super::*;
 
-    /// Verifies GitHub processes with an explicit target cannot inherit another host's token.
+    /// Lets gh route public credentials independently of the explicit target.
     #[tokio::test]
-    async fn github_tokens_never_cross_authorities() {
+    async fn github_public_tokens_retain_native_cli_routing() {
         use std::os::unix::fs::PermissionsExt as _;
         let temp = tempfile::tempdir().unwrap();
         let gh = temp.path().join("gh");
@@ -296,11 +329,73 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(other.stdout, b"unset");
+        assert_eq!(other.stdout, b"fake-token");
         let own = gh_ran(&config, None, ["api", "user", "--hostname", "github.com"])
             .await
             .unwrap();
         assert_eq!(own.stdout, b"fake-token");
+    }
+
+    /// A `repo view` naming its repository positionally is scoped to that host, not to origin's.
+    #[tokio::test]
+    async fn an_explicit_repo_view_target_beats_origin() {
+        let config = Config::new(ensemblr_core::paths::Places::under(Path::new(
+            "/nonexistent",
+        )));
+        let args = |words: &[&str]| -> Vec<std::ffi::OsString> {
+            words.iter().map(std::ffi::OsString::from).collect()
+        };
+        let dir = Path::new("/nonexistent");
+        assert_eq!(
+            github_target(
+                &config,
+                Some(dir),
+                &args(&["repo", "view", "github.com/o/r"]),
+                "github.com",
+            )
+            .await,
+            Some("github.com".to_owned())
+        );
+        assert_eq!(
+            github_target(
+                &config,
+                Some(dir),
+                &args(&["repo", "view", "ghe.example.test/o/r"]),
+                "github.com",
+            )
+            .await,
+            Some("ghe.example.test".to_owned())
+        );
+        assert_eq!(
+            github_target(
+                &config,
+                Some(dir),
+                &args(&["repo", "view", "--json", "name"]),
+                "github.com",
+            )
+            .await,
+            None
+        );
+        assert_eq!(
+            github_target(
+                &config,
+                None,
+                &args(&["pr", "view", "x", "--repo", "ghe.example.test/o/r"]),
+                "github.com",
+            )
+            .await,
+            Some("ghe.example.test".to_owned())
+        );
+        assert_eq!(
+            github_target(
+                &config,
+                None,
+                &args(&["pr", "view", "x", "--repo", "o/r"]),
+                "corp.example.test",
+            )
+            .await,
+            Some("corp.example.test".to_owned())
+        );
     }
 
     #[tokio::test]

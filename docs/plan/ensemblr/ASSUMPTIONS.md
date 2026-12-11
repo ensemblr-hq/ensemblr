@@ -4076,3 +4076,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **ADR:** 0239.
 
 - Council round 3: explicit clone addresses keep the exact transport and port through git; HTTPS uses a signed-in forge CLI only as a per-command credential helper, while path forms use the host-selected CLI. All clones allow HTTPS and SSH only. Environment tokens are scoped to their login host (GitLab/GitHub defaults when unset); unknown checkout authorities use stored credentials. Workspace settings and remote govern review suppression and cached snapshot relevance (ADR 0244).
+
+### 2026-12-11 · Host/path clone contract and credential authority (phase 28, council round 4)
+
+- **Decision:** chosen without the user: listed repositories and typed paths use additive `CloneHostedProject { host, repository, destination }`; explicit URLs and scp addresses keep `CloneProject`. Each command resolves forge credentials from one environment snapshot. GitLab tokens require a matching effective API authority; gh retains its own public and Enterprise token rules. HTTPS clone helpers are URL-scoped. Review snapshots, deployments and checking state share one accepted repository/PR identity; watcher changes invalidate cached resolution (ADR 0244).

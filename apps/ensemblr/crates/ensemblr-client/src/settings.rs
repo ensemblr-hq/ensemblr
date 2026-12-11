@@ -430,14 +430,22 @@ impl Client {
         destination: Option<PathBuf>,
         mut log: impl FnMut(CloneLine),
     ) -> Result<ProjectInfo, ClientError> {
-        let response = self.connection().await?.request_with_updates(
-            Request::CloneHostedProject { host, repository, destination },
-            |update| {
-                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
-                    log(line);
-                }
-            },
-        ).await?;
+        let response = self
+            .connection()
+            .await?
+            .request_with_updates(
+                Request::CloneHostedProject {
+                    host,
+                    repository,
+                    destination,
+                },
+                |update| {
+                    if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                        log(line);
+                    }
+                },
+            )
+            .await?;
         match response {
             Response::Project { project } => Ok(project),
             _ => Err(ClientError::Unexpected),

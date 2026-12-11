@@ -31,7 +31,7 @@ pub(in crate::review) async fn repo_view(
     forge: &ForgeRepo,
 ) -> Result<Repo, Failure> {
     match forge.forge {
-        Forge::Github => github::fetch::repo_view(config, root, Some(&forge.path)).await,
+        Forge::Github => github::fetch::repo_view(config, root, Some(forge)).await,
         Forge::Gitlab => gitlab::fetch::repo_view(config, root, forge).await,
     }
 }

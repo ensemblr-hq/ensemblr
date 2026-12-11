@@ -121,13 +121,14 @@ async fn glab_secret(
         status: None,
     };
     let mut command = crate::spawn::command(config, &config.glab);
-    crate::glab::scope_tokens(
+    crate::glab::scope_api_tokens(
         config,
         &mut command,
         args.windows(2)
             .find(|pair| matches!(pair[0], "--hostname" | "--host"))
             .map(|pair| pair[1]),
-    );
+    )
+    .await;
     command
         .args(args)
         .kill_on_drop(true)
@@ -169,25 +170,13 @@ async fn glab_token(
     config: &crate::config::Config,
     host: &str,
 ) -> Result<(String, bool, bool), Failure> {
-    let effective = |name: &str| {
-        let mut value = std::env::var(name).ok();
-        config.login.for_each(|key, adopted| {
-            if key == name {
-                value = Some(adopted.to_owned());
-            }
-        });
-        value
-    };
-    let token_host = effective("GITLAB_HOST").unwrap_or_else(|| "gitlab.com".into());
-    let token_host = token_host
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_end_matches('/');
-    if token_host.eq_ignore_ascii_case(host) {
-        for name in ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] {
-            if let Some(token) = effective(name).filter(|token| !token.trim().is_empty()) {
-                return Ok((token, true, name == "OAUTH_TOKEN"));
-            }
+    let mut snapshot = crate::spawn::command(config, &config.glab);
+    crate::glab::scope_api_tokens(config, &mut snapshot, Some(host)).await;
+    for name in ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] {
+        if let Some(token) =
+            crate::spawn::forge_value(&snapshot, name).filter(|token| !token.trim().is_empty())
+        {
+            return Ok((token, true, name == "OAUTH_TOKEN"));
         }
     }
     if let Ok(token) = glab_secret(config, &["config", "get", "token", "--host", host], None).await

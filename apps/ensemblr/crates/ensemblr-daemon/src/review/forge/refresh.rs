@@ -18,7 +18,9 @@ use tokio::time::Instant;
 
 use super::facts::{self, Facts};
 use super::lanes::Lane;
-use super::monitor::{Awaiting, Extra, Known, Negative, RemoteRef, Scope, Watched};
+use super::monitor::{
+    Awaiting, ConfigStamp, Extra, Known, Negative, RemoteCache, RemoteRef, Scope, Watched,
+};
 use super::store::{self, Repo};
 use super::{fetch, view};
 use crate::review::feeds::Topic;
@@ -113,13 +115,23 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
 
 /// Keeps what the probes need to know of `facts`' Workspace: its Project,
 /// its branch, its repository as its remote's address says and whether it
-/// has an upstream.
+/// has an upstream. Only a successful remote read is remembered; a failed
+/// one leaves the last verified address in place.
 pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstream: bool) {
-    let remote = remote_of(shared, facts).await;
+    let stamp = config_stamp(facts).await;
+    let read = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote).await;
+    let remote = read.as_ref().ok().cloned().flatten();
     let forge = remote
         .as_deref()
         .and_then(|url| crate::forge::classify_url(shared, url, setting(facts)));
     shared.review.forge.inner.with(facts.workspace, |watched| {
+        if read.is_ok() {
+            watched.remote_cache = Some(RemoteCache {
+                name: facts.remote.clone(),
+                config: stamp,
+                url: remote.clone(),
+            });
+        }
         watched.remote_url = remote;
         watched.scope = Some(Scope {
             project: facts.project,
@@ -205,6 +217,15 @@ pub(super) async fn repo_for(
         Some(_) => None,
         None => remote_of(shared, facts).await,
     };
+    if asked.is_none()
+        && inner.with(facts.workspace, |watched| {
+            watched.negative.as_ref().is_some_and(|negative| {
+                negative.setting == setting(facts) && negative.remote == source
+            })
+        })
+    {
+        return Err(Failure::Review(ReviewFailure::NotGithub));
+    }
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
     if let Some(Known::Forge {
         repo,
@@ -455,6 +476,7 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
                 .is_some_and(|old| old.pr.url != snapshot.pr.url)
             {
                 watched.carried = None;
+                watched.deployment = None;
             }
             snapshot.mergeable = pr::carry_mergeable(watched.carried.as_ref(), snapshot, now);
             if seen != Mergeable::Unknown {
@@ -474,6 +496,9 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
             {
                 watched.awaiting = None;
             }
+        }
+        if snapshot.is_none() {
+            watched.deployment = None;
         }
         watched.stored.snapshot.clone_from(&snapshot);
         watched.stored.fetched_at = Some(now);
@@ -666,11 +691,19 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
 }
 
 /// Drops `project`'s cached repository answer in `shared`, and the negative
-/// lookup state of each of its Workspaces, so the next lookup asks again.
+/// lookup state and remembered remote address of each of its Workspaces, so
+/// the next lookup asks again.
 pub(in crate::review) fn forget_repo(shared: &Shared, project: ProjectId) {
     let mut state = lock(&shared.review.forge.inner.state);
     state.repos.remove(&project);
     for watched in state.watched.values_mut() {
+        if watched
+            .scope
+            .as_ref()
+            .is_none_or(|scope| scope.project == project)
+        {
+            watched.remote_cache = None;
+        }
         if watched
             .scope
             .as_ref()
@@ -679,6 +712,84 @@ pub(in crate::review) fn forget_repo(shared: &Shared, project: ProjectId) {
             watched.negative = None;
         }
     }
+}
+
+/// The stamp of the git `config` shared by `facts`' worktree, found through
+/// the repository's own common directory (a worktree's `.git` is a file), as
+/// a second guard beside the watcher; `None` when it can't be read or pulls
+/// in other files (`include`, `includeIf`), or doesn't hold the selected
+/// remote's own section (so its address may come from a global config), whose
+/// changes it can't see; nothing is remembered against it then.
+async fn config_stamp(facts: &Facts) -> Option<ConfigStamp> {
+    let (worktree, remote) = (facts.worktree.clone(), facts.remote.clone());
+    tokio::task::spawn_blocking(move || {
+        let repo = crate::git::read::open(&worktree).ok()?;
+        let path = repo.common_dir().join("config");
+        let meta = std::fs::metadata(&path).ok()?;
+        let text = std::fs::read_to_string(&path).ok()?;
+        let lower = text.to_ascii_lowercase();
+        let section = format!("[remote \"{remote}\"]");
+        let local_url = text
+            .lines()
+            .skip_while(|line| line.trim() != section)
+            .skip(1)
+            .take_while(|line| !line.trim_start().starts_with('['))
+            .any(|line| {
+                line.trim_start()
+                    .split_once('=')
+                    .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("url"))
+            });
+        if lower.contains("[include") || !local_url {
+            return None;
+        }
+        Some((meta.modified().ok()?, meta.len()))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Drops `workspace`'s remembered remote address in `shared`, because its
+/// refs or configuration may have changed under the watcher.
+pub(in crate::review) fn forget_remote(shared: &Shared, workspace: WorkspaceId) {
+    shared
+        .review
+        .forge
+        .inner
+        .with(workspace, |watched| watched.remote_cache = None);
+}
+
+/// `facts`' selected remote's raw address in `shared`, from the address
+/// remembered for its name when there is one, else read from git and
+/// remembered. A read failure is returned and remembers nothing.
+///
+/// # Errors
+///
+/// The git failure when the remote can't be read.
+pub(super) async fn remembered_remote(
+    shared: &Shared,
+    facts: &Facts,
+) -> Result<Option<String>, Failure> {
+    let stamp = config_stamp(facts).await;
+    let hit = shared.review.forge.inner.with(facts.workspace, |watched| {
+        watched
+            .remote_cache
+            .as_ref()
+            .filter(|cache| cache.name == facts.remote && stamp.is_some() && cache.config == stamp)
+            .map(|cache| cache.url.clone())
+    });
+    if let Some(url) = hit {
+        return Ok(url);
+    }
+    let url = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote).await?;
+    shared.review.forge.inner.with(facts.workspace, |watched| {
+        watched.remote_cache = Some(RemoteCache {
+            name: facts.remote.clone(),
+            config: stamp,
+            url: url.clone(),
+        });
+    });
+    Ok(url)
 }
 
 /// Whether `watched`, the Workspace of `facts`, found no forge under the
@@ -726,6 +837,49 @@ mod tests {
     use super::{Negative, Scope, Watched, facts, lock, repo, store};
     use crate::review::forge::fixture::{World, git};
     use ensemblr_core::forge::ForgeSetting;
+
+    /// A new pull request number in the same repository drops the old deployment preview.
+    #[tokio::test]
+    async fn a_new_pull_request_number_drops_the_old_deployment() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let mut snapshot = super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let inner = &world.shared.review.forge.inner;
+        inner.with(world.workspace, |watched| {
+            watched.deployment = Some("https://old.example.test".to_owned());
+        });
+        let same = super::Fetched {
+            snapshot: Some(snapshot.clone()),
+            ..Default::default()
+        };
+        super::apply(&world.shared, &facts, same).await;
+        assert!(
+            inner
+                .with(world.workspace, |watched| watched.deployment.clone())
+                .is_some()
+        );
+        snapshot.pr.number += 1;
+        snapshot.pr.url = ensemblr_core::forge::change_url(
+            &ensemblr_core::forge::ForgeRepo::new(
+                ensemblr_core::forge::Forge::Github,
+                "github.com",
+                "octocat/demo",
+            ),
+            snapshot.pr.number,
+        );
+        let next = super::Fetched {
+            snapshot: Some(snapshot),
+            ..Default::default()
+        };
+        super::apply(&world.shared, &facts, next).await;
+        assert_eq!(
+            inner.with(world.workspace, |watched| watched.deployment.clone()),
+            None
+        );
+    }
 
     /// A head race preserves the good snapshot and schedules a complete refresh without a CLI failure.
     #[tokio::test]

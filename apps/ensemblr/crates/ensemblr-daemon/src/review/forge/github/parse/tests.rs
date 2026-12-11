@@ -113,6 +113,20 @@ fn a_repository_reads_from_repo_view_with_its_methods_squash_first() {
     assert!(super::repo(br#"{"url":"x"}"#).is_none());
 }
 
+#[test]
+fn an_enterprise_repository_keeps_the_host_gh_reports() {
+    let json = br#"{"nameWithOwner":"acme/demo","url":"https://ghe.example.test/acme/demo"}"#;
+
+    let repo = repo(json).unwrap();
+
+    assert_eq!(repo.forge.host, "ghe.example.test");
+    assert_eq!(repo.target(), "ghe.example.test/acme/demo");
+    assert_eq!(
+        super::repo(br#"{"nameWithOwner":"o/r"}"#).unwrap().target(),
+        "github.com/o/r"
+    );
+}
+
 const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"isOutdated":false,"path":"src/login.rs","line":12,"originalLine":10,"diffSide":"RIGHT","comments":{"nodes":[{"author":{"login":"hubot"},"body":"Rename this.","url":"https://github.com/octocat/demo/pull/7#discussion_r1801","createdAt":"2026-10-20T09:12:44Z"}]}},{"isResolved":true,"isOutdated":true,"path":"src/old.rs","line":null,"originalLine":3,"diffSide":"LEFT","comments":{"nodes":[{"author":null,"body":"Gone.","url":"https://github.com/octocat/demo/pull/7#discussion_r1802","createdAt":"2026-10-20T09:14:00Z"}]}}],"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29y"}}}}}}
 {"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"isOutdated":false,"path":null,"line":null,"originalLine":null,"diffSide":"RIGHT","comments":{"nodes":[]}}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}
 "#;

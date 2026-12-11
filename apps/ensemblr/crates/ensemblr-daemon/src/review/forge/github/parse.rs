@@ -167,7 +167,13 @@ struct RawRepo {
 }
 
 /// `gh repo view --json nameWithOwner,url,squashMergeAllowed,…`. A method
-/// gh didn't say about counts as allowed; squash comes first.
+/// gh didn't say about counts as allowed; squash comes first. The repository's
+/// host is the one in the returned `url`, so an Enterprise answer keeps its
+/// authority, and github.com stands in when `url` names none.
+///
+/// # Arguments
+///
+/// `json` is gh's output; returns `None` when it isn't a repository.
 pub(in crate::review) fn repo(json: &[u8]) -> Option<Repo> {
     let raw: RawRepo = serde_json::from_slice(json).ok()?;
     raw.name_with_owner.split_once('/')?;
@@ -180,7 +186,11 @@ pub(in crate::review) fn repo(json: &[u8]) -> Option<Repo> {
     .filter(|(_, allowed)| allowed.unwrap_or(true))
     .map(|(method, _)| method)
     .collect();
-    Some(Repo::github(&raw.name_with_owner, methods))
+    let host = ensemblr_core::project_key::authority_and_path(&raw.url).map_or_else(
+        || ensemblr_core::forge::GITHUB_HOST.to_owned(),
+        |(host, _)| host,
+    );
+    Some(Repo::github_on(&host, &raw.name_with_owner, methods))
 }
 
 #[derive(Debug, Default, Deserialize)]
