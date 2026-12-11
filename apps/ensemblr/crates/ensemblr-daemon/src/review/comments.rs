@@ -28,7 +28,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use self::positions::{Position, Positions};
 use crate::outbox::Subscriber;
 use crate::review::feeds::Topic;
-use crate::review::{github, records};
+use crate::review::{forge, records};
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::watch::Batch;
@@ -418,7 +418,7 @@ pub(crate) async fn list(
             .collect()
     });
     if include_github {
-        let threads = github::threads(shared, workspace).threads;
+        let threads = forge::threads(shared, workspace).threads;
         views.extend(
             threads
                 .iter()
@@ -500,7 +500,7 @@ async fn view(shared: &Arc<Shared>, workspace: WorkspaceId) -> ReviewView {
         .unwrap_or_default();
     ReviewView {
         comments,
-        github: github::threads(shared, workspace),
+        github: forge::threads(shared, workspace),
         todos: shared
             .review
             .records

@@ -190,7 +190,8 @@ async fn tool_requests(
             name,
             parent,
             owner,
-        } => quick_start::create(shared, name, parent, owner).await,
+            ..
+        } => quick_start::create(shared, name, parent, owner).await, // shortcut: GitLab targets (`forge`) are phase 28 (P3)
         SettingsRequest::GhAvatar { owner } => avatars::avatar(shared, owner).await,
         _ => Err(Failure::Unsupported),
     }

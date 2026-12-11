@@ -239,7 +239,7 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                 organization: issue.organization,
                 issue: issue.issue,
             }),
-            Tracker::Other => None,
+            Tracker::Gitlab { .. } | Tracker::Other => None, // shortcut: GitLab Backlog keys are phase 28 (P3)
         })
         .collect()
 }

@@ -32,6 +32,22 @@ pub(in crate::review) async fn tracking_tip(facts: &Facts) -> Option<ObjectId> {
     .flatten()
 }
 
+/// The Base branch's remote-tracking ref's tip, if it has one.
+pub(in crate::review) async fn base_tip(facts: &Facts) -> Option<ObjectId> {
+    let base = facts.base_name()?;
+    let (worktree, name) = (
+        facts.worktree.clone(),
+        format!("refs/remotes/{}/{base}", facts.remote),
+    );
+    tokio::task::spawn_blocking(move || {
+        let repo = read::open(&worktree).ok()?;
+        read::resolve(&repo, &name).ok()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// The branch against its upstream and its base, from gix.
 fn git_status(facts: &Facts) -> GitStatusView {
     let mut status = GitStatusView::default();

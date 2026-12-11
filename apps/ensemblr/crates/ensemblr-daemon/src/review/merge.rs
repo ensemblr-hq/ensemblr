@@ -82,7 +82,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
-        Tracker::Linear(_) => return None,
+        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None, // shortcut: closing a GitLab issue at close-out is phase 28 (P2)
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }
@@ -209,10 +209,10 @@ pub(crate) async fn merge(
     origin: MergeOrigin,
 ) -> Result<MergeOutcome, Failure> {
     let facts = facts::live(shared, workspace)?;
-    let repo = github::repo(shared, &facts).await?;
-    let snapshot = github::refresh(shared, workspace, true)
+    let repo = forge::repo(shared, &facts).await?;
+    let snapshot = forge::refresh(shared, workspace, true)
         .await?
-        .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
+        .filter(|snapshot| snapshot.pr.belongs_to(&repo.forge))
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     let number = snapshot.pr.number;
     if matches!(snapshot.state, PrState::Merged { .. }) {
@@ -269,7 +269,7 @@ fn refuse(
 /// closed out; still open, a queue took it.
 async fn run_merge(
     shared: &Arc<Shared>,
-    (facts, repo): (&facts::Facts, &github::store::Repo),
+    (facts, repo): (&facts::Facts, &forge::store::Repo),
     snapshot: &PrSnapshot,
     method: MergeMethod,
     admin: bool,
@@ -278,7 +278,7 @@ async fn run_merge(
     let workspace = facts.workspace;
     let number = snapshot.pr.number;
     let pr = (number, snapshot.head);
-    let ran = github::pr_merge(&shared.config, &facts.worktree, repo, pr, method, admin).await?;
+    let ran = forge::pr_merge(&shared.config, &facts.worktree, repo, pr, method, admin).await?;
     if !ran.succeeded() {
         return Err(refusal(shared, workspace, snapshot, &ran).await);
     }
@@ -286,7 +286,7 @@ async fn run_merge(
         if attempt > 0 {
             tokio::time::sleep(SETTLE).await;
         }
-        let now = github::refresh(shared, workspace, false).await?;
+        let now = forge::refresh(shared, workspace, false).await?;
         match now.map(|snapshot| snapshot.state) {
             Some(PrState::Merged { .. }) => {
                 return Ok(merged(shared, workspace, number, origin).await);
@@ -311,7 +311,7 @@ async fn refusal(
 ) -> Failure {
     let said = ran.stderr.to_lowercase();
     if said.contains("head branch was modified") || said.contains("head commit") {
-        let actual = github::refresh(shared, workspace, false)
+        let actual = forge::refresh(shared, workspace, false)
             .await
             .ok()
             .flatten()
@@ -338,7 +338,7 @@ async fn refusal(
     {
         MergeRefusal::Policy
     } else {
-        match github::gh_failure(ran, ReviewGh::PrMerge) {
+        match forge::gh_failure(ran, ReviewGh::PrMerge) {
             failure @ Failure::Review(
                 ReviewFailure::GhNotAuthenticated | ReviewFailure::GhRateLimited { .. },
             ) => return failure,

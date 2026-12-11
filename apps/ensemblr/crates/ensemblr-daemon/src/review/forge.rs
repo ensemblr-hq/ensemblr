@@ -510,7 +510,7 @@ pub(crate) fn last_pr(shared: &Shared, workspace: WorkspaceId) -> Option<PrSnaps
     refresh::load(shared, workspace);
     shared
         .review
-        .github
+        .forge
         .inner
         .with(workspace, |watched| watched.stored.snapshot.clone())
 }
@@ -547,7 +547,7 @@ pub(in crate::review) fn threads(shared: &Shared, workspace: WorkspaceId) -> Git
     refresh::load(shared, workspace);
     shared
         .review
-        .github
+        .forge
         .inner
         .with(workspace, |watched| watched.threads())
 }

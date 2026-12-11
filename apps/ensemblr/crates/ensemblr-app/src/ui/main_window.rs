@@ -202,8 +202,7 @@ impl MainWindow {
                 let active = window.is_window_active();
                 this.app
                     .update(cx, |app, cx| app.set_window_active(active, cx));
-                this.review
-                    .update(cx, |review, cx| review.report_visibility(cx));
+                this.review.update(cx, ReviewState::report_visibility);
             }),
         ];
         app.update(cx, |app, cx| {

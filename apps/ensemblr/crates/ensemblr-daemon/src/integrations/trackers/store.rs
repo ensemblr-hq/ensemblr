@@ -48,6 +48,7 @@ pub(super) fn dismissal(key: &TrackerKey) -> (String, String) {
             issue,
         } => (format!("linear:{organization}"), issue.to_string()),
         TrackerKey::Github { repo, number } => (format!("github:{repo}"), number.to_string()),
+        TrackerKey::Gitlab { repo, iid } => (format!("gitlab:{repo}"), iid.to_string()),
     }
 }
 

@@ -59,6 +59,7 @@ fn info(entry: &ProjectEntry) -> ProjectInfo {
         cloned: entry.place.cloned,
         origin,
         origin_url,
+        forge: None, // shortcut: ForgeInfo needs `Shared`; filled when `info` takes it (see handoff)
     }
 }
 

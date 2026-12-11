@@ -14,7 +14,7 @@ use ensemblr_core::review::pr::{
 use ensemblr_core::{BranchName, RepoPath};
 use serde::Deserialize;
 
-use super::store::Repo;
+use crate::review::forge::store::Repo;
 
 /// A time as GitHub writes it, in milliseconds since the Unix epoch.
 fn millis(text: Option<&str>) -> Option<i64> {
@@ -91,6 +91,8 @@ pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
         checks: Vec::new(),
         comments: u32::try_from(raw.comments.len() + raw.reviews.len()).unwrap_or(u32::MAX),
         updated_at: millis(raw.updated_at.as_deref()).unwrap_or_default(),
+        merge_detail: None,
+        approvals: None,
     })
 }
 
@@ -168,7 +170,7 @@ struct RawRepo {
 /// gh didn't say about counts as allowed; squash comes first.
 pub(in crate::review) fn repo(json: &[u8]) -> Option<Repo> {
     let raw: RawRepo = serde_json::from_slice(json).ok()?;
-    let (owner, name) = raw.name_with_owner.split_once('/')?;
+    raw.name_with_owner.split_once('/')?;
     let methods = [
         (MergeMethod::Squash, raw.squash_merge_allowed),
         (MergeMethod::Merge, raw.merge_commit_allowed),
@@ -178,12 +180,7 @@ pub(in crate::review) fn repo(json: &[u8]) -> Option<Repo> {
     .filter(|(_, allowed)| allowed.unwrap_or(true))
     .map(|(method, _)| method)
     .collect();
-    Some(Repo {
-        owner: owner.to_owned(),
-        name: name.to_owned(),
-        url: raw.url,
-        methods,
-    })
+    Some(Repo::github(&raw.name_with_owner, methods))
 }
 
 #[derive(Debug, Default, Deserialize)]

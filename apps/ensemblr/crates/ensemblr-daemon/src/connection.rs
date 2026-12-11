@@ -16,7 +16,7 @@ use std::time::Duration;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_protocol::MoveRequest;
+use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
@@ -558,6 +558,11 @@ async fn answer(
             };
             crate::projects::clone(&shared, repository, destination, &log).await
         }
+        Request::Review(
+            request @ (ReviewRequest::SetChecksWant { .. }
+            | ReviewRequest::AppVisibility { .. }
+            | ReviewRequest::AppFocused { .. }),
+        ) => crate::review::connection_request(&shared, outbox.connection(), request),
         request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;
@@ -598,7 +603,10 @@ async fn subscription(
 ) -> Result<Response, Failure> {
     let subscriber = Subscriber::new(id, outbox.clone());
     match request {
-        Request::SubscribeWorkspaces => Ok(live::subscribe_workspaces(shared, subscriber)),
+        Request::SubscribeWorkspaces => {
+            review::client_connected(shared);
+            Ok(live::subscribe_workspaces(shared, subscriber))
+        }
         Request::SubscribeWorkspace { workspace } => {
             let shared = Arc::clone(shared);
             tokio::task::spawn_blocking(move || {

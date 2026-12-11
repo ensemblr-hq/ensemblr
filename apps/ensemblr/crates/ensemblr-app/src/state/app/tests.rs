@@ -435,7 +435,7 @@ fn a_review_action_on_a_remote_workspace_is_asked_of_the_environment_that_holds_
             .iter()
             .any(|request| request.to_string().contains("subscribe_review"))
     });
-    review.update(cx, |review, cx| review.report_visibility(cx));
+    review.update(cx, ReviewState::report_visibility);
 
     wait_until(cx, |_| {
         remote
@@ -543,8 +543,8 @@ fn the_daemon_hears_of_activation_deactivation_and_a_workspace_switch_once_each(
     remote
         .app
         .update(cx, |app, cx| app.set_window_active(true, cx));
-    review.update(cx, |review, cx| review.report_visibility(cx));
-    review.update(cx, |review, cx| review.report_visibility(cx));
+    review.update(cx, ReviewState::report_visibility);
+    review.update(cx, ReviewState::report_visibility);
     wait_until(cx, |_| {
         counted(&remote.other, "review", "\"active\":true") == 1
     });
@@ -552,7 +552,7 @@ fn the_daemon_hears_of_activation_deactivation_and_a_workspace_switch_once_each(
     remote
         .app
         .update(cx, |app, cx| app.set_window_active(false, cx));
-    review.update(cx, |review, cx| review.report_visibility(cx));
+    review.update(cx, ReviewState::report_visibility);
     wait_until(cx, |_| {
         counted(&remote.other, "review", "\"active\":false") == 2
     });
@@ -560,7 +560,7 @@ fn the_daemon_hears_of_activation_deactivation_and_a_workspace_switch_once_each(
     remote
         .app
         .update(cx, |app, cx| app.set_window_active(true, cx));
-    review.update(cx, |review, cx| review.report_visibility(cx));
+    review.update(cx, ReviewState::report_visibility);
     wait_until(cx, |_| {
         counted(&remote.other, "review", "\"active\":true") == 2
     });

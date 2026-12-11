@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::forge::{self, Forge};
+use ensemblr_core::forge::{self, Forge, ForgeRepo};
 use ensemblr_core::message::Message;
 use ensemblr_core::review::pr::{PrRef, PrState};
 use ensemblr_core::review::prompts::{self, BriefContext, PromptAction};
@@ -26,8 +26,14 @@ const REVIEW_SESSION: &str = "Review";
 
 /// The repository a pull request prompt targets.
 struct PromptRepository {
-    slug: String,
-    url: String,
+    forge: ForgeRepo,
+}
+
+impl PromptRepository {
+    /// Its path, `owner/name`.
+    fn slug(&self) -> &str {
+        &self.forge.path
+    }
 }
 
 /// The pull request the log linked, if any, while it is still the
@@ -108,14 +114,8 @@ async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<PromptRepos
         .await
         .filter(|forge| forge.forge == Forge::Github)?;
     Some(match refresh::repo_for(shared, facts, Some(&asked)).await {
-        Ok(repo) => PromptRepository {
-            slug: repo.slug(),
-            url: repo.url().to_owned(),
-        },
-        Err(_) => PromptRepository {
-            url: asked.web_url,
-            slug: asked.path,
-        },
+        Ok(repo) => PromptRepository { forge: repo.forge },
+        Err(_) => PromptRepository { forge: asked },
     })
 }
 
@@ -141,7 +141,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
         branch: &facts.branch,
         base: facts.base.as_ref(),
         remote: &facts.remote,
-        repository: repository.as_ref().map(|repo| repo.slug.as_str()),
+        repository: repository.as_ref().map(PromptRepository::slug),
         pr: pr.as_ref(),
     };
     prompts::compose(action, &context)

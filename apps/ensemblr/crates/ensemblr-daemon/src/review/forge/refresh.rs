@@ -544,6 +544,20 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
     put(shared, workspace, false).await;
 }
 
+/// Whether `facts`' Workspace has a tier: the monitor refreshes it on a
+/// timer.
+pub(super) fn has_tier(shared: &Shared, facts: &Facts, upstream: bool) -> bool {
+    let inner = &shared.review.forge.inner;
+    let forge = !matches!(
+        lock(&inner.state).repos.get(&facts.project),
+        Some(Known::NoForge)
+    );
+    inner.with(facts.workspace, |watched| {
+        let tier = watched.tier_facts((forge, upstream, facts.archived), facts::now());
+        pr::tier(&tier).is_some()
+    })
+}
+
 /// Puts `facts`' Workspace back in the queue for when its tier, backoff or
 /// extras say.
 pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {

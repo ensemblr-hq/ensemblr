@@ -422,8 +422,8 @@ impl Inner {
         self.schedule(workspace, at);
     }
 
-    /// Refresh `workspace` after each of `afters` from now, `extra` saying
-    /// why, and now too.
+    /// Refresh `workspace` after the first of `afters` from now, and keep the
+    /// rest as extras, `extra` saying why.
     pub(super) fn poke_and_follow(&self, workspace: WorkspaceId, extra: Extra, afters: &[Duration]) {
         let now = Instant::now();
         self.with(workspace, |watched| {
@@ -468,9 +468,15 @@ impl Inner {
             .collect()
     }
 
-    /// `connection`'s Checks feed of `workspace` wants `want`.
-    pub(super) fn set_want(&self, connection: ConnectionId, workspace: WorkspaceId, want: ChecksWant) {
-        lock(&self.wants).insert((connection, workspace), want);
+    /// `connection`'s Checks feed of `workspace` wants `want`; what it wanted
+    /// before, if it said.
+    pub(super) fn set_want(
+        &self,
+        connection: ConnectionId,
+        workspace: WorkspaceId,
+        want: ChecksWant,
+    ) -> Option<ChecksWant> {
+        lock(&self.wants).insert((connection, workspace), want)
     }
 
     /// What the followers (`connections`) of `workspace`'s Checks feed want,

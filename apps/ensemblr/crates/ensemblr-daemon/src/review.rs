@@ -186,6 +186,8 @@ pub(crate) async fn handle(
         | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
         request @ (ReviewRequest::RefreshPullRequest { .. }
         | ReviewRequest::AppFocused { .. }
+        | ReviewRequest::SetChecksWant { .. }
+        | ReviewRequest::AppVisibility { .. }
         | ReviewRequest::Push { .. }
         | ReviewRequest::SendAction { .. }
         | ReviewRequest::CompareUrl { .. }
@@ -222,8 +224,8 @@ pub(crate) async fn subscribe(
         ReviewRequest::SubscribeReview { workspace } => {
             comments::subscribe(shared, workspace, subscriber).await?
         }
-        ReviewRequest::SubscribeChecks { workspace } => {
-            forge::subscribe(shared, workspace, subscriber).await?
+        ReviewRequest::SubscribeChecks { workspace, want } => {
+            forge::subscribe(shared, workspace, subscriber, want).await?
         }
         _ => return Err(Failure::Unsupported),
     };
@@ -243,6 +245,31 @@ pub(crate) fn unsubscribe(
 /// Ends every review subscription of `connection`, which has gone.
 pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
     shared.review.feeds.disconnected(connection);
+    forge::disconnected(shared, connection);
+}
+
+/// Answers a request only one connection's window can make: the Checks feed's
+/// wants and the window's visibility.
+///
+/// # Errors
+///
+/// [`Failure::Unsupported`] for another request.
+pub(crate) fn connection_request(
+    shared: &Arc<Shared>,
+    connection: ConnectionId,
+    request: ReviewRequest,
+) -> Result<Response, Failure> {
+    forge::connection_request(shared, connection, request)
+}
+
+/// An app connected: its stale pull requests are refreshed.
+pub(crate) fn client_connected(shared: &Arc<Shared>) {
+    forge::connected(shared);
+}
+
+/// `project`'s `base` branch moved on the remote.
+pub(crate) fn base_moved(shared: &Shared, project: ensemblr_core::ProjectId, base: &str) {
+    forge::base_moved(shared, project, base);
 }
 
 /// The daemon's state is open: fold every Workspace's review from the log,
@@ -284,10 +311,14 @@ pub(crate) fn worktree_changed(
 }
 
 /// A Session of `workspace` recorded `entry`. A tool call that runs one
-/// of the pull request commands refreshes the pull request. It runs for
+/// of the pull request commands refreshes the pull request when its result
+/// arrives. It runs for
 /// every entry, so it allocates nothing for anything but a tool call.
 pub(crate) fn entry_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry: &EntryKind) {
-    if matches!(entry, EntryKind::ToolCall { .. }) {
+    if matches!(
+        entry,
+        EntryKind::ToolCall { .. } | EntryKind::ToolResult { .. }
+    ) {
         forge::tool_call_seen(shared, workspace, entry);
     }
 }

@@ -11,7 +11,7 @@ use ensemblr_core::review::pr::{Check, ForgeComment, ForgeThread, PrSnapshot, Pr
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
-use super::store::Repo;
+use crate::review::forge::store::Repo;
 use crate::config::Config;
 use crate::git::read;
 use crate::review::run::{self, Ran};
@@ -270,8 +270,8 @@ pub(in crate::review) async fn threads(
 ) -> Result<Vec<ForgeThread>, Failure> {
     let query = format!("query={THREADS_QUERY}");
     let (owner, name, number) = (
-        format!("owner={}", repo.owner),
-        format!("name={}", repo.name),
+        format!("owner={}", repo.owner()),
+        format!("name={}", repo.name()),
         format!("number={number}"),
     );
     let args = [
@@ -334,7 +334,8 @@ pub(in crate::review) async fn deployment(
 ) -> Result<Option<String>, Failure> {
     let path = format!(
         "repos/{}/{}/deployments?sha={head}&per_page=5",
-        repo.owner, repo.name
+        repo.owner(),
+        repo.name()
     );
     let ran = run::gh(config, None, ["api", &path], ReviewGh::ApiDeployments).await?;
     let json = output(ran, ReviewGh::ApiDeployments)?;

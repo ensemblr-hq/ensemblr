@@ -40,6 +40,7 @@ fn checks_of(program: Program) -> Vec<CheckId> {
     match program {
         Program::Git => vec![CheckId::Git],
         Program::Gh => vec![CheckId::GhInstalled, CheckId::GhSignedIn],
+        Program::Glab => vec![CheckId::GlabInstalled, CheckId::GlabSignedIn],
         Program::Harness(harness) => vec![CheckId::Harness(harness)],
     }
 }

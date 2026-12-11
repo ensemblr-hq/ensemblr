@@ -120,6 +120,7 @@ pub(crate) async fn handle(
     use IntegrationsRequest as R;
     match request {
         R::Subscribe | R::SubscribeTrackers => Err(Failure::Unsupported),
+        R::ImportGlabToken { .. } => Err(Failure::Unsupported), // shortcut: Copy sign-in for glab is phase 28 (P3)
         R::Overview => Ok(feed::overview(shared)),
         request @ (R::AcceptWeakSecretStore
         | R::ListSecretRows { .. }

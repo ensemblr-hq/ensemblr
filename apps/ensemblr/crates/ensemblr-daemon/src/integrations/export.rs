@@ -37,6 +37,7 @@ pub(super) async fn handle(
             Ok(Response::Integrations(
                 IntegrationsResponse::SignInExported(SignInExport::Gh {
                     token: SecretValue::new(token),
+                    from_environment: false,
                 }),
             ))
         }
