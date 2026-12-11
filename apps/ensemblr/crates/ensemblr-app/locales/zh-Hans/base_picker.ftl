@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = 基准分支是比较差异和创建拉取请求时的目标分支。修改它不会更改工作树。
+base-picker-tip = 基准分支是比较差异和创建拉取请求或合并请求时的目标分支。修改它不会更改工作树。
 
 # What the search field searches.
 base-picker-search = 搜索合并目标分支

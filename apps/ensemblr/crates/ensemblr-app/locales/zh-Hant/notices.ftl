@@ -23,8 +23,8 @@ notices-forked-from-head = 新分支從目前分支建立，並保留原本的�
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = 無法擷取基底分支
-notices-forked-because-diverged = 分支有已合併的 PR 未包含的提交
-notices-forked-because-replay-conflicted = PR 最新提交之後新增的提交與新基底衝突
+notices-forked-because-diverged = 分支有已合併的拉取請求或合併請求未包含的提交
+notices-forked-because-replay-conflicted = 請求最新提交之後新增的提交與新基底衝突
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = 你目前離線

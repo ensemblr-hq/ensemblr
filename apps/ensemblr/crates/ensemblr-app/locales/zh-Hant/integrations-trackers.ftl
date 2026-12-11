@@ -16,6 +16,9 @@ integrations-trackers-source-linear = Linear
 # The source facet's choices. Case: github.
 # Same as English.
 integrations-trackers-source-github = GitHub
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
 # The sort's choices. Case: priority.
 integrations-trackers-sort-priority = 優先順序
 # The sort's choices. Case: updated.
@@ -44,14 +47,26 @@ integrations-trackers-updated-stale = 上次擷取於 { $ago }
 integrations-trackers-updated-fresh = 更新於 { $ago }
 # One banner: the sources folded, and why they couldn't be read.
 integrations-trackers-banner-sources = { $count } 個來源
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = 無法讀取{ $what }：尚未安裝 gh。顯示上次擷取的議題。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = 無法讀取{ $what }：gh 尚未登入。顯示上次擷取的議題。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = 無法讀取{ $what }：GitHub 正在限制請求。請稍後再試。目前顯示上次擷取的議題。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = 無法讀取{ $what }：gh 執行失敗。請查看其記錄。目前顯示上次擷取的議題。
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] 無法讀取{ $what }：尚未安裝 glab。顯示上次擷取的議題。
+   *[other] 無法讀取{ $what }：尚未安裝 gh。顯示上次擷取的議題。
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] 無法讀取{ $what }：glab 尚未登入。顯示上次擷取的議題。
+   *[other] 無法讀取{ $what }：gh 尚未登入。顯示上次擷取的議題。
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] 無法讀取{ $what }：GitLab 正在限制請求。請稍後再試。目前顯示上次擷取的議題。
+   *[other] 無法讀取{ $what }：GitHub 正在限制請求。請稍後再試。目前顯示上次擷取的議題。
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] 無法讀取{ $what }：glab 執行失敗。請查看其記錄。目前顯示上次擷取的議題。
+   *[other] 無法讀取{ $what }：gh 執行失敗。請查看其記錄。目前顯示上次擷取的議題。
+}
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = 無法讀取{ $what }：Linear 未回應。顯示上次擷取的議題。
 # A priority's name, Linear's scale.
@@ -65,14 +80,17 @@ integrations-trackers-priority-low = 低
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 未設定優先順序
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 尚無議題。請在設定中連線至 Linear，或新增 GitHub 儲存庫。
+integrations-trackers-no-trackers = 尚無議題。請在設定中連線至 Linear，或新增 GitHub 或 GitLab 儲存庫。
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = 在 Linear 開啟
-# The card menu's.
-integrations-trackers-open-in-github = 在 GitHub 開啟
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] 在 GitLab 開啟
+   *[other] 在 GitHub 開啟
+}
 # The card menu's.
 integrations-trackers-create-workspace = 從議題建立工作區…
 # The card menu's.

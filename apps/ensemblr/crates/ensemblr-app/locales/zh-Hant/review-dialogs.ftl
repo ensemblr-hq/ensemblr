@@ -23,6 +23,18 @@ review-dialogs-delete-comment-body = 回覆也會一併刪除。此動作無法�
 
 # How.
 review-dialogs-method = 方式
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] 合併提交
+    [semi-linear] 合併提交，先重定基底
+   *[fast-forward] 快轉合併
+}
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = 壓縮提交
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = 此專案一律壓縮提交。
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = 此專案不壓縮提交。
 
 # The card's step.
 review-dialogs-card-done = 卡片會移至「已完成」。
@@ -42,8 +54,12 @@ review-dialogs-merging = 正在合併…
 # The discard confirm while the discard runs.
 review-dialogs-discarding = 正在捨棄…
 
-# The summary is on its way.
-review-dialogs-preparing = 正在向 GitHub 確認合併結果…
+# The summary is on its way. $forge is github, gitlab or other.
+review-dialogs-preparing = 正在向 { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] 代管平台
+} 確認合併結果…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 無法捨棄變更
@@ -57,8 +73,11 @@ review-dialogs-merge-failed-line = 無法準備合併。
 # The files changed between the preview and the confirm.
 review-dialogs-stale = 開啟後檔案有變動。以下是現在捨棄變更的結果。
 
-# The merge dialog's title. $number is the pull request's number.
-review-dialogs-merge-title = 合併拉取請求 #{ $number }
+# The merge dialog's title. $number is the pull request's number, $forge is github, gitlab or other.
+review-dialogs-merge-title = { $forge ->
+    [gitlab] 合併 MR !{ $number }
+   *[other] 合併拉取請求 #{ $number }
+}
 
 # A merge method in the dialog: squash the commits into one.
 review-dialogs-method-squash = 壓縮提交
@@ -90,8 +109,12 @@ review-dialogs-blocker-checks-failing = 失敗：{ $names }。
 # Why a pull request can't merge: checks are still running. $count is how many.
 review-dialogs-blocker-checks-pending = 仍有 { $count } 項檢查在執行。
 
-# Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = 與基底分支衝突，GitHub 不會合併。
+# Why a pull request can't merge: it conflicts with its base. $forge is github, gitlab or other.
+review-dialogs-blocker-conflicts = { $forge ->
+    [gitlab] 與目標分支衝突，GitLab 不會合併。
+    [github] 與基底分支衝突，GitHub 不會合併。
+   *[other] 與基底分支衝突，代管平台不會合併。
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = 拉取請求未開啟。
@@ -126,11 +149,17 @@ review-dialogs-archive-yes = 工作區會封存。
 # The merge dialog's line: the Workspace stays open.
 review-dialogs-archive-no = 工作區會保持開啟。
 
-# A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = 拉取請求 #{ $number } 已加入合併佇列。其餘動作會在合併後進行。
+# A toast: the pull request joined the merge queue. $number is its number, $forge is github, gitlab or other: GitLab calls it a merge train.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] 合併請求 !{ $number } 已加入合併列車。其餘動作會在合併後進行。
+   *[other] 拉取請求 #{ $number } 已加入合併佇列。其餘動作會在合併後進行。
+}
 
-# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = 已合併 #{ $number }。
+# The first sentence of the toast after a merge. $number is the pull request's number, $forge is github, gitlab or other. Later sentences are appended after a space.
+review-dialogs-merged = { $forge ->
+    [gitlab] 已合併 !{ $number }。
+   *[other] 已合併 #{ $number }。
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = 相關議題已關閉。

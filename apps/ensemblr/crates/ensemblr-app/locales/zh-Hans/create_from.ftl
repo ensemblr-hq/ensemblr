@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
-# A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = 拉取请求
+# A tab's name. Case: pull-requests. $forge is github, gitlab or other; GitLab calls them merge requests.
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] 合并请求
+   *[other] 拉取请求
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = 分支
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = 按议题 ID 或标题搜索
 # The list while the daemon is asked.
 create_from-loading = 正在加载…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = 没有匹配的拉取请求。
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] 没有匹配的合并请求。
+   *[other] 没有匹配的拉取请求。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = 没有打开的拉取请求。
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] 没有打开的合并请求。
+   *[other] 没有打开的拉取请求。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = 没有匹配的分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,8 @@ create_from-nothing-issues = 此仓库中没有符合条件的待开始议题。
 create_from-nothing-issues-2 = 此仓库中没有待开始的议题。已开始的议题可在 Linear 视图中打开。
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 没有符合筛选条件的议题。
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = 此项目没有 GitHub 远程仓库，因此当前无法显示拉取请求。
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = 此项目没有 GitHub 或 GitLab 远程仓库，因此这里没有拉取请求或合并请求。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = 所有 Linear 项目
 # The destination Project button's tooltip.
@@ -39,7 +48,7 @@ create_from-create = 创建
 # The button that takes a branch over, its pull request with it.
 create_from-continue = 继续
 # See [`CONTINUE`].
-create_from-continue-tip = 直接在此分支上工作。其拉取请求会保留在工作区中。
+create_from-continue-tip = 直接在此分支上工作。其拉取请求或合并请求会保留在工作区中。
 # The button that opens the Workspace that has the branch.
 create_from-open = 打开
 # The button that cuts a new branch from the row's tip.

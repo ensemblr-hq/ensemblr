@@ -27,6 +27,8 @@ settings-command-open-in-target = 打开方式
 settings-command-copy-path = 复制路径
 # Menu and palette label: opens a GitHub Project.
 settings-command-open-github-project = 打开 GitHub 项目…
+# Menu and palette label: opens a GitLab Project.
+settings-command-open-gitlab-project = 打开 GitLab 项目…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = 快速开始…
 
@@ -96,7 +98,43 @@ settings-root-forbidden = 该文件夹属于 Ensemblr 0.2 或 Concierge。请选
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = 项目暂时保留在本机：尚未安装 gh。
 settings-notice-publish-gh-signed-out = 项目暂时保留在本机：gh 尚未登录。
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = 项目暂时保留在本机：尚未安装 glab。
+settings-notice-publish-glab-signed-out = 项目暂时保留在本机：glab 尚未登录。
 settings-notice-publish-owner-refused = 项目暂时保留在本机：该所有者不接受新仓库。
 settings-notice-publish-failed = 项目暂时保留在本机：GitHub 拒绝创建仓库。
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根目录的 repos 文件夹中有 { $count } 个仓库尚未添加为项目。请使用「打开项目…」添加。
+# Open GitLab project's title.
+settings-gitlab-title = 克隆 GitLab 项目
+# The label above its address field.
+settings-gitlab-address = 项目地址
+# Its address field's placeholder. Say that a host, a group path or a URL all work.
+settings-gitlab-filter = 搜索项目，或粘贴 群组/项目 或 URL
+# The label above its host select. Shown when the user is signed in to more than one GitLab host.
+settings-gitlab-host = GitLab 主机
+# The label above its list.
+settings-gitlab-recent = 最近的项目
+# What the list says when nothing matches the address.
+settings-gitlab-no-projects = 没有匹配的项目。粘贴 主机/群组/项目 或 URL 即可克隆。
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = 内部
+# What the list says when the user isn't signed in to any GitLab host.
+settings-gitlab-signed-out = 请用 glab 登录以列出你的 GitLab 项目。你仍可粘贴地址来克隆。
+# Quick start: the label above the forge choice.
+settings-quick-start-forge = 发布到
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# Quick start's owner label when the forge is GitLab.
+settings-quick-start-gitlab-owner = GitLab 群组
+# The owner select while `glab` is asked for the groups.
+settings-quick-start-gitlab-loading = 正在向 GitLab 查询你的群组…
+# Quick start's note when GitLab has no namespace to publish under.
+settings-quick-start-gitlab-local-only = 仅保留在本机：GitLab 尚未登录。
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path }（你）

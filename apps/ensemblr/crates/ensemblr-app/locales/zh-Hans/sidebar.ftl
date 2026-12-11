@@ -4,6 +4,8 @@
 sidebar-new-project = 新建项目
 # Open github project.
 sidebar-open-github-project = 打开 GitHub 项目…
+# Open GitLab project.
+sidebar-open-gitlab-project = 打开 GitLab 项目…
 # Quick start.
 sidebar-quick-start = 快速开始…
 # The search button's tooltip.
@@ -86,12 +88,21 @@ sidebar-mark-name-needs-review = 需要你审查计划
 sidebar-mark-name-finished = 已完成，未读
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.
 sidebar-session-failed = { $session }：{ $said }
-# Where a Workspace's branch and pull request stand, in words.
-sidebar-git-name-number = 拉取请求 #{ $number }
-# What a Workspace's pull request is called before its number is known.
-sidebar-git-name-pull-request = 拉取请求
-# Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = 尚无拉取请求
+# Where a Workspace's branch and pull request stand, in words. $forge is `github`, `gitlab` or `other`: a merge request on GitLab, a pull request elsewhere. $number is its number.
+sidebar-git-name-number = { $forge ->
+    [gitlab] 合并请求 !{ $number }
+   *[other] 拉取请求 #{ $number }
+}
+# What a Workspace's pull request is called before its number is known. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] 合并请求
+   *[other] 拉取请求
+}
+# Where a Workspace's branch and pull request stand, in words. Case: branch. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-branch = { $forge ->
+    [gitlab] 尚无合并请求
+   *[other] 尚无拉取请求
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · 草稿
 # Where a Workspace's branch and pull request stand, in words.

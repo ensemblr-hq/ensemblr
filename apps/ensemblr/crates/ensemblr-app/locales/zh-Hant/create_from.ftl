@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
-# A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = 拉取請求
+# A tab's name. Case: pull-requests. $forge is github, gitlab or other; GitLab calls them merge requests.
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] 合併請求
+   *[other] 拉取請求
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = 分支
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = 依議題 ID 或標題搜尋
 # The list while the daemon is asked.
 create_from-loading = 載入中…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = 沒有符合搜尋條件的拉取請求。
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] 沒有符合搜尋的合併請求。
+   *[other] 沒有符合搜尋的拉取請求。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = 沒有開啟的拉取請求。
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] 沒有開啟中的合併請求。
+   *[other] 沒有開啟中的拉取請求。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = 沒有符合搜尋條件的分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,8 @@ create_from-nothing-issues = 此儲存庫中沒有符合條件的待開始議題
 create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。已開始的議題可在 Linear 檢視中開啟。
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 沒有符合篩選條件的議題。
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = 此專案沒有 GitHub 遠端儲存庫，因此這裡沒有拉取請求。
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = 此專案沒有 GitHub 或 GitLab 遠端儲存庫，因此這裡沒有拉取請求或合併請求。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = 所有 Linear 專案
 # The destination Project button's tooltip.
@@ -39,7 +48,7 @@ create_from-create = 建立
 # The button that takes a branch over, its pull request with it.
 create_from-continue = 繼續
 # See [`CONTINUE`].
-create_from-continue-tip = 直接在這個分支上工作。它的拉取請求會保留在工作區中。
+create_from-continue-tip = 直接在這個分支上工作。它的拉取請求或合併請求會保留在工作區中。
 # The button that opens the Workspace that has the branch.
 create_from-open = 開啟
 # The button that cuts a new branch from the row's tip.

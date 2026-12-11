@@ -41,10 +41,16 @@ fixes-working-finish-signing-in-to = 請在瀏覽器中完成 { $name } 的登�
 
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = 開啟 Apple 的命令列工具安裝程式
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = 透過 Homebrew 執行 gh formula
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = 從 GitHub 發佈頁面下載 gh 並檢查其簽章
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] 透過 Homebrew 執行 glab formula
+   *[other] 透過 Homebrew 執行 gh formula
+}
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] 從 GitLab 發佈頁面下載 glab 並檢查其簽章
+   *[other] 從 GitHub 發佈頁面下載 gh 並檢查其簽章
+}
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = 透過 Homebrew 執行 { $cask } cask
 # The line under a way's buttons: Codex's own installer.
@@ -53,9 +59,18 @@ fixes-says-install-codex = 執行 chatgpt.com 提供的 OpenAI 安裝程式
 fixes-says-install-claude-code = 執行 claude.ai 提供的 Anthropic 安裝程式
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = 執行 { $harness } 的安裝程式
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = 在瀏覽器中開啟 GitHub CLI 的登入頁面
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] 在瀏覽器中開啟 GitLab CLI 的登入頁面
+   *[other] 在瀏覽器中開啟 GitHub CLI 的登入頁面
+}
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = 使用 Anthropic Console 帳號，而非訂閱方案
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = 在瀏覽器中開啟 { $harness } 的登入頁面
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = 登入 { $host }
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = 開啟終端機並輸入 glab 的登入指令。你在終端機中選擇瀏覽器、代碼或權杖方式。
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = 複製該指令並在你自己的終端機中執行，或開啟一個工作區在此執行。

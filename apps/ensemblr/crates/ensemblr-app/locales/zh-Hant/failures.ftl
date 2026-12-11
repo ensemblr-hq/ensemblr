@@ -57,7 +57,7 @@ failures-workspace-busy = 該工作區正在處理其他操作。請等候完成
 failures-no-live-workspace = 該工作區沒有工作樹。
 failures-already-archived = 該工作區已封存。
 failures-not-archived = 該工作區尚未封存。
-failures-not-merged = 該工作區的拉取請求尚未合併，無法接續工作。
+failures-not-merged = 該工作區的拉取請求或合併請求尚未合併，無法接續工作。
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 繼續會覆寫 { $files } 中尚未提交的變更。請先提交或捨棄，再繼續。
 failures-capture-failed = 無法保留工作區的成果，未移除任何內容。
@@ -78,10 +78,18 @@ failures-not-repository-root = 請開啟工作副本的根目錄：{ $root }。
 failures-path-exists = { $path } 已存在。
 failures-settings-unparseable = 無法剖析 { $path }。
 failures-forbidden-place = { $path } 屬於 Ensemblr 0.2 或 Concierge。
-
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = GitHub CLI（gh）尚未安裝或尚未登入。
-failures-gh-failed = GitHub CLI 執行失敗。請執行 gh auth status 查看原因。
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] GitLab CLI（glab）尚未安裝或尚未登入。
+   *[other] GitHub CLI（gh）尚未安裝或尚未登入。
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] GitLab CLI 執行失敗。請執行 glab auth status 查看原因。
+   *[other] GitHub CLI 執行失敗。請執行 gh auth status 查看原因。
+}
+
 failures-git-failed = Git 執行失敗。請在背景服務程式記錄中查看輸出。
 failures-branch-not-found = 找不到分支 { $branch }。
 failures-branch-checked-out-workspace = 另一個工作區已取出 { $branch }。
@@ -91,8 +99,8 @@ failures-branch-exists = 分支 { $branch } 已存在。
 failures-branch-pinned = { $branch } 並非此工作區建立，因此會保留名稱。
 failures-invalid-branch-name = { $branch } 不是有效的分支名稱。
 failures-base-branch-missing = 此專案沒有可作為起點的基底分支。
-failures-pull-request-not-found = 找不到拉取請求 #{ $number }。
-failures-pull-request-from-fork = 拉取請求 #{ $number } 來自衍生儲存庫，工作區無法沿用。
+failures-pull-request-not-found = 拉取請求或合併請求 #{ $number } 不存在。
+failures-pull-request-from-fork = 拉取請求或合併請求 #{ $number } 來自 fork，工作區無法直接使用其分支。
 failures-issue-not-found = 找不到議題 #{ $number }。
 failures-not-nameable = 你已為該工作區命名，代理程式會保留此名稱。
 
