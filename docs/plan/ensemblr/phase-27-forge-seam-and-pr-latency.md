@@ -202,19 +202,19 @@ One package, alone (`.context/gitlab/work-packages.md`, package 1, in the planni
   - the migration from a store with `repo_github` rows;
   - every existing review, close-out, Backlog and create-from test still passes unchanged.
 - **App tests:** the Checks feed's `want` follows the visible tab; `AppVisibility` on activation and switch.
-- **Shared gates:** `just check` on macOS and on Linux (`just linux-check`), `just bench` within every budget, and `just ensemblr-test-live-gh`, which now also asserts that a check finishing shows within 15 seconds.
+- **Shared gates:** `just check` on macOS and on Linux (`just linux-check`), `just bench` within every budget, and `just ensemblr-test-live-gh`. The live test was planned to assert that a check finishing shows within 15 seconds, but `tests/review_live_gh.rs` has no such assertion yet; that deadline test is open.
 - **By hand:** on a real repository, a CI run finishing and a merge on github.com show within the target table's times with the app in front.
 
 ## Deviations from this plan
 
 Logged in `ASSUMPTIONS.md` (2026-12-11):
 
-- `git.forge` is `PersonalSetting::Forge`, and the committed layer wins over the personal one; ADR 0239's "personal overrides" wording needs the same correction.
+- `git.forge` is `PersonalSetting::Forge`, and the committed layer wins over the personal one. ADR 0239 now says so.
 - The `gh repo view` fallback for a checkout with no forge URL stays.
 - Probes cover GitHub only; GitLab's probe is a `shortcut:` for phase 28.
 - Reads give up after 45 s (`READ_PATIENCE`); writes keep 2 minutes.
 - `ForgeCli`, `ApiAnswer::not_modified` and `retry_after`, and `Hosts::accounts` were dropped as unused.
-- Latency tests: the schedule, lane, budget, signal and probe-plan tests run on paused time; the end-to-end rows of ADR 0241's table (fake `gh` timeline to hub update) are covered by the unit tests of each stage and by `just ensemblr-test-live-gh`, not by a daemon-level test.
+- Latency tests: the schedule, lane, budget, signal and probe-plan tests run on paused time; the end-to-end rows of ADR 0241's table (fake `gh` timeline to hub update) are covered by the unit tests of each stage, not by a daemon-level test. `just ensemblr-test-live-gh` runs the same flows against github.com but asserts no deadline.
 
 ## Risks
 

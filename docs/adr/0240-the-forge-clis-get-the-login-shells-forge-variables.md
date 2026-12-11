@@ -9,7 +9,7 @@ The daemon starts git and `gh` through `spawn::command`. They get the daemon's o
 - GitHub: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`, `GH_CONFIG_DIR`.
 - GitLab: `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, `OAUTH_TOKEN`, `GITLAB_HOST`, `GITLAB_URI`, `GL_HOST`, `GITLAB_API_HOST`, `GITLAB_API_PROTOCOL`, `GLAB_CONFIG_DIR`.
 
-Every child `spawn::command` starts gets them: git (whose credential helpers may be `gh` or `glab`), `gh`, `glab` and a Workspace's archive script. A value the login shell sets wins over the one the daemon inherited, so the daemon sees what the user's terminals see. A variable the shell doesn't set leaves the inherited value alone.
+Every child `spawn::command` starts gets them: git (whose credential helpers may be `gh` or `glab`), `gh`, `glab` and the other tools the daemon runs itself. A Workspace's archive script and a queued compute job get none (ADR 0244): they run repository code, `spawn::base_command` starts them, and a token in their environment could be printed to a log. A value the login shell sets wins over the one the daemon inherited, so the daemon sees what the user's terminals see. A variable the shell doesn't set leaves the inherited value alone.
 
 **The daemon reads them again when asked.** Setup's Check again, and a sign-in that just finished, read the login shell again, at most once every 10 seconds. A token exported after the daemon started then works without a restart.
 
@@ -26,5 +26,5 @@ Every child `spawn::command` starts gets them: git (whose credential helpers may
 ## Consequences
 
 - `GH_TOKEN` in a shell profile now reaches the daemon's `gh` too. A user with both a keyring sign-in and `GH_TOKEN` sees the token's account, the same as in their terminal.
-- Terminals, run scripts and agent Sessions keep their own environments (ADR 0114, ADR 0217); this ADR changes only what `spawn::command` gives its children.
+- Terminals, run scripts and agent Sessions keep their own environments (ADR 0114, ADR 0217); this ADR changes only what `spawn::command` gives its children, and not even that for an archive script or a queued job.
 - A login shell that takes too long or fails gives no variables, and the daemon keeps its inherited ones, as with the SSH agent.

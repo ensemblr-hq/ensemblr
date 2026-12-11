@@ -8,7 +8,7 @@ Ensemblr has known one forge so far. A Project counts as GitHub when its `origin
 
 **A Project's forge is decided from four sources, strongest first:**
 
-1. The Project's `git.forge` setting: `auto` (the default), `github`, `gitlab` or `none`. The personal layer overrides settings.toml, as for every other repository setting.
+1. The Project's `git.forge` setting: `auto` (the default), `github`, `gitlab` or `none`. The committed `.ensemblr/settings.toml` wins over the user's personal value, as for every other repository setting (`layers::forge`; a personal value under a committed one is stored but shadowed). This corrects the first version of this ADR, which had it the other way round.
 2. `github.com` is GitHub. No other host is GitHub, as before this ADR.
 3. `gitlab.com` is GitLab. So is any host `glab auth status` reports, and the host `GITLAB_HOST` names (ADR 0240).
 4. Any other host has no forge.

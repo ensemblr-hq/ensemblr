@@ -2,7 +2,7 @@
 
 - Linear: [TSC-421](https://linear.app/theswisscheese/issue/TSC-421), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 27](phase-27-forge-seam-and-pr-latency.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md), [phase 24](phase-24-languages.md)
-- ADRs: 0242, with 0239, 0240, 0241, 0121, 0191, 0199, 0212
+- ADRs: 0242 and 0244, with 0239, 0240, 0241, 0121, 0191, 0199, 0212
 - Crates: `ensemblr-daemon`, `ensemblr-core` (prompts only), `ensemblr-cli`, `ensemblr-policy`, `ensemblr-control`, `ensemblr-app`, `ensemblr-ui`
 - glab reference: `glab-mapping.md` (glab 1.138) and `glab.md` (glab 1.133) in the planning Workspace's `.context/gitlab/`
 
@@ -112,7 +112,7 @@ Phase 27's, unchanged. No package of this phase adds a core, protocol or event t
 - **Backlog:** `GET projects/:id/issues?state=opened&assignee_id=None&order_by=updated_at&sort=desc&per_page=100`; labels are strings, author `username`. A project with issues off has no issues and no failure. Its rows go in `github_issues` with `forge = 'gitlab'`, sources keyed `gitlab:<project>` and dismissals keyed `gitlab:<host>/<path>`. Show upstream issues reads `forked_from_project`.
 - **Setup:**
   - `glab version` checks `GlabInstalled` and the minimum version.
-  - `glab auth status --all --output json` checks `GlabSignedIn`: hosts that matter are those of GitLab Projects, or gitlab.com when there are none, and a host signed in through the environment counts (ADR 0240).
+  - `glab auth status --all --output json` checks `GlabSignedIn`: hosts that matter are those of GitLab Projects. With no GitLab Project, a signed-in account on any host passes. A host signed in through the environment counts (ADR 0240). Each forge's pair is shown only when it is relevant (ADR 0244).
   - Fixes: on macOS `brew install glab` with Homebrew; the archive (`glab_<v>_darwin_<arch>.tar.gz`, `checksums.txt`, the pinned Team ID) only if verified, otherwise the link. Sign-in is one `Fix::SignIn { Program::Glab }` per signed-out host, with ways `Terminal` and the copy `glab auth login --hostname <host>`.
   - After a sign-in, when git has no global identity, set `user.name` from `name` and `user.email` from `commit_email` (else `public_email`, else nothing, with a note).
 - **Copy sign-in:**
@@ -154,10 +154,10 @@ Phase 27's, unchanged. No package of this phase adds a core, protocol or event t
   - "Open on GitLab".
 - **Merge dialog:** the project's method named, a squash toggle per `SquashOption`, no override, and Queued for merge trains.
 - **Projects:**
-  - an "Open GitLab project" dialog taking `host/path`, nested groups and URLs, offering the signed-in hosts;
-  - Quick start's forge and owner picker with groups;
+  - one "Open project" dialog taking a URL, `owner/name` or `host/group/sub/name`, offering `github.com` and the signed-in GitLab hosts (ADR 0244);
+  - Quick start's one Owner select, grouped by host;
   - a `git.forge` row in the repository's settings.
-- **Setup and onboarding:** the glab rows with a Run in terminal fix per host; the onboarding forge step offering GitHub, GitLab or both.
+- **Setup and onboarding:** the glab rows with a Run in terminal fix per host, each forge's rows shown only when relevant; one onboarding step, "Connect a forge", passed by either CLI (ADR 0244).
 - **Copy sign-in:** a host field, the browser-sign-in expiry note and the environment-token note.
 - **Board, composer and Create from:** the GitLab source, `gitlab_issue` and `merge_request` chips, and a "Merge requests" tab.
 - **Snapshots and design:** GitLab scenes for each of these in `just ui-snapshots`, and the GPUI Kit design guides' pass.
@@ -267,6 +267,20 @@ Policy and agent text for `glab`, and the Continue and branch notes. The choices
   - `glab api` on variables and token paths, and `glab ci get --with-variables`, are refused too; AFK also refuses `variable *`, `config get token` and `--show-token`.
   - `mr unapprove` and `mr delete` join AFK's list.
 - **Added by the user (ADR 0243):** the per-turn brief tells a Session when Continue moved its Workspace onto a successor branch, and every turn the worktree's `HEAD` is on another branch than the Workspace's Owned branch. `BriefFacts` gains `continued` and `mismatch`; no core, protocol or event type changes.
+
+## Council round 1 changes (2026-12-11)
+
+The user added two requirements after the first council review of this branch. ADR 0244 records them.
+
+- **Either `gh` or `glab` alone is enough.** A forge CLI counts only when a Project uses that forge, or when neither is set up. The daemon decides: `Check.relevant` and `SetupReport.forge_ready` in `ensemblr-core`, filled in `report_of`, read by the app and by `ensemblr setup`. Onboarding has one forge step, gated on Git and `forge_ready`, in place of the GitHub, GitLab or Both choice. The GitLab sign-in check needs a named host only for GitLab Projects.
+- **One Open project flow.** One command and one dialog replace Open GitHub project and Open GitLab project. Quick start has one Owner select grouped by host, and "This computer only" when no host has owners. Onboarding, Create from and the Board carry no per-forge split. The daemon detects the forge from the address.
+- **Unknown hosts clone with plain git.** An explicit URL whose host no forge claims, or whose CLI is missing or signed out, runs `git clone`. The Project has no forge until the user sets `git.forge`, whose repository Forge row is now always shown and reads both layers from the repository settings answer.
+- **Forge hosts keep their port.** `project_key::authority_and_path` keeps `host:port` for `https://` origins; the Project key still drops it.
+- **Agent environment.** The login shell's forge variables reach the daemon's own tools only, not an archive script or a queued job (ADR 0240).
+- **Policy.** AFK and Read only refuse `glab api` on `pipeline_schedules`. AFK also refuses an MR write that reads its body from a file, a GraphQL call that does, `mergeRequestUpdate`, a `gh api` write to `pulls/<n>` with a `state` field or a file body, and `alias set` and `alias import` for both CLIs.
+- **Notes.** The Continue note is spent when the turn reaches the Harness, not when it is composed. The forge a Workspace's brief speaks comes from its review remote.
+
+These replace the deviations below that name the Open GitLab project dialog, the onboarding words for both forges and the hidden Forge row.
 
 ## Deviations from this plan (package 5, the app)
 

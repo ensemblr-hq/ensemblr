@@ -3849,7 +3849,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Phase:** 27.
 - **Decision:** chosen without the user: `git.forge` is read as `PersonalSetting::Forge(Option<ForgeSetting>)` (not a `RepoSetting::Forge`), `RepoKey` has no Forge key yet, and the committed `.ensemblr/settings.toml` layer wins over the personal one, as for every other repository setting. `ForgeSetting::Github` accepts github.com only; `Gitlab` accepts any host.
 - **Why:** one layering rule for every repository setting; ADR 0239's "personal overrides" wording would make this the only exception. A GitHub Enterprise host isn't supported, so `github` on another host would only hide a mistake.
-- **Known limits:** a user can't override a committed `git.forge` from their own machine. ADR 0239's wording needs the same correction.
+- **Known limits:** a user can't override a committed `git.forge` from their own machine. ADR 0239 now says the committed layer wins (ADR 0244).
 - **How to undo:** `layers::forge` in core and the `PersonalSetting::Forge` arm.
 - **ADR:** 0239.
 
@@ -3989,6 +3989,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** `RepoKey` (protocol) has no `Forge`, so the repository settings view never carries the setting's value, and phase 28 adds no protocol type.
 - **Known limits:** Users can't change the setting from the app until `RepoKey::Forge` and the daemon's key view exist; `.ensemblr/settings.toml` works.
 - **How to undo:** `ui/settings/repo/git.rs`, `model/settings/forge_row.rs`.
+- **Superseded** by the 2026-12-11 entry "Either forge CLI is enough, and Open Project is one flow": the row is always shown and reads both layers from the repository settings answer.
 - **ADR:** 0242.
 
 ### 2026-12-11 · The merge dialog's squash toggle sends `Squash` or `Merge`
@@ -4016,6 +4017,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** `$forge` has one value per message.
 - **Known limits:** None.
 - **How to undo:** `ui/onboarding/**`.
+- **Superseded** by the 2026-12-11 entry "Either forge CLI is enough, and Open Project is one flow": onboarding has one forge step and no choice between forges.
 - **ADR:** 0242.
 
 ### 2026-12-11 · The GitLab sign-in terminal rechecks by polling
@@ -4026,3 +4028,49 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** Up to 2 s of polling per open sign-in terminal. Confirmed against P3: any explicit `recheck_setup` probes, so the recheck also fills a missing global git identity (`setup::run` with `probe`).
 - **How to undo:** `state/setup.rs`.
 - **ADR:** 0242.
+
+### 2026-12-11 · Either forge CLI is enough, and Open Project is one flow (phase 28, council round 1)
+
+- **Phase:** 28.
+- **Requirements (the user's):** either `gh` or `glab` alone is enough to use Ensemblr, and a forge CLI counts only when a Project uses that forge or neither is set up. There is one "Open Project" flow that detects the forge, with no per-forge split in onboarding, Quick start or Create from.
+- **Decision:** chosen without the user: the daemon decides which forge rows matter. `Check.relevant` and `SetupReport.forge_ready` are additive fields in `ensemblr-core` that `report_of` fills from the forges the Projects resolve to. A forge's pair is relevant when a Project resolves to it, when its pair passes and no Project resolves to the other forge, or when no pair passes. `ready` keeps meaning the Harness only.
+- **Why:** the CLI renders the same report, and a rule both UIs need goes in Rust.
+- **Decision:** chosen without the user: an address on a host no forge claims, or whose forge CLI is missing or signed out, clones with plain `git clone`, and the user sets `git.forge` afterwards in the repository Forge row. `CloneProject` stays as it is, so the protocol gains no request.
+- **Decision:** chosen without the user: forge classification keeps `host:port` for `https://` origins only (`project_key::authority_and_path`). An `scp` or `ssh://` port is an SSH port. The Project key keeps dropping the port.
+- **Decision:** chosen without the user: with no GitLab Project, the GitLab sign-in check passes when any account on any host is signed in. It no longer assumes gitlab.com.
+- **Known limits:** a Project whose host is unknown has no pull requests, Checks or Backlog until `git.forge` is set. The old `ListGhOwners`, `ListGhRepositories` and `GhAvatar` requests stay until the app stops calling them.
+- **How to undo:** `ensemblr-core`'s `setup.rs`, the daemon's `setup.rs`, `setup/checks.rs`, `projects.rs` and `forge/mod.rs`, and the app's onboarding and projects views.
+- **ADR:** 0244.
+
+### 2026-12-11 · Policy gate fixes from council round 1 (phase 28)
+
+- **Decision:** chosen without the user: `glab api` on a `pipeline_schedules` segment is refused in Read only, Plan Mode and AFK, because its GET returns variable values. A `runners_token` field in `projects/<id>` or `groups/<id>` is an accepted exposure: refusing those GETs would break ordinary reads of a project.
+- **Decision:** chosen without the user: AFK refuses a merge request write (`projects/<id>/merge_requests/<iid>`) whose body or fields come from a file (`--input`, `--form`, `-F name=@file`), since the line can't be checked for `state_event`. It refuses a `glab api graphql` call with a file body or query, and `mergeRequestUpdate`, which can close a merge request. The `gh api` twin refuses a write to `pulls/<n>` with a `state=` field, a file body or a file field. It passes with an explicit `GET`, and `--jq .state` is a read.
+- **Decision:** chosen without the user: AFK refuses `alias set` and `alias import` for both CLIs: an alias can hide a denied command from the line-based gate. `alias list` passes.
+- **Decision:** chosen without the user: `glab ci status` stays allowed in Read only, Plan Mode and AFK. Checked on glab 1.133.0 against a local fake server with no TTY and standard input closed: it prints the pipeline's jobs and exits, with no action prompt. The prompt needs a terminal, and an agent's shell has none. A test of glab's own TTY behaviour needs a PTY and a real glab, so the policy table pins only the allow rows.
+- **Known limits:** the AFK guard is still a guard against the model's habits, not a boundary (`python -c` can run `gh`). GraphQL's approve mutation name is still a guess (phase 28, P4 entry).
+- **How to undo:** `ensemblr-policy`'s `shell/afk.rs` and `shell/glab_words.rs`, and the rows added to `tests/fixtures/afk-bash.tsv` and `plan-bash.tsv`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Login-shell forge variables stay out of scripts and queued jobs (phase 28, council round 1)
+
+- **Decision:** chosen without the user: `spawn::command` keeps adding the login shell's forge variables for the daemon's own tools. `spawn::base_command` is the same command without them, and `spawn::script` and the compute queue's runner start from it. A repository's archive script and a queued job get what the daemon inherited, as before ADR 0240.
+- **Why:** both run repository code. A token from the login shell in their environment can be printed to a log or sent away. ADR 0240 had listed the archive script among the children that get them.
+- **Known limits:** the other tools started through `spawn::command` (the editor opener, for one) still get the variables. Only the daemon's own git, `gh` and `glab` need them.
+- **How to undo:** `spawn.rs` and `compute_queue/runner.rs`.
+- **ADR:** 0240, 0244.
+
+### 2026-12-11 · A Workspace's forge comes from its review remote, and the Continue note waits for the send (phase 28, council round 1)
+
+- **Decision:** chosen without the user: the forge that the per-turn brief and the delivery loop speak for a Session's Workspace is the one its review remote's address names under the Workspace's `git.forge` layers, as review reads it. It used to be the Project's `origin`. A Workspace pushing to another remote on another forge gets that forge's words.
+- **Decision:** chosen without the user: a Session is marked told of the Continue note once its turn reaches the Harness (`Continued::told`), not when the preamble is composed. `Continued::peek` marks nothing, so a turn that fails to send tells the note again on the next one.
+- **Known limits:** the note is still in memory only. A Session that sends a turn and fails after the Harness took it is told twice at worst.
+- **How to undo:** `sessions/modes.rs`, `continued.rs` and `sessions/actor/prompts.rs`.
+- **ADR:** 0243.
+
+### 2026-12-11 · Two documented claims corrected (phase 27)
+
+- **Decision:** ADR 0239 now says the committed `git.forge` wins over the personal one, which is what `layers::forge` does and what phase 27 decided.
+- **Decision:** phase 27's plan said `just ensemblr-test-live-gh` asserts that a check finishing shows within 15 seconds. `tests/review_live_gh.rs` has no such assertion, and the plan lines now say so. A live deadline test is open work. The Linear issue's own claim is the orchestrator's to correct.
+- **How to undo:** `docs/adr/0239-*.md` and `docs/plan/ensemblr/phase-27-forge-seam-and-pr-latency.md`.
+- **ADR:** 0239.
