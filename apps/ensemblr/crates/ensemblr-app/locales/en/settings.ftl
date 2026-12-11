@@ -79,7 +79,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] The merge has { $count } conflicts, so neither file changed. Resolve them by hand.
 }
 settings-failure-root-settings-staged = The Project's settings.toml has staged or conflicted changes, so it wasn't restored.
-settings-failure-publish-failed = GitHub didn't create the repository, so nothing was created.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub didn't create the repository, so nothing was created.
+    [gitlab] GitLab didn't create the repository, so nothing was created.
+   *[other] The forge didn't create the repository, so nothing was created.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr isn't allowed to write { $path }.
@@ -105,7 +110,12 @@ settings-notice-publish-gh-signed-out = The Project stays on this computer for n
 settings-notice-publish-glab-missing = The Project stays on this computer for now: glab isn't installed.
 settings-notice-publish-glab-signed-out = The Project stays on this computer for now: glab isn't signed in.
 settings-notice-publish-owner-refused = The Project stays on this computer for now: that owner doesn't take new repositories.
-settings-notice-publish-failed = The Project stays on this computer for now: GitHub refused to create it.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] The Project stays on this computer for now: GitHub refused to create it.
+    [gitlab] The Project stays on this computer for now: GitLab refused to create it.
+   *[other] The Project stays on this computer for now: the forge refused to create it.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] One repository in the new root's repos folder isn't a Project yet. Use Open Project… to add it.

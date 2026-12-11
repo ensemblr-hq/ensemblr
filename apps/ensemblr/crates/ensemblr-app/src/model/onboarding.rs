@@ -160,6 +160,24 @@ pub(crate) fn forge_optional(forge: Forge, report: &SetupReport) -> bool {
     !forge_passes(report, forge) && forge_passes(report, other)
 }
 
+/// Whether every check of `forge` is irrelevant to the Projects and the
+/// forges that are available: the daemon says so, and the forge isn't used.
+pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
+    let ids = match forge {
+        Forge::Github => [CheckId::GhInstalled, CheckId::GhSignedIn],
+        Forge::Gitlab => [CheckId::GlabInstalled, CheckId::GlabSignedIn],
+    };
+    let mut checks = ids.into_iter().filter_map(|id| check(report, id)).peekable();
+    checks.peek().is_some() && checks.all(|check| !check.relevant)
+}
+
+/// A forge's rows are quiet, folded behind one button, while the other forge
+/// is ready or the daemon calls them irrelevant: either CLI is enough, and
+/// an unused forge is never nagged about.
+pub(crate) fn forge_quiet(forge: Forge, report: &SetupReport) -> bool {
+    forge_optional(forge, report) || forge_irrelevant(forge, report)
+}
+
 /// The forge step's rows, in order: git, then each forge's installed and
 /// signed-in pair, the ready forge's ahead of the other's.
 pub(crate) fn forge_checks(report: &SetupReport) -> Vec<CheckId> {
@@ -212,6 +230,9 @@ pub(crate) struct Wizard {
     deferred: Vec<Step>,
     /// Shown again from Settings or Help: it undoes nothing.
     pub(crate) rerun: bool,
+    /// The quiet forges the user opened on the forge step, to set one up on
+    /// purpose.
+    pub(crate) forges_opened: Vec<Forge>,
 }
 
 impl Wizard {
@@ -220,6 +241,13 @@ impl Wizard {
         Self {
             rerun,
             ..Self::default()
+        }
+    }
+
+    /// Opens a quiet forge's rows on the forge step.
+    pub(crate) fn open_forge(&mut self, forge: Forge) {
+        if !self.forges_opened.contains(&forge) {
+            self.forges_opened.push(forge);
         }
     }
 
@@ -448,8 +476,8 @@ mod tests {
 
     use super::testing::{self, all_but_linear, codex_only, none_ready};
     use super::{
-        Consequence, Outcome, Start, Step, Wizard, forge_checks, forge_optional, forge_ready, gate,
-        optional, ready_forge,
+        Consequence, Outcome, Start, Step, Wizard, forge_checks, forge_irrelevant, forge_optional,
+        forge_quiet, forge_ready, gate, optional, ready_forge,
     };
 
     #[test]
@@ -553,6 +581,26 @@ mod tests {
         assert!(!forge_optional(Forge::Github, &report));
         assert!(!forge_optional(Forge::Gitlab, &none_ready()));
         assert!(!forge_optional(Forge::Github, &none_ready()));
+    }
+
+    #[test]
+    fn a_forge_the_daemon_calls_irrelevant_is_quiet_until_opened_even_when_nothing_is_ready() {
+        let mut report = none_ready();
+        report.checks.extend(testing_glab(&CheckState::Pending));
+        assert!(!forge_quiet(Forge::Github, &report), "both are in use");
+        for check in &mut report.checks {
+            if matches!(check.id, CheckId::GhInstalled | CheckId::GhSignedIn) {
+                check.relevant = false;
+            }
+        }
+        assert!(forge_irrelevant(Forge::Github, &report));
+        assert!(!forge_irrelevant(Forge::Gitlab, &report));
+        assert!(forge_quiet(Forge::Github, &report));
+        assert!(!forge_quiet(Forge::Gitlab, &report));
+        let mut wizard = Wizard::default();
+        wizard.open_forge(Forge::Github);
+        wizard.open_forge(Forge::Github);
+        assert_eq!(wizard.forges_opened, [Forge::Github]);
     }
 
     #[test]

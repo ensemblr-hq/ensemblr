@@ -120,3 +120,10 @@ onboarding-done-forge = { $forge ->
     [gitlab] GitLab 준비가 끝났어요.
    *[other] GitHub와 GitLab 준비가 끝났어요.
 }
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] GitHub도 설정하기
+    [gitlab] GitLab도 설정하기
+   *[other] 다른 서비스도 설정하기
+}

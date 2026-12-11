@@ -82,7 +82,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] В слиянии { $count } конфликта, поэтому ни один файл не изменён. Разрешите их вручную.
 }
 settings-failure-root-settings-staged = В settings.toml проекта есть проиндексированные или конфликтующие изменения, поэтому он не восстановлен.
-settings-failure-publish-failed = GitHub не создал репозиторий, поэтому ничего не создано.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub не создал репозиторий, поэтому ничего не создано.
+    [gitlab] GitLab не создал репозиторий, поэтому ничего не создано.
+   *[other] Сервис не создал репозиторий, поэтому ничего не создано.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = У Ensemblr нет прав на запись в { $path }.
@@ -110,7 +115,12 @@ settings-notice-publish-gh-signed-out = Проект пока остаётся �
 settings-notice-publish-glab-missing = Проект пока остаётся в этой системе: glab не установлен.
 settings-notice-publish-glab-signed-out = Проект пока остаётся в этой системе: в glab не выполнен вход.
 settings-notice-publish-owner-refused = Проект пока остаётся в этой системе: этот владелец не принимает новые репозитории.
-settings-notice-publish-failed = Проект пока остаётся в этой системе: GitHub отказался его создавать.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] Проект пока остаётся в этой системе: GitHub отказался его создавать.
+    [gitlab] Проект пока остаётся в этой системе: GitLab отказался его создавать.
+   *[other] Проект пока остаётся в этой системе: сервис отказался его создавать.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] Один репозиторий в папке repos нового корня ещё не стал проектом. Добавьте его через «Открыть проект…».

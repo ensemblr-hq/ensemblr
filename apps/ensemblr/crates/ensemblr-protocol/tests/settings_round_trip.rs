@@ -573,7 +573,10 @@ fn every_settings_failure_reads_back_through_the_shared_enum() {
         SettingsFailure::PreviewStale,
         SettingsFailure::MergeConflicted { count: 2 },
         SettingsFailure::RootSettingsStagedOrConflicted,
-        SettingsFailure::PublishFailed { status: None },
+        SettingsFailure::PublishFailed {
+            status: None,
+            forge: Forge::Gitlab,
+        },
     ];
     check_all(samples, "code", failure_tag, Failure::Settings);
 }

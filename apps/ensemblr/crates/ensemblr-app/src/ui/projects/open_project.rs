@@ -14,6 +14,7 @@ use ensemblr_client::ClientError;
 use ensemblr_client::settings::{ForgeRepoInfo, ForgeVisibility};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -33,6 +34,7 @@ use super::forge_dialog::{
     opened, status, step_row,
 };
 use super::open_input::{Source, Typed, parse, sources};
+use super::signed_in::setup_report;
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -257,28 +259,31 @@ impl OpenProjectDialog {
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let needle = self.text.to_lowercase();
         let typed = self.typed();
-        let exact = typed.as_ref().is_some_and(|typed| {
-            self.listings.iter().any(|listing| {
-                ready(listing)
-                    .iter()
-                    .any(|repository| typed.is(&listing.source, &repository.path))
-            })
-        });
-        let mut shown: Vec<Entry> = Vec::new();
-        if typed.is_some() && !exact {
-            shown.push(Entry::Address);
-        }
-        for listing in &self.listings {
-            shown.extend(
+        let listed: Vec<Entry> = self
+            .listings
+            .iter()
+            .flat_map(|listing| {
                 ready(listing)
                     .iter()
                     .filter(|repository| matches_filter(repository, &needle))
                     .map(|repository| Entry::Listed {
                         source: listing.source.clone(),
                         repository: repository.clone(),
-                    }),
-            );
+                    })
+            })
+            .collect();
+        let covered = typed.as_ref().is_some_and(|typed| {
+            !typed.explicit
+                && listed.iter().any(|entry| match entry {
+                    Entry::Listed { source, repository } => typed.is(source, &repository.path),
+                    Entry::Address => false,
+                })
+        });
+        let mut shown: Vec<Entry> = Vec::new();
+        if typed.is_some() && !covered {
+            shown.push(Entry::Address);
         }
+        shown.extend(listed);
         self.shown = Rc::from(shown);
         self.selected = 0;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -440,7 +445,51 @@ impl OpenProjectDialog {
                 listing.repositories = Loaded::Loading;
             }
             self.refilter(cx);
+            self.discover(cx);
+        }
+    }
+
+    /// Asks the daemon of the Environment picked which forge hosts it is
+    /// signed in to, then lists them: this computer's sign-ins say nothing
+    /// about another Environment's.
+    fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             self.load(cx);
+            return;
+        };
+        let env = self.env;
+        let asked = io.run(setup_report(client));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |this, cx| this.discovered(env, answer, cx));
+        })
+        .detach();
+    }
+
+    /// Takes the sign-ins `env` reported and lists their repositories; an
+    /// answer for an Environment no longer picked is dropped.
+    fn discovered(
+        &mut self,
+        env: EnvironmentId,
+        answer: Result<SetupReport, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if env != self.env {
+            return;
+        }
+        match answer {
+            Ok(report) => {
+                self.listings = loading(sources(Some(&report)));
+                self.refilter(cx);
+                self.load(cx);
+            }
+            Err(error) => {
+                let why = failures::of(&error);
+                for listing in &mut self.listings {
+                    listing.repositories = Loaded::Failed(why.clone());
+                }
+                self.refilter(cx);
+            }
         }
     }
 

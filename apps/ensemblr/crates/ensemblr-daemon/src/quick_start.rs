@@ -825,7 +825,7 @@ async fn publish_gitlab(
             if matches!(error, Failure::GlabUnavailable) {
                 PublishProblem::GlabMissing
             } else {
-                PublishProblem::Failed
+                PublishProblem::GlabFailed
             }
         })?;
         let short = namespaces.len() < PAGE;
@@ -854,16 +854,16 @@ async fn publish_gitlab(
         None,
     )
     .await
-    .map_err(|_| PublishProblem::Failed)?;
+    .map_err(|_| PublishProblem::GlabFailed)?;
     if !answer.ok() {
         return Err(if answer.status == 403 {
             PublishProblem::OwnerRefused
         } else {
-            PublishProblem::Failed
+            PublishProblem::GlabFailed
         });
     }
     let project: serde_json::Value =
-        serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::Failed)?;
+        serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::GlabFailed)?;
     let mut command = spawn::command(&shared.config, &shared.config.glab);
     command.args(["config", "get", "git_protocol", "--host", host]);
     let https = tokio::time::timeout(std::time::Duration::from_secs(45), command.output())
@@ -880,7 +880,7 @@ async fn publish_gitlab(
             "ssh_url_to_repo"
         },
     )
-    .ok_or(PublishProblem::Failed)?;
+    .ok_or(PublishProblem::GlabFailed)?;
     for args in [
         vec!["remote", "add", "origin", remote],
         vec!["push", "--set-upstream", "origin", "HEAD"],
@@ -889,9 +889,9 @@ async fn publish_gitlab(
             .args(args)
             .output()
             .await
-            .map_err(|_| PublishProblem::Failed)?;
+            .map_err(|_| PublishProblem::GlabFailed)?;
         if !output.status.success() {
-            return Err(PublishProblem::Failed);
+            return Err(PublishProblem::GlabFailed);
         }
     }
     Ok(())

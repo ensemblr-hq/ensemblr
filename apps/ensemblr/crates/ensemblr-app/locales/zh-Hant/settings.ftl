@@ -77,7 +77,12 @@ settings-failure-preview-stale = 預覽後設定已有變更。請重新預覽�
 # $count is the number of conflicts.
 settings-failure-merge-conflicted = 合併有 { $count } 處衝突，兩個檔案均未變更。請手動解決衝突。
 settings-failure-root-settings-staged = 專案的 settings.toml 有已暫存或衝突的變更，因此未還原。
-settings-failure-publish-failed = GitHub 未建立儲存庫，未新增任何內容。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub 未建立儲存庫，未新增任何內容。
+    [gitlab] GitLab 未建立儲存庫，未新增任何內容。
+   *[other] 託管服務未建立儲存庫，未新增任何內容。
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr 沒有寫入 { $path } 的權限。
@@ -100,7 +105,12 @@ settings-notice-publish-gh-signed-out = gh 尚未登入，專案暫時留在此�
 settings-notice-publish-glab-missing = 尚未安裝 glab，專案暫時留在此電腦。
 settings-notice-publish-glab-signed-out = glab 尚未登入，專案暫時留在此電腦。
 settings-notice-publish-owner-refused = 該擁有者無法新增儲存庫，專案暫時留在此電腦。
-settings-notice-publish-failed = GitHub 拒絕建立儲存庫，專案暫時留在此電腦。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] GitHub 拒絕建立儲存庫，專案暫時留在此電腦。
+    [gitlab] GitLab 拒絕建立儲存庫，專案暫時留在此電腦。
+   *[other] 託管服務拒絕建立儲存庫，專案暫時留在此電腦。
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根資料夾的 repos 中有 { $count } 個儲存庫尚未加入專案清單。請使用「開啟專案…」新增。
 # Open repository's title.

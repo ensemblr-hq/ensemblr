@@ -488,3 +488,33 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
         "another Environment's owners would pick where the Project is published"
     );
 }
+
+#[gpui::test]
+fn switching_environment_asks_that_environment_for_its_sign_ins(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(left, Ok(super::signed_in::glab_report(&["elsewhere.example"])), cx);
+    });
+    assert_ne!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["elsewhere.example"],
+        "a report of an Environment no longer picked is dropped"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(super::signed_in::glab_report(&["git.corp.example"])), cx);
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["git.corp.example"],
+        "the origin machine's GitHub is gone: the Environment only has glab"
+    );
+}

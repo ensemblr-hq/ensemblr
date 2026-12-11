@@ -15,6 +15,7 @@ use ensemblr_client::ClientError;
 use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners, ForgeTarget};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
@@ -35,6 +36,7 @@ mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
 use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
+use super::signed_in::setup_report;
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
@@ -585,8 +587,68 @@ impl QuickStartDialog {
         for group in &mut self.groups {
             group.owners = Loaded::Loading;
         }
-        self.load(cx);
+        self.discover(cx);
         cx.notify();
+    }
+
+    /// Asks the daemon of the Environment picked which forge hosts it is
+    /// signed in to, then asks each for its owners: this computer's sign-ins
+    /// say nothing about another Environment's.
+    fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
+            self.load(cx);
+            return;
+        };
+        let env = self.env;
+        let asked = io.run(setup_report(client));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |this, cx| this.discovered(env, answer, cx));
+        })
+        .detach();
+    }
+
+    /// Takes the sign-ins `env` reported and asks each host for its owners;
+    /// an answer for an Environment no longer picked is dropped.
+    pub(super) fn discovered(
+        &mut self,
+        env: EnvironmentId,
+        answer: Result<SetupReport, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if env != self.env {
+            return;
+        }
+        match answer {
+            Ok(report) => {
+                self.groups = targets(Some(&report))
+                    .into_iter()
+                    .map(|target| Group {
+                        target,
+                        owners: Loaded::Loading,
+                    })
+                    .collect();
+                self.chosen = None;
+                self.manual = false;
+                self.load(cx);
+            }
+            Err(error) => {
+                let why = failures::of(&error);
+                for group in &mut self.groups {
+                    group.owners = Loaded::Failed(why.clone());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The forge hosts asked for owners, in order, for the tests.
+    #[cfg(test)]
+    pub(super) fn hosts(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .map(|group| group.target.host.clone())
+            .collect()
     }
 
     /// Whether a forge is still being asked for its owners: Create waits.

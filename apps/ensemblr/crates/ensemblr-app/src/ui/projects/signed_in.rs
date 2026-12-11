@@ -1,7 +1,22 @@
 //! The GitLab hosts `glab` is signed in to, from the Setup report: what Open
 //! repository lists and what Quick start's owners come from.
 
+use ensemblr_client::{Client, ClientError};
 use ensemblr_core::setup::{CheckId, Fact, SetupReport};
+
+/// The Setup report of the daemon `client` is connected to: which forge
+/// hosts that Environment, not this computer, is signed in to.
+///
+/// # Arguments
+///
+/// * `client`: the connection to the Environment's daemon.
+///
+/// # Errors
+///
+/// A [`ClientError`] when the daemon can't be reached or refuses.
+pub(super) async fn setup_report(client: Client) -> Result<SetupReport, ClientError> {
+    Ok(client.subscribe_setup().await?.current().clone())
+}
 
 /// The hosts `glab` is signed in to, from the Setup report; none when it
 /// isn't signed in or the daemon hasn't said.
@@ -23,6 +38,37 @@ pub(super) fn signed_in_hosts(report: Option<&SetupReport>) -> Vec<String> {
         .collect();
     hosts.dedup();
     hosts
+}
+
+/// A Setup report whose only sign-in is `glab` on each of `hosts`, `gh`
+/// signed out, for the dialogs' tests.
+#[cfg(test)]
+pub(super) fn glab_report(hosts: &[&str]) -> SetupReport {
+    use ensemblr_core::setup::{Check, CheckState, HostAccount, Role, TokenSource};
+    let accounts = hosts
+        .iter()
+        .map(|host| HostAccount {
+            host: (*host).to_owned(),
+            user: None,
+            source: TokenSource::Stored,
+        })
+        .collect();
+    let check = |id, facts| Check {
+        id,
+        state: CheckState::Pending,
+        role: Role::Needed,
+        fixes: Vec::new(),
+        facts,
+        checked_at_ms: None,
+        relevant: true,
+    };
+    SetupReport {
+        checks: vec![
+            check(CheckId::GhSignedIn, Vec::new()),
+            check(CheckId::GlabSignedIn, vec![Fact::Accounts(accounts)]),
+        ],
+        ..SetupReport::default()
+    }
 }
 
 #[cfg(test)]

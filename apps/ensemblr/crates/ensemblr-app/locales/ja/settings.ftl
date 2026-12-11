@@ -79,7 +79,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] マージに { $count }件の競合があるため、どちらのファイルも変更されませんでした。手動で解消してください。
 }
 settings-failure-root-settings-staged = プロジェクトの settings.toml にステージ済みまたは競合中の変更があるため、復元しませんでした。
-settings-failure-publish-failed = GitHub がリポジトリを作成しなかったため、何も作成されませんでした。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub がリポジトリを作成しなかったため、何も作成されませんでした。
+    [gitlab] GitLab がリポジトリを作成しなかったため、何も作成されませんでした。
+   *[other] ホスティングサービスがリポジトリを作成しなかったため、何も作成されませんでした。
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr には { $path } への書き込み権限がありません。
@@ -101,7 +106,12 @@ settings-root-forbidden = そのフォルダは Ensemblr 0.2 または Concierge
 settings-notice-publish-gh-missing = プロジェクトは今のところこのコンピューターに残ります。gh がインストールされていません。
 settings-notice-publish-gh-signed-out = プロジェクトは今のところこのコンピューターに残ります。gh にサインインしていません。
 settings-notice-publish-owner-refused = プロジェクトは今のところこのコンピューターに残ります。そのオーナーは新しいリポジトリを受け付けていません。
-settings-notice-publish-failed = プロジェクトは今のところこのコンピューターに残ります。GitHub が作成を拒否しました。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] プロジェクトは今のところこのコンピューターに残ります。GitHub が作成を拒否しました。
+    [gitlab] プロジェクトは今のところこのコンピューターに残ります。GitLab が作成を拒否しました。
+   *[other] プロジェクトは今のところこのコンピューターに残ります。ホスティングサービスが作成を拒否しました。
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
    *[other] 新しいルートの repos フォルダにある { $count }個のリポジトリは、まだプロジェクトではありません。「プロジェクトを開く…」で追加してください。

@@ -85,6 +85,9 @@ pub(super) struct Typed {
     pub(super) host: String,
     /// Its path, every group segment included.
     pub(super) path: String,
+    /// Whether the text names its own host (a URL, an scp address or
+    /// `host/path`): the user's operand, which a listed row never stands in for.
+    pub(super) explicit: bool,
 }
 
 impl Typed {
@@ -122,6 +125,7 @@ pub(super) fn parse(text: &str, gitlab_hosts: &[String], github: bool) -> Option
         let typed = hosted(first, target_path, gitlab_hosts)?;
         return Some(Typed {
             target: format!("{}/{}", typed.host, typed.path),
+            explicit: true,
             ..typed
         });
     }
@@ -138,7 +142,11 @@ fn from_url(text: &str, gitlab_hosts: &[String]) -> Option<Typed> {
     let (host, path) = host_and_path(text)?;
     let typed = hosted(host, page_free(&path), gitlab_hosts)?;
     let target = text.split("/-/").next().unwrap_or(text).to_owned();
-    Some(Typed { target, ..typed })
+    Some(Typed {
+        target,
+        explicit: true,
+        ..typed
+    })
 }
 
 /// A path without a host: GitHub's `owner/name`, or a GitLab project.
@@ -156,12 +164,14 @@ fn bare(text: &str, gitlab_hosts: &[String], github: bool) -> Option<Typed> {
             forge: Some(Forge::Github),
             host: GITHUB_HOST.to_owned(),
             path,
+            explicit: false,
         }),
         2.. => Some(Typed {
             target: format!("https://{gitlab_host}/{path}"),
             forge: Some(Forge::Gitlab),
             host: gitlab_host.to_owned(),
             path,
+            explicit: false,
         }),
         _ => None,
     }
@@ -188,6 +198,7 @@ fn hosted(host: String, path: String, gitlab_hosts: &[String]) -> Option<Typed> 
         forge,
         host,
         path,
+        explicit: false,
     })
 }
 
