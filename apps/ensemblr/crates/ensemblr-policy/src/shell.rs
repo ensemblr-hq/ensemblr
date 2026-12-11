@@ -31,6 +31,7 @@
 
 mod afk;
 mod ensemblr_cli;
+mod glab_words;
 mod harness;
 mod heavy;
 pub mod lex;

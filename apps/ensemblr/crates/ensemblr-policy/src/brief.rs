@@ -22,6 +22,12 @@
 //! - [`worktree_block`]: where a Session works among a Workspace's Child
 //!   worktrees (ADR 0205, 0206): a child's own block, and a root's line
 //!   when its children changed and note after a merge back.
+//! - [`continued_block`]: Continue moved the Workspace onto a successor
+//!   branch after its pull or merge request merged (ADR 0243). Once per
+//!   Session.
+//! - [`branch_block`]: the worktree's `HEAD` is on another branch than the
+//!   Workspace's, which Ensemblr doesn't follow (ADR 0243). Every turn it
+//!   holds.
 //! - [`restored_block`]: the user restored the workspace's files to
 //!   before turn N. Once.
 //!
@@ -42,7 +48,10 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 
+pub use self::branch::{BranchMismatch, ContinuedBrief, branch_block, continued_block};
 use crate::gate::{Role, Spelling};
+
+mod branch;
 
 /// How a root delegates (phase 12): through Ensemblr's control layer, or
 /// the Harness's own sub-agents. The delivery loop names the tools each
@@ -81,10 +90,15 @@ pub struct BriefFacts<'a> {
     pub restored: Option<u32>,
     /// Where it works among the Workspace's worktrees.
     pub worktree: WorktreeBrief<'a>,
-    /// The forge its Workspace's Project is on, when it has one. The text
-    /// does not name it yet; phase 28 words change and review terms from
-    /// it.
+    /// The forge its Workspace's Project is on, when it has one. It words
+    /// the delivery loop's commands and the change request's name: pull
+    /// request or merge request.
     pub forge: Option<Forge>,
+    /// Continue moved its Workspace onto a successor branch, and this
+    /// Session hasn't been told.
+    pub continued: Option<ContinuedBrief<'a>>,
+    /// Its worktree's `HEAD` is on another branch than the Workspace's.
+    pub mismatch: Option<BranchMismatch<'a>>,
 }
 
 /// The Child worktree a Session works in (ADR 0206).
@@ -128,6 +142,8 @@ const PLAN: &str = include_str!("brief/plan.md");
 const PLAN_INVESTIGATOR: &str = include_str!("brief/plan-investigator.md");
 const AFK: &str = include_str!("brief/afk.md");
 const DELIVERY: &str = include_str!("brief/delivery.md");
+const CHECKS_GITHUB: &str = include_str!("brief/delivery-checks-github.md");
+const CHECKS_GITLAB: &str = include_str!("brief/delivery-checks-gitlab.md");
 const DELEGATION_ENSEMBLR: &str = include_str!("brief/delegation-ensemblr.md");
 const DELEGATION_NATIVE: &str = include_str!("brief/delegation-native.md");
 const DELIVERY_SUB_AGENT: &str = include_str!("brief/delivery-sub-agent.md");
@@ -203,11 +219,16 @@ pub fn refinement_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// AFK's directive.
 #[must_use]
 pub fn afk_block(facts: &BriefFacts<'_>) -> Option<String> {
+    let noun = match facts.forge {
+        Some(Forge::Github) => "pull request",
+        Some(Forge::Gitlab) => "merge request",
+        None => "pull request or merge request",
+    };
     facts
         .modes
         .normalized()
         .afk
-        .then(|| render(AFK, facts.spelling))
+        .then(|| render(&AFK.replace("{change}", noun), facts.spelling))
 }
 
 /// AFK's delivery loop: a root's on its delegation mechanism, or a
@@ -220,10 +241,15 @@ pub fn delivery_block(facts: &BriefFacts<'_>) -> Option<String> {
                 Mechanism::Ensemblr => DELEGATION_ENSEMBLR,
                 Mechanism::Native => DELEGATION_NATIVE,
             };
-            render(
-                &DELIVERY.replace("{delegation}", delegation.trim_end()),
-                facts.spelling,
-            )
+            let (noun, checks) = match facts.forge {
+                Some(Forge::Gitlab) => ("merge request", CHECKS_GITLAB),
+                Some(Forge::Github) | None => ("pull request", CHECKS_GITHUB),
+            };
+            let text = DELIVERY
+                .replace("{checks}", checks.trim_end())
+                .replace("{delegation}", delegation.trim_end())
+                .replace("{change}", noun);
+            render(&text, facts.spelling)
         }
         Role::Manager | Role::Leaf => render(DELIVERY_SUB_AGENT, facts.spelling),
     })
@@ -373,7 +399,7 @@ pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// say, in the order of this module's doc, or `None` when none has.
 #[must_use]
 pub fn preamble(facts: &BriefFacts<'_>) -> Option<String> {
-    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 8] = [
+    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 10] = [
         plan_block,
         approved_block,
         refinement_block,
@@ -381,6 +407,8 @@ pub fn preamble(facts: &BriefFacts<'_>) -> Option<String> {
         delivery_block,
         linked_block,
         worktree_block,
+        continued_block,
+        branch_block,
         restored_block,
     ];
     let said: Vec<String> = blocks.iter().filter_map(|block| block(facts)).collect();
