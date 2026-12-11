@@ -50,12 +50,16 @@ pub enum Request {
         /// The checkout's root.
         path: PathBuf,
     },
-    /// `gh repo clone` into `<root>/repos/<repo-slug>`, or into
-    /// `destination/<repo-slug>` → `Project`. Over a connection, the
-    /// clone's log comes first as `clone_progress` updates under this
-    /// request's id.
+    /// Open or clone a repository → `Project`. An absolute path or a
+    /// `file://` URL opens that checkout in place. A whole `https://`,
+    /// `ssh://` or `git@host:path` address on any host is cloned with
+    /// `git clone` as written; an `owner/repo` or `host/path` shorthand with
+    /// its forge's CLI (`gh repo clone`, `glab repo clone`). The clone goes
+    /// into `<root>/repos/<repo-slug>`, or into `destination/<repo-slug>`.
+    /// Over a connection, the clone's log comes first as `clone_progress`
+    /// updates under this request's id.
     CloneProject {
-        /// `owner/repo` or a URL.
+        /// A path, a URL or a shorthand: `owner/repo`, `host/group/name`.
         repository: String,
         /// The folder the clone goes in, instead of `<root>/repos/` (phase
         /// 15: the wizard's Location).

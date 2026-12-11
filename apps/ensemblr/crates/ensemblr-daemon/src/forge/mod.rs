@@ -22,6 +22,8 @@ use crate::state::ProjectEntry;
 #[derive(Debug, Default)]
 pub(crate) struct Hosts {
     accounts: RwLock<Vec<GlabHost>>,
+    /// Serializes environment adoption so concurrent rechecks await completion.
+    environment_refresh: tokio::sync::Mutex<()>,
 }
 
 impl Hosts {
@@ -72,15 +74,18 @@ pub(crate) async fn refresh_hosts(shared: &Shared) {
 /// Setup Check again or the end of a sign-in does, since either may have
 /// changed both.
 pub(crate) async fn refresh_environment(shared: &Shared) {
+    let _refresh = shared.review.hosts.environment_refresh.lock().await;
     crate::spawn::refresh_login_environment(&shared.config).await;
     refresh_hosts(shared).await;
 }
 
 /// The forge `url`, a remote's address, is on under `setting`: `None` for
 /// a local path, an address with a query, a host that has no forge, and a
-/// path that isn't a repository's.
+/// path that isn't a repository's. The host of an `https://` address keeps
+/// its port, since that is where a self-managed forge's API answers and how
+/// `glab` names the host.
 pub(crate) fn classify_url(shared: &Shared, url: &str, setting: ForgeSetting) -> Option<ForgeRepo> {
-    let (host, path) = project_key::host_and_path(url)?;
+    let (host, path) = project_key::authority_and_path(url)?;
     let (forge, host, path) = forge::classify(
         &format!("{host}/{path}"),
         setting,

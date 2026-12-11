@@ -27,7 +27,7 @@ pub(super) struct GithubRow {
 }
 
 /// Where a Project's GitHub source stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SourceRow {
     /// When it last answered.
     pub(super) fetched_at: Option<i64>,
@@ -256,10 +256,11 @@ pub(super) fn put_issues(
 }
 
 /// `project`'s refresh failed with `problem`: its rows stay, and it fails
-/// so since the first time it did.
-pub(super) fn put_failure(shared: &Shared, project: ProjectId, problem: SourceProblem, now: i64) {
+/// so since the first time it did. Uses `shared`'s store and the epoch-millisecond
+/// timestamp `now`; returns after recording the failure or logging a write error.
+pub(super) fn put_failure(shared: &Shared, project: ProjectId, problem: &SourceProblem, now: i64) {
     let written = shared.state.store().local(|sql| {
-        let failure = serde_json::to_string(&problem)
+        let failure = serde_json::to_string(problem)
             .map_err(|error| StoreError::Encode(error.to_string()))?;
         sql.execute(
             "INSERT INTO tracker_sources (source, fetched_at, failure, failure_since)

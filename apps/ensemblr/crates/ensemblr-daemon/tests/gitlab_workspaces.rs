@@ -106,7 +106,7 @@ async fn clone_accepts_nested_gitlab_paths_and_reports_missing_remote() {
     assert_eq!(project.forge.unwrap().host, "gitlab.com");
     let failed = daemon
         .request(Request::CloneProject {
-            repository: "https://gitlab.com/group/missing".into(),
+            repository: "gitlab.com/group/missing".into(),
             destination: None,
         })
         .await;
@@ -118,7 +118,7 @@ async fn clone_accepts_nested_gitlab_paths_and_reports_missing_remote() {
         })
     ));
     for repository in [
-        "https://evilgithub.com/group/repo",
+        "ftp://evilgithub.com/group/repo",
         "https://secret@gitlab.com/group/repo",
         "https://gitlab.com/group/repo?token=secret",
     ] {

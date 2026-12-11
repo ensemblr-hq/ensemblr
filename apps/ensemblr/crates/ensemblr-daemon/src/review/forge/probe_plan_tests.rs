@@ -156,7 +156,7 @@ async fn a_pull_request_on_screen_with_settled_checks_is_probed_every_five_secon
         job,
         Job::Workspace {
             pull: true,
-            checks: false,
+            checks: true,
             ..
         }
     )));
@@ -226,5 +226,49 @@ async fn two_workspaces_of_one_project_share_one_repository_probe() {
             .filter(|job| matches!(job, Job::Workspace { .. }))
             .count(),
         2
+    );
+}
+
+/// A live branch without an upstream is still discoverable through its repository.
+#[tokio::test(start_paused = true)]
+async fn repository_discovery_does_not_need_an_upstream_or_a_snapshot() {
+    let mut watch = watched(PrState::Open, CheckState::Pass, Some(repo()));
+    watch.scope.as_mut().unwrap().upstream = false;
+    watch.stored.snapshot = None;
+    let inner = inner_with(watch);
+    assert!(matches!(
+        plan(&inner, Instant::now(), NOW_MS).as_slice(),
+        [Job::Repo { .. }]
+    ));
+    finish(&inner);
+    inner.with(workspace(1), |watched| {
+        watched.scope.as_mut().unwrap().archived = true;
+    });
+    tokio::time::advance(Duration::from_secs(15)).await;
+    assert_eq!(plan(&inner, Instant::now(), NOW_MS), [] as [Job; 0]);
+}
+
+/// Watchers observing the same base movement share one set of mergeability retries.
+#[tokio::test]
+async fn duplicate_base_signals_do_not_add_retry_timers() {
+    let world = super::fixture::World::new().await;
+    super::refresh(&world.shared, world.workspace, false)
+        .await
+        .unwrap();
+    let inner = &world.shared.review.forge.inner;
+    inner.stop();
+    let project = inner.with(world.workspace, |watch| {
+        watch.scope.as_ref().unwrap().project
+    });
+    super::base_moved(&world.shared, project, "main");
+    let before = inner.with(world.workspace, |watch| watch.extras.clone());
+    super::base_moved(&world.shared, project, "main");
+    inner.with(world.workspace, |watch| assert_eq!(watch.extras, before));
+    assert_eq!(
+        before
+            .values()
+            .filter(|extra| **extra == super::monitor::Extra::Base)
+            .count(),
+        3
     );
 }

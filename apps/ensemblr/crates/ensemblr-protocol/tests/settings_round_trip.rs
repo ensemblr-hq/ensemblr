@@ -99,6 +99,7 @@ fn snapshot() -> Box<ConfigSnapshot> {
 fn report() -> SetupReport {
     SetupReport {
         ready: true,
+        forge_ready: false,
         checks: vec![
             Check {
                 id: CheckId::Harness(HarnessId::Codex),
@@ -108,6 +109,7 @@ fn report() -> SetupReport {
                     },
                 }),
                 role: Role::OneOf,
+                relevant: true,
                 fixes: vec![
                     Fix::Copy {
                         command: "npm i -g @openai/codex".to_owned(),
@@ -128,6 +130,7 @@ fn report() -> SetupReport {
                     problem: RootProblem::UnmanagedContent { entries: 3 },
                 }),
                 role: Role::Needed,
+                relevant: true,
                 fixes: vec![Fix::ChooseRoot],
                 facts: vec![Fact::Bytes(10), Fact::Count(2), Fact::Path(path())],
                 checked_at_ms: None,

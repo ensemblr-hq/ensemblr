@@ -289,7 +289,7 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
                 },
                 fetched_at: row.and_then(|row| row.fetched_at),
                 refreshing: refreshing.contains(&project),
-                failure: row.and_then(|row| row.failure),
+                failure: row.and_then(|row| row.failure.clone()),
                 failure_since: row.and_then(|row| row.failure_since),
             }
         })

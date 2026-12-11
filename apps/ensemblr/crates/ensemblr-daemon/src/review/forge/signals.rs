@@ -187,6 +187,7 @@ fn gh_changes(rest: &[&str]) -> bool {
     let words = positional(rest, &["-R", "--repo", "-C", "--hostname"]);
     match words.as_slice() {
         ["pr", verb, ..] => CHANGING_VERBS.contains(verb),
+        ["run", "rerun", ..] => true,
         ["api", ..] => api_writes(rest, "pulls"),
         _ => false,
     }
@@ -198,6 +199,7 @@ fn glab_changes(rest: &[&str]) -> bool {
     let words = positional(rest, &["-R", "--repo", "-C", "--hostname", "-g", "--group"]);
     match words.as_slice() {
         ["mr" | "merge-request", verb, ..] => CHANGING_VERBS.contains(verb),
+        ["ci", "retry" | "run" | "trigger", ..] => true,
         ["api", ..] => api_writes(rest, "merge_requests"),
         _ => false,
     }
@@ -244,6 +246,10 @@ mod tests {
     fn a_command_that_changes_a_pull_request_is_found_behind_flags_wrappers_and_shells() {
         for line in [
             "gh pr create --fill",
+            "gh -R o/r run rerun 123",
+            "glab ci retry 123",
+            "glab ci run",
+            "glab --hostname git.example.test ci trigger",
             "gh -R o/r pr merge 7 --squash",
             "gh --repo o/r pr ready",
             "cd app && gh pr merge 7 --squash",

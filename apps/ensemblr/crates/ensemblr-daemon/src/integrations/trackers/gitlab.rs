@@ -117,7 +117,9 @@ async fn get<T: serde::de::DeserializeOwned>(
     }
     if !answer.ok() {
         return Err(match answer.status {
-            401 => SourceProblem::GlabNotAuthenticated,
+            401 => SourceProblem::GlabNotAuthenticated {
+                host: host.to_owned(),
+            },
             429 => SourceProblem::GlabRateLimited,
             _ => SourceProblem::GlabFailed,
         });

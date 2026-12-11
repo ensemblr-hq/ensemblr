@@ -45,6 +45,36 @@ pub fn host_and_path(origin: &str) -> Option<(String, String)> {
     Some((host.to_lowercase(), path.to_owned()))
 }
 
+/// Like [`host_and_path`], but an `https://` origin keeps its port
+/// (`git.example.test:8443`), because there the port is the web server's and a
+/// forge's API lives on it. A port on an `ssh://` URL or an scp-like address
+/// is an SSH port and is dropped, as is a default `:443`. The host is
+/// lowercased. `None` where [`host_and_path`] is.
+#[must_use]
+pub fn authority_and_path(origin: &str) -> Option<(String, String)> {
+    let (host, path) = host_and_path(origin)?;
+    let origin = origin.trim();
+    let Some((scheme, rest)) = origin.split_once("://") else {
+        return Some((host, path));
+    };
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Some((host, path));
+    }
+    let authority = rest
+        .split_once('/')
+        .map_or(rest, |(authority, _)| authority);
+    let port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+        .rsplit_once(':')
+        .map(|(_, port)| port)
+        .filter(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter(|port| *port != "443");
+    Some(port.map_or((host.clone(), path.clone()), |port| {
+        (format!("{host}:{port}"), path)
+    }))
+}
+
 /// The host and the path of a URL or an scp-like address.
 fn split(origin: &str) -> Option<(String, &str)> {
     if let Some((scheme, rest)) = origin.split_once("://") {
@@ -102,6 +132,33 @@ mod tests {
             None
         );
         assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
+    }
+
+    #[test]
+    fn only_an_https_port_reaches_the_authority() {
+        let pair = |host: &str| Some((host.to_owned(), "a/b".to_owned()));
+
+        assert_eq!(
+            super::authority_and_path("https://u:t@Git.Example.test:8443/a/b.git"),
+            pair("git.example.test:8443")
+        );
+        assert_eq!(
+            super::authority_and_path("https://git.test:443/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("https://git.test/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("ssh://git@git.test:2222/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("git@git.test:a/b.git"),
+            pair("git.test")
+        );
+        assert_eq!(super::authority_and_path("/srv/git/hello.git"), None);
     }
 
     #[test]

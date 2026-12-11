@@ -38,7 +38,7 @@ pub struct CommentView {
 
 /// Why the forge couldn't be asked: the panel says so with the time, and
 /// never shows stale green.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum RefreshProblem {
     /// `gh` isn't installed or can't be started.
@@ -56,7 +56,11 @@ pub enum RefreshProblem {
     GlabUnavailable,
     /// `glab` isn't signed in to the Project's host (`ProjectInfo::forge`
     /// names it).
-    GlabNotAuthenticated,
+    GlabNotAuthenticated {
+        /// The GitLab host that needs a sign-in.
+        #[serde(default)]
+        host: String,
+    },
     /// The GitLab host limited the rate; it says when to come back, if it
     /// did.
     GlabRateLimited {
@@ -69,7 +73,7 @@ pub enum RefreshProblem {
 
 /// A refresh that failed, and since when the last good one is all there
 /// is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshFailure {
     /// Why.
     pub problem: RefreshProblem,

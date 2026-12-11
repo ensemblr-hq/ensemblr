@@ -555,27 +555,35 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
                 .filter(|repo| repo.forge == ensemblr_core::forge::Forge::Gitlab)
                 .map(|repo| repo.host)
         }));
-        if required.is_empty() {
-            required.push("gitlab.com".to_owned());
-        }
         required.sort();
         required.dedup();
+        let signed_in_host = |host: &str| {
+            accounts
+                .iter()
+                .any(|account| account.host == host && account.user.is_some())
+        };
+        let any_signed_in = accounts.iter().any(|account| account.user.is_some());
+        let passes = if required.is_empty() {
+            any_signed_in
+        } else {
+            required.iter().all(|host| signed_in_host(host))
+        };
         let missing: Vec<_> = required
             .into_iter()
-            .filter(|host| {
-                !accounts
-                    .iter()
-                    .any(|account| account.host == *host && account.user.is_some())
-            })
+            .filter(|host| !signed_in_host(host))
             .collect();
         let facts = vec![accounts::glab_accounts(&accounts)];
-        if missing.is_empty() {
+        if passes {
             Outcome::passed(facts)
         } else {
-            let fixes = missing
-                .iter()
-                .flat_map(|host| fixes::glab_sign_in(host))
-                .collect();
+            let fixes = if missing.is_empty() {
+                fixes::glab_sign_in_any_host()
+            } else {
+                missing
+                    .iter()
+                    .flat_map(|host| fixes::glab_sign_in(host))
+                    .collect()
+            };
             Outcome {
                 facts,
                 ..Outcome::failed(CheckProblem::GlabSignedOut { hosts: missing }, fixes)

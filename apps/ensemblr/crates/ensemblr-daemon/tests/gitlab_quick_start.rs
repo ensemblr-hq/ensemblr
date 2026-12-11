@@ -69,6 +69,14 @@ async fn a_group_owner_can_publish_privately_while_a_developer_is_blocked() {
     assert_eq!(
         owners
             .iter()
+            .find(|owner| owner.path == "locked")
+            .unwrap()
+            .blocked,
+        Some(OwnerBlock::OwnersOnly)
+    );
+    assert_eq!(
+        owners
+            .iter()
             .find(|owner| owner.path == "restricted")
             .unwrap()
             .blocked,
@@ -149,33 +157,17 @@ fn group_remote(fixture: &Fixture) -> Result<(std::path::PathBuf, String), ()> {
         r#"[{"id":81,"kind":"group","full_path":"team/sub","name":"Subgroup"}]"#,
     );
     fixture.write_api(Forge::Gitlab, "GET", "groups", 200, None,
-        r#"[{"full_path":"team/sub","name":"Subgroup"},{"full_path":"restricted","name":"Restricted"}]"#);
-    for group in ["team%2Fsub", "restricted"] {
+        r#"[{"full_path":"team/sub","name":"Subgroup","project_creation_level":"maintainer"},{"full_path":"restricted","name":"Restricted","project_creation_level":"maintainer"},{"full_path":"locked","name":"Locked","project_creation_level":"noone"}]"#);
+    for suffix in ["groups.min40", "groups.min50"] {
         fixture.write_api(
             Forge::Gitlab,
             "GET",
-            &format!("groups/{group}"),
+            suffix,
             200,
             None,
-            r#"{"project_creation_level":"maintainer"}"#,
+            r#"[{"full_path":"team/sub"},{"full_path":"locked"}]"#,
         );
     }
-    fixture.write_api(
-        Forge::Gitlab,
-        "GET",
-        "groups/team%2Fsub/members/all/7",
-        200,
-        None,
-        r#"{"access_level":50}"#,
-    );
-    fixture.write_api(
-        Forge::Gitlab,
-        "GET",
-        "groups/restricted/members/all/7",
-        200,
-        None,
-        r#"{"access_level":30}"#,
-    );
     let remote = fixture.temp.path().join("published.git");
     git(
         fixture.temp.path(),

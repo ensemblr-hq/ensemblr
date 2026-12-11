@@ -204,6 +204,7 @@ pub enum ReviewFailure {
     #[error("glab isn't signed in to {host}")]
     GlabNotAuthenticated {
         /// The GitLab host.
+        #[serde(default)]
         host: String,
     },
     /// The GitLab host limited the rate.

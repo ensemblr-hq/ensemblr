@@ -119,6 +119,14 @@ struct RawHead {
     #[serde(rename = "ref")]
     name: String,
     sha: String,
+    repo: Option<RawRepo>,
+}
+
+/// The head repository identity supplied by GitHub.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawRepo {
+    full_name: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -129,6 +137,7 @@ struct RawBase {
 }
 
 impl From<RawPull> for Probed {
+    /// Converts GitHub response `raw` into its scheduling identity.
     fn from(raw: RawPull) -> Self {
         let standing = match (raw.state.as_str(), raw.merged_at.is_some()) {
             ("open", _) => Standing::Open,
@@ -149,9 +158,19 @@ impl From<RawPull> for Probed {
 
 /// The pull requests a repository probe's body lists; `None` when it isn't a
 /// list.
-pub(in crate::review) fn pulls(body: &[u8]) -> Option<Vec<Probed>> {
+pub(in crate::review) fn pulls(body: &[u8], repo: &ForgeRepo) -> Option<Vec<Probed>> {
     let raw: Vec<RawPull> = serde_json::from_slice(body).ok()?;
-    Some(raw.into_iter().map(Probed::from).collect())
+    Some(
+        raw.into_iter()
+            .filter(|pull| {
+                pull.head
+                    .repo
+                    .as_ref()
+                    .is_some_and(|head| head.full_name.eq_ignore_ascii_case(&repo.path))
+            })
+            .map(Probed::from)
+            .collect(),
+    )
 }
 
 /// The pull request a pull request probe's body describes.
@@ -226,7 +245,14 @@ mod tests {
            "updated_at":"2026-12-09T10:00:00Z","head":{"ref":"me/z","sha":"fed"},"base":{"ref":"dev"}}
         ]"#;
 
-        let list = pulls(body).unwrap();
+        let repo = ensemblr_core::forge::ForgeRepo::new(
+            ensemblr_core::forge::Forge::Github,
+            "github.com",
+            "o/r",
+        );
+        let body = String::from_utf8_lossy(body)
+            .replace("\"head\":{", "\"head\":{\"repo\":{\"full_name\":\"o/r\"},");
+        let list = pulls(body.as_bytes(), &repo).unwrap();
 
         let standings: Vec<_> = list.iter().map(|probed| probed.standing).collect();
         assert_eq!(
@@ -234,7 +260,7 @@ mod tests {
             [Standing::Open, Standing::Merged, Standing::Closed]
         );
         assert!(list[0].draft && list[0].head_ref == "me/x" && list[2].base_ref == "dev");
-        assert!(pulls(b"{}").is_none());
+        assert!(pulls(b"{}", &repo).is_none());
     }
 
     #[test]
@@ -258,6 +284,24 @@ mod tests {
             !status(br#"{"state":"success","total_count":2}"#)
                 .unwrap()
                 .pending
+        );
+    }
+    /// A fork's identical branch name cannot trigger a repository refresh for our branch.
+    #[test]
+    fn repository_probes_discard_forks_and_deleted_head_repositories() {
+        let repo = ensemblr_core::forge::ForgeRepo::new(
+            ensemblr_core::forge::Forge::Github,
+            "github.com",
+            "o/r",
+        );
+        let body = br#"[{"number":1,"head":{"ref":"work","repo":{"full_name":"o/r"}}},{"number":2,"head":{"ref":"work","repo":{"full_name":"fork/r"}}},{"number":3,"head":{"ref":"work","repo":null}}]"#;
+        assert_eq!(
+            pulls(body, &repo)
+                .unwrap()
+                .iter()
+                .map(|pull| pull.number)
+                .collect::<Vec<_>>(),
+            [1]
         );
     }
 }

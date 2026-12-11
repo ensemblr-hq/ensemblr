@@ -54,7 +54,7 @@ pub(in crate::review) async fn pr_view(
 }
 
 /// Reads pull request `number`'s checks; with `required`, only those
-/// branch protection requires.
+/// branch protection requires. `head` pins GitLab reads to the snapshot commit.
 ///
 /// # Errors
 ///
@@ -65,14 +65,15 @@ pub(in crate::review) async fn pr_checks(
     repo: &Repo,
     number: u64,
     required: bool,
+    head: CommitId,
 ) -> Result<Vec<Check>, Failure> {
     match repo.forge.forge {
         Forge::Github => github::fetch::pr_checks(config, dir, repo, number, required).await,
-        Forge::Gitlab => gitlab::fetch::pr_checks(config, dir, repo, number, required).await,
+        Forge::Gitlab => gitlab::fetch::pr_checks(config, dir, repo, number, required, head).await,
     }
 }
 
-/// Reads pull request `number`'s review threads.
+/// Reads `snapshot`'s review threads in `repo` using `config`.
 ///
 /// # Errors
 ///
@@ -80,11 +81,11 @@ pub(in crate::review) async fn pr_checks(
 pub(in crate::review) async fn threads(
     config: &Config,
     repo: &Repo,
-    number: u64,
+    snapshot: &PrSnapshot,
 ) -> Result<Vec<ForgeThread>, Failure> {
     match repo.forge.forge {
-        Forge::Github => github::fetch::threads(config, repo, number).await,
-        Forge::Gitlab => gitlab::fetch::threads(config, repo, number).await,
+        Forge::Github => github::fetch::threads(config, repo, snapshot.pr.number).await,
+        Forge::Gitlab => gitlab::fetch::threads(config, repo, snapshot).await,
     }
 }
 

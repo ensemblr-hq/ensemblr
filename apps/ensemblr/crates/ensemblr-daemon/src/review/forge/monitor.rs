@@ -27,7 +27,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// How often a Project's pull requests are probed while any of its
-/// Workspaces has a tier.
+/// Workspaces is live.
 pub(super) const REPO_PROBE: Duration = Duration::from_secs(15);
 
 /// How often the head commit's checks are probed while they run, or while
@@ -166,6 +166,8 @@ pub(super) struct Scope {
 pub(super) struct WatchProbe {
     /// The conditional probes' `ETag`, by request path.
     pub(super) etags: HashMap<String, String>,
+    /// The last pull-detail revision poked, independent of check revisions.
+    pub(super) pull_poked: Option<String>,
     /// When a probe of this Workspace last started.
     pub(super) at: Option<Instant>,
     /// What a probe poked for last: a probe answers the same thing again
@@ -178,7 +180,7 @@ pub(super) struct WatchProbe {
 /// One Project's repository probe.
 #[derive(Debug, Default)]
 pub(super) struct ProjectProbe {
-    /// Last successful repository probe, as Unix seconds, for GitLab's overlap window.
+    /// Newest server update returned by GitLab, as Unix seconds, for its overlap window.
     pub(super) last_successful: Option<i64>,
     /// The pull request list's `ETag`.
     pub(super) etag: Option<String>,
@@ -190,7 +192,7 @@ pub(super) struct ProjectProbe {
     /// base moved.
     pub(super) merged: Option<HashSet<u64>>,
     /// Which Workspace was poked for which version of its pull request.
-    pub(super) poked: HashMap<WorkspaceId, String>,
+    pub(super) poked: HashMap<(WorkspaceId, u64), String>,
 }
 
 /// One Workspace, as the monitor knows it.
@@ -265,7 +267,7 @@ impl Watched {
         GithubThreads {
             threads: self.stored.threads.clone(),
             fetched_at: self.stored.threads_at,
-            failure: self.threads_failure,
+            failure: self.threads_failure.clone(),
         }
     }
 
@@ -342,6 +344,8 @@ pub(super) struct State {
     pub(super) watched: HashMap<WorkspaceId, Watched>,
     /// Each Project's repository, once asked.
     pub(super) repos: HashMap<ProjectId, Known>,
+    /// Last base-move signal per Project and base, for watcher deduplication.
+    pub(super) base_moves: HashMap<(ProjectId, String), Instant>,
     /// Each Project's repository probe.
     pub(super) projects: HashMap<ProjectId, ProjectProbe>,
 }
@@ -384,6 +388,7 @@ impl Inner {
                 watched: HashMap::new(),
                 repos: HashMap::new(),
                 projects: HashMap::new(),
+                base_moves: HashMap::new(),
             }),
             wake: Notify::new(),
             lanes: Lanes::default(),

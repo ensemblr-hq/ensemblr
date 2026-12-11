@@ -423,7 +423,7 @@ pub struct SourceFreshness {
 
 /// Why a source couldn't be read. Sources that fail alike fold into one
 /// banner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum SourceProblem {
     /// `gh` isn't installed.
@@ -437,7 +437,11 @@ pub enum SourceProblem {
     /// `glab` isn't installed.
     GlabMissing,
     /// `glab` isn't signed in to the repository's host.
-    GlabNotAuthenticated,
+    GlabNotAuthenticated {
+        /// The GitLab host that needs a sign-in.
+        #[serde(default)]
+        host: String,
+    },
     /// The GitLab host limits the requests.
     GlabRateLimited,
     /// `glab` failed otherwise.

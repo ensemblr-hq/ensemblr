@@ -724,5 +724,80 @@ async fn gitlab_merge_trains_report_queued_and_pin_the_previewed_head() {
     let calls = case.log(&fixture);
     assert!(calls.contains(&format!("sha={head}")), "{calls}");
     assert!(calls.contains("auto_merge=false"), "{calls}");
+    let after_merge = calls.split("--method PUT").last().unwrap();
+    assert!(
+        after_merge
+            .lines()
+            .any(|line| line.contains("--method GET") && line.contains("merge_requests")),
+        "the opened response must be followed by a read: {calls}"
+    );
     assert!(!calls.contains("should_remove_source_branch"), "{calls}");
+}
+
+/// Repeated pipeline statuses appear once and optional pipelines never block a merge.
+#[tokio::test]
+async fn gitlab_commit_statuses_are_deduplicated_and_follow_pipeline_policy() {
+    use gitlab_review::Case;
+    use serde_json::json;
+    let case = Case::SelfManaged;
+    let fixture = Fixture::new();
+    let daemon = case.open(&fixture);
+    let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let head = commit(&worktree, "login.rs");
+    review(
+        &daemon,
+        ReviewRequest::Push {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    case.request(&fixture, created.branch.as_str(), &head, false, false);
+    let job = json!({"id":1,"name":"unit","status":"failed","allow_failure":false});
+    case.api(
+        &fixture,
+        "GET",
+        "projects/42/pipelines/99/jobs",
+        &json!([job]),
+    );
+    case.api(
+        &fixture,
+        "GET",
+        &format!("projects/42/repository/commits/{head}/statuses"),
+        &json!([job, {"id":2,"name":"external","status":"failed"}]),
+    );
+    for required in [false, true] {
+        case.api(
+            &fixture,
+            "GET",
+            "projects/42",
+            &json!({"only_allow_merge_if_pipeline_succeeds":required}),
+        );
+        let ReviewResponse::MergePreview { preview } = review(
+            &daemon,
+            ReviewRequest::PreviewMerge {
+                workspace: created.id,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!("no preview");
+        };
+        assert_eq!(preview.checks.len(), 2);
+        assert_eq!(
+            preview
+                .checks
+                .iter()
+                .map(|check| check.required)
+                .collect::<Vec<_>>(),
+            [Some(required), Some(required)]
+        );
+        assert_eq!(
+            preview
+                .blockers
+                .iter()
+                .any(|blocker| matches!(blocker, Blocker::ChecksFailing { .. })),
+            required
+        );
+    }
 }

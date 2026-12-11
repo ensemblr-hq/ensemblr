@@ -1,6 +1,6 @@
 //! GitLab review reads and writes through the signed-in `glab api`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -357,7 +357,7 @@ pub(in crate::review) async fn pr_view(
 }
 
 /// Reads all jobs, bridges and external statuses for MR `number` in `repo`.
-/// `required` requests pipeline-required jobs; REST has no per-job protection list.
+/// `required` requests pipeline-required jobs; `head` pins the expected snapshot commit.
 ///
 /// # Errors
 ///
@@ -368,6 +368,7 @@ pub(in crate::review) async fn pr_checks(
     repo: &Repo,
     number: u64,
     required: bool,
+    head: CommitId,
 ) -> Result<Vec<Check>, Failure> {
     let raw = get(config, repo, &mr_path(repo, number), ReviewGlab::Pipeline).await?;
     let sha = raw
@@ -375,6 +376,15 @@ pub(in crate::review) async fn pr_checks(
         .and_then(Value::as_str)
         .filter(|sha| sha.parse::<CommitId>().is_ok())
         .ok_or_else(|| failure(ReviewGlab::Pipeline, None))?;
+    let actual = sha
+        .parse::<CommitId>()
+        .map_err(|_| failure(ReviewGlab::Pipeline, None))?;
+    if actual != head {
+        return Err(Failure::Review(ReviewFailure::HeadMoved {
+            expected: head,
+            actual,
+        }));
+    }
     let mut items = Vec::new();
     let pipeline_required = if required {
         let project = get(config, repo, &project_path(repo), ReviewGlab::Project).await?;
@@ -411,17 +421,25 @@ pub(in crate::review) async fn pr_checks(
             );
         }
     }
-    items.extend(
-        pages(
-            config,
-            repo,
-            &format!("{}/repository/commits/{sha}/statuses", project_path(repo)),
-            ReviewGlab::Pipeline,
-        )
-        .await?,
-    );
+    if pipeline_required {
+        items.extend(
+            pages(
+                config,
+                repo,
+                &format!("{}/repository/commits/{sha}/statuses", project_path(repo)),
+                ReviewGlab::Pipeline,
+            )
+            .await?,
+        );
+    }
+    let mut seen = HashSet::new();
     items
         .iter()
+        .filter(|item| {
+            item.get("id")
+                .and_then(Value::as_u64)
+                .is_none_or(|id| seen.insert(id))
+        })
         .filter(|item| {
             !required || item.get("allow_failure").and_then(Value::as_bool) != Some(true)
         })
@@ -432,7 +450,7 @@ pub(in crate::review) async fn pr_checks(
         .collect()
 }
 
-/// Reads every resolvable discussion of MR `number` in `repo` using `config`.
+/// Reads resolvable discussions in `repo` using `config`, pinned to `snapshot`'s URL and head.
 ///
 /// # Errors
 ///
@@ -440,18 +458,11 @@ pub(in crate::review) async fn pr_checks(
 pub(in crate::review) async fn threads(
     config: &Config,
     repo: &Repo,
-    number: u64,
+    snapshot: &PrSnapshot,
 ) -> Result<Vec<ForgeThread>, Failure> {
-    let path = mr_path(repo, number);
-    let mr = get(config, repo, &path, ReviewGlab::Discussions).await?;
-    let url = mr
-        .get("web_url")
-        .and_then(Value::as_str)
-        .ok_or_else(|| failure(ReviewGlab::Discussions, None))?;
-    let head = mr
-        .pointer("/diff_refs/head_sha")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let path = mr_path(repo, snapshot.pr.number);
+    let url = &snapshot.pr.url;
+    let head = snapshot.head.to_string();
     let discussions = pages(
         config,
         repo,
@@ -467,7 +478,7 @@ pub(in crate::review) async fn threads(
     }
     Ok(discussions
         .iter()
-        .filter_map(|raw| parse::thread(raw, url, head))
+        .filter_map(|raw| parse::thread(raw, url, &head))
         .collect())
 }
 
@@ -592,21 +603,19 @@ pub(in crate::review) async fn pr_merge(
     })
 }
 
-/// Removes one GitLab-recognized draft prefix from MR `title`, returning its ready title.
+/// Removes every consecutive GitLab draft marker from `title`, returning its ready title.
 fn ready_title(title: &str) -> String {
-    let lower = title.to_ascii_lowercase();
-    for prefix in [
-        "draft:", "draft ", "[draft]", "(draft)", "wip:", "wip ", "[wip]", "(wip)",
-    ] {
-        if lower.starts_with(prefix) {
-            return title
-                .get(prefix.len()..)
-                .unwrap_or(title)
-                .trim_start()
-                .to_owned();
-        }
+    let mut ready = title;
+    loop {
+        let lower = ready.to_ascii_lowercase();
+        let Some(prefix) = ["draft:", "[draft]", "(draft)"]
+            .into_iter()
+            .find(|prefix| lower.starts_with(prefix))
+        else {
+            return ready.to_owned();
+        };
+        ready = ready.get(prefix.len()..).unwrap_or(ready).trim_start();
     }
-    title.to_owned()
 }
 
 /// Marks MR `number` in `repo` ready through a title update using `config`.
@@ -663,4 +672,21 @@ pub(in crate::review) async fn pr_edit_base(
     )
     .await?;
     successful(answer, &repo.forge.host, ReviewGlab::Edit).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    /// GitLab applies draft markers repeatedly but leaves ordinary Draft and WIP titles alone.
+    #[test]
+    fn ready_titles_remove_only_repeated_gitlab_markers() {
+        for (title, ready) in [
+            ("Draft: [DRAFT] (draft) Draft: Ready", "Ready"),
+            ("Draft notes for X", "Draft notes for X"),
+            ("WIP: Ready", "WIP: Ready"),
+            ("[wip] Ready", "[wip] Ready"),
+            ("Draft:", ""),
+        ] {
+            assert_eq!(super::ready_title(title), ready);
+        }
+    }
 }

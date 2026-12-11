@@ -18,7 +18,8 @@ done
 # `api/<METHOD>/<path>.json`, the path without its query string and with `/`
 # as `_`: `.status` (default 200), `.etag` (sent as `ETag`; a request whose
 # If-None-Match equals it gets an empty 304) and `.headers` (more header
-# lines). A path without a file answers 404. Like the real CLI, it exits 1
+# lines). `<path>.min<N>` answers the request whose query has
+# `min_access_level=N`. A path without a file answers 404. Like the real CLI, it exits 1
 # for any status of 300 or more.
 fake_api() {
     include="" method=GET match="" path=""
@@ -38,6 +39,8 @@ fake_api() {
     done
     file=$(printf '%s' "${path%%\?*}" | tr '/' '_')
     base="$state/api/$method/${file#_}"
+    level=$(printf '%s' "$path" | sed -n 's/.*[?&]min_access_level=\([0-9]*\).*/\1/p')
+    if [ -n "$level" ] && [ -f "$base.min$level.json" ]; then base="$base.min$level"; fi
     status=200 body='{"message":"404 Not Found"}'
     if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=404; fi
     if [ -f "$base.status" ]; then status=$(cat "$base.status"); fi

@@ -87,13 +87,10 @@ pub(super) async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
     }
 }
 
-/// The Projects whose repository probe is wanted: one forge per Project with a watched pull request tier.
+/// The live Projects whose repository probe is wanted, including branches without an upstream.
 ///
-/// `watched` is the monitor's Workspaces; `now_ms` is the Unix time in milliseconds.
-fn repos_wanted(
-    watched: &HashMap<WorkspaceId, Watched>,
-    now_ms: i64,
-) -> Vec<(ProjectId, ForgeRepo)> {
+/// `watched` is the monitor's Workspaces.
+fn repos_wanted(watched: &HashMap<WorkspaceId, Watched>) -> Vec<(ProjectId, ForgeRepo)> {
     let mut repos: Vec<(ProjectId, ForgeRepo)> = Vec::new();
     for watched in watched.values() {
         let Some(scope) = &watched.scope else {
@@ -102,9 +99,7 @@ fn repos_wanted(
         let Some(forge) = &scope.forge else {
             continue;
         };
-        let facts = watched.tier_facts((true, scope.upstream, scope.archived), now_ms);
-        if pr::tier(&facts).is_some() && !repos.iter().any(|(project, _)| *project == scope.project)
-        {
+        if !scope.archived && !repos.iter().any(|(project, _)| *project == scope.project) {
             repos.push((scope.project, forge.clone()));
         }
     }
@@ -162,7 +157,7 @@ fn workspace_job(
     }
     let pull = shown.contains(&workspace);
     let awaiting = watched.awaiting_head(now_ms);
-    let checks = watched.checking(now_ms);
+    let checks = watched.checking(now_ms) || pull;
     let interval = if pull { SHOWN_PROBE } else { CHECKS_PROBE };
     if !(pull || checks)
         || watched
@@ -202,7 +197,7 @@ pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
     let State {
         watched, projects, ..
     } = &mut *state;
-    let repos = repos_wanted(watched, now_ms);
+    let repos = repos_wanted(watched);
     let mut jobs = repo_jobs(inner, projects, repos, now);
     for (workspace, watched) in watched.iter_mut() {
         jobs.extend(workspace_job(
@@ -298,10 +293,14 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
             gitlab::pulls_path(id, since)
         }
     };
-    let etag = lock(&inner.state)
-        .projects
-        .get(&project)
-        .and_then(|probe| probe.etag.clone());
+    let etag = (forge.forge == Forge::Github)
+        .then(|| {
+            lock(&inner.state)
+                .projects
+                .get(&project)
+                .and_then(|probe| probe.etag.clone())
+        })
+        .flatten();
     let Some(answer) = call(shared, forge, Lane::Background, &path, etag.as_deref()).await else {
         return Vec::new();
     };
@@ -317,7 +316,7 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
         return Vec::new();
     }
     let pulls = match forge.forge {
-        Forge::Github => github::pulls(&answer.body),
+        Forge::Github => github::pulls(&answer.body, forge),
         Forge::Gitlab => gitlab::pulls(&answer.body, project_id.unwrap_or_default()),
     };
     let Some(pulls) = pulls else {
@@ -329,7 +328,14 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
     } = &mut *state;
     let probe = projects.entry(project).or_default();
     probe.etag = answer.etag;
-    probe.last_successful = Some(chrono::Utc::now().timestamp());
+    if forge.forge == Forge::Gitlab {
+        probe.last_successful = pulls
+            .iter()
+            .filter_map(|pull| chrono::DateTime::parse_from_rfc3339(&pull.updated_at).ok())
+            .map(|time| time.timestamp())
+            .chain(probe.last_successful)
+            .max();
+    }
     let merged: HashSet<u64> = pulls
         .iter()
         .filter(|probed| probed.standing == github::Standing::Merged)
@@ -360,8 +366,10 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
                 .snapshot
                 .as_ref()
                 .is_none_or(|snapshot| !probed.matches(snapshot));
-            if ours && differs && probe.poked.get(workspace) != Some(&version) {
-                probe.poked.insert(*workspace, version.clone());
+            if ours && differs && probe.poked.get(&(*workspace, probed.number)) != Some(&version) {
+                probe
+                    .poked
+                    .insert((*workspace, probed.number), version.clone());
                 effects.push(Effect::Poke(*workspace));
             }
         }
@@ -394,8 +402,8 @@ async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
         };
     }
     let mut poke = false;
-    if *pull {
-        poke |= pull_probe(shared, *workspace, forge, *number).await;
+    if *pull && pull_probe(shared, *workspace, forge, *number).await {
+        shared.review.forge.inner.poke(*workspace);
     }
     if *checks {
         poke |= checks_probe(shared, *workspace, forge, sha, *awaiting).await;
@@ -428,20 +436,26 @@ async fn pull_probe(
         return false;
     };
     inner.with(workspace, |watched| {
-        if let Some(etag) = answer.etag {
+        if let Some(etag) = answer.etag.clone() {
             watched.probe.etags.insert(path, etag);
         }
-        let version = probed.version();
+        let changed_known = etag.is_some() && answer.etag.as_ref() != etag.as_ref();
+        let version = format!(
+            "pull:{}:{}",
+            answer.etag.as_deref().unwrap_or_default(),
+            probed.version()
+        );
         let differs = watched
             .stored
             .snapshot
             .as_ref()
             .is_none_or(|snapshot| !probed.matches(snapshot));
-        let fresh = watched.probe.poked.as_deref() != Some(&version);
-        if differs && fresh {
-            watched.probe.poked = Some(version);
+        let fresh = watched.probe.pull_poked.as_deref() != Some(&version);
+        let wanted = differs || changed_known;
+        if wanted && fresh {
+            watched.probe.pull_poked = Some(version);
         }
-        differs && fresh
+        wanted && fresh
     })
 }
 
@@ -731,5 +745,122 @@ mod tests {
         assert!(log.contains("updated_after="));
         runnable.abort();
         tokio::time::resume();
+    }
+    /// A reused branch remembers each MR, and GitLab's watermark follows server time through empty deltas.
+    #[tokio::test]
+    async fn gitlab_delta_probes_keep_server_watermarks_and_per_request_pokes() {
+        let world = World::new().await;
+        let (head, _) = prepare(&world).await;
+        let inner = &world.shared.review.forge.inner;
+        let (project, forge) = inner.with(world.workspace, |watch| {
+            let scope = watch.scope.as_ref().unwrap();
+            (scope.project, scope.forge.clone().unwrap())
+        });
+        let path = world
+            .temp
+            .path()
+            .join("glab/api/GET/projects_42_merge_requests.json");
+        lock(&inner.state)
+            .projects
+            .get_mut(&project)
+            .unwrap()
+            .last_successful = None;
+        let rows = json!([
+            {"iid":7,"source_project_id":42,"source_branch":world.branch,"target_branch":"main","sha":head.to_string(),"state":"opened","updated_at":"2020-01-01T00:00:00Z"},
+            {"iid":6,"source_project_id":42,"source_branch":world.branch,"target_branch":"main","sha":head.to_string(),"state":"closed","updated_at":"2019-01-01T00:00:00Z"}
+        ]);
+        fs::write(&path, rows.to_string()).unwrap();
+        assert_eq!(repo_probe(&world.shared, project, &forge).await.len(), 2);
+        assert_eq!(
+            repo_probe(&world.shared, project, &forge).await,
+            [] as [Effect; 0]
+        );
+        fs::write(&path, "[]").unwrap();
+        assert_eq!(
+            repo_probe(&world.shared, project, &forge).await,
+            [] as [Effect; 0]
+        );
+        assert_eq!(
+            lock(&inner.state).projects[&project].last_successful,
+            Some(1_577_836_800)
+        );
+        let log = fs::read_to_string(world.temp.path().join("glab/log")).unwrap();
+        assert!(!log.contains("If-None-Match"));
+        assert!(log.contains("2019-12-31T23%3A59%3A00"));
+    }
+
+    /// A changed detail `ETag` catches base and mergeability changes even when the ordinary revision matches.
+    #[tokio::test]
+    async fn github_detail_etags_poke_once_independently_of_check_revisions() {
+        let world = World::new().await;
+        let snapshot = refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let forge = ForgeRepo::new(Forge::Github, "github.com", "octocat/demo");
+        let inner = &world.shared.review.forge.inner;
+        inner.stop();
+        let path = github::pull_path(&forge, NUMBER);
+        let base = world.gh.join("api/GET/repos_octocat_demo_pulls_7");
+        fs::create_dir_all(base.parent().unwrap()).unwrap();
+        let body = json!({"number":NUMBER,"state":"open","draft":false,"updated_at":chrono::DateTime::from_timestamp_millis(snapshot.updated_at).unwrap().to_rfc3339(),"head":{"ref":world.branch,"sha":snapshot.head.to_string()},"base":{"ref":"main","sha":"new-base"},"mergeable":false});
+        fs::write(base.with_extension("json"), body.to_string()).unwrap();
+        fs::write(base.with_extension("etag"), "new").unwrap();
+        inner.with(world.workspace, |watch| {
+            watch.probe.etags.insert(path, "old".to_owned());
+        });
+        assert!(pull_probe(&world.shared, world.workspace, &forge, NUMBER).await);
+        inner.with(world.workspace, |watch| {
+            watch.probe.poked = Some("checks:changed".to_owned());
+        });
+        assert!(!pull_probe(&world.shared, world.workspace, &forge, NUMBER).await);
+    }
+
+    /// A push between detail and dependent reads cannot attach the new head's checks to the old snapshot.
+    #[tokio::test]
+    async fn gitlab_dependent_reads_pin_the_snapshot_head_without_an_extra_thread_detail_read() {
+        let world = World::new().await;
+        let (before, pushed) = prepare(&world).await;
+        let inner = &world.shared.review.forge.inner;
+        let snapshot = inner.with(world.workspace, |watch| {
+            watch.stored.snapshot.clone().unwrap()
+        });
+        let repo = lock(&inner.state)
+            .repos
+            .values()
+            .find_map(|known| match known {
+                Known::Forge { repo, .. } => Some(repo.clone()),
+                Known::NoForge => None,
+            })
+            .unwrap();
+        timeline(&world, pushed, "success", "new-head", false);
+        let result = super::super::fetch::pr_checks(
+            &world.shared.config,
+            &world.worktree,
+            &repo,
+            NUMBER,
+            false,
+            before,
+        )
+        .await;
+        assert!(
+            matches!(result, Err(ensemblr_protocol::Failure::Review(ensemblr_protocol::ReviewFailure::HeadMoved { expected, actual })) if expected == before && actual == pushed)
+        );
+        let base = world.temp.path().join("glab");
+        fs::write(
+            base.join("api/GET/projects_42_merge_requests_7_discussions.json"),
+            "[]",
+        )
+        .unwrap();
+        fs::write(base.join("log"), "").unwrap();
+        assert_eq!(
+            super::super::fetch::threads(&world.shared.config, &repo, &snapshot)
+                .await
+                .unwrap(),
+            [] as [pr::ForgeThread; 0]
+        );
+        let log = fs::read_to_string(base.join("log")).unwrap();
+        assert_eq!(log.lines().count(), 1);
+        assert!(log.contains("merge_requests/7/discussions"));
     }
 }

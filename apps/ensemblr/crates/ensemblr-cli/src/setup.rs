@@ -60,7 +60,8 @@ fn running(report: &SetupReport) -> bool {
 }
 
 /// The report as lines: whether Ensemblr is ready, then each check with
-/// its problem and fixes.
+/// its problem and fixes. A check the daemon marks not relevant, such as
+/// glab when only GitHub Projects exist, is left out.
 fn render(report: &SetupReport) -> String {
     let mut text = String::new();
     let ready = if report.ready {
@@ -69,7 +70,7 @@ fn render(report: &SetupReport) -> String {
         "not ready: no Harness is ready"
     };
     let _ = writeln!(text, "{ready}");
-    for check in &report.checks {
+    for check in report.checks.iter().filter(|check| check.relevant) {
         let _ = writeln!(
             text,
             "{:<8} {}{}",
@@ -238,9 +239,11 @@ mod tests {
             fixes,
             facts: Vec::new(),
             checked_at_ms: None,
+            relevant: true,
         };
         let report = SetupReport {
             ready: true,
+            forge_ready: false,
             runs: Vec::new(),
             checks: vec![
                 check(CheckId::Git, CheckState::Passed, Vec::new()),
@@ -280,6 +283,7 @@ mod tests {
         };
         let report = SetupReport {
             ready: false,
+            forge_ready: false,
             runs: Vec::new(),
             checks: vec![
                 Check {
@@ -293,6 +297,7 @@ mod tests {
                     }],
                     facts: Vec::new(),
                     checked_at_ms: None,
+                    relevant: true,
                 },
                 Check {
                     id: CheckId::Harness(HarnessId::ClaudeCode),
@@ -307,6 +312,7 @@ mod tests {
                     }],
                     facts: Vec::new(),
                     checked_at_ms: None,
+                    relevant: true,
                 },
             ],
         };
@@ -315,5 +321,32 @@ mod tests {
 
         assert!(text.contains("run: brew install gh"), "{text}");
         assert!(text.contains("run: claude auth login"), "{text}");
+    }
+
+    #[test]
+    fn a_check_the_daemon_marks_not_relevant_is_not_printed() {
+        let check = |id, relevant| Check {
+            id,
+            state: CheckState::Passed,
+            role: Role::Optional,
+            fixes: Vec::new(),
+            facts: Vec::new(),
+            checked_at_ms: None,
+            relevant,
+        };
+        let report = SetupReport {
+            ready: true,
+            forge_ready: true,
+            runs: Vec::new(),
+            checks: vec![
+                check(CheckId::GhInstalled, true),
+                check(CheckId::GlabInstalled, false),
+            ],
+        };
+
+        let text = render(&report);
+
+        assert!(text.contains("gh"), "{text}");
+        assert!(!text.contains("glab"), "{text}");
     }
 }

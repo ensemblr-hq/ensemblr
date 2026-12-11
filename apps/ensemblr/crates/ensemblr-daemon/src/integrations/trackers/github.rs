@@ -120,7 +120,8 @@ pub(super) enum Fetched {
 }
 
 /// Refreshes `project`'s GitHub source, one run at a time (a second joins
-/// the one running), and tells the Backlog.
+/// the one running), and tells the Backlog. Uses `shared`'s state and the checkout
+/// at `root`; returns after publishing the refresh result.
 pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathBuf) {
     let trackers = &shared.integrations.trackers;
     let flight = trackers.flight(project);
@@ -139,7 +140,7 @@ pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathB
                 Some(repo)
             }
             Fetched::Failed { repo, problem } => {
-                store::put_failure(&shared, project, problem, now);
+                store::put_failure(&shared, project, &problem, now);
                 Some(repo)
             }
         };
