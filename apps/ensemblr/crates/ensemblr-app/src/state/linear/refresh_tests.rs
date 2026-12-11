@@ -355,9 +355,13 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
         .update(cx, |app, cx| app.linear_cache_changed(&written, cx));
     harness.wait_for("linear_issues_cached", 2, cx);
     harness.wait_for("linear_issue", 1, cx);
-    harness.app.read_with(cx, |app, _| {
-        let shown = app.linear.detail.as_ref().expect("the open issue");
-        assert_eq!(shown.issue.title, "Fresh title");
+    wait_until(cx, |cx| {
+        harness.app.read_with(cx, |app, _| {
+            app.linear
+                .detail
+                .as_ref()
+                .is_some_and(|shown| shown.issue.title == "Fresh title")
+        })
     });
 
     harness.app.update(cx, |app, cx| app.show(View::Board, cx));
