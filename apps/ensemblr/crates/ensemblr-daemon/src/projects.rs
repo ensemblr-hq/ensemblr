@@ -307,7 +307,8 @@ pub(crate) async fn clone(
 
 /// Runs the clone `source` asks for into `destination`: a shorthand on a
 /// forge goes through that forge's CLI, and falls back to plain git when the
-/// CLI can't start; a whole address, whatever its host, goes through plain
+/// CLI can't start. Uses `shared`'s config, streams to `log`, and returns clone
+/// failures. A whole address, whatever its host, goes through plain
 /// git as written, so an SSH port and user survive.
 async fn run_clone(
     shared: &Shared,
@@ -322,7 +323,17 @@ async fn run_clone(
     let tried = match target.map(|target| target.forge) {
         Some(Forge::Github) => gh::repo_clone(config, &source.address, destination, log).await,
         Some(Forge::Gitlab) => {
-            crate::glab::repo_clone(config, &source.address, destination, log).await
+            crate::glab::repo_clone(
+                config,
+                &source
+                    .target
+                    .as_ref()
+                    .ok_or_else(invalid_repository)?
+                    .web_url,
+                destination,
+                log,
+            )
+            .await
         }
         None => return gh::git_clone(config, &source.address, destination, log).await,
     };

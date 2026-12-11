@@ -168,14 +168,14 @@ pub(crate) async fn repo_clone(
     destination: &std::path::Path,
     log: crate::gh::CloneLog<'_>,
 ) -> Result<(), Failure> {
-    let (host, _) = ensemblr_core::project_key::authority_and_path(repository)
+    let (host, path) = ensemblr_core::project_key::authority_and_path(repository)
         .filter(|_| !repository.starts_with('-'))
         .ok_or_else(|| Failure::InvalidRequest {
             field: "repository".into(),
         })?;
     log(crate::gh::progress::line(
         &format!(
-            "glab repo clone {repository} {} -- --progress",
+            "GITLAB_HOST={host} glab repo clone {path} {} -- --progress",
             destination.display()
         ),
         false,
@@ -183,7 +183,7 @@ pub(crate) async fn repo_clone(
     let mut command = spawn::command(config, &config.glab);
     command
         .env("GITLAB_HOST", host)
-        .args(["repo", "clone", repository]);
+        .args(["repo", "clone", &path]);
     command
         .arg(destination)
         .args(["--", "--progress"])
@@ -456,6 +456,32 @@ mod tests {
             ..Config::new(Places::under(&temp.join("dirs")))
         }
         .with_login_environment(environment)
+    }
+
+    /// Clones a nested URL using the configured protocol on its explicit authority.
+    #[tokio::test]
+    async fn clone_uses_path_and_preserves_host_port() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = fake_config(temp.path(), &[]);
+        let destination = temp.path().join("clone");
+        let _result = super::repo_clone(
+            &config,
+            "https://gitlab.example.com:8443/group/sub/project",
+            &destination,
+            &|_| {},
+        )
+        .await;
+        assert_eq!(
+            fs::read_to_string(temp.path().join("glab/log")).unwrap(),
+            format!(
+                "repo clone group/sub/project {} -- --progress\n",
+                destination.display()
+            )
+        );
+        assert_eq!(
+            fs::read_to_string(temp.path().join("glab/clone-host")).unwrap(),
+            "gitlab.example.com:8443\n"
+        );
     }
 
     /// A host entry with a user and a stored token.

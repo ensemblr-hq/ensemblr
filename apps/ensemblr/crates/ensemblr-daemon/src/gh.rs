@@ -223,6 +223,9 @@ fn succeeded(ran: Ran, command: GhCommand) -> Result<Vec<u8>, Failure> {
 /// What a running clone's log lines go to.
 pub(crate) type CloneLog<'a> = &'a (dyn Fn(CloneLine) + Sync);
 
+/// Clones `repository` into `destination` with `config`'s gh and streams to `log`.
+/// URLs select `GH_HOST` and a path so gh uses the configured protocol.
+/// Returns when the clone finishes.
 /// `gh repo clone <repository> <destination> -- --progress`, each line it
 /// and git print handed to `log` as it comes: the command first, then
 /// git's progress, which it prints without a terminal only when asked.
@@ -242,19 +245,27 @@ pub(crate) async fn repo_clone(
             field: "repository".to_owned(),
         });
     }
+    let normalized = ensemblr_core::project_key::authority_and_path(repository);
+    let operand = normalized
+        .as_ref()
+        .map_or(repository, |(_, path)| path.as_str());
     log(progress::line(
         &format!(
-            "gh repo clone {repository} {} -- --progress",
+            "gh repo clone {operand} {} -- --progress",
             destination.display()
         ),
         false,
     ));
     let mut command = spawn::command(config, &config.gh);
+    if let Some((host, _)) = &normalized {
+        command.env("GH_HOST", host);
+    }
+
     command
         .args([
             OsStr::new("repo"),
             OsStr::new("clone"),
-            OsStr::new(repository),
+            OsStr::new(operand),
             destination.as_os_str(),
             OsStr::new("--"),
             OsStr::new("--progress"),
@@ -266,7 +277,6 @@ pub(crate) async fn repo_clone(
         Failure::GhUnavailable
     })?;
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    // The last line that said what failed, for the daemon's log.
     let problem = std::sync::Mutex::new(None::<String>);
     let noted = |line: CloneLine| {
         if line.problem
@@ -651,6 +661,45 @@ exit 3
             })
         );
         assert_eq!(lines.into_inner().unwrap().len(), 0, "gh never ran");
+    }
+
+    /// Verifies a URL clone passes its path and host to gh for protocol selection.
+    #[tokio::test]
+    async fn a_url_clone_uses_its_path_and_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        let script = FAILING_GH.replace(
+            "printf 'args:",
+            "printf 'host: %s\\n' \"$GH_HOST\"\nprintf 'args:",
+        );
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = Config {
+            gh,
+            ..Config::new(Places::under(dir.path()))
+        };
+        let destination = dir.path().join("demo");
+        let lines = Mutex::new(Vec::new());
+        let _result = repo_clone(
+            &config,
+            "https://github.example.com/owner/repo",
+            &destination,
+            &|line| {
+                lines.lock().unwrap().push(line);
+            },
+        )
+        .await;
+        let lines = lines.into_inner().unwrap();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.text == "host: github.example.com")
+        );
+        assert!(lines.iter().any(|line| line.text
+            == format!(
+                "args: repo clone owner/repo {} -- --progress",
+                destination.display()
+            )));
     }
 
     #[tokio::test]

@@ -9,6 +9,7 @@
 state="$(cd "$(dirname "$0")/.." && pwd)/glab"
 printf '%s\n' "$*" >> "$state/log"
 : > "$state/env"
+printf '%s\n' "${GITLAB_HOST-}" > "$state/clone-host"
 for name in GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST \
     GH_CONFIG_DIR GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN GITLAB_HOST GITLAB_URI \
     GL_HOST GITLAB_API_HOST GITLAB_API_PROTOCOL GLAB_CONFIG_DIR; do
@@ -93,14 +94,9 @@ if [ "$1 $2 $3" = "config get token" ]; then
     exit 1
 fi
 if [ "$1 $2" = "repo clone" ]; then
-    repository=${3#https://}
-    repository=${repository#ssh://git@}
-    repository=${repository#git@}
-    repository=$(printf '%s' "$repository" | tr ':' '/')
-    repository=${repository#*/}
-    repository=${repository%.git}
+    repository=${3%.git}
     git clone "$state/remotes/$repository.git" "$4" || exit $?
-    exec git -C "$4" remote set-url origin "$3"
+    exec git -C "$4" remote set-url origin "https://$GITLAB_HOST/$repository"
 fi
 if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
 printf '%s\n' "$*" >> "$state/more"
