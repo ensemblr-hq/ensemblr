@@ -17,7 +17,6 @@ use ensemblr_core::review::pr::{self, PrState};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use tokio::time::Instant;
 
-#[path = "gitlab/probe.rs"]
 mod gitlab;
 
 use super::github::probe as github;

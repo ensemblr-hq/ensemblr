@@ -253,5 +253,4 @@ pub(in crate::review) fn thread(raw: &Value, url: &str, head: &str) -> Option<Fo
 }
 
 #[cfg(test)]
-#[path = "parse_tests.rs"]
 mod tests;
