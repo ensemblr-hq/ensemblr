@@ -34,11 +34,12 @@ pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<
         recheck,
         json,
         tokio::time::Instant::now() + PATIENCE,
+        out,
     )
     .await
 }
 
-/// Prints `client`'s checks as JSON when `json`, refreshing them when `recheck`.
+/// Writes `client`'s checks through `write` as JSON when `json`, refreshing them when `recheck`.
 /// Plain reads print the latest report at `deadline`; incomplete rechecks return a timeout.
 /// Returns connection, serialization or output errors when those operations fail.
 async fn setup_before(
@@ -46,6 +47,7 @@ async fn setup_before(
     recheck: bool,
     json: bool,
     deadline: tokio::time::Instant,
+    write: impl FnOnce(&str) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
     let mut subscription = client.subscribe_setup().await?;
     let mut report = subscription.current().clone();
@@ -76,9 +78,9 @@ async fn setup_before(
         }
     }
     if json {
-        out(&json::pretty(&report)?)
+        write(&json::pretty(&report)?)
     } else {
-        out(&render(&report))
+        write(&render(&report))
     }
 }
 
@@ -369,7 +371,7 @@ esac
         .unwrap();
         fs::write(directory.path().join("recheck"), "").unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
-        let error = super::setup_before(&client, true, true, deadline)
+        let error = super::setup_before(&client, true, true, deadline, crate::out)
             .await
             .unwrap_err();
         fs::write(directory.path().join("release"), "").unwrap();
@@ -431,19 +433,26 @@ esac
             .unwrap();
         for json in [false, true] {
             let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
-            let result = super::setup_before(&client, false, json, deadline).await;
+            let mut output = String::new();
+            let result = super::setup_before(&client, false, json, deadline, |text| {
+                output.push_str(text);
+                Ok(())
+            })
+            .await;
             assert!(result.is_ok(), "{result:?}");
-            let subscription = client.subscribe_setup().await.unwrap();
-            let report = subscription.current();
-            assert!(
-                report
-                    .checks
-                    .iter()
-                    .any(|check| check.id == CheckId::GhSignedIn
-                        && check.state == CheckState::Running),
-                "{report:?}"
-            );
-            assert!(render(report).contains("running  gh signed in"));
+            if json {
+                let report: SetupReport = serde_json::from_str(&output).unwrap();
+                assert!(
+                    report
+                        .checks
+                        .iter()
+                        .any(|check| check.id == CheckId::GhSignedIn
+                            && check.state == CheckState::Running),
+                    "{output}"
+                );
+            } else {
+                assert!(output.contains("running  gh signed in"), "{output}");
+            }
         }
         fs::write(directory.path().join("release"), "").unwrap();
         daemon.shutdown().await;

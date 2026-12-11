@@ -226,7 +226,9 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
 }
 
 /// Runs the checks again, all or `only` these → `Done`; the results go
-/// out on the subscriptions. The Harnesses are probed again.
+/// out on the subscriptions. The Harnesses are probed again when selected.
+/// Full rechecks and lists containing Config reload config.json, including edits
+/// outside the watched directory reached through a symlink.
 ///
 /// # Errors
 ///
@@ -240,9 +242,10 @@ pub(crate) fn recheck(
     shared: &Arc<Shared>,
     only: Option<Vec<CheckId>>,
 ) -> Result<Response, Failure> {
-    // "Check again" also means "read config.json again", in case a fix the
-    // watcher missed has landed.
-    if only.is_none() {
+    if only
+        .as_ref()
+        .is_none_or(|ids| ids.contains(&CheckId::Config))
+    {
         crate::user_config::reload(shared);
     }
     run(shared, only.as_deref(), true);

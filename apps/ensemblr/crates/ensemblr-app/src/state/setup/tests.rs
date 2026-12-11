@@ -287,3 +287,18 @@ fn a_recheck_the_daemon_never_answers_stops_after_the_limit(cx: &mut TestAppCont
         assert!(!setup.rechecking(&[CheckId::Git]), "the limit passed");
     });
 }
+
+/// A second ask for a check already tracked sends its request and changes
+/// nothing: the entry, and so the one task that follows it, stay the first's.
+#[gpui::test]
+fn a_repeat_poll_of_a_tracked_check_tracks_nothing_new(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected(cx);
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        let first = setup.rechecks[&CheckId::Git].token;
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert_eq!(setup.rechecks.len(), 1);
+        assert_eq!(setup.rechecks[&CheckId::Git].token, first);
+    });
+}

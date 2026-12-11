@@ -14,6 +14,7 @@
 //! [`Setup::recheck`]; they know when they show, so they recheck on step
 //! entry and on the window's activation.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
@@ -23,7 +24,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::setup::{CheckId, CheckState, FixKind, Program, SetupReport, Way};
-use gpui::{App, Context, Entity, Subscription, Task};
+use gpui::{App, Context, Entity, FutureExt as _, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
@@ -310,36 +311,51 @@ impl Setup {
     /// Runs the checks again, all or `only` these; the results come on the
     /// subscription, which starts again first when it had ended. The checks
     /// count as in flight only once there is a daemon to ask, and stop
-    /// counting when the request fails, or when [`RECHECK_LIMIT`] passes
-    /// whether or not the daemon ever answers, at which point the views are
-    /// told.
+    /// counting when the report shows them finished again, when the request
+    /// fails or goes unanswered, or [`RECHECK_LIMIT`] after the ask, at which
+    /// point the views are told. One task follows each ask that started
+    /// tracking a check; asking again for a check already tracked sends the
+    /// request and follows nothing.
     pub(crate) fn recheck(&mut self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
         self.follow(cx);
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
         else {
             return;
         };
-        let (token, noted) = self.note_rechecks(only.as_deref());
-        let asked = io.run(async move { client.recheck_setup(only).await });
-        cx.notify();
-        if !noted.is_empty() {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(RECHECK_LIMIT).await;
-                let _gone = this.update(cx, |this, cx| {
-                    this.rechecks.retain(|_, asked| asked.token != token);
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        cx.spawn(async move |this, cx| {
-            if let Some(Err(error)) = asked.await {
-                tracing::warn!(%error, "couldn't ask for the setup checks again");
-                let _gone = this.update(cx, |this, cx| {
-                    this.rechecks.retain(|_, asked| asked.token != token);
-                    cx.notify();
-                });
+        let (token, fresh) = self.note_rechecks(only.as_deref());
+        let asked = io.run(async move {
+            match tokio::time::timeout(RECHECK_LIMIT, client.recheck_setup(only)).await {
+                Ok(Ok(())) => true,
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "couldn't ask for the setup checks again");
+                    false
+                }
+                Err(_) => {
+                    tracing::warn!("the daemon didn't answer a request for the setup checks");
+                    false
+                }
             }
+        });
+        cx.notify();
+        if fresh.is_empty() {
+            return;
+        }
+        let started = Instant::now();
+        cx.spawn(async move |this, cx| {
+            let executor = cx.background_executor().clone();
+            let answered = matches!(
+                asked.with_timeout(RECHECK_LIMIT, &executor).await,
+                Ok(Some(true))
+            );
+            if answered {
+                executor
+                    .timer(RECHECK_LIMIT.saturating_sub(started.elapsed()))
+                    .await;
+            }
+            let _gone = this.update(cx, |this, cx| {
+                this.rechecks.retain(|_, asked| asked.token != token);
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -357,7 +373,7 @@ impl Setup {
 
     /// Remembers that `only` (every check, with `None`) were asked to run
     /// again, with when each last finished. Returns the token of this ask and
-    /// the checks it noted.
+    /// the checks it started tracking: one already tracked keeps its entry.
     fn note_rechecks(&mut self, only: Option<&[CheckId]>) -> (u64, Vec<CheckId>) {
         self.rechecks
             .retain(|_, asked| asked.at.elapsed() < RECHECK_LIMIT);
@@ -368,8 +384,10 @@ impl Setup {
         };
         let mut noted = Vec::new();
         for check in &report.checks {
-            if only.is_none_or(|ids| ids.contains(&check.id)) {
-                self.rechecks.entry(check.id).or_insert(Asked {
+            if only.is_none_or(|ids| ids.contains(&check.id))
+                && let Entry::Vacant(slot) = self.rechecks.entry(check.id)
+            {
+                slot.insert(Asked {
                     at: Instant::now(),
                     baseline: check.checked_at_ms,
                     token,

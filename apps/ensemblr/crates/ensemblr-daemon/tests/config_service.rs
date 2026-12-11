@@ -359,3 +359,55 @@ async fn the_update_feed_observes_a_local_preference_change_and_external_edit() 
     assert!(on.automatic_updates);
     daemon.shutdown().await;
 }
+
+/// Checks a listed Config recheck reloads an external symlink target that other listed checks leave alone.
+#[tokio::test]
+async fn a_listed_config_recheck_reloads_a_changed_symlink_target() {
+    use ensemblr_core::setup::CheckId;
+    use std::os::unix::fs::symlink;
+
+    let directory = tempfile::tempdir().unwrap();
+    let places = Places::under(&directory.path().join("places"));
+    let external = directory.path().join("external/config.json");
+    fs::create_dir_all(external.parent().unwrap()).unwrap();
+    fs::create_dir_all(&places.config_dir).unwrap();
+    fs::write(&external, r#"{"app":{"appearance":{"theme":"dark"}}}"#).unwrap();
+    symlink(&external, places.config_file()).unwrap();
+    let daemon = Daemon::start(Config {
+        harnesses: false,
+        gh: directory.path().join("missing-gh"),
+        glab: directory.path().join("missing-glab"),
+        ..Config::new(places)
+    })
+    .await
+    .unwrap();
+    let client = Client::connect(daemon.socket(), "listed config recheck test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_config().await.unwrap();
+    assert_eq!(
+        value(subscription.current(), SettingId::Theme).0,
+        json!("dark")
+    );
+    assert!(nothing_more(&mut subscription).await);
+    fs::write(&external, r#"{"app":{"appearance":{"theme":"light"}}}"#).unwrap();
+    client
+        .recheck_setup(Some(vec![CheckId::Git]))
+        .await
+        .unwrap();
+    let unchanged = client.subscribe_config().await.unwrap();
+    assert_eq!(
+        value(unchanged.current(), SettingId::Theme).0,
+        json!("dark")
+    );
+    client
+        .recheck_setup(Some(vec![CheckId::Config]))
+        .await
+        .unwrap();
+    let updated = until(&mut subscription, |snapshot| {
+        value(snapshot, SettingId::Theme).0 == json!("light")
+    })
+    .await;
+    assert_eq!(value(&updated, SettingId::Theme).1, Source::Config);
+    daemon.shutdown().await;
+}
