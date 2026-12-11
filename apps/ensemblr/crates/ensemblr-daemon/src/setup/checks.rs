@@ -471,11 +471,8 @@ where
         .find(|pair| pair[0] == "--hostname")
         .and_then(|pair| pair[1].to_str());
     let mut command = spawn::command(config, program);
-    if program == config.gh {
-        crate::gh::scope_tokens(config, &mut command, target);
-    }
     if program == config.glab {
-        crate::glab::scope_tokens(config, &mut command, target);
+        crate::glab::scope_api_tokens(config, &mut command, target).await;
     }
     command.args(args);
     let output = match tokio::time::timeout(TIMEOUT, command.output()).await {
@@ -609,8 +606,7 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
 mod tests {
     use super::{trimmed, version};
 
-    /// Verifies setup preserves gh's public token routing while withholding an
-    /// enterprise token from an explicit github.com probe.
+    /// Verifies setup leaves public and Enterprise token selection to gh.
     #[tokio::test]
     async fn setup_preserves_public_tokens_independently_of_enterprise_host() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -637,7 +633,7 @@ mod tests {
             ["auth", "status", "--hostname", "github.com"],
         )
         .await;
-        assert_eq!(ran.ok().unwrap().text, "fake-token:unset");
+        assert_eq!(ran.ok().unwrap().text, "fake-token:fake-enterprise");
     }
 
     #[test]

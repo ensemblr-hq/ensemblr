@@ -420,7 +420,6 @@ async fn publish(
         "--push",
     ];
     let mut command = spawn::command(config, &config.gh);
-    crate::gh::scope_tokens(config, &mut command, Some("github.com"));
     command.args(args).current_dir(destination);
     let output = match command.output().await {
         Ok(output) => output,

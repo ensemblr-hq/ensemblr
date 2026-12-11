@@ -44,3 +44,5 @@ Path forms (`owner/name`, `group/sub/name`, or `host/group/sub/name`) still use 
 - `ListGhOwners`, `ListGhRepositories` and `GhAvatar`, and the client methods for them, go once the app stops calling them.
 - The repository's Forge row reads `git.forge`'s committed and personal layers from the repository settings answer, an additive field.
 - A repository's archive script can no longer count on `GH_TOKEN` or `GITLAB_TOKEN` from the user's login shell. A token the daemon inherited from its own environment still reaches it, as before ADR 0240.
+
+GitLab installed under a URL subfolder is not supported for review yet.

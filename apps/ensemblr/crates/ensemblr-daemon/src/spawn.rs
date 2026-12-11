@@ -127,27 +127,6 @@ pub(crate) fn forge_authority(value: &str) -> Option<String> {
     })
 }
 
-/// Removes `tokens` from `command` unless `target` matches the authority in its
-/// frozen `host_variable`, or `default_host`. `config` is retained for callers;
-/// it is never reread. Returns nothing and never logs credentials.
-pub(crate) fn scope_forge_tokens(
-    _config: &Config,
-    command: &mut Command,
-    target: Option<&str>,
-    host_variable: &str,
-    default_host: &str,
-    tokens: &[&str],
-) {
-    let origin = forge_value(command, host_variable).unwrap_or_else(|| default_host.to_owned());
-    let origin = forge_authority(&origin);
-    let target = target.and_then(forge_authority);
-    if origin.is_none() || target.is_none() || origin != target {
-        for token in tokens {
-            command.env_remove(token);
-        }
-    }
-}
-
 /// [`command`] without the login shell's forge variables: what runs code
 /// the daemon doesn't own, a repository's archive script or a queued job.
 /// A forge token must not reach it (ADR 0240); the daemon's own inherited

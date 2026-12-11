@@ -119,7 +119,8 @@ pub(crate) async fn scope_api_tokens(
 
 /// Reads per-`host` `key` with `config`'s glab, cloning only `snapshot`'s frozen
 /// overrides onto a fresh probe and withholding all forge credentials. Returns
-/// nonempty successful output, or no value on failure, malformed text or timeout.
+/// successful output with unset values defaulting to `host` or HTTPS, or no
+/// value on failure, malformed text or timeout.
 async fn api_setting(
     config: &Config,
     snapshot: &tokio::process::Command,
@@ -150,7 +151,15 @@ async fn api_setting(
         return None;
     }
     let value = String::from_utf8(output.stdout).ok()?.trim().to_owned();
-    (!value.is_empty()).then_some(value)
+    Some(if value.is_empty() {
+        match key {
+            "api_host" => host.to_owned(),
+            "api_protocol" => "https".to_owned(),
+            _ => value,
+        }
+    } else {
+        value
+    })
 }
 
 /// A GitLab host `glab` is signed in to.
@@ -196,6 +205,7 @@ async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran
             .map(|pair| pair[1].as_str()),
     )
     .await;
+    let args = host_arguments(&mut command, args);
     command.args(args);
     match tokio::time::timeout(patience, command.output()).await {
         Ok(Ok(output)) => Ok(Ran {
@@ -216,6 +226,31 @@ async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran
             })
         }
     }
+}
+
+/// Selects a port-bearing host through `command`'s environment instead of the
+/// unsupported hostname flag. Returns `args` with that flag pair removed;
+/// ordinary hosts keep their explicit flag. Token scoping must happen first.
+pub(crate) fn host_arguments(
+    command: &mut tokio::process::Command,
+    args: &[String],
+) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--hostname" {
+            if let Some(host) = args.next() {
+                if host.contains(':') {
+                    command.env("GITLAB_HOST", host);
+                } else {
+                    result.extend([arg.clone(), host.clone()]);
+                }
+            }
+        } else {
+            result.push(arg.clone());
+        }
+    }
+    result
 }
 
 /// Calls GitLab's REST API through `glab api --include` (ADR 0241), with
@@ -327,6 +362,14 @@ pub(crate) async fn repo_clone(
     ] {
         command.env_remove(token);
     }
+    crate::gh::clone_helper_environment(
+        config,
+        &mut command,
+        &crate::gh::CredentialHelper {
+            forge: ensemblr_core::forge::Forge::Gitlab,
+            host: host.clone(),
+        },
+    );
     command
         .env("GIT_ALLOW_PROTOCOL", crate::gh::ALLOWED_PROTOCOLS)
         .env("GITLAB_HOST", host)
@@ -583,8 +626,8 @@ mod tests {
             &format!(
                 "{}\n{FAKE_GLAB}",
                 r#"#!/bin/sh
-if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' "${GITLAB_API_HOST:-$5}"; exit 0; fi
-if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PROTOCOL:-https}"; exit 0; fi"#
+if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' "${GITLAB_API_HOST-}"; exit 0; fi
+if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PROTOCOL-}"; exit 0; fi"#
             ),
         );
         fs::create_dir_all(temp.join("glab/api/GET")).unwrap();
@@ -752,6 +795,53 @@ printf 'HTTP/2 200 OK\r\n\r\n%s|%s' "${{GITLAB_TOKEN-unset}}" "${{GITLAB_API_HOS
             fs::read_to_string(temp.path().join("glab/clone-host")).unwrap(),
             "gitlab.example.com:8443\n"
         );
+    }
+
+    /// Unconfigured self-managed hosts keep environment tokens and ports through API and clone.
+    #[tokio::test]
+    async fn unset_api_host_preserves_self_managed_tokens_and_port() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = fake_config(
+            temp.path(),
+            &[
+                ("GITLAB_HOST", "corp.example:8443"),
+                ("GITLAB_TOKEN", "synthetic"),
+            ],
+        );
+        let _answer = api(&config, "corp.example:8443", "GET", "user", &[], None).await;
+        assert!(
+            fs::read_to_string(temp.path().join("glab/env"))
+                .unwrap()
+                .lines()
+                .any(|name| name == "GITLAB_TOKEN")
+        );
+        assert!(
+            !fs::read_to_string(temp.path().join("glab/log"))
+                .unwrap()
+                .contains("--hostname")
+        );
+        assert_eq!(
+            fs::read_to_string(temp.path().join("glab/clone-host"))
+                .unwrap()
+                .trim(),
+            "corp.example:8443"
+        );
+        let _cloned = super::repo_clone(
+            &config,
+            "https://corp.example:8443/group/repo",
+            &temp.path().join("clone"),
+            &|_| {},
+        )
+        .await;
+        assert!(
+            fs::read_to_string(temp.path().join("glab/env"))
+                .unwrap()
+                .lines()
+                .any(|name| name == "GITLAB_TOKEN")
+        );
+        let helper = fs::read_to_string(temp.path().join("glab/clone-config")).unwrap();
+        assert!(helper.starts_with("2\ncredential.https://corp.example:8443.helper\n\ncredential.https://corp.example:8443.helper\n!"));
+        assert!(helper.contains(" auth git-credential"));
     }
 
     /// A host entry with a user and a stored token.

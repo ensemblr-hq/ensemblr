@@ -129,8 +129,10 @@ async fn glab_secret(
             .map(|pair| pair[1]),
     )
     .await;
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let args = crate::glab::host_arguments(&mut command, &args);
     command
-        .args(args)
+        .args(&args)
         .kill_on_drop(true)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -153,7 +155,7 @@ async fn glab_secret(
         if !output.status.success() {
             return Err(failed());
         }
-        let bytes = if args.contains(&"--show-token") {
+        let bytes = if args.iter().any(|arg| arg == "--show-token") {
             [output.stdout, output.stderr].concat()
         } else {
             output.stdout

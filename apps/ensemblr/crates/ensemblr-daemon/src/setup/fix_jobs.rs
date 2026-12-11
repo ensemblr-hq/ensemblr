@@ -393,7 +393,6 @@ async fn gh_sign_in(
             "https",
             "--web",
         ]);
-    crate::gh::scope_tokens(config, &mut command, Some("github.com"));
     let options = RunOptions::new(config.installs.sign_in_limit).on_line(Arc::clone(&sink));
     let run = match ChildRun::start(&mut command, options) {
         Ok(run) => run,

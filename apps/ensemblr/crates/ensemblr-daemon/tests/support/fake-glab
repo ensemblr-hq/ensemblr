@@ -32,7 +32,8 @@ fake_api() {
             case "$2" in "If-None-Match: "*) match=${2#If-None-Match: } ;; esac
             shift
             ;;
-        --hostname | -f | -F | --field | --raw-field) shift ;;
+        --hostname) case "$2" in *:*) echo "invalid hostname" >&2; exit 1 ;; esac; shift ;;
+        -f | -F | --field | --raw-field) shift ;;
         -*) ;;
         *) path="$1" ;;
         esac
@@ -70,6 +71,8 @@ fake_api() {
     if [ "$status" -ge 300 ]; then exit 1; fi
     exit 0
 }
+if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' "${GITLAB_API_HOST-}"; exit 0; fi
+if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PROTOCOL-https}"; exit 0; fi
 case "$1" in
 version | --version)
     echo "glab 1.138.0 (2026-11-01)"
@@ -94,6 +97,7 @@ if [ "$1 $2 $3" = "config get token" ]; then
     exit 1
 fi
 if [ "$1 $2" = "repo clone" ]; then
+    printf '%s\n' "${GIT_CONFIG_COUNT-}" "${GIT_CONFIG_KEY_0-}" "${GIT_CONFIG_VALUE_0-}" "${GIT_CONFIG_KEY_1-}" "${GIT_CONFIG_VALUE_1-}" > "$state/clone-config"
     repository=${3%.git}
     GIT_ALLOW_PROTOCOL=file git clone "$state/remotes/$repository.git" "$4" || exit $?
     exec git -C "$4" remote set-url origin "https://$GITLAB_HOST/$repository"

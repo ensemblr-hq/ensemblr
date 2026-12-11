@@ -467,6 +467,12 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
         deployment,
     } = fetched;
     let (stored, threads_changed) = shared.review.forge.inner.with(workspace, |watched| {
+        if watched.stored.snapshot.as_ref().map(|old| &old.pr.url)
+            != snapshot.as_ref().map(|new| &new.pr.url)
+        {
+            watched.stored.checks_seen_at = None;
+            watched.awaiting = None;
+        }
         if let Some(snapshot) = &mut snapshot {
             let seen = snapshot.mergeable;
             if watched
@@ -838,7 +844,7 @@ mod tests {
     use crate::review::forge::fixture::{World, git};
     use ensemblr_core::forge::ForgeSetting;
 
-    /// A new pull request number in the same repository drops the old deployment preview.
+    /// A new pull request drops the old deployment, check grace and awaited head.
     #[tokio::test]
     async fn a_new_pull_request_number_drops_the_old_deployment() {
         let world = World::new().await;
@@ -850,6 +856,11 @@ mod tests {
         let inner = &world.shared.review.forge.inner;
         inner.with(world.workspace, |watched| {
             watched.deployment = Some("https://old.example.test".to_owned());
+            watched.stored.checks_seen_at = Some(1);
+            watched.awaiting = Some(super::Awaiting {
+                pushed: snapshot.head,
+                at: 1,
+            });
         });
         let same = super::Fetched {
             snapshot: Some(snapshot.clone()),
@@ -870,6 +881,13 @@ mod tests {
             ),
             snapshot.pr.number,
         );
+        snapshot.checks.clear();
+        inner.with(world.workspace, |watched| {
+            watched.awaiting = Some(super::Awaiting {
+                pushed: snapshot.head,
+                at: 1,
+            });
+        });
         let next = super::Fetched {
             snapshot: Some(snapshot),
             ..Default::default()
@@ -879,6 +897,18 @@ mod tests {
             inner.with(world.workspace, |watched| watched.deployment.clone()),
             None
         );
+        assert!(inner.with(
+            world.workspace,
+            |watched| watched.stored.checks_seen_at.is_none() && watched.awaiting.is_none()
+        ));
+        inner.with(world.workspace, |watched| {
+            watched.stored.checks_seen_at = Some(1);
+        });
+        super::apply(&world.shared, &facts, super::Fetched::default()).await;
+        assert!(inner.with(
+            world.workspace,
+            |watched| watched.stored.checks_seen_at.is_none() && watched.awaiting.is_none()
+        ));
     }
 
     /// A head race preserves the good snapshot and schedules a complete refresh without a CLI failure.

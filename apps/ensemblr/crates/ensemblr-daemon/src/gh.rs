@@ -24,24 +24,6 @@ use crate::forge::api::{ApiAnswer, parse_include};
 use crate::review::run::{READ_PATIENCE, Ran, gh_ran, gh_ran_within};
 use crate::spawn;
 
-/// Keeps gh's public-token routing for every `target`, independently of
-/// `GH_HOST`. Scopes enterprise tokens using `command`'s frozen environment and
-/// `config`'s shared helper; an unknown target removes enterprise tokens. Returns nothing.
-pub(crate) fn scope_tokens(
-    config: &Config,
-    command: &mut tokio::process::Command,
-    target: Option<&str>,
-) {
-    spawn::scope_forge_tokens(
-        config,
-        command,
-        target,
-        "GH_HOST",
-        "github.com",
-        &["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"],
-    );
-}
-
 /// What `gh` printed on its error output when there is no such pull
 /// request or issue: `gh` speaks only English.
 const NOT_FOUND: [&str; 2] = ["no pull requests found", "Could not resolve to"];
@@ -277,11 +259,6 @@ pub(crate) async fn repo_clone(
     ));
     let mut command = spawn::command(config, &config.gh);
     command.env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS);
-    scope_tokens(
-        config,
-        &mut command,
-        normalized.as_ref().map(|(host, _)| host.as_str()),
-    );
     crate::glab::scope_tokens(config, &mut command, None);
     if let Some((host, _)) = &normalized {
         command.env("GH_HOST", host);
@@ -400,6 +377,38 @@ fn helper_arguments(config: &Config, helper: &CredentialHelper) -> Option<Vec<St
     ])
 }
 
+/// Adds `helper`'s URL-scoped one-off settings to `command` for its git child.
+/// Preserves `config`'s git environment and existing numbered settings, appending
+/// a helper reset and the forge CLI helper. Returns nothing.
+pub(crate) fn clone_helper_environment(
+    config: &Config,
+    command: &mut tokio::process::Command,
+    helper: &CredentialHelper,
+) {
+    let Some(arguments) = helper_arguments(config, helper) else {
+        return;
+    };
+    command.envs(config.git_env.iter().map(|(name, value)| (name, value)));
+    let count = command
+        .as_std()
+        .get_envs()
+        .find(|(name, _)| *name == "GIT_CONFIG_COUNT")
+        .map_or_else(
+            || std::env::var_os("GIT_CONFIG_COUNT"),
+            |(_, value)| value.map(OsStr::to_os_string),
+        )
+        .and_then(|value| value.to_str().and_then(|value| value.parse::<usize>().ok()))
+        .unwrap_or(0);
+    for (offset, pair) in arguments.as_chunks::<2>().0.iter().enumerate() {
+        if let Some((key, value)) = pair[1].split_once('=') {
+            command
+                .env(format!("GIT_CONFIG_KEY_{}", count + offset), key)
+                .env(format!("GIT_CONFIG_VALUE_{}", count + offset), value);
+        }
+    }
+    command.env("GIT_CONFIG_COUNT", (count + 2).to_string());
+}
+
 /// `git clone --progress -- <url> <destination>`, for an address no forge
 /// CLI is needed for (an unknown host, or a forge CLI that is missing or
 /// signed out). Each line git prints goes to `log`, the command first.
@@ -450,7 +459,9 @@ pub(crate) async fn git_clone_with(
         .env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS)
         .env("GIT_TERMINAL_PROMPT", "0");
     if helper_args.is_none() {
-        scope_tokens(config, &mut command, None);
+        for name in ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
+            command.env_remove(name);
+        }
         command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
         crate::glab::scope_tokens(config, &mut command, None);
     }
@@ -459,10 +470,17 @@ pub(crate) async fn git_clone_with(
             Forge::Github => (Some(helper.host.as_str()), None),
             Forge::Gitlab => (None, Some(helper.host.as_str())),
         };
-        scope_tokens(config, &mut command, selected);
+
         crate::glab::scope_api_tokens(config, &mut command, other).await;
         if selected.is_none() {
-            command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
+            for name in [
+                "GH_TOKEN",
+                "GITHUB_TOKEN",
+                "GH_ENTERPRISE_TOKEN",
+                "GITHUB_ENTERPRISE_TOKEN",
+            ] {
+                command.env_remove(name);
+            }
         }
         command
             .env(
@@ -718,7 +736,6 @@ pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failu
     use tokio::io::AsyncWriteExt as _;
 
     let mut command = spawn::command(config, &config.gh);
-    scope_tokens(config, &mut command, Some("github.com"));
     command
         .args(["auth", "login", "--hostname", "github.com", "--with-token"])
         .stdin(Stdio::piped())
