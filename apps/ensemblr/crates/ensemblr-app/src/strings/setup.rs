@@ -176,7 +176,18 @@ pub(crate) fn pending(id: CheckId) -> &'static str {
 
 /// What a check that warns or fails found.
 pub(crate) fn problem(problem: &CheckProblem) -> String {
-    match problem {
+    environment_problem(problem)
+        .or_else(|| forge_problem(problem))
+        .or_else(|| service_problem(problem))
+        .unwrap_or_default()
+}
+
+/// Problems with the root, the shell, the disk, the keyring and git.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn environment_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
         CheckProblem::ConfigUnparseable { line, column } => tr_with(
             "setup-problem-config-unparseable",
             &[
@@ -204,6 +215,16 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             ],
         ),
         CheckProblem::GitMissing => tr("setup-problem-git-missing").to_owned(),
+        _ => return None,
+    })
+}
+
+/// Problems with the GitHub and GitLab command-line tools.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn forge_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
         CheckProblem::GhMissing => tr_with(
             "setup-problem-forge-missing",
             &[forge_arg(Some(Forge::Github))],
@@ -228,6 +249,16 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             "setup-problem-glab-signed-out-hosts",
             &[("hosts", hosts.join(", ").into())],
         ),
+        _ => return None,
+    })
+}
+
+/// Problems with a Harness, Linear and a check that ran out or exited.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn service_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(
@@ -242,7 +273,8 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             &[("status", status.to_string().into())],
         ),
         CheckProblem::Exited { status: None } => tr("setup-problem-exited-unknown").to_owned(),
-    }
+        _ => return None,
+    })
 }
 
 /// A Harness check's problem as a sentence.

@@ -92,7 +92,11 @@ pub(super) fn parse_api<'a>(args: &[&'a str]) -> ApiCall<'a> {
         } else if let Some(long) = word.strip_prefix("--") {
             api_long(&mut call, long, &mut words);
         } else {
-            api_short(&mut call, word.strip_prefix('-').unwrap_or(word), &mut words);
+            api_short(
+                &mut call,
+                word.strip_prefix('-').unwrap_or(word),
+                &mut words,
+            );
         }
     }
     call

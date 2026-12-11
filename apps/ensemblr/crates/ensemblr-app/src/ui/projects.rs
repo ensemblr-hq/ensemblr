@@ -7,6 +7,7 @@
 //! the dialog above the confirm button. Their bodies go in `projects/`,
 //! declared here.
 
+mod forge_dialog;
 mod github;
 mod gitlab;
 mod gitlab_input;

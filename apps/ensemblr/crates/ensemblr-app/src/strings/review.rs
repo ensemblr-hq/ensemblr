@@ -315,8 +315,19 @@ const fn named_forge(failure: &ReviewFailure, forge: Option<Forge>) -> Option<Fo
 /// limit.
 fn remote(failure: &ReviewFailure, forge: Option<Forge>) -> String {
     let forge = named_forge(failure, forge);
+    sign_in(failure, forge)
+        .or_else(|| pull_request(failure, forge))
+        .or_else(|| push(failure))
+        .unwrap_or_else(|| failure_on(failure, forge))
+}
+
+/// Words for a forge's sign-in, rate limit and CLI failures.
+///
+/// `failure` is the failure to word; `forge` is the forge it happened on.
+/// Returns its sentence, or `None` when it is not one of these.
+fn sign_in(failure: &ReviewFailure, forge: Option<Forge>) -> Option<String> {
     let on = &[forge_arg(forge)];
-    match failure {
+    Some(match failure {
         ReviewFailure::NotGithub => tr("review-failure-not-github").to_owned(),
         ReviewFailure::GhNotAuthenticated => tr_with(
             "review-failure-gh-not-authenticated",
@@ -331,6 +342,19 @@ fn remote(failure: &ReviewFailure, forge: Option<Forge>) -> String {
         }
         ReviewFailure::GlabUnavailable => tr("review-failure-glab-unavailable").to_owned(),
         ReviewFailure::GlabFailed { .. } => tr("review-failure-glab").to_owned(),
+        ReviewFailure::Git { .. } => tr("review-failure-git").to_owned(),
+        ReviewFailure::Gh { .. } => tr("review-failure-gh").to_owned(),
+        _ => return None,
+    })
+}
+
+/// Words for the pull request's state and its merge.
+///
+/// `failure` is the failure to word; `forge` is the forge it happened on.
+/// Returns its sentence, or `None` when it is not one of these.
+fn pull_request(failure: &ReviewFailure, forge: Option<Forge>) -> Option<String> {
+    let on = &[forge_arg(forge)];
+    Some(match failure {
         ReviewFailure::NoPullRequest => tr_with("review-failure-no-pull-request", on),
         ReviewFailure::PullRequestIsDraft => tr_with("review-failure-pull-request-is-draft", on),
         ReviewFailure::PullRequestNotOpen { .. } => {
@@ -340,25 +364,21 @@ fn remote(failure: &ReviewFailure, forge: Option<Forge>) -> String {
         ReviewFailure::ChecksBlockMerge { .. } => tr_with("review-failure-checks-block-merge", on),
         ReviewFailure::MergeConflicts => tr_with("review-failure-merge-conflicts", on),
         ReviewFailure::MergeRefused { reason } => merge_refused(*reason, forge),
+        _ => return None,
+    })
+}
+
+/// Words for a push that has nowhere to go or was refused.
+///
+/// `failure` is the failure to word. Returns its sentence, or `None` when it
+/// is not a push failure.
+fn push(failure: &ReviewFailure) -> Option<String> {
+    Some(match failure {
         ReviewFailure::NoUpstream => tr("review-failure-no-upstream").to_owned(),
         ReviewFailure::PushRejected { reason } => push_rejected(*reason).to_owned(),
         ReviewFailure::NothingToPush => tr("review-failure-nothing-to-push").to_owned(),
-        ReviewFailure::Git { .. } => tr("review-failure-git").to_owned(),
-        ReviewFailure::Gh { .. } => tr("review-failure-gh").to_owned(),
-        ReviewFailure::InvalidPath { .. }
-        | ReviewFailure::NotAFile { .. }
-        | ReviewFailure::NotADirectory { .. }
-        | ReviewFailure::FileUnreadable { .. }
-        | ReviewFailure::TextGone { .. }
-        | ReviewFailure::UnknownCommit { .. }
-        | ReviewFailure::UnknownComment { .. }
-        | ReviewFailure::UnknownTodo { .. }
-        | ReviewFailure::EmptyBody
-        | ReviewFailure::BodyTooLong { .. }
-        | ReviewFailure::TooManyComments { .. }
-        | ReviewFailure::LineOutOfRange { .. }
-        | ReviewFailure::DiscardStale => failure_on(failure, forge),
-    }
+        _ => return None,
+    })
 }
 
 /// Why a path was refused.

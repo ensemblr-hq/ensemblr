@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::settings::{CloneLine, ForgeRepoInfo, ForgeVisibility};
-use ensemblr_client::{ClientError, ProjectInfo};
+use ensemblr_client::ClientError;
+use ensemblr_client::settings::{ForgeRepoInfo, ForgeVisibility};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -19,7 +19,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, ScrollStrategy, SharedString,
+    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, px, uniform_list,
 };
@@ -31,11 +31,12 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use super::github::{
-    AVATAR, Cloned, LOG_HEIGHT, LOG_MAX, ROW, VISIBLE, empty_state, log_box, opened, status,
+use super::forge_dialog::{
+    self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
+    opened, status, step_row,
 };
 use super::gitlab_input::{DEFAULT_HOST, Typed, parse, signed_in_hosts};
-use super::{CONTROL, Loaded, confirm, field, footer, location_row};
+use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as gitlab_words, setup as words};
 use crate::ui::forge_mark::forge_icon;
@@ -58,10 +59,8 @@ pub(crate) struct GitlabDialog {
     selected: usize,
     location: Option<PathBuf>,
     scroll: UniformListScrollHandle,
-    cloning: bool,
-    log: Vec<CloneLine>,
-    dismissed: bool,
-    log_scroll: ScrollHandle,
+    /// The clone's running state and log.
+    run: CloneRun,
     scene_online: bool,
     _changed: Subscription,
 }
@@ -109,10 +108,7 @@ impl GitlabDialog {
             selected: 0,
             location: None,
             scroll: UniformListScrollHandle::new(),
-            cloning: false,
-            log: Vec::new(),
-            dismissed: false,
-            log_scroll: ScrollHandle::new(),
+            run: CloneRun::new(),
             scene_online: false,
             _changed: changed,
         };
@@ -189,15 +185,11 @@ impl GitlabDialog {
     pub(crate) fn show_cloning(
         &mut self,
         selected: usize,
-        log: Vec<CloneLine>,
+        log: Vec<ensemblr_client::settings::CloneLine>,
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = selected;
-        self.cloning = true;
-        self.log.clear();
-        for line in log {
-            self.push(line, cx);
-        }
+        self.run.show(log, cx);
     }
 
     /// Types `text` into the field, as the scenes and tests do.
@@ -289,22 +281,23 @@ impl GitlabDialog {
         self.clone_selected(window, cx);
     }
 
+    /// Moves the selection by `by` rows, wrapping, unless a clone runs.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         let count = self.shown.len();
-        if count == 0 || self.cloning {
-            return;
+        if step_row(
+            &mut self.selected,
+            count,
+            self.run.cloning,
+            by,
+            &self.scroll,
+        ) {
+            cx.notify();
         }
-        self.selected = (self.selected.cast_signed() + by)
-            .rem_euclid(count.cast_signed())
-            .cast_unsigned();
-        self.scroll
-            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
-        cx.notify();
     }
 
     /// Lists `host`'s projects instead.
     fn choose_host(&mut self, host: String, cx: &mut Context<'_, Self>) {
-        if self.cloning || host == self.host {
+        if self.run.cloning || host == self.host {
             return;
         }
         self.host = host;
@@ -337,19 +330,6 @@ impl GitlabDialog {
         .detach();
     }
 
-    /// Adds `line` to the log, in place of an open one before it.
-    fn push(&mut self, line: CloneLine, cx: &mut Context<'_, Self>) {
-        if self.log.last().is_some_and(|last| last.open) {
-            self.log.pop();
-        }
-        self.log.push(line);
-        if self.log.len() > LOG_MAX {
-            self.log.drain(..self.log.len() - LOG_MAX);
-        }
-        self.log_scroll.scroll_to_bottom();
-        cx.notify();
-    }
-
     /// A click on row `at`: one selects it, a double click clones it.
     pub(super) fn pick(
         &mut self,
@@ -369,7 +349,7 @@ impl GitlabDialog {
     /// Clones the selected project, its log shown as it runs, then opens the
     /// Project's first Workspace and closes.
     pub(super) fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.cloning {
+        if self.run.cloning {
             return;
         }
         let Some(repository) = self.target(self.selected) else {
@@ -381,8 +361,8 @@ impl GitlabDialog {
             crate::state::toast::error(window.window_handle(), why, cx);
             return;
         };
-        self.cloning = true;
-        self.log.clear();
+        self.run.cloning = true;
+        self.run.log.clear();
         cx.notify();
         let location = self.location.clone();
         let mut feed = io.forward(move |sender| async move {
@@ -398,11 +378,11 @@ impl GitlabDialog {
             while let Some(cloned) = feed.recv().await {
                 match cloned {
                     Cloned::Line(line) => {
-                        let _gone = this.update(cx, |this, cx| this.push(line, cx));
+                        let _gone = this.update(cx, |this, cx| this.run.push(line, cx));
                     }
                     Cloned::Done(done) => {
                         let shown = this
-                            .update_in(cx, |this, window, cx| this.finish(&done, window, cx))
+                            .update_in(cx, |this, window, cx| this.run.finish(&done, window, cx))
                             .unwrap_or(false);
                         let _closed = handle.update(cx, |_, window, cx| {
                             opened(&app, env, done, shown, window, cx);
@@ -415,38 +395,11 @@ impl GitlabDialog {
         .detach();
     }
 
-    /// The clone ended: the dialog closes on success, or keeps the failure
-    /// in the log. Answers whether the dialog was still open.
-    fn finish(
-        &mut self,
-        done: &Result<ProjectInfo, ClientError>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> bool {
-        self.cloning = false;
-        if self.dismissed {
-            return false;
-        }
-        match done {
-            Ok(_) => window.close_dialog(cx),
-            Err(error) => self.push(
-                CloneLine {
-                    text: failures::of(error),
-                    open: false,
-                    problem: true,
-                },
-                cx,
-            ),
-        }
-        cx.notify();
-        true
-    }
-
     /// The user closed the dialog: a clone still running says it goes on.
     pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let cloning = view.update(cx, |this, _| {
-            this.dismissed = true;
-            this.cloning
+            this.run.dismissed = true;
+            this.run.cloning
         });
         if cloning {
             window.push_notification(Notification::info(words::CLONE_GOES_ON), cx);
@@ -455,20 +408,11 @@ impl GitlabDialog {
 
     /// The foot: Clone repo, or Cloning… while it runs.
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
-        let this = view.read(cx);
-        let can_clone = this.target(this.selected).is_some();
-        let busy = this.cloning.then_some(words::CLONING.get());
-        let view = view.clone();
-        footer(
-            confirm("clone", words::CLONE.get(), busy)
-                .disabled(!can_clone && !this.cloning)
-                .on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| this.clone_selected(window, cx));
-                }),
-            cx,
-        )
+        forge_dialog::foot(view, cx)
     }
+}
 
+impl GitlabDialog {
     /// The host choice: one button per signed-in host, when there are two
     /// or more.
     fn host_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
@@ -481,7 +425,7 @@ impl GitlabDialog {
                     .px_3()
                     .label(host.clone())
                     .selected(*host == self.host)
-                    .disabled(self.cloning)
+                    .disabled(self.run.cloning)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.choose_host(chosen.clone(), cx);
                     }))
@@ -498,7 +442,11 @@ impl GitlabDialog {
     fn list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let shown = Rc::clone(&self.shown);
         let count = shown.len();
-        let log = if self.log.is_empty() { 0. } else { LOG_HEIGHT };
+        let log = if self.run.log.is_empty() {
+            0.
+        } else {
+            LOG_HEIGHT
+        };
         let fits = ((window.viewport_size().height.as_f32() - 460. - log) / ROW)
             .floor()
             .clamp(2., VISIBLE);
@@ -513,7 +461,7 @@ impl GitlabDialog {
             _ => Vec::new(),
         });
         let typed = self.typed().map(|typed| typed.shown()).unwrap_or_default();
-        let (selected, cloning) = (self.selected, self.cloning);
+        let (selected, cloning) = (self.selected, self.run.cloning);
         let this = cx.entity().downgrade();
         let online = self.online(cx);
         let signed_out = self.hosts.is_empty();
@@ -574,9 +522,23 @@ impl GitlabDialog {
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
-            .when(self.cloning, |list| list.opacity(0.5))
+            .when(self.run.cloning, |list| list.opacity(0.5))
             .child(body)
             .into_any_element()
+    }
+}
+
+impl CloneDialog for GitlabDialog {
+    fn run(&self) -> &CloneRun {
+        &self.run
+    }
+
+    fn selected_target(&self) -> Option<String> {
+        self.target(self.selected)
+    }
+
+    fn start_clone(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.clone_selected(window, cx);
     }
 }
 
@@ -598,7 +560,7 @@ impl Render for GitlabDialog {
             self.env,
             move |env, cx| {
                 let _gone = this.update(cx, |this, cx| {
-                    if crate::ui::folder_browser::move_to(&mut this.env, env, this.cloning) {
+                    if crate::ui::folder_browser::move_to(&mut this.env, env, this.run.cloning) {
                         this.location = None;
                         this.repositories = Loaded::Loading;
                         this.refilter(cx);
@@ -621,20 +583,20 @@ impl Render for GitlabDialog {
                 gitlab_words::GITLAB_ADDRESS.get(),
                 Input::new(&self.filter)
                     .h(px(CONTROL))
-                    .disabled(self.cloning),
+                    .disabled(self.run.cloning),
             ))
             .child(field(gitlab_words::GITLAB_RECENT.get(), list))
             .child(field(
                 words::LOCATION.get(),
                 location_row(
                     self.location.as_deref(),
-                    self.cloning,
+                    self.run.cloning,
                     cx.listener(|this, _, window, cx| this.choose_location(window, cx)),
                     cx,
                 ),
             ))
-            .when(!self.log.is_empty(), |form| {
-                form.child(log_box(&self.log, &self.log_scroll, cx))
+            .when(!self.run.log.is_empty(), |form| {
+                form.child(log_box(&self.run.log, &self.run.log_scroll, cx))
             })
     }
 }

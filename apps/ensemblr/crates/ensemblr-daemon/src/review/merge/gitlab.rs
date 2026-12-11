@@ -50,17 +50,18 @@ async fn close(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
         return IssueCloseOut::Failed;
     };
     let path = format!("projects/{project}/issues/{}", link.number);
-    let state = match crate::glab::api(config, &link.host, "GET", &path, &[], None).await {
-        Ok(answer) if answer.ok() => serde_json::from_slice::<Value>(&answer.body)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("state")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            }),
-        _ => None,
-    };
+    let state =
+        match crate::glab::api(config, &link.host, "GET", &path, &[], None).await {
+            Ok(answer) if answer.ok() => serde_json::from_slice::<Value>(&answer.body)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                }),
+            _ => None,
+        };
     match state.as_deref() {
         Some("closed") => return IssueCloseOut::AlreadyDone,
         Some("opened") => {}

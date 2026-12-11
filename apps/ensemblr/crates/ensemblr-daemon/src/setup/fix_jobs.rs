@@ -276,14 +276,22 @@ async fn wait_for_git(shared: &Shared, stop: &mut oneshot::Receiver<()>) -> Ende
     }
 }
 
-async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiver<()>) -> Ended {
+/// Installs `formula` with Homebrew for `shared`.
+///
+/// `sink` receives the output lines and `stop` cancels the run. Returns how it ended.
+async fn brew_install(
+    shared: &Arc<Shared>,
+    formula: &str,
+    sink: LineSink,
+    mut stop: oneshot::Receiver<()>,
+) -> Ended {
     let Some(brew) = brew_of(shared).await else {
         return Ended::failed("Homebrew isn't installed.");
     };
     let context = context(shared);
     let mut command = Command::new(brew);
     command
-        .args(["install", "gh"])
+        .args(["install", formula])
         .env("HOME", &context.home)
         .env("PATH", &context.path);
     without_inherited_ensemblr(&mut command);
@@ -293,22 +301,14 @@ async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiv
     }
 }
 
+/// Installs gh for `shared`, sends output to `sink`, and returns its end or `stop`.
+async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
+    brew_install(shared, "gh", sink, stop).await
+}
+
 /// Installs glab for `shared`, sends output to `sink`, and returns its end or `stop`.
-async fn glab_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiver<()>) -> Ended {
-    let Some(brew) = brew_of(shared).await else {
-        return Ended::failed("Homebrew isn't installed.");
-    };
-    let context = context(shared);
-    let mut command = Command::new(brew);
-    command
-        .args(["install", "glab"])
-        .env("HOME", &context.home)
-        .env("PATH", &context.path);
-    without_inherited_ensemblr(&mut command);
-    match ChildRun::start(&mut command, install_options(sink)) {
-        Ok(run) => outcome(wait(run, &mut stop).await, "Homebrew"),
-        Err(error) => Ended::failed(format!("Couldn't start Homebrew: {error}")),
-    }
+async fn glab_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
+    brew_install(shared, "glab", sink, stop).await
 }
 
 async fn gh_archive(

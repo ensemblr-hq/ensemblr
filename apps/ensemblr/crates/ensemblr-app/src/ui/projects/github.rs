@@ -11,57 +11,30 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::settings::{CloneLine, GhRepo};
-use ensemblr_client::{ClientError, ProjectInfo};
+use ensemblr_client::ClientError;
+use ensemblr_client::settings::GhRepo;
 use ensemblr_core::EnvironmentId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, ScrollStrategy, SharedString,
+    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, px, uniform_list,
 };
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
-use super::{CONTROL, Loaded, confirm, field, footer, location_row};
+use super::forge_dialog::{
+    self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
+    opened, status, step_row,
+};
+use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, setup as words};
 use crate::ui::avatar::owner_avatar;
 use crate::ui::setup::{PillTone, pill};
-
-/// A repository's row.
-pub(super) const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
-
-/// The most rows the list shows, each whole, when the window has room.
-pub(super) const VISIBLE: f32 = 4.;
-
-/// The avatar in a row.
-pub(super) const AVATAR: f32 = 28.;
-
-/// A log line's height, in the mono font at 12 pixels.
-const LOG_LINE: f32 = ensemblr_ui::type_ramp::SMALL.line;
-
-/// The lines the log shows at once.
-const LOG_ROWS: f32 = 5.;
-
-/// The log's height: its lines, its padding and its border.
-pub(super) const LOG_HEIGHT: f32 = LOG_LINE * LOG_ROWS + 18.;
-
-/// The most log lines kept; git's own are a few dozen.
-pub(super) const LOG_MAX: usize = 500;
-
-/// What a clone hands back while it runs.
-pub(super) enum Cloned {
-    /// A line of its log.
-    Line(CloneLine),
-    /// How it ended.
-    Done(Result<ProjectInfo, ClientError>),
-}
 
 /// What the dialog keeps.
 pub(crate) struct GithubDialog {
@@ -77,12 +50,8 @@ pub(crate) struct GithubDialog {
     selected: usize,
     location: Option<PathBuf>,
     scroll: UniformListScrollHandle,
-    cloning: bool,
-    /// The clone's log, shown once a clone started.
-    log: Vec<CloneLine>,
-    /// The user closed the dialog; a clone still running finishes without it.
-    dismissed: bool,
-    log_scroll: ScrollHandle,
+    /// The clone's running state and log.
+    run: CloneRun,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
     _changed: Subscription,
@@ -119,10 +88,7 @@ impl GithubDialog {
             selected: 0,
             location: None,
             scroll: UniformListScrollHandle::new(),
-            cloning: false,
-            log: Vec::new(),
-            dismissed: false,
-            log_scroll: ScrollHandle::new(),
+            run: CloneRun::new(),
             scene_online: false,
             _changed: changed,
         };
@@ -185,15 +151,11 @@ impl GithubDialog {
     pub(crate) fn show_cloning(
         &mut self,
         selected: usize,
-        log: Vec<CloneLine>,
+        log: Vec<ensemblr_client::settings::CloneLine>,
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = selected;
-        self.cloning = true;
-        self.log.clear();
-        for line in log {
-            self.push(line, cx);
-        }
+        self.run.show(log, cx);
     }
 
     /// Works the shown rows out again.
@@ -259,17 +221,18 @@ impl GithubDialog {
         self.clone_selected(window, cx);
     }
 
+    /// Moves the selection by `by` rows, wrapping, unless a clone runs.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         let count = self.shown.len();
-        if count == 0 || self.cloning {
-            return;
+        if step_row(
+            &mut self.selected,
+            count,
+            self.run.cloning,
+            by,
+            &self.scroll,
+        ) {
+            cx.notify();
         }
-        self.selected = (self.selected.cast_signed() + by)
-            .rem_euclid(count.cast_signed())
-            .cast_unsigned();
-        self.scroll
-            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
-        cx.notify();
     }
 
     /// Asks for another Location.
@@ -296,20 +259,6 @@ impl GithubDialog {
         .detach();
     }
 
-    /// Adds `line` to the log, in place of an open one before it, and
-    /// shows the end.
-    fn push(&mut self, line: CloneLine, cx: &mut Context<'_, Self>) {
-        if self.log.last().is_some_and(|last| last.open) {
-            self.log.pop();
-        }
-        self.log.push(line);
-        if self.log.len() > LOG_MAX {
-            self.log.drain(..self.log.len() - LOG_MAX);
-        }
-        self.log_scroll.scroll_to_bottom();
-        cx.notify();
-    }
-
     /// A click on row `at`: one selects it, a double click clones it, as
     /// Enter and the Clone button do.
     pub(super) fn pick(
@@ -330,7 +279,7 @@ impl GithubDialog {
     /// Clones the selected repository, its log shown as it runs, then
     /// opens the Project's first Workspace and closes.
     pub(super) fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.cloning {
+        if self.run.cloning {
             return;
         }
         let Some(repository) = self.repository(self.selected) else {
@@ -342,8 +291,8 @@ impl GithubDialog {
             crate::state::toast::error(window.window_handle(), why, cx);
             return;
         };
-        self.cloning = true;
-        self.log.clear();
+        self.run.cloning = true;
+        self.run.log.clear();
         cx.notify();
         let location = self.location.clone();
         let mut feed = io.forward(move |sender| async move {
@@ -361,11 +310,11 @@ impl GithubDialog {
             while let Some(cloned) = feed.recv().await {
                 match cloned {
                     Cloned::Line(line) => {
-                        let _gone = this.update(cx, |this, cx| this.push(line, cx));
+                        let _gone = this.update(cx, |this, cx| this.run.push(line, cx));
                     }
                     Cloned::Done(done) => {
                         let shown = this
-                            .update_in(cx, |this, window, cx| this.finish(&done, window, cx))
+                            .update_in(cx, |this, window, cx| this.run.finish(&done, window, cx))
                             .unwrap_or(false);
                         let _closed = handle.update(cx, |_, window, cx| {
                             opened(&app, env, done, shown, window, cx);
@@ -378,39 +327,11 @@ impl GithubDialog {
         .detach();
     }
 
-    /// The clone ended: with the dialog still open it closes on success,
-    /// or leaves the failure in the log and the form usable again. Answers
-    /// whether the dialog was still open.
-    fn finish(
-        &mut self,
-        done: &Result<ProjectInfo, ClientError>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> bool {
-        self.cloning = false;
-        if self.dismissed {
-            return false;
-        }
-        match done {
-            Ok(_) => window.close_dialog(cx),
-            Err(error) => self.push(
-                CloneLine {
-                    text: failures::of(error),
-                    open: false,
-                    problem: true,
-                },
-                cx,
-            ),
-        }
-        cx.notify();
-        true
-    }
-
     /// The user closed the dialog: a clone still running says it goes on.
     pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let cloning = view.update(cx, |this, _| {
-            this.dismissed = true;
-            this.cloning
+            this.run.dismissed = true;
+            this.run.cloning
         });
         if cloning {
             window.push_notification(Notification::info(words::CLONE_GOES_ON), cx);
@@ -421,7 +342,11 @@ impl GithubDialog {
     fn list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let shown = Rc::clone(&self.shown);
         let count = shown.len();
-        let log = if self.log.is_empty() { 0. } else { LOG_HEIGHT };
+        let log = if self.run.log.is_empty() {
+            0.
+        } else {
+            LOG_HEIGHT
+        };
         // Whole rows only: a sliced one reads as a clipping fault.
         let fits = ((window.viewport_size().height.as_f32() - 460. - log) / ROW)
             .floor()
@@ -437,7 +362,7 @@ impl GithubDialog {
             _ => Vec::new(),
         });
         let typed = self.text.clone();
-        let (selected, cloning) = (self.selected, self.cloning);
+        let (selected, cloning) = (self.selected, self.run.cloning);
         let app = self.app.clone();
         let this = cx.entity().downgrade();
         let online = self.online(cx);
@@ -496,7 +421,7 @@ impl GithubDialog {
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
-            .when(self.cloning, |list| list.opacity(0.5))
+            .when(self.run.cloning, |list| list.opacity(0.5))
             .child(body)
             .into_any_element()
     }
@@ -505,73 +430,7 @@ impl GithubDialog {
     /// in red, kept scrolled to the end. The padding sits outside the part
     /// that scrolls, which is whole rows tall, so no row shows cut in half.
     fn log_box(&self, cx: &App) -> AnyElement {
-        log_box(&self.log, &self.log_scroll, cx)
-    }
-}
-
-/// The clone's log box: `log`'s lines, kept scrolled by `scroll`.
-pub(super) fn log_box(log: &[CloneLine], scroll: &ScrollHandle, cx: &App) -> AnyElement {
-    {
-        let theme = cx.theme();
-        div()
-            .w_full()
-            .h(px(LOG_HEIGHT))
-            .p_2()
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius_lg)
-            .font_family(theme.mono_font_family.clone())
-            .text_small()
-            .child(
-                v_flex()
-                    .id("clone-log")
-                    .w_full()
-                    .h(px(LOG_LINE * LOG_ROWS))
-                    .overflow_y_scroll()
-                    .track_scroll(scroll)
-                    .children(log.iter().map(|line| {
-                        div()
-                            .w_full()
-                            .h(px(LOG_LINE))
-                            .flex_none()
-                            .truncate()
-                            .text_color(if line.problem {
-                                theme.danger
-                            } else {
-                                theme.foreground
-                            })
-                            .child(line.text.clone())
-                    })),
-            )
-            .into_any_element()
-    }
-}
-
-/// A finished clone, whether or not its dialog is still `shown`: the
-/// Project's first Workspace opens; a failure the closed dialog can't show
-/// becomes a toast.
-pub(super) fn opened(
-    app: &Entity<AppState>,
-    env: EnvironmentId,
-    done: Result<ProjectInfo, ClientError>,
-    shown: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    match done {
-        Ok(project) => {
-            crate::state::folders::open_first_workspace(
-                app,
-                env,
-                project.id,
-                window.window_handle(),
-                cx,
-            );
-        }
-        Err(error) if !shown => {
-            window.push_notification(Notification::error(failures::of(&error)), cx);
-        }
-        Err(_) => {}
+        log_box(&self.run.log, &self.run.log_scroll, cx)
     }
 }
 
@@ -591,6 +450,20 @@ fn typed_repository(text: &str) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     };
     fine(owner) && fine(name)
+}
+
+impl CloneDialog for GithubDialog {
+    fn run(&self) -> &CloneRun {
+        &self.run
+    }
+
+    fn selected_target(&self) -> Option<String> {
+        self.repository(self.selected)
+    }
+
+    fn start_clone(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.clone_selected(window, cx);
+    }
 }
 
 impl Render for GithubDialog {
@@ -618,19 +491,21 @@ impl Render for GithubDialog {
                 words::REPOSITORY_URL.get(),
                 Input::new(&self.filter)
                     .h(px(CONTROL))
-                    .disabled(self.cloning),
+                    .disabled(self.run.cloning),
             ))
             .child(field(words::RECENT.get(), list))
             .child(field(
                 words::LOCATION.get(),
                 location_row(
                     self.location.as_deref(),
-                    self.cloning,
+                    self.run.cloning,
                     cx.listener(|this, _, window, cx| this.choose_location(window, cx)),
                     cx,
                 ),
             ))
-            .when(!self.log.is_empty(), |form| form.child(self.log_box(cx)))
+            .when(!self.run.log.is_empty(), |form| {
+                form.child(self.log_box(cx))
+            })
     }
 }
 
@@ -652,7 +527,7 @@ impl GithubDialog {
     /// Clones on `env` instead: its `gh` lists the repositories, and the
     /// Location is a folder there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if crate::ui::folder_browser::move_to(&mut self.env, env, self.cloning) {
+        if crate::ui::folder_browser::move_to(&mut self.env, env, self.run.cloning) {
             self.reset_listing(cx);
         }
     }
@@ -667,56 +542,8 @@ impl GithubDialog {
 
     /// The foot: Clone repo, or Cloning… while it runs.
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
-        let this = view.read(cx);
-        let can_clone = this.repository(this.selected).is_some();
-        let busy = this.cloning.then_some(words::CLONING.get());
-        let view = view.clone();
-        footer(
-            confirm("clone", words::CLONE.get(), busy)
-                .disabled(!can_clone && !this.cloning)
-                .on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| this.clone_selected(window, cx));
-                }),
-            cx,
-        )
+        forge_dialog::foot(view, cx)
     }
-}
-
-/// One line where the list goes: loading, a failure, nothing.
-/// The list's empty state: a branch mark over one centred line.
-pub(super) fn empty_state(text: &str, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    v_flex()
-        .debug_selector(|| "github-empty".to_owned())
-        .w_full()
-        .py_4()
-        .px_4()
-        .gap_2()
-        .items_center()
-        .child(
-            Icon::default()
-                .path("icons/git-branch.svg")
-                .size(px(20.))
-                .text_color(muted),
-        )
-        .child(
-            div()
-                .text_body()
-                .text_center()
-                .text_color(muted)
-                .child(text.to_owned()),
-        )
-        .into_any_element()
-}
-
-pub(super) fn status(text: &str, cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(ROW))
-        .px_2()
-        .text_body()
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
-        .into_any_element()
 }
 
 /// The row that clones what was typed.
@@ -834,7 +661,7 @@ mod tests {
         window.update(|window, cx| {
             let dialog = dialog.read(cx);
             assert_eq!(dialog.selected, 1);
-            assert!(!dialog.cloning);
+            assert!(!dialog.run.cloning);
             assert!(window.notifications(cx).is_empty(), "nothing was tried");
         });
 

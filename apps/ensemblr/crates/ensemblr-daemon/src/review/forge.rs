@@ -38,10 +38,10 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::pr::{self, PrSnapshot, PrState};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
-use gix::ObjectId;
 use ensemblr_protocol::{
     ChecksWant, Failure, GithubThreads, Response, ReviewRequest, ReviewResponse,
 };
+use gix::ObjectId;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::Instant;
 
@@ -329,13 +329,11 @@ fn note_refs(
     base_tip: Option<ObjectId>,
     now: Instant,
 ) -> (bool, bool, bool) {
-    let base_moved_now = match std::mem::replace(
-        &mut watched.base_ref,
-        monitor::RemoteRef::Read(base_tip),
-    ) {
-        monitor::RemoteRef::Read(before) => before != base_tip && base_tip.is_some(),
-        monitor::RemoteRef::Unread => false,
-    };
+    let base_moved_now =
+        match std::mem::replace(&mut watched.base_ref, monitor::RemoteRef::Read(base_tip)) {
+            monitor::RemoteRef::Read(before) => before != base_tip && base_tip.is_some(),
+            monitor::RemoteRef::Unread => false,
+        };
     let previous = std::mem::replace(&mut watched.remote_ref, monitor::RemoteRef::Read(tip));
     let (poke_now, awaiting) = match previous {
         monitor::RemoteRef::Read(before) if before != tip && tip.is_some() => {
@@ -400,9 +398,8 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         let base_tip = view::base_tip(&facts).await;
         let now = Instant::now();
         let inner = &shared.review.forge.inner;
-        let (poke_now, base_moved_now, awaiting) = inner.with(workspace, |watched| {
-            note_refs(watched, tip, base_tip, now)
-        });
+        let (poke_now, base_moved_now, awaiting) =
+            inner.with(workspace, |watched| note_refs(watched, tip, base_tip, now));
         if awaiting {
             inner.schedule(workspace, now + monitor::AFTER_PUSH_OPEN[0]);
             refresh::put(&shared, workspace, false).await;

@@ -21,7 +21,9 @@ mod gitlab;
 
 use super::github::probe as github;
 use super::lanes::Lane;
-use super::monitor::{CHECKS_PROBE, Inner, PROBE_TICK, ProjectProbe, REPO_PROBE, SHOWN_PROBE, State, Watched};
+use super::monitor::{
+    CHECKS_PROBE, Inner, PROBE_TICK, ProjectProbe, REPO_PROBE, SHOWN_PROBE, State, Watched,
+};
 use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -88,7 +90,10 @@ pub(super) async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
 /// The Projects whose repository probe is wanted: one forge per Project with a watched pull request tier.
 ///
 /// `watched` is the monitor's Workspaces; `now_ms` is the Unix time in milliseconds.
-fn repos_wanted(watched: &HashMap<WorkspaceId, Watched>, now_ms: i64) -> Vec<(ProjectId, ForgeRepo)> {
+fn repos_wanted(
+    watched: &HashMap<WorkspaceId, Watched>,
+    now_ms: i64,
+) -> Vec<(ProjectId, ForgeRepo)> {
     let mut repos: Vec<(ProjectId, ForgeRepo)> = Vec::new();
     for watched in watched.values() {
         let Some(scope) = &watched.scope else {
@@ -200,7 +205,9 @@ pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
     let repos = repos_wanted(watched, now_ms);
     let mut jobs = repo_jobs(inner, projects, repos, now);
     for (workspace, watched) in watched.iter_mut() {
-        jobs.extend(workspace_job(inner, *workspace, watched, &shown, now, now_ms));
+        jobs.extend(workspace_job(
+            inner, *workspace, watched, &shown, now, now_ms,
+        ));
     }
     jobs
 }

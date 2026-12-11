@@ -667,12 +667,10 @@ fn merge_named(name: &str) -> bool {
     let is = |word: &str, names: &[&str]| names.iter().any(|name| word.eq_ignore_ascii_case(name));
     let nouns = ["mergerequest", "mergerequests"];
     let mut found: Vec<&str> = words(name).collect();
-    let pair = found
-        .windows(2)
-        .rposition(|pair| {
-            matches!(pair, [first, second]
+    let pair = found.windows(2).rposition(|pair| {
+        matches!(pair, [first, second]
                 if is(first, &["merge"]) && is(second, &["request", "requests"]))
-        });
+    });
     if let Some(at) = pair {
         found.drain(at..at + 2);
     }

@@ -317,29 +317,50 @@ fn place(failure: &Failure) -> String {
 
 /// git, GitHub, branches and names.
 fn git(failure: &Failure) -> String {
+    forge_cli(failure)
+        .or_else(|| branch(failure))
+        .or_else(|| reference(failure))
+        .unwrap_or_else(|| any().to_owned())
+}
+
+/// The forge CLIs' and git's own failures.
+///
+/// `failure` is the failure to word. Returns its sentence, or `None` when it
+/// is not one of these.
+fn forge_cli(failure: &Failure) -> Option<String> {
     match failure {
-        Failure::GhUnavailable => tr_with(
+        Failure::GhUnavailable => Some(tr_with(
             "failures-forge-cli-unavailable",
             &[forge_arg(Some(Forge::Github))],
-        ),
-        Failure::GlabUnavailable => tr_with(
+        )),
+        Failure::GlabUnavailable => Some(tr_with(
             "failures-forge-cli-unavailable",
             &[forge_arg(Some(Forge::Gitlab))],
-        ),
-        Failure::GhFailed { .. } => tr_with(
+        )),
+        Failure::GhFailed { .. } => Some(tr_with(
             "failures-forge-cli-failed",
             &[forge_arg(Some(Forge::Github))],
-        ),
-        Failure::GlabFailed { .. } => tr_with(
+        )),
+        Failure::GlabFailed { .. } => Some(tr_with(
             "failures-forge-cli-failed",
             &[forge_arg(Some(Forge::Gitlab))],
-        ),
-        Failure::GitFailed { .. } => tr("failures-git-failed").to_owned(),
-        Failure::BranchNotFound { branch } => tr_with(
+        )),
+        Failure::GitFailed { .. } => Some(tr("failures-git-failed").to_owned()),
+        _ => None,
+    }
+}
+
+/// Branch failures: missing, checked out, taken, pinned or malformed.
+///
+/// `failure` is the failure to word. Returns its sentence, or `None` when it
+/// is not a branch failure.
+fn branch(failure: &Failure) -> Option<String> {
+    match failure {
+        Failure::BranchNotFound { branch } => Some(tr_with(
             "failures-branch-not-found",
             &[("branch", branch.to_string().into())],
-        ),
-        Failure::BranchCheckedOut { branch, holder } => match holder {
+        )),
+        Failure::BranchCheckedOut { branch, holder } => Some(match holder {
             Holder::Workspace { .. } => tr_with(
                 "failures-branch-checked-out-workspace",
                 &[("branch", branch.to_string().into())],
@@ -355,35 +376,45 @@ fn git(failure: &Failure) -> String {
                     ("path", path.display().to_string().into()),
                 ],
             ),
-        },
-        Failure::BranchExists { branch } => tr_with(
+        }),
+        Failure::BranchExists { branch } => Some(tr_with(
             "failures-branch-exists",
             &[("branch", branch.to_string().into())],
-        ),
-        Failure::BranchPinned { branch } => tr_with(
+        )),
+        Failure::BranchPinned { branch } => Some(tr_with(
             "failures-branch-pinned",
             &[("branch", branch.to_string().into())],
-        ),
-        Failure::InvalidBranchName { branch } => tr_with(
+        )),
+        Failure::InvalidBranchName { branch } => Some(tr_with(
             "failures-invalid-branch-name",
             &[("branch", branch.clone().into())],
-        ),
-        Failure::InvalidName { problem } => name_problem(*problem).to_owned(),
-        Failure::BaseBranchMissing => tr("failures-base-branch-missing").to_owned(),
-        Failure::PullRequestNotFound { number } => tr_with(
+        )),
+        _ => None,
+    }
+}
+
+/// Name, base branch, pull request and issue lookups that came up empty.
+///
+/// `failure` is the failure to word. Returns its sentence, or `None` when it
+/// is not one of these.
+fn reference(failure: &Failure) -> Option<String> {
+    match failure {
+        Failure::InvalidName { problem } => Some(name_problem(*problem).to_owned()),
+        Failure::BaseBranchMissing => Some(tr("failures-base-branch-missing").to_owned()),
+        Failure::PullRequestNotFound { number } => Some(tr_with(
             "failures-pull-request-not-found",
             &[("number", number.to_string().into())],
-        ),
-        Failure::PullRequestFromFork { number } => tr_with(
+        )),
+        Failure::PullRequestFromFork { number } => Some(tr_with(
             "failures-pull-request-from-fork",
             &[("number", number.to_string().into())],
-        ),
-        Failure::IssueNotFound { number } => tr_with(
+        )),
+        Failure::IssueNotFound { number } => Some(tr_with(
             "failures-issue-not-found",
             &[("number", number.to_string().into())],
-        ),
-        Failure::NotNameable => tr("failures-not-nameable").to_owned(),
-        _ => any().to_owned(),
+        )),
+        Failure::NotNameable => Some(tr("failures-not-nameable").to_owned()),
+        _ => None,
     }
 }
 
