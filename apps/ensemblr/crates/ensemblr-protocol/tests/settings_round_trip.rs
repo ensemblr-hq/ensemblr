@@ -17,6 +17,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::paths::Places;
@@ -31,10 +32,11 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
-    FilesIndex, GhOwner, GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview,
-    MergeToken, OpenTarget, OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RemoteFolder,
-    RepoFile, RepoKey, RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice,
-    SettingsRequest, SettingsResponse, SettingsUpdate,
+    FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, GhOwner,
+    GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget,
+    OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey,
+    RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
+    SettingsResponse, SettingsUpdate,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
 use serde::Serialize;
@@ -185,6 +187,9 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
     match request {
         SettingsRequest::SubscribeConfig => "subscribe_config",
         SettingsRequest::PatchConfig { .. } => "patch_config",
+        SettingsRequest::ListForgeOwners { .. } => "list_forge_owners",
+        SettingsRequest::ListForgeRepositories { .. } => "list_forge_repositories",
+        SettingsRequest::ForgeAvatar { .. } => "forge_avatar",
         SettingsRequest::FinishOnboarding => "finish_onboarding",
         SettingsRequest::CheckRoot { .. } => "check_root",
         SettingsRequest::SetRoot { .. } => "set_root",
@@ -213,6 +218,8 @@ const fn response_tag(response: &SettingsResponse) -> &'static str {
     match response {
         SettingsResponse::ConfigSubscribed { .. } => "config_subscribed",
         SettingsResponse::ConfigPatched { .. } => "config_patched",
+        SettingsResponse::ForgeOwners { .. } => "forge_owners",
+        SettingsResponse::ForgeRepositories { .. } => "forge_repositories",
         SettingsResponse::RootVerdict { .. } => "root_verdict",
         SettingsResponse::RootChanged { .. } => "root_changed",
         SettingsResponse::SetupSubscribed { .. } => "setup_subscribed",
@@ -361,7 +368,25 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
         SettingsRequest::CreateProject {
             name: "notes".to_owned(),
             parent: Some(path()),
-            owner: None,
+            owner: Some("group/sub".to_owned()),
+            forge: Some(ForgeTarget {
+                forge: Forge::Gitlab,
+                host: "git.example.test".to_owned(),
+            }),
+        },
+        SettingsRequest::ListForgeOwners {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+        },
+        SettingsRequest::ListForgeRepositories {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            owner: Some("group/sub".to_owned()),
+        },
+        SettingsRequest::ForgeAvatar {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            owner: "group".to_owned(),
         },
         SettingsRequest::GhAvatar {
             owner: "theswisscheese".to_owned(),
@@ -392,6 +417,7 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
         cloned: true,
         origin: None,
         origin_url: None,
+        forge: None,
     };
     let samples = vec![
         SettingsResponse::ConfigSubscribed {
@@ -429,6 +455,23 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
                 ssh: true,
             }],
             primary: Some("code.desktop".to_owned()),
+        },
+        SettingsResponse::ForgeOwners {
+            owners: vec![ForgeOwner {
+                path: "group/sub".to_owned(),
+                name: "Sub".to_owned(),
+                kind: ForgeOwnerKind::Group,
+                blocked: None,
+            }],
+            last: Some("group/sub".to_owned()),
+        },
+        SettingsResponse::ForgeRepositories {
+            repositories: vec![ForgeRepoInfo {
+                path: "group/sub/project".to_owned(),
+                description: None,
+                visibility: ForgeVisibility::Internal,
+                updated_at: Some("2026-12-11T10:00:00Z".to_owned()),
+            }],
         },
         SettingsResponse::GhOwners {
             owners: vec![GhOwner {
@@ -549,4 +592,23 @@ fn a_clone_without_a_destination_still_reads() {
             destination: None,
         }
     );
+}
+
+#[test]
+fn a_create_project_written_before_gitlab_publishes_to_github() {
+    let mut json = serde_json::to_value(Request::Settings(SettingsRequest::CreateProject {
+        name: "notes".to_owned(),
+        parent: None,
+        owner: Some("octocat".to_owned()),
+        forge: None,
+    }))
+    .unwrap();
+    assert!(json.get("forge").is_none(), "{json}");
+    json.as_object_mut().unwrap().remove("forge");
+    let Request::Settings(SettingsRequest::CreateProject { forge, owner, .. }) =
+        serde_json::from_value(json).unwrap()
+    else {
+        panic!("not a create_project");
+    };
+    assert_eq!((forge, owner.as_deref()), (None, Some("octocat")));
 }

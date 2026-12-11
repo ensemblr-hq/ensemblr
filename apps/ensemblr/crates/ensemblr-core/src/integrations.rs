@@ -89,10 +89,12 @@ pub enum IssueSource {
     Linear,
     /// GitHub, through `gh`.
     Github,
+    /// GitLab, through `glab`.
+    Gitlab,
 }
 
 /// What names a Tracker issue on every Machine: Linear's by organization
-/// and id, GitHub's by repository and number.
+/// and id, GitHub's by repository and number, GitLab's by `host/path` and iid.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum TrackerKey {
@@ -110,6 +112,13 @@ pub enum TrackerKey {
         /// Its number.
         number: u64,
     },
+    /// A GitLab issue.
+    Gitlab {
+        /// `host/path`, every namespace segment included.
+        repo: String,
+        /// Its project-scoped number (`iid`), not GitLab's global id.
+        iid: u64,
+    },
 }
 
 impl TrackerKey {
@@ -119,6 +128,7 @@ impl TrackerKey {
         match self {
             Self::Linear { .. } => IssueSource::Linear,
             Self::Github { .. } => IssueSource::Github,
+            Self::Gitlab { .. } => IssueSource::Gitlab,
         }
     }
 }

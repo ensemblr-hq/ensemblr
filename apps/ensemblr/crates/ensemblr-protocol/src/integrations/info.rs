@@ -397,6 +397,13 @@ pub enum TrackerSource {
         /// The repository asked, `owner/name`, once known.
         repo: Option<String>,
     },
+    /// A Project's GitLab project's open issues without an assignee.
+    Gitlab {
+        /// The Project.
+        project: ProjectId,
+        /// The project asked, `host/path`, once known.
+        repo: Option<String>,
+    },
 }
 
 /// Where a source stands.
@@ -427,6 +434,14 @@ pub enum SourceProblem {
     GhRateLimited,
     /// `gh` failed otherwise.
     GhFailed,
+    /// `glab` isn't installed.
+    GlabMissing,
+    /// `glab` isn't signed in to the repository's host.
+    GlabNotAuthenticated,
+    /// The GitLab host limits the requests.
+    GlabRateLimited,
+    /// `glab` failed otherwise.
+    GlabFailed,
     /// A Linear account's problem.
     Linear {
         /// It.

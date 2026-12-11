@@ -96,7 +96,8 @@ pub use ensemblr_core::fleet::{
     FleetList, FleetMember, HostnameProblem, Listen, ListenSetting, MachineKey, Removal,
 };
 pub use failure::{
-    Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem, SessionSetting,
+    Capture, Failure, GhCommand, GitCommand, GlabCommand, ReplyProblem, ResumeProblem,
+    SessionSetting,
 };
 pub use fleet::{
     FleetFailure, FleetRequest, FleetResponse, FleetView, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
@@ -106,9 +107,9 @@ pub use folder::{FolderEntry, FolderEntryKind, FolderFailure, FolderListing};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness, VersionFit};
 pub use info::{
-    BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, IssueInfo, LineCounts,
-    ProjectInfo, PullRequestInfo, PullRequestState, SetupState, WatchProblem, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, ForgeInfo, IssueInfo,
+    LineCounts, ProjectInfo, PullRequestInfo, PullRequestState, SetupState, WatchProblem,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 pub use integrations::{
     AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,

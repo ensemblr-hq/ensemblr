@@ -19,6 +19,7 @@ use std::path::PathBuf;
 
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
@@ -28,7 +29,10 @@ use serde::{Deserialize, Serialize};
 pub use config::{AppFacts, ConfigDiagnostic, ConfigSnapshot, FileState};
 pub use open_in::{LaunchEnv, OpenTarget, RemoteFolder};
 pub use palette::{FilesIndex, Hit, MatchedOn, PaletteResults};
-pub use projects::{CloneLine, GhOwner, GhRepo, OwnerBlock, OwnerKind};
+pub use projects::{
+    CloneLine, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, GhOwner,
+    GhRepo, OwnerBlock, OwnerKind,
+};
 pub use repo::{
     DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
     RepoSettingsView,
@@ -149,15 +153,48 @@ pub enum SettingsRequest {
         /// The owner; `None` for the signed-in user.
         owner: Option<String>,
     },
+    /// The user and the groups `glab` can create a project under on `host`
+    /// → `ForgeOwners`.
+    ListForgeOwners {
+        /// Which forge.
+        forge: Forge,
+        /// Its host.
+        host: String,
+    },
+    /// Projects to open on `host`, the user's or one owner's →
+    /// `ForgeRepositories`.
+    ListForgeRepositories {
+        /// Which forge.
+        forge: Forge,
+        /// Its host.
+        host: String,
+        /// The owner's path; `None` for the signed-in user.
+        owner: Option<String>,
+    },
     /// Quick start: a new local repository with one empty commit, published
-    /// privately to GitHub where `gh` can → `ProjectCreated`.
+    /// privately to a forge where its CLI can → `ProjectCreated`.
     CreateProject {
         /// Its name.
         name: String,
         /// The folder it goes in; `None` for `<root>/repos/`.
         parent: Option<PathBuf>,
-        /// The GitHub owner; `None` publishes nowhere.
+        /// The owner's path on the forge; `None` publishes nowhere.
         owner: Option<String>,
+        /// Which forge and host `owner` is on; GitHub when `None`, as before
+        /// phase 27.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        forge: Option<ForgeTarget>,
+    },
+    /// An owner's avatar on a forge, fetched once and kept in the daemon's
+    /// cache, without credentials → `GhAvatar` (the answer is the same for
+    /// both forges).
+    ForgeAvatar {
+        /// Which forge.
+        forge: Forge,
+        /// Its host.
+        host: String,
+        /// The owner's path.
+        owner: String,
     },
     /// A GitHub user's or organization's avatar, fetched once and kept in
     /// the daemon's cache → `GhAvatar`.
@@ -260,6 +297,19 @@ pub enum SettingsResponse {
         owners: Vec<GhOwner>,
         /// The owner used last.
         last: Option<String>,
+    },
+    /// The namespaces a project can be created under on a forge.
+    ForgeOwners {
+        /// The user, then their groups.
+        owners: Vec<ForgeOwner>,
+        /// The owner used last.
+        #[serde(default)]
+        last: Option<String>,
+    },
+    /// Projects to open on a forge.
+    ForgeRepositories {
+        /// The projects, most recently updated first.
+        repositories: Vec<ForgeRepoInfo>,
     },
     /// Repositories to open.
     GhRepositories {
@@ -425,6 +475,10 @@ pub enum PublishProblem {
     GhMissing,
     /// `gh` isn't signed in.
     GhSignedOut,
+    /// `glab` isn't installed.
+    GlabMissing,
+    /// `glab` isn't signed in to the host.
+    GlabSignedOut,
     /// The owner can't take a new repository.
     OwnerRefused,
     /// `gh repo create` failed otherwise.

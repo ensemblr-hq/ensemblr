@@ -41,6 +41,10 @@ pub enum CheckId {
     GhInstalled,
     /// `gh` is signed in to github.com.
     GhSignedIn,
+    /// `glab` runs.
+    GlabInstalled,
+    /// `glab` is signed in to a GitLab host (ADR 0242).
+    GlabSignedIn,
     /// A Harness is ready.
     Harness(HarnessId),
     /// A Linear account is connected.
@@ -155,6 +159,20 @@ pub enum CheckProblem {
     GhMissing,
     /// `gh` isn't signed in to github.com.
     GhSignedOut,
+    /// `glab` isn't installed.
+    GlabMissing,
+    /// `glab` is older than `minimum`, the first release whose `auth status
+    /// --output json` the daemon reads.
+    GlabOld {
+        /// The oldest version that works.
+        minimum: String,
+    },
+    /// `glab` is signed in to none of the hosts a Project needs, or to no
+    /// host at all.
+    GlabSignedOut {
+        /// The hosts that need a sign-in; empty when `glab` knows none.
+        hosts: Vec<String>,
+    },
     /// A Harness isn't ready.
     Harness {
         /// What its readiness says.
@@ -358,6 +376,35 @@ pub enum Fact {
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),
+    /// The accounts `glab` is signed in to, one per host (ADR 0240, 0242).
+    /// The diagnostics bundle leaves the users out, as for
+    /// [`Fact::Account`].
+    Accounts(Vec<HostAccount>),
+}
+
+/// Where a forge CLI got the token it uses for a host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum TokenSource {
+    /// The CLI's own store: its config file or the keyring.
+    Stored,
+    /// A variable of the login shell, such as `GITLAB_TOKEN`; signing out in
+    /// the CLI doesn't change what Ensemblr uses (ADR 0240).
+    Environment {
+        /// The variable's name.
+        variable: String,
+    },
+}
+
+/// One account a forge CLI is signed in to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostAccount {
+    /// The host, `gitlab.com`.
+    pub host: String,
+    /// The user's login on it; `None` when the CLI didn't say.
+    pub user: Option<String>,
+    /// Where the token comes from.
+    pub source: TokenSource,
 }
 
 /// One check as it is now.
@@ -421,9 +468,12 @@ const fn role(check: &Check, ready: bool) -> Role {
         CheckId::Config | CheckId::Store | CheckId::Root | CheckId::Shell | CheckId::Git => {
             Role::Needed
         }
-        CheckId::Keyring | CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::Linear => {
-            Role::Optional
-        }
+        CheckId::Keyring
+        | CheckId::GhInstalled
+        | CheckId::GhSignedIn
+        | CheckId::GlabInstalled
+        | CheckId::GlabSignedIn
+        | CheckId::Linear => Role::Optional,
     }
 }
 

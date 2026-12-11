@@ -14,6 +14,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BranchPrefixSource, RepoLayer, UserConfig};
+use crate::forge::ForgeSetting;
 use crate::permission::PermissionMode;
 use crate::settings::{Prompts, RepoSettings};
 
@@ -65,6 +66,8 @@ pub struct PersonalSettings {
     pub set_upstream_on_push: Option<bool>,
     /// A personal `show_upstream_issues` (phase 15).
     pub show_upstream_issues: Option<bool>,
+    /// A personal `forge` (phase 27).
+    pub forge: Option<ForgeSetting>,
     /// Personal variables for this Project's agents, run scripts and
     /// terminals, over `config.json`'s `environment` (phase 15; phase 9's
     /// layers). Secret values aren't here: phase 14's store keeps them.
@@ -97,6 +100,8 @@ pub enum PersonalSetting {
     SetUpstreamOnPush(Option<bool>),
     /// [`PersonalSettings::show_upstream_issues`].
     ShowUpstreamIssues(Option<bool>),
+    /// [`PersonalSettings::forge`].
+    Forge(Option<ForgeSetting>),
     /// [`PersonalSettings::environment_variables`].
     EnvironmentVariables(Option<BTreeMap<String, String>>),
     /// [`PersonalSettings::permission_mode`].
@@ -133,6 +138,7 @@ impl PersonalSettings {
             PersonalSetting::UpdateBaseAfterMerge(value) => next.update_base_after_merge = value,
             PersonalSetting::SetUpstreamOnPush(value) => next.set_upstream_on_push = value,
             PersonalSetting::ShowUpstreamIssues(value) => next.show_upstream_issues = value,
+            PersonalSetting::Forge(value) => next.forge = value,
             PersonalSetting::EnvironmentVariables(value) => next.environment_variables = value,
             PersonalSetting::PermissionMode(value) => next.permission_mode = value,
             PersonalSetting::PromptCodeReview(value) => next.prompts.code_review = value,
@@ -176,6 +182,26 @@ impl Layers<'_> {
                 key(&self.config.repository_defaults).map(|value| (value, Provenance::UserDefault))
             })
     }
+}
+
+/// The `git.forge` setting in effect and where it came from: the committed
+/// one, then the user's personal one for this Project (a personal value
+/// under a committed one is stored but shadowed, as for every other
+/// repository setting), then the built-in [`ForgeSetting::Auto`].
+#[must_use]
+pub fn forge(layers: &Layers<'_>) -> (ForgeSetting, Provenance) {
+    layers
+        .committed
+        .git
+        .forge
+        .map(|setting| (setting, Provenance::Committed))
+        .or_else(|| {
+            layers
+                .personal
+                .forge
+                .map(|setting| (setting, Provenance::Personal))
+        })
+        .unwrap_or((ForgeSetting::Auto, Provenance::BuiltIn))
 }
 
 /// The files-to-copy patterns and where they came from: the first layer

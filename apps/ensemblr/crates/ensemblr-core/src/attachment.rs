@@ -62,6 +62,10 @@ pub enum AttachmentKind {
     GithubIssue,
     /// A GitHub pull request picked from `#`, by its page.
     PullRequest,
+    /// A GitLab issue picked from `#`, by its page.
+    GitlabIssue,
+    /// A GitLab merge request picked from `#`, by its page.
+    MergeRequest,
     /// Another Session, a sub-agent's included, picked from `@`: its id,
     /// stored nowhere. The agent reads it through the control layer.
     Session,
@@ -88,6 +92,8 @@ impl AttachmentKind {
             Self::LinearIssue => "linear_issue",
             Self::GithubIssue => "github_issue",
             Self::PullRequest => "pull_request",
+            Self::GitlabIssue => "gitlab_issue",
+            Self::MergeRequest => "merge_request",
             Self::Session => "session",
             Self::Terminal => "terminal",
         }
@@ -106,7 +112,11 @@ impl AttachmentKind {
     pub const fn is_link(self) -> bool {
         matches!(
             self,
-            Self::LinearIssue | Self::GithubIssue | Self::PullRequest
+            Self::LinearIssue
+                | Self::GithubIssue
+                | Self::PullRequest
+                | Self::GitlabIssue
+                | Self::MergeRequest
         )
     }
 
@@ -336,6 +346,8 @@ mod tests {
             AttachmentKind::LinearIssue,
             AttachmentKind::GithubIssue,
             AttachmentKind::PullRequest,
+            AttachmentKind::GitlabIssue,
+            AttachmentKind::MergeRequest,
         ] {
             assert!(kind.is_link() && !kind.in_tray(), "{kind:?}");
             let serde = serde_json::to_string(&kind).unwrap();
