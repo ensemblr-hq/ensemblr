@@ -307,7 +307,7 @@ async fn run_merge(
     }
     if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
         && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
-            .is_ok_and(|mr| mr["state"] == "merged")
+            .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "merged"))
     {
         if let Err(failure) = forge::refresh(shared, workspace, false).await {
             tracing::debug!(%failure, "the refresh after the GitLab merge failed");
@@ -316,7 +316,7 @@ async fn run_merge(
     }
     if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
         && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
-            .is_ok_and(|mr| mr["state"] == "opened")
+            .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "opened"))
     {
         return Ok(MergeOutcome::Queued { number });
     }

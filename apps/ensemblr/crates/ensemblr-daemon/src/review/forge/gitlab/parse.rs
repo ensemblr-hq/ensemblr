@@ -25,29 +25,52 @@ fn millis(value: &Value, key: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(text(value, key)).map_or(0, |time| time.timestamp_millis())
 }
 
-/// Reads project `json` on `forge`; rejects missing identity or merge settings.
-pub(in crate::review) fn repo(json: &[u8], forge: &ForgeRepo) -> Option<Repo> {
-    let raw: Value = serde_json::from_slice(json).ok()?;
-    let project_id = raw.get("id")?.as_u64()?;
-    let method = match text(&raw, "merge_method") {
-        "merge" => ProjectMergeMethod::MergeCommit,
-        "rebase_merge" => ProjectMergeMethod::SemiLinear,
-        "ff" => ProjectMergeMethod::FastForward,
-        _ => return None,
-    };
-    let squash = match text(&raw, "squash_option") {
-        "never" => SquashOption::Never,
-        "always" => SquashOption::Always,
-        "default_on" => SquashOption::DefaultOn,
-        "default_off" => SquashOption::DefaultOff,
-        _ => return None,
-    };
-    let methods = match squash {
+/// Reads the project's merge method from `raw`'s `merge_method`; `None` when unknown.
+fn project_method(raw: &Value) -> Option<ProjectMergeMethod> {
+    match text(raw, "merge_method") {
+        "merge" => Some(ProjectMergeMethod::MergeCommit),
+        "rebase_merge" => Some(ProjectMergeMethod::SemiLinear),
+        "ff" => Some(ProjectMergeMethod::FastForward),
+        _ => None,
+    }
+}
+
+/// Reads the project's squash policy from `raw`'s `squash_option`; `None` when unknown.
+fn squash_option(raw: &Value) -> Option<SquashOption> {
+    match text(raw, "squash_option") {
+        "never" => Some(SquashOption::Never),
+        "always" => Some(SquashOption::Always),
+        "default_on" => Some(SquashOption::DefaultOn),
+        "default_off" => Some(SquashOption::DefaultOff),
+        _ => None,
+    }
+}
+
+/// Lists the merge methods `squash` allows, the preferred one first.
+fn methods_for(squash: SquashOption) -> Vec<MergeMethod> {
+    match squash {
         SquashOption::Never => vec![MergeMethod::Merge],
         SquashOption::Always => vec![MergeMethod::Squash],
         SquashOption::DefaultOn => vec![MergeMethod::Squash, MergeMethod::Merge],
         SquashOption::DefaultOff => vec![MergeMethod::Merge, MergeMethod::Squash],
-    };
+    }
+}
+
+/// Maps `raw`'s `merge_trains_enabled` flag to a capability, `Unknown` when absent.
+fn merge_trains(raw: &Value) -> Capability {
+    match raw.get("merge_trains_enabled").and_then(Value::as_bool) {
+        Some(true) => Capability::Supported,
+        Some(false) => Capability::Unsupported,
+        None => Capability::Unknown,
+    }
+}
+
+/// Reads project `json` on `forge`; rejects missing identity or merge settings.
+pub(in crate::review) fn repo(json: &[u8], forge: &ForgeRepo) -> Option<Repo> {
+    let raw: Value = serde_json::from_slice(json).ok()?;
+    let project_id = raw.get("id")?.as_u64()?;
+    let method = project_method(&raw)?;
+    let squash = squash_option(&raw)?;
     let path = raw.get("path_with_namespace")?.as_str()?;
     let web_url = raw.get("web_url")?.as_str()?.to_owned();
     Some(Repo {
@@ -56,14 +79,10 @@ pub(in crate::review) fn repo(json: &[u8], forge: &ForgeRepo) -> Option<Repo> {
             ..ForgeRepo::new(forge.forge, &forge.host, path)
         },
         project_id: Some(project_id),
-        methods,
+        methods: methods_for(squash),
         merge_policy: Some(GitlabMergePolicy { method, squash }),
         capabilities: ForgeCapabilities {
-            merge_trains: match raw.get("merge_trains_enabled").and_then(Value::as_bool) {
-                Some(true) => Capability::Supported,
-                Some(false) => Capability::Unsupported,
-                None => Capability::Unknown,
-            },
+            merge_trains: merge_trains(&raw),
             ..ForgeCapabilities::default()
         },
     })

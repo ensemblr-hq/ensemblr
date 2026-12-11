@@ -265,47 +265,17 @@ pub(crate) async fn clone(
     destination: Option<PathBuf>,
     log: gh::CloneLog<'_>,
 ) -> Result<Response, Failure> {
-    if let Some(destination) = &destination {
-        if !destination.is_absolute() {
-            return Err(Failure::InvalidRequest {
-                field: "destination".to_owned(),
-            });
-        }
-        if let Some(path) = forbidden(destination, &shared.config.isolation) {
-            return Err(Failure::ForbiddenPlace { path });
-        }
-    }
-    let invalid = || Failure::InvalidRequest {
-        field: "repository".to_owned(),
-    };
-    let target = clone_target(shared, &repository).ok_or_else(invalid)?;
-    if target.path.split('/').any(|part| {
-        part.starts_with('.')
-            || !part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    }) {
-        return Err(invalid());
+    check_destination(shared, destination.as_deref())?;
+    let target = clone_target(shared, &repository).ok_or_else(invalid_repository)?;
+    if target.path.split('/').any(|part| !is_safe_segment(part)) {
+        return Err(invalid_repository());
     }
     let repository = if target.forge == ensemblr_core::forge::Forge::Gitlab {
         target.web_url.clone()
     } else {
         repository
     };
-    let name = repository
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .map(|name| name.strip_suffix(".git").unwrap_or(name))
-        .filter(|name| {
-            !name.is_empty()
-                && !name.starts_with('.')
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        })
-        .ok_or_else(invalid)?
-        .to_owned();
+    let name = checkout_name(&repository).ok_or_else(invalid_repository)?;
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
     let canonical_parent = std::fs::create_dir_all(&repos)
@@ -336,14 +306,84 @@ pub(crate) async fn clone(
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
     })?;
-    let remote = (target.forge == ensemblr_core::forge::Forge::Gitlab)
+    let remote = clone_remote(&target, &repository);
+    register(shared, real, true, remote)
+}
+
+/// The error for a repository argument that cannot be cloned.
+fn invalid_repository() -> Failure {
+    Failure::InvalidRequest {
+        field: "repository".to_owned(),
+    }
+}
+
+/// Checks a requested clone destination.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state, for its isolation rules.
+/// * `destination` - The requested parent folder, if any.
+///
+/// # Errors
+///
+/// Fails when the path is relative or lies in a forbidden place.
+fn check_destination(shared: &Shared, destination: Option<&Path>) -> Result<(), Failure> {
+    let Some(destination) = destination else {
+        return Ok(());
+    };
+    if !destination.is_absolute() {
+        return Err(Failure::InvalidRequest {
+            field: "destination".to_owned(),
+        });
+    }
+    match forbidden(destination, &shared.config.isolation) {
+        Some(path) => Err(Failure::ForbiddenPlace { path }),
+        None => Ok(()),
+    }
+}
+
+/// Tells whether `part` is a plain path segment: no leading dot, only ASCII
+/// letters, digits, `.`, `_` and `-`.
+fn is_safe_segment(part: &str) -> bool {
+    !part.starts_with('.')
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Derives the checkout folder name from a repository URL or path.
+///
+/// # Returns
+///
+/// The last segment without `.git`, or `None` when it is empty or unsafe.
+fn checkout_name(repository: &str) -> Option<String> {
+    repository
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|name| name.strip_suffix(".git").unwrap_or(name))
+        .filter(|name| !name.is_empty() && is_safe_segment(name))
+        .map(str::to_owned)
+}
+
+/// Works out the remote slug a cloned Project is registered under.
+///
+/// # Arguments
+///
+/// * `target` - The classified clone target.
+/// * `repository` - The repository argument as cloned.
+///
+/// # Returns
+///
+/// `host/path` for GitLab, the GitHub slug otherwise, or the bare `owner/repo`.
+fn clone_remote(target: &ensemblr_core::forge::ForgeRepo, repository: &str) -> Option<String> {
+    (target.forge == ensemblr_core::forge::Forge::Gitlab)
         .then(|| format!("{}/{}", target.host, target.path))
-        .or_else(|| github_repository(&repository))
+        .or_else(|| github_repository(repository))
         .or_else(|| {
             let parts: Vec<_> = repository.split('/').collect();
-            (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
-        });
-    register(shared, real, true, remote)
+            (parts.len() == 2 && !repository.contains(':')).then(|| repository.to_owned())
+        })
 }
 
 /// Resolves `input` as a safe typed clone target using `shared`'s known hosts;
@@ -368,7 +408,9 @@ fn clone_target(shared: &Shared, input: &str) -> Option<ensemblr_core::forge::Fo
         return crate::forge::classify_url(shared, input, ForgeSetting::Auto);
     }
     let parts: Vec<_> = input.trim_end_matches('/').split('/').collect();
-    if parts.len() == 2 && !parts[0].contains('.') {
+    if let [owner, _] = parts.as_slice()
+        && !owner.contains('.')
+    {
         let path = github_repository_path(input)?;
         return Some(ForgeRepo::new(Forge::Github, "github.com", &path));
     }

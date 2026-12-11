@@ -38,6 +38,7 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::pr::{self, PrSnapshot, PrState};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use gix::ObjectId;
 use ensemblr_protocol::{
     ChecksWant, Failure, GithubThreads, Response, ReviewRequest, ReviewResponse,
 };
@@ -317,6 +318,69 @@ pub(crate) fn stopping(shared: &Shared) {
     shared.review.forge.inner.stop();
 }
 
+/// What a worker batch's new remote-tracking tips mean for `watched`, and the retries it queues.
+///
+/// `tip` is the branch's tip and `base_tip` its base's, as just read; `now` is the instant the retries count from.
+///
+/// Returns whether to poke the Workspace, whether the base moved, and whether an open pull request now awaits the pushed head.
+fn note_refs(
+    watched: &mut monitor::Watched,
+    tip: Option<ObjectId>,
+    base_tip: Option<ObjectId>,
+    now: Instant,
+) -> (bool, bool, bool) {
+    let base_moved_now = match std::mem::replace(
+        &mut watched.base_ref,
+        monitor::RemoteRef::Read(base_tip),
+    ) {
+        monitor::RemoteRef::Read(before) => before != base_tip && base_tip.is_some(),
+        monitor::RemoteRef::Unread => false,
+    };
+    let previous = std::mem::replace(&mut watched.remote_ref, monitor::RemoteRef::Read(tip));
+    let (poke_now, awaiting) = match previous {
+        monitor::RemoteRef::Read(before) if before != tip && tip.is_some() => {
+            note_push(watched, tip, now)
+        }
+        monitor::RemoteRef::Read(_) => (false, false),
+        monitor::RemoteRef::Unread => (tip.is_some(), false),
+    };
+    (poke_now, base_moved_now, awaiting)
+}
+
+/// Records that `watched`'s branch was pushed to `tip` and queues the retries it needs.
+///
+/// `now` is the instant the retries count from.
+///
+/// Returns whether to poke the Workspace and whether an open pull request now awaits the pushed head.
+fn note_push(watched: &mut monitor::Watched, tip: Option<ObjectId>, now: Instant) -> (bool, bool) {
+    watched.pushed_at = Some(facts::now());
+    let open = watched
+        .stored
+        .snapshot
+        .as_ref()
+        .is_some_and(|snapshot| matches!(snapshot.state, PrState::Open | PrState::Draft));
+    if watched.stored.snapshot.is_none() || watched.settled() {
+        for after in monitor::AFTER_PUSH {
+            watched.extras.insert(now + after, monitor::Extra::Push);
+        }
+        return (true, false);
+    }
+    let Some(pushed) = tip.and_then(|tip| CommitId::from_str(&tip.to_string()).ok()) else {
+        return (true, false);
+    };
+    if !open {
+        return (true, false);
+    }
+    watched.awaiting = Some(monitor::Awaiting {
+        pushed,
+        at: facts::now(),
+    });
+    for after in monitor::AFTER_PUSH_OPEN {
+        watched.extras.insert(now + after, monitor::Extra::PushOpen);
+    }
+    (false, true)
+}
+
 /// `workspace`'s worker saw `batch`: when its branch's remote-tracking ref
 /// moved (a push from anywhere), refresh, and keep retrying at +10 s, +30 s
 /// and +60 s while no pull request shows; to an open pull request, mark the
@@ -337,47 +401,7 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         let now = Instant::now();
         let inner = &shared.review.forge.inner;
         let (poke_now, base_moved_now, awaiting) = inner.with(workspace, |watched| {
-            let base_moved_now = match std::mem::replace(
-                &mut watched.base_ref,
-                monitor::RemoteRef::Read(base_tip),
-            ) {
-                monitor::RemoteRef::Read(before) => before != base_tip && base_tip.is_some(),
-                monitor::RemoteRef::Unread => false,
-            };
-            let mut awaiting = false;
-            let poke_now =
-                match std::mem::replace(&mut watched.remote_ref, monitor::RemoteRef::Read(tip)) {
-                    monitor::RemoteRef::Read(before) if before != tip && tip.is_some() => {
-                        watched.pushed_at = Some(facts::now());
-                        let open = watched.stored.snapshot.as_ref().is_some_and(|snapshot| {
-                            matches!(snapshot.state, PrState::Open | PrState::Draft)
-                        });
-                        if watched.stored.snapshot.is_none() || watched.settled() {
-                            for after in monitor::AFTER_PUSH {
-                                watched.extras.insert(now + after, monitor::Extra::Push);
-                            }
-                            true
-                        } else if let Some(pushed) =
-                            tip.and_then(|tip| CommitId::from_str(&tip.to_string()).ok())
-                            && open
-                        {
-                            watched.awaiting = Some(monitor::Awaiting {
-                                pushed,
-                                at: facts::now(),
-                            });
-                            for after in monitor::AFTER_PUSH_OPEN {
-                                watched.extras.insert(now + after, monitor::Extra::PushOpen);
-                            }
-                            awaiting = true;
-                            false
-                        } else {
-                            true
-                        }
-                    }
-                    monitor::RemoteRef::Read(_) => false,
-                    monitor::RemoteRef::Unread => tip.is_some(),
-                };
-            (poke_now, base_moved_now, awaiting)
+            note_refs(watched, tip, base_tip, now)
         });
         if awaiting {
             inner.schedule(workspace, now + monitor::AFTER_PUSH_OPEN[0]);

@@ -56,7 +56,8 @@ fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let (line, rest) = bytes
         .iter()
         .position(|&byte| byte == b'\n')
-        .map_or((bytes, &[][..]), |end| (&bytes[..end], &bytes[end + 1..]));
+        .and_then(|end| Some((bytes.get(..end)?, bytes.get(end + 1..)?)))
+        .unwrap_or((bytes, &[][..]));
     Some((line.strip_suffix(b"\r").unwrap_or(line), rest))
 }
 

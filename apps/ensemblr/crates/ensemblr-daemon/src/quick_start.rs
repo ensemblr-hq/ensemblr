@@ -486,93 +486,185 @@ pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
     })
 }
 
-/// Lists creation namespaces on `host`, returning the user and groups with their permission blocks.
-pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<Response, Failure> {
-    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
-    let user: serde_json::Value = gitlab_json(shared, &host, "user").await?;
-    let username = user["username"]
-        .as_str()
-        .ok_or(Failure::Internal)?
-        .to_owned();
-    let mut owners = vec![ForgeOwner {
-        path: username.clone(),
-        name: user["name"].as_str().unwrap_or(&username).to_owned(),
-        kind: ForgeOwnerKind::User,
-        blocked: None,
-    }];
+/// Reads `key` of a JSON object as a string.
+///
+/// # Arguments
+///
+/// * `value` - The JSON value to read from.
+/// * `key` - The object key.
+///
+/// # Returns
+///
+/// The string, or `None` when the key is missing or not a string.
+fn str_field<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(serde_json::Value::as_str)
+}
+
+/// Finds the display name GitLab gives the user's own namespace.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state.
+/// * `host` - The GitLab host.
+/// * `username` - The user's path.
+///
+/// # Returns
+///
+/// The namespace name, or `None` when no namespace carries one.
+async fn user_namespace_name(
+    shared: &Arc<Shared>,
+    host: &str,
+    username: &str,
+) -> Result<Option<String>, Failure> {
+    let mut found = None;
     for page in 1..=REPOSITORIES.div_ceil(PAGE) {
         let namespaces: Vec<serde_json::Value> = gitlab_json(
             shared,
-            &host,
+            host,
             &format!("namespaces?per_page={PAGE}&page={page}"),
         )
         .await?;
         let short = namespaces.len() < PAGE;
-        for namespace in namespaces {
-            if namespace["kind"].as_str() == Some("user")
-                && namespace["full_path"].as_str() == Some(&username)
-                && let Some(name) = namespace["name"].as_str()
+        for namespace in &namespaces {
+            if str_field(namespace, "kind") == Some("user")
+                && str_field(namespace, "full_path") == Some(username)
+                && let Some(name) = str_field(namespace, "name")
             {
-                owners[0] = ForgeOwner {
-                    name: name.to_owned(),
-                    ..owners[0].clone()
-                };
+                found = Some(name.to_owned());
             }
         }
         if short {
             break;
         }
     }
+    Ok(found)
+}
+
+/// Decides whether a group member may create projects there.
+///
+/// # Arguments
+///
+/// * `member` - The user's membership record in the group.
+/// * `detail` - The group's detail record.
+///
+/// # Returns
+///
+/// `Some(OwnersOnly)` when the member's access level is below what the group requires.
+fn creation_block(member: &serde_json::Value, detail: &serde_json::Value) -> Option<OwnerBlock> {
+    let level = member
+        .get("access_level")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let required = match str_field(detail, "project_creation_level") {
+        Some("developer") => 30,
+        Some("maintainer") => 40,
+        Some("owner" | "noone") => 50,
+        _ => u64::MAX,
+    };
+    (level < required).then_some(OwnerBlock::OwnersOnly)
+}
+
+/// Builds the owner entry for one group, including whether the user is blocked from it.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state.
+/// * `host` - The GitLab host.
+/// * `user` - The signed-in user's record.
+/// * `group` - One entry of the user's group list.
+///
+/// # Returns
+///
+/// The group as a `ForgeOwner`.
+async fn group_owner(
+    shared: &Arc<Shared>,
+    host: &str,
+    user: &serde_json::Value,
+    group: &serde_json::Value,
+) -> Result<ensemblr_protocol::settings::ForgeOwner, Failure> {
+    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+    let path = str_field(group, "full_path").ok_or(Failure::Internal)?;
+    let encoded = url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>();
+    let detail: serde_json::Value = gitlab_json(shared, host, &format!("groups/{encoded}")).await?;
+    let user_id = user
+        .get("id")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(Failure::Internal)?;
+    let membership: Result<serde_json::Value, _> = gitlab_json(
+        shared,
+        host,
+        &format!("groups/{encoded}/members/all/{user_id}"),
+    )
+    .await;
+    let blocked = match membership {
+        Ok(member) => creation_block(&member, &detail),
+        Err(Failure::GlabFailed {
+            status: Some(403 | 404),
+            ..
+        }) => Some(OwnerBlock::NoAccess),
+        Err(error) => return Err(error),
+    };
+    Ok(ForgeOwner {
+        name: str_field(group, "name").unwrap_or(path).to_owned(),
+        path: path.to_owned(),
+        kind: ForgeOwnerKind::Group,
+        blocked,
+    })
+}
+
+/// Lists the groups where the user is at least a developer, as owners.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state.
+/// * `host` - The GitLab host.
+/// * `user` - The signed-in user's record.
+///
+/// # Returns
+///
+/// One `ForgeOwner` per group, in listing order.
+async fn group_owners(
+    shared: &Arc<Shared>,
+    host: &str,
+    user: &serde_json::Value,
+) -> Result<Vec<ensemblr_protocol::settings::ForgeOwner>, Failure> {
+    let mut owners = Vec::new();
     for page in 1..=REPOSITORIES.div_ceil(PAGE) {
         let groups: Vec<serde_json::Value> = gitlab_json(
             shared,
-            &host,
+            host,
             &format!("groups?min_access_level=30&all_available=false&per_page={PAGE}&page={page}"),
         )
         .await?;
         let short = groups.len() < PAGE;
-        for group in groups {
-            let Some(path) = group["full_path"].as_str() else {
-                return Err(Failure::Internal);
-            };
-            let encoded = url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>();
-            let detail: serde_json::Value =
-                gitlab_json(shared, &host, &format!("groups/{encoded}")).await?;
-            let user_id = user["id"].as_u64().ok_or(Failure::Internal)?;
-            let membership: Result<serde_json::Value, _> = gitlab_json(
-                shared,
-                &host,
-                &format!("groups/{encoded}/members/all/{user_id}"),
-            )
-            .await;
-            let blocked = match membership {
-                Ok(member) => {
-                    let level = member["access_level"].as_u64().unwrap_or(0);
-                    let required = match detail["project_creation_level"].as_str() {
-                        Some("developer") => 30,
-                        Some("maintainer") => 40,
-                        Some("owner" | "noone") => 50,
-                        _ => u64::MAX,
-                    };
-                    (level < required).then_some(OwnerBlock::OwnersOnly)
-                }
-                Err(Failure::GlabFailed {
-                    status: Some(403 | 404),
-                    ..
-                }) => Some(OwnerBlock::NoAccess),
-                Err(error) => return Err(error),
-            };
-            owners.push(ForgeOwner {
-                name: group["name"].as_str().unwrap_or(path).to_owned(),
-                path: path.to_owned(),
-                kind: ForgeOwnerKind::Group,
-                blocked,
-            });
+        for group in &groups {
+            owners.push(group_owner(shared, host, user, group).await?);
         }
         if short {
             break;
         }
     }
+    Ok(owners)
+}
+
+/// Lists creation namespaces on `host`, returning the user and groups with their permission blocks.
+pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<Response, Failure> {
+    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+    let user: serde_json::Value = gitlab_json(shared, &host, "user").await?;
+    let username = str_field(&user, "username")
+        .ok_or(Failure::Internal)?
+        .to_owned();
+    let name = match user_namespace_name(shared, &host, &username).await? {
+        Some(name) => name,
+        None => str_field(&user, "name").unwrap_or(&username).to_owned(),
+    };
+    let mut owners = vec![ForgeOwner {
+        path: username,
+        name,
+        kind: ForgeOwnerKind::User,
+        blocked: None,
+    }];
+    owners.extend(group_owners(shared, &host, &user).await?);
     let key = format!("glab.{host}.last_owner");
     let last = shared
         .state
@@ -598,7 +690,7 @@ pub(crate) async fn forge_repositories(
         let listed: Vec<serde_json::Value> = gitlab_json(shared, &host, &format!("projects?membership=true&order_by=last_activity_at&sort=desc&per_page={PAGE}&page={page}")).await?;
         let short = listed.len() < PAGE;
         repositories.extend(listed.into_iter().filter_map(|project| {
-            let path = project["path_with_namespace"].as_str()?;
+            let path = str_field(&project, "path_with_namespace")?;
             if owner.as_ref().is_some_and(|owner| {
                 path.rsplit_once('/')
                     .is_none_or(|(namespace, _)| namespace != owner)
@@ -607,13 +699,13 @@ pub(crate) async fn forge_repositories(
             }
             Some(ForgeRepoInfo {
                 path: path.to_owned(),
-                description: described(project["description"].as_str().map(str::to_owned)),
-                visibility: match project["visibility"].as_str() {
+                description: described(str_field(&project, "description").map(str::to_owned)),
+                visibility: match str_field(&project, "visibility") {
                     Some("public") => ForgeVisibility::Public,
                     Some("internal") => ForgeVisibility::Internal,
                     _ => ForgeVisibility::Private,
                 },
-                updated_at: project["last_activity_at"].as_str().map(str::to_owned),
+                updated_at: str_field(&project, "last_activity_at").map(str::to_owned),
             })
         }));
         if short {
@@ -654,8 +746,8 @@ async fn publish_gitlab(
         let short = namespaces.len() < PAGE;
         namespace = namespaces
             .iter()
-            .find(|namespace| namespace["full_path"].as_str() == Some(owner))
-            .and_then(|namespace| namespace["id"].as_u64())
+            .find(|namespace| str_field(namespace, "full_path") == Some(owner))
+            .and_then(|namespace| namespace.get("id").and_then(serde_json::Value::as_u64))
             .or(namespace);
         if namespace.is_some() || short {
             break;
@@ -695,12 +787,14 @@ async fn publish_gitlab(
         .and_then(Result::ok)
         .filter(|output| output.status.success())
         .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "https");
-    let remote = project[if https {
-        "http_url_to_repo"
-    } else {
-        "ssh_url_to_repo"
-    }]
-    .as_str()
+    let remote = str_field(
+        &project,
+        if https {
+            "http_url_to_repo"
+        } else {
+            "ssh_url_to_repo"
+        },
+    )
     .ok_or(PublishProblem::Failed)?;
     for args in [
         vec!["remote", "add", "origin", remote],

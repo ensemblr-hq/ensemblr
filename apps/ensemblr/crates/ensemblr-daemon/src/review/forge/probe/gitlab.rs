@@ -85,22 +85,23 @@ pub(super) fn pulls(body: &[u8], project: u64) -> Option<Vec<github::Probed>> {
 /// Returns a stable revision of MR `body` including pipeline and merge status; rejects missing identities.
 fn version(body: &[u8]) -> Option<String> {
     let value: Value = serde_json::from_slice(body).ok()?;
-    value["iid"].as_u64().filter(|iid| *iid > 0)?;
-    value["sha"].as_str().filter(|sha| !sha.is_empty())?;
+    let field = |key: &str| value.get(key).unwrap_or(&Value::Null);
+    field("iid").as_u64().filter(|iid| *iid > 0)?;
+    field("sha").as_str().filter(|sha| !sha.is_empty())?;
     Some(
         serde_json::json!([
-            value["iid"],
-            value["sha"],
-            value["state"],
-            value["draft"],
-            value["work_in_progress"],
-            value["updated_at"],
-            value["head_pipeline"],
-            value["detailed_merge_status"],
-            value["merge_status"],
-            value["target_branch"],
-            value["has_conflicts"],
-            value["blocking_discussions_resolved"]
+            field("iid"),
+            field("sha"),
+            field("state"),
+            field("draft"),
+            field("work_in_progress"),
+            field("updated_at"),
+            field("head_pipeline"),
+            field("detailed_merge_status"),
+            field("merge_status"),
+            field("target_branch"),
+            field("has_conflicts"),
+            field("blocking_discussions_resolved")
         ])
         .to_string(),
     )

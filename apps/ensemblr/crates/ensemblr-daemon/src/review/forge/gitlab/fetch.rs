@@ -599,7 +599,11 @@ fn ready_title(title: &str) -> String {
         "draft:", "draft ", "[draft]", "(draft)", "wip:", "wip ", "[wip]", "(wip)",
     ] {
         if lower.starts_with(prefix) {
-            return title[prefix.len()..].trim_start().to_owned();
+            return title
+                .get(prefix.len()..)
+                .unwrap_or(title)
+                .trim_start()
+                .to_owned();
         }
     }
     title.to_owned()

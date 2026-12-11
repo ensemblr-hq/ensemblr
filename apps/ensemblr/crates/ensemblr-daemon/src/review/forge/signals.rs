@@ -111,8 +111,10 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
     let Some(start) = words.iter().position(|word| !word.is_empty()) else {
         return false;
     };
-    let program = basename(words[start]);
-    let rest = &words[start + 1..];
+    let Some((first, rest)) = words.get(start..).and_then(<[&str]>::split_first) else {
+        return false;
+    };
+    let program = basename(first);
     if WRAPPERS.contains(&program) || program == "timeout" {
         return argv_changes(skip_wrapper_options(program, rest), depth);
     }
@@ -133,7 +135,9 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
             let after = rest
                 .iter()
                 .position(|word| *word == "-c" || *word == "--command");
-            after.is_some_and(|at| argv_changes(&rest[at + 1..], depth))
+            after
+                .and_then(|at| rest.get(at + 1..))
+                .is_some_and(|tail| argv_changes(tail, depth))
         }
         _ => false,
     }
@@ -155,7 +159,7 @@ fn skip_wrapper_options<'a>(program: &str, rest: &'a [&'a str]) -> &'a [&'a str]
     if program == "timeout" && rest.get(index).is_some() {
         index += 1;
     }
-    &rest[index.min(rest.len())..]
+    rest.get(index..).unwrap_or_default()
 }
 
 /// The last path segment of `program`.

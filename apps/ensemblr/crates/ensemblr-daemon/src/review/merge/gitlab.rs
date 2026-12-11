@@ -43,7 +43,7 @@ async fn close(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
     {
         Ok(answer) if answer.ok() => serde_json::from_slice::<Value>(&answer.body)
             .ok()
-            .and_then(|value| value["id"].as_u64()),
+            .and_then(|value| value.get("id").and_then(Value::as_u64)),
         _ => None,
     };
     let Some(project) = project else {
@@ -53,7 +53,12 @@ async fn close(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
     let state = match crate::glab::api(config, &link.host, "GET", &path, &[], None).await {
         Ok(answer) if answer.ok() => serde_json::from_slice::<Value>(&answer.body)
             .ok()
-            .and_then(|value| value["state"].as_str().map(str::to_owned)),
+            .and_then(|value| {
+                value
+                    .get("state")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }),
         _ => None,
     };
     match state.as_deref() {
