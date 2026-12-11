@@ -603,3 +603,30 @@ settings-rows-environment-purpose-port = 此工作區可用的連接埠。
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Ensemblr 傳給代理程式的供應商金鑰。
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Git 代管平台
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub 與 GitLab 皆受支援。只要其中一個已安裝並登入即可。
+
+# Before the first report.
+settings-rows-forges-checking = 正在檢查 GitHub 與 GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = 版本
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = 執行檔
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Git 通訊協定
+
+# A host the CLI is signed in to when it didn't name the user.
+settings-rows-forges-signed-in = 已登入
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = 權杖由 { $cli } 儲存
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = 權杖來自 { $variable }

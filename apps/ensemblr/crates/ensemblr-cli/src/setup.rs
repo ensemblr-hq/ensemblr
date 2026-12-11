@@ -24,14 +24,14 @@ const DISPLAY_VARIABLES: [&str; 4] = [
     "XDG_CURRENT_DESKTOP",
 ];
 
-/// Prints the setup checks, after running them again with `recheck`.
+/// Prints `client`'s Setup checks, refreshing them with `recheck`, as JSON when
+/// `json` is true. Returns a connection, serialization or output error on failure.
 pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<(), CliError> {
     let mut subscription = client.subscribe_setup().await?;
     let mut report = subscription.current().clone();
     if recheck {
         client.recheck_setup(None).await?;
     }
-    // A recheck's first word is that its checks are running.
     let mut waiting = recheck || running(&report);
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while waiting {
@@ -59,9 +59,8 @@ fn running(report: &SetupReport) -> bool {
         .any(|check| check.state == CheckState::Running)
 }
 
-/// The report as lines: whether Ensemblr is ready, then each check with
-/// its problem and fixes. A check the daemon marks not relevant, such as
-/// glab when only GitHub Projects exist, is left out.
+/// Returns `report` as lines: whether Ensemblr is ready, then each check with
+/// its problem, facts and fixes. Checks the daemon marks irrelevant are left out.
 fn render(report: &SetupReport) -> String {
     let mut text = String::new();
     let ready = if report.ready {
@@ -78,11 +77,45 @@ fn render(report: &SetupReport) -> String {
             name(check.id),
             problem(check)
         );
+        for fact in &check.facts {
+            if let Some(detail) = fact_line(fact) {
+                let _ = writeln!(text, "         {detail}");
+            }
+        }
         for fix in &check.fixes {
             let _ = writeln!(text, "         {}", fix_line(fix));
         }
     }
     text.trim_end().to_owned()
+}
+
+/// Returns a readable detail for `fact`, omitting facts without a CLI presentation.
+fn fact_line(fact: &ensemblr_core::setup::Fact) -> Option<String> {
+    use ensemblr_core::setup::{Fact, TokenSource};
+    match fact {
+        Fact::Version(version) => Some(format!("version: {version}")),
+        Fact::Program(program) => Some(format!("program: {}", program.display())),
+        Fact::GitProtocol(protocol) => Some(format!("git protocol: {protocol}")),
+        Fact::Account(account) => Some(format!("account: {account}")),
+        Fact::Accounts(accounts) => Some(
+            accounts
+                .iter()
+                .map(|account| {
+                    let source = match &account.source {
+                        TokenSource::Stored => "stored".to_owned(),
+                        TokenSource::Environment { variable } => format!("environment: {variable}"),
+                    };
+                    format!(
+                        "{}: {} ({source})",
+                        account.host,
+                        account.user.as_deref().unwrap_or("unknown")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        _ => None,
+    }
 }
 
 const fn state(state: &CheckState) -> &'static str {

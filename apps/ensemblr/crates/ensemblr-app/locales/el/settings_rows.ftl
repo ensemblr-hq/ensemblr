@@ -619,3 +619,30 @@ settings-rows-environment-purpose-port = Η θύρα που μπορεί να χ
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Κλειδί ενός παρόχου που περνά το Ensemblr στους πράκτορες.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Πλατφόρμες Git
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = Υποστηρίζονται και το GitHub και το GitLab. Αρκεί ένα από τα δύο, εγκατεστημένο και συνδεδεμένο.
+
+# Before the first report.
+settings-rows-forges-checking = Έλεγχος GitHub και GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = Έκδοση
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Εκτελέσιμο
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Πρωτόκολλο Git
+
+# A host the CLI is signed in to when it didn't name the user.
+settings-rows-forges-signed-in = Συνδεδεμένο
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Διακριτικό αποθηκευμένο από το { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Διακριτικό από { $variable }

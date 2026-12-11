@@ -235,6 +235,7 @@ async fn a_signed_in_harness_that_cannot_list_models_is_unreadable() {
     daemon.shutdown().await;
 }
 
+/// Checks automatic read-only probes and offers sign-in only on user request.
 #[tokio::test(flavor = "multi_thread")]
 async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
     let directory = tempfile::tempdir().unwrap();
@@ -265,22 +266,23 @@ async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
         "{:?}",
         signed_in.fixes
     );
-    // Nothing for the Harnesses: this daemon looks for none.
     assert!(!report.ready);
     let ran = fs::read_to_string(bin.join("log")).unwrap();
     assert_eq!(
         ran.lines().collect::<Vec<_>>(),
-        ["--version", "auth status --hostname github.com --active"]
+        [
+            "--version",
+            "config get git_protocol",
+            "auth status --hostname github.com --active",
+        ]
     );
 
-    // Signed in in a terminal, then Check again on that one check.
     fs::write(bin.join("signed-in"), "").unwrap();
     client
         .recheck_setup(Some(vec![CheckId::GhSignedIn]))
         .await
         .unwrap();
     let mut rechecked = until(&mut subscription, &gh_checks).await;
-    // The recheck's first word may be the running state.
     while !check(&rechecked, CheckId::GhSignedIn).state.passes() {
         rechecked = match tokio::time::timeout(PATIENCE, subscription.next())
             .await

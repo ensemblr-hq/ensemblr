@@ -617,3 +617,30 @@ settings-rows-environment-purpose-port = Puerto que puede usar este espacio de t
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Clave de un proveedor que Ensemblr pasa a los agentes.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Proveedores Git
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub y GitLab son compatibles por igual. Basta con uno de los dos, instalado y con la sesión iniciada.
+
+# Before the first report.
+settings-rows-forges-checking = Comprobando GitHub y GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = Versión
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Ejecutable
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Protocolo de Git
+
+# A host the CLI is signed in to when it didn't name the user.
+settings-rows-forges-signed-in = Sesión iniciada
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Token guardado por { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Token de { $variable }

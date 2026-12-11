@@ -603,3 +603,30 @@ settings-rows-environment-purpose-port = 이 워크스페이스에서 쓸 수 �
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Ensemblr가 에이전트에 전달하는 제공업체 키예요.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Git 호스팅
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub와 GitLab을 모두 지원해요. 설치하고 로그인한 쪽이 하나만 있으면 돼요.
+
+# Before the first report.
+settings-rows-forges-checking = GitHub와 GitLab을 확인하는 중…
+
+# A forge CLI's version row.
+settings-rows-forges-version = 버전
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = 실행 파일
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Git 프로토콜
+
+# A host the CLI is signed in to when it didn't name the user.
+settings-rows-forges-signed-in = 로그인됨
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = 토큰은 { $cli }이(가) 저장
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = 토큰은 { $variable }에서 가져옴

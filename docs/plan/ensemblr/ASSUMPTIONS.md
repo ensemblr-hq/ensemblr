@@ -4080,3 +4080,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ### 2026-12-11 · Host/path clone contract and credential authority (phase 28, council round 4)
 
 - **Decision:** chosen without the user: listed repositories and typed paths use additive `CloneHostedProject { host, repository, destination }`; explicit URLs and scp addresses keep `CloneProject`. Each command resolves forge credentials from one environment snapshot. GitLab tokens require a matching effective API authority; gh retains its own public and Enterprise token rules. HTTPS clone helpers are URL-scoped. Review snapshots, deployments and checking state share one accepted repository/PR identity; watcher changes invalidate cached resolution (ADR 0244).
+
+
+### 2026-12-11 · Forge parity follow-up
+
+- **Decision:** ADR 0245 makes a ready forge relevant even when Projects use the other forge. Diagnostics and Settings → Git always show both; an unused, unready forge is quiet. Onboarding folds only unready forges.
+- **Decision:** `Fact::GitProtocol(String)` is a tagged enum addition. Protocol 75 rejects older local and Fleet peers before Setup reports cross the connection, following ADR 0174. Fleet's encrypted transport still carries the protocol Hello. Setup reports live in memory (`setup::Inner`), not stored events; old `Account` facts remain readable and no event format changes.
+- **Decision:** GitHub reports its active github.com account, as requested by the existing `--active` probe, with the environment variable name only when status names `GH_TOKEN` or `GITHUB_TOKEN`. GitLab retains its per-host accounts.
+- **How to undo:** revert ADR 0245's core relevance, Setup fact producers and presentation changes together; retain protocol compatibility discipline.

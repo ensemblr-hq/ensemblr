@@ -70,6 +70,12 @@ fake_api() {
     if [ "$status" -ge 300 ]; then exit 1; fi
     exit 0
 }
+if [ "$1 $2 $3" = 'config get git_protocol' ]; then
+    if [ -f "$state/git-protocol.fail" ]; then exit 1; fi
+    if [ -f "$state/git-protocol" ]; then exec cat "$state/git-protocol"; fi
+    printf '%s\n' https
+    exit 0
+fi
 case "$1 $2" in
 "repo clone")
     repository=${3##*/}

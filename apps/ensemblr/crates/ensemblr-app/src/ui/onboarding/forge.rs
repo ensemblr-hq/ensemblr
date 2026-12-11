@@ -1,9 +1,10 @@
 //! The forge step: git and either forge's CLI as B's setup check rows
 //! (`ui::setup::check_row_in_step`). One forge installed and signed in is
-//! enough, so a forge the user doesn't use, because the other is ready or the
-//! daemon calls it irrelevant to their Projects, is folded behind one quiet
-//! button instead of nagging; the button opens its rows, to set it up on
-//! purpose. The footer's Check again checks every row.
+//! enough, so a forge that isn't ready and that the user doesn't use, because
+//! the other is ready or the daemon calls it irrelevant to their Projects, is
+//! folded behind one quiet button instead of nagging; the button opens its
+//! rows, to set it up on purpose. A forge that is ready is never folded: with
+//! both ready, both show as ready. The footer's Check again checks every row.
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::CheckId;

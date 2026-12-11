@@ -349,6 +349,10 @@ pub(crate) fn fact(fact: &Fact) -> String {
             tr_with("setup-fact-version", &[("version", version.clone().into())])
         }
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
+        Fact::GitProtocol(protocol) => tr_with(
+            "setup-fact-git-protocol",
+            &[("protocol", protocol.to_uppercase().into())],
+        ),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
         Fact::Accounts(accounts) => accounts

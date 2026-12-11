@@ -323,11 +323,12 @@ pub(super) async fn git_is_stub(config: &Config) -> bool {
     !matches!(tokio::time::timeout(TIMEOUT, tools).await, Ok(Ok(out)) if out.status.success())
 }
 
-/// `gh --version`, then, once it runs, `gh auth status` for github.com.
+/// Returns GitHub installation and sign-in outcomes under `config`, with
+/// installation `offer` as the fix when gh is missing.
 async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     let installed = match command(config, &config.gh, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
-            let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
+            let facts = forge_facts(config, &config.gh, version(&ran.text)).await;
             Outcome::passed(facts).with_output(Some(ran.text))
         }
         Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
@@ -349,7 +350,36 @@ async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     ]
 }
 
-/// `gh auth status --hostname github.com --active`.
+/// Returns the version, executable path and optional global git protocol for `program`
+/// under `config`'s process environment, using `found` as its parsed version.
+async fn forge_facts(config: &Config, program: &Path, found: Option<String>) -> Vec<Fact> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let resolved = if program.components().count() > 1 {
+        program.to_owned()
+    } else {
+        std::env::split_paths(&config.path)
+            .map(|directory| directory.join(program))
+            .find(|candidate| {
+                candidate.metadata().is_ok_and(|metadata| {
+                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                })
+            })
+            .unwrap_or_else(|| program.to_owned())
+    };
+    let protocol = command(config, program, ["config", "get", "git_protocol"])
+        .await
+        .ok()
+        .filter(|ran| ran.status == Some(0) && !ran.text.trim().is_empty())
+        .map(|ran| Fact::GitProtocol(ran.text.trim().to_owned()));
+    found
+        .map(Fact::Version)
+        .into_iter()
+        .chain(std::iter::once(Fact::Program(resolved)))
+        .chain(protocol)
+        .collect()
+}
+
+/// Returns the active github.com sign-in outcome under `config` from `gh auth status`.
 async fn signed_in(config: &Config) -> Outcome {
     let args = ["auth", "status", "--hostname", "github.com", "--active"];
     match command(config, &config.gh, args).await {
@@ -540,13 +570,15 @@ fn glab_supported(found: Option<&str>) -> bool {
         .is_some_and(|v| v >= (1, 122))
 }
 
-/// Runs `glab version` and judges it, with installation `offer` as the fix.
+/// Returns the glab installation outcome under `config`, with installation `offer`
+/// as the fix for an absent or unsupported version.
 async fn glab_installed(config: &Config, offer: Offer) -> Outcome {
     match command(config, &config.glab, ["version"]).await {
         Ok(ran) if ran.status == Some(0) => {
             let found = version(&ran.text);
             if glab_supported(found.as_deref()) {
-                Outcome::passed(found.map(Fact::Version).into_iter().collect())
+                Outcome::passed(forge_facts(config, &config.glab, found).await)
+                    .with_output(Some(ran.text))
             } else {
                 Outcome::failed(
                     CheckProblem::GlabOld {

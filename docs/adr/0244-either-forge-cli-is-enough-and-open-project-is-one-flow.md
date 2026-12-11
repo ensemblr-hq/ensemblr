@@ -1,5 +1,7 @@
 # Either forge CLI is enough, and Open Project is one flow
 
+Amended by ADR 0245.
+
 Amends ADR 0239, ADR 0240 and ADR 0242.
 
 Phase 28 first added GitLab beside GitHub as a second set of everything. Onboarding asked where the user's repositories live and wanted `gh`, `glab` or both. Setup listed both CLIs, so a user who only works on GitLab saw a broken footer for `gh`. The File menu, the palette and the sidebar each had an Open GitHub project and an Open GitLab project command with a dialog apiece, and Quick start asked for a forge before it asked for an owner. An address on a host that neither forge claimed was refused, though plain `git` can clone it.

@@ -134,6 +134,40 @@ async fn a_self_managed_account_alone_passes_without_a_project_on_gitlab_com() {
     assert!(check.facts.iter().any(|fact| matches!(fact, Fact::Accounts(accounts) if accounts.iter().any(|account| account.host == "git.example.test" && account.user.as_deref() == Some("alice")))));
 }
 
+/// Checks installed GitLab facts and tolerates missing or failing protocol configuration.
+#[tokio::test]
+async fn gitlab_installed_reports_program_version_and_optional_git_protocol() {
+    use ensemblr_core::setup::{CheckId, CheckState, Fact};
+    for (value, failed) in [("ssh", false), ("", false), ("ssh", true)] {
+        let fixture = Fixture::new();
+        std::fs::write(fixture.glab.join("git-protocol"), value).unwrap();
+        if failed {
+            std::fs::write(fixture.glab.join("git-protocol.fail"), "").unwrap();
+        }
+        let report = glab_signed_in_report(&fixture).await.unwrap();
+        let installed = report
+            .checks
+            .iter()
+            .find(|check| check.id == CheckId::GlabInstalled)
+            .unwrap();
+        assert_eq!(installed.state, CheckState::Passed);
+        assert!(installed.facts.contains(&Fact::Version("1.138.0".into())));
+        assert!(
+            installed
+                .facts
+                .iter()
+                .any(|fact| matches!(fact, Fact::Program(path) if path.ends_with("glab")))
+        );
+        assert_eq!(
+            installed
+                .facts
+                .iter()
+                .any(|fact| matches!(fact, Fact::GitProtocol(protocol) if protocol == "ssh")),
+            !failed && !value.is_empty()
+        );
+    }
+}
+
 /// Verifies no account and no Project names no host, and the fix lets the
 /// CLI ask which one.
 #[tokio::test]

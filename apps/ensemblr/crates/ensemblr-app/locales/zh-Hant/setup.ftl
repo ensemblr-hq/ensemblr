@@ -246,3 +246,6 @@ setup-blocked-no-access = 無存取權
 setup-blocked-owners-only = 僅限擁有者
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login }（你）
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Git 通訊協定 { $protocol }

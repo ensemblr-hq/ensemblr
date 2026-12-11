@@ -368,6 +368,8 @@ pub enum Fact {
     NewerVersion(String),
     /// The program that ran.
     Program(PathBuf),
+    /// The forge CLI’s global git transport setting, when available.
+    GitProtocol(String),
     /// A place.
     Path(PathBuf),
     /// A size.
@@ -377,7 +379,7 @@ pub enum Fact {
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),
-    /// The accounts `glab` is signed in to, one per host (ADR 0240, 0242).
+    /// The accounts a forge CLI is signed in to, one per host (ADR 0240, 0242, 0245).
     /// The diagnostics bundle leaves the users out, as for
     /// [`Fact::Account`].
     Accounts(Vec<HostAccount>),
@@ -454,12 +456,8 @@ pub fn report(checks: Vec<Check>, forges: &[Forge]) -> SetupReport {
     let github_ready = forge_passes(&checks, CheckId::GhInstalled, CheckId::GhSignedIn);
     let gitlab_ready = forge_passes(&checks, CheckId::GlabInstalled, CheckId::GlabSignedIn);
     let forge_ready = github_ready || gitlab_ready;
-    let github_relevant = forges.contains(&Forge::Github)
-        || (github_ready && !forges.contains(&Forge::Gitlab))
-        || !forge_ready;
-    let gitlab_relevant = forges.contains(&Forge::Gitlab)
-        || (gitlab_ready && !forges.contains(&Forge::Github))
-        || !forge_ready;
+    let github_relevant = forges.contains(&Forge::Github) || github_ready || !forge_ready;
+    let gitlab_relevant = forges.contains(&Forge::Gitlab) || gitlab_ready || !forge_ready;
     let ready = checks
         .iter()
         .any(|check| matches!(check.id, CheckId::Harness(_)) && check.state.passes());
@@ -557,6 +555,7 @@ mod tests {
         report.checks.iter().map(|check| check.role).collect()
     }
 
+    /// Checks relevance for ready pairs and resolved Project forges.
     #[test]
     fn forge_relevance_follows_ready_pairs_and_project_forges() {
         use crate::forge::Forge::{Github, Gitlab};
@@ -566,10 +565,10 @@ mod tests {
             (false, true, vec![], [false, true]),
             (true, true, vec![], [true, true]),
             (false, false, vec![], [true, true]),
-            (true, false, vec![Gitlab], [false, true]),
-            (false, true, vec![Github], [true, false]),
-            (true, true, vec![Github], [true, false]),
-            (true, true, vec![Gitlab], [false, true]),
+            (true, false, vec![Gitlab], [true, true]),
+            (false, true, vec![Github], [true, true]),
+            (true, true, vec![Github], [true, true]),
+            (true, true, vec![Gitlab], [true, true]),
             (true, true, vec![Github, Gitlab], [true, true]),
         ] {
             let checks = [
@@ -603,6 +602,24 @@ mod tests {
         }
         let partial = report(vec![check(CheckId::GhSignedIn, CheckState::Passed)], &[]);
         assert!(!partial.forge_ready);
+    }
+
+    /// Checks the additive fact's wire shape and compatibility of older account facts.
+    #[test]
+    fn git_protocol_and_legacy_account_facts_round_trip() {
+        for (fact, json) in [
+            (
+                super::Fact::GitProtocol("ssh".into()),
+                r#"{"fact":"git_protocol","value":"ssh"}"#,
+            ),
+            (
+                super::Fact::Account("octocat".into()),
+                r#"{"fact":"account","value":"octocat"}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&fact).unwrap(), json);
+            assert_eq!(serde_json::from_str::<super::Fact>(json).unwrap(), fact);
+        }
     }
 
     #[test]

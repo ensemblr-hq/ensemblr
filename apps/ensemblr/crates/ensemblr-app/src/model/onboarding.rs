@@ -174,11 +174,19 @@ pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
     checks.peek().is_some() && checks.all(|check| !check.relevant)
 }
 
+/// Whether `forge` is neither ready nor used: its CLI isn't installed and
+/// signed in, and the daemon says no Project is on it.
+pub(crate) fn forge_unused(forge: Forge, report: &SetupReport) -> bool {
+    !forge_passes(report, forge) && forge_irrelevant(forge, report)
+}
+
 /// A forge's rows are quiet, folded behind one button, while the other forge
 /// is ready or the daemon calls them irrelevant: either CLI is enough, and
-/// an unused forge is never nagged about.
+/// an unused forge is never nagged about. A forge that is ready is never
+/// quiet, whatever the daemon says of it: both are first-class, and both
+/// show as ready when both are.
 pub(crate) fn forge_quiet(forge: Forge, report: &SetupReport) -> bool {
-    forge_optional(forge, report) || forge_irrelevant(forge, report)
+    forge_optional(forge, report) || forge_unused(forge, report)
 }
 
 /// The forge step's rows, in order: git, then each forge's installed and
@@ -480,7 +488,7 @@ mod tests {
     use super::testing::{self, all_but_linear, codex_only, none_ready};
     use super::{
         Consequence, Outcome, Start, Step, Wizard, forge_checks, forge_irrelevant, forge_optional,
-        forge_quiet, forge_ready, gate, optional, ready_forge,
+        forge_quiet, forge_ready, forge_unused, gate, optional, ready_forge,
     };
 
     #[test]
@@ -604,6 +612,46 @@ mod tests {
         wizard.open_forge(Forge::Github);
         wizard.open_forge(Forge::Github);
         assert_eq!(wizard.forges_opened, [Forge::Github]);
+    }
+
+    /// Marks the checks `ids` of `report` as no Project's: the daemon's
+    /// word for a forge nothing uses.
+    fn mark_unused(report: &mut ensemblr_core::setup::SetupReport, ids: [CheckId; 2]) {
+        for check in &mut report.checks {
+            if ids.contains(&check.id) {
+                check.relevant = false;
+            }
+        }
+    }
+
+    #[test]
+    fn a_ready_forge_is_never_quiet_even_when_marked_irrelevant() {
+        let github = [CheckId::GhInstalled, CheckId::GhSignedIn];
+        let mut report = all_but_linear();
+        mark_unused(&mut report, github);
+        assert!(!forge_quiet(Forge::Github, &report), "GitHub is ready");
+        assert!(!forge_unused(Forge::Github, &report));
+
+        report.checks.extend(testing_glab(&CheckState::Passed));
+        mark_unused(&mut report, [CheckId::GlabInstalled, CheckId::GlabSignedIn]);
+        assert!(
+            !forge_quiet(Forge::Github, &report) && !forge_quiet(Forge::Gitlab, &report),
+            "both ready: neither folds behind a button"
+        );
+        assert_eq!(ready_forge(&report), None, "words read both as ready");
+    }
+
+    #[test]
+    fn only_the_forge_that_is_not_ready_folds_when_the_other_is() {
+        let mut report = all_but_linear();
+        report.checks.extend(testing_glab(&CheckState::Pending));
+        assert!(forge_quiet(Forge::Gitlab, &report), "GitLab is not ready");
+        assert!(!forge_quiet(Forge::Github, &report), "GitHub is ready");
+
+        let mut report = none_ready();
+        report.checks.extend(testing_glab(&CheckState::Passed));
+        assert!(forge_quiet(Forge::Github, &report), "GitHub is not ready");
+        assert!(!forge_quiet(Forge::Gitlab, &report), "GitLab is ready");
     }
 
     #[test]

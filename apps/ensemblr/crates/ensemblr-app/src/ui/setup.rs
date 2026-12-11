@@ -41,7 +41,7 @@ use crate::ui::fix_controls;
 use crate::ui::status_mark::status_mark;
 
 /// The opacity of a dimmed check.
-const DIMMED: f32 = 0.6;
+pub(crate) const DIMMED: f32 = 0.6;
 /// The size of [`newer_mark`]'s icon, in px.
 const NEWER_MARK: f32 = 14.;
 /// How far [`newer_mark`]'s hover target reaches past its icon on each

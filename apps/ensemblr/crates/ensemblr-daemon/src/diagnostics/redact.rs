@@ -58,7 +58,7 @@ pub(crate) struct Redaction {
 }
 
 impl Redaction {
-    /// What `shared`'s daemon knows to hide.
+    /// Returns the secrets and account names `shared` knows to hide.
     pub(crate) fn of(shared: &Shared) -> Self {
         let home = ensemblr_protocol::places::home();
         let user = std::env::var("USER")
@@ -76,6 +76,17 @@ impl Redaction {
                 .into_iter()
                 .filter_map(|account| account.user.map(|user| (user, "<gitlab-login>"))),
         );
+        let (report, _) = crate::setup::snapshot(shared);
+        names.extend(report.checks.iter().flat_map(|check| {
+            check.facts.iter().flat_map(|fact| match fact {
+                ensemblr_core::setup::Fact::Account(user) => vec![(user.clone(), "<account>")],
+                ensemblr_core::setup::Fact::Accounts(accounts) => accounts
+                    .iter()
+                    .filter_map(|account| account.user.clone().map(|user| (user, "<forge-login>")))
+                    .collect(),
+                _ => Vec::new(),
+            })
+        }));
         Self {
             values: crate::integrations::secrets::pairs(shared, None),
             secrets: secret_strings(shared),
@@ -104,7 +115,11 @@ impl Redaction {
             }
         }
         for (name, instead) in &self.names {
-            if name.chars().count() >= SHORTEST_NAME {
+            if !name.is_empty()
+                && (instead == &"<forge-login>"
+                    || instead == &"<account>"
+                    || name.chars().count() >= SHORTEST_NAME)
+            {
                 text = words(&text, name, instead);
             }
         }
@@ -158,6 +173,19 @@ mod tests {
             "token <redacted> in ~/Ensemblr; user <user>, login <github-login>, \
              malice stays, alice_x stays, key [redacted:API_KEY]"
         );
+    }
+
+    /// Checks account redaction handles absent and short logins without hanging.
+    #[test]
+    fn empty_accounts_are_skipped_and_short_logins_are_redacted() {
+        let redaction = Redaction {
+            names: vec![
+                (String::new(), "<forge-login>"),
+                ("ab".into(), "<forge-login>"),
+            ],
+            ..Redaction::default()
+        };
+        assert_eq!(redaction.apply("login ab"), "login <forge-login>");
     }
 
     #[test]

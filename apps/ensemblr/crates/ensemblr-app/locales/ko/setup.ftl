@@ -257,3 +257,6 @@ setup-fact-host-environment = { $host }, { $variable }에서 가져옴
 
 # The same with the login. $user is the login.
 setup-fact-host-account-environment = { $host }의 { $user }, { $variable }에서 가져옴
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Git 프로토콜 { $protocol }

@@ -27,6 +27,7 @@ mod fix_flow_tests;
 pub(crate) mod fix_row;
 pub(crate) mod fleet;
 pub(crate) mod folder_browser;
+pub(crate) mod forges;
 pub(crate) mod health;
 pub(crate) mod integrations;
 pub(crate) mod issue_mark;

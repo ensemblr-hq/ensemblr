@@ -15,6 +15,7 @@ mod environments;
 mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
+mod forge_scenes;
 pub(crate) mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
@@ -120,6 +121,7 @@ fn scenes() -> Vec<Scene> {
         repo_settings::scenes(),
         onboarding::scenes(),
         fix_scenes::scenes(),
+        forge_scenes::scenes(),
         setup_errors::scenes(),
         newer_version::scenes(),
         appearance::scenes(),

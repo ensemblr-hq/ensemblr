@@ -263,3 +263,6 @@ setup-fact-host-environment = { $host }（{ $variable } から）
 
 # The same with the login. $user is the login.
 setup-fact-host-account-environment = { $host } の { $user }（{ $variable } から）
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Git プロトコル { $protocol }

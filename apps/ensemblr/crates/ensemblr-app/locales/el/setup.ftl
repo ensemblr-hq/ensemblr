@@ -253,3 +253,6 @@ setup-blocked-no-access = Χωρίς πρόσβαση
 setup-blocked-owners-only = Μόνο κάτοχοι
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login } (εσείς)
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Πρωτόκολλο Git { $protocol }
