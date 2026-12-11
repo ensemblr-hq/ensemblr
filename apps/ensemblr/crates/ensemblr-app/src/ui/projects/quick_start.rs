@@ -36,7 +36,7 @@ mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
 use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
-use super::signed_in::setup_report;
+use super::signed_in::follow_setup;
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
@@ -76,6 +76,8 @@ pub(crate) struct QuickStartDialog {
     dismissed: bool,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
+    /// Follows the Environment's Setup while the dialog is open; dropped with it.
+    follow: Option<gpui::Task<()>>,
     _changed: Subscription,
 }
 
@@ -121,6 +123,7 @@ impl QuickStartDialog {
             creating: false,
             dismissed: false,
             scene_online: false,
+            follow: None,
             _changed: changed,
         };
         dialog.load(cx);
@@ -595,17 +598,23 @@ impl QuickStartDialog {
     /// signed in to, then asks each for its owners: this computer's sign-ins
     /// say nothing about another Environment's.
     fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        self.follow = None;
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             self.load(cx);
             return;
         };
         let env = self.env;
-        let asked = io.run(setup_report(client));
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| this.discovered(env, answer, cx));
-        })
-        .detach();
+        let mut feed = follow_setup(&io, client);
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(answer) = feed.recv().await {
+                if this
+                    .update(cx, |this, cx| this.discovered(env, answer, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Takes the sign-ins `env` reported and asks each host for its owners;

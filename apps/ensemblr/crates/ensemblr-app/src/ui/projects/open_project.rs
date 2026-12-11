@@ -34,7 +34,7 @@ use super::forge_dialog::{
     opened, status, step_row,
 };
 use super::open_input::{Source, Typed, parse, sources};
-use super::signed_in::setup_report;
+use super::signed_in::follow_setup;
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -78,6 +78,8 @@ pub(crate) struct OpenProjectDialog {
     run: CloneRun,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
+    /// Follows the Environment's Setup while the dialog is open; dropped with it.
+    follow: Option<gpui::Task<()>>,
     _changed: Subscription,
 }
 
@@ -122,6 +124,7 @@ impl OpenProjectDialog {
             scroll: UniformListScrollHandle::new(),
             run: CloneRun::new(),
             scene_online: false,
+            follow: None,
             _changed: changed,
         };
         dialog.load(cx);
@@ -453,17 +456,23 @@ impl OpenProjectDialog {
     /// signed in to, then lists them: this computer's sign-ins say nothing
     /// about another Environment's.
     fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        self.follow = None;
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             self.load(cx);
             return;
         };
         let env = self.env;
-        let asked = io.run(setup_report(client));
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| this.discovered(env, answer, cx));
-        })
-        .detach();
+        let mut feed = follow_setup(&io, client);
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(answer) = feed.recv().await {
+                if this
+                    .update(cx, |this, cx| this.discovered(env, answer, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Takes the sign-ins `env` reported and lists their repositories; an
