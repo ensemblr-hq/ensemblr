@@ -2,13 +2,18 @@
 //! the merge, auto-merge and review-thread GraphQL mutations, `gh pr
 //! review|comment|close|reopen`, a `git push` that forces without
 //! `--force-with-lease` or deletes, `git commit --amend`, and `git
-//! filter-branch`/`filter-repo`. Rebasing, pulling and merging into the
+//! filter-branch`/`filter-repo`; for `glab`, `mr merge|accept`, `approve`,
+//! `unapprove`, `revoke`, `note`, `comment`, `close`, `reopen` and `delete`,
+//! the REST and GraphQL calls that do the same, and what prints a secret
+//! (`variable`, a token, a pipeline's variables). Rebasing, pulling and
+//! merging into the
 //! Workspace's branch pass: resolving a conflict with the base is AFK's to
 //! do. It lexes tolerantly and recurses into `bash -c`, `sh -c` and `nix
 //! develop -c`. A guard against the model's habits, not a boundary:
 //! `python -c` can still run `gh`.
 
 use super::Denial;
+use super::glab_words::{merge_request_part, parse_api, secret_endpoint, shows_token};
 use super::lex::{LexMode, lex};
 use super::words::{dispatch, long_match, words};
 
@@ -22,6 +27,43 @@ const PUSH: &str = "This `git push` forces without `--force-with-lease`, or dele
                     throw away what's on the remote.";
 const AMEND: &str = "`git commit --amend` rewrites a commit.";
 const FILTER: &str = "`git filter-branch` and `git filter-repo` rewrite history.";
+const GLAB_MERGE: &str = "`glab mr merge` (alias `accept`) merges a merge request, or turns on \
+                          auto-merge.";
+const GLAB_ANSWER: &str = "`glab mr approve`, `unapprove`, `revoke`, `note`, `comment`, `close`, \
+                           `reopen` and `delete` answer, close or remove a merge request.";
+const GLAB_API: &str = "This `glab api` call merges, approves, answers or closes a merge \
+                        request.";
+const GLAB_GRAPHQL: &str = "This `glab api` call merges a merge request, or answers or resolves a \
+                            discussion.";
+const GLAB_SECRET: &str = "`glab variable`, a token key of `glab config get`, `glab auth status \
+                           --show-token`, `glab ci get --with-variables` and `glab api` on \
+                           variables or tokens print secrets.";
+
+/// The GraphQL mutations that merge a merge request or answer a discussion.
+const GLAB_MUTATIONS: &[&str] = &[
+    "mergeRequestAccept",
+    "mergeRequestApprove",
+    "discussionToggleResolve",
+    "createNote",
+    "createDiffNote",
+    "createImageDiffNote",
+    "updateNote",
+    "destroyNote",
+];
+
+/// What follows `merge_requests/<iid>/` in a REST path that only merges or
+/// approves: refused with any method.
+const GLAB_MR_ACTIONS: &[&str] = &[
+    "merge",
+    "approve",
+    "unapprove",
+    "reset_approvals",
+    "cancel_merge_when_pipeline_succeeds",
+];
+
+/// What follows `merge_requests/<iid>/` in a REST path that also reads:
+/// refused with a write.
+const GLAB_MR_THREADS: &[&str] = &["notes", "discussions"];
 
 /// The GraphQL mutations that merge or answer a review.
 const MUTATIONS: &[&str] = &[
@@ -61,6 +103,7 @@ fn within(command: &str, depth: u8) -> Option<&'static str> {
 fn program(name: &str, args: &[&str]) -> Option<&'static str> {
     match name {
         "gh" => gh(args),
+        "glab" => glab(args),
         "git" => git(args),
         _ => None,
     }
@@ -103,6 +146,92 @@ fn gh_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+/// Before the subcommand glab may read a flag's next word as its value, so
+/// the line is judged both ways, as gh's is.
+fn glab(args: &[&str]) -> Option<&'static str> {
+    glab_reading(args, false).or_else(|| glab_reading(args, true))
+}
+
+/// The rule `args` break when a flag before the subcommand does
+/// (`flag_takes_value`) or doesn't take the next word as its value.
+fn glab_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
+    let mut positionals = Vec::new();
+    let mut at = 0;
+    while let Some(&word) = args.get(at) {
+        at += 1;
+        if matches!(word, "-R" | "--repo") {
+            at += 1;
+        } else if word.starts_with('-') {
+            let before_sub = positionals.len() < 2;
+            if flag_takes_value && before_sub && !word.contains('=') {
+                at += 1;
+            }
+        } else {
+            positionals.push(word);
+            if positionals == ["api"] {
+                return glab_api(args.get(at..).unwrap_or_default());
+            }
+        }
+    }
+    glab_command(&positionals, args)
+}
+
+/// The rule broken by `glab`'s `positionals` (its group, subcommand and
+/// their operands) with the flags in `args`.
+fn glab_command(positionals: &[&str], args: &[&str]) -> Option<&'static str> {
+    match positionals {
+        ["mr", "merge" | "accept", ..] => Some(GLAB_MERGE),
+        ["mr", "note" | "comment", "list", ..] => None,
+        [
+            "mr",
+            "approve" | "unapprove" | "revoke" | "close" | "reopen" | "delete" | "del" | "note"
+            | "comment",
+            ..,
+        ] => Some(GLAB_ANSWER),
+        ["mr", "update", ..] if args.iter().any(|word| long(word, &["--auto-merge"])) => {
+            Some(GLAB_MERGE)
+        }
+        ["variable", ..] => Some(GLAB_SECRET),
+        ["config", "get", key, ..] if key.eq_ignore_ascii_case("token") => Some(GLAB_SECRET),
+        ["auth", "status", ..] if shows_token(args) => Some(GLAB_SECRET),
+        ["ci" | "pipe" | "pipeline", "get", ..]
+            if args.iter().any(|word| long(word, &["--with-variables"])) =>
+        {
+            Some(GLAB_SECRET)
+        }
+        _ => None,
+    }
+}
+
+/// The rule broken by `glab api` with `args` after `api`: a REST path that
+/// merges or approves, or that answers a discussion with a write, a
+/// GraphQL mutation that does, or a path that returns a secret. Any
+/// operand may be the endpoint: a flag's value reads as one too.
+fn glab_api(args: &[&str]) -> Option<&'static str> {
+    let call = parse_api(args);
+    let writes = call.writes();
+    for operand in args {
+        if secret_endpoint(operand) {
+            return Some(GLAB_SECRET);
+        }
+        match merge_request_part(operand) {
+            Some(part) if GLAB_MR_ACTIONS.contains(&part) => return Some(GLAB_API),
+            Some(part) if writes && GLAB_MR_THREADS.contains(&part) => return Some(GLAB_API),
+            Some("") if writes && args.iter().any(|word| word.contains("state_event")) => {
+                return Some(GLAB_API);
+            }
+            _ => {}
+        }
+    }
+    args.iter()
+        .any(|word| {
+            GLAB_MUTATIONS
+                .iter()
+                .any(|mutation| word.contains(mutation))
+        })
+        .then_some(GLAB_GRAPHQL)
 }
 
 /// A REST endpoint that merges a pull request: `…/pulls/<n>/merge`.

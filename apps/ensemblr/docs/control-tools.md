@@ -296,7 +296,7 @@ Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done`
 
 Op `mergePullRequest`. Gate: write. Withheld from sub-agents.
 
-Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
+Merges your Workspace's pull request (its merge request on GitLab) as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

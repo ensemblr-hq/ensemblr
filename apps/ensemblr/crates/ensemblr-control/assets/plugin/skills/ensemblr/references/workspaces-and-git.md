@@ -24,15 +24,15 @@ For an agent in a child:
 
 - `ENSEMBLR_WORKSPACE_PATH` is the child's folder and `ENSEMBLR_ROOT_WORKTREE` the root's. Your opening brief names the child, its folder and its branch.
 - You write in your own worktree, and scratch files may also go under the root's `.context/`. A file tool's write anywhere else in the root, or in another child, is refused: report what should change there, and the Orchestrator makes it.
-- Never push, open a pull request or touch the Base branch. Merge the root's branch into yours only when asked to resolve a conflict.
+- Never push, open a pull or merge request or touch the Base branch. Merge the root's branch into yours only when asked to resolve a conflict.
 - Your own `.context/` moves to the root's `.context/worktrees/<child>/` when the child ends.
 
 Don't use Claude Code's own `EnterWorktree`: a Session that moves itself leaves Ensemblr judging its paths against the worktree it started in, and Plan Mode and Read only refuse it. Start a sub-agent with `worktree: "new"` instead.
 
 ## What needs the user's say-so
 
-- Bringing the base branch in (a merge or rebase of the base, resolving its conflicts) only when the user asked for exactly that. Falling behind the base, a failing check or an open pull request is not a request.
-- Merging a pull request, with `ensemblr_merge_pull_request` or otherwise, only when the user asked. AFK never merges.
+- Bringing the base branch in (a merge or rebase of the base, resolving its conflicts) only when the user asked for exactly that. Falling behind the base, a failing check or an open pull or merge request is not a request.
+- Merging a pull or merge request, with `ensemblr_merge_pull_request` or `gh pr merge` or `glab mr merge` or otherwise, only when the user asked. AFK never merges.
 - Force-pushing, rewriting history that was pushed, deleting branches, `git reset --hard` or `git clean` on work you didn't write: not without the user.
 - History or a worktree that moved unexpectedly is something to look at and report, never to reset or rebase back.
 
@@ -56,9 +56,13 @@ Writes through the control tools act only on your own Workspace; reads may look 
 
 Plan Mode is per chat tab: the agent reads and plans, and Ensemblr refuses every write and every command it can't vouch for as read-only until the user approves a plan submitted with `ensemblr_exit_plan_mode`. Plans are saved under `.context/plans/`. Sub-agents started while planning plan too, and report to the Session that started them; only the root submits.
 
-AFK is per chat tab too, for when the user is away: questions are refused (decide, and list your assumptions), confirmations that would ask are approved, and a code change goes through the delivery loop to an open pull request that the agent never merges. Plan Mode and AFK are never on together. Each turn's opening `<ensemblr-context>` block says which is on.
+AFK is per chat tab too, for when the user is away: questions are refused (decide, and list your assumptions), confirmations that would ask are approved, and a code change goes through the delivery loop to an open pull or merge request that the agent never merges. Plan Mode and AFK are never on together. Each turn's opening `<ensemblr-context>` block says which is on.
 
-## Pull requests and the Board
+## Pull requests, merge requests and the Board
+
+A Workspace is on GitHub or on GitLab, as its Project's origin says; a GitLab Workspace has merge requests where a GitHub one has pull requests, and the same Checks panel. Agents read and open them with `gh` on GitHub and `glab` on GitLab (`glab mr view --comments`, `glab mr create`, `glab ci status`, `glab ci trace`). While Plan Mode, Read only or AFK is on, `glab` reads only; `glab variable`, `glab config get token` and `glab auth status --show-token` print secrets and are refused in all three.
+
+A Workspace follows one branch, its Owned branch, and Ensemblr tracks the request and the Checks of that branch only. After a request merges, Continue moves the Workspace onto a numbered successor (`bach` to `bach-v1`) cut from the base, and each Session's next turn says so. A worktree whose `HEAD` is on another branch is said so every turn: switch back, or ask the user to adopt the new branch.
 
 A Workspace's pull request is its branch's. After you push to it, or leave review comments, the Checks panel is where the user looks. Once it merges, Ensemblr does the close-out: the Workspace's card moves to done, its linked issue closes, the local base branch fast-forwards (`git.update_base_after_merge`), and the Workspace is archived if `git.archive_after_merge` says so. `ensemblr_set_workspace_status` moves the card by hand; sub-agents don't.
 

@@ -73,7 +73,7 @@ Creates a Workspace in a Project (`projectId`) and brings it to the front. Give 
 Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done` or `canceled`. Answers `{workspaceId, status}`; `{tool:get_workspace_status}` reads it.
 
 ## mergePullRequest
-Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
+Merges your Workspace's pull request (its merge request on GitLab) as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
 
 ## getWorkspaceStatus
 Reads a Workspace's place on the Board: `{workspaceId, status}`. Yours unless you pass `workspaceId`.

@@ -150,16 +150,27 @@ fn control_tools_are_spelled_as_the_caller_holds_them() {
 }
 
 #[test]
-fn a_tool_named_for_merging_a_pull_request_is_spotted() {
+fn a_tool_named_for_merging_a_pull_or_merge_request_is_spotted() {
     for name in [
         "mcp__github__merge_pull_request",
         "mcp__gh__mergePullRequest",
         "mcp__forge__pr_merge",
         "mcp__forge__automerge_pr",
+        "mcp__gitlab__merge_merge_request",
+        "mcp__gitlab__accept_merge_request",
+        "mcp__gitlab__mergeMergeRequest",
+        "mcp__forge__merge_mr",
     ] {
         assert!(merge_named(name), "{name}");
     }
-    for name in ["mcp__github__merge_branch", "mcp__github__get_pull_request"] {
+    for name in [
+        "mcp__github__merge_branch",
+        "mcp__github__get_pull_request",
+        "mcp__gitlab__list_merge_requests",
+        "mcp__gitlab__get_merge_request",
+        "mcp__gitlab__create_merge_request",
+        "mcp__gitlab__mergerequest_get",
+    ] {
         assert!(!merge_named(name), "{name}");
     }
 }
