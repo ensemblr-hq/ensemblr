@@ -42,8 +42,12 @@ review-dialogs-merging = マージ中…
 # The discard confirm while the discard runs.
 review-dialogs-discarding = 破棄中…
 
-# The summary is on its way.
-review-dialogs-preparing = マージした場合の結果を GitHub に問い合わせています…
+# The summary is on its way. $forge is github, gitlab or other.
+review-dialogs-preparing = マージした場合の結果を { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] フォージ
+}に問い合わせています…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 変更を破棄できませんでした
@@ -57,8 +61,11 @@ review-dialogs-merge-failed-line = マージを準備できませんでした。
 # The files changed between the preview and the confirm.
 review-dialogs-stale = 開いた後にファイルが変更されました。現在の破棄内容は次のとおりです。
 
-# The merge dialog's title. $number is the pull request's number.
-review-dialogs-merge-title = プルリクエスト #{ $number } をマージ
+# The merge dialog's title. $number is the pull request's number, $forge is github, gitlab or other.
+review-dialogs-merge-title = { $forge ->
+    [gitlab] MR !{ $number } をマージ
+   *[other] プルリクエスト #{ $number } をマージ
+}
 
 # A merge method in the dialog: squash the commits into one.
 review-dialogs-method-squash = スカッシュ
@@ -92,8 +99,12 @@ review-dialogs-blocker-checks-pending = { $count ->
    *[other] { $count }件のチェックがまだ実行中です。
 }
 
-# Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = ベースと競合しているため、GitHub はマージしません。
+# Why a pull request can't merge: it conflicts with its base. $forge is github, gitlab or other.
+review-dialogs-blocker-conflicts = { $forge ->
+    [gitlab] ターゲットと競合しているため、GitLab はマージしません。
+    [github] ベースと競合しているため、GitHub はマージしません。
+   *[other] ベースと競合しているため、フォージはマージしません。
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = オープンではありません。
@@ -128,11 +139,17 @@ review-dialogs-archive-yes = ワークスペースはアーカイブされます
 # The merge dialog's line: the Workspace stays open.
 review-dialogs-archive-no = ワークスペースは開いたままです。
 
-# A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = プルリクエスト #{ $number } がマージキューに入りました。残りの処理はマージ後に行われます。
+# A toast: the pull request joined the merge queue. $number is its number, $forge is github, gitlab or other: GitLab calls it a merge train.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] マージリクエスト !{ $number } がマージトレインに入りました。残りの処理はマージ後に行われます。
+   *[other] プルリクエスト #{ $number } がマージキューに入りました。残りの処理はマージ後に行われます。
+}
 
-# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = #{ $number } をマージしました。
+# The first sentence of the toast after a merge. $number is the pull request's number, $forge is github, gitlab or other. Later sentences are appended after a space.
+review-dialogs-merged = { $forge ->
+    [gitlab] !{ $number } をマージしました。
+   *[other] #{ $number } をマージしました。
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = 関連する課題をクローズしました。
@@ -195,3 +212,19 @@ review-dialogs-running = { $count ->
 review-dialogs-discard-button = { $count ->
    *[other] { $count }個のファイルを破棄
 }
+
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] マージコミット
+    [semi-linear] マージコミット（先にリベース）
+   *[fast-forward] ファストフォワード
+}
+
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = コミットをスカッシュ
+
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = このリポジトリでは常にスカッシュされます。
+
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = このリポジトリではスカッシュされません。

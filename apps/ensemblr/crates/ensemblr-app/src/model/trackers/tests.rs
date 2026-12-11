@@ -468,7 +468,7 @@ fn a_gitlab_source_that_answered_shows_no_banner_and_its_failures_fold_by_glab_p
         }
         TrackerSource::Linear { account } => account.to_string(),
     };
-    assert!(banners(&[gitlab(1, None)], name).is_empty());
+    assert_eq!(banners(&[gitlab(1, None)], name), Vec::new());
     let folded = banners(
         &[
             gitlab(1, Some(SourceProblem::GlabMissing)),

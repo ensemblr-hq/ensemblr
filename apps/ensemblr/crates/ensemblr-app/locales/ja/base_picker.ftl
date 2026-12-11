@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = ベースブランチ：差分の比較先であり、新しいプルリクエストのマージ先です。変更してもワークツリーはそのままです。
+base-picker-tip = ベースブランチ：差分の比較先であり、新しいプルリクエストまたはマージリクエストのマージ先です。変更してもワークツリーはそのままです。
 
 # What the search field searches.
 base-picker-search = マージ先のブランチを検索

@@ -57,7 +57,7 @@ failures-workspace-busy = そのワークスペースは別の処理中です。
 failures-no-live-workspace = そのワークスペースにワークツリーはありません。
 failures-already-archived = そのワークスペースはすでにアーカイブされています。
 failures-not-archived = そのワークスペースはアーカイブされていません。
-failures-not-merged = そのワークスペースのプルリクエストはマージされていないため、続きから作業できません。
+failures-not-merged = そのワークスペースのプルリクエストまたはマージリクエストはマージされていないため、続きから作業できません。
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 続行すると、{ $files } の未コミットの変更が上書きされます。コミットするか破棄してから、もう一度続行してください。
 failures-capture-failed = ワークスペースの作業内容を保持できなかったため、何も削除していません。
@@ -81,9 +81,6 @@ failures-path-exists = { $path } はすでに存在します。
 failures-settings-unparseable = { $path } を解析できません。
 failures-forbidden-place = { $path } は Ensemblr 0.2 または Concierge のものです。
 
-# Toast: git, GitHub, branches and names.
-failures-gh-unavailable = GitHub CLI（gh）がインストールされていないか、サインインしていません。
-failures-gh-failed = GitHub CLI が失敗しました。理由は gh auth status で確認してください。
 failures-git-failed = git が失敗しました。出力はデーモンのログにあります。
 failures-branch-not-found = ブランチ { $branch } はありません。
 failures-branch-checked-out-workspace = { $branch } は別のワークスペースでチェックアウトされています。
@@ -93,8 +90,8 @@ failures-branch-exists = ブランチ { $branch } はすでに存在します。
 failures-branch-pinned = { $branch } はこのワークスペースが作成したものではないため、名前は変わりません。
 failures-invalid-branch-name = { $branch } はブランチ名として無効です。
 failures-base-branch-missing = このプロジェクトには、開始元にするベースブランチがありません。
-failures-pull-request-not-found = プルリクエスト #{ $number } はありません。
-failures-pull-request-from-fork = プルリクエスト #{ $number } はフォークからのもので、ワークスペースは引き継げません。
+failures-pull-request-not-found = プルリクエストまたはマージリクエスト #{ $number } はありません。
+failures-pull-request-from-fork = プルリクエストまたはマージリクエスト #{ $number } はフォークからのもので、ワークスペースは引き継げません。
 failures-issue-not-found = 課題 #{ $number } はありません。
 failures-not-nameable = そのワークスペースには自分で名前を付けたため、エージェントは名前を変更しません。
 
@@ -133,3 +130,16 @@ failures-change-refused = { $harness } は { $setting ->
     [thinking] 思考レベル
    *[permission] 権限モード
 }の変更を受け付けませんでした。
+
+# Toast: git, GitHub, branches and names.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] GitLab CLI（glab）がインストールされていないか、サインインしていません。
+   *[other] GitHub CLI（gh）がインストールされていないか、サインインしていません。
+}
+
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] GitLab CLI が失敗しました。理由は glab auth status で確認してください。
+   *[other] GitHub CLI が失敗しました。理由は gh auth status で確認してください。
+}

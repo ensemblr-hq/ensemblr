@@ -196,7 +196,7 @@ fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Quick
         let dialog = show_quick_start(app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
         *kept.borrow_mut() = Some(dialog);
@@ -301,7 +301,7 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
     );
     cx.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
     });

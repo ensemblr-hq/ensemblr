@@ -124,21 +124,21 @@ settings-notice-unregistered-clones = { $count ->
 ## Open GitLab project and Quick start's forge choice (phase 28).
 
 # Open GitLab project's title.
-settings-gitlab-title = Клонировать проект GitLab
+settings-gitlab-title = Клонировать репозиторий GitLab
 # The label above its address field.
-settings-gitlab-address = Адрес проекта
+settings-gitlab-address = Адрес репозитория
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Найдите проект или вставьте group/project или URL
+settings-gitlab-filter = Найдите репозиторий или вставьте group/project или URL
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = Хост GitLab
 # The label above its list.
-settings-gitlab-recent = Недавние проекты
+settings-gitlab-recent = Недавние репозитории
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = Подходящих проектов нет. Вставьте host/group/project или URL, чтобы клонировать.
+settings-gitlab-no-projects = Подходящих репозиториев нет. Вставьте host/group/project или URL, чтобы клонировать.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Внутренний
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Выполните вход через glab, чтобы увидеть список ваших проектов GitLab. Можно и вставить адрес, чтобы клонировать проект.
+settings-gitlab-signed-out = Выполните вход через glab, чтобы увидеть список ваших репозиториев GitLab. Можно и вставить адрес, чтобы клонировать репозиторий.
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = Опубликовать в
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

@@ -119,21 +119,21 @@ settings-notice-unregistered-clones = { $count ->
 ## Open GitLab project and Quick start's forge choice (phase 28).
 
 # Open GitLab project's title.
-settings-gitlab-title = Κλωνοποίηση έργου GitLab
+settings-gitlab-title = Κλωνοποίηση αποθετηρίου GitLab
 # The label above its address field.
-settings-gitlab-address = Διεύθυνση έργου
+settings-gitlab-address = Διεύθυνση αποθετηρίου
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Αναζήτηση έργων ή επικόλληση group/project ή URL
+settings-gitlab-filter = Αναζήτηση αποθετηρίων ή επικόλληση group/project ή URL
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = Διακομιστής GitLab
 # The label above its list.
-settings-gitlab-recent = Πρόσφατα έργα
+settings-gitlab-recent = Πρόσφατα αποθετήρια
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = Κανένα έργο δεν ταιριάζει. Επικολλήστε host/group/project ή ένα URL για να το κλωνοποιήσετε.
+settings-gitlab-no-projects = Κανένα αποθετήριο δεν ταιριάζει. Επικολλήστε host/group/project ή ένα URL για να το κλωνοποιήσετε.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Εσωτερικό
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Συνδεθείτε με το glab για να δείτε τα έργα σας στο GitLab. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
+settings-gitlab-signed-out = Συνδεθείτε με το glab για να δείτε τα αποθετήριά σας στο GitLab. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = Δημοσίευση στο
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

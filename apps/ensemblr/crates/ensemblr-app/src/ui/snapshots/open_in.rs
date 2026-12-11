@@ -333,7 +333,7 @@ fn quick_start_with(
         dialog.update(cx, |dialog, cx| {
             dialog.as_online(cx);
             if owners {
-                dialog.receive(projects::testing_owners(), cx);
+                dialog.receive(&projects::testing_owners(), cx);
             }
             dialog.fill(
                 "billing-dashboard",

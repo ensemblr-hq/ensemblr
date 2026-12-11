@@ -32,9 +32,9 @@ review-dialogs-gitlab-method = { $method ->
 # The merge dialog's squash toggle (GitLab): squash the commits into one.
 review-dialogs-squash = Regrouper les commits (squash)
 # Beside the squash toggle when the project's settings make it always squash.
-review-dialogs-squash-always = Ce projet regroupe toujours les commits.
+review-dialogs-squash-always = Ce dépôt regroupe toujours les commits.
 # Beside the squash toggle when the project's settings never allow a squash.
-review-dialogs-squash-never = Ce projet ne regroupe pas les commits.
+review-dialogs-squash-never = Ce dépôt ne regroupe pas les commits.
 
 # The card's step.
 review-dialogs-card-done = La carte passe à Terminé.

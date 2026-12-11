@@ -32,9 +32,9 @@ review-dialogs-gitlab-method = { $method ->
 # The merge dialog's squash toggle (GitLab): squash the commits into one.
 review-dialogs-squash = 壓縮提交
 # Beside the squash toggle when the project's settings make it always squash.
-review-dialogs-squash-always = 此專案一律壓縮提交。
+review-dialogs-squash-always = 此儲存庫一律壓縮提交。
 # Beside the squash toggle when the project's settings never allow a squash.
-review-dialogs-squash-never = 此專案不壓縮提交。
+review-dialogs-squash-never = 此儲存庫不壓縮提交。
 
 # The card's step.
 review-dialogs-card-done = 卡片會移至「已完成」。

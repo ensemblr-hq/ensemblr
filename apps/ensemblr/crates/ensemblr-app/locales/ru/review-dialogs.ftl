@@ -35,10 +35,10 @@ review-dialogs-gitlab-method = { $method ->
 review-dialogs-squash = Объединить коммиты (squash)
 
 # Beside the squash toggle when the project's settings make it always squash.
-review-dialogs-squash-always = В этом проекте всегда выполняется squash.
+review-dialogs-squash-always = В этом репозитории всегда выполняется squash.
 
 # Beside the squash toggle when the project's settings never allow a squash.
-review-dialogs-squash-never = В этом проекте squash не выполняется.
+review-dialogs-squash-never = В этом репозитории squash не выполняется.
 
 # The card's step.
 review-dialogs-card-done = Карточка перейдёт в «Готово».

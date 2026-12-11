@@ -106,21 +106,21 @@ settings-notice-publish-failed = GitHub 拒絕建立儲存庫，專案暫時留�
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根資料夾的 repos 中有 { $count } 個儲存庫尚未加入專案清單。請使用「開啟專案…」新增。
 # Open GitLab project's title.
-settings-gitlab-title = 複製 GitLab 專案
+settings-gitlab-title = 複製 GitLab 儲存庫
 # The label above its address field.
-settings-gitlab-address = 專案位址
+settings-gitlab-address = 儲存庫位址
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = 搜尋專案，或貼上 群組/專案 或 URL
+settings-gitlab-filter = 搜尋儲存庫，或貼上 群組/專案 或 URL
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = GitLab 主機
 # The label above its list.
-settings-gitlab-recent = 最近的專案
+settings-gitlab-recent = 最近的儲存庫
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = 沒有符合的專案。貼上 主機/群組/專案 或 URL 即可複製。
+settings-gitlab-no-projects = 沒有符合的儲存庫。貼上 主機/群組/專案 或 URL 即可複製。
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 內部
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = 請用 glab 登入以列出你的 GitLab 專案。你仍可貼上位址來複製。
+settings-gitlab-signed-out = 請用 glab 登入以列出你的 GitLab 儲存庫。你仍可貼上位址來複製。
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = 發佈到
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

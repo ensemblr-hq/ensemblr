@@ -10,9 +10,6 @@ setup-name-keyring = 키링
 # Same as English.
 setup-name-git = Git
 # Same as English.
-setup-name-gh-installed = GitHub CLI
-setup-name-gh-signed-in = GitHub 로그인
-# Same as English.
 setup-name-linear = Linear
 
 # The name of Ensemblr's built-in test agent, shown where a Harness is named.
@@ -68,7 +65,6 @@ setup-passed-root = Ensemblr가 복제한 저장소와 워크스페이스를 여
 setup-passed-shell = 모든 에이전트에 로그인 셸의 PATH를 전달해요.
 setup-passed-keyring = 시크릿은 시스템 키링에 저장돼요.
 setup-passed-installed = 설치됐어요.
-setup-passed-gh-signed-in = github.com에 로그인했어요.
 setup-passed-harness = 설치하고 로그인했어요.
 setup-passed-linear = 연결됐어요.
 
@@ -88,8 +84,6 @@ setup-problem-keyring-fallback = 선택한 설정에 따라 시크릿을 Ensembl
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } 버전은 { $major }.{ $minor }보다 낮아서 하위 워크트리를 루트에 병합할 수 없어요.
 setup-problem-git-missing = Git이 설치되지 않았어요. Ensemblr에서 워크스페이스를 사용하려면 Git이 필요해요.
-setup-problem-gh-missing = GitHub CLI가 설치되지 않았어요. 풀 리퀘스트를 사용하려면 설치하세요.
-setup-problem-gh-signed-out = GitHub CLI에 로그인하지 않았어요. 풀 리퀘스트를 사용하려면 로그인하세요.
 setup-problem-linear-not-connected = 연결된 Linear 계정이 없어요.
 setup-problem-linear-reconnect = Linear 계정 { $count }개를 다시 연결해야 해요.
 setup-problem-timed-out = 10초 안에 응답하지 않았어요.
@@ -232,3 +226,52 @@ setup-blocked-no-access = 접근 권한 없음
 setup-blocked-owners-only = 소유자만
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login } (나)
+
+# Same as English.
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] GitLab 로그인
+   *[other] GitHub 로그인
+}
+
+setup-word-too-old = 너무 오래됨
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] GitLab에 로그인했어요.
+   *[other] github.com에 로그인했어요.
+}
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] GitLab CLI인 glab이 설치되지 않았어요. 병합 요청을 사용하려면 설치하세요.
+   *[other] GitHub CLI가 설치되지 않았어요. 풀 리퀘스트를 사용하려면 설치하세요.
+}
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] GitLab CLI에 로그인하지 않았어요. 병합 요청을 사용하려면 로그인하세요.
+   *[other] GitHub CLI에 로그인하지 않았어요. 풀 리퀘스트를 사용하려면 로그인하세요.
+}
+
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = GitLab CLI가 { $hosts }에 로그인하지 않았어요. 로그인해야 그곳의 병합 요청을 사용할 수 있어요.
+
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab이 { $minimum }보다 오래됐어요. Ensemblr가 로그인한 계정을 읽을 수 있는 첫 버전이 { $minimum }이에요. Homebrew나 GitLab 설치 페이지에서 업데이트하세요.
+
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $host }의 { $user }
+
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+setup-fact-host = { $host }
+
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, { $variable }에서 가져옴
+
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $host }의 { $user }, { $variable }에서 가져옴

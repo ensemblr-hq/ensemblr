@@ -718,7 +718,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(submenus, [("Pull Request", 11), ("Changes", 5)]);
+        assert_eq!(submenus, [("Pull or Merge Request", 11), ("Changes", 5)]);
         assert_eq!(file.last(), Some(&Entry::Command(CommandId::CloseWindow)));
         assert!(
             bar(false)[1]

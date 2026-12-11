@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = 보드에서 워크스페이스 이동
 control-calls-set-workspace-status-attempt = 보드에서 워크스페이스 이동
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = 풀 리퀘스트 병합 중
+control-calls-merge-pull-request-pending = 풀 리퀘스트 또는 병합 요청 병합 중
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = 풀 리퀘스트 병합 완료
+control-calls-merge-pull-request-done = 풀 리퀘스트 또는 병합 요청 병합 완료
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = 풀 리퀘스트 병합
+control-calls-merge-pull-request-attempt = 풀 리퀘스트 또는 병합 요청 병합
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = 워크스페이스 상태 조회 중
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = 취소 상태 알 수 없음
 control-calls-cancellation-requested = 작업 취소 요청됨
 
 # A pull request merge that was queued.
-control-calls-merge-queued = 풀 리퀘스트 병합 대기 중
+control-calls-merge-queued = 풀 리퀘스트 또는 병합 요청 병합 대기 중
 
 # A job that failed.
 control-calls-job-failed = 작업 실패

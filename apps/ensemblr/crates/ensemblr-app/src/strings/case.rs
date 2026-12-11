@@ -121,6 +121,13 @@ fn menu_labels() -> Vec<String> {
                 ),
                 None,
             )),
+            text(super::review::checks::menu_row(
+                crate::model::review::checks::Extra::Run(
+                    crate::command::review::ReviewCommand::CreateDraftPr,
+                ),
+                Some(ensemblr_core::forge::Forge::Gitlab),
+            )),
+            text(super::sidebar::OPEN_GITLAB_PROJECT),
             // An Environment's ⋯ menu in Settings.
             text(super::environments::SHOW_LOG),
             text(super::environments::HIDE_LOG),

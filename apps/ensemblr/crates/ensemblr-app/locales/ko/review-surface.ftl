@@ -96,9 +96,6 @@ review-surface-open-diff = 변경 내용 열기
 # Gone.
 review-surface-delete = 삭제
 
-# On GitHub.
-review-surface-on-github = GitHub에서 열기
-
 # The row menu's copy items.
 review-surface-copy-line = 줄 복사
 
@@ -158,3 +155,10 @@ review-surface-conflict-against-base-split = 기준 브랜치와 충돌해요. �
 
 # The conflict view's line for a branch that would conflict with its base, one side above the other.
 review-surface-conflict-against-base = 기준 브랜치와 충돌해요. 이 브랜치, 기준 브랜치 순으로 표시해요.
+
+# A thread's action: open it on its forge. $forge is github, gitlab or other.
+review-surface-on-forge = { $forge ->
+    [github] GitHub에서 열기
+    [gitlab] GitLab에서 열기
+   *[other] 포지에서 열기
+}

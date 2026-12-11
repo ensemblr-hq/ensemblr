@@ -37,10 +37,6 @@ fixes-working-finish-signing-in = ブラウザでサインインを完了して�
 fixes-working-finish-signing-in-to = ブラウザで { $name } へのサインインを完了してください。
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = コマンドラインツール用の Apple のインストーラーを開きます
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = Homebrew の gh フォーミュラでインストールします
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = GitHub のリリースから gh をダウンロードし、署名を確認します
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = Homebrew の { $cask } cask でインストールします
 # The line under a way's buttons: Codex's own installer.
@@ -49,9 +45,34 @@ fixes-says-install-codex = chatgpt.com から OpenAI のインストーラーを
 fixes-says-install-claude-code = claude.ai から Anthropic のインストーラーを実行します
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = { $harness } のインストーラーを実行します
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = ブラウザで GitHub CLI のサインインを開きます
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = サブスクリプションではなく Anthropic Console アカウントを使います
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます
+
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] Homebrew の glab フォーミュラでインストールします
+   *[other] Homebrew の gh フォーミュラでインストールします
+}
+
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] GitLab のリリースから glab をダウンロードし、署名を確認します
+   *[other] GitHub のリリースから gh をダウンロードし、署名を確認します
+}
+
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] ブラウザで GitLab CLI のサインインを開きます
+   *[other] ブラウザで GitHub CLI のサインインを開きます
+}
+
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = { $host } にサインイン
+
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = glab のサインインコマンドを入力した状態でターミナルを開きます。ブラウザ、コード、トークンのどれを使うかはそこで選びます。
+
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = コマンドをコピーして自分のターミナルで実行するか、ワークスペースを開いてここで実行してください。

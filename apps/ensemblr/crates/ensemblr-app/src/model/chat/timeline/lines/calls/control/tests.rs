@@ -277,7 +277,7 @@ fn completed_verbs_and_descriptions_follow_the_reply() {
             "ensemblr_merge_pull_request",
             json!({"method": "squash"}),
             json!({"outcome": "failed", "message": "Checks must pass first."}),
-            "Couldn't merge pull request",
+            "Couldn't merge pull or merge request",
             "Checks must pass first.",
         ),
         (

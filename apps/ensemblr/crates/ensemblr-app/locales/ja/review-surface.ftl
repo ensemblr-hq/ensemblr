@@ -94,9 +94,6 @@ review-surface-open-diff = 差分を開く
 # Gone.
 review-surface-delete = 削除
 
-# On GitHub.
-review-surface-on-github = GitHub で開く
-
 # The row menu's copy items.
 review-surface-copy-line = 行をコピー
 
@@ -156,3 +153,10 @@ review-surface-conflict-against-base-split = マージするとベースと競�
 
 # The conflict view's line for a branch that would conflict with its base, one side above the other.
 review-surface-conflict-against-base = マージするとベースと競合します：このブランチ、ベースの順に表示しています。
+
+# A thread's action: open it on its forge. $forge is github, gitlab or other.
+review-surface-on-forge = { $forge ->
+    [github] GitHub で開く
+    [gitlab] GitLab で開く
+   *[other] フォージで開く
+}

@@ -198,8 +198,8 @@ impl QuickStartDialog {
 
     /// Takes GitHub's owners, as a scene gives them.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn receive(&mut self, owners: GhOwners, cx: &mut Context<'_, Self>) {
-        self.receive_forge(from_gh(&owners), cx);
+    pub(crate) fn receive(&mut self, owners: &GhOwners, cx: &mut Context<'_, Self>) {
+        self.receive_forge(from_gh(owners), cx);
     }
 
     /// Takes the owners of the chosen forge.
@@ -349,7 +349,7 @@ impl QuickStartDialog {
         };
         let (parent, owner) = (self.parent.clone(), self.owner.clone());
         let target = self.target();
-        let forge = (target.forge == Forge::Gitlab).then(|| ForgeTarget {
+        let forge = (target.forge == Forge::Gitlab).then_some(ForgeTarget {
             forge: target.forge,
             host: target.host,
         });

@@ -120,22 +120,22 @@ mod tests {
 
     use super::*;
 
-    fn typed(host: &str, path: &str) -> Option<Typed> {
-        Some(Typed {
+    fn typed(host: &str, path: &str) -> Typed {
+        Typed {
             host: host.to_owned(),
             path: path.to_owned(),
-        })
+        }
     }
 
     #[test]
     fn a_group_and_project_goes_to_the_chosen_host() {
         assert_eq!(
             parse("acme/api", &[], "gitlab.com"),
-            typed("gitlab.com", "acme/api")
+            Some(typed("gitlab.com", "acme/api"))
         );
         assert_eq!(
             parse("acme/api", &[], "git.corp.example"),
-            typed("git.corp.example", "acme/api")
+            Some(typed("git.corp.example", "acme/api"))
         );
     }
 
@@ -143,11 +143,11 @@ mod tests {
     fn nested_groups_stay_in_the_path() {
         assert_eq!(
             parse("gitlab.com/acme/platform/tools/api", &[], "gitlab.com"),
-            typed("gitlab.com", "acme/platform/tools/api")
+            Some(typed("gitlab.com", "acme/platform/tools/api"))
         );
         assert_eq!(
             parse("acme/platform/api", &[], "gitlab.com"),
-            typed("gitlab.com", "acme/platform/api")
+            Some(typed("gitlab.com", "acme/platform/api"))
         );
     }
 
@@ -155,22 +155,22 @@ mod tests {
     fn a_self_managed_host_with_or_without_a_dot_is_a_host() {
         assert_eq!(
             parse("git.corp.example/team/app", &[], "gitlab.com"),
-            typed("git.corp.example", "team/app")
+            Some(typed("git.corp.example", "team/app"))
         );
         let known = vec!["code".to_owned()];
         assert_eq!(
             parse("code/team/app", &known, "gitlab.com"),
-            typed("code", "team/app")
+            Some(typed("code", "team/app"))
         );
         assert_eq!(
             parse("code/team/app", &[], "gitlab.com"),
-            typed("gitlab.com", "code/team/app")
+            Some(typed("gitlab.com", "code/team/app"))
         );
     }
 
     #[test]
     fn https_and_ssh_addresses_lose_their_git_suffix_and_page_part() {
-        let want = typed("gitlab.com", "acme/platform/api");
+        let want = Some(typed("gitlab.com", "acme/platform/api"));
         assert_eq!(
             parse("https://gitlab.com/acme/platform/api.git", &[], "x.y"),
             want
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn the_clone_target_is_the_https_address() {
-        let project = typed("git.corp.example", "team/app").unwrap();
+        let project = typed("git.corp.example", "team/app");
         assert_eq!(project.clone_target(), "https://git.corp.example/team/app");
         assert_eq!(project.shown(), "git.corp.example/team/app");
     }
@@ -246,13 +246,13 @@ mod tests {
             ["gitlab.com", "git.corp.example"]
         );
         check.facts.clear();
-        assert!(
+        assert_eq!(
             signed_in_hosts(Some(&SetupReport {
                 checks: vec![check],
                 ..SetupReport::default()
-            }))
-            .is_empty()
+            })),
+            Vec::<String>::new()
         );
-        assert!(signed_in_hosts(None).is_empty());
+        assert_eq!(signed_in_hosts(None), Vec::<String>::new());
     }
 }

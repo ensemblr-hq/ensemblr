@@ -44,10 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
                 cx,
             )
         }),
-        scene(
-            "create-from-gitlab-merge-requests-empty",
-            |chrome, window, cx| gitlab_empty(chrome, window, cx),
-        ),
+        scene("create-from-gitlab-merge-requests-empty", gitlab_empty),
         scene("create-from-branches", |chrome, window, cx| {
             create_from(Tab::Branches, 2, false, chrome, window, cx)
         }),

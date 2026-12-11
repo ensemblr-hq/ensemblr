@@ -710,8 +710,8 @@ pub(crate) mod testing {
         }
     }
 
-    /// A GitLab job called `name` in `state`, in `stage`.
-    pub(crate) fn job(name: &str, state: CheckState, stage: &str) -> Check {
+    /// A GitLab job called `name` in `state`, in the pipeline stage `label`.
+    pub(crate) fn job(name: &str, state: CheckState, label: &str) -> Check {
         Check {
             name: name.to_owned(),
             state,
@@ -720,7 +720,7 @@ pub(crate) mod testing {
                 "https://gitlab.com/ensemblr-hq/ensemblr/-/jobs/{}",
                 name.len()
             )),
-            workflow: Some(stage.to_owned()),
+            workflow: Some(label.to_owned()),
         }
     }
 
@@ -730,7 +730,8 @@ pub(crate) mod testing {
         shown.github = false;
         shown.forge = Some(ensemblr_core::forge::Forge::Gitlab);
         if let Some(pr) = shown.pr.as_mut() {
-            pr.pr.url = "https://gitlab.com/ensemblr-hq/ensemblr/-/merge_requests/482".to_owned();
+            "https://gitlab.com/ensemblr-hq/ensemblr/-/merge_requests/482"
+                .clone_into(&mut pr.pr.url);
         }
         shown
     }

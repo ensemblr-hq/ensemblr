@@ -528,7 +528,7 @@ mod tests {
         let mut report = all_but_linear();
         assert!(gate_for(Step::Github, &report, Forges::Github));
         assert!(!gate_for(Step::Github, &report, Forges::Gitlab));
-        report.checks.extend(testing_glab(CheckState::Passed));
+        report.checks.extend(testing_glab(&CheckState::Passed));
         assert!(gate_for(Step::Github, &report, Forges::Gitlab));
         assert!(gate_for(Step::Github, &report, Forges::Both));
     }
@@ -556,7 +556,7 @@ mod tests {
     }
 
     /// The two `glab` checks, both in `state`.
-    fn testing_glab(state: CheckState) -> Vec<ensemblr_core::setup::Check> {
+    fn testing_glab(state: &CheckState) -> Vec<ensemblr_core::setup::Check> {
         [CheckId::GlabInstalled, CheckId::GlabSignedIn]
             .into_iter()
             .map(|id| testing::check(id, state.clone()))

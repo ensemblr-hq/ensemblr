@@ -35,10 +35,10 @@ review-dialogs-gitlab-method = { $method ->
 review-dialogs-squash = Squash commits
 
 # Beside the squash toggle when the project's settings make it always squash.
-review-dialogs-squash-always = This project always squashes.
+review-dialogs-squash-always = This repository always squashes.
 
 # Beside the squash toggle when the project's settings never allow a squash.
-review-dialogs-squash-never = This project doesn't squash.
+review-dialogs-squash-never = This repository doesn't squash.
 
 # The card's step.
 review-dialogs-card-done = The card moves to Done.

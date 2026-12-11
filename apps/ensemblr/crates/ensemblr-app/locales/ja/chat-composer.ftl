@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = エージェントにメッセージ。@ でファイルやチャットを添付、# で課題やプルリクエストを添付、/ でコマンド、! でシェル
+chat-composer-placeholder = エージェントにメッセージ。@ でファイルやチャットを添付、# で課題やプルリクエスト・マージリクエストを添付、/ でコマンド、! でシェル
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = ドックの新しいターミナルで実行します。エージェントもその出力を確認します。
@@ -46,10 +46,10 @@ chat-composer-storing = 添付中…
 chat-composer-no-tracker = 課題トラッカーが接続されていません
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = 一致する課題やプルリクエストはありません
+chat-composer-no-issues = 一致する課題、プルリクエスト、マージリクエストはありません
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = 課題とプルリクエストを検索中…
+chat-composer-listing-issues = 課題とプルリクエスト・マージリクエストを検索中…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = 一致するスラッシュコマンドはありません
@@ -147,21 +147,31 @@ chat-composer-show-terminal = { $name } をドックで表示
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = 他 { $count }件
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = クローズ済みの GitHub 課題
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
 # A `#` row's tag for a Linear issue: its organization, a dot and its state as its team names it.
 chat-composer-linear-tag = { $organization } · { $state }
-# A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
-chat-composer-pull-request = プルリクエスト
-chat-composer-pull-request-draft = ドラフトのプルリクエスト
-chat-composer-pull-request-merged = マージ済みのプルリクエスト
-chat-composer-pull-request-closed = クローズ済みのプルリクエスト
+# A `#` row's tag for a pull request (GitHub) or merge request (GitLab), which says its state in words as its mark does in shape. $forge is github, gitlab or other.
+chat-composer-pull-request = { $forge ->
+    [gitlab] マージリクエスト
+   *[other] プルリクエスト
+}
+# A `#` row's tag for a draft pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] ドラフトのマージリクエスト
+   *[other] ドラフトのプルリクエスト
+}
+# A `#` row's tag for a merged pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] マージ済みのマージリクエスト
+   *[other] マージ済みのプルリクエスト
+}
+# A `#` row's tag for a closed pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] クローズ済みのマージリクエスト
+   *[other] クローズ済みのプルリクエスト
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 chat-composer-tag-chat = チャット
 chat-composer-tag-chat-closed = 閉じたチャット
@@ -215,3 +225,17 @@ chat-composer-attach-summary = { $ago }に保存した「{ $title }」の要約�
 chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence }：{ $reason }
+
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] クローズ済みの GitHub 課題
+    [gitlab] クローズ済みの GitLab 課題
+   *[other] クローズ済みの課題
+}
+
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] 課題
+}

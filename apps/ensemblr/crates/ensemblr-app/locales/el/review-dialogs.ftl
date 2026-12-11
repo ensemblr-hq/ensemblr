@@ -36,10 +36,10 @@ review-dialogs-gitlab-method = { $method ->
 review-dialogs-squash = Squash των commits
 
 # Beside the squash toggle when the project's settings make it always squash.
-review-dialogs-squash-always = Αυτό το έργο κάνει πάντα squash.
+review-dialogs-squash-always = Αυτό το αποθετήριο κάνει πάντα squash.
 
 # Beside the squash toggle when the project's settings never allow a squash.
-review-dialogs-squash-never = Αυτό το έργο δεν κάνει squash.
+review-dialogs-squash-never = Αυτό το αποθετήριο δεν κάνει squash.
 
 # The card's step.
 review-dialogs-card-done = Η κάρτα μετακινείται στο Done.

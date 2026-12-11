@@ -48,15 +48,70 @@ use crate::ui::review::dialogs::{DiscardDialog, MergeDialog};
 use crate::ui::review::file_search::FileSearch;
 use crate::ui::review::fixtures as data;
 
-/// Every review scene.
-pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
+/// A scene named `name` that `build` builds, at every size in both chromes.
+fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
+    Scene {
         name,
         sizes: &SIZES,
         chromes: Chromes::Both,
         build,
-    };
+    }
+}
+
+/// The review scenes for GitLab merge requests.
+fn gitlab_scenes() -> Vec<Scene> {
     vec![
+        scene("review-gitlab-checks-ready", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Ready))
+        }),
+        scene("review-gitlab-checks-running", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Checking))
+        }),
+        scene("review-gitlab-checks-failing", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Failing))
+        }),
+        scene("review-gitlab-checks-warning-manual", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_warning_and_manual())
+        }),
+        scene("review-gitlab-checks-unknown-approvals", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_unknown_approvals())
+        }),
+        scene("review-gitlab-checks-awaiting-head", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_awaiting_head())
+        }),
+        scene("review-gitlab-checks-glab-missing", |c, w, cx| {
+            checks(c, w, cx, data::glab_missing())
+        }),
+        scene("review-gitlab-checks-glab-signed-out", |c, w, cx| {
+            checks(c, w, cx, data::glab_signed_out())
+        }),
+        scene("pr-merge-gitlab-squash-default", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::DefaultOn, Vec::new())
+        }),
+        scene("pr-merge-gitlab-squash-always", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::Always, Vec::new())
+        }),
+        scene("pr-merge-gitlab-squash-never", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::Never, Vec::new())
+        }),
+        scene("pr-merge-gitlab-blocked", |c, w, cx| {
+            merge_gitlab(
+                c,
+                w,
+                cx,
+                SquashOption::DefaultOff,
+                vec![Blocker::ChecksFailing {
+                    names: vec!["unit".to_owned()],
+                }],
+            )
+        }),
+        scene("pr-merge-gitlab-queued", merge_gitlab_queued),
+    ]
+}
+
+/// Every review scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    let mut scenes = vec![
         scene("review-agents", agents),
         scene("review-agents-closed", agents_closed),
         scene("review-agents-empty", agents_empty),
@@ -124,55 +179,12 @@ pub(super) fn scenes() -> Vec<Scene> {
                 }],
             )
         }),
-        scene("review-gitlab-checks-ready", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_checks(PrPill::Ready))
-        }),
-        scene("review-gitlab-checks-running", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_checks(PrPill::Checking))
-        }),
-        scene("review-gitlab-checks-failing", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_checks(PrPill::Failing))
-        }),
-        scene("review-gitlab-checks-warning-manual", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_warning_and_manual())
-        }),
-        scene("review-gitlab-checks-unknown-approvals", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_unknown_approvals())
-        }),
-        scene("review-gitlab-checks-awaiting-head", |c, w, cx| {
-            checks(c, w, cx, data::gitlab_awaiting_head())
-        }),
-        scene("review-gitlab-checks-glab-missing", |c, w, cx| {
-            checks(c, w, cx, data::glab_missing())
-        }),
-        scene("review-gitlab-checks-glab-signed-out", |c, w, cx| {
-            checks(c, w, cx, data::glab_signed_out())
-        }),
-        scene("pr-merge-gitlab-squash-default", |c, w, cx| {
-            merge_gitlab(c, w, cx, SquashOption::DefaultOn, Vec::new())
-        }),
-        scene("pr-merge-gitlab-squash-always", |c, w, cx| {
-            merge_gitlab(c, w, cx, SquashOption::Always, Vec::new())
-        }),
-        scene("pr-merge-gitlab-squash-never", |c, w, cx| {
-            merge_gitlab(c, w, cx, SquashOption::Never, Vec::new())
-        }),
-        scene("pr-merge-gitlab-blocked", |c, w, cx| {
-            merge_gitlab(
-                c,
-                w,
-                cx,
-                SquashOption::DefaultOff,
-                vec![Blocker::ChecksFailing {
-                    names: vec!["unit".to_owned()],
-                }],
-            )
-        }),
-        scene("pr-merge-gitlab-queued", merge_gitlab_queued),
         scene("review-discard", discard),
         scene("review-go-to-file", go_to_file),
         scene("review-go-to-file-no-match", go_to_file_no_match),
-    ]
+    ];
+    scenes.extend(gitlab_scenes());
+    scenes
 }
 
 /// Whether the sidebar and the right panel both fit at this width: below

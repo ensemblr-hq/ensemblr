@@ -775,7 +775,7 @@ mod tests {
         let (mut window, dialog) = open(cx);
         window.update(|window, cx| {
             dialog.update(cx, |dialog, cx| {
-                dialog.type_text("acme/platform/tools/lint", window, cx)
+                dialog.type_text("acme/platform/tools/lint", window, cx);
             });
         });
         window.update(|_, cx| {
@@ -815,7 +815,7 @@ mod tests {
         window.update(|_, cx| assert!(dialog.read(cx).shown.is_empty()));
         window.update(|window, cx| {
             dialog.update(cx, |dialog, cx| {
-                dialog.type_text("acme/platform/api", window, cx)
+                dialog.type_text("acme/platform/api", window, cx);
             });
         });
         window.update(|_, cx| {

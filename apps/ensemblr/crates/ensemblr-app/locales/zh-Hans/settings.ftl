@@ -106,21 +106,21 @@ settings-notice-publish-failed = 项目暂时保留在本机：GitHub 拒绝创�
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根目录的 repos 文件夹中有 { $count } 个仓库尚未添加为项目。请使用「打开项目…」添加。
 # Open GitLab project's title.
-settings-gitlab-title = 克隆 GitLab 项目
+settings-gitlab-title = 克隆 GitLab 仓库
 # The label above its address field.
-settings-gitlab-address = 项目地址
+settings-gitlab-address = 仓库地址
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = 搜索项目，或粘贴 群组/项目 或 URL
+settings-gitlab-filter = 搜索仓库，或粘贴 群组/项目 或 URL
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = GitLab 主机
 # The label above its list.
-settings-gitlab-recent = 最近的项目
+settings-gitlab-recent = 最近的仓库
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = 没有匹配的项目。粘贴 主机/群组/项目 或 URL 即可克隆。
+settings-gitlab-no-projects = 没有匹配的仓库。粘贴 主机/群组/项目 或 URL 即可克隆。
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 内部
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = 请用 glab 登录以列出你的 GitLab 项目。你仍可粘贴地址来克隆。
+settings-gitlab-signed-out = 请用 glab 登录以列出你的 GitLab 仓库。你仍可粘贴地址来克隆。
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = 发布到
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

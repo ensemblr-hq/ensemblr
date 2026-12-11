@@ -665,8 +665,28 @@ fn workspace_row(
             cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                 this.open_menu(id, event.position, window, cx);
             }),
-        )
-        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        );
+    Some(draggable(row, dragged, reorder))
+}
+
+/// Makes `row` draggable as `dragged` and a drop target for rows of its
+/// group.
+///
+/// # Parameters
+/// - `row`: the Workspace row.
+/// - `dragged`: what a drag of the row carries: the Workspace, its group and
+///   its place in the list.
+/// - `reorder`: what a drop changes.
+///
+/// # Returns
+/// The row with its drag, drag-over and drop handlers.
+fn draggable(
+    row: gpui::Stateful<gpui::Div>,
+    dragged: DraggedRow,
+    reorder: DropOn,
+) -> gpui::Stateful<gpui::Div> {
+    let (id, ix, group) = (dragged.id, dragged.ix, dragged.group);
+    row.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
         .drag_over::<DraggedRow>(move |style, dragged, _, cx| {
             if dragged.group == group && dragged.id != id {
                 landing(style, dragged.ix, ix, cx)
@@ -681,8 +701,7 @@ fn workspace_row(
                 let projects = projects.to_vec();
                 Some(move |saved: &mut SavedLayout| keep(saved, &projects, placed))
             });
-        });
-    Some(row)
+        })
 }
 
 /// A row's first line: its mark, a spinner while it is `busy`, its name

@@ -117,21 +117,21 @@ settings-notice-unregistered-clones = { $count ->
    *[other] { $count } Repositories im Ordner repos des neuen Stamms sind noch keine Projekte. Fügen Sie sie mit „Projekt öffnen…“ hinzu.
 }
 # Open GitLab project's title.
-settings-gitlab-title = GitLab-Projekt klonen
+settings-gitlab-title = GitLab-Repository klonen
 # The label above its address field.
-settings-gitlab-address = Projektadresse
+settings-gitlab-address = Repository-Adresse
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Projekte suchen oder Gruppe/Projekt oder URL einfügen
+settings-gitlab-filter = Repositories suchen oder Gruppe/Projekt oder URL einfügen
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = GitLab-Host
 # The label above its list.
-settings-gitlab-recent = Zuletzt verwendete Projekte
+settings-gitlab-recent = Zuletzt verwendete Repositories
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = Kein Projekt passt. Fügen Sie Host/Gruppe/Projekt oder eine URL ein, um es zu klonen.
+settings-gitlab-no-projects = Kein Repository passt. Fügen Sie Host/Gruppe/Projekt oder eine URL ein, um es zu klonen.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Intern
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Melden Sie sich mit glab an, um Ihre GitLab-Projekte aufzulisten. Eine Adresse zum Klonen können Sie trotzdem einfügen.
+settings-gitlab-signed-out = Melden Sie sich mit glab an, um Ihre GitLab-Repositories aufzulisten. Eine Adresse zum Klonen können Sie trotzdem einfügen.
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = Veröffentlichen auf
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

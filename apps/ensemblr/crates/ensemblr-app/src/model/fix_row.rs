@@ -420,7 +420,7 @@ mod tests {
             vec![fix],
         );
 
-        assert!(terminal_hosts(&check).is_empty());
+        assert_eq!(terminal_hosts(&check), Vec::new());
     }
 
     #[test]

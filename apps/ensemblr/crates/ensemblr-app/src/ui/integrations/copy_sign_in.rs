@@ -306,6 +306,42 @@ impl SignInView {
     }
 }
 
+impl SignInView {
+    /// The dialog's button row: Cancel and the confirm button.
+    ///
+    /// `cx` styles and listens; the result is the footer element.
+    fn footer(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .justify_end()
+            .gap_2()
+            .child(
+                Button::new("copy-sign-in-cancel")
+                    .dense()
+                    .outline()
+                    .label(words::CANCEL)
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(
+                Button::new("copy-sign-in-ok")
+                    .dense()
+                    .primary()
+                    .label(if self.route.busy {
+                        words::COPYING
+                    } else {
+                        words::SIGN_IN_OK
+                    })
+                    .disabled(
+                        self.route.busy
+                            || self.route.selected.is_none()
+                            || self.file_store.is_none(),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
+            )
+            .children(dialog::footer_mark())
+    }
+}
+
 impl Render for SignInView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
@@ -390,36 +426,7 @@ impl Render for SignInView {
                 self.route.busy && self.what.get(self.chosen) == Some(&What::Linear),
                 |column| column.child(note(words::WAITING_BROWSER, cx)),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("copy-sign-in-cancel")
-                            .dense()
-                            .outline()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("copy-sign-in-ok")
-                            .dense()
-                            .primary()
-                            .label(if self.route.busy {
-                                words::COPYING
-                            } else {
-                                words::SIGN_IN_OK
-                            })
-                            .disabled(
-                                self.route.busy
-                                    || self.route.selected.is_none()
-                                    || self.file_store.is_none(),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
-                    )
-                    .children(dialog::footer_mark()),
-            )
+            .child(self.footer(cx))
     }
 }
 

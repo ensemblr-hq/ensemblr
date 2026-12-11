@@ -117,21 +117,21 @@ settings-notice-unregistered-clones = { $count ->
 ## Open GitLab project and Quick start's forge choice (phase 28).
 
 # Open GitLab project's title.
-settings-gitlab-title = Clone GitLab project
+settings-gitlab-title = Clone GitLab repository
 # The label above its address field.
-settings-gitlab-address = Project address
+settings-gitlab-address = Repository address
 # Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Search projects or paste group/project or URL
+settings-gitlab-filter = Search repositories or paste host/path or a URL
 # The label above its host select. Shown when the user is signed in to more than one GitLab host.
 settings-gitlab-host = GitLab host
 # The label above its list.
-settings-gitlab-recent = Recent projects
+settings-gitlab-recent = Recent repositories
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = No project matches. Paste host/group/project or a URL to clone it.
+settings-gitlab-no-projects = No repository matches. Paste host/path or a URL to clone it.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Internal
 # What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Sign in with glab to list your GitLab projects. You can still paste an address to clone it.
+settings-gitlab-signed-out = Sign in with glab to list your GitLab repositories. You can still paste an address to clone it.
 # Quick start: the label above the forge choice.
 settings-quick-start-forge = Publish to
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.

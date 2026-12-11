@@ -79,7 +79,7 @@ pub(super) fn row(
                     check_row(check, look, cx)
                 },
             ),
-        ChecksRow::Stage(stage) => stage_heading(stage, cx),
+        ChecksRow::Stage(label) => stage_heading(label, cx),
         ChecksRow::Previous => parts::quiet(words::PREVIOUS_RUN, cx)
             .text_small()
             .into_any_element(),
@@ -295,11 +295,9 @@ fn check_state(state: CheckState, cx: &App) -> AnyElement {
         CheckState::Warning => {
             icon(Icon::new(IconName::TriangleAlert), hues.attention).into_any_element()
         }
-        CheckState::Manual => icon(
-            Icon::default().path("icons/circle-dashed.svg"),
-            cx.theme().muted_foreground,
-        )
-        .into_any_element(),
+        CheckState::Manual => {
+            icon(Icon::new(IconName::Play), cx.theme().muted_foreground).into_any_element()
+        }
         CheckState::Skipped => icon(
             Icon::default().path("icons/circle-slash.svg"),
             cx.theme().muted_foreground,
