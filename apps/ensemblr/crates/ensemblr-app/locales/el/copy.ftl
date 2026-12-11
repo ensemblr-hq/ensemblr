@@ -46,6 +46,19 @@ copy-sign-in-body = Επιλέξτε μια σύνδεση στο { $from } κα
 copy-what = Σύνδεση
 # Note under the GitHub row.
 copy-github-note = Αντιγράφει το token που εκτυπώνει το gh για το github.com, το οποίο μπορεί να είναι ένα GH_TOKEN ορισμένο εκεί για το Ensemblr. Δεν αποθηκεύεται ποτέ σε αυτόν τον υπολογιστή.
+# Note under the GitLab row.
+copy-gitlab-note = Αντιγράφει το token που χρησιμοποιεί το glab για τον παρακάτω διακομιστή, το οποίο μπορεί να είναι ένα GITLAB_TOKEN ορισμένο εκεί για το Ensemblr. Δεν αποθηκεύεται ποτέ σε αυτόν τον υπολογιστή.
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = Αν το glab συνδέθηκε μέσω του προγράμματος περιήγησης, αυτό το token λήγει μέσα σε λίγες ώρες στον άλλο υπολογιστή, ο οποίος δεν λαμβάνει refresh token. Συνδεθείτε εκεί με glab auth login για να το κρατήσετε.
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = Ένα GITLAB_TOKEN στο περιβάλλον του άλλου υπολογιστή υπερισχύει του αντιγραμμένου token.
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = Διακομιστής GitLab
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = Εισαγάγετε έναν διακομιστή GitLab, όπως το gitlab.com.
+# The GitLab sign-in's name in the toast. $host is the host.
+# Same as English.
+copy-gitlab-named = GitLab ({ $host })
 # Note under the Linear row.
 copy-linear-note = Το Linear συνδέει κάθε υπολογιστή ξεχωριστά: ο browser σας ανοίγει εδώ και ο άλλος υπολογιστής παίρνει τη δική του πρόσβαση. Τα tokens δεν αντιγράφονται ποτέ.
 # An Infisical row. $label names the Infisical sign-in.

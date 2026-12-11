@@ -125,6 +125,8 @@ pub(crate) enum SourceFacet {
     Linear,
     /// GitHub's.
     Github,
+    /// GitLab's.
+    Gitlab,
 }
 
 /// Whose issues show.
@@ -175,12 +177,12 @@ pub(crate) struct Filters {
 }
 
 impl Filters {
-    /// These filters showing `source`'s issues: GitHub's have no team, so
-    /// choosing them lets the team go.
+    /// These filters showing `source`'s issues: GitHub's and GitLab's have
+    /// no team, so choosing them lets the team go.
     pub(crate) fn with_source(&self, source: SourceFacet) -> Self {
         Self {
             source,
-            team: if source == SourceFacet::Github {
+            team: if matches!(source, SourceFacet::Github | SourceFacet::Gitlab) {
                 None
             } else {
                 self.team.clone()
@@ -267,6 +269,7 @@ pub(crate) fn shown(
             SourceFacet::All => true,
             SourceFacet::Linear => issue.key.source() == IssueSource::Linear,
             SourceFacet::Github => issue.key.source() == IssueSource::Github,
+            SourceFacet::Gitlab => issue.key.source() == IssueSource::Gitlab,
         })
         .filter(|(_, issue)| of_team(issue, filters.team.as_ref()))
         .filter(|(_, issue)| assigned(issue, &filters.assignee, me))
@@ -383,9 +386,10 @@ pub(crate) fn labelled_teams<'a>(
 
 /// Whether the Board offers the team facet: with a choice to make, two
 /// teams or more, or a team already chosen to go back from; never over
-/// GitHub's issues, which have no team.
+/// GitHub's or GitLab's issues, which have no team.
 pub(crate) fn offers_teams(teams: &[Team], filters: &Filters) -> bool {
-    filters.source != SourceFacet::Github && (teams.len() > 1 || filters.team.is_some())
+    !matches!(filters.source, SourceFacet::Github | SourceFacet::Gitlab)
+        && (teams.len() > 1 || filters.team.is_some())
 }
 
 /// One banner: a failure, and every source that failed so.

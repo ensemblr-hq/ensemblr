@@ -68,7 +68,7 @@ repo-settings-git-remote-hint = 워크스페이스가 가져오기와 푸시에 
 repo-settings-git-delete-branch = 보관 시 브랜치 삭제
 repo-settings-git-delete-branch-hint = 워크스페이스를 보관할 때 생성한 로컬 브랜치를 삭제해요. 원격 브랜치는 남아요.
 repo-settings-git-archive-after-merge = 병합 후 보관
-repo-settings-git-archive-after-merge-hint = 풀 리퀘스트가 병합된 워크스페이스를 보관해요.
+repo-settings-git-archive-after-merge-hint = 풀 리퀘스트나 병합 요청이 병합된 워크스페이스를 보관해요.
 repo-settings-git-update-base = 병합 후 기준 브랜치 업데이트
 repo-settings-git-update-base-hint = 병합 시 로컬 기준 브랜치를 패스트포워드해요. 로컬에만 있는 커밋이 있으면 그대로 두어요.
 repo-settings-git-set-upstream = 푸시 시 업스트림 설정
@@ -224,8 +224,8 @@ repo-settings-prompts = 동작 프롬프트
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = 코드 검토
 repo-settings-prompt-code-review-hint = 검토 버튼의 동작을 지정해요.
-repo-settings-prompt-create-pr = 풀 리퀘스트 만들기
-repo-settings-prompt-create-pr-hint = 풀 리퀘스트 만들기 동작을 지정해요.
+repo-settings-prompt-create-pr = 풀 리퀘스트 또는 병합 요청 만들기
+repo-settings-prompt-create-pr-hint = 풀 리퀘스트 또는 병합 요청 만들기 동작을 지정해요.
 repo-settings-prompt-fix-errors = 오류 해결
 repo-settings-prompt-fix-errors-hint = 오류 해결 동작을 지정해요.
 repo-settings-prompt-resolve-conflicts = 충돌 해결
@@ -285,3 +285,30 @@ repo-settings-yours = 개인 설정
 repo-settings-yours-line = 이 기기의 이 프로젝트에 적용할 NAME=value를 한 줄에 하나씩 입력하세요. 변수별로 settings.toml, 개인 설정, config.json 순으로 우선해요.
 # A line that isn't NAME=value. $line is its number. Keep NAME=value as it is.
 repo-settings-bad-variable = { $line }번째 줄이 NAME=value 형식이 아니거나 이름에 문자, 숫자, _ 외의 문자가 있어 저장하지 않았어요.
+
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = 포지
+
+repo-settings-git-forge-hint = 호스트만으로 알 수 없을 때 이 저장소가 있는 포지를 지정해요. 자체 관리형 GitLab은 여기서 GitLab을 고르거나 glab에 로그인해야 해요.
+
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = 자동
+
+repo-settings-git-forge-auto-line = 호스트로 판단해요
+
+# Same as English.
+repo-settings-git-forge-github = GitHub
+
+repo-settings-git-forge-github-line = gh를 통한 풀 리퀘스트
+
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+
+repo-settings-git-forge-gitlab-line = glab을 통한 병합 요청
+
+repo-settings-git-forge-none = 없음
+
+repo-settings-git-forge-none-line = 풀 리퀘스트와 병합 요청 없음
+
+# The forge section's title in the Git pane.
+repo-settings-forge = 포지

@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = プルリクエスト
+review-menu-pull-request = プルリクエスト / マージリクエスト
 
 # File's submenu of Changes actions.
 review-menu-changes = 変更
@@ -30,13 +30,14 @@ review-label-push-branch = ブランチをプッシュ
 review-label-commit-and-push = コミットしてプッシュ
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = プルリクエストを作成または更新…
+review-label-create-or-update-pr = プルリクエストまたはマージリクエストを作成または更新…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = ドラフトのプルリクエストを作成…
+review-label-create-draft-pr = ドラフトのプルリクエストまたはマージリクエストを作成…
 
-# The menu item that runs the create pr manually command.
-review-label-create-pr-manually = GitHub でプルリクエストを作成
+# The menu item that runs the create pr manually command. It is in the app's
+# menus, where no Project is chosen, so it names no forge.
+review-label-create-pr-manually = フォージでプルリクエストまたはマージリクエストを作成
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = レビュー可能にする
@@ -139,23 +140,20 @@ review-label-reply-to-comment = 返信
 # The menu item that runs the delete comment command.
 review-label-delete-comment = コメントを削除
 
-# The menu item that runs the open on github command.
-review-label-open-on-github = GitHub で開く
-
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = このブランチにはまだプルリクエストがありません。
+review-reason-no-pull-request = このブランチにはまだプルリクエストもマージリクエストもありません。
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = このブランチには、すでにオープンなプルリクエストがあります。
+review-reason-pull-request-open = このブランチには、すでにオープンなプルリクエストまたはマージリクエストがあります。
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = このプルリクエストはドラフトではありません。
+review-reason-not-draft = このプルリクエストまたはマージリクエストはドラフトではありません。
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = プルリクエストはドラフトです。先にレビュー可能にしてください。
+review-reason-draft = このプルリクエストまたはマージリクエストはドラフトです。先にレビュー可能にしてください。
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = プルリクエストはマージ済みかクローズされています。
+review-reason-not-open = プルリクエストまたはマージリクエストはマージ済みかクローズされています。
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = 失敗しているチェックはありません。
@@ -231,32 +229,53 @@ review-failure-line-out-of-range = その行は、もうファイルにありま
 # A toast: the files changed between the preview and the discard.
 review-failure-discard-stale = 確認後にファイルが変更されました。破棄される内容をもう一度確認してください。
 
-# A toast: the remote isn't GitHub.
-review-failure-not-github = このリポジトリは GitHub 上にありません。
+# A toast: the remote is on neither GitHub nor GitLab.
+review-failure-not-github = このリポジトリは GitHub にも GitLab にもありません。
 
-# A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
-review-failure-gh-not-authenticated = GitHub の CLI にサインインしていません。ターミナルで次を実行してから、もう一度お試しください。
+# A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
+review-failure-gh-not-authenticated = { $forge ->
+    [gitlab] GitLab の CLI は { $host } にサインインしていません。ターミナルで次を実行してから、もう一度お試しください。
+   *[other] GitHub の CLI にサインインしていません。ターミナルで次を実行してから、もう一度お試しください。
+}
 
-# A toast: GitHub is limiting requests.
-review-failure-gh-rate-limited = GitHub がリクエストを制限しています。Ensemblr がまもなく再試行します。
+# A toast: the forge is limiting requests. $forge is github or gitlab.
+review-failure-gh-rate-limited = { $forge ->
+    [gitlab] GitLab がリクエストを制限しています。Ensemblr がまもなく再試行します。
+   *[other] GitHub がリクエストを制限しています。Ensemblr がまもなく再試行します。
+}
 
-# A toast: the branch has no pull request.
-review-failure-no-pull-request = このブランチにはまだプルリクエストがありません。
+# A toast: the branch has no pull request. $forge is github, gitlab or other.
+review-failure-no-pull-request = { $forge ->
+    [gitlab] このブランチにはまだマージリクエストがありません。
+   *[other] このブランチにはまだプルリクエストがありません。
+}
 
-# A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = プルリクエストはドラフトです。先にレビュー可能にしてください。
+# A toast: the pull request is a draft. $forge is github, gitlab or other.
+review-failure-pull-request-is-draft = { $forge ->
+    [gitlab] マージリクエストはドラフトです。先にレビュー可能にしてください。
+   *[other] プルリクエストはドラフトです。先にレビュー可能にしてください。
+}
 
-# A toast: the pull request isn't open.
-review-failure-pull-request-not-open = プルリクエストはオープンではありません。
+# A toast: the pull request isn't open. $forge is github, gitlab or other.
+review-failure-pull-request-not-open = { $forge ->
+    [gitlab] マージリクエストはオープンではありません。
+   *[other] プルリクエストはオープンではありません。
+}
 
 # A toast: new commits arrived after the merge summary was made.
 review-failure-head-moved = 概要の作成後に新しいコミットが届いたため、何もマージされませんでした。もう一度ご確認ください。
 
-# A toast: checks are failing or still running.
-review-failure-checks-block-merge = チェックが失敗しているか、まだ実行中です。それでもマージするのは、意図している場合だけにしてください。
+# A toast: checks are failing or still running. $forge is github, gitlab or other: GitLab has no way to merge anyway.
+review-failure-checks-block-merge = { $forge ->
+    [gitlab] チェックが失敗しているか、まだ実行中です。
+   *[other] チェックが失敗しているか、まだ実行中です。それでもマージするのは、意図している場合だけにしてください。
+}
 
-# A toast: the pull request conflicts with its base.
-review-failure-merge-conflicts = プルリクエストがベースと競合しています。先に競合を解消してください。
+# A toast: the pull request conflicts with its base. $forge is github, gitlab or other.
+review-failure-merge-conflicts = { $forge ->
+    [gitlab] マージリクエストがターゲットと競合しています。先に競合を解消してください。
+   *[other] プルリクエストがベースと競合しています。先に競合を解消してください。
+}
 
 # A toast: the branch has no upstream.
 review-failure-no-upstream = ブランチにアップストリームがありません。プッシュ時に設定する機能をオンにするか、アップストリームを設定してください。
@@ -291,17 +310,29 @@ review-path-character = バックスラッシュまたは NUL が含まれてい
 # Why a path was refused: it is too long.
 review-path-too-long = 長すぎます
 
-# Why GitHub refused a merge: the branch rules.
-review-merge-refused-policy = GitHub のブランチルールによりマージが拒否されました。
+# Why the forge refused a merge: the branch rules. $forge is github or gitlab.
+review-merge-refused-policy = { $forge ->
+    [gitlab] GitLab のマージルールによりマージが拒否されました。
+   *[other] GitHub のブランチルールによりマージが拒否されました。
+}
 
-# Why GitHub refused a merge: the account's permissions.
-review-merge-refused-permissions = お使いの GitHub アカウントには、このプルリクエストをマージする権限がありません。
+# Why the forge refused a merge: the account's permissions. $forge is github or gitlab.
+review-merge-refused-permissions = { $forge ->
+    [gitlab] お使いの GitLab アカウントには、このマージリクエストをマージする権限がありません。
+   *[other] お使いの GitHub アカウントには、このプルリクエストをマージする権限がありません。
+}
 
-# Why GitHub refused a merge: the merge queue.
-review-merge-refused-queue = マージキューがプルリクエストを拒否しました。
+# Why the forge refused a merge: the merge queue or train. $forge is github or gitlab.
+review-merge-refused-queue = { $forge ->
+    [gitlab] マージトレインがマージリクエストを拒否しました。
+   *[other] マージキューがプルリクエストを拒否しました。
+}
 
-# Why GitHub refused a merge: no known reason.
-review-merge-refused-other = GitHub がマージを拒否しました。理由は Ensemblr のログにあります。
+# Why the forge refused a merge: no known reason. $forge is github or gitlab.
+review-merge-refused-other = { $forge ->
+    [gitlab] GitLab がマージを拒否しました。理由は Ensemblr のログにあります。
+   *[other] GitHub がマージを拒否しました。理由は Ensemblr のログにあります。
+}
 
 # Why the remote refused a push: it has commits this branch hasn't.
 review-push-rejected-non-fast-forward = リモートに、このブランチにないコミットがあります。先にプルまたはリベースしてください。
@@ -317,3 +348,22 @@ review-push-rejected-protected = このブランチはリモートで保護さ�
 
 # Why the remote refused a push: no known reason.
 review-push-rejected-other = リモートがプッシュを拒否しました。理由は Ensemblr のログにあります。
+
+# The command that signs GitLab's CLI in to a host, shown in the command chip
+# wherever glab isn't signed in. $host is the GitLab host, such as gitlab.com.
+# Same as English.
+review-glab-sign-in = glab auth login --hostname { $host }
+
+# The command that signs GitLab's CLI in when the host isn't known.
+# Same as English.
+review-glab-sign-in-any = glab auth login
+
+# The menu item that runs the open on forge command. It is in the app's menus,
+# where no Project is chosen, so it names no forge.
+review-label-open-on-forge = フォージで開く
+
+# A toast: GitLab's CLI isn't installed or won't start.
+review-failure-glab-unavailable = GitLab CLI（glab）がインストールされていないか、起動できません。
+
+# A toast: GitLab's CLI failed.
+review-failure-glab = GitLab CLI が失敗しました。理由は Ensemblr のログにあります。

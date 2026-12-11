@@ -9,6 +9,7 @@
 //! - `repo`: the Repository panes' rows from a Project's layers (A);
 //! - `roles`: Delegation's roles, and the array with one given or taken.
 
+pub(crate) mod forge_row;
 pub(crate) mod panes;
 pub(crate) mod repo;
 pub(crate) mod roles;

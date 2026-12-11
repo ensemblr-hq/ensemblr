@@ -61,7 +61,7 @@ impl ChipClick {
             AttachmentKind::GithubIssue
             | AttachmentKind::PullRequest
             | AttachmentKind::GitlabIssue
-            | AttachmentKind::MergeRequest => Self::Browser, // shortcut: phase 28 words this
+            | AttachmentKind::MergeRequest => Self::Browser,
             AttachmentKind::Session => Self::Chat,
             AttachmentKind::Terminal => Self::Terminal,
         }
@@ -411,6 +411,14 @@ mod tests {
         );
         assert_eq!(
             ChipClick::of(AttachmentKind::PullRequest),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::GitlabIssue),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::MergeRequest),
             ChipClick::Browser
         );
         assert_eq!(

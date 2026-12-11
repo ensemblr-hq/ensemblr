@@ -23,8 +23,8 @@ notices-forked-from-head = 新しいブランチはこのブランチから始�
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = ベースブランチを取得できませんでした
-notices-forked-because-diverged = マージ済みの PR にないコミットがブランチにあります
-notices-forked-because-replay-conflicted = PR の先頭より後のコミットが新しいベースと競合しました
+notices-forked-because-diverged = マージ済みのプルリクエストまたはマージリクエストにないコミットがブランチにあります
+notices-forked-because-replay-conflicted = リクエストの先頭より後のコミットが新しいベースと競合しました
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = オフラインです

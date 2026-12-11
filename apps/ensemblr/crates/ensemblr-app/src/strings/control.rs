@@ -42,7 +42,7 @@ fn subject(asker: Asker) -> String {
     }
 }
 
-/// The card's title: "Claude Code wants to merge the pull request".
+/// The card's title: "Claude Code wants to merge the pull or merge request".
 pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
     let who = subject(asker);
     match kind {
@@ -274,7 +274,7 @@ mod tests {
         };
         assert_eq!(
             title(Asker::Tab(HarnessId::ClaudeCode), &write),
-            "Claude Code wants to merge the pull request"
+            "Claude Code wants to merge the pull or merge request"
         );
         assert_eq!(detail(&write), None);
         let unknown = ConfirmationKind::ControlWrite {

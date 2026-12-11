@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = 已在看板上移动工作区
 control-calls-set-workspace-status-attempt = 在看板上移动工作区
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = 正在合并拉取请求
+control-calls-merge-pull-request-pending = 正在合并拉取请求或合并请求
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = 已合并拉取请求
+control-calls-merge-pull-request-done = 已合并拉取请求或合并请求
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = 合并拉取请求
+control-calls-merge-pull-request-attempt = 合并拉取请求或合并请求
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = 正在读取工作区状态
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = 取消状态未知
 control-calls-cancellation-requested = 已请求取消作业
 
 # A pull request merge that was queued.
-control-calls-merge-queued = 拉取请求合并已进入队列
+control-calls-merge-queued = 拉取请求或合并请求的合并已进入队列
 
 # A job that failed.
 control-calls-job-failed = 作业失败

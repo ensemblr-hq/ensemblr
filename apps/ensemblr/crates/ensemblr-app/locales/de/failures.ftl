@@ -49,7 +49,7 @@ failures-workspace-busy = Dieser Workspace ist mit etwas anderem beschäftigt. V
 failures-no-live-workspace = Dieser Workspace hat keinen Worktree.
 failures-already-archived = Dieser Workspace ist schon archiviert.
 failures-not-archived = Dieser Workspace ist nicht archiviert.
-failures-not-merged = Der PR dieses Workspace ist nicht gemergt, daher gibt es nichts zum Fortsetzen.
+failures-not-merged = Der Pull- oder Merge-Request dieses Workspace ist nicht gemergt, daher gibt es nichts zum Fortsetzen.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Fortfahren würde nicht committete Änderungen an { $files } überschreiben. Committen oder verwerfen Sie sie und fahren Sie dann erneut fort.
 failures-capture-failed = Die Arbeit des Workspace konnte nicht gesichert werden, daher wurde nichts entfernt.
@@ -72,8 +72,17 @@ failures-path-exists = { $path } existiert schon.
 failures-settings-unparseable = { $path } lässt sich nicht lesen.
 failures-forbidden-place = { $path } gehört zu Ensemblr 0.2 oder Concierge.
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = Die GitHub-CLI gh ist nicht installiert oder nicht angemeldet.
-failures-gh-failed = Die GitHub-CLI ist fehlgeschlagen. Führen Sie gh auth status aus, um den Grund zu sehen.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] Die GitLab-CLI glab ist nicht installiert oder nicht angemeldet.
+   *[other] Die GitHub-CLI gh ist nicht installiert oder nicht angemeldet.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] Die GitLab-CLI ist fehlgeschlagen. Führen Sie glab auth status aus, um den Grund zu sehen.
+   *[other] Die GitHub-CLI ist fehlgeschlagen. Führen Sie gh auth status aus, um den Grund zu sehen.
+}
+# Toast: git, GitHub, branches and names.
 failures-git-failed = git ist fehlgeschlagen. Das Protokoll des Daemons enthält seine Ausgabe.
 failures-branch-not-found = Es gibt keinen Branch { $branch }.
 failures-branch-checked-out-workspace = { $branch } ist in einem anderen Workspace ausgecheckt.
@@ -83,8 +92,8 @@ failures-branch-exists = Ein Branch { $branch } existiert schon.
 failures-branch-pinned = { $branch } wurde nicht von diesem Workspace angelegt, daher behält er seinen Namen.
 failures-invalid-branch-name = { $branch } ist kein gültiger Branch-Name.
 failures-base-branch-missing = Das Projekt hat keinen Basis-Branch zum Starten.
-failures-pull-request-not-found = Es gibt keinen Pull Request #{ $number }.
-failures-pull-request-from-fork = Pull Request #{ $number } stammt aus einem Fork, den ein Workspace nicht übernehmen kann.
+failures-pull-request-not-found = Es gibt keinen Pull- oder Merge-Request #{ $number }.
+failures-pull-request-from-fork = Der Pull- oder Merge-Request #{ $number } stammt aus einem Fork, den ein Workspace nicht übernehmen kann.
 failures-issue-not-found = Es gibt kein Issue #{ $number }.
 failures-not-nameable = Agenten behalten den Namen bei, den Sie diesem Workspace gegeben haben.
 # Toast: why a name was refused.

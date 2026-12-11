@@ -98,13 +98,16 @@ impl DiagnosticsPane {
     fn checks(own: bool, cx: &App) -> AnyElement {
         let report = setup_report(cx);
         let rows: Vec<AnyElement> = match &report {
-            Some(report) => report
-                .checks
-                .iter()
-                .map(|check| {
-                    crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
-                })
-                .collect(),
+            Some(report) => crate::model::setup::shown(
+                report,
+                crate::state::prefs::Prefs::get(cx)
+                    .is_some_and(|prefs| prefs.setup.read(cx).has_gitlab_project(cx)),
+            )
+            .into_iter()
+            .map(|check| {
+                crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
+            })
+            .collect(),
             None => vec![
                 div()
                     .px_4()

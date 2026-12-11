@@ -7,7 +7,7 @@ agent-modes-afk = 자리 비움
 # What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
 agent-modes-plan-does = 파일을 읽고 계획을 세워요. 승인할 때까지 쓰기 작업을 하지 않아요.
 # What AFK does.
-agent-modes-afk-does = 확인 없이 작업하고 풀 리퀘스트를 열어요. 병합은 하지 않아요.
+agent-modes-afk-does = 확인 없이 작업하고 풀 리퀘스트나 병합 요청을 열어요. 병합은 하지 않아요.
 # The review bar while a plan waits.
 agent-modes-plan-ready-titled = 계획 검토 대기 · { $title }
 # Why the draft can't be sent while a plan waits, and what happens to it.

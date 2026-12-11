@@ -32,6 +32,15 @@ pub(crate) struct StartFix {
     pub(crate) way: Way,
 }
 
+/// Opens a Dock terminal in the selected Workspace with `command` typed in:
+/// a GitLab host's sign-in, which `glab` runs and the user answers.
+#[derive(Debug, Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = ensemblr, no_json)]
+pub(crate) struct RunInTerminal {
+    /// What to type, such as `glab auth login --hostname gitlab.com`.
+    pub(crate) command: String,
+}
+
 /// Ends `program`'s run, or clears it once it failed.
 #[derive(Debug, Clone, PartialEq, Eq, gpui::Action)]
 #[action(namespace = ensemblr, no_json)]
@@ -95,6 +104,12 @@ pub(crate) fn attach(root: Div, ctx: &Ctx) -> Div {
             let StartFix { program, kind, way } = action.clone();
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
                 setup.update(cx, |setup, cx| setup.start_fix(program, kind, way, cx));
+            }
+        })
+        .on_action(|action: &RunInTerminal, _, cx| {
+            let command = action.command.clone();
+            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+                setup.update(cx, |setup, cx| setup.run_in_terminal(command, cx));
             }
         })
         .on_action(|action: &StopFix, _, cx| {

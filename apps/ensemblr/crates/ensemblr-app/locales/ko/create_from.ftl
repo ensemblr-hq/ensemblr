@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
-# A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = 풀 리퀘스트
+# A tab's name. Case: pull-requests. $forge is github, gitlab or other; GitLab calls them merge requests.
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] 병합 요청
+   *[other] 풀 리퀘스트
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = 브랜치
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = 이슈 ID 또는 제목으로 검색
 # The list while the daemon is asked.
 create_from-loading = 불러오는 중…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = 검색에 맞는 풀 리퀘스트가 없어요.
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] 검색에 맞는 병합 요청이 없어요.
+   *[other] 검색에 맞는 풀 리퀘스트가 없어요.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = 열린 풀 리퀘스트가 없어요.
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] 열린 병합 요청이 없어요.
+   *[other] 열린 풀 리퀘스트가 없어요.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = 검색에 맞는 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,6 @@ create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이
 create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = 이 프로젝트에 GitHub 원격 저장소가 없어 풀 리퀘스트를 표시할 수 없어요.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = 모든 Linear 프로젝트
 # The destination Project button's tooltip.
@@ -39,7 +46,7 @@ create_from-create = 생성
 # The button that takes a branch over, its pull request with it.
 create_from-continue = 계속
 # See [`CONTINUE`].
-create_from-continue-tip = 이 브랜치에서 바로 작업해요. 브랜치의 풀 리퀘스트가 워크스페이스에 계속 연결돼요.
+create_from-continue-tip = 이 브랜치에서 바로 작업해요. 브랜치의 풀 리퀘스트나 병합 요청이 워크스페이스에 계속 연결돼요.
 # The button that opens the Workspace that has the branch.
 create_from-open = 열기
 # The button that cuts a new branch from the row's tip.
@@ -85,3 +92,6 @@ create_from-delete-locked = 잠긴 보관 워크스페이스가 { $locked }개 �
 create_from-delete = 저장소 삭제
 # The delete dialog's button when nothing can be done yet.
 create_from-close = 닫기
+
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = 이 프로젝트에 GitHub 또는 GitLab 원격 저장소가 없어 풀 리퀘스트나 병합 요청을 표시할 수 없어요.

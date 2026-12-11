@@ -41,10 +41,16 @@ fixes-working-finish-signing-in-to = Completa l’accesso a { $name } nel browse
 
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = Apre il programma di installazione dei Command Line Tools di Apple
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = Esegue la formula gh di Homebrew
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = Scarica gh dalle release di GitHub e ne verifica la firma
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] Esegue la formula glab di Homebrew
+   *[other] Esegue la formula gh di Homebrew
+}
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] Scarica glab dalle release di GitLab e ne verifica la firma
+   *[other] Scarica gh dalle release di GitHub e ne verifica la firma
+}
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = Esegue il cask { $cask } di Homebrew
 # The line under a way's buttons: Codex's own installer.
@@ -53,9 +59,18 @@ fixes-says-install-codex = Esegue il programma di installazione di OpenAI da cha
 fixes-says-install-claude-code = Esegue il programma di installazione di Anthropic da claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = Esegue il programma di installazione di { $harness }
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = Apre nel browser la pagina di accesso della CLI di GitHub
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] Apre nel browser la pagina di accesso della CLI di GitLab
+   *[other] Apre nel browser la pagina di accesso della CLI di GitHub
+}
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = Usa un account Anthropic Console invece di un abbonamento
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Apre nel browser la pagina di accesso di { $harness }
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = Accedi a { $host }
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = Apre un terminale con l’accesso di glab già digitato. Lì scegli il browser, un codice o un token.
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = Copia il comando ed eseguilo nel tuo terminale, oppure apri uno spazio di lavoro per eseguirlo qui.

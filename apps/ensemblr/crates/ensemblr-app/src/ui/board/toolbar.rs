@@ -368,7 +368,12 @@ fn issue_view_rows(
         next
     };
     let mut rows = rows.heading(said::SOURCE);
-    for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
+    for facet in [
+        SourceFacet::All,
+        SourceFacet::Linear,
+        SourceFacet::Github,
+        SourceFacet::Gitlab,
+    ] {
         rows = rows.row(row(
             said::source(facet).into(),
             filters.source == facet,
@@ -525,7 +530,6 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
     trackers::banners(app.trackers.backlog.freshness(), |source| match source {
         TrackerSource::Github { repo, project } | TrackerSource::Gitlab { repo, project } => {
             repo.clone().unwrap_or_else(|| {
-                // shortcut: phase 28 words this
                 store
                     .project(*project)
                     .map(|project| project.name.as_str().to_owned())
@@ -568,7 +572,6 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             .text_color(warning),
                     )
                     .child(div().min_w_0().truncate().child(said::banner(banner)))
-                    // gh's sign-in, ready to copy, at the banner's end.
                     .when(banner.problem == SourceProblem::GhNotAuthenticated, |row| {
                         row.child(ensemblr_ui::parts::command_chip(
                             ("board-banner-command", at),
@@ -576,6 +579,16 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             cx,
                         ))
                     })
+                    .when(
+                        banner.problem == SourceProblem::GlabNotAuthenticated,
+                        |row| {
+                            row.child(ensemblr_ui::parts::command_chip(
+                                ("board-banner-command", at),
+                                crate::strings::review::glab_sign_in(None),
+                                cx,
+                            ))
+                        },
+                    )
             }))
             .into_any_element(),
     )

@@ -19,13 +19,22 @@ review-said-pushed = Έγινε push του κλάδου.
 review-said-asked-commit-and-push = Ζητήθηκε από τον πράκτορα να κάνει commit και push.
 
 # A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = Ζητήθηκε από τον πράκτορα να ανοίξει πρόχειρο pull request.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] Ζητήθηκε από τον πράκτορα να ανοίξει πρόχειρο αίτημα συγχώνευσης.
+   *[other] Ζητήθηκε από τον πράκτορα να ανοίξει πρόχειρο pull request.
+}
 
 # A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = Ζητήθηκε από τον πράκτορα να ανοίξει το pull request.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] Ζητήθηκε από τον πράκτορα να ανοίξει το αίτημα συγχώνευσης.
+   *[other] Ζητήθηκε από τον πράκτορα να ανοίξει το pull request.
+}
 
 # A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = Ζητήθηκε από τον πράκτορα να ενημερώσει το pull request.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] Ζητήθηκε από τον πράκτορα να ενημερώσει το αίτημα συγχώνευσης.
+   *[other] Ζητήθηκε από τον πράκτορα να ενημερώσει το pull request.
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = Ζητήθηκε από τον πράκτορα να επιλύσει τις συγκρούσεις.

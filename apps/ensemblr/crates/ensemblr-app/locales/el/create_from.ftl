@@ -2,7 +2,10 @@
 
 # A tab's name. Case: pull-requests.
 # Same as English.
-create_from-tab-pull-requests = Pull requests
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] Αιτήματα συγχώνευσης
+   *[other] Pull requests
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = Κλάδοι
 # A tab's name. Case: issues.
@@ -16,9 +19,15 @@ create_from-search-issues = Αναζήτηση με αναγνωριστικό �
 # The list while the daemon is asked.
 create_from-loading = Φόρτωση…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = Κανένα pull request δεν ταιριάζει με την αναζήτησή σας.
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] Κανένα αίτημα συγχώνευσης δεν ταιριάζει με την αναζήτησή σας.
+   *[other] Κανένα pull request δεν ταιριάζει με την αναζήτησή σας.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = Δεν υπάρχουν ανοιχτά pull requests.
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] Δεν υπάρχουν ανοιχτά αιτήματα συγχώνευσης.
+   *[other] Δεν υπάρχουν ανοιχτά pull requests.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = Κανένας κλάδος δεν ταιριάζει με την αναζήτησή σας.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -29,8 +38,8 @@ create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που
 create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιριάζει με τα φίλτρα.
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub, γι' αυτό δεν έχει pull requests εδώ.
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub ή στο GitLab, επομένως δεν έχει εδώ pull requests ή αιτήματα συγχώνευσης.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = Όλα τα έργα Linear
 # The destination Project button's tooltip.
@@ -40,7 +49,7 @@ create_from-create = Δημιουργία
 # The button that takes a branch over, its pull request with it.
 create_from-continue = Συνέχεια
 # See [`CONTINUE`].
-create_from-continue-tip = Δουλέψτε στον ίδιο τον κλάδο. Το pull request του μένει με τον χώρο εργασίας.
+create_from-continue-tip = Δουλέψτε στον ίδιο τον κλάδο. Το pull request ή το αίτημα συγχώνευσής του μένει με τον χώρο εργασίας.
 # The button that opens the Workspace that has the branch.
 create_from-open = Άνοιγμα
 # The button that cuts a new branch from the row's tip.

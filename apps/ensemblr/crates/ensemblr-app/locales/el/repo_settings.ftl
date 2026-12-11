@@ -73,7 +73,23 @@ repo-settings-git-remote-hint = Το απομακρυσμένο αποθετήρ
 repo-settings-git-delete-branch = Διαγραφή του κλάδου κατά την αρχειοθέτηση
 repo-settings-git-delete-branch-hint = Η αρχειοθέτηση ενός χώρου εργασίας διαγράφει τον τοπικό κλάδο που δημιούργησε. Ο κλάδος στο απομακρυσμένο αποθετήριο μένει.
 repo-settings-git-archive-after-merge = Αρχειοθέτηση μετά το merge
-repo-settings-git-archive-after-merge-hint = Ένας χώρος εργασίας του οποίου το pull request γίνεται merge αρχειοθετείται.
+repo-settings-git-archive-after-merge-hint = Ένας χώρος εργασίας του οποίου το pull request ή το αίτημα συγχώνευσης γίνεται merge αρχειοθετείται.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = Πλατφόρμα
+repo-settings-git-forge-hint = Σε ποια πλατφόρμα βρίσκεται αυτό το αποθετήριο, όταν ο διακομιστής του δεν το δείχνει. Το GitLab Self-Managed χρειάζεται εδώ GitLab ή σύνδεση με glab.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Αυτόματα
+repo-settings-git-forge-auto-line = Αποφασίζεται από τον διακομιστή
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull requests, μέσω του gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Αιτήματα συγχώνευσης, μέσω του glab
+repo-settings-git-forge-none = Καμία
+repo-settings-git-forge-none-line = Χωρίς pull requests ή αιτήματα συγχώνευσης
+# The forge section's title in the Git pane.
+repo-settings-forge = Πλατφόρμα
 repo-settings-git-update-base = Ενημέρωση της βάσης μετά το merge
 repo-settings-git-update-base-hint = Ένα merge προωθεί με fast-forward τον τοπικό βασικό κλάδο. Αν έχει δικά του commits, μένει ως έχει.
 repo-settings-git-set-upstream = Ορισμός upstream στο push
@@ -232,8 +248,8 @@ repo-settings-prompts = Εντολές ενεργειών
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Αξιολόγηση κώδικα
 repo-settings-prompt-code-review-hint = Καθοδηγεί το κουμπί Αξιολόγηση.
-repo-settings-prompt-create-pr = Δημιουργία pull request
-repo-settings-prompt-create-pr-hint = Καθοδηγεί τη Δημιουργία pull request.
+repo-settings-prompt-create-pr = Δημιουργία pull request ή αιτήματος συγχώνευσης
+repo-settings-prompt-create-pr-hint = Καθοδηγεί τη Δημιουργία pull request ή αιτήματος συγχώνευσης.
 repo-settings-prompt-fix-errors = Διόρθωση σφαλμάτων
 repo-settings-prompt-fix-errors-hint = Καθοδηγεί τη Διόρθωση σφαλμάτων.
 repo-settings-prompt-resolve-conflicts = Επίλυση συγκρούσεων

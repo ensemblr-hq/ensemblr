@@ -552,7 +552,7 @@ fn a_filter_that_hides_every_issue_is_named_while_the_search_is_empty(cx: &mut T
             "AA".clone_into(&mut dialog.text);
             assert_eq!(
                 dialog.status(cx),
-                crate::strings::create_from::nothing(Tab::Issues, true)
+                crate::strings::create_from::nothing(Tab::Issues, true, None)
             );
         });
     });

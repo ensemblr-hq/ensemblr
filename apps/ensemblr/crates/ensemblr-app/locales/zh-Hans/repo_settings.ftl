@@ -67,7 +67,23 @@ repo-settings-git-remote-hint = 工作区从此远程仓库获取，也向其推
 repo-settings-git-delete-branch = 归档时删除分支
 repo-settings-git-delete-branch-hint = 归档工作区时，将删除其创建的本地分支，并保留远程分支。
 repo-settings-git-archive-after-merge = 合并后归档
-repo-settings-git-archive-after-merge-hint = 工作区的拉取请求合并后，自动归档该工作区。
+repo-settings-git-archive-after-merge-hint = 工作区的拉取请求或合并请求合并后，自动归档该工作区。
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = 代码托管平台
+repo-settings-git-forge-hint = 当主机地址无法判断时，此仓库所在的代码托管平台。自托管 GitLab 需要在此选择 GitLab，或已用 glab 登录。
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = 自动
+repo-settings-git-forge-auto-line = 根据主机判断
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = 拉取请求，通过 gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = 合并请求，通过 glab
+repo-settings-git-forge-none = 无
+repo-settings-git-forge-none-line = 没有拉取请求或合并请求
+# The forge section's title in the Git pane.
+repo-settings-forge = 代码托管平台
 repo-settings-git-update-base = 合并后更新基准分支
 repo-settings-git-update-base-hint = 合并后，快进本地基准分支。如果该分支有独立提交，则保留原样。
 repo-settings-git-set-upstream = 推送时设置上游分支
@@ -223,8 +239,8 @@ repo-settings-prompts = 操作提示词
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = 代码审查
 repo-settings-prompt-code-review-hint = 用于「审查」按钮。
-repo-settings-prompt-create-pr = 创建拉取请求
-repo-settings-prompt-create-pr-hint = 用于「创建拉取请求」。
+repo-settings-prompt-create-pr = 创建拉取请求或合并请求
+repo-settings-prompt-create-pr-hint = 用于「创建拉取请求或合并请求」。
 repo-settings-prompt-fix-errors = 修复错误
 repo-settings-prompt-fix-errors-hint = 用于「修复错误」。
 repo-settings-prompt-resolve-conflicts = 解决冲突

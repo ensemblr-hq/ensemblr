@@ -152,6 +152,36 @@ pub(crate) fn gh_sign_in() -> Fix {
     }
 }
 
+/// `glab`'s Install: Homebrew first when `brew`, else a link to GitLab's
+/// install page for the user to open.
+pub(crate) fn glab_install(brew: bool) -> Vec<Fix> {
+    let link = Fix::OpenUrl {
+        url: "https://gitlab.com/gitlab-org/cli#installation".to_owned(),
+    };
+    if brew {
+        vec![
+            Fix::Install {
+                program: Program::Glab,
+                ways: vec![step(Way::Homebrew, "brew install glab", "Homebrew")],
+                copy: "brew install glab".to_owned(),
+            },
+            link,
+        ]
+    } else {
+        vec![link]
+    }
+}
+
+/// `glab`'s Sign-in for `host`: a command the user runs in a terminal.
+pub(crate) fn glab_sign_in(host: &str) -> Fix {
+    let command = format!("glab auth login --hostname {host}");
+    Fix::SignIn {
+        program: Program::Glab,
+        ways: vec![step(Way::Terminal, &command, "glab")],
+        copy: command,
+    }
+}
+
 /// git missing.
 pub(crate) const fn missing() -> CheckState {
     CheckState::Failed(CheckProblem::GitMissing)
@@ -186,6 +216,46 @@ pub(crate) fn github(
         with(CheckId::Git, git, git_install()),
         with(CheckId::GhInstalled, installed, gh_install(brew)),
         with(CheckId::GhSignedIn, signed_in, gh_sign_in()),
+    ]
+}
+
+/// `glab` missing.
+pub(crate) const fn glab_missing() -> CheckState {
+    CheckState::Failed(CheckProblem::GlabMissing)
+}
+
+/// `glab` signed in to none of `hosts`.
+pub(crate) fn glab_signed_out(hosts: &[&str]) -> CheckState {
+    CheckState::Failed(CheckProblem::GlabSignedOut {
+        hosts: hosts.iter().map(|host| (*host).to_owned()).collect(),
+    })
+}
+
+/// The GitLab step's three checks in the states given, each failing one with
+/// the Fixes the daemon offers it: `glab`'s Sign-in once per host of `hosts`
+/// (`brew`: Homebrew is found).
+pub(crate) fn gitlab(
+    git: CheckState,
+    installed: CheckState,
+    signed_in: CheckState,
+    (brew, hosts): (bool, &[&str]),
+) -> Vec<Check> {
+    let with = |id, state: CheckState, fixes: Vec<Fix>| {
+        let fixes = if state == CheckState::Passed {
+            Vec::new()
+        } else {
+            fixes
+        };
+        check(id, state, Role::Needed, fixes)
+    };
+    vec![
+        with(CheckId::Git, git, vec![git_install()]),
+        with(CheckId::GlabInstalled, installed, glab_install(brew)),
+        with(
+            CheckId::GlabSignedIn,
+            signed_in,
+            hosts.iter().map(|host| glab_sign_in(host)).collect(),
+        ),
     ]
 }
 

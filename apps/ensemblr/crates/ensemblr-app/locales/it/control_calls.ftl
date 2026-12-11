@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = Spazio di lavoro spostato sulla bachec
 control-calls-set-workspace-status-attempt = spostare lo spazio di lavoro sulla bacheca
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = Merge della pull request in corso
+control-calls-merge-pull-request-pending = Merge della pull request o richiesta di merge in corso
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = Pull request unita
+control-calls-merge-pull-request-done = Pull request o richiesta di merge unita
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = unire la pull request
+control-calls-merge-pull-request-attempt = unire la pull request o richiesta di merge
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = Lettura stato dello spazio di lavoro
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = Esito dell’annullamento sconosciut
 control-calls-cancellation-requested = Annullamento del processo richiesto
 
 # A pull request merge that was queued.
-control-calls-merge-queued = Merge della pull request in coda
+control-calls-merge-queued = Merge della pull request o richiesta di merge in coda
 
 # A job that failed.
 control-calls-job-failed = Processo non riuscito

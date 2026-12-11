@@ -21,12 +21,13 @@ use ensemblr_client::{
     ContextUsage, DiscardPreview, DiscardScope, DiscardToken, FileMatch, FileRef, IndexState,
     SessionState, SessionSummary, WorkspacesEvent,
 };
-use ensemblr_core::review::merge::Blocker;
+use ensemblr_core::review::merge::{Blocker, GitlabMergePolicy, ProjectMergeMethod, SquashOption};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
+use gpui_component::WindowExt as _;
 
 pub(super) mod activity;
 
@@ -47,15 +48,70 @@ use crate::ui::review::dialogs::{DiscardDialog, MergeDialog};
 use crate::ui::review::file_search::FileSearch;
 use crate::ui::review::fixtures as data;
 
-/// Every review scene.
-pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
+/// A scene named `name` that `build` builds, at every size in both chromes.
+fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
+    Scene {
         name,
         sizes: &SIZES,
         chromes: Chromes::Both,
         build,
-    };
+    }
+}
+
+/// The review scenes for GitLab merge requests.
+fn gitlab_scenes() -> Vec<Scene> {
     vec![
+        scene("review-gitlab-checks-ready", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Ready))
+        }),
+        scene("review-gitlab-checks-running", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Checking))
+        }),
+        scene("review-gitlab-checks-failing", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_checks(PrPill::Failing))
+        }),
+        scene("review-gitlab-checks-warning-manual", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_warning_and_manual())
+        }),
+        scene("review-gitlab-checks-unknown-approvals", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_unknown_approvals())
+        }),
+        scene("review-gitlab-checks-awaiting-head", |c, w, cx| {
+            checks(c, w, cx, data::gitlab_awaiting_head())
+        }),
+        scene("review-gitlab-checks-glab-missing", |c, w, cx| {
+            checks(c, w, cx, data::glab_missing())
+        }),
+        scene("review-gitlab-checks-glab-signed-out", |c, w, cx| {
+            checks(c, w, cx, data::glab_signed_out())
+        }),
+        scene("pr-merge-gitlab-squash-default", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::DefaultOn, Vec::new())
+        }),
+        scene("pr-merge-gitlab-squash-always", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::Always, Vec::new())
+        }),
+        scene("pr-merge-gitlab-squash-never", |c, w, cx| {
+            merge_gitlab(c, w, cx, SquashOption::Never, Vec::new())
+        }),
+        scene("pr-merge-gitlab-blocked", |c, w, cx| {
+            merge_gitlab(
+                c,
+                w,
+                cx,
+                SquashOption::DefaultOff,
+                vec![Blocker::ChecksFailing {
+                    names: vec!["unit".to_owned()],
+                }],
+            )
+        }),
+        scene("pr-merge-gitlab-queued", merge_gitlab_queued),
+    ]
+}
+
+/// Every review scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    let mut scenes = vec![
         scene("review-agents", agents),
         scene("review-agents-closed", agents_closed),
         scene("review-agents-empty", agents_empty),
@@ -126,7 +182,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-discard", discard),
         scene("review-go-to-file", go_to_file),
         scene("review-go-to-file-no-match", go_to_file_no_match),
-    ]
+    ];
+    scenes.extend(gitlab_scenes());
+    scenes
 }
 
 /// Whether the sidebar and the right panel both fit at this width: below
@@ -678,6 +736,57 @@ fn merge(chrome: Chrome, w: &mut Window, cx: &mut App, blockers: Vec<Blocker>) -
     // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
         crate::ui::review::dialogs::show_merge(dialog, window, cx);
+    });
+    main.into()
+}
+
+/// The merge dialog of a GitLab merge request, its project's squash
+/// setting `squash`: no override, however the checks stand.
+fn merge_gitlab(
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+    squash: SquashOption,
+    blockers: Vec<Blocker>,
+) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
+    let pill = if blockers.is_empty() {
+        PrPill::Ready
+    } else {
+        PrPill::Failing
+    };
+    let checks = data::gitlab_checks(pill);
+    let policy = GitlabMergePolicy {
+        method: ProjectMergeMethod::FastForward,
+        squash,
+    };
+    let mut preview = crate::model::review::merge::testing::gitlab_preview(blockers, policy);
+    if let Some(pr) = &checks.pr {
+        preview.checks.clone_from(&pr.checks);
+    }
+    review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
+    let dialog = cx.new(|_| MergeDialog::showing(review, preview));
+    w.defer(cx, move |window, cx| {
+        crate::ui::review::dialogs::show_merge(dialog, window, cx);
+    });
+    main.into()
+}
+
+/// The toast a merge request queued for a merge train leaves.
+fn merge_gitlab_queued(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
+    review.update(cx, |review, cx| {
+        review.receive_checks(Box::new(data::gitlab_checks(PrPill::Ready)), cx);
+    });
+    let said = crate::strings::review::dialogs::merged_on(
+        &ensemblr_core::review::merge::MergeOutcome::Queued { number: 482 },
+        Some(ensemblr_core::forge::Forge::Gitlab),
+    );
+    w.defer(cx, move |window, cx| {
+        window.push_notification(
+            gpui_component::notification::Notification::success(said),
+            cx,
+        );
     });
     main.into()
 }

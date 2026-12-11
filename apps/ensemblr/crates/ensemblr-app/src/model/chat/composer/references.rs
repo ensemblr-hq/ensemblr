@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::{IssueInfo, PullRequestInfo, PullRequestState};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, IssueState, TrackerIssue};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, Source, Tracker};
@@ -52,16 +53,32 @@ pub(crate) enum ReferenceKind {
     LinearIssue,
     /// A GitHub issue.
     GithubIssue,
+    /// A GitLab issue.
+    GitlabIssue,
     /// A GitHub pull request, and where it stands.
     PullRequest(PullState),
+    /// A GitLab merge request, and where it stands.
+    MergeRequest(PullState),
 }
 
-/// A Tracker issue or a pull request, as a `#` row shows it.
+impl ReferenceKind {
+    /// The forge the row is of: `None` for Linear's issues, which have no
+    /// forge.
+    pub(crate) const fn forge(self) -> Option<Forge> {
+        match self {
+            Self::LinearIssue => None,
+            Self::GithubIssue | Self::PullRequest(_) => Some(Forge::Github),
+            Self::GitlabIssue | Self::MergeRequest(_) => Some(Forge::Gitlab),
+        }
+    }
+}
+
+/// A Tracker issue, pull request or merge request, as a `#` row shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Reference {
     /// What it is.
     pub(crate) kind: ReferenceKind,
-    /// `TSC-326`, or `#42`.
+    /// `TSC-326`, `#42` for an issue or a pull request, `!42` for a merge request.
     pub(crate) identifier: String,
     /// Its title.
     pub(crate) title: String,
@@ -84,7 +101,8 @@ impl Reference {
         Self {
             kind: match issue.key.source() {
                 IssueSource::Linear => ReferenceKind::LinearIssue,
-                IssueSource::Github | IssueSource::Gitlab => ReferenceKind::GithubIssue, // shortcut: phase 28 words this
+                IssueSource::Github => ReferenceKind::GithubIssue,
+                IssueSource::Gitlab => ReferenceKind::GitlabIssue,
             },
             identifier: issue.identifier.clone(),
             title: issue.title.clone(),
@@ -95,10 +113,14 @@ impl Reference {
         }
     }
 
-    /// `issue`'s row, one of the Project's GitHub issues.
+    /// `issue`'s row, one of the Project's forge issues: GitLab's when the
+    /// daemon says so, else GitHub's.
     fn of_github(issue: &IssueInfo) -> Self {
         Self {
-            kind: ReferenceKind::GithubIssue,
+            kind: match issue.forge {
+                Some(Forge::Gitlab) => ReferenceKind::GitlabIssue,
+                Some(Forge::Github) | None => ReferenceKind::GithubIssue,
+            },
             identifier: format!("#{}", issue.number),
             title: issue.title.clone(),
             url: issue.url.clone(),
@@ -112,7 +134,8 @@ impl Reference {
         }
     }
 
-    /// `pull`'s row. A closed draft is closed.
+    /// `pull`'s row, a merge request on GitLab, whose number reads `!42`. A
+    /// closed draft is closed.
     fn of_pull(pull: &PullRequestInfo) -> Self {
         let state = match (pull.state, pull.draft) {
             (PullRequestState::Merged, _) => PullState::Merged,
@@ -120,9 +143,13 @@ impl Reference {
             (PullRequestState::Open, true) => PullState::Draft,
             (PullRequestState::Open, false) => PullState::Open,
         };
+        let (kind, mark) = match pull.forge {
+            Some(Forge::Gitlab) => (ReferenceKind::MergeRequest(state), '!'),
+            Some(Forge::Github) | None => (ReferenceKind::PullRequest(state), '#'),
+        };
         Self {
-            kind: ReferenceKind::PullRequest(state),
-            identifier: format!("#{}", pull.number),
+            kind,
+            identifier: format!("{mark}{}", pull.number),
             title: pull.title.clone(),
             url: pull.url.clone(),
             organization: None,
@@ -131,23 +158,32 @@ impl Reference {
         }
     }
 
-    /// Its GitHub number: a pull request's or a GitHub issue's.
+    /// Its forge number: an issue's, a pull request's or a merge request's.
     pub(crate) fn number(&self) -> Option<&str> {
         match self.kind {
             ReferenceKind::LinearIssue => None,
-            ReferenceKind::GithubIssue | ReferenceKind::PullRequest(_) => {
-                self.identifier.strip_prefix('#')
-            }
+            ReferenceKind::GithubIssue
+            | ReferenceKind::GitlabIssue
+            | ReferenceKind::PullRequest(_)
+            | ReferenceKind::MergeRequest(_) => self
+                .identifier
+                .strip_prefix('#')
+                .or_else(|| self.identifier.strip_prefix('!')),
         }
     }
 
     /// What picking it attaches in place of the `#` word: a link to its
-    /// page, its chip named `TSC-326`, `#42`, or `PR #42`. The prompt
+    /// page, its chip named `TSC-326`, `#42`, `PR #42` or `MR !42`. The prompt
     /// gives the agent a Markdown link to follow (`message::block`).
     pub(crate) fn attachment(&self) -> Attachment {
         let (kind, name) = match self.kind {
             ReferenceKind::LinearIssue => (AttachmentKind::LinearIssue, self.identifier.clone()),
             ReferenceKind::GithubIssue => (AttachmentKind::GithubIssue, self.identifier.clone()),
+            ReferenceKind::GitlabIssue => (AttachmentKind::GitlabIssue, self.identifier.clone()),
+            ReferenceKind::MergeRequest(_) => (
+                AttachmentKind::MergeRequest,
+                format!("MR {}", self.identifier),
+            ),
             ReferenceKind::PullRequest(_) => (
                 AttachmentKind::PullRequest,
                 format!("PR {}", self.identifier),
@@ -163,8 +199,9 @@ impl Reference {
     }
 }
 
-/// The marks a link's chip and a `#` row show: Linear's, GitHub's open
-/// issue, a pull request (whose `#` row shows its state's instead).
+/// The marks a link's chip and a `#` row show: Linear's, an open forge
+/// issue (GitHub's and GitLab's share it), a pull or merge request (whose
+/// `#` row shows its state's instead).
 pub(crate) const LINEAR_MARK: &str = "icons/linear.svg";
 /// See [`LINEAR_MARK`].
 pub(crate) const ISSUE_MARK: &str = "icons/circle-dot.svg";
@@ -238,11 +275,12 @@ pub(crate) struct Own {
     pub(crate) issue: Option<Reference>,
 }
 
-/// The Workspace's pull request `number`, whose pill is `pill`: its page
-/// and title from the ones listed (`pulls`), else from `source` when
-/// the Workspace was made from it. `None` when neither has it.
+/// The Workspace's pull or merge request `number` on `forge`, whose pill is
+/// `pill`: its page and title from the ones listed (`pulls`), else from
+/// `source` when the Workspace was made from it. `None` when neither has it.
 pub(crate) fn own_pull(
     number: u64,
+    forge: Option<Forge>,
     pill: Option<PrPill>,
     source: Option<&Source>,
     pulls: &[PullRequestInfo],
@@ -259,9 +297,14 @@ pub(crate) fn own_pull(
             _ => return None,
         },
     };
+    let state = pill.map_or(PullState::Open, PullState::of_pill);
+    let (kind, mark) = match forge {
+        Some(Forge::Gitlab) => (ReferenceKind::MergeRequest(state), '!'),
+        Some(Forge::Github) | None => (ReferenceKind::PullRequest(state), '#'),
+    };
     Some(Reference {
-        kind: ReferenceKind::PullRequest(pill.map_or(PullState::Open, PullState::of_pill)),
-        identifier: format!("#{number}"),
+        kind,
+        identifier: format!("{mark}{number}"),
         title,
         url,
         organization: None,
@@ -282,9 +325,8 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
     };
     let (kind, identifier) = match tracker {
         Tracker::Linear(linked) => (ReferenceKind::LinearIssue, linked.identifier.clone()),
-        Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
-            (ReferenceKind::GithubIssue, format!("#{number}")) // shortcut: phase 28 words this
-        }
+        Tracker::Github { number } => (ReferenceKind::GithubIssue, format!("#{number}")),
+        Tracker::Gitlab { iid } => (ReferenceKind::GitlabIssue, format!("#{iid}")),
         Tracker::Other => return None,
     };
     Some(Reference {
@@ -402,12 +444,14 @@ fn each_once<'a>(candidates: impl Iterator<Item = Candidate<'a>>) -> Vec<Candida
 /// closed as completed), then pull requests: drafts, open, merged, closed.
 const fn standing(row: &Reference) -> u8 {
     match (row.kind, row.state) {
-        (ReferenceKind::PullRequest(state), _) => match state {
-            PullState::Draft => 6,
-            PullState::Open => 7,
-            PullState::Merged => 8,
-            PullState::Closed => 9,
-        },
+        (ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state), _) => {
+            match state {
+                PullState::Draft => 6,
+                PullState::Open => 7,
+                PullState::Merged => 8,
+                PullState::Closed => 9,
+            }
+        }
         (_, Some(IssueState::Triage)) => 0,
         (_, Some(IssueState::Backlog)) => 1,
         (_, Some(IssueState::Unstarted | IssueState::Open) | None) => 2,

@@ -450,7 +450,10 @@ fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothin
         parent_call: None,
     });
     let built = lines_of(&rows, None, &detail, &[]);
-    assert_eq!(kinds(&built), ["prompt", "tool:Merging pull request"]);
+    assert_eq!(
+        kinds(&built),
+        ["prompt", "tool:Merging pull or merge request"]
+    );
     let Entry::Tool(waiting) = &built.lines[1].entry else {
         unreachable!();
     };

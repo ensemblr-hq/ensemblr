@@ -6,6 +6,7 @@
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource, TrackersEvent};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, Person, TeamRef, TrackerIssue,
     TrackerKey,
@@ -37,6 +38,29 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("backlog-teams", teams),
         scene("backlog-refreshing", refreshing),
         scene("backlog-choose-repository", choose_repository),
+        scene("board-gitlab-backlog", |chrome, window, cx| {
+            gitlab(None, chrome, window, cx)
+        }),
+        scene("board-gitlab-banner-missing", |chrome, window, cx| {
+            gitlab(Some(SourceProblem::GlabMissing), chrome, window, cx)
+        }),
+        scene("board-gitlab-banner-signed-out", |chrome, window, cx| {
+            gitlab(
+                Some(SourceProblem::GlabNotAuthenticated),
+                chrome,
+                window,
+                cx,
+            )
+        }),
+        scene("board-gitlab-banner-rate-limited", |chrome, window, cx| {
+            gitlab(Some(SourceProblem::GlabRateLimited), chrome, window, cx)
+        }),
+        scene("board-gitlab-banner-failed", |chrome, window, cx| {
+            gitlab(Some(SourceProblem::GlabFailed), chrome, window, cx)
+        }),
+        scene("board-gitlab-issues-off", |chrome, window, cx| {
+            gitlab_issues_off(chrome, window, cx)
+        }),
     ]
 }
 
@@ -98,6 +122,65 @@ struct Held {
     refreshing: bool,
     /// The Projects, by name, numbered from 1.
     projects: &'static [&'static str],
+    /// The forge the first Project's source is on.
+    forge: Forge,
+    /// Why that source fails, when `failed`.
+    problem: SourceProblem,
+}
+
+/// GitLab issue `iid` of `gitlab.com/ensemblr-hq/ensemblr`, taken by
+/// Project 1; its identifier reads `#iid`.
+fn gitlab_issue(iid: u64, title: &str, priority: u8) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Gitlab {
+            repo: "gitlab.com/ensemblr-hq/ensemblr".to_owned(),
+            iid,
+        },
+        url: format!("https://gitlab.com/ensemblr-hq/ensemblr/-/issues/{iid}"),
+        ..issue(iid, title, priority)
+    }
+}
+
+/// The three GitLab issues the GitLab Backlog scenes hold.
+fn gitlab_issues() -> Vec<TrackerIssue> {
+    vec![
+        gitlab_issue(12, "Package the AppImage for aarch64", 1),
+        gitlab_issue(27, "Keep the Board responsive with 500 issues", 2),
+        gitlab_issue(41, "Show the pipeline of a merge request", 0),
+    ]
+}
+
+/// The Backlog of a GitLab Project: its issues, and the banner `problem`
+/// says when the source failed.
+fn gitlab(
+    problem: Option<SourceProblem>,
+    chrome: Chrome,
+    window_handle: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let held = Held {
+        issues: gitlab_issues(),
+        failed: problem.is_some(),
+        refreshing: false,
+        projects: &["ensemblr"],
+        forge: Forge::Gitlab,
+        problem: problem.unwrap_or(SourceProblem::GlabFailed),
+    };
+    window_holding(held, chrome, window_handle, cx).1.into()
+}
+
+/// A GitLab Project whose issues are off: the source answered with no
+/// issues, which is no failure, so no banner shows.
+fn gitlab_issues_off(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let held = Held {
+        issues: Vec::new(),
+        failed: false,
+        refreshing: false,
+        projects: &["ensemblr"],
+        forge: Forge::Gitlab,
+        problem: SourceProblem::GlabFailed,
+    };
+    window_holding(held, chrome, window_handle, cx).1.into()
 }
 
 /// The three GitHub issues every Backlog scene starts from.
@@ -132,6 +215,8 @@ fn window(
         failed,
         refreshing: false,
         projects: &["ensemblr"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
     };
     window_holding(held, chrome, window, cx)
 }
@@ -147,6 +232,8 @@ fn window_holding(
         failed,
         refreshing,
         projects,
+        forge,
+        problem,
     } = held;
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
@@ -167,15 +254,21 @@ fn window_holding(
             TrackersEvent::Resubscribed {
                 issues,
                 freshness: vec![SourceFreshness {
-                    source: TrackerSource::Github {
-                        project: project_id(1),
-                        repo: Some("ensemblr-hq/ensemblr".to_owned()),
+                    source: match forge {
+                        Forge::Github => TrackerSource::Github {
+                            project: project_id(1),
+                            repo: Some("ensemblr-hq/ensemblr".to_owned()),
+                        },
+                        Forge::Gitlab => TrackerSource::Gitlab {
+                            project: project_id(1),
+                            repo: Some("gitlab.com/ensemblr-hq/ensemblr".to_owned()),
+                        },
                     },
                     // A failing source last answered before it began to
                     // fail; a working one, two minutes before the clock.
                     fetched_at: Some(FROZEN - 60_000 * if failed { 4 } else { 2 }),
                     refreshing: false,
-                    failure: failed.then_some(SourceProblem::GhNotAuthenticated),
+                    failure: failed.then_some(problem),
                     failure_since: failed.then_some(FROZEN),
                 }],
             },
@@ -249,6 +342,8 @@ fn picker_at(
         failed: false,
         refreshing: false,
         projects: &["ensemblr", "website"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
     };
     let (app, main) = window_holding(held, chrome, window_handle, cx);
     app.update(cx, |app, cx| {
@@ -274,6 +369,8 @@ fn choose_repository(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -
         failed: false,
         refreshing: false,
         projects: &["ensemblr", "concierge", "website"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
     };
     let (app, main) = window_holding(held, chrome, window_handle, cx);
     window_handle.defer(cx, move |window, cx| {
@@ -289,6 +386,8 @@ pub(super) fn teams(chrome: Chrome, window_handle: &mut Window, cx: &mut App) ->
         failed: false,
         refreshing: false,
         projects: &["ensemblr"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
     };
     window_holding(held, chrome, window_handle, cx).1.into()
 }
@@ -301,6 +400,8 @@ fn refreshing(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyVi
         failed: false,
         refreshing: true,
         projects: &["ensemblr"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
     };
     window_holding(held, chrome, window_handle, cx).1.into()
 }

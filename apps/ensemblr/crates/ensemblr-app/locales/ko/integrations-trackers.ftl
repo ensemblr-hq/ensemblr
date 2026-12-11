@@ -44,14 +44,6 @@ integrations-trackers-updated-stale = 마지막으로 가져온 시점: { $ago }
 integrations-trackers-updated-fresh = 업데이트: { $ago }
 # One banner: the sources folded, and why they couldn't be read.
 integrations-trackers-banner-sources = 출처 { $count }개
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = gh가 설치되지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = gh에 로그인하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = GitHub에서 요청을 제한해 { $what } 읽기에 실패했어요. 나중에 다시 시도하세요. 마지막으로 가져온 이슈를 표시해요.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = gh 오류로 { $what } 읽기에 실패했어요. 자세한 원인은 로그를 확인하세요. 마지막으로 가져온 이슈를 표시해요.
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = Linear에서 응답하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
 # A priority's name, Linear's scale.
@@ -65,14 +57,12 @@ integrations-trackers-priority-low = 낮음
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 우선순위 없음
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 아직 이슈가 없어요. 설정에서 Linear에 연결하거나 GitHub 저장소를 추가하세요.
+integrations-trackers-no-trackers = 아직 이슈가 없어요. 설정에서 Linear에 연결하거나 GitHub 또는 GitLab 저장소를 추가하세요.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = Linear에서 열기
-# The card menu's.
-integrations-trackers-open-in-github = GitHub에서 열기
 # The card menu's.
 integrations-trackers-create-workspace = 이슈에서 워크스페이스 만들기…
 # The card menu's.
@@ -104,3 +94,37 @@ integrations-trackers-picker-count = 이슈 { $count }개
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = 이슈
+
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] glab이 설치되지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+   *[other] gh가 설치되지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] glab에 로그인하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+   *[other] gh에 로그인하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] GitLab에서 요청을 제한해 { $what } 읽기에 실패했어요. 나중에 다시 시도하세요. 마지막으로 가져온 이슈를 표시해요.
+   *[other] GitHub에서 요청을 제한해 { $what } 읽기에 실패했어요. 나중에 다시 시도하세요. 마지막으로 가져온 이슈를 표시해요.
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] glab 오류로 { $what } 읽기에 실패했어요. 자세한 원인은 로그를 확인하세요. 마지막으로 가져온 이슈를 표시해요.
+   *[other] gh 오류로 { $what } 읽기에 실패했어요. 자세한 원인은 로그를 확인하세요. 마지막으로 가져온 이슈를 표시해요.
+}
+
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] GitLab에서 열기
+   *[other] GitHub에서 열기
+}

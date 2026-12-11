@@ -64,3 +64,21 @@ copy-no-sign-ins = コピーするものはありません。
 
 # The Open in menu's note for a Workspace on another computer.
 copy-remote-note = お使いの SSH 設定で、SSH 経由で開きます。
+
+# Note under the GitLab row.
+copy-gitlab-note = 下のホストに glab が使うトークンをコピーします。そのホスト用に Ensemblr へ設定した GITLAB_TOKEN の場合もあります。このコンピューターには保存されません。
+
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = glab がブラウザ経由でサインインしている場合、そのトークンは数時間で期限切れになります。もう一方のコンピューターには更新トークンが渡らないためです。維持するには、そちらで glab auth login を実行してサインインしてください。
+
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = もう一方のコンピューターの環境に GITLAB_TOKEN がある場合は、コピーしたトークンより優先されます。
+
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = GitLab ホスト
+
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = gitlab.com のような GitLab ホストを入力してください。
+
+# The GitLab sign-in's name in the toast. $host is the host.
+copy-gitlab-named = GitLab（{ $host }）

@@ -3,6 +3,7 @@
 
 use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::activity::Mark;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_core::review::pr::{Check, CheckState};
 use ensemblr_ui::parts::Dense as _;
@@ -26,7 +27,7 @@ use self::details::details;
 use self::thread::{comment, github};
 use super::ChecksTab;
 use crate::command::review::ReviewCommand;
-use crate::model::review::checks::{ChecksRow, Fold, Section, tally};
+use crate::model::review::checks::{ChecksRow, Fold, Section, awaiting, forge_of, tally};
 use crate::state::review::ReviewState;
 use crate::strings::review::checks as words;
 use crate::ui::review::{commands, parts};
@@ -65,13 +66,23 @@ pub(super) fn row(
         ChecksRow::Editor => editor(inputs),
         ChecksRow::Fold(fold) => fold_row(tab, *fold, cx),
         ChecksRow::Heading(section) => heading(&review, *section, checks, view, cx),
-        ChecksRow::Check(index) => checks
-            .and_then(|checks| checks.pr.as_ref())
-            .and_then(|pr| pr.checks.get(*index))
+        ChecksRow::Check(index) | ChecksRow::Staged(index) => checks
+            .and_then(|checks| Some((checks, checks.pr.as_ref()?.checks.get(*index)?)))
             .map_or_else(
                 || gpui::Empty.into_any_element(),
-                |check| check_row(check, cx),
+                |(shown, check)| {
+                    let look = CheckLook {
+                        forge: forge_of(Some(shown)),
+                        previous: awaiting(shown),
+                        staged: matches!(row, ChecksRow::Staged(_)),
+                    };
+                    check_row(check, look, cx)
+                },
             ),
+        ChecksRow::Stage(label) => stage_heading(label, cx),
+        ChecksRow::Previous => parts::quiet(words::PREVIOUS_RUN, cx)
+            .text_small()
+            .into_any_element(),
         ChecksRow::Comment(index) => comment(tab, &review, view, *index, cx),
         ChecksRow::Github(index) => github(tab, &review, view, *index, cx),
         ChecksRow::Todo(index) => todo(&review, view, *index, cx),
@@ -83,7 +94,7 @@ pub(super) fn row(
         ChecksRow::Branch => branch(&review, checks, cx),
         ChecksRow::Conflict(index) => conflict(&review, checks, *index, cx),
         ChecksRow::Preview => preview(checks, cx),
-        ChecksRow::Empty(section) => parts::quiet(words::empty(*section), cx)
+        ChecksRow::Empty(section) => parts::quiet(words::empty(*section, forge_of(checks)), cx)
             .text_small()
             .into_any_element(),
     }
@@ -96,7 +107,7 @@ pub(super) fn row(
 /// view's own call.
 pub(super) fn button(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     cx: &App,
@@ -127,9 +138,17 @@ pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
     head::tools(&tab.read(cx).review, cx)
 }
 
-/// GitHub's mark before a check or a thread: a filled disc in the
-/// foreground with a branch cut out of it.
-pub(super) fn provider_mark(cx: &App) -> impl IntoElement {
+/// The forge's mark before a check or a thread: on GitHub a filled disc in
+/// the foreground with a branch cut out of it, on GitLab its own mark in
+/// the muted ink, and the neutral git mark where the forge isn't known.
+pub(super) fn provider_mark(forge: Option<Forge>, cx: &App) -> AnyElement {
+    if forge != Some(Forge::Github) {
+        return crate::ui::forge_mark::forge_icon(forge)
+            .size_3p5()
+            .flex_none()
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element();
+    }
     div()
         .flex_none()
         .size_3p5()
@@ -144,6 +163,7 @@ pub(super) fn provider_mark(cx: &App) -> impl IntoElement {
                 .size_2p5()
                 .text_color(cx.theme().background),
         )
+        .into_any_element()
 }
 
 /// A fold's count row: its chevron and how many it holds; a click, or
@@ -244,8 +264,22 @@ fn heading(
     }
 }
 
+/// A GitLab stage's heading over the checks that belong to it.
+fn stage_heading(stage: &str, cx: &App) -> AnyElement {
+    h_flex()
+        .h(px(parts::ROW))
+        .px_3()
+        .items_center()
+        .text_small()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(SharedString::from(stage.to_owned()))
+        .into_any_element()
+}
+
 /// A check's state as a 14 px mark: a tick, a cross, the turning mark
-/// while it runs, a slashed circle when skipped.
+/// while it runs, a warning triangle when it failed and may, a dashed
+/// circle while it waits to be started, a slashed circle when skipped.
 fn check_state(state: CheckState, cx: &App) -> AnyElement {
     let hues = ensemblr_ui::theme::hues(cx);
     let icon = |icon: Icon, color| icon.size_3p5().flex_none().text_color(color);
@@ -258,8 +292,13 @@ fn check_state(state: CheckState, cx: &App) -> AnyElement {
             .flex_none()
             .child(status_mark(Mark::Working, cx))
             .into_any_element(),
-        CheckState::Skipped | CheckState::Warning | CheckState::Manual => icon(
-            // shortcut: phase 28 words this
+        CheckState::Warning => {
+            icon(Icon::new(IconName::TriangleAlert), hues.attention).into_any_element()
+        }
+        CheckState::Manual => {
+            icon(Icon::new(IconName::Play), cx.theme().muted_foreground).into_any_element()
+        }
+        CheckState::Skipped => icon(
             Icon::default().path("icons/circle-slash.svg"),
             cx.theme().muted_foreground,
         )
@@ -267,9 +306,21 @@ fn check_state(state: CheckState, cx: &App) -> AnyElement {
     }
 }
 
-/// One check: its state, GitHub's mark, its name and workflow; a click
-/// opens its page when it has one.
-fn check_row(check: &Check, cx: &App) -> AnyElement {
+/// How a check row is drawn beyond the check itself.
+#[derive(Debug, Clone, Copy)]
+struct CheckLook {
+    /// The forge whose mark the row carries.
+    forge: Option<Forge>,
+    /// The forge still shows the head from before a push: the row is the
+    /// previous run's, dimmed.
+    previous: bool,
+    /// The row sits under its stage's heading, so it doesn't name it.
+    staged: bool,
+}
+
+/// One check: its state, the forge's mark, its name and workflow or stage;
+/// a click opens its page when it has one.
+fn check_row(check: &Check, look: CheckLook, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     h_flex()
         .id(SharedString::from(format!("check-row-{}", check.name)))
@@ -280,8 +331,9 @@ fn check_row(check: &Check, cx: &App) -> AnyElement {
         .gap_2()
         .rounded_md()
         .text_small()
+        .when(look.previous, |row| row.opacity(0.5))
         .child(check_state(check.state, cx))
-        .child(provider_mark(cx))
+        .child(provider_mark(look.forge, cx))
         .child(
             div()
                 .min_w_0()
@@ -289,14 +341,20 @@ fn check_row(check: &Check, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::MEDIUM)
                 .child(check.name.clone()),
         )
-        .children(check.workflow.clone().map(|workflow| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(muted)
-                .child(workflow)
-        }))
+        .children(
+            check
+                .workflow
+                .clone()
+                .filter(|_| !look.staged)
+                .map(|workflow| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(muted)
+                        .child(workflow)
+                }),
+        )
         .child(div().flex_1())
         .when_some(check.link.clone(), |row, link| {
             row.cursor_pointer()

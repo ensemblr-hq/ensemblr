@@ -57,7 +57,7 @@ failures-workspace-busy = 해당 워크스페이스에서 다른 작업이 진�
 failures-no-live-workspace = 해당 워크스페이스에 워크트리가 없어요.
 failures-already-archived = 해당 워크스페이스는 이미 보관됐어요.
 failures-not-archived = 해당 워크스페이스는 보관 상태가 아니에요.
-failures-not-merged = 해당 워크스페이스의 풀 리퀘스트가 병합되지 않아 이어서 작업할 수 없어요.
+failures-not-merged = 해당 워크스페이스의 풀 리퀘스트나 병합 요청이 병합되지 않아 이어서 작업할 수 없어요.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 계속하면 { $files }에 커밋하지 않은 변경 사항을 덮어쓰게 돼요. 먼저 변경 사항을 커밋하거나 폐기해 주세요.
 failures-capture-failed = 워크스페이스의 작업을 보관하지 못해 아무것도 제거하지 않았어요.
@@ -79,9 +79,6 @@ failures-path-exists = { $path } 경로가 이미 있어요.
 failures-settings-unparseable = { $path } 파일을 해석할 수 없어요.
 failures-forbidden-place = { $path } 경로는 Ensemblr 0.2 또는 Concierge에서 사용하고 있어요.
 
-# Toast: git, GitHub, branches and names.
-failures-gh-unavailable = GitHub CLI인 gh가 설치되어 있지 않거나 로그인되지 않았어요.
-failures-gh-failed = GitHub CLI가 실패했어요. gh auth status를 실행해 원인을 확인해 주세요.
 failures-git-failed = Git 명령이 실패했어요. 데몬 로그에서 출력을 볼 수 있어요.
 failures-branch-not-found = { $branch } 브랜치가 없어요.
 failures-branch-checked-out-workspace = { $branch } 브랜치는 다른 워크스페이스에 체크아웃되어 있어요.
@@ -91,8 +88,8 @@ failures-branch-exists = { $branch } 브랜치가 이미 있어요.
 failures-branch-pinned = { $branch } 브랜치는 이 워크스페이스에서 만든 것이 아니어서 이름을 유지해요.
 failures-invalid-branch-name = { $branch } 브랜치 이름이 올바르지 않아요.
 failures-base-branch-missing = 이 프로젝트에는 시작할 기준 브랜치가 없어요.
-failures-pull-request-not-found = #{ $number } 풀 리퀘스트를 찾을 수 없어요.
-failures-pull-request-from-fork = #{ $number } 풀 리퀘스트는 포크에서 만들어져 워크스페이스에서 가져올 수 없어요.
+failures-pull-request-not-found = #{ $number } 풀 리퀘스트 또는 병합 요청을 찾을 수 없어요.
+failures-pull-request-from-fork = #{ $number } 풀 리퀘스트 또는 병합 요청은 포크에서 만들어져 워크스페이스에서 가져올 수 없어요.
 failures-issue-not-found = #{ $number } 이슈를 찾을 수 없어요.
 failures-not-nameable = 사용자가 지정한 워크스페이스 이름은 에이전트가 변경하지 않아요.
 
@@ -131,3 +128,16 @@ failures-change-refused = { $harness } 하네스가 { $setting ->
     [thinking] 사고 수준
     *[permission] 권한 모드
     } 변경을 적용하지 못했어요.
+
+# Toast: git, GitHub, branches and names.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] GitLab CLI인 glab이 설치되어 있지 않거나 로그인되지 않았어요.
+   *[other] GitHub CLI인 gh가 설치되어 있지 않거나 로그인되지 않았어요.
+}
+
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] GitLab CLI가 실패했어요. glab auth status를 실행해 원인을 확인해 주세요.
+   *[other] GitHub CLI가 실패했어요. gh auth status를 실행해 원인을 확인해 주세요.
+}

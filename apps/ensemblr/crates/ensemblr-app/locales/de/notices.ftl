@@ -23,8 +23,8 @@ notices-forked-from-head = Der neue Branch startet von diesem und behält die bi
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = der Basis-Branch ließ sich nicht abrufen
-notices-forked-because-diverged = der Branch enthält Commits, die der gemergte PR nicht enthält
-notices-forked-because-replay-conflicted = die Commits nach dem Head des PR kollidierten mit der neuen Basis
+notices-forked-because-diverged = der Branch enthält Commits, die der gemergte Pull- oder Merge-Request nicht enthält
+notices-forked-because-replay-conflicted = die Commits nach dem Head des Requests kollidierten mit der neuen Basis
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = Sie sind offline

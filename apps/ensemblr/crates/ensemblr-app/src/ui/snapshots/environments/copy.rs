@@ -30,6 +30,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("environment-copy-settings", settings),
         scene("environment-copy-sign-in", sign_in),
+        scene("copy-sign-in-gitlab", sign_in_gitlab),
         scene("environment-open-in-remote", open_in_remote),
     ]
 }
@@ -57,28 +58,41 @@ fn settings(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     view
 }
 
-fn sign_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The sign-ins the dialog lists, `glab`'s for gitlab.com among them.
+fn what() -> Vec<What> {
+    vec![
+        What::Gh,
+        What::Glab {
+            host: "gitlab.com".to_owned(),
+        },
+        What::Linear,
+        What::Infisical {
+            account: InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(7)),
+            label: "Acme platform".to_owned(),
+        },
+    ]
+}
+
+/// The Copy sign-in dialog with the row at `chosen` picked.
+fn sign_in_at(chosen: usize, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (view, app) = on_pane(state(), Pane::Integrations, chrome, window, cx);
     window.defer(cx, move |window, cx| {
         if let Some(dialog) = copy_sign_in::open(&app, window, cx) {
-            dialog.update(cx, |dialog, cx| {
-                dialog.fixture(
-                    vec![
-                        What::Gh,
-                        What::Linear,
-                        What::Infisical {
-                            account: InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(7)),
-                            label: "Acme platform".to_owned(),
-                        },
-                    ],
-                    0,
-                    true,
-                    cx,
-                );
-            });
+            dialog.update(cx, |dialog, cx| dialog.fixture(what(), chosen, true, cx));
         }
     });
     view
+}
+
+/// The dialog with `gh` picked.
+fn sign_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    sign_in_at(0, chrome, window, cx)
+}
+
+/// The dialog with GitLab picked: the host field, and the notes on a browser
+/// sign-in's expiry and on the other computer's environment token.
+fn sign_in_gitlab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    sign_in_at(1, chrome, window, cx)
 }
 
 /// Three editors that can open a folder over SSH, a terminal and a file

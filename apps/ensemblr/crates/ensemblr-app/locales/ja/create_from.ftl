@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
-# A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = プルリクエスト
+# A tab's name. Case: pull-requests. $forge is github, gitlab or other; GitLab calls them merge requests.
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] マージリクエスト
+   *[other] プルリクエスト
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = ブランチ
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = 課題 ID またはタイトルで検索
 # The list while the daemon is asked.
 create_from-loading = 読み込み中…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = 検索に一致するプルリクエストはありません。
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] 検索に一致するマージリクエストはありません。
+   *[other] 検索に一致するプルリクエストはありません。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = オープン中のプルリクエストはありません。
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] オープン中のマージリクエストはありません。
+   *[other] オープン中のプルリクエストはありません。
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = 検索に一致するブランチはありません。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,6 @@ create_from-nothing-issues = このリポジトリには、条件に一致する
 create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = このプロジェクトには GitHub リモートがないため、ここにプルリクエストはありません。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = すべての Linear プロジェクト
 # The destination Project button's tooltip.
@@ -39,7 +46,7 @@ create_from-create = 作成
 # The button that takes a branch over, its pull request with it.
 create_from-continue = 続行
 # See [`CONTINUE`].
-create_from-continue-tip = このブランチ自体で作業します。そのプルリクエストはワークスペースに紐づいたままです。
+create_from-continue-tip = このブランチ自体で作業します。そのプルリクエストまたはマージリクエストはワークスペースに紐づいたままです。
 # The button that opens the Workspace that has the branch.
 create_from-open = 開く
 # The button that cuts a new branch from the row's tip.
@@ -89,3 +96,6 @@ create_from-delete-locked = { $locked ->
 create_from-delete = リポジトリを削除
 # The delete dialog's button when nothing can be done yet.
 create_from-close = 閉じる
+
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = このプロジェクトには GitHub または GitLab のリモートがないため、ここにはプルリクエストもマージリクエストもありません。

@@ -186,7 +186,6 @@ impl AppState {
             }
             Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
                 Some(LinkedIssue::Web {
-                    // shortcut: phase 28 words this
                     label: format!("#{number}"),
                     title: title.clone(),
                     url: url.clone(),

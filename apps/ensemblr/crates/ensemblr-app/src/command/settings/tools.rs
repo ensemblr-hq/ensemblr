@@ -2,7 +2,7 @@
 //! `config.json`, Open in and new Projects (phase 15, Builder B):
 //! `ShowPalette`, `RecheckSetup`, `CopyDiagnosticsBundle`,
 //! `OpenConfigFile`, `OpenInPrimary`, `OpenInMenu`, `OpenInTarget`,
-//! `CopyWorkspacePath`, `OpenGithubProject` and `QuickStartProject`. Each
+//! `CopyWorkspacePath`, `OpenGithubProject`, `OpenGitlabProject` and `QuickStartProject`. Each
 //! is attached only where `availability` calls it live.
 
 use ensemblr_client::settings::AppFacts;
@@ -15,8 +15,9 @@ use gpui_component::notification::Notification;
 use gpui_component::{Sizable as _, WindowExt as _};
 
 use super::{
-    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenGithubProject, OpenInMenu,
-    OpenInPrimary, OpenInTarget, QuickStartProject, RecheckSetup, SettingsCommand, ShowPalette, id,
+    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenGithubProject, OpenGitlabProject,
+    OpenInMenu, OpenInPrimary, OpenInTarget, QuickStartProject, RecheckSetup, SettingsCommand,
+    ShowPalette, id,
 };
 use crate::command::handlers::on;
 use crate::command::{Ctx, ShowMainWindow};
@@ -135,6 +136,15 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         cx.defer(move |cx| {
             in_window(cx, move |window, cx| {
                 projects::open_github(&app, window, cx);
+            });
+        });
+    });
+    let gitlab = app.clone();
+    cx.on_action(move |_: &OpenGitlabProject, cx| {
+        let app = gitlab.clone();
+        cx.defer(move |cx| {
+            in_window(cx, move |window, cx| {
+                projects::open_gitlab(&app, window, cx);
             });
         });
     });

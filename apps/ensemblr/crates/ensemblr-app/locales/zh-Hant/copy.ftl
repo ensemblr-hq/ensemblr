@@ -40,6 +40,18 @@ copy-sign-in-body = 請選擇 { $from } 上的登入資訊，以及要複製到�
 copy-what = 登入資訊
 # Note under the GitHub row.
 copy-github-note = 複製 gh 為 github.com 輸出的權杖，可能是在該電腦上為 Ensemblr 設定的 GH_TOKEN。此電腦不會儲存該權杖。
+# Note under the GitLab row.
+copy-gitlab-note = 複製 glab 為下方主機使用的權杖，可能是在該電腦上為 Ensemblr 設定的 GITLAB_TOKEN。此電腦不會儲存該權杖。
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = 如果 glab 是透過瀏覽器登入的，該權杖會在數小時內於另一台電腦上過期，而那台電腦不會取得更新權杖。請在那台電腦上執行 glab auth login 登入，以維持有效。
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = 另一台電腦環境中的 GITLAB_TOKEN 優先於複製的權杖。
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = GitLab 主機
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = 請輸入 GitLab 主機，例如 gitlab.com。
+# The GitLab sign-in's name in the toast. $host is the host.
+copy-gitlab-named = GitLab（{ $host }）
 # Note under the Linear row.
 copy-linear-note = 每部電腦都須個別登入 Linear。瀏覽器會在此電腦開啟，另一部電腦會取得專屬存取權。權杖不會被複製。
 # An Infisical row. $label names the Infisical sign-in.

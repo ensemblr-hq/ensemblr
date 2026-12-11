@@ -33,6 +33,7 @@ pub(crate) fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::OpenInTarget(_) => tr("settings-command-open-in-target"),
         SettingsCommand::CopyWorkspacePath => tr("settings-command-copy-path"),
         SettingsCommand::OpenGithubProject => tr("settings-command-open-github-project"),
+        SettingsCommand::OpenGitlabProject => tr("settings-command-open-gitlab-project"),
         SettingsCommand::QuickStartProject => tr("settings-command-quick-start"),
     }
 }
@@ -148,12 +149,10 @@ pub(crate) fn root_problem(problem: RootProblem) -> String {
 pub(crate) fn notice(notice: &SettingsNotice) -> String {
     match notice {
         SettingsNotice::PublishSkipped { reason } => match reason {
-            PublishProblem::GhMissing | PublishProblem::GlabMissing => {
-                tr("settings-notice-publish-gh-missing") // shortcut: phase 28 words this
-            }
-            PublishProblem::GhSignedOut | PublishProblem::GlabSignedOut => {
-                tr("settings-notice-publish-gh-signed-out") // shortcut: phase 28 words this
-            }
+            PublishProblem::GhMissing => tr("settings-notice-publish-gh-missing"),
+            PublishProblem::GlabMissing => tr("settings-notice-publish-glab-missing"),
+            PublishProblem::GhSignedOut => tr("settings-notice-publish-gh-signed-out"),
+            PublishProblem::GlabSignedOut => tr("settings-notice-publish-glab-signed-out"),
             PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused"),
             PublishProblem::Failed => tr("settings-notice-publish-failed"),
         }
@@ -163,4 +162,45 @@ pub(crate) fn notice(notice: &SettingsNotice) -> String {
             &[("count", (*count).into())],
         ),
     }
+}
+
+/// Open GitLab project's title.
+pub(crate) const GITLAB_TITLE: Msg = msg("settings-gitlab-title");
+/// The label above its address field.
+pub(crate) const GITLAB_ADDRESS: Msg = msg("settings-gitlab-address");
+/// Its address field's placeholder.
+pub(crate) const GITLAB_FILTER: Msg = msg("settings-gitlab-filter");
+/// The label above its host choice.
+pub(crate) const GITLAB_HOST: Msg = msg("settings-gitlab-host");
+/// The label above its list.
+pub(crate) const GITLAB_RECENT: Msg = msg("settings-gitlab-recent");
+/// What its list says when nothing matches.
+pub(crate) const GITLAB_NO_PROJECTS: Msg = msg("settings-gitlab-no-projects");
+/// The pill of an internal project.
+pub(crate) const GITLAB_INTERNAL: Msg = msg("settings-gitlab-internal");
+/// What its list says when `glab` isn't signed in.
+pub(crate) const GITLAB_SIGNED_OUT: Msg = msg("settings-gitlab-signed-out");
+/// Quick start: the label above the forge choice.
+pub(crate) const QUICK_START_FORGE: Msg = msg("settings-quick-start-forge");
+/// Quick start's owner label on GitLab.
+pub(crate) const QUICK_START_GITLAB_OWNER: Msg = msg("settings-quick-start-gitlab-owner");
+/// Quick start's owner select while GitLab is asked.
+pub(crate) const QUICK_START_GITLAB_LOADING: Msg = msg("settings-quick-start-gitlab-loading");
+/// Quick start's note when GitLab can't take the Project.
+pub(crate) const QUICK_START_GITLAB_LOCAL_ONLY: Msg = msg("settings-quick-start-gitlab-local-only");
+
+/// One entry of Quick start's forge menu: `forge` on `host`.
+pub(crate) fn forge_choice(forge: Option<ensemblr_core::forge::Forge>, host: &str) -> String {
+    tr_with(
+        "settings-forge-choice",
+        &[
+            crate::strings::forge::forge_arg(forge),
+            ("host", host.into()),
+        ],
+    )
+}
+
+/// A GitLab namespace the user owns, in the owner menu.
+pub(crate) fn gitlab_you(path: &str) -> String {
+    tr_with("settings-quick-start-gitlab-you", &[("path", path.into())])
 }

@@ -77,12 +77,17 @@ impl ComposerState {
             .get(&app.key(self.workspace))
             .and_then(|model| model.read(cx).detail())
             .map(|detail| &detail.source);
+        let forge = self
+            .project(cx)
+            .and_then(|project| app.store().project(project))
+            .and_then(|project| project.forge.as_ref())
+            .map(|info| info.forge);
         let pull = app
             .store()
             .workspace(self.workspace)
             .and_then(|workspace| Some((workspace.pr_number?, workspace.pr)))
             .and_then(|(number, pill)| {
-                composer::own_pull(number, pill, source, &self.lookup.found.pulls)
+                composer::own_pull(number, forge, pill, source, &self.lookup.found.pulls)
             });
         Own {
             pull,

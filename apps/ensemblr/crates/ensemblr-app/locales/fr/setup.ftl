@@ -9,8 +9,14 @@ setup-name-shell = Shell de connexion
 setup-name-keyring = Trousseau
 # Same as English.
 setup-name-git = Git
-setup-name-gh-installed = CLI GitHub
-setup-name-gh-signed-in = Connexion GitHub
+setup-name-forge-installed = { $forge ->
+    [gitlab] CLI GitLab
+   *[other] CLI GitHub
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] Connexion GitLab
+   *[other] Connexion GitHub
+}
 # Same as English.
 setup-name-linear = Linear
 
@@ -33,6 +39,7 @@ setup-word-keyring-unavailable = Ne répond pas
 setup-word-keyring-fallback = Dans un fichier
 setup-word-not-installed = Non installé
 setup-word-git-old = Trop ancien pour les worktree
+setup-word-too-old = Trop ancienne
 setup-word-not-signed-in = Non connecté
 setup-word-not-connected = Non connecté
 setup-word-linear-reconnect = Reconnexion requise
@@ -67,7 +74,11 @@ setup-passed-root = Ensemblr peut garder ses clones et ses espaces de travail ic
 setup-passed-shell = Le PATH de votre shell de connexion atteint tous les agents.
 setup-passed-keyring = Les secrets sont conservés dans le trousseau du système.
 setup-passed-installed = Installé.
-setup-passed-gh-signed-in = Connecté à github.com.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] Connecté à GitLab.
+   *[other] Connecté à github.com.
+}
 setup-passed-harness = Installé et connecté.
 setup-passed-linear = Connecté.
 
@@ -90,8 +101,20 @@ setup-problem-keyring-fallback = Les secrets sont conservés dans le propre fich
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } est plus ancien que { $major }.{ $minor } : un worktree enfant ne peut pas fusionner en retour.
 setup-problem-git-missing = Git n'est pas installé. Ensemblr en a besoin pour les espaces de travail.
-setup-problem-gh-missing = La CLI GitHub n'est pas installée. Les pull request ne fonctionneront pas sans elle.
-setup-problem-gh-signed-out = La CLI GitHub n'est pas connectée. Les pull request ne fonctionneront pas tant qu'elle ne l'est pas.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] La CLI GitLab, glab, n'est pas installée. Les demandes de fusion ne fonctionneront pas sans elle.
+   *[other] La CLI GitHub n'est pas installée. Les pull request ne fonctionneront pas sans elle.
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] La CLI GitLab n'est pas connectée. Les demandes de fusion ne fonctionneront pas tant qu'elle ne l'est pas.
+   *[other] La CLI GitHub n'est pas connectée. Les pull request ne fonctionneront pas tant qu'elle ne l'est pas.
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = La CLI GitLab n'est pas connectée à { $hosts }. Les demandes de fusion y ne fonctionneront pas tant qu'elle ne l'est pas.
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab est plus ancien que { $minimum }, la première version avec laquelle Ensemblr peut lire qui est connecté. Mettez-le à jour avec Homebrew ou depuis la page d'installation de GitLab.
 setup-problem-linear-not-connected = Aucun compte Linear n'est connecté.
 setup-problem-linear-reconnect = { $count ->
     [one] { $count } compte Linear doit se reconnecter.
@@ -144,6 +167,14 @@ setup-run-then-check = Exécutez ceci dans un terminal, puis choisissez « Vé
 setup-fact-version = Version { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = Connecté en tant que { $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $user } sur { $host }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, depuis { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $user } sur { $host }, depuis { $variable }
 
 # A size in bytes; $value is a whole number.
 setup-bytes-plain = { $value } octets

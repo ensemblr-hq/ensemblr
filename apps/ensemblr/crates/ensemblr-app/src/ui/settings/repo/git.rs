@@ -17,6 +17,7 @@ use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _, IntoElement, Render,
     SharedString, Subscription, Window,
 };
+use gpui::{ParentElement as _, Styled as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{
@@ -24,6 +25,7 @@ use super::{
     summarised_state, switch_picker, workspace_branch,
 };
 use crate::model::branch_picker;
+use crate::model::settings::forge_row::{self, ForgeRow};
 use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
@@ -60,12 +62,35 @@ const SECTIONS: [(Msg, &[RepoKey]); 4] = [
     (words::NEW_WORKSPACES, &[RepoKey::FilesToCopy]),
 ];
 
+/// What a scene or test hands the Git pane for its forge row, until the
+/// daemon sends the `git.forge` key.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) struct ForgeRowPreview(pub(crate) ForgeRow);
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl gpui::Global for ForgeRowPreview {}
+
+/// The forge row a scene or test set, if any.
+#[cfg(any(test, feature = "ui-snapshots"))]
+fn preview_forge(cx: &Context<'_, GitPane>) -> Option<ForgeRow> {
+    cx.try_global::<ForgeRowPreview>().map(|preview| preview.0)
+}
+
+/// The forge row of a build: none until the daemon sends the key.
+#[cfg(not(any(test, feature = "ui-snapshots")))]
+fn preview_forge(_: &Context<'_, GitPane>) -> Option<ForgeRow> {
+    None
+}
+
 /// The pane.
 pub(in super::super) struct GitPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<RepoKey, Entity<InputState>>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
+    /// The forge row's layers; `None` until the daemon sends the key, which
+    /// hides the row.
+    forge: Option<ForgeRow>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -102,6 +127,7 @@ impl GitPane {
             state,
             fields,
             open: BTreeSet::new(),
+            forge: preview_forge(cx),
             _subscriptions: subscriptions,
         };
         pane.sync(window, cx);
@@ -152,6 +178,68 @@ impl GitPane {
         };
         self.state
             .update(cx, |state, cx| state.set_personal(setting, cx));
+    }
+
+    /// The forge row: what is in effect and from where, over the picker of
+    /// the user's own choice.
+    fn forge_row(&self, row: ForgeRow, cx: &Context<'_, Self>) -> AnyElement {
+        let pending = self.state.read(cx).pending();
+        let (effective, provenance) = row.effective();
+        let summary = words::in_effect(words::forge_choice(effective).0, provenance);
+        let picks: Vec<Pick> = forge_row::CHOICES
+            .iter()
+            .map(|choice| {
+                let (label, line) = words::forge_choice(*choice);
+                Pick {
+                    label: label.into(),
+                    detail: line.into(),
+                    checked: row
+                        .personal
+                        .unwrap_or(ensemblr_core::forge::ForgeSetting::Auto)
+                        == *choice,
+                }
+            })
+            .collect();
+        let shown = words::forge_choice(row.personal.unwrap_or_default()).0;
+        let state = self.state.clone();
+        let this = cx.entity().downgrade();
+        let control = picker(
+            "git-forge",
+            SharedString::from(shown),
+            pending,
+            picks,
+            move |index, _, cx| {
+                let Some(choice) = forge_row::CHOICES.get(index).copied() else {
+                    return;
+                };
+                let kept = (choice != ensemblr_core::forge::ForgeSetting::Auto).then_some(choice);
+                state.update(cx, |state, cx| {
+                    state.set_personal(PersonalSetting::Forge(kept), cx);
+                });
+                let _gone = this.update(cx, |this, cx| {
+                    this.forge = this.forge.map(|row| ForgeRow {
+                        personal: kept,
+                        ..row
+                    });
+                    cx.notify();
+                });
+            },
+        )
+        .into_any_element();
+        let (label, description) = words::forge_row();
+        let control = gpui_component::v_flex()
+            .gap_1()
+            .child(ensemblr_ui::settings_parts::note_with_code(&summary, cx))
+            .child(control)
+            .into_any_element();
+        key_row(
+            label,
+            description,
+            control,
+            &summarised_state(pending),
+            None,
+            cx,
+        )
     }
 
     /// The control of `key`'s row.
@@ -292,6 +380,11 @@ impl Render for GitPane {
             let rows = keys.iter().map(|key| self.key(&view, *key, cx)).collect();
             section(title.get(), None, group(rows, cx), cx).into_any_element()
         }));
+        if let Some(forge) = self.forge {
+            let rows = vec![self.forge_row(forge, cx)];
+            sections
+                .push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
+        }
         column(sections)
     }
 }

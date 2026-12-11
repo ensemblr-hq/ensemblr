@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈 또는 풀 리퀘스트 첨부, / 명령, ! 셸
+chat-composer-placeholder = 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈, 풀 리퀘스트 또는 병합 요청 첨부, / 명령, ! 셸
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 독의 새 터미널에서 실행해요. 에이전트가 실행 내용을 지켜봐요.
@@ -46,10 +46,10 @@ chat-composer-storing = 첨부 중…
 chat-composer-no-tracker = 연결된 이슈 트래커 없음
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = 검색에 맞는 이슈나 풀 리퀘스트 없음
+chat-composer-no-issues = 검색에 맞는 이슈, 풀 리퀘스트 또는 병합 요청 없음
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = 이슈와 풀 리퀘스트 찾는 중…
+chat-composer-listing-issues = 이슈와 풀 리퀘스트, 병합 요청 찾는 중…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = 검색에 맞는 슬래시 명령 없음
@@ -147,22 +147,32 @@ chat-composer-show-terminal = 독에서 { $name } 보기
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = +{ $count }개 더
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = 닫힌 GitHub 이슈
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
 # A `#` row's tag for a Linear issue: its organization, a dot and its state as its team names it.
 # Same as English.
 chat-composer-linear-tag = { $organization } · { $state }
-# A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
-chat-composer-pull-request = 풀 리퀘스트
-chat-composer-pull-request-draft = 풀 리퀘스트 초안
-chat-composer-pull-request-merged = 병합된 풀 리퀘스트
-chat-composer-pull-request-closed = 닫힌 풀 리퀘스트
+# A `#` row's tag for a pull request (GitHub) or merge request (GitLab), which says its state in words as its mark does in shape. $forge is github, gitlab or other.
+chat-composer-pull-request = { $forge ->
+    [gitlab] 병합 요청
+   *[other] 풀 리퀘스트
+}
+# A `#` row's tag for a draft pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] 병합 요청 초안
+   *[other] 풀 리퀘스트 초안
+}
+# A `#` row's tag for a merged pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] 병합된 병합 요청
+   *[other] 병합된 풀 리퀘스트
+}
+# A `#` row's tag for a closed pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] 닫힌 병합 요청
+   *[other] 닫힌 풀 리퀘스트
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 chat-composer-tag-chat = 채팅
 chat-composer-tag-chat-closed = 닫힌 채팅
@@ -216,3 +226,17 @@ chat-composer-attach-summary = { $ago }에 저장한 '{ $title }' 요약 첨부
 chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence } ({ $reason })
+
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] 닫힌 GitHub 이슈
+    [gitlab] 닫힌 GitLab 이슈
+   *[other] 닫힌 이슈
+}
+
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] 이슈
+}

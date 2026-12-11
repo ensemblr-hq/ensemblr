@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Cette branche sert de référence au diff et de cible aux nouvelles pull request. Changer de branche de base laisse le worktree intact.
+base-picker-tip = Cette branche sert de référence au diff et de cible aux nouvelles pull request ou demandes de fusion. Changer de branche de base laisse le worktree intact.
 
 # What the search field searches.
 base-picker-search = Rechercher une branche dans laquelle fusionner

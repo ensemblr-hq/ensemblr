@@ -4,6 +4,7 @@
 //! (ADR 0148) or GitHub's icon. A drag to In progress creates a Workspace. A drag to
 //! Canceled dismisses the issue on this Machine.
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::menu::{Menu, Row};
@@ -18,7 +19,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::menu::ContextMenuExt as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
 use super::card::COMPACT_PITCH;
@@ -26,6 +27,7 @@ use crate::command::OpenWorkspace;
 use crate::model::board::CARD_MIN_HEIGHT;
 use crate::model::issue_mark::of_issue;
 use crate::strings::integrations::trackers as words;
+use crate::ui::forge_mark::forge_icon;
 
 /// An issue being dragged from the Backlog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,17 +57,17 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 }
 
 /// What leads a card's line: a Linear issue's state mark, the one the
-/// Linear view draws, or GitHub's icon.
+/// Linear view draws, or the forge's mark: GitHub's or GitLab's.
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
-    match issue.key.source() {
-        IssueSource::Linear => ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
-        IssueSource::Github | IssueSource::Gitlab => {
-            Icon::from(IconName::Github) // shortcut: phase 28 words this
-                .small()
-                .text_color(cx.theme().muted_foreground)
-                .into_any_element()
-        }
-    }
+    let forge = match issue.key.source() {
+        IssueSource::Linear => return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
+        IssueSource::Github => Forge::Github,
+        IssueSource::Gitlab => Forge::Gitlab,
+    };
+    forge_icon(Some(forge))
+        .small()
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element()
 }
 
 fn surface(face: &Face, cx: &App) -> gpui::Div {
@@ -293,8 +295,8 @@ fn issue_menu(
     let dismiss_app = app.clone();
     let dismiss_key = key.clone();
     let open_label = match source {
-        IssueSource::Linear => words::OPEN_IN_LINEAR,
-        IssueSource::Github | IssueSource::Gitlab => words::OPEN_IN_GITHUB, // shortcut: phase 28 words this
+        IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
+        IssueSource::Github | IssueSource::Gitlab => words::open_in_forge(source),
     };
     Menu::new()
         .row(

@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Βασικός κλάδος: με ποιον συγκρίνεται το diff και σε ποιον ανοίγει ένα νέο pull request. Η αλλαγή του δεν επηρεάζει το worktree.
+base-picker-tip = Βασικός κλάδος: με ποιον συγκρίνεται το diff και σε ποιον ανοίγει ένα νέο pull request ή αίτημα συγχώνευσης. Η αλλαγή του δεν επηρεάζει το worktree.
 
 # What the search field searches.
 base-picker-search = Αναζήτηση κλάδου για merge

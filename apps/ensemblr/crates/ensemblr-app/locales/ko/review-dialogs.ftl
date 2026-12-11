@@ -42,8 +42,12 @@ review-dialogs-merging = 병합 중…
 # The discard confirm while the discard runs.
 review-dialogs-discarding = 폐기 중…
 
-# The summary is on its way.
-review-dialogs-preparing = 병합 결과를 GitHub에 확인하는 중…
+# The summary is on its way. $forge is github, gitlab or other.
+review-dialogs-preparing = 병합 결과를 { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] 포지
+}에 확인하는 중…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 변경 사항을 폐기할 수 없음
@@ -57,8 +61,11 @@ review-dialogs-merge-failed-line = 병합을 준비할 수 없어요.
 # The files changed between the preview and the confirm.
 review-dialogs-stale = 이 창을 연 뒤 파일이 바뀌었어요. 지금 폐기하면 다음과 같이 바뀌어요.
 
-# The merge dialog's title. $number is the pull request's number.
-review-dialogs-merge-title = 풀 리퀘스트 #{ $number } 병합
+# The merge dialog's title. $number is the pull request's number, $forge is github, gitlab or other.
+review-dialogs-merge-title = { $forge ->
+    [gitlab] MR !{ $number } 병합
+   *[other] 풀 리퀘스트 #{ $number } 병합
+}
 
 # A merge method in the dialog: squash the commits into one.
 review-dialogs-method-squash = 스쿼시
@@ -90,8 +97,12 @@ review-dialogs-blocker-checks-failing = 실패한 검사: { $names }
 # Why a pull request can't merge: checks are still running. $count is how many.
 review-dialogs-blocker-checks-pending = 검사 { $count }개가 아직 실행 중이에요.
 
-# Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = 기준 브랜치와 충돌해 GitHub에서 병합할 수 없어요.
+# Why a pull request can't merge: it conflicts with its base. $forge is github, gitlab or other.
+review-dialogs-blocker-conflicts = { $forge ->
+    [gitlab] 대상 브랜치와 충돌해 GitLab에서 병합할 수 없어요.
+    [github] 기준 브랜치와 충돌해 GitHub에서 병합할 수 없어요.
+   *[other] 기준 브랜치와 충돌해 포지에서 병합할 수 없어요.
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = 열린 풀 리퀘스트가 아니에요.
@@ -126,11 +137,17 @@ review-dialogs-archive-yes = 워크스페이스를 보관해요.
 # The merge dialog's line: the Workspace stays open.
 review-dialogs-archive-no = 워크스페이스를 열어 둬요.
 
-# A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = #{ $number } 풀 리퀘스트를 병합 대기열에 추가했어요. 병합되면 나머지 작업이 진행돼요.
+# A toast: the pull request joined the merge queue. $number is its number, $forge is github, gitlab or other: GitLab calls it a merge train.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] !{ $number } 병합 요청이 병합 트레인에 들어갔어요. 병합되면 나머지 작업이 진행돼요.
+   *[other] #{ $number } 풀 리퀘스트를 병합 대기열에 추가했어요. 병합되면 나머지 작업이 진행돼요.
+}
 
-# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = #{ $number } 풀 리퀘스트를 병합했어요.
+# The first sentence of the toast after a merge. $number is the pull request's number, $forge is github, gitlab or other. Later sentences are appended after a space.
+review-dialogs-merged = { $forge ->
+    [gitlab] !{ $number }을(를) 병합했어요.
+   *[other] #{ $number }을(를) 병합했어요.
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = 연결된 이슈가 닫혔어요.
@@ -185,3 +202,19 @@ review-dialogs-running = 에이전트 { $count }개가 이 워크스페이스에
 
 # The discard dialog's confirm button. $count is the number of files.
 review-dialogs-discard-button = 파일 { $count }개 폐기
+
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] 병합 커밋
+    [semi-linear] 병합 커밋(먼저 리베이스)
+   *[fast-forward] 빨리 감기
+}
+
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = 커밋 스쿼시
+
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = 이 저장소는 항상 스쿼시해요.
+
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = 이 저장소는 스쿼시하지 않아요.

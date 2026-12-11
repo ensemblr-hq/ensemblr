@@ -10,8 +10,14 @@ setup-name-keyring = 密钥环
 # Same as English.
 setup-name-git = Git
 # Same as English.
-setup-name-gh-installed = GitHub CLI
-setup-name-gh-signed-in = GitHub 登录
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] GitLab 登录
+   *[other] GitHub 登录
+}
 # Same as English.
 setup-name-linear = Linear
 
@@ -34,6 +40,7 @@ setup-word-keyring-unavailable = 未响应
 setup-word-keyring-fallback = 保存在文件中
 setup-word-not-installed = 未安装
 setup-word-git-old = 版本过旧，不支持工作树
+setup-word-too-old = 版本过旧
 setup-word-not-signed-in = 未登录
 setup-word-not-connected = 未连接
 setup-word-linear-reconnect = 需要重新登录
@@ -68,7 +75,11 @@ setup-passed-root = Ensemblr 可以在这里保存克隆的仓库和工作区。
 setup-passed-shell = 每个智能体都能使用登录 Shell 的 PATH。
 setup-passed-keyring = 机密保存在系统密钥环中。
 setup-passed-installed = 已安装。
-setup-passed-gh-signed-in = 已登录 github.com。
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] 已登录 GitLab。
+   *[other] 已登录 github.com。
+}
 setup-passed-harness = 已安装并登录。
 setup-passed-linear = 已连接。
 
@@ -88,8 +99,20 @@ setup-problem-keyring-fallback = 按你的设置，机密保存在 Ensemblr 自�
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } 低于 { $major }.{ $minor }，无法将子工作树合并回根工作树。
 setup-problem-git-missing = 尚未安装 Git。Ensemblr 需要 Git 来管理工作区。
-setup-problem-gh-missing = 尚未安装 GitHub CLI，无法使用拉取请求功能。
-setup-problem-gh-signed-out = GitHub CLI 尚未登录，登录后才能使用拉取请求功能。
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] 尚未安装 GitLab CLI（glab），无法使用合并请求功能。
+   *[other] 尚未安装 GitHub CLI，无法使用拉取请求功能。
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] GitLab CLI 尚未登录，登录后才能使用合并请求功能。
+   *[other] GitHub CLI 尚未登录，登录后才能使用拉取请求功能。
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = GitLab CLI 尚未登录 { $hosts }，登录后才能在那里使用合并请求功能。
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab 的版本低于 { $minimum }，而这是 Ensemblr 能读取登录账户的最低版本。请用 Homebrew 或从 GitLab 的安装页面更新它。
 setup-problem-linear-not-connected = 尚未连接任何 Linear 账户。
 setup-problem-linear-reconnect = 有 { $count } 个 Linear 账户需要重新连接。
 setup-problem-timed-out = 10 秒内未收到响应。
@@ -138,6 +161,15 @@ setup-run-then-check = 请在终端中运行以下命令，然后选择「重新
 setup-fact-version = 版本 { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = 已登录：{ $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $host } 上的 { $user }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+# Same as English.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }，来自 { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $host } 上的 { $user }，来自 { $variable }
 
 # A size in bytes; $value is a whole number.
 setup-bytes-plain = { $value } 字节

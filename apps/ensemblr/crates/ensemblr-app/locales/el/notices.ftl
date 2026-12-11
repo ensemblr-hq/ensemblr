@@ -23,8 +23,8 @@ notices-forked-from-head = Ο νέος κλάδος ξεκινά από αυτό
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = ο βασικός κλάδος δεν ήταν δυνατό να ληφθεί
-notices-forked-because-diverged = ο κλάδος έχει commits που δεν περιέχει το συγχωνευμένο PR
-notices-forked-because-replay-conflicted = τα commits μετά την κορυφή του PR συγκρούστηκαν με τη νέα βάση
+notices-forked-because-diverged = ο κλάδος έχει commits που δεν περιέχει το συγχωνευμένο pull request ή αίτημα συγχώνευσης
+notices-forked-because-replay-conflicted = τα commits μετά την κορυφή του αιτήματος συγκρούστηκαν με τη νέα βάση
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = είστε εκτός σύνδεσης

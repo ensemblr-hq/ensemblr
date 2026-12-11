@@ -18,14 +18,23 @@ review-said-pushed = 已推送分支。
 # A toast: the agent was asked to commit and push.
 review-said-asked-commit-and-push = 已请智能体提交并推送。
 
-# A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = 已请智能体创建拉取请求草稿。
+# A toast: the agent was asked to open a draft pull request. $forge is github, gitlab or other.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] 已请智能体创建合并请求草稿。
+   *[other] 已请智能体创建拉取请求草稿。
+}
 
-# A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = 已请智能体创建拉取请求。
+# A toast: the agent was asked to open the pull request. $forge is github, gitlab or other.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] 已请智能体创建合并请求。
+   *[other] 已请智能体创建拉取请求。
+}
 
-# A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = 已请智能体更新拉取请求。
+# A toast: the agent was asked to update the pull request. $forge is github, gitlab or other.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] 已请智能体更新合并请求。
+   *[other] 已请智能体更新拉取请求。
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = 已请智能体解决冲突。

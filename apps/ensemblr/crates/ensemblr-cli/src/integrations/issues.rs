@@ -95,11 +95,11 @@ const fn said(problem: SourceProblem) -> &'static str {
         SourceProblem::GhMissing => "gh isn't installed",
         SourceProblem::GlabMissing => "glab isn't installed",
         SourceProblem::GhNotAuthenticated => "gh isn't signed in (run `gh auth login`)",
+        SourceProblem::GlabNotAuthenticated => "glab isn't signed in (run `glab auth login`)",
         SourceProblem::GhRateLimited => "GitHub is limiting requests",
+        SourceProblem::GlabRateLimited => "GitLab is limiting requests",
         SourceProblem::GhFailed => "gh failed",
         SourceProblem::GlabFailed => "glab failed",
-        SourceProblem::GlabNotAuthenticated => "glab isn't signed in (run `glab auth login`)",
-        SourceProblem::GlabRateLimited => "GitLab is limiting requests",
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
 }
@@ -147,6 +147,24 @@ mod tests {
         assert_eq!(
             failures(&[failed]),
             ["o/r couldn't be read: gh isn't signed in (run `gh auth login`)"]
+        );
+    }
+
+    #[test]
+    fn a_gitlab_source_names_glab() {
+        let failed = SourceFreshness {
+            source: TrackerSource::Gitlab {
+                project: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+                repo: Some("gitlab.com/g/p".to_owned()),
+            },
+            fetched_at: None,
+            refreshing: false,
+            failure: Some(SourceProblem::GlabNotAuthenticated),
+            failure_since: None,
+        };
+        assert_eq!(
+            failures(&[failed]),
+            ["gitlab.com/g/p couldn't be read: glab isn't signed in (run `glab auth login`)"]
         );
     }
 }

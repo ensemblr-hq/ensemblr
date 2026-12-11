@@ -11,8 +11,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
-use ensemblr_client::settings::{GhOwners, OwnerKind};
+#[cfg(any(test, feature = "ui-snapshots"))]
+use ensemblr_client::settings::GhOwners;
+use ensemblr_client::settings::{ForgeOwnerKind, ForgeOwners, ForgeTarget};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::forge::Forge;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
@@ -22,6 +25,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
     px,
 };
+use gpui_component::Selectable as _;
+use gpui_component::button::Button;
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
@@ -31,7 +36,7 @@ use gpui_component::{
     v_flex,
 };
 
-use super::owners::{OwnerChoice, choice};
+use super::owners::{OwnerChoice, Target, choice, from_gh, targets};
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, setup as words};
@@ -50,7 +55,11 @@ pub(crate) struct QuickStartDialog {
     env: EnvironmentId,
     name: Entity<InputState>,
     parent: Option<PathBuf>,
-    owners: Loaded<GhOwners>,
+    owners: Loaded<ForgeOwners>,
+    /// The forges the user is signed in to.
+    targets: Vec<Target>,
+    /// The one the Project is published to, an index into `targets`.
+    target: usize,
     /// The owner chosen in the picker.
     owner: Option<String>,
     menu: Option<(Entity<PopupMenu>, Subscription)>,
@@ -91,6 +100,12 @@ impl QuickStartDialog {
             name,
             parent: None,
             owners: Loaded::Loading,
+            targets: targets(
+                crate::state::prefs::Prefs::get(cx)
+                    .and_then(|prefs| prefs.setup.read(cx).report().cloned())
+                    .as_ref(),
+            ),
+            target: 0,
             owner: None,
             menu: None,
             owner_focus: cx.focus_handle(),
@@ -110,13 +125,22 @@ impl QuickStartDialog {
             self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
         };
-        let (asked, env) = (
-            io.run(async move { client.list_gh_owners().await }),
-            self.env,
-        );
+        let target = self.target();
+        let env = self.env;
+        let asked = io.run(async move {
+            match target.forge {
+                Forge::Github => client.list_gh_owners().await.map(|owners| from_gh(&owners)),
+                Forge::Gitlab => client.list_forge_owners(Forge::Gitlab, target.host).await,
+            }
+        });
+        let shown = self.target;
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| this.answered(env, answer, cx));
+            let _gone = this.update(cx, |this, cx| {
+                if this.target == shown {
+                    this.answered(env, answer, cx);
+                }
+            });
         })
         .detach();
     }
@@ -126,14 +150,14 @@ impl QuickStartDialog {
     pub(super) fn answered(
         &mut self,
         env: EnvironmentId,
-        answer: Result<GhOwners, ClientError>,
+        answer: Result<ForgeOwners, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
         if env != self.env {
             return;
         }
         match answer {
-            Ok(owners) => self.receive(owners, cx),
+            Ok(owners) => self.receive_forge(owners, cx),
             Err(error) => {
                 self.owners = Loaded::Failed(failures::of(&error));
                 cx.notify();
@@ -141,8 +165,45 @@ impl QuickStartDialog {
         }
     }
 
-    /// Takes the owners, as the daemon or a scene gives them.
-    pub(crate) fn receive(&mut self, owners: GhOwners, cx: &mut Context<'_, Self>) {
+    /// For a scene: signed in to GitHub and to `hosts` on GitLab, publishing
+    /// to the first of them, whose `owners` are in.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_gitlab(
+        &mut self,
+        hosts: &[&str],
+        owners: ForgeOwners,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.scene_online = true;
+        self.targets = std::iter::once(Target {
+            forge: Forge::Github,
+            host: "github.com".to_owned(),
+        })
+        .chain(hosts.iter().map(|host| Target {
+            forge: Forge::Gitlab,
+            host: (*host).to_owned(),
+        }))
+        .collect();
+        self.target = 1;
+        self.receive_forge(owners, cx);
+    }
+
+    /// The forge and host the Project is published to.
+    fn target(&self) -> Target {
+        self.targets.get(self.target).cloned().unwrap_or(Target {
+            forge: Forge::Github,
+            host: "github.com".to_owned(),
+        })
+    }
+
+    /// Takes GitHub's owners, as a scene gives them.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn receive(&mut self, owners: &GhOwners, cx: &mut Context<'_, Self>) {
+        self.receive_forge(from_gh(owners), cx);
+    }
+
+    /// Takes the owners of the chosen forge.
+    pub(crate) fn receive_forge(&mut self, owners: ForgeOwners, cx: &mut Context<'_, Self>) {
         self.owner = match choice(Some(&owners)) {
             OwnerChoice::Picker { selected, .. } => Some(selected),
             OwnerChoice::Hidden { owner } => owner,
@@ -191,14 +252,18 @@ impl QuickStartDialog {
         };
         let this = cx.entity().downgrade();
         let app = self.app.clone();
+        let forge = self.target().forge;
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             owners
                 .iter()
                 .fold(Menu::new(), |rows, owner| {
-                    let login = owner.login.clone();
-                    let label = match owner.kind {
-                        OwnerKind::User => words::owner_you(&owner.login),
-                        OwnerKind::Organization => owner.login.clone(),
+                    let login = owner.path.clone();
+                    let label = match (owner.kind, forge) {
+                        (ForgeOwnerKind::User, Forge::Github) => words::owner_you(&owner.path),
+                        (ForgeOwnerKind::User, Forge::Gitlab) => {
+                            crate::strings::settings::gitlab_you(&owner.path)
+                        }
+                        (ForgeOwnerKind::Group, _) => owner.path.clone(),
                     };
                     // A blocked owner's reason, beside its name in the muted ink.
                     let reason = owner.blocked.map(words::blocked);
@@ -208,7 +273,7 @@ impl QuickStartDialog {
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
-                                .child(owner_avatar(&app, &shown, px(OWNER_AVATAR), cx))
+                                .child(owner_mark(&app, forge, &shown, cx))
                                 .child(label.clone())
                                 .when_some(reason, |row, reason| {
                                     row.child(
@@ -219,7 +284,7 @@ impl QuickStartDialog {
                                     )
                                 })
                         })
-                        .checked(owner.login == selected)
+                        .checked(owner.path == selected)
                         .disabled(owner.blocked.is_some())
                         .on_click(move |_, _, cx| {
                             let _gone = this.update(cx, |this, cx| {
@@ -283,9 +348,14 @@ impl QuickStartDialog {
             return;
         };
         let (parent, owner) = (self.parent.clone(), self.owner.clone());
+        let target = self.target();
+        let forge = (target.forge == Forge::Gitlab).then_some(ForgeTarget {
+            forge: target.forge,
+            host: target.host,
+        });
         self.creating = true;
         cx.notify();
-        let asked = io.run(async move { client.create_project(name, parent, owner, None).await });
+        let asked = io.run(async move { client.create_project(name, parent, owner, forge).await });
         let handle = window.window_handle();
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {
@@ -328,7 +398,7 @@ impl QuickStartDialog {
     /// The owner select: the chosen owner's avatar and login, and a
     /// chevron, with the menu under it while open.
     fn owner_select(&self, selected: String, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let avatar = owner_avatar(&self.app, &selected, px(OWNER_AVATAR), cx);
+        let avatar = owner_mark(&self.app, self.target().forge, &selected, cx);
         let (ring, muted) = (cx.theme().ring, cx.theme().muted_foreground);
         let trigger = select_frame(cx)
             .id("owner")
@@ -381,6 +451,18 @@ impl QuickStartDialog {
     }
 }
 
+/// An owner's picture: its avatar on GitHub, GitLab's mark on GitLab, which
+/// has no avatar the app can ask for.
+fn owner_mark(app: &Entity<AppState>, forge: Forge, owner: &str, cx: &mut App) -> AnyElement {
+    match forge {
+        Forge::Github => owner_avatar(app, owner, px(OWNER_AVATAR), cx),
+        Forge::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab))
+            .size(px(16.))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+    }
+}
+
 /// The owner select's frame: an input's height, border and corners.
 fn select_frame(cx: &App) -> gpui::Div {
     let theme = cx.theme();
@@ -396,15 +478,65 @@ fn select_frame(cx: &App) -> gpui::Div {
 
 /// The owner select while `gh` is asked: the select's frame with a spinner
 /// in it, so the dialog keeps its height when the owners come.
-fn owners_loading(cx: &App) -> impl IntoElement {
+fn owners_loading(forge: Forge, cx: &App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     select_frame(cx)
         .text_color(muted)
         .child(Spinner::new().small().color(muted))
-        .child(div().text_body().child(words::OWNERS_LOADING))
+        .child(div().text_body().child(match forge {
+            Forge::Github => words::OWNERS_LOADING.get(),
+            Forge::Gitlab => crate::strings::settings::QUICK_START_GITLAB_LOADING.get(),
+        }))
 }
 
 impl QuickStartDialog {
+    /// The owner field's label: GitHub's owner or GitLab's group.
+    fn owner_label(&self) -> &'static str {
+        match self.target().forge {
+            Forge::Github => words::OWNER.get(),
+            Forge::Gitlab => crate::strings::settings::QUICK_START_GITLAB_OWNER.get(),
+        }
+    }
+
+    /// Publishes to the forge at `index` of the targets instead, and asks it
+    /// for its owners.
+    pub(crate) fn choose_target(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if self.creating || index == self.target || index >= self.targets.len() {
+            return;
+        }
+        self.target = index;
+        self.owner = None;
+        self.owners = Loaded::Loading;
+        self.load(cx);
+        cx.notify();
+    }
+
+    /// The choice of forge: one button per signed-in forge and host, shown
+    /// when there are two or more.
+    fn forge_field(&self, online: bool, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        (online && self.targets.len() > 1).then(|| {
+            let buttons = self.targets.iter().enumerate().map(|(at, target)| {
+                Button::new(("quick-start-forge", at))
+                    .outline()
+                    .h(px(CONTROL))
+                    .px_3()
+                    .icon(crate::ui::forge_mark::forge_icon(Some(target.forge)))
+                    .label(crate::strings::settings::forge_choice(
+                        Some(target.forge),
+                        &target.host,
+                    ))
+                    .selected(at == self.target)
+                    .disabled(self.creating)
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose_target(at, cx)))
+            });
+            field(
+                crate::strings::settings::QUICK_START_FORGE.get(),
+                h_flex().gap_2().flex_wrap().children(buttons),
+            )
+            .into_any_element()
+        })
+    }
+
     /// The choice of Environment to make the Project on, when there is one.
     fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let this = cx.entity().downgrade();
@@ -468,11 +600,12 @@ impl Render for QuickStartDialog {
         });
         let owner = match self.choice() {
             _ if !online => None,
-            _ if self.loading() => {
-                Some(field(words::OWNER.get(), owners_loading(cx)).into_any_element())
-            }
+            _ if self.loading() => Some(
+                field(self.owner_label(), owners_loading(self.target().forge, cx))
+                    .into_any_element(),
+            ),
             OwnerChoice::Picker { selected, .. } => {
-                Some(field(words::OWNER.get(), self.owner_select(selected, cx)).into_any_element())
+                Some(field(self.owner_label(), self.owner_select(selected, cx)).into_any_element())
             }
             OwnerChoice::Hidden { owner: None } => Some(
                 div()
@@ -480,7 +613,12 @@ impl Render for QuickStartDialog {
                     .text_color(muted)
                     .child(match &self.owners {
                         Loaded::Failed(why) => gpui::SharedString::from(words::kept_local(why)),
-                        _ => gpui::SharedString::from(words::LOCAL_ONLY),
+                        _ => gpui::SharedString::from(match self.target().forge {
+                            Forge::Github => words::LOCAL_ONLY.get(),
+                            Forge::Gitlab => {
+                                crate::strings::settings::QUICK_START_GITLAB_LOCAL_ONLY.get()
+                            }
+                        }),
                     })
                     .into_any_element(),
             ),
@@ -504,6 +642,7 @@ impl Render for QuickStartDialog {
                     .h(px(CONTROL))
                     .disabled(self.creating),
             ))
+            .children(self.forge_field(online, cx))
             .children(owner)
             .child(field(
                 words::PARENT.get(),
@@ -548,5 +687,39 @@ impl QuickStartDialog {
             }),
             cx,
         )
+    }
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::state::app::AppState;
+    use crate::ui::projects::{show_quick_start, testing_gitlab_owners};
+
+    #[gpui::test]
+    fn choosing_the_gitlab_forge_asks_for_its_groups_and_labels_them(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+        let dialog = window.update(|window, cx| show_quick_start(&app, window, cx));
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, cx| {
+                dialog.as_gitlab(&["gitlab.com"], testing_gitlab_owners(), cx);
+            });
+            let dialog = dialog.read(cx);
+            assert_eq!(dialog.owner.as_deref(), Some("acme/platform"));
+            assert_eq!(dialog.owner_label(), "GitLab group");
+        });
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, cx| dialog.choose_target(0, cx));
+            let dialog = dialog.read(cx);
+            assert_eq!(dialog.owner_label(), "GitHub owner");
+            assert!(dialog.owner.is_none());
+        });
     }
 }

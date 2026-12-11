@@ -49,6 +49,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("repo-environment", environment),
         scene("repo-git", git),
+        scene("settings-gitlab-forge-row", forge_row),
         scene("repo-scripts", scripts),
         scene("repo-settings-file", settings_file),
         scene("repo-actions", actions),
@@ -70,7 +71,26 @@ fn environment(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The Git pane with the forge row: GitLab chosen by the user, GitHub
+/// committed, so the committed value wins and the user's own one is shadowed.
+fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(crate::ui::settings::repo::git::ForgeRowPreview(
+        crate::model::settings::forge_row::ForgeRow {
+            committed: Some(ensemblr_core::forge::ForgeSetting::Gitlab),
+            personal: Some(ensemblr_core::forge::ForgeSetting::Github),
+        },
+    ));
+    git_pane(chrome, window, cx)
+}
+
 fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    if cx.has_global::<crate::ui::settings::repo::git::ForgeRowPreview>() {
+        cx.remove_global::<crate::ui::settings::repo::git::ForgeRowPreview>();
+    }
+    git_pane(chrome, window, cx)
+}
+
+fn git_pane(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     framed(
         Pane::RepoGit,
         crowded(),

@@ -35,13 +35,13 @@ use crate::ui::avatar::owner_avatar;
 use crate::ui::setup::{PillTone, pill};
 
 /// A repository's row.
-const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
+pub(super) const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The most rows the list shows, each whole, when the window has room.
-const VISIBLE: f32 = 4.;
+pub(super) const VISIBLE: f32 = 4.;
 
 /// The avatar in a row.
-const AVATAR: f32 = 28.;
+pub(super) const AVATAR: f32 = 28.;
 
 /// A log line's height, in the mono font at 12 pixels.
 const LOG_LINE: f32 = ensemblr_ui::type_ramp::SMALL.line;
@@ -50,13 +50,13 @@ const LOG_LINE: f32 = ensemblr_ui::type_ramp::SMALL.line;
 const LOG_ROWS: f32 = 5.;
 
 /// The log's height: its lines, its padding and its border.
-const LOG_HEIGHT: f32 = LOG_LINE * LOG_ROWS + 18.;
+pub(super) const LOG_HEIGHT: f32 = LOG_LINE * LOG_ROWS + 18.;
 
 /// The most log lines kept; git's own are a few dozen.
-const LOG_MAX: usize = 500;
+pub(super) const LOG_MAX: usize = 500;
 
 /// What a clone hands back while it runs.
-enum Cloned {
+pub(super) enum Cloned {
     /// A line of its log.
     Line(CloneLine),
     /// How it ended.
@@ -505,6 +505,13 @@ impl GithubDialog {
     /// in red, kept scrolled to the end. The padding sits outside the part
     /// that scrolls, which is whole rows tall, so no row shows cut in half.
     fn log_box(&self, cx: &App) -> AnyElement {
+        log_box(&self.log, &self.log_scroll, cx)
+    }
+}
+
+/// The clone's log box: `log`'s lines, kept scrolled by `scroll`.
+pub(super) fn log_box(log: &[CloneLine], scroll: &ScrollHandle, cx: &App) -> AnyElement {
+    {
         let theme = cx.theme();
         div()
             .w_full()
@@ -521,8 +528,8 @@ impl GithubDialog {
                     .w_full()
                     .h(px(LOG_LINE * LOG_ROWS))
                     .overflow_y_scroll()
-                    .track_scroll(&self.log_scroll)
-                    .children(self.log.iter().map(|line| {
+                    .track_scroll(scroll)
+                    .children(log.iter().map(|line| {
                         div()
                             .w_full()
                             .h(px(LOG_LINE))
@@ -543,7 +550,7 @@ impl GithubDialog {
 /// A finished clone, whether or not its dialog is still `shown`: the
 /// Project's first Workspace opens; a failure the closed dialog can't show
 /// becomes a toast.
-fn opened(
+pub(super) fn opened(
     app: &Entity<AppState>,
     env: EnvironmentId,
     done: Result<ProjectInfo, ClientError>,
@@ -677,7 +684,7 @@ impl GithubDialog {
 
 /// One line where the list goes: loading, a failure, nothing.
 /// The list's empty state: a branch mark over one centred line.
-fn empty_state(text: &str, cx: &App) -> AnyElement {
+pub(super) fn empty_state(text: &str, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     v_flex()
         .debug_selector(|| "github-empty".to_owned())
@@ -702,7 +709,7 @@ fn empty_state(text: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn status(text: &str, cx: &App) -> AnyElement {
+pub(super) fn status(text: &str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW))
         .px_2()

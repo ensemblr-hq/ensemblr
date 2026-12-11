@@ -16,6 +16,9 @@ integrations-trackers-source-linear = Linear
 # The source facet's choices. Case: github.
 # Same as English.
 integrations-trackers-source-github = GitHub
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
 # The sort's choices. Case: priority.
 integrations-trackers-sort-priority = Priorité
 # The sort's choices. Case: updated.
@@ -46,14 +49,26 @@ integrations-trackers-updated-fresh = Actualisé { $ago }
 # One banner: the sources folded, and why they couldn't be read.
 # Same as English.
 integrations-trackers-banner-sources = { $count } sources
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = Impossible de lire { $what } : gh n'est pas installé. Affichage des derniers tickets récupérés.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = Impossible de lire { $what } : gh n'est pas connecté. Affichage des derniers tickets récupérés.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = Impossible de lire { $what } : GitHub limite les requêtes. Réessayez plus tard. Affichage des derniers tickets récupérés.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = Impossible de lire { $what } : gh a échoué. Son journal en donne la raison. Affichage des derniers tickets récupérés.
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] Impossible de lire { $what } : glab n'est pas installé. Affichage des derniers tickets récupérés.
+   *[other] Impossible de lire { $what } : gh n'est pas installé. Affichage des derniers tickets récupérés.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] Impossible de lire { $what } : glab n'est pas connecté. Affichage des derniers tickets récupérés.
+   *[other] Impossible de lire { $what } : gh n'est pas connecté. Affichage des derniers tickets récupérés.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] Impossible de lire { $what } : GitLab limite les requêtes. Réessayez plus tard. Affichage des derniers tickets récupérés.
+   *[other] Impossible de lire { $what } : GitHub limite les requêtes. Réessayez plus tard. Affichage des derniers tickets récupérés.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] Impossible de lire { $what } : glab a échoué. Son journal en donne la raison. Affichage des derniers tickets récupérés.
+   *[other] Impossible de lire { $what } : gh a échoué. Son journal en donne la raison. Affichage des derniers tickets récupérés.
+}
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = Impossible de lire { $what } : Linear n'a pas répondu. Affichage des derniers tickets récupérés.
 # A priority's name, Linear's scale.
@@ -67,14 +82,17 @@ integrations-trackers-priority-low = Basse
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Sans priorité
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Aucun ticket pour l'instant. Connectez Linear dans les réglages, ou ajoutez un dépôt GitHub.
+integrations-trackers-no-trackers = Aucun ticket pour l'instant. Connectez Linear dans les réglages, ou ajoutez un dépôt GitHub ou GitLab.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = Ouvrir dans Linear
-# The card menu's.
-integrations-trackers-open-in-github = Ouvrir dans GitHub
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] Ouvrir dans GitLab
+   *[other] Ouvrir dans GitHub
+}
 # The card menu's.
 integrations-trackers-create-workspace = Créer un espace de travail depuis le ticket…
 # The card menu's.

@@ -23,8 +23,8 @@ notices-forked-from-head = La rama nueva parte de esta y conserva la base anteri
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = no se pudo obtener la rama base
-notices-forked-because-diverged = la rama contiene commits que faltan en la PR fusionada
-notices-forked-because-replay-conflicted = los commits posteriores al último commit de la PR entraron en conflicto con la nueva base
+notices-forked-because-diverged = la rama contiene commits que faltan en la pull request o solicitud de fusión ya fusionada
+notices-forked-because-replay-conflicted = los commits posteriores al último commit de la solicitud entraron en conflicto con la nueva base
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = no tienes conexión

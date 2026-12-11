@@ -61,3 +61,21 @@ copy-no-sign-ins = 복사할 항목이 없어요.
 
 # The Open in menu's note for a Workspace on another computer.
 copy-remote-note = 사용자의 SSH 설정으로 SSH 연결을 열어요.
+
+# Note under the GitLab row.
+copy-gitlab-note = 아래 호스트에 glab이 사용하는 토큰을 복사해요. 해당 호스트용으로 Ensemblr에 설정한 GITLAB_TOKEN일 수도 있어요. 이 컴퓨터에는 저장되지 않아요.
+
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = glab이 브라우저로 로그인했다면 그 토큰은 몇 시간 안에 만료돼요. 다른 컴퓨터는 갱신 토큰을 받지 못하기 때문이에요. 유지하려면 그 컴퓨터에서 glab auth login으로 로그인하세요.
+
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = 다른 컴퓨터의 환경에 GITLAB_TOKEN이 있으면 복사한 토큰보다 우선해요.
+
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = GitLab 호스트
+
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = gitlab.com 같은 GitLab 호스트를 입력하세요.
+
+# The GitLab sign-in's name in the toast. $host is the host.
+copy-gitlab-named = GitLab({ $host })

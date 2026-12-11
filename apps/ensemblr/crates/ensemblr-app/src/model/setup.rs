@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
+use ensemblr_client::TerminalInfo;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Role, SetupReport};
+use ensemblr_core::terminal::{TerminalId, TerminalState};
 
 use crate::model::View;
 use crate::model::settings::Pane;
@@ -58,6 +60,24 @@ fn wants_a_look(check: &Check) -> bool {
     matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_))
         && !dimmed(check)
         && !not_connected(&check.state)
+}
+
+/// The checks of `report` Setup shows (ADR 0242): `glab`'s two rows only
+/// while `glab` is installed or a Project is on GitLab
+/// (`gitlab_project`), so a user who never touches GitLab never sees them.
+pub(crate) fn shown(report: &SetupReport, gitlab_project: bool) -> Vec<&Check> {
+    let glab_missing = report.checks.iter().any(|check| {
+        check.id == CheckId::GlabInstalled
+            && matches!(check.state, CheckState::Failed(CheckProblem::GlabMissing))
+    });
+    let hide_glab = glab_missing && !gitlab_project;
+    report
+        .checks
+        .iter()
+        .filter(|check| {
+            !(hide_glab && matches!(check.id, CheckId::GlabInstalled | CheckId::GlabSignedIn))
+        })
+        .collect()
 }
 
 /// The checks that want a look, the needed failures first, then the
@@ -114,6 +134,23 @@ pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
     } else {
         Summary::NotReady { to_fix: count }
     }
+}
+
+/// How often a sign-in terminal the app opened is looked at, to see whether
+/// its command ended.
+pub(crate) const TERMINAL_POLL: Duration = Duration::from_secs(2);
+
+/// How many looks a sign-in terminal gets before the app stops waiting for
+/// it: ten minutes.
+pub(crate) const TERMINAL_LOOKS: u32 = 300;
+
+/// Whether the terminal `id` has ended or is gone from `terminals`: its
+/// sign-in is over, one way or the other, and the check runs again.
+pub(crate) fn terminal_ended(terminals: &[TerminalInfo], id: TerminalId) -> bool {
+    terminals
+        .iter()
+        .find(|terminal| terminal.id == id)
+        .is_none_or(|terminal| !matches!(terminal.state, TerminalState::Running))
 }
 
 /// How often git's check runs again while something shows it and it fails.
@@ -249,7 +286,79 @@ mod tests {
     use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Role, SetupReport};
 
     use super::testing::{check, report};
-    use super::{Summary, attention, broken, newer, summary};
+    use super::{Summary, attention, broken, newer, shown, summary};
+
+    #[test]
+    fn a_sign_in_terminal_that_ended_or_vanished_asks_for_the_check_again() {
+        use ensemblr_core::terminal::{TerminalKind, TerminalState};
+
+        use super::terminal_ended;
+        use crate::model::dock::testing::{terminal, terminal_id};
+
+        let mut running = terminal(1, TerminalKind::Shell { ordinal: 1 });
+        assert!(!terminal_ended(
+            std::slice::from_ref(&running),
+            terminal_id(1)
+        ));
+
+        running.state = TerminalState::Exited {
+            code: Some(0),
+            signal: None,
+        };
+        assert!(terminal_ended(&[running], terminal_id(1)));
+        assert!(
+            terminal_ended(&[], terminal_id(1)),
+            "a closed tab ended too"
+        );
+    }
+
+    /// A report with `glab`'s two checks, `installed` in the state given.
+    fn with_glab(installed: CheckState) -> SetupReport {
+        let mut report = report();
+        report.checks.push(check(
+            CheckId::GlabInstalled,
+            installed,
+            Role::Optional,
+            Vec::new(),
+        ));
+        report.checks.push(check(
+            CheckId::GlabSignedIn,
+            CheckState::Pending,
+            Role::Optional,
+            Vec::new(),
+        ));
+        report
+    }
+
+    /// Whether `report` shows `id` for a user with or without a GitLab
+    /// Project.
+    fn shows(report: &SetupReport, id: CheckId, gitlab_project: bool) -> bool {
+        shown(report, gitlab_project)
+            .iter()
+            .any(|check| check.id == id)
+    }
+
+    #[test]
+    fn glab_rows_stay_hidden_while_glab_is_missing_and_no_project_is_on_gitlab() {
+        let report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
+        assert!(!shows(&report, CheckId::GlabInstalled, false));
+        assert!(!shows(&report, CheckId::GlabSignedIn, false));
+        assert!(shows(&report, CheckId::Git, false));
+    }
+
+    #[test]
+    fn glab_rows_show_when_a_project_is_on_gitlab_even_with_glab_missing() {
+        let report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
+        assert!(shows(&report, CheckId::GlabInstalled, true));
+        assert!(shows(&report, CheckId::GlabSignedIn, true));
+    }
+
+    #[test]
+    fn glab_rows_show_once_glab_is_installed() {
+        let report = with_glab(CheckState::Passed);
+        assert!(shows(&report, CheckId::GlabInstalled, false));
+        assert!(shows(&report, CheckId::GlabSignedIn, false));
+    }
 
     #[test]
     fn a_newer_harness_loses_its_mark_while_it_is_checked_again() {

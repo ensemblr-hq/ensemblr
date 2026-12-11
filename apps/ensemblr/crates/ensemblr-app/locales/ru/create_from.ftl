@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
 # A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = Pull request
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] Запросы на слияние
+   *[other] Pull request
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = Ветки
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = Поиск по идентификатору или 
 # The list while the daemon is asked.
 create_from-loading = Загрузка…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = Нет pull request, подходящих под запрос.
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] Нет запросов на слияние, подходящих под запрос.
+   *[other] Нет pull request, подходящих под запрос.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = Нет открытых pull request.
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] Нет открытых запросов на слияние.
+   *[other] Нет открытых pull request.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = Нет веток, подходящих под запрос.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,8 @@ create_from-nothing-issues = Для этого репозитория нет п�
 create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Нет задач, подходящих под фильтры.
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = У этого проекта нет удалённого репозитория на GitHub, поэтому pull request здесь нет.
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = У этого проекта нет удалённого репозитория на GitHub или GitLab, поэтому pull request и запросов на слияние здесь нет.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = Все проекты Linear
 # The destination Project button's tooltip.
@@ -39,7 +48,7 @@ create_from-create = Создать
 # The button that takes a branch over, its pull request with it.
 create_from-continue = Продолжить
 # See [`CONTINUE`].
-create_from-continue-tip = Работать в самой этой ветке. Её pull request останется с рабочим пространством.
+create_from-continue-tip = Работать в самой этой ветке. Её pull request или запрос на слияние останется с рабочим пространством.
 # The button that opens the Workspace that has the branch.
 create_from-open = Открыть
 # The button that cuts a new branch from the row's tip.

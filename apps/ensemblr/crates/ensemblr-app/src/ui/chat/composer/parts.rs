@@ -90,10 +90,10 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         AttachmentKind::File => Icon::new(IconName::File),
         AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
         AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
-            Icon::default().path(ISSUE_MARK) // shortcut: phase 28 words this
+            Icon::default().path(ISSUE_MARK)
         }
         AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
-            Icon::default().path(PULL_MARK) // shortcut: phase 28 words this
+            Icon::default().path(PULL_MARK)
         }
         AttachmentKind::Session => Icon::default().path(CHAT_MARK),
     }
@@ -711,23 +711,28 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
 }
 
 /// Where a `#` row comes from and where it stands: a Linear issue's
-/// organization and its state's name, GitHub and whether the issue is
-/// closed, or a pull request's state.
+/// organization and its state's name, GitHub's or GitLab's and whether the
+/// issue is closed, or a pull or merge request's state.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
         ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
-        ReferenceKind::GithubIssue => {
-            words::github_tag(reference.state.is_some_and(IssueState::is_terminal)).into()
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
+            reference.kind.forge(),
+            reference.state.is_some_and(IssueState::is_terminal),
+        )
+        .into(),
+        ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => {
+            words::pull_request(reference.kind.forge(), state).into()
         }
-        ReferenceKind::PullRequest(state) => words::pull_request(state).into(),
     }
 }
 
 /// A `#` row's mark, its shape the kind so colour isn't alone: Linear's
-/// mark, GitHub's open issue, or the pull request's state mark (open,
-/// draft, merged, closed) in the tones the sidebar gives it (ADR 0138).
+/// mark, an open forge issue, or the pull or merge request's state mark
+/// (open, draft, merged, closed) in the tones the sidebar gives it
+/// (ADR 0138).
 fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
     use ensemblr_ui::status_mark::{Shape, Tone, glyph, tone_color};
     let icon = |path: &'static str| {
@@ -739,11 +744,13 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
     };
     let (shape, tone) = match kind {
         ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
-        ReferenceKind::GithubIssue => return icon(ISSUE_MARK),
-        ReferenceKind::PullRequest(PullState::Open) => (Shape::PullRequest, Tone::Idle),
-        ReferenceKind::PullRequest(PullState::Draft) => (Shape::PullRequestDraft, Tone::Idle),
-        ReferenceKind::PullRequest(PullState::Merged) => (Shape::Merged, Tone::Merged),
-        ReferenceKind::PullRequest(PullState::Closed) => (Shape::PullRequestClosed, Tone::Idle),
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => return icon(ISSUE_MARK),
+        ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {
+            PullState::Open => (Shape::PullRequest, Tone::Idle),
+            PullState::Draft => (Shape::PullRequestDraft, Tone::Idle),
+            PullState::Merged => (Shape::Merged, Tone::Merged),
+            PullState::Closed => (Shape::PullRequestClosed, Tone::Idle),
+        },
     };
     glyph(shape, REFERENCE_MARK, tone_color(tone, cx))
 }

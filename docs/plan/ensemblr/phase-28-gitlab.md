@@ -268,3 +268,13 @@ Policy and agent text for `glab`, and the Continue and branch notes. The choices
   - `mr unapprove` and `mr delete` join AFK's list.
 - **Added by the user (ADR 0243):** the per-turn brief tells a Session when Continue moved its Workspace onto a successor branch, and every turn the worktree's `HEAD` is on another branch than the Workspace's Owned branch. `BriefFacts` gains `continued` and `mismatch`; no core, protocol or event type changes.
 
+## Deviations from this plan (package 5, the app)
+
+All logged in `ASSUMPTIONS.md` (2026-12-11, phase 28):
+
+- Menu and palette labels, command reasons, control-call lines and every message read through a `const Msg` say "pull or merge request" instead of selecting on `$forge`.
+- The Git forge row in the repository's settings is built but hidden: the protocol's `RepoKey` has no `Forge`, so the view can't read the setting.
+- The Open GitLab project dialog clones through `https://host/path`; the daemon package routes it to `glab`.
+- GitLab owners show GitLab's mark, not an avatar.
+- A GitLab sign-in terminal rechecks Setup by polling `list_terminals`, since the protocol has no terminal-finished callback with the host.
+- A Backlog with issues off shows no banner.

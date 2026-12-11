@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = La rama base sirve para comparar los cambios y es el destino de una nueva pull request. Si la cambias, el árbol de trabajo se conserva tal como está.
+base-picker-tip = La rama base sirve para comparar los cambios y es el destino de una nueva pull request o solicitud de fusión. Si la cambias, el árbol de trabajo se conserva tal como está.
 
 # What the search field searches.
 base-picker-search = Buscar ramas de destino

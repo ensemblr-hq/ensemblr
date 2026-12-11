@@ -96,8 +96,12 @@ review-surface-open-diff = Άνοιγμα diff
 # Gone.
 review-surface-delete = Διαγραφή
 
-# On GitHub.
-review-surface-on-github = Άνοιγμα στο GitHub
+# A thread's action: open it on its forge. $forge is github, gitlab or other.
+review-surface-on-forge = Άνοιγμα { $forge ->
+    [github] στο GitHub
+    [gitlab] στο GitLab
+   *[other] στην πλατφόρμα
+}
 
 # The row menu's copy items.
 review-surface-copy-line = Αντιγραφή γραμμής

@@ -266,8 +266,8 @@ fn current_want(shared: &std::sync::Mutex<ChecksWant>) -> ChecksWant {
 pub(crate) struct MergeFailure {
     /// What went wrong.
     pub(crate) why: gpui::SharedString,
-    /// The command to run, such as gh's sign-in.
-    pub(crate) command: Option<&'static str>,
+    /// The command to run, such as gh's or glab's sign-in.
+    pub(crate) command: Option<gpui::SharedString>,
 }
 
 /// The review side of one Main window.

@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Base branch: what the diff compares against and a new pull request opens into. Changing it leaves the worktree as it is.
+base-picker-tip = Base branch: what the diff compares against and a new pull or merge request opens into. Changing it leaves the worktree as it is.
 
 # What the search field searches.
 base-picker-search = Search branches to merge into

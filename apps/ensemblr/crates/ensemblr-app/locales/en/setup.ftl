@@ -1,14 +1,20 @@
 ## Setup: each check's name, its pill and problem, its fix buttons, the footer's rollup, and the wizard's two project dialogs (Clone GitHub repo, Create Project).
 
-# A setup check's name, in Setup, Diagnostics and the wizard.
+# A setup check's name, in Setup, Diagnostics and the wizard. $forge is the forge of the CLI: github, gitlab or other.
 setup-name-config = config.json
 setup-name-store = Ensemblr's store
 setup-name-root = Root folder
 setup-name-shell = Login shell
 setup-name-keyring = Keyring
 setup-name-git = Git
-setup-name-gh-installed = GitHub CLI
-setup-name-gh-signed-in = GitHub sign-in
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] GitLab sign-in
+   *[other] GitHub sign-in
+}
 setup-name-linear = Linear
 
 # The name of Ensemblr's built-in test agent, shown where a Harness is named.
@@ -30,6 +36,7 @@ setup-word-keyring-unavailable = Not answering
 setup-word-keyring-fallback = Kept in a file
 setup-word-not-installed = Not installed
 setup-word-git-old = Too old for worktrees
+setup-word-too-old = Too old
 setup-word-not-signed-in = Not signed in
 setup-word-not-connected = Not connected
 setup-word-linear-reconnect = Needs signing in again
@@ -64,7 +71,11 @@ setup-passed-root = Ensemblr can keep its clones and Workspaces here.
 setup-passed-shell = Your login shell's PATH reaches every agent.
 setup-passed-keyring = Secrets are kept in the system keyring.
 setup-passed-installed = Installed.
-setup-passed-gh-signed-in = Signed in to github.com.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] Signed in to GitLab.
+   *[other] Signed in to github.com.
+}
 setup-passed-harness = Installed and signed in.
 setup-passed-linear = Connected.
 
@@ -87,8 +98,20 @@ setup-problem-keyring-fallback = Secrets are kept in Ensemblr's own file, as you
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } is older than { $major }.{ $minor }, so a Child worktree can't merge back.
 setup-problem-git-missing = Git isn't installed. Ensemblr needs it for Workspaces.
-setup-problem-gh-missing = The GitHub CLI isn't installed. Pull requests won't work without it.
-setup-problem-gh-signed-out = The GitHub CLI isn't signed in. Pull requests won't work until it is.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] The GitLab CLI, glab, isn't installed. Merge requests won't work without it.
+   *[other] The GitHub CLI isn't installed. Pull requests won't work without it.
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] The GitLab CLI isn't signed in. Merge requests won't work until it is.
+   *[other] The GitHub CLI isn't signed in. Pull requests won't work until it is.
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = The GitLab CLI isn't signed in to { $hosts }. Merge requests there won't work until it is.
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab is older than { $minimum }, the first version Ensemblr can read who is signed in with. Update it with Homebrew or from GitLab's install page.
 setup-problem-linear-not-connected = No Linear account is connected.
 setup-problem-linear-reconnect = { $count ->
     [one] { $count } Linear account needs to connect again.
@@ -140,6 +163,14 @@ setup-run-then-check = Run this in a terminal, then choose Check again:
 setup-fact-version = Version { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = Signed in as { $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $user } on { $host }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, from { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $user } on { $host }, from { $variable }
 
 # A size in bytes; $value is a whole number.
 setup-bytes-plain = { $value } bytes

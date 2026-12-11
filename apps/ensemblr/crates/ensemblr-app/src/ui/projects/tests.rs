@@ -196,7 +196,7 @@ fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Quick
         let dialog = show_quick_start(app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
         *kept.borrow_mut() = Some(dialog);
@@ -301,7 +301,7 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
     );
     cx.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
     });
@@ -474,7 +474,11 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.answered(left, Ok(super::testing_owners()), cx);
+        dialog.answered(
+            left,
+            Ok(super::owners::from_gh(&super::testing_owners())),
+            cx,
+        );
     });
 
     assert_eq!(
