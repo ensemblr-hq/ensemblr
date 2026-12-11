@@ -27,6 +27,8 @@ settings-command-open-in-target = Άνοιγμα σε
 settings-command-copy-path = Αντιγραφή διαδρομής
 # Menu and palette label: opens a GitHub Project.
 settings-command-open-github-project = Άνοιγμα έργου GitHub…
+# Menu and palette label: opens a GitLab Project.
+settings-command-open-gitlab-project = Άνοιγμα έργου GitLab…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Γρήγορη εκκίνηση…
 
@@ -103,6 +105,9 @@ settings-root-forbidden = Αυτός ο φάκελος ανήκει στο Ensem
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το gh δεν είναι εγκατεστημένο.
 settings-notice-publish-gh-signed-out = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το gh δεν είναι συνδεδεμένο.
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το glab δεν είναι εγκατεστημένο.
+settings-notice-publish-glab-signed-out = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το glab δεν είναι συνδεδεμένο.
 settings-notice-publish-owner-refused = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: αυτός ο κάτοχος δεν δέχεται νέα αποθετήρια.
 settings-notice-publish-failed = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitHub αρνήθηκε να το δημιουργήσει.
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
@@ -110,3 +115,39 @@ settings-notice-unregistered-clones = { $count ->
     [one] Ένα αποθετήριο στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργο. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να το προσθέσετε.
    *[other] { $count } αποθετήρια στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργα. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να τα προσθέσετε.
 }
+
+## Open GitLab project and Quick start's forge choice (phase 28).
+
+# Open GitLab project's title.
+settings-gitlab-title = Κλωνοποίηση έργου GitLab
+# The label above its address field.
+settings-gitlab-address = Διεύθυνση έργου
+# Its address field's placeholder. Say that a host, a group path or a URL all work.
+settings-gitlab-filter = Αναζήτηση έργων ή επικόλληση group/project ή URL
+# The label above its host select. Shown when the user is signed in to more than one GitLab host.
+settings-gitlab-host = Διακομιστής GitLab
+# The label above its list.
+settings-gitlab-recent = Πρόσφατα έργα
+# What the list says when nothing matches the address.
+settings-gitlab-no-projects = Κανένα έργο δεν ταιριάζει. Επικολλήστε host/group/project ή ένα URL για να το κλωνοποιήσετε.
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = Εσωτερικό
+# What the list says when the user isn't signed in to any GitLab host.
+settings-gitlab-signed-out = Συνδεθείτε με το glab για να δείτε τα έργα σας στο GitLab. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
+# Quick start: the label above the forge choice.
+settings-quick-start-forge = Δημοσίευση στο
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# Quick start's owner label when the forge is GitLab.
+settings-quick-start-gitlab-owner = Ομάδα GitLab
+# The owner select while `glab` is asked for the groups.
+settings-quick-start-gitlab-loading = Ζητούνται από το GitLab οι ομάδες σας…
+# Quick start's note when GitLab has no namespace to publish under.
+settings-quick-start-gitlab-local-only = Μένει σε αυτόν τον υπολογιστή: το GitLab δεν είναι συνδεδεμένο.
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path } (εσείς)

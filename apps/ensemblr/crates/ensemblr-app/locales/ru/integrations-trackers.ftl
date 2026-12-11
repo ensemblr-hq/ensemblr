@@ -16,6 +16,9 @@ integrations-trackers-source-linear = Linear
 # The source facet's choices. Case: github.
 # Same as English.
 integrations-trackers-source-github = GitHub
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
 # The sort's choices. Case: priority.
 integrations-trackers-sort-priority = Приоритет
 # The sort's choices. Case: updated.
@@ -34,6 +37,9 @@ integrations-trackers-source = Источник
 integrations-trackers-sort-by = Сортировка
 # Refresh, the toolbar's.
 integrations-trackers-refresh = Обновить задачи
+
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = Обновить задачи · { $stamp }
 # The stamp before the sources answered once.
 integrations-trackers-never-updated = Ещё не обновлялось
 # The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
@@ -47,14 +53,26 @@ integrations-trackers-banner-sources = { $count ->
     [many] { $count } источников
    *[other] { $count } источника
 }
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = Не удалось прочитать { $what }: gh не установлен. Показаны последние загруженные задачи.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = Не удалось прочитать { $what }: вход в gh не выполнен. Показаны последние загруженные задачи.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = Не удалось прочитать { $what }: GitHub ограничивает запросы. Повторите позже. Показаны последние загруженные задачи.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = Не удалось прочитать { $what }: gh завершился с ошибкой. Причина в его логе. Показаны последние загруженные задачи.
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] { $what }: не удалось прочитать, glab не установлен. Показаны последние полученные задачи.
+   *[other] { $what }: не удалось прочитать, gh не установлен. Показаны последние полученные задачи.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] { $what }: не удалось прочитать, в glab не выполнен вход. Показаны последние полученные задачи.
+   *[other] { $what }: не удалось прочитать, в gh не выполнен вход. Показаны последние полученные задачи.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] { $what }: не удалось прочитать, GitLab ограничивает запросы. Повторите позже. Показаны последние полученные задачи.
+   *[other] { $what }: не удалось прочитать, GitHub ограничивает запросы. Повторите позже. Показаны последние полученные задачи.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] { $what }: не удалось прочитать, glab завершился с ошибкой. Причина в его логе. Показаны последние полученные задачи.
+   *[other] { $what }: не удалось прочитать, gh завершился с ошибкой. Причина в его логе. Показаны последние полученные задачи.
+}
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = Не удалось прочитать { $what }: Linear не ответил. Показаны последние загруженные задачи.
 # A priority's name, Linear's scale.
@@ -68,13 +86,16 @@ integrations-trackers-priority-low = Низкий
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Без приоритета
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Задач пока нет. Подключите Linear в настройках или добавьте репозиторий GitHub.
+integrations-trackers-no-trackers = Задач пока нет. Подключите Linear в настройках или добавьте репозиторий GitHub или GitLab.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = Открыть в Linear
-# The card menu's.
-integrations-trackers-open-in-github = Открыть в GitHub
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] Открыть в GitLab
+   *[other] Открыть в GitHub
+}
 # The card menu's.
 integrations-trackers-create-workspace = Создать рабочее пространство из задачи…
 # The card menu's.
@@ -111,6 +132,3 @@ integrations-trackers-picker-count = { $count ->
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = Задача
-
-# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
-integrations-trackers-refresh-stamped = Обновить задачи · { $stamp }

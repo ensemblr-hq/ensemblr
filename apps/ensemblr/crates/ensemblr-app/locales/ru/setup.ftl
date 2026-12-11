@@ -10,8 +10,14 @@ setup-name-keyring = Хранилище ключей
 # Same as English.
 setup-name-git = Git
 # Same as English.
-setup-name-gh-installed = GitHub CLI
-setup-name-gh-signed-in = Вход в GitHub
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] Вход в GitLab
+   *[other] Вход в GitHub
+}
 # Same as English.
 setup-name-linear = Linear
 
@@ -34,6 +40,7 @@ setup-word-keyring-unavailable = Не отвечает
 setup-word-keyring-fallback = Хранится в файле
 setup-word-not-installed = Не установлен
 setup-word-git-old = Слишком старый для worktree
+setup-word-too-old = Слишком старая
 setup-word-not-signed-in = Вход не выполнен
 setup-word-not-connected = Не подключено
 setup-word-linear-reconnect = Нужен повторный вход
@@ -68,7 +75,11 @@ setup-passed-root = Ensemblr может хранить здесь клоны и 
 setup-passed-shell = PATH вашей оболочки входа доступен каждому агенту.
 setup-passed-keyring = Секреты хранятся в системном хранилище ключей.
 setup-passed-installed = Установлен.
-setup-passed-gh-signed-in = Вход в github.com выполнен.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] Вход в GitLab выполнен.
+   *[other] Вход в github.com выполнен.
+}
 setup-passed-harness = Установлен, вход выполнен.
 setup-passed-linear = Подключено.
 
@@ -93,8 +104,20 @@ setup-problem-keyring-fallback = Секреты хранятся в собств
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Версия Git { $version } ниже { $major }.{ $minor }, поэтому дочерний worktree не сможет влиться обратно.
 setup-problem-git-missing = Git не установлен. Он нужен Ensemblr для рабочих пространств.
-setup-problem-gh-missing = GitHub CLI не установлен. Без него pull request не работают.
-setup-problem-gh-signed-out = В GitHub CLI не выполнен вход. Пока его нет, pull request не работают.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] GitLab CLI, glab, не установлен. Без него запросы на слияние не заработают.
+   *[other] GitHub CLI не установлен. Без него pull request не заработают.
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] В GitLab CLI не выполнен вход. Запросы на слияние не заработают, пока вход не выполнен.
+   *[other] В GitHub CLI не выполнен вход. Pull request не заработают, пока вход не выполнен.
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = В GitLab CLI не выполнен вход в { $hosts }. Запросы на слияние там не заработают, пока вход не выполнен.
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = Версия glab старше { $minimum }: начиная с неё Ensemblr может прочитать, под какой учётной записью выполнен вход. Обновите его через Homebrew или со страницы установки GitLab.
 setup-problem-linear-not-connected = Ни один аккаунт Linear не подключён.
 setup-problem-linear-reconnect = { $count ->
     [one] { $count } аккаунту Linear нужно подключиться снова.
@@ -148,6 +171,15 @@ setup-run-then-check = Выполните это в терминале, зате
 setup-fact-version = Версия { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = Вход выполнен как { $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $user } на { $host }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+# Same as English.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, из { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $user } на { $host }, из { $variable }
 
 # A size in bytes; $value is a whole number.
 setup-bytes-plain = { $value } Б

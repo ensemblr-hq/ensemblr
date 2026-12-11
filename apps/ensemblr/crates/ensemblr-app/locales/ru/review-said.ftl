@@ -19,13 +19,22 @@ review-said-pushed = Ветка отправлена.
 review-said-asked-commit-and-push = Агента попросили сделать коммит и push.
 
 # A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = Агента попросили открыть черновик pull request.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] Агента попросили открыть черновик запроса на слияние.
+   *[other] Агента попросили открыть черновик pull request.
+}
 
 # A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = Агента попросили открыть pull request.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] Агента попросили открыть запрос на слияние.
+   *[other] Агента попросили открыть pull request.
+}
 
 # A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = Агента попросили обновить pull request.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] Агента попросили обновить запрос на слияние.
+   *[other] Агента попросили обновить pull request.
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = Агента попросили разрешить конфликты.

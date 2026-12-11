@@ -57,7 +57,7 @@ failures-workspace-busy = Это рабочее пространство зан�
 failures-no-live-workspace = У этого рабочего пространства нет worktree.
 failures-already-archived = Это рабочее пространство уже в архиве.
 failures-not-archived = Это рабочее пространство не в архиве.
-failures-not-merged = PR этого рабочего пространства ещё не влит, так что продолжать не с чего.
+failures-not-merged = Pull request или запрос на слияние этого рабочего пространства ещё не влит, так что продолжать не с чего.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Продолжение перезапишет изменения без коммита в { $files }. Сделайте коммит или отмените их и продолжите снова.
 failures-capture-failed = Не удалось сохранить работу рабочего пространства, поэтому ничего не удалено.
@@ -85,8 +85,16 @@ failures-settings-unparseable = { $path } не удаётся разобрать
 failures-forbidden-place = { $path } принадлежит Ensemblr 0.2 или Concierge.
 
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = GitHub CLI (gh) не установлен или вход в него не выполнен.
-failures-gh-failed = GitHub CLI завершился сбоем. Выполните gh auth status, чтобы узнать причину.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] GitLab CLI, glab, не установлен или в нём не выполнен вход.
+   *[other] GitHub CLI, gh, не установлен или в нём не выполнен вход.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] GitLab CLI завершился с ошибкой. Выполните glab auth status, чтобы узнать причину.
+   *[other] GitHub CLI завершился с ошибкой. Выполните gh auth status, чтобы узнать причину.
+}
 failures-git-failed = git завершился сбоем. Его вывод есть в логе демона.
 failures-branch-not-found = Нет ветки { $branch }.
 failures-branch-checked-out-workspace = { $branch } уже открыта в другом рабочем пространстве.
@@ -96,8 +104,8 @@ failures-branch-exists = Ветка { $branch } уже существует.
 failures-branch-pinned = { $branch } создана не этим рабочим пространством, поэтому её название не меняется.
 failures-invalid-branch-name = { $branch } — недопустимое название ветки.
 failures-base-branch-missing = У проекта нет базовой ветки, от которой можно начать.
-failures-pull-request-not-found = Нет pull request №{ $number }.
-failures-pull-request-from-fork = Pull request №{ $number } из fork, а рабочее пространство не может его принять.
+failures-pull-request-not-found = Нет pull request или запроса на слияние №{ $number }.
+failures-pull-request-from-fork = Pull request или запрос на слияние №{ $number } из fork, а рабочее пространство не может его принять.
 failures-issue-not-found = Нет задачи №{ $number }.
 failures-not-nameable = Вы сами назвали это рабочее пространство, поэтому агенты не меняют его название.
 

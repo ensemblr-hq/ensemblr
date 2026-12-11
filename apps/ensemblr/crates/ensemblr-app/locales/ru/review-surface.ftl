@@ -96,8 +96,12 @@ review-surface-open-diff = Открыть diff
 # Gone.
 review-surface-delete = Удалить
 
-# On GitHub.
-review-surface-on-github = Открыть на GitHub
+# A thread's action: open it on its forge. $forge is github, gitlab or other.
+review-surface-on-forge = Открыть на { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] платформе
+}
 
 # The row menu's copy items.
 review-surface-copy-line = Копировать строку

@@ -24,6 +24,22 @@ review-dialogs-delete-comment-body = Ответы на него тоже буд�
 # How.
 review-dialogs-method = Способ
 
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] Merge-коммит
+    [semi-linear] Merge-коммит, сначала rebase
+   *[fast-forward] Fast-forward
+}
+
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = Объединить коммиты (squash)
+
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = В этом проекте всегда выполняется squash.
+
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = В этом проекте squash не выполняется.
+
 # The card's step.
 review-dialogs-card-done = Карточка перейдёт в «Готово».
 
@@ -44,7 +60,11 @@ review-dialogs-merging = Выполняется merge…
 review-dialogs-discarding = Отмена изменений…
 
 # The summary is on its way.
-review-dialogs-preparing = Спрашиваем GitHub, что сделает merge…
+review-dialogs-preparing = Спрашиваем { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] платформу
+}, что сделает merge…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = Не удалось отменить изменения
@@ -60,7 +80,10 @@ review-dialogs-stale = Файлы изменились с момента отк�
 
 # The merge dialog's title. $number is the pull request's number.
 # Same as English.
-review-dialogs-merge-title = Merge pull request #{ $number }
+review-dialogs-merge-title = { $forge ->
+    [gitlab] Merge MR !{ $number }
+   *[other] Merge pull request #{ $number }
+}
 
 # A merge method in the dialog: squash the commits into one.
 # Same as English.
@@ -100,7 +123,11 @@ review-dialogs-blocker-checks-pending = { $count ->
 }
 
 # Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = Он конфликтует с базой; GitHub не выполнит merge.
+review-dialogs-blocker-conflicts = Он конфликтует с { $forge ->
+    [gitlab] целевой веткой; GitLab не выполнит merge.
+    [github] базой; GitHub не выполнит merge.
+   *[other] базой; платформа не выполнит merge.
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = Он не открыт.
@@ -136,10 +163,16 @@ review-dialogs-archive-yes = Рабочее пространство будет 
 review-dialogs-archive-no = Рабочее пространство останется открытым.
 
 # A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = Pull request #{ $number } встал в очередь merge. Остальное произойдёт после merge.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] Запрос на слияние !{ $number } встал в merge train. Остальное произойдёт после merge.
+   *[other] Pull request #{ $number } встал в очередь merge. Остальное произойдёт после merge.
+}
 
 # The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = Выполнен merge #{ $number }.
+review-dialogs-merged = { $forge ->
+    [gitlab] Выполнен merge !{ $number }.
+   *[other] Выполнен merge #{ $number }.
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = Его задача закрыта.
