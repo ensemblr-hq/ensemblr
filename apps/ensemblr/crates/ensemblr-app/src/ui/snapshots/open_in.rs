@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::settings::{CloneLine, GhRepo, OpenTargets};
+use ensemblr_client::settings::{CloneLine, ForgeRepoInfo, ForgeVisibility, GhRepo, OpenTargets};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -33,6 +33,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("projects-quick-start-owners", quick_start_owners),
         scene("projects-quick-start-loading", quick_start_loading),
         scene("projects-github-offline", github_offline),
+        scene("projects-gitlab-empty", gitlab_empty),
+        scene("projects-gitlab-hosts", gitlab_hosts),
+        scene("projects-gitlab-cloning", gitlab_cloning),
+        scene("projects-gitlab-offline", gitlab_offline),
+        scene("projects-gitlab-problem", gitlab_problem),
+        scene("projects-gitlab-quick-start", gitlab_quick_start),
         scene("projects-quick-start-offline", quick_start_offline),
         scene("open-in-targets", open_in_targets),
         scene("open-in-menu", open_in_menu),
@@ -336,6 +342,122 @@ fn quick_start_with(
                 window,
                 cx,
             );
+        });
+    });
+    main.into()
+}
+
+/// The hosts `glab` is signed in to in the GitLab scenes.
+const GITLAB_HOSTS: [&str; 2] = ["gitlab.com", "git.corp.example"];
+
+/// Open GitLab project's projects: nested groups, a private and an
+/// internal one.
+fn gitlab_projects() -> Vec<ForgeRepoInfo> {
+    let project = |path: &str, description: Option<&str>, visibility| ForgeRepoInfo {
+        path: path.to_owned(),
+        description: description.map(str::to_owned),
+        visibility,
+        updated_at: None,
+    };
+    vec![
+        project(
+            "acme/platform/api",
+            Some("The public API"),
+            ForgeVisibility::Private,
+        ),
+        project("acme/platform/tools/deploy", None, ForgeVisibility::Internal),
+        project(
+            "sam/dotfiles",
+            Some("Shell and editor settings"),
+            ForgeVisibility::Public,
+        ),
+    ]
+}
+
+/// The dialog open with `build` run on it, in front of the main window.
+fn gitlab_with(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl FnOnce(&mut projects::GitlabDialog, &mut Window, &mut gpui::Context<'_, projects::GitlabDialog>) + 'static,
+) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_gitlab(&app, window, cx);
+        dialog.update(cx, |dialog, cx| build(dialog, window, cx));
+    });
+    main.into()
+}
+
+/// Signed in to nothing: the list says to sign in with `glab`.
+fn gitlab_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    gitlab_with(chrome, window, cx, |dialog, _, cx| {
+        dialog.as_online(Vec::new(), cx);
+        dialog.receive(Vec::new(), cx);
+    })
+}
+
+/// Signed in to two hosts, a nested group typed.
+fn gitlab_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    gitlab_with(chrome, window, cx, |dialog, window, cx| {
+        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
+        dialog.receive(gitlab_projects(), cx);
+        dialog.set_location(PathBuf::from("/home/you/code"), cx);
+        dialog.type_text("acme/platform/tools/lint", window, cx);
+    })
+}
+
+/// The dialog cloning its first row.
+fn gitlab_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    gitlab_with(chrome, window, cx, |dialog, _, cx| {
+        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
+        dialog.receive(gitlab_projects(), cx);
+        dialog.set_location(PathBuf::from("/home/you/code"), cx);
+        dialog.show_cloning(0, gitlab_log(false), cx);
+    })
+}
+
+/// A clone that failed: its last log line in red.
+fn gitlab_problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    gitlab_with(chrome, window, cx, |dialog, _, cx| {
+        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
+        dialog.receive(gitlab_projects(), cx);
+        dialog.set_location(PathBuf::from("/home/you/code"), cx);
+        dialog.show_cloning(0, gitlab_log(true), cx);
+    })
+}
+
+/// No daemon to ask `glab`.
+fn gitlab_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    gitlab_with(chrome, window, cx, |_, _, _| {})
+}
+
+/// A GitLab clone's log, ending in a failure when `failed`.
+fn gitlab_log(failed: bool) -> Vec<CloneLine> {
+    let line = |text: &str, problem| CloneLine {
+        text: text.to_owned(),
+        open: false,
+        problem,
+    };
+    let mut log = vec![
+        line("glab repo clone acme/platform/api /home/you/code/api", false),
+        line("Cloning into '/home/you/code/api'...", false),
+    ];
+    if failed {
+        log.push(line("glab can't reach gitlab.com. Check the connection.", true));
+    }
+    log
+}
+
+/// Quick start publishing to GitLab: the group menu open over nested
+/// groups, one of them closed to new projects.
+fn gitlab_quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_quick_start(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.as_gitlab(&GITLAB_HOSTS, projects::testing_gitlab_owners(), cx);
+            dialog.fill("billing-dashboard", PathBuf::from("/home/you/code"), true, window, cx);
         });
     });
     main.into()

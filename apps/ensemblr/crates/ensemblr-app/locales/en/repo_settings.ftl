@@ -70,7 +70,21 @@ repo-settings-git-remote-hint = The remote Workspaces fetch from and push to.
 repo-settings-git-delete-branch = Delete the branch on archive
 repo-settings-git-delete-branch-hint = Archiving a Workspace deletes the local branch it cut. The remote branch stays.
 repo-settings-git-archive-after-merge = Archive after merge
-repo-settings-git-archive-after-merge-hint = A Workspace whose pull request merges is archived.
+repo-settings-git-archive-after-merge-hint = A Workspace whose pull request or merge request merges is archived.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = Forge
+repo-settings-git-forge-hint = Which forge this repository is on, when its host doesn't say. Self-managed GitLab needs GitLab here or a glab sign-in.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Automatic
+repo-settings-git-forge-auto-line = Decided from the host
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull requests, through gh
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Merge requests, through glab
+repo-settings-git-forge-none = None
+repo-settings-git-forge-none-line = No pull or merge requests
+# The forge section's title in the Git pane.
+repo-settings-forge = Forge
 repo-settings-git-update-base = Update the base after merge
 repo-settings-git-update-base-hint = A merge fast-forwards the local base branch. One with commits of its own is left alone.
 repo-settings-git-set-upstream = Set the upstream on push

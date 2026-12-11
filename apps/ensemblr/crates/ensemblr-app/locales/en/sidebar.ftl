@@ -4,6 +4,8 @@
 sidebar-new-project = New Project
 # Open github project.
 sidebar-open-github-project = Open GitHub Project…
+# Open GitLab project.
+sidebar-open-gitlab-project = Open GitLab Project…
 # Quick start.
 sidebar-quick-start = Quick Start…
 # The search button's tooltip.
@@ -82,12 +84,21 @@ sidebar-mark-name-needs-review = Needs you: a plan to review
 sidebar-mark-name-finished = Finished, unread
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.
 sidebar-session-failed = { $session }: { $said }
-# Where a Workspace's branch and pull request stand, in words.
-sidebar-git-name-number = Pull request #{ $number }
-# What a Workspace's pull request is called before its number is known.
-sidebar-git-name-pull-request = Pull request
-# Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = No pull request yet
+# Where a Workspace's branch and pull request stand, in words. $forge is `github`, `gitlab` or `other`: a merge request on GitLab, a pull request elsewhere. $number is its number.
+sidebar-git-name-number = { $forge ->
+    [gitlab] Merge request !{ $number }
+   *[other] Pull request #{ $number }
+}
+# What a Workspace's pull request is called before its number is known. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] Merge request
+   *[other] Pull request
+}
+# Where a Workspace's branch and pull request stand, in words. Case: branch. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-branch = { $forge ->
+    [gitlab] No merge request yet
+   *[other] No pull request yet
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · draft
 # Where a Workspace's branch and pull request stand, in words.

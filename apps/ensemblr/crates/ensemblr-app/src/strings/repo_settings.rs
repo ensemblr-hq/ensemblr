@@ -715,3 +715,34 @@ mod middle_tests {
         assert_eq!(middle_cut("you/landing-card", 30), "you/landing-card");
     }
 }
+
+/// The forge section's title.
+pub(crate) const FORGE: Msg = msg("repo-settings-forge");
+
+/// The forge row's label and the line under it.
+pub(crate) fn forge_row() -> (&'static str, &'static str) {
+    (tr("repo-settings-git-forge"), tr("repo-settings-git-forge-hint"))
+}
+
+/// A forge setting's name and the line under it, in the row's picker.
+pub(crate) fn forge_choice(setting: ensemblr_core::forge::ForgeSetting) -> (&'static str, &'static str) {
+    use ensemblr_core::forge::ForgeSetting;
+    match setting {
+        ForgeSetting::Auto => (
+            tr("repo-settings-git-forge-auto"),
+            tr("repo-settings-git-forge-auto-line"),
+        ),
+        ForgeSetting::Github => (
+            tr("repo-settings-git-forge-github"),
+            tr("repo-settings-git-forge-github-line"),
+        ),
+        ForgeSetting::Gitlab => (
+            tr("repo-settings-git-forge-gitlab"),
+            tr("repo-settings-git-forge-gitlab-line"),
+        ),
+        ForgeSetting::None => (
+            tr("repo-settings-git-forge-none"),
+            tr("repo-settings-git-forge-none-line"),
+        ),
+    }
+}

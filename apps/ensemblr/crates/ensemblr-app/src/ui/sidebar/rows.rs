@@ -590,9 +590,15 @@ fn workspace_row(
     };
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let standing = app.standing(id);
-    let (mark, said) = crate::ui::status_mark::of_workspace(
+    let forge = app
+        .store()
+        .project(summary.project)
+        .and_then(|project| project.forge.as_ref())
+        .map(|forge| forge.forge);
+    let (mark, said) = crate::ui::status_mark::of_workspace_on(
         summary,
         crate::model::chat::tabs::failed_session(app.store().sessions_of(id)),
+        forge,
     );
     let hover_group: SharedString = format!("row-{id}").into();
     let group = if pinned {

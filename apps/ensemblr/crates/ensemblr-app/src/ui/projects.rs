@@ -8,6 +8,8 @@
 //! declared here.
 
 mod github;
+mod gitlab;
+mod gitlab_input;
 mod owners;
 mod quick_start;
 #[cfg(test)]
@@ -26,6 +28,7 @@ use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 pub(crate) use github::GithubDialog;
+pub(crate) use gitlab::GitlabDialog;
 pub(crate) use quick_start::QuickStartDialog;
 
 use crate::state::app::AppState;
@@ -47,6 +50,12 @@ const CONTROL: f32 = 32.;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn testing_owners() -> ensemblr_client::settings::GhOwners {
     owners::testing::owners(Some("ensemblr-hq"))
+}
+
+/// The GitLab groups Quick start's scenes and tests pick from.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn testing_gitlab_owners() -> ensemblr_client::settings::ForgeOwners {
+    owners::testing::gitlab_owners(Some("acme/platform"))
 }
 
 /// What a dialog asked the daemon for, as it stands.
@@ -80,6 +89,31 @@ pub(crate) fn show_github(
             GithubDialog::field,
         ),
         words::GITHUB_TITLE.get(),
+        window,
+        cx,
+    )
+}
+
+/// Opens the GitLab projects dialog.
+pub(crate) fn open_gitlab(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    show_gitlab(app, window, cx);
+}
+
+/// Opens it and answers its view, for the scenes to feed.
+pub(crate) fn show_gitlab(
+    app: &Entity<AppState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<GitlabDialog> {
+    show(
+        app,
+        (
+            GitlabDialog::new,
+            GitlabDialog::foot,
+            GitlabDialog::closed,
+            GitlabDialog::field,
+        ),
+        crate::strings::settings::GITLAB_TITLE.get(),
         window,
         cx,
     )

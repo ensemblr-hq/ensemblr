@@ -55,6 +55,8 @@ actions!(
         CopyWorkspacePath,
         /// Clones a GitHub repository as a Project.
         OpenGithubProject,
+        /// Clones a GitLab project as a Project.
+        OpenGitlabProject,
         /// Creates a new private repository as a Project.
         QuickStartProject,
     ]
@@ -129,6 +131,7 @@ pub(crate) enum SettingsCommand {
     OpenInTarget(u8),
     CopyWorkspacePath,
     OpenGithubProject,
+    OpenGitlabProject,
     QuickStartProject,
 }
 
@@ -175,6 +178,12 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         id(SettingsCommand::OpenGithubProject),
+        &[(MenuPlace::File, 0)],
+        Keys::None,
+        Scope::App,
+    ),
+    command(
+        id(SettingsCommand::OpenGitlabProject),
         &[(MenuPlace::File, 0)],
         Keys::None,
         Scope::App,
@@ -273,6 +282,7 @@ pub(crate) fn every_id() -> Vec<CommandId> {
         SettingsCommand::OpenInMenu,
         SettingsCommand::CopyWorkspacePath,
         SettingsCommand::OpenGithubProject,
+        SettingsCommand::OpenGitlabProject,
         SettingsCommand::QuickStartProject,
     ]
     .map(id)
@@ -327,6 +337,7 @@ pub(crate) fn availability(command: SettingsCommand, ctx: &Ctx) -> Availability 
         SettingsCommand::OpenSettings
         | SettingsCommand::OpenSettingsPane(_)
         | SettingsCommand::OpenGithubProject
+        | SettingsCommand::OpenGitlabProject
         | SettingsCommand::QuickStartProject => Live,
         SettingsCommand::CloseSettings
         | SettingsCommand::ShowPalette
@@ -362,6 +373,7 @@ pub(crate) fn action(command: SettingsCommand) -> Box<dyn Action> {
         SettingsCommand::OpenInTarget(index) => Box::new(OpenInTarget { index }),
         SettingsCommand::CopyWorkspacePath => Box::new(CopyWorkspacePath),
         SettingsCommand::OpenGithubProject => Box::new(OpenGithubProject),
+        SettingsCommand::OpenGitlabProject => Box::new(OpenGitlabProject),
         SettingsCommand::QuickStartProject => Box::new(QuickStartProject),
     }
 }
