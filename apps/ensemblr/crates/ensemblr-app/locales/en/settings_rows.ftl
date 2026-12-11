@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = The agent programs Ensemblr runs for you.
 settings-rows-pane-environment = Variables every agent, Run script and terminal gets.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = How Workspaces name, push and clean up their branches.
+settings-rows-pane-git = Your forges, and how Workspaces name, push and clean up their branches.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Theme, colour, motion, code and the terminal.
@@ -614,3 +614,33 @@ settings-rows-environment-purpose-port = The port this Workspace may use.
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = A provider's key that Ensemblr passes to agents.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Forges
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub and GitLab are both supported. One of them, installed and signed in, is enough.
+
+# Before the first report.
+settings-rows-forges-checking = Checking GitHub and GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = Version
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Executable
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Git protocol
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Token stored by { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Token from { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Account
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Optional. Set it up to work with { $forge } Projects.

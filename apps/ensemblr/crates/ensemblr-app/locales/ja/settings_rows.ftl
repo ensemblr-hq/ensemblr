@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Ensemblr が実行するエージェントプロ�
 settings-rows-pane-environment = すべてのエージェント、実行スクリプト、ターミナルが受け取る変数。
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = ワークスペースがブランチに名前を付け、プッシュし、片付ける方法。
+settings-rows-pane-git = Git ホスティングと、ワークスペースがブランチに名前を付け、プッシュし、片付ける方法。
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = テーマ、色、動き、コード、ターミナル。
@@ -611,3 +611,33 @@ settings-rows-environment-purpose-port = このワークスペースが使える
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Ensemblr がエージェントに渡す、プロバイダーのキーです。
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Git ホスティング
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub と GitLab のどちらにも対応しています。インストールしてサインインしたものが 1 つあれば十分です。
+
+# Before the first report.
+settings-rows-forges-checking = GitHub と GitLab をチェックしています…
+
+# A forge CLI's version row.
+settings-rows-forges-version = バージョン
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = 実行ファイル
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Git プロトコル
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = トークンは { $cli } が保存
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = トークンは { $variable } から
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = アカウント
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = 任意です。{ $forge } のプロジェクトで使うには設定してください。

@@ -124,11 +124,9 @@ fn passes(report: &SetupReport, id: CheckId) -> bool {
 
 /// Whether `forge`'s CLI is installed and signed in.
 pub(crate) fn forge_passes(report: &SetupReport, forge: Forge) -> bool {
-    let (installed, signed_in) = match forge {
-        Forge::Github => (CheckId::GhInstalled, CheckId::GhSignedIn),
-        Forge::Gitlab => (CheckId::GlabInstalled, CheckId::GlabSignedIn),
-    };
-    passes(report, installed) && passes(report, signed_in)
+    crate::model::forges::ids(forge)
+        .into_iter()
+        .all(|id| passes(report, id))
 }
 
 /// Whether some forge is ready: either CLI alone is enough.
@@ -163,11 +161,7 @@ pub(crate) fn forge_optional(forge: Forge, report: &SetupReport) -> bool {
 /// Whether every check of `forge` is irrelevant to the Projects and the
 /// forges that are available: the daemon says so, and the forge isn't used.
 pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
-    let ids = match forge {
-        Forge::Github => [CheckId::GhInstalled, CheckId::GhSignedIn],
-        Forge::Gitlab => [CheckId::GlabInstalled, CheckId::GlabSignedIn],
-    };
-    let mut checks = ids
+    let mut checks = crate::model::forges::ids(forge)
         .into_iter()
         .filter_map(|id| check(report, id))
         .peekable();
@@ -176,25 +170,27 @@ pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
 
 /// A forge's rows are quiet, folded behind one button, while the other forge
 /// is ready or the daemon calls them irrelevant: either CLI is enough, and
-/// an unused forge is never nagged about.
+/// an unused forge is never nagged about. The daemon never calls a ready
+/// forge irrelevant, so a ready one is never quiet and both show as ready
+/// when both are. A forge still being checked (its lead check is pending or
+/// running) is not folded: on a cold start the rows say "Checking" until
+/// the answer decides.
 pub(crate) fn forge_quiet(forge: Forge, report: &SetupReport) -> bool {
-    forge_optional(forge, report) || forge_irrelevant(forge, report)
+    let settled = crate::model::forges::lead(report, forge)
+        .is_none_or(|lead| matches!(lead.state, CheckState::Failed(_) | CheckState::Warning(_)));
+    settled && (forge_optional(forge, report) || forge_irrelevant(forge, report))
 }
 
 /// The forge step's rows, in order: git, then each forge's installed and
 /// signed-in pair, the ready forge's ahead of the other's.
 pub(crate) fn forge_checks(report: &SetupReport) -> Vec<CheckId> {
-    let github = [CheckId::GhInstalled, CheckId::GhSignedIn];
-    let gitlab = [CheckId::GlabInstalled, CheckId::GlabSignedIn];
-    let mut ids = vec![CheckId::Git];
-    if forge_passes(report, Forge::Gitlab) && !forge_passes(report, Forge::Github) {
-        ids.extend(gitlab);
-        ids.extend(github);
-    } else {
-        ids.extend(github);
-        ids.extend(gitlab);
-    }
-    ids
+    std::iter::once(CheckId::Git)
+        .chain(
+            crate::model::forges::ordered(report)
+                .into_iter()
+                .flat_map(crate::model::forges::ids),
+        )
+        .collect()
 }
 
 /// Whether `step`'s gate passes: any Harness for Harness, git and either
@@ -604,6 +600,35 @@ mod tests {
         wizard.open_forge(Forge::Github);
         wizard.open_forge(Forge::Github);
         assert_eq!(wizard.forges_opened, [Forge::Github]);
+    }
+
+    #[test]
+    fn only_the_forge_that_failed_folds_when_the_other_is_ready() {
+        let missing = CheckState::Failed(CheckProblem::GlabMissing);
+        let mut report = all_but_linear();
+        report.checks.extend(testing_glab(&missing));
+        assert!(forge_quiet(Forge::Gitlab, &report), "GitLab failed");
+        assert!(!forge_quiet(Forge::Github, &report), "GitHub is ready");
+
+        let mut report = none_ready();
+        report.checks.extend(testing_glab(&CheckState::Passed));
+        for check in &mut report.checks {
+            if check.id == CheckId::GhSignedIn {
+                check.state = CheckState::Failed(CheckProblem::GhSignedOut);
+            }
+        }
+        assert!(forge_quiet(Forge::Github, &report), "GitHub failed");
+        assert!(!forge_quiet(Forge::Gitlab, &report), "GitLab is ready");
+    }
+
+    /// A cold start: GitHub passes while GitLab's checks haven't answered.
+    #[test]
+    fn a_forge_still_being_checked_is_not_folded() {
+        for state in [CheckState::Pending, CheckState::Running] {
+            let mut report = all_but_linear();
+            report.checks.extend(testing_glab(&state));
+            assert!(!forge_quiet(Forge::Gitlab, &report), "{state:?}");
+        }
     }
 
     #[test]

@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Τα προγράμματα πρακτόρων π
 settings-rows-pane-environment = Μεταβλητές που παίρνουν όλοι οι πράκτορες, τα σενάρια εκτέλεσης και τα τερματικά.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Πώς ονομάζουν, κάνουν push και καθαρίζουν οι χώροι εργασίας τους κλάδους τους.
+settings-rows-pane-git = Οι πλατφόρμες Git σας και πώς ονομάζουν, κάνουν push και καθαρίζουν οι χώροι εργασίας τους κλάδους τους.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Θέμα, χρώμα, κίνηση, κώδικας και τερματικό.
@@ -619,3 +619,33 @@ settings-rows-environment-purpose-port = Η θύρα που μπορεί να χ
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Κλειδί ενός παρόχου που περνά το Ensemblr στους πράκτορες.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Πλατφόρμες Git
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = Υποστηρίζονται και το GitHub και το GitLab. Αρκεί ένα από τα δύο, εγκατεστημένο και συνδεδεμένο.
+
+# Before the first report.
+settings-rows-forges-checking = Έλεγχος GitHub και GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = Έκδοση
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Εκτελέσιμο
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Πρωτόκολλο Git
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Διακριτικό αποθηκευμένο από το { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Διακριτικό από { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Λογαριασμός
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το για να εργάζεστε με έργα { $forge }.

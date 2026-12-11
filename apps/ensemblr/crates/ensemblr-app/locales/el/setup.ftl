@@ -105,7 +105,7 @@ setup-problem-git-missing = Το Git δεν είναι εγκατεστημέν�
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] Το GitLab CLI, glab, δεν είναι εγκατεστημένο. Τα αιτήματα συγχώνευσης δεν θα λειτουργούν χωρίς αυτό.
-   *[other] Το GitHub CLI δεν είναι εγκατεστημένο. Τα pull request δεν θα λειτουργούν χωρίς αυτό.
+   *[other] Το GitHub CLI, gh, δεν είναι εγκατεστημένο. Τα pull request δεν θα λειτουργούν χωρίς αυτό.
 }
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-signed-out = { $forge ->
@@ -253,3 +253,6 @@ setup-blocked-no-access = Χωρίς πρόσβαση
 setup-blocked-owners-only = Μόνο κάτοχοι
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login } (εσείς)
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Πρωτόκολλο Git { $protocol }

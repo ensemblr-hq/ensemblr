@@ -349,6 +349,10 @@ pub(crate) fn fact(fact: &Fact) -> String {
             tr_with("setup-fact-version", &[("version", version.clone().into())])
         }
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
+        Fact::GitProtocol(protocol) => tr_with(
+            "setup-fact-git-protocol",
+            &[("protocol", protocol.to_uppercase().into())],
+        ),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
         Fact::Accounts(accounts) => accounts
@@ -359,6 +363,21 @@ pub(crate) fn fact(fact: &Fact) -> String {
         Fact::Account(account) => {
             tr_with("setup-fact-account", &[("account", account.clone().into())])
         }
+    }
+}
+
+/// A signed-in host as the Git pane's account row names it: the login on the
+/// host, or the host alone when the CLI didn't say the login.
+pub(crate) fn account_on_host(account: &HostAccount) -> String {
+    match &account.user {
+        Some(user) => tr_with(
+            "setup-fact-host-account",
+            &[
+                ("user", user.clone().into()),
+                ("host", account.host.clone().into()),
+            ],
+        ),
+        None => tr_with("setup-fact-host", &[("host", account.host.clone().into())]),
     }
 }
 

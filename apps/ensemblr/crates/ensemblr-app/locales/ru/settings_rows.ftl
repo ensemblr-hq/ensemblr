@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Программы-агенты, которые E
 settings-rows-pane-environment = Переменные, которые получает каждый агент, скрипт запуска и терминал.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Как рабочие пространства называют, отправляют и убирают свои ветки.
+settings-rows-pane-git = Ваши Git-хостинги и то, как рабочие пространства называют, отправляют и убирают свои ветки.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Тема, цвет, анимация, код и терминал.
@@ -624,3 +624,33 @@ settings-rows-environment-purpose-port = Порт, который может и�
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Ключ провайдера, который Ensemblr передаёт агентам.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Git-хостинги
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub и GitLab поддерживаются одинаково. Достаточно одного из них: установленного и с выполненным входом.
+
+# Before the first report.
+settings-rows-forges-checking = Проверяем GitHub и GitLab…
+
+# A forge CLI's version row.
+settings-rows-forges-version = Версия
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Исполняемый файл
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Протокол Git
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Токен хранит { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Токен из { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Аккаунт
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Необязательно. Настройте, чтобы работать с проектами { $forge }.

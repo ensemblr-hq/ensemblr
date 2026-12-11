@@ -27,6 +27,7 @@ mod environment;
 mod environments;
 mod experimental;
 mod fleet;
+mod forges;
 mod general;
 mod git;
 pub(crate) mod harnesses;

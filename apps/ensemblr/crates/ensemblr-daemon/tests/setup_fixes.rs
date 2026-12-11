@@ -45,6 +45,7 @@ fn fake_gh(bin: &Path) -> PathBuf {
 printf '%s\n' "$*" >> "$here/log"
 case "$1 $2" in
   "--version "*) echo 'gh version 2.62.0 (2024-11-06)' ;;
+  "config get") echo https ;;
   "auth status")
     if [ -f "$here/signed-in" ]; then echo '✓ Logged in to github.com account octocat (keyring)'; exit 0; fi
     echo 'You are not logged into any GitHub hosts.' >&2; exit 1 ;;
@@ -198,8 +199,10 @@ fn nothing(world: &World) -> PathBuf {
     world.bin().join("nothing")
 }
 
+/// Checks GitHub sign-in progress, resulting account facts and CLI configuration.
 #[tokio::test(flavor = "multi_thread")]
 async fn gh_sign_in_shows_its_code_while_it_waits_and_drops_it_once_signed_in() {
+    use ensemblr_core::setup::{Fact, TokenSource};
     let world = World::new();
     let gh = fake_gh(&world.bin());
     let none = nothing(&world);
@@ -233,10 +236,24 @@ async fn gh_sign_in_shows_its_code_while_it_waits_and_drops_it_once_signed_in() 
     );
     assert!(run.details.iter().any(|line| line.contains("ABCD-1234")));
     fs::write(world.bin().join("release"), "").unwrap();
-    until(&mut subscription, |report| {
+    let report = until(&mut subscription, |report| {
         report.runs.is_empty() && passes(report, CheckId::GhSignedIn)
     })
     .await;
+    let installed = report
+        .checks
+        .iter()
+        .find(|check| check.id == CheckId::GhInstalled)
+        .unwrap();
+    assert!(installed.facts.contains(&Fact::Program(gh)));
+    assert!(installed.facts.contains(&Fact::GitProtocol("https".into())));
+    let signed = report
+        .checks
+        .iter()
+        .find(|check| check.id == CheckId::GhSignedIn)
+        .unwrap();
+    assert!(signed.facts.iter().any(|fact| matches!(fact, Fact::Accounts(accounts)
+        if accounts.iter().any(|account| account.host == "github.com" && account.user.as_deref() == Some("octocat") && account.source == TokenSource::Stored))));
     let log = fs::read_to_string(world.bin().join("log")).unwrap();
     assert!(
         log.contains("auth login --hostname github.com --git-protocol https --web"),

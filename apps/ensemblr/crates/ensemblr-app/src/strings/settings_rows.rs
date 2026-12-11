@@ -642,6 +642,47 @@ pub(crate) mod diagnostics {
     }
 }
 
+/// The forges' words, in Git and Diagnostics.
+pub(crate) mod forges {
+    use ensemblr_lang::Msg;
+
+    use crate::strings::{msg, tr_with};
+
+    /// The section's title.
+    pub(crate) const FORGES: Msg = msg("settings-rows-forges");
+    /// Under it: both are supported, one is enough.
+    pub(crate) const LINE: Msg = msg("settings-rows-forges-line");
+    /// Before the first report.
+    pub(crate) const CHECKING: Msg = msg("settings-rows-forges-checking");
+    /// The CLI's version.
+    pub(crate) const VERSION: Msg = msg("settings-rows-forges-version");
+    /// The executable that ran.
+    pub(crate) const PROGRAM: Msg = msg("settings-rows-forges-program");
+    /// The CLI's global git protocol.
+    pub(crate) const PROTOCOL: Msg = msg("settings-rows-forges-protocol");
+    /// The label of a signed-in host's row.
+    pub(crate) const ACCOUNT: Msg = msg("settings-rows-forges-account");
+
+    /// What an unused forge says under its head in place of what its missing
+    /// CLI breaks: `forge` is its name.
+    pub(crate) fn optional(forge: &str) -> String {
+        tr_with("settings-rows-forges-optional", &[("forge", forge.into())])
+    }
+
+    /// Where a token the CLI keeps itself lives: `cli` is `gh` or `glab`.
+    pub(crate) fn token_stored(cli: &str) -> String {
+        tr_with("settings-rows-forges-token-stored", &[("cli", cli.into())])
+    }
+
+    /// Where a token from the login shell comes from: `variable` is its name.
+    pub(crate) fn token_environment(variable: &str) -> String {
+        tr_with(
+            "settings-rows-forges-token-environment",
+            &[("variable", variable.into())],
+        )
+    }
+}
+
 /// Environment's words.
 pub(crate) mod environment {
     use ensemblr_lang::Msg;

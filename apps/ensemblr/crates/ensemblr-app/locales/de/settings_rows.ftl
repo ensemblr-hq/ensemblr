@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Die Agentenprogramme, die Ensemblr für Sie ausf�
 settings-rows-pane-environment = Variablen, die jeder Agent, jedes Run-Skript und jedes Terminal bekommt.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Wie Workspaces ihre Branches benennen, pushen und aufräumen.
+settings-rows-pane-git = Deine Git-Hoster und wie Workspaces ihre Branches benennen, pushen und aufräumen.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Design, Farbe, Bewegung, Code und Terminal.
@@ -628,3 +628,34 @@ settings-rows-environment-purpose-port = Der Port, den dieser Workspace nutzen d
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = Der Schlüssel eines Anbieters, den Ensemblr an Agenten weitergibt.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+settings-rows-forges = Git-Hoster
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub und GitLab werden beide unterstützt. Einer davon, installiert und angemeldet, genügt.
+
+# Before the first report.
+settings-rows-forges-checking = GitHub und GitLab werden geprüft…
+
+# A forge CLI's version row.
+# Same as English.
+settings-rows-forges-version = Version
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Programmdatei
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Git-Protokoll
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Token gespeichert von { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Token aus { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Konto
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Optional. Richte es ein, um mit { $forge }-Projekten zu arbeiten.

@@ -1,0 +1,274 @@
+//! GitHub and GitLab as equals: Settings' Git and Diagnostics with each
+//! forge's state, version, executable, git protocol and signed-in hosts, and
+//! the wizard's forge step with both ready.
+
+use ensemblr_core::setup::{
+    Check, CheckId, CheckState, Fact, HostAccount, SetupReport, TokenSource,
+};
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, Window};
+
+use super::fix_scenes::settings_with;
+use super::onboarding::wizard;
+use super::{Chromes, Scene};
+use crate::model::fix_row::testing::{
+    gh_missing, gh_signed_out, github, gitlab, glab_missing, glab_signed_out, with,
+};
+use crate::model::onboarding::Start;
+use crate::model::onboarding::testing::all_but_linear;
+use crate::model::settings::Pane;
+
+/// Every scene of the forges.
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("settings-git-forges-both", git_both),
+        scene("settings-git-forges-github-only", git_github_only),
+        scene("settings-git-forges-gitlab-token", git_gitlab_token),
+        scene("settings-git-forges-none", git_none),
+        scene("settings-diagnostics-forges-both", diagnostics_both),
+        scene(
+            "settings-diagnostics-forges-github-only",
+            diagnostics_github_only,
+        ),
+        scene("onboarding-forge-both-ready", wizard_both_ready),
+        scene("onboarding-forge-one-folded", wizard_one_folded),
+    ]
+}
+
+/// A host `user` is signed in to, its token `source`.
+fn account(host: &str, user: &str, source: TokenSource) -> HostAccount {
+    HostAccount {
+        host: host.to_owned(),
+        user: Some(user.to_owned()),
+        source,
+    }
+}
+
+/// `checks` with `facts` on the one of `id`.
+fn facts_on(checks: Vec<Check>, id: CheckId, facts: &[Fact]) -> Vec<Check> {
+    checks
+        .into_iter()
+        .map(|check| {
+            if check.id == id {
+                Check {
+                    facts: facts.to_vec(),
+                    ..check
+                }
+            } else {
+                check
+            }
+        })
+        .collect()
+}
+
+/// `checks` with those of `ids` marked as no Project's.
+fn unused(checks: Vec<Check>, ids: [CheckId; 2]) -> Vec<Check> {
+    checks
+        .into_iter()
+        .map(|check| Check {
+            relevant: !ids.contains(&check.id) && check.relevant,
+            ..check
+        })
+        .collect()
+}
+
+/// git and `gh` ready: signed in as `ada` on github.com, `gh`'s own token.
+fn gh_ready() -> Vec<Check> {
+    let checks = github(
+        CheckState::Passed,
+        CheckState::Passed,
+        CheckState::Passed,
+        true,
+    );
+    let checks = facts_on(checks, CheckId::Git, &[Fact::Version("2.47.1".to_owned())]);
+    let checks = facts_on(
+        checks,
+        CheckId::GhInstalled,
+        &[
+            Fact::Version("2.62.0".to_owned()),
+            Fact::Program("/opt/homebrew/bin/gh".into()),
+            Fact::GitProtocol("https".to_owned()),
+        ],
+    );
+    facts_on(
+        checks,
+        CheckId::GhSignedIn,
+        &[Fact::Accounts(vec![account(
+            "github.com",
+            "ada",
+            TokenSource::Stored,
+        )])],
+    )
+}
+
+/// `glab` ready: `accounts` signed in, over SSH.
+fn glab_ready(accounts: Vec<HostAccount>) -> Vec<Check> {
+    let hosts: Vec<&str> = accounts
+        .iter()
+        .map(|account| account.host.as_str())
+        .collect();
+    let checks = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        CheckState::Passed,
+        (true, &hosts),
+    );
+    let checks = facts_on(
+        checks,
+        CheckId::GlabInstalled,
+        &[
+            Fact::Version("1.52.0".to_owned()),
+            Fact::Program("/opt/homebrew/bin/glab".into()),
+            Fact::GitProtocol("ssh".to_owned()),
+        ],
+    );
+    facts_on(checks, CheckId::GlabSignedIn, &[Fact::Accounts(accounts)])
+}
+
+/// `glab` not installed.
+fn glab_absent() -> Vec<Check> {
+    gitlab(
+        CheckState::Passed,
+        glab_missing(),
+        glab_signed_out(&["gitlab.com"]),
+        (true, &["gitlab.com"]),
+    )
+}
+
+/// `gh` not installed.
+fn gh_absent() -> Vec<Check> {
+    github(CheckState::Passed, gh_missing(), gh_signed_out(), true)
+}
+
+/// The checks of `forges` over a report where Codex is ready.
+fn report(forges: Vec<Check>) -> SetupReport {
+    let mut report = with(all_but_linear(), forges, Vec::new());
+    report.forge_ready = report.checks.iter().any(|check| {
+        matches!(check.id, CheckId::GhSignedIn | CheckId::GlabSignedIn)
+            && check.state == CheckState::Passed
+    });
+    report
+}
+
+/// The checks of both forges ready: GitHub with its own token, GitLab with
+/// two hosts, one of them with its token from the environment.
+fn both_ready() -> Vec<Check> {
+    let gitlab = glab_ready(vec![
+        account(
+            "gitlab.com",
+            "ada",
+            TokenSource::Environment {
+                variable: "GITLAB_TOKEN".to_owned(),
+            },
+        ),
+        account("gitlab.example.com", "ada.lovelace", TokenSource::Stored),
+    ]);
+    gh_ready().into_iter().chain(gitlab).collect()
+}
+
+/// GitHub only: `gh` ready, `glab` absent and no Project's.
+fn github_only() -> Vec<Check> {
+    let rows = gh_ready().into_iter().chain(glab_absent()).collect();
+    unused(rows, [CheckId::GlabInstalled, CheckId::GlabSignedIn])
+}
+
+/// GitLab only, its token from the environment: `glab` ready, `gh` absent
+/// and no Project's.
+fn gitlab_token_only() -> Vec<Check> {
+    let gitlab = glab_ready(vec![account(
+        "gitlab.com",
+        "ada",
+        TokenSource::Environment {
+            variable: "GITLAB_TOKEN".to_owned(),
+        },
+    )]);
+    let rows = gh_absent().into_iter().chain(gitlab).collect();
+    unused(rows, [CheckId::GhInstalled, CheckId::GhSignedIn])
+}
+
+/// Git with both forges ready.
+fn git_both(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Git, report(both_ready()), chrome, window, cx)
+}
+
+/// Git with GitHub ready and GitLab quiet.
+fn git_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Git, report(github_only()), chrome, window, cx)
+}
+
+/// Git with GitLab ready on a token from the environment and GitHub quiet.
+fn git_gitlab_token(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Git, report(gitlab_token_only()), chrome, window, cx)
+}
+
+/// Git with neither forge installed: both ask to be set up, neither is red
+/// before the other.
+fn git_none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let rows = gh_absent().into_iter().chain(glab_absent()).collect();
+    let mut report = report(rows);
+    report.ready = false;
+    settings_with(Pane::Git, report, chrome, window, cx)
+}
+
+/// Diagnostics with both forges ready: a Forges section, both Ready.
+fn diagnostics_both(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Diagnostics, report(both_ready()), chrome, window, cx)
+}
+
+/// Diagnostics with GitHub ready and GitLab quiet: both rows are there.
+fn diagnostics_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Diagnostics, report(github_only()), chrome, window, cx)
+}
+
+/// The wizard's forge step with both forges ready: both rows, no button.
+fn wizard_both_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        report(both_ready()),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The wizard's forge step with GitHub ready and GitLab folded behind its
+/// "Set up GitLab too" button.
+fn wizard_one_folded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        report(github_only()),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{both_ready, report};
+    use crate::model::onboarding::forge_quiet;
+    use ensemblr_core::forge::Forge;
+
+    /// Both forges ready: neither folds behind a button.
+    #[test]
+    fn the_fixture_with_both_ready_folds_neither() {
+        let report = report(both_ready());
+        assert!(!forge_quiet(Forge::Github, &report));
+        assert!(!forge_quiet(Forge::Gitlab, &report));
+    }
+}

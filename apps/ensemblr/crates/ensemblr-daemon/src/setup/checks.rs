@@ -118,16 +118,18 @@ impl Group {
         Self::Linear,
     ];
 
-    /// Whether `id` is one of this group's.
+    /// Returns whether `id` belongs to this command group, using its forge ownership.
     pub(super) const fn holds(self, id: CheckId) -> bool {
         matches!(
+            (self, id.forge()),
+            (Self::Gh, Some(ensemblr_core::forge::Forge::Github))
+                | (Self::Glab, Some(ensemblr_core::forge::Forge::Gitlab))
+        ) || matches!(
             (self, id),
             (Self::Config, CheckId::Config)
                 | (Self::Store, CheckId::Store | CheckId::Keyring)
                 | (Self::Root, CheckId::Root)
                 | (Self::Git, CheckId::Git)
-                | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
-                | (Self::Glab, CheckId::GlabInstalled | CheckId::GlabSignedIn)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
         )
@@ -323,11 +325,12 @@ pub(super) async fn git_is_stub(config: &Config) -> bool {
     !matches!(tokio::time::timeout(TIMEOUT, tools).await, Ok(Ok(out)) if out.status.success())
 }
 
-/// `gh --version`, then, once it runs, `gh auth status` for github.com.
+/// Returns GitHub installation and sign-in outcomes under `config`, with
+/// installation `offer` as the fix when gh is missing.
 async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     let installed = match command(config, &config.gh, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
-            let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
+            let facts = forge_facts(config, &config.gh, version(&ran.text));
             Outcome::passed(facts).with_output(Some(ran.text))
         }
         Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
@@ -335,13 +338,17 @@ async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
         Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh(offer)),
         Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
     };
-    let signed_in = if installed.state.passes() {
-        signed_in(config).await
+    let (installed, signed_in) = if installed.state.passes() {
+        tokio::join!(
+            with_git_protocol(config, &config.gh, installed),
+            signed_in(config)
+        )
     } else {
-        Outcome {
+        let signed_in = Outcome {
             output: None,
             ..installed.clone()
-        }
+        };
+        (installed, signed_in)
     };
     vec![
         (CheckId::GhInstalled, installed),
@@ -349,7 +356,39 @@ async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     ]
 }
 
-/// `gh auth status --hostname github.com --active`.
+/// Returns the version `found` and executable path for `program` under `config`.
+fn forge_facts(config: &Config, program: &Path, found: Option<String>) -> Vec<Fact> {
+    let resolved =
+        crate::gh::resolve_program(config, program).unwrap_or_else(|| program.to_owned());
+    found
+        .map(Fact::Version)
+        .into_iter()
+        .chain(std::iter::once(Fact::Program(resolved)))
+        .collect()
+}
+
+/// Returns `installed` with the optional global git protocol of `program` under `config`.
+/// Only successful stdout containing a supported transport becomes a fact.
+async fn with_git_protocol(config: &Config, program: &Path, installed: Outcome) -> Outcome {
+    let args = if program == config.glab {
+        vec!["config", "get", "git_protocol", "--global"]
+    } else {
+        vec!["config", "get", "git_protocol"]
+    };
+    let protocol = command(config, program, args)
+        .await
+        .ok()
+        .filter(|ran| ran.status == Some(0))
+        .map(|ran| ran.stdout.trim().to_owned())
+        .filter(|protocol| matches!(protocol.as_str(), "https" | "ssh"))
+        .map(Fact::GitProtocol);
+    Outcome {
+        facts: installed.facts.into_iter().chain(protocol).collect(),
+        ..installed
+    }
+}
+
+/// Returns the active github.com sign-in outcome under `config` from `gh auth status`.
 async fn signed_in(config: &Config) -> Outcome {
     let args = ["auth", "status", "--hostname", "github.com", "--active"];
     match command(config, &config.gh, args).await {
@@ -442,6 +481,8 @@ async fn probed(shared: &Arc<Shared>) -> Vec<HarnessInfo> {
 /// A command check's command, once it ended.
 struct Ran {
     status: Option<i32>,
+    /// Standard output alone, trimmed to [`OUTPUT_MAX`].
+    stdout: String,
     /// Its standard output then its error output, trimmed to
     /// [`OUTPUT_MAX`].
     text: String,
@@ -488,6 +529,7 @@ where
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok(Ran {
         status: output.status.code(),
+        stdout: trimmed(String::from_utf8_lossy(&output.stdout).trim()),
         text: trimmed(text.trim()),
     })
 }
@@ -516,10 +558,13 @@ fn version(text: &str) -> Option<String> {
 async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outcome)> {
     let config = &shared.config;
     let installed = glab_installed(config, offer).await;
-    let signed_in = if installed.state == CheckState::Passed {
-        glab_signed_in(shared, probe).await
+    let (installed, signed_in) = if installed.state == CheckState::Passed {
+        tokio::join!(
+            with_git_protocol(config, &config.glab, installed),
+            glab_signed_in(shared, probe)
+        )
     } else {
-        installed.clone()
+        (installed.clone(), installed)
     };
     vec![
         (CheckId::GlabInstalled, installed),
@@ -540,13 +585,15 @@ fn glab_supported(found: Option<&str>) -> bool {
         .is_some_and(|v| v >= (1, 122))
 }
 
-/// Runs `glab version` and judges it, with installation `offer` as the fix.
+/// Returns the glab installation outcome under `config`, with installation `offer`
+/// as the fix for an absent or unsupported version.
 async fn glab_installed(config: &Config, offer: Offer) -> Outcome {
     match command(config, &config.glab, ["version"]).await {
         Ok(ran) if ran.status == Some(0) => {
             let found = version(&ran.text);
             if glab_supported(found.as_deref()) {
-                Outcome::passed(found.map(Fact::Version).into_iter().collect())
+                Outcome::passed(forge_facts(config, &config.glab, found))
+                    .with_output(Some(ran.text))
             } else {
                 Outcome::failed(
                     CheckProblem::GlabOld {

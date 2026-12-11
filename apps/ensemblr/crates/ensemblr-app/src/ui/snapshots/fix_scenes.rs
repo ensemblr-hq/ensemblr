@@ -259,7 +259,7 @@ fn github_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// Settings on `pane`, its checks `report`.
-fn settings_with(
+pub(super) fn settings_with(
     pane: Pane,
     report: SetupReport,
     chrome: Chrome,

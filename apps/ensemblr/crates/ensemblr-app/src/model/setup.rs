@@ -28,10 +28,12 @@ pub(crate) enum Summary {
     },
 }
 
-/// Whether `check` is a Harness made optional by another that is ready:
-/// shown dimmed, never red.
+/// Whether `check` is quiet: a Harness made optional by another that is
+/// ready, or a forge's CLI no Project uses and the other forge covers.
+/// Shown dimmed, never red.
 pub(crate) fn dimmed(check: &Check) -> bool {
-    matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional
+    (matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional)
+        || (check.id.forge().is_some() && !check.relevant)
 }
 
 /// Returns whether `check` found a Harness newer than any version Ensemblr
@@ -64,13 +66,14 @@ fn wants_a_look(check: &Check) -> bool {
 }
 
 /// The checks of `report` Setup shows: the ones the daemon marks relevant
-/// (ADR 0242), so a user with one forge never sees the other's rows, however
-/// the other's CLI stands, until a Project is on it.
+/// (ADR 0242), and both forges' rows always, a forge no Project uses read
+/// quiet (see [`dimmed`]): GitHub and GitLab are equals, so neither
+/// disappears while the other is set up.
 pub(crate) fn shown(report: &SetupReport) -> Vec<&Check> {
     report
         .checks
         .iter()
-        .filter(|check| check.relevant)
+        .filter(|check| check.relevant || check.id.forge().is_some())
         .collect()
 }
 
@@ -91,14 +94,6 @@ pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
     checks
 }
 
-/// Whether `id` is one of a forge's two CLI checks.
-const fn is_forge_check(id: CheckId) -> bool {
-    matches!(
-        id,
-        CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::GlabInstalled | CheckId::GlabSignedIn
-    )
-}
-
 /// The first failed check that breaks work and so warns in the footer
 /// even while a Harness runs (ADR 0139): git, or a needed check. A forge's
 /// CLI breaks work only while no forge is ready, and only if the daemon
@@ -114,7 +109,7 @@ pub(crate) fn broken(report: Option<&SetupReport>) -> Option<CheckId> {
             matches!(check.state, CheckState::Failed(_))
                 && check.relevant
                 && !matches!(check.id, CheckId::Harness(_))
-                && if is_forge_check(check.id) {
+                && if check.id.forge().is_some() {
                     !report.forge_ready
                 } else {
                     check.role == Role::Needed || check.id == CheckId::Git
@@ -141,6 +136,10 @@ pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
         Summary::NotReady { to_fix: count }
     }
 }
+
+/// How long a Check again spins when the daemon never answers: a minute is
+/// longer than any probe takes.
+pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(60);
 
 /// How often a sign-in terminal the app opened is looked at, to see whether
 /// its command ended.
@@ -294,7 +293,7 @@ mod tests {
     use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Role, SetupReport};
 
     use super::testing::{check, report};
-    use super::{Summary, attention, broken, newer, shown, summary};
+    use super::{Summary, attention, broken, dimmed, newer, shown, summary};
 
     #[test]
     fn a_sign_in_terminal_that_ended_or_vanished_asks_for_the_check_again() {
@@ -344,18 +343,37 @@ mod tests {
     }
 
     #[test]
-    fn rows_the_daemon_marks_irrelevant_stay_hidden_and_quiet() {
+    fn a_forge_the_daemon_marks_irrelevant_still_shows_quiet_and_out_of_the_rollup() {
         let mut report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
         for check in &mut report.checks {
             if matches!(check.id, CheckId::GlabInstalled | CheckId::GlabSignedIn) {
                 check.relevant = false;
             }
         }
-        assert!(!shows(&report, CheckId::GlabInstalled));
-        assert!(!shows(&report, CheckId::GlabSignedIn));
-        assert!(shows(&report, CheckId::Git));
+        assert!(shows(&report, CheckId::GlabInstalled));
+        assert!(shows(&report, CheckId::GlabSignedIn));
+        for check in shown(&report) {
+            if matches!(check.id, CheckId::GlabInstalled | CheckId::GlabSignedIn) {
+                assert!(dimmed(check), "{:?}", check.id);
+            }
+        }
+        let gh = shown(&report)
+            .into_iter()
+            .find(|check| check.id == CheckId::GhInstalled);
+        assert!(gh.is_some_and(|check| !dimmed(check)));
         let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
         assert!(!ids.contains(&CheckId::GlabInstalled));
+    }
+
+    #[test]
+    fn other_irrelevant_rows_stay_hidden() {
+        let mut report = report();
+        for check in &mut report.checks {
+            if check.id == CheckId::Keyring {
+                check.relevant = false;
+            }
+        }
+        assert!(!shows(&report, CheckId::Keyring));
     }
 
     #[test]

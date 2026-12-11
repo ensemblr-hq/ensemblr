@@ -16,7 +16,7 @@ settings-rows-pane-harnesses = Les programmes d'agent qu'Ensemblr exécute pour 
 settings-rows-pane-environment = Variables que reçoivent tous les agents, scripts d'exécution et terminaux.
 
 # What the Git pane is for, under its title.
-settings-rows-pane-git = Comment les espaces de travail nomment, poussent et nettoient leurs branches.
+settings-rows-pane-git = Vos forges, et comment les espaces de travail nomment, poussent et nettoient leurs branches.
 
 # What the Appearance pane is for, under its title.
 settings-rows-pane-appearance = Thème, couleur, animations, code et terminal.
@@ -628,3 +628,35 @@ settings-rows-environment-purpose-port = Le port que cet espace de travail peut 
 
 # What a documented variable is for.
 settings-rows-environment-purpose-provider-key = La clé d'un fournisseur qu'Ensemblr transmet aux agents.
+
+# The Git pane's and Diagnostics' section for GitHub and GitLab.
+# Same as English.
+settings-rows-forges = Forges
+
+# Under it: both forges are supported and one is enough.
+settings-rows-forges-line = GitHub et GitLab sont tous deux pris en charge. Une seule, installée et connectée, suffit.
+
+# Before the first report.
+settings-rows-forges-checking = Vérification de GitHub et GitLab…
+
+# A forge CLI's version row.
+# Same as English.
+settings-rows-forges-version = Version
+
+# The executable a forge CLI ran from.
+settings-rows-forges-program = Exécutable
+
+# The git protocol a forge CLI sets up, https or ssh.
+settings-rows-forges-protocol = Protocole Git
+
+# Under a signed-in host: the CLI keeps the token itself. $cli is gh or glab.
+settings-rows-forges-token-stored = Jeton conservé par { $cli }
+
+# Under a signed-in host: the token comes from a variable of the login shell. $variable is its name, such as GITLAB_TOKEN.
+settings-rows-forges-token-environment = Jeton issu de { $variable }
+
+# The label of a signed-in forge host's row: the user on the host, the token's source under it.
+settings-rows-forges-account = Compte
+
+# Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
+settings-rows-forges-optional = Facultatif. Configurez-la pour travailler avec des projets { $forge }.

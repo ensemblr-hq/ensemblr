@@ -253,6 +253,7 @@ fn tag(code: &impl Serialize, key: &str) -> String {
     }
 }
 
+/// Writes `shared`'s checks and safe facts to `out`, omitting raw forge sign-in output.
 fn checks(out: &mut String, shared: &Shared) {
     let (report, output) = setup::snapshot(shared);
     line(out, "ready", report.ready);
@@ -273,7 +274,29 @@ fn checks(out: &mut String, shared: &Shared) {
             tag(&check.id, "check") + &harness_of(check.id),
             tag(&check.role, ""),
         );
-        if let Some(text) = output.get(&check.id) {
+        for fact in &check.facts {
+            match fact {
+                ensemblr_core::setup::Fact::Version(version) => line(out, "    version", version),
+                ensemblr_core::setup::Fact::Program(program) => {
+                    line(out, "    program", program.display());
+                }
+                ensemblr_core::setup::Fact::GitProtocol(protocol) => {
+                    line(out, "    git protocol", protocol);
+                }
+                ensemblr_core::setup::Fact::Accounts(accounts) => {
+                    for account in accounts {
+                        line(out, "    host", &account.host);
+                        line(out, "    token source", tag(&account.source, "source"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !matches!(
+            check.id,
+            ensemblr_core::setup::CheckId::GhSignedIn | ensemblr_core::setup::CheckId::GlabSignedIn
+        ) && let Some(text) = output.get(&check.id)
+        {
             for printed in text.lines() {
                 let _ = writeln!(out, "    {printed}");
             }

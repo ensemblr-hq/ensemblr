@@ -235,6 +235,7 @@ async fn a_signed_in_harness_that_cannot_list_models_is_unreadable() {
     daemon.shutdown().await;
 }
 
+/// Checks automatic read-only probes and offers sign-in only on user request.
 #[tokio::test(flavor = "multi_thread")]
 async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
     let directory = tempfile::tempdir().unwrap();
@@ -265,22 +266,25 @@ async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
         "{:?}",
         signed_in.fixes
     );
-    // Nothing for the Harnesses: this daemon looks for none.
     assert!(!report.ready);
     let ran = fs::read_to_string(bin.join("log")).unwrap();
+    let mut calls = ran.lines().collect::<Vec<_>>();
+    calls.sort_unstable();
     assert_eq!(
-        ran.lines().collect::<Vec<_>>(),
-        ["--version", "auth status --hostname github.com --active"]
+        calls,
+        [
+            "--version",
+            "auth status --hostname github.com --active",
+            "config get git_protocol",
+        ]
     );
 
-    // Signed in in a terminal, then Check again on that one check.
     fs::write(bin.join("signed-in"), "").unwrap();
     client
         .recheck_setup(Some(vec![CheckId::GhSignedIn]))
         .await
         .unwrap();
     let mut rechecked = until(&mut subscription, &gh_checks).await;
-    // The recheck's first word may be the running state.
     while !check(&rechecked, CheckId::GhSignedIn).state.passes() {
         rechecked = match tokio::time::timeout(PATIENCE, subscription.next())
             .await
@@ -426,5 +430,45 @@ async fn a_root_change_checks_the_new_root_and_counts_its_child_worktrees_as_ens
             dirs: vec![ManagedDir::Worktrees]
         })
     );
+    daemon.shutdown().await;
+}
+
+/// Checks a slow protocol read runs beside sign-in and only supported stdout becomes a fact.
+#[tokio::test(flavor = "multi_thread")]
+async fn gh_protocol_probe_runs_beside_sign_in_and_ignores_stderr() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let gh = program(
+        &bin,
+        "gh",
+        r#"here="$(dirname "$0")"
+case "$1" in
+--version) echo 'gh version 2.62.0' ;;
+config)
+    while [ ! -f "$here/auth-probed" ]; do sleep 0.01; done
+    echo 'configuration warning' >&2
+    echo ' ssh ' ;;
+auth)
+    touch "$here/auth-probed"
+    echo 'Logged in to github.com account octocat' ;;
+esac"#,
+    );
+    let nothing = bin.join("nothing");
+    let daemon = daemon(directory.path(), [&nothing; 3], gh, false).await;
+    let client = Client::connect(daemon.socket(), "protocol concurrency test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    let report = until(
+        &mut subscription,
+        &[CheckId::GhInstalled, CheckId::GhSignedIn],
+    )
+    .await;
+    assert!(
+        check(&report, CheckId::GhInstalled)
+            .facts
+            .contains(&Fact::GitProtocol("ssh".into()))
+    );
+    assert!(check(&report, CheckId::GhSignedIn).state.passes());
     daemon.shutdown().await;
 }

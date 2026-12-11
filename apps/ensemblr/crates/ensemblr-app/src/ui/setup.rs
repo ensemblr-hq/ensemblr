@@ -14,7 +14,8 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane, SetupReport};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::probe::Probe as _;
@@ -34,14 +35,15 @@ use gpui_component::{
 };
 
 use crate::command::settings::OpenSettingsPane;
-use crate::model::fix_row;
+use crate::model::fix_row::{self, Plan};
 use crate::state::prefs::Prefs;
+use crate::strings::settings_rows::forges as forge_words;
 use crate::strings::setup as words;
 use crate::ui::fix_controls;
 use crate::ui::status_mark::status_mark;
 
 /// The opacity of a dimmed check.
-const DIMMED: f32 = 0.6;
+pub(crate) const DIMMED: f32 = 0.6;
 /// The size of [`newer_mark`]'s icon, in px.
 const NEWER_MARK: f32 = 14.;
 /// How far [`newer_mark`]'s hover target reaches past its icon on each
@@ -241,7 +243,13 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                             |head| head.children(retry(check)),
                         ),
                 )
-                .child(what_next(check, None, own, cx)),
+                .child(what_next(
+                    check,
+                    None,
+                    dimmed.then(|| check.id.forge()).flatten(),
+                    own,
+                    cx,
+                )),
         )
         .into_any_element()
 }
@@ -251,14 +259,43 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
 /// heading already says the state: a line that only repeats it says nothing
 /// more and is left out. An Install or Sign-in started by a button is
 /// followed here, and a command to run shows itself with what to do after.
-/// `own` is whether the check is for this computer's Environment.
-fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui::Div {
+/// `quiet` is the forge a check of its CLI belongs to when nothing uses it:
+/// its failure reads "Optional" in place of what the missing CLI breaks, and
+/// its fixes stay. `own` is whether the check is for this computer's
+/// Environment.
+fn what_next(
+    check: &Check,
+    heading: Option<&str>,
+    quiet: Option<Forge>,
+    own: bool,
+    cx: &App,
+) -> gpui::Div {
     let plan = fix_row::plan(check, &runs(cx), own);
     let replaced = fix_controls::replaces_buttons(&plan);
     let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let (id, key) = (check.id, format!("{:?}", check.id));
-    let line = line(check, cx);
+    let line = match quiet {
+        Some(forge) if failing => forge_words::optional(forge.name()),
+        _ => line(check, cx),
+    };
     let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);
+    let beside = matches!(plan, Plan::Offer { .. });
+    let buttons: Vec<Button> = if failing {
+        check
+            .fixes
+            .iter()
+            .enumerate()
+            .filter(|(_, fix)| !is_copy(fix))
+            .map(|(n, fix)| fix_button(&key, n, fix, id, beside))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (inline, apart) = if beside {
+        (buttons, Vec::new())
+    } else {
+        (Vec::new(), buttons)
+    };
     v_flex()
         .w_full()
         .gap_1()
@@ -271,7 +308,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
             )
         })
         .children(models_unreadable_hint(check, cx))
-        .children(fix_controls::controls(&plan, &key, cx))
+        .children(fix_controls::controls_with(&plan, &key, inline, cx))
         .when(failing && !replaced, |column| {
             column.children(check.fixes.iter().find_map(|fix| match fix {
                 Fix::Copy { command }
@@ -280,17 +317,8 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
                 _ => None,
             }))
         })
-        .when(failing && !check.fixes.is_empty(), |column| {
-            let buttons: Vec<Button> = check
-                .fixes
-                .iter()
-                .enumerate()
-                .filter(|(_, fix)| !is_copy(fix))
-                .map(|(n, fix)| fix_button(&key, n, fix, id))
-                .collect();
-            column.when(!buttons.is_empty(), |column| {
-                column.child(h_flex().flex_wrap().gap_2().pt_0p5().children(buttons))
-            })
+        .when(!apart.is_empty(), |column| {
+            column.child(h_flex().flex_wrap().gap_2().pt_0p5().children(apart))
         })
 }
 
@@ -357,17 +385,64 @@ pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyE
     )
 }
 
-/// Check all again: every check of `checks` runs again; it spins while any
-/// one runs.
-pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
+/// Check all again: every check of `checks` runs again, and only those: a
+/// section's rows, while another section keeps its own button. It spins
+/// while any runs or was asked and hasn't reported, and takes no second
+/// click meanwhile.
+///
+/// # Arguments
+///
+/// * `checks`: the checks the button covers.
+/// * `cx`: the app, for whether a recheck is in flight.
+pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
     let running = checks
         .iter()
-        .any(|check| check.state == CheckState::Running);
+        .any(|check| check.state == CheckState::Running)
+        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
     Refresh::new("retry-all", running)
         .map(|button| button.ghost().dense().tip(words::CHECK_ALL))
-        .on_click(|_, _, cx| {
+        .on_click(move |_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| setup.recheck(None, cx));
+                setup.update(cx, |setup, cx| {
+                    if !setup.rechecking(&ids) {
+                        setup.recheck(Some(ids.clone()), cx);
+                    }
+                });
+            }
+        })
+        .into_any_element()
+}
+
+/// The Forges section's own Check again: the four forge checks run again,
+/// and it spins from the click until they report again, taking no second
+/// click meanwhile.
+///
+/// # Arguments
+///
+/// * `report`: the setup report, for the forge checks and whether any runs.
+/// * `cx`: the app, for whether a recheck is in flight.
+pub(crate) fn check_forges(report: &SetupReport, cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = report
+        .checks
+        .iter()
+        .map(|check| check.id)
+        .filter(|id| id.forge().is_some())
+        .collect();
+    let running = report
+        .checks
+        .iter()
+        .any(|check| ids.contains(&check.id) && check.state == CheckState::Running)
+        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
+    Refresh::new("retry-forges", running)
+        .map(|button| button.ghost().dense().tip(words::RETRY))
+        .on_click(move |_, _, cx| {
+            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+                setup.update(cx, |setup, cx| {
+                    if !setup.rechecking(&ids) {
+                        setup.recheck(Some(ids.clone()), cx);
+                    }
+                });
             }
         })
         .into_any_element()
@@ -375,8 +450,14 @@ pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
 
 /// What to do about `check` without its name, state and Check again: for
 /// a card whose heading already says them, its pill reading `heading`.
-pub(crate) fn check_recovery(check: &Check, heading: &str, own: bool, cx: &App) -> AnyElement {
-    what_next(check, Some(heading), own, cx).into_any_element()
+pub(crate) fn check_recovery(
+    check: &Check,
+    heading: &str,
+    quiet: Option<Forge>,
+    own: bool,
+    cx: &App,
+) -> AnyElement {
+    what_next(check, Some(heading), quiet, own, cx).into_any_element()
 }
 
 /// What a Harness's Sign-in again shows under its tab's head.
@@ -436,13 +517,15 @@ pub(crate) fn copy_text(text: &str, window: &mut Window, cx: &mut App) {
     window.push_notification(Notification::info(words::COPIED), cx);
 }
 
-/// A fix's button: it copies, opens or asks, and runs nothing.
-fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
+/// A fix's button: it copies, opens or asks, and runs nothing. The first is
+/// outlined and a later one ghost, unless it stands in a row with the ways
+/// to start an Install (`beside`), where every button is outlined alike.
+fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId, beside: bool) -> Button {
     let fix = fix.clone();
     let button = Button::new(SharedString::from(format!("fix-{key}-{n}")))
         .dense()
         .label(words::fix(&fix));
-    let button = if n == 0 {
+    let button = if n == 0 || beside {
         button.outline()
     } else {
         button.ghost()

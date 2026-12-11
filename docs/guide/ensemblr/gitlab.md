@@ -6,18 +6,20 @@ Ensemblr reaches GitLab through `glab`, GitLab's command-line tool, the way it r
 
 ## Open a GitLab project
 
-Choose **Open GitLab project** from the File menu, the command palette or the sidebar's New Project menu. Type the project as `host/path`, as an `https` or `ssh` URL, or as a path alone for gitlab.com. Nested groups work: `gitlab.com/group/subgroup/project` is one project. If you have signed in to more than one host, Ensemblr offers them in a list.
+Choose **Open Project** from the File menu, the command palette or the sidebar's New Project menu. Type the project as `host/path`, as an `https` or `ssh` URL, or as a path alone for gitlab.com. Nested groups work: `gitlab.com/group/subgroup/project` is one project. If you have signed in to more than one host, Ensemblr offers them in a list.
 
-Ensemblr clones the project into its Projects folder and adds it to the sidebar, the same as **Open GitHub project**.
+Ensemblr clones the project into its Projects folder and adds it to the sidebar, the same as a GitHub project.
 
-To create a new project instead, use **Quick start**. Pick GitLab as the forge, then pick the owner: your own namespace or one of your groups. A group is blocked when its settings don't let you create projects in it. Ensemblr creates the project as private, adds it as `origin` and pushes.
+To create a new project instead, use **Quick start**. Choose a signed-in GitLab host, then pick the owner: your own namespace or one of your groups. A group is blocked when its settings don't let you create projects in it. Ensemblr creates the project as private, adds it as `origin` and pushes.
 
 ## Sign in
 
-GitLab uses `glab`. Setup shows its rows when `glab` is installed or when a Project is on GitLab:
+GitLab uses `glab`. Either GitHub or GitLab alone is enough. Diagnostics and Settings → Git always show both forges; an unused forge that is not ready stays dimmed. A ready GitLab stays visible even when all Projects use GitHub. Onboarding offers “Set up GitLab too” only while GitLab is not ready.
+
+Settings → Git shows the executable, version, global git protocol when available, signed-in accounts and whether a token comes from the CLI store or an environment variable. Diagnostics bundles include hosts and CLI facts but leave logins out.
 
 - **glab installed** checks that `glab` runs and is recent enough. On macOS with Homebrew, the fix is `brew install glab`; otherwise the row links to the install page.
-- **glab signed in** has one row for each GitLab host your Projects use (gitlab.com when there are none). The fix is `glab auth login --hostname <host>`. **Run in terminal** opens a Dock terminal with the command typed and waiting for you to press Enter. When no Workspace is open, only **Copy** is offered.
+- **glab signed in** has one row for each GitLab host your Projects use (any signed-in host suffices when there are none). The fix is `glab auth login --hostname <host>`. **Run in terminal** opens a Dock terminal with the command typed and waiting for you to press Enter. When no Workspace is open, only **Copy** is offered.
 
 A host also counts as signed in when `GITLAB_TOKEN` (or `GITLAB_ACCESS_TOKEN`, or `OAUTH_TOKEN`) in the environment `glab` runs in names it. Ensemblr never reads, stores or logs that token.
 

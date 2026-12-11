@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::model::onboarding::testing::none_ready;
 use crate::model::settings::{Pane, Route};
-use crate::model::setup::GIT_POLL;
+use crate::model::setup::{GIT_POLL, RECHECK_LIMIT};
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -42,10 +42,24 @@ fn connected(
     Entity<AppState>,
     Entity<Setup>,
 ) {
+    connected_with(cx, |_| done())
+}
+
+/// [`connected`] with `respond` answering every request but the
+/// subscriptions, so a test can withhold or shape an answer.
+fn connected_with(
+    cx: &mut TestAppContext,
+    respond: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Setup>,
+) {
     FakeDaemon::allow(cx);
-    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
-        _ => done(),
+        _ => respond(request),
     });
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
@@ -213,4 +227,77 @@ fn the_poll_ends_when_the_view_goes_away(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(200));
 
     assert_eq!(git_asks(&fake), 1, "Diagnostics is gone");
+}
+
+#[gpui::test]
+fn a_recheck_is_in_flight_until_the_check_finishes_again(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected(cx);
+    let gh = [CheckId::GhInstalled, CheckId::GhSignedIn];
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        assert!(!setup.rechecking(&gh));
+        setup.recheck(Some(gh.to_vec()), cx);
+        assert!(setup.rechecking(&gh));
+        assert!(!setup.rechecking(&[CheckId::Git]), "only the asked checks");
+
+        let mut same = none_ready();
+        same.runs.clear();
+        setup.receive(same, cx);
+        assert!(setup.rechecking(&gh), "an answer that changes nothing");
+
+        let mut finished = none_ready();
+        for check in &mut finished.checks {
+            if gh.contains(&check.id) {
+                check.checked_at_ms = check.checked_at_ms.map(|at| at + 1);
+            }
+        }
+        setup.receive(finished, cx);
+        assert!(!setup.rechecking(&gh), "the checks finished again");
+    });
+}
+
+#[gpui::test]
+fn a_recheck_with_no_daemon_is_never_in_flight(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let setup = cx.new(|cx| Setup::new(app, None, cx));
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert!(!setup.rechecking(&[CheckId::Git]), "nothing was asked");
+    });
+}
+
+/// A recheck counts as in flight until the limit after the ask, then stops
+/// counting and the views are told, though no newer report came.
+#[gpui::test]
+fn a_recheck_stops_counting_once_the_limit_passes(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, setup) = connected(cx);
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert!(setup.rechecking(&[CheckId::Git]));
+    });
+    wait_until(cx, |_| !fake.requests("recheck_setup").is_empty());
+    wait_until(cx, |cx| {
+        cx.executor()
+            .advance_clock(RECHECK_LIMIT + Duration::from_secs(1));
+        setup.read_with(cx, |setup, _| !setup.rechecking(&[CheckId::Git]))
+    });
+}
+
+/// A second ask for a check already tracked sends its request and changes
+/// nothing: the entry, and so the one task that follows it, stay the first's.
+#[gpui::test]
+fn a_repeat_poll_of_a_tracked_check_tracks_nothing_new(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected(cx);
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        let first = setup.rechecks[&CheckId::Git].token;
+        let (_, fresh) = setup.note_rechecks(Some(&[CheckId::Git]));
+        assert!(fresh.is_empty(), "the check is tracked already");
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert_eq!(setup.rechecks.len(), 1);
+        assert_eq!(setup.rechecks[&CheckId::Git].token, first);
+    });
 }

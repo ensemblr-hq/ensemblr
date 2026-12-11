@@ -292,3 +292,8 @@ All logged in `ASSUMPTIONS.md` (2026-12-11, phase 28):
 - GitLab owners show GitLab's mark, not an avatar.
 - A GitLab sign-in terminal rechecks Setup by polling `list_terminals`, since the protocol has no terminal-finished callback with the host.
 - A Backlog with issues off shows no banner.
+
+
+## Forge parity follow-up (2026-12-11)
+
+ADR 0245 amends ADR 0244's relevance rule: a ready forge remains relevant beside Projects on the other forge. Diagnostics and Settings → Git show both forges; unused, unready forges are quiet, and onboarding folds only unready ones. Both installed checks provide executable, version and optional global git protocol facts. GitHub sign-in uses host accounts with token source, matching GitLab. Bundles include both forges' safe facts and redact their logins. Protocol 75 protects the new tagged fact from older peers.

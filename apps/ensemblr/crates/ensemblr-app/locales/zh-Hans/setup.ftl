@@ -102,7 +102,7 @@ setup-problem-git-missing = 尚未安装 Git。Ensemblr 需要 Git 来管理工�
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] 尚未安装 GitLab CLI（glab），无法使用合并请求功能。
-   *[other] 尚未安装 GitHub CLI，无法使用拉取请求功能。
+   *[other] 尚未安装 GitHub CLI（gh），无法使用拉取请求功能。
 }
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-signed-out = { $forge ->
@@ -246,3 +246,6 @@ setup-blocked-no-access = 无访问权限
 setup-blocked-owners-only = 仅限所有者
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login }（你）
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Git 协议 { $protocol }

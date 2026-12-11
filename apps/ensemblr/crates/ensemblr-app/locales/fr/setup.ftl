@@ -104,7 +104,7 @@ setup-problem-git-missing = Git n'est pas installé. Ensemblr en a besoin pour l
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] La CLI GitLab, glab, n'est pas installée. Les demandes de fusion ne fonctionneront pas sans elle.
-   *[other] La CLI GitHub n'est pas installée. Les pull request ne fonctionneront pas sans elle.
+   *[other] La CLI GitHub, gh, n'est pas installée. Les pull request ne fonctionneront pas sans elle.
 }
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-signed-out = { $forge ->
@@ -253,3 +253,6 @@ setup-blocked-no-access = Aucun accès
 setup-blocked-owners-only = Propriétaires uniquement
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login } (vous)
+
+# A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
+setup-fact-git-protocol = Protocole Git { $protocol }

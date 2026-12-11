@@ -21,6 +21,7 @@ use crate::command::settings::{CopyDiagnosticsBundle, RunSetupWizard};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::strings::settings_rows::diagnostics as words;
+use crate::strings::settings_rows::forges as forge_words;
 use crate::strings::settings_rows::{self as rows};
 
 /// The setup report, once the checks have reported: the one the wizard
@@ -92,48 +93,73 @@ impl std::fmt::Debug for DiagnosticsPane {
 }
 
 impl DiagnosticsPane {
-    /// The checks: each with its fixes and Retry, B's rows.
+    /// The checks: each with its fixes and Retry, B's rows. The two forges'
+    /// rows are their own section, first, so both forges' state shows
+    /// without scrolling: GitHub and GitLab are equals, and one forge ready
+    /// is enough. A sign-in row waits while its CLI isn't installed, and the
+    /// ready forge leads. One Check all again sits by the Setup heading and
+    /// covers the Setup rows only, as the Forges section has its own; each row
+    /// that isn't Ready keeps its own.
     /// `own`: the rows are this computer's Environment's, where an Install
     /// and a Sign-in run by their buttons.
-    fn checks(own: bool, cx: &App) -> AnyElement {
+    fn checks(own: bool, cx: &App) -> Vec<AnyElement> {
         let report = setup_report(cx);
-        let rows: Vec<AnyElement> = match &report {
-            Some(report) => crate::model::setup::shown(report)
+        let rows_of = |checks: Vec<&ensemblr_core::setup::Check>| -> Vec<AnyElement> {
+            checks
                 .into_iter()
                 .map(|check| {
                     crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
                 })
-                .collect(),
-            None => vec![
-                div()
-                    .px_4()
-                    .py_2()
-                    .text_body()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words::CHECKING)
-                    .into_any_element(),
-            ],
+                .collect()
         };
-        let line = report.as_ref().map(|report| {
-            if report.ready {
-                words::READY.get()
-            } else {
-                words::NOT_READY.get()
-            }
-        });
-        match report {
-            // One Check all again by the heading; each row that isn't Ready
-            // keeps its own.
-            Some(report) => section_with_action(
+        let Some(report) = report.as_ref() else {
+            let checking = div()
+                .px_4()
+                .py_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::CHECKING)
+                .into_any_element();
+            return vec![
+                section(words::SETUP.get(), None, group(vec![checking], cx), cx).into_any_element(),
+            ];
+        };
+        let (mut forges, setup): (Vec<_>, Vec<_>) = crate::model::setup::shown(report)
+            .into_iter()
+            .partition(|check| check.id.forge().is_some());
+        let order = crate::model::onboarding::forge_checks(report);
+        forges.retain(|check| !crate::model::forges::hidden(report, check.id));
+        forges.sort_by_key(|check| order.iter().position(|id| *id == check.id));
+        let line = if report.ready {
+            words::READY.get()
+        } else {
+            words::NOT_READY.get()
+        };
+        let mut sections = Vec::new();
+        if !forges.is_empty() {
+            sections.push(
+                section_with_action(
+                    forge_words::FORGES.get(),
+                    Some(forge_words::LINE.get()),
+                    crate::ui::setup::check_forges(report, cx),
+                    group(rows_of(forges), cx),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        let check_all = crate::ui::setup::check_all(&setup, cx);
+        sections.push(
+            section_with_action(
                 words::SETUP.get(),
-                line,
-                crate::ui::setup::check_all(&report.checks),
-                group(rows, cx),
+                Some(line),
+                check_all,
+                group(rows_of(setup), cx),
                 cx,
             )
             .into_any_element(),
-            None => section(words::SETUP.get(), line, group(rows, cx), cx).into_any_element(),
-        }
+        );
+        sections
     }
 
     /// The daemon's facts, and the bundle and Compact store.
@@ -318,9 +344,9 @@ impl DiagnosticsPane {
 impl Render for DiagnosticsPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let own = !self.form.config().read(cx).is_elsewhere();
-        let checks = Self::checks(own, cx);
-        let daemon = self.daemon(cx);
-        let wizard = self.wizard(cx);
-        stack(vec![checks, daemon, wizard])
+        let mut sections = Self::checks(own, cx);
+        sections.push(self.daemon(cx));
+        sections.push(self.wizard(cx));
+        stack(sections)
     }
 }
