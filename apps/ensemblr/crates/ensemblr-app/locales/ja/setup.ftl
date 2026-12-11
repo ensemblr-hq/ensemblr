@@ -167,14 +167,6 @@ setup-show-in-folder = フォルダで表示
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = GitHub リポジトリをクローン
-# The label above its filter.
-setup-repository-url = リポジトリ URL
-# Its filter's placeholder.
-setup-github-filter = リポジトリを検索、または URL を貼り付け
-# The label above its list.
-setup-recent = 最近のリポジトリ
 # Its Location row.
 setup-location = 場所
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -189,12 +181,8 @@ setup-cloning = クローン中…
 setup-clone-goes-on = クローンを続けています。完了すると最初のワークスペースが開きます。
 # Create project closed while the Project is made.
 setup-create-goes-on = まだプロジェクトを作成中です。準備ができると最初のワークスペースが開きます。
-# While the repository list loads.
-setup-loading = GitHub にリポジトリを問い合わせています…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ensemblr が再接続すると、リポジトリがここに表示されます。
-# When the filter leaves nothing.
-setup-no-repositories = 一致するリポジトリはありません。owner/name または URL を貼り付けるとクローンできます。
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = { $repository } をクローン
 # The pill of a private repository. Keep it short.
@@ -211,14 +199,8 @@ setup-name = プロジェクト名
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = 親フォルダ
-# Its owner picker's label.
-setup-owner = GitHub オーナー
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = GitHub にアカウントを問い合わせています…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = プロジェクトを置くコンピューターを選択
-# The owner picker's note when there is no owner to choose.
-setup-local-only = このコンピューターに残ります：GitHub にサインインしていません。
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = このコンピューターに残ります：{ $why }
 # Its confirm button. Keep it short.

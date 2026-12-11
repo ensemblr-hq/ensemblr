@@ -192,14 +192,14 @@ pub(crate) const BODY_PLACEHOLDER: Msg = msg("review-checks-body-placeholder");
 /// Why the forge couldn't be asked, and since when the last good answer is
 /// all there is: the tab never shows stale green. The problem says which
 /// forge's CLI failed.
-pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
+pub(crate) fn refresh_failed(problem: &RefreshProblem, since: &str) -> String {
     let forge = match problem {
         RefreshProblem::GhUnavailable
         | RefreshProblem::GhNotAuthenticated
         | RefreshProblem::GhRateLimited { .. }
         | RefreshProblem::GhFailed => Forge::Github,
         RefreshProblem::GlabUnavailable
-        | RefreshProblem::GlabNotAuthenticated
+        | RefreshProblem::GlabNotAuthenticated { .. }
         | RefreshProblem::GlabRateLimited { .. }
         | RefreshProblem::GlabFailed => Forge::Gitlab,
     };
@@ -208,7 +208,7 @@ pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
         RefreshProblem::GhUnavailable | RefreshProblem::GlabUnavailable => {
             tr_with("review-checks-refresh-failed-unavailable", args)
         }
-        RefreshProblem::GhNotAuthenticated | RefreshProblem::GlabNotAuthenticated => {
+        RefreshProblem::GhNotAuthenticated | RefreshProblem::GlabNotAuthenticated { .. } => {
             tr_with("review-checks-refresh-failed-not-authenticated", args)
         }
         RefreshProblem::GhRateLimited { .. } | RefreshProblem::GlabRateLimited { .. } => {
@@ -555,11 +555,16 @@ mod tests {
     #[test]
     fn a_glab_refresh_failure_names_gitlab_and_glab() {
         assert!(
-            refresh_failed(RefreshProblem::GlabNotAuthenticated, "4 min ago")
+            refresh_failed(
+                &RefreshProblem::GlabNotAuthenticated {
+                    host: String::new()
+                },
+                "4 min ago"
+            )
                 .starts_with("Can't ask GitLab: glab isn't signed in")
         );
         assert!(
-            refresh_failed(RefreshProblem::GhNotAuthenticated, "4 min ago")
+            refresh_failed(&RefreshProblem::GhNotAuthenticated, "4 min ago")
                 .starts_with("Can't ask GitHub: gh isn't signed in")
         );
     }

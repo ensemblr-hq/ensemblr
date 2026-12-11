@@ -208,14 +208,6 @@ setup-show-in-folder = Εμφάνιση στον φάκελο
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Κλωνοποίηση αποθετηρίου GitHub
-# The label above its filter.
-setup-repository-url = URL αποθετηρίου
-# Its filter's placeholder.
-setup-github-filter = Αναζήτηση αποθετηρίων ή επικόλληση URL
-# The label above its list.
-setup-recent = Πρόσφατα αποθετήρια
 # Its Location row.
 setup-location = Τοποθεσία
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -230,12 +222,8 @@ setup-cloning = Κλωνοποίηση…
 setup-clone-goes-on = Η κλωνοποίηση συνεχίζεται. Ο πρώτος χώρος εργασίας του ανοίγει όταν τελειώσει.
 # Create project closed while the Project is made.
 setup-create-goes-on = Το έργο εξακολουθεί να δημιουργείται. Ο πρώτος χώρος εργασίας του ανοίγει όταν είναι έτοιμο.
-# While the repository list loads.
-setup-loading = Ζητούνται από το GitHub τα αποθετήριά σας…
 # Recent repos while the daemon is away.
 setup-recent-offline = Τα αποθετήριά σας εμφανίζονται εδώ μόλις επανασυνδεθεί το Ensemblr.
-# When the filter leaves nothing.
-setup-no-repositories = Κανένα αποθετήριο δεν ταιριάζει. Επικολλήστε owner/name ή ένα URL για να το κλωνοποιήσετε.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Κλωνοποίηση του { $repository }
 # The pill of a private repository. Keep it short.
@@ -251,14 +239,8 @@ setup-name = Όνομα έργου
 setup-name-placeholder = το-νέο-μου-έργο
 # Its parent folder row.
 setup-parent = Γονικός φάκελος
-# Its owner picker's label.
-setup-owner = Κάτοχος στο GitHub
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Ζητούνται από το GitHub οι λογαριασμοί σας…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Επιλέξτε τον υπολογιστή όπου θα μπει το έργο
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Μένει σε αυτόν τον υπολογιστή: το GitHub δεν είναι συνδεδεμένο.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Μένει σε αυτόν τον υπολογιστή: { $why }
 # Its confirm button. Keep it short.

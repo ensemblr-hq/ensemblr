@@ -124,7 +124,7 @@ pub(crate) struct CreateFrom {
 }
 
 /// Opens Create from… for `project` in `app`'s last-used tab, or on Branches
-/// if the last tab was Pull requests and the Project has no GitHub remote.
+/// if the last tab was Pull requests and the Project has no known forge.
 /// Returns the view in `window`. Defers refreshing cached issues through `cx`
 /// until the caller has released the app entity.
 pub(crate) fn open(
@@ -698,15 +698,11 @@ fn revisions(app: &Entity<AppState>, cx: &App) -> Revisions {
 }
 
 /// The forge `project` is on, which pull and merge requests need: the one
-/// the daemon decided, else GitHub for a Project with a GitHub remote;
-/// `None` when it has neither.
+/// the daemon decided; `None` when it has not decided (a remote alone does
+/// not make a Project GitHub's).
 fn forge_of(app: &Entity<AppState>, project: ProjectId, cx: &App) -> Option<Forge> {
     let project = app.read(cx).store().project(project)?;
-    project
-        .forge
-        .as_ref()
-        .map(|info| info.forge)
-        .or_else(|| project.remote.is_some().then_some(Forge::Github))
+    project.forge.as_ref().map(|info| info.forge)
 }
 
 /// A list's answer, as the dialog keeps it.

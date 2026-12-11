@@ -15,9 +15,8 @@ use ensemblr_lang::Msg;
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
 pub(crate) const NEW_PROJECT: Msg = msg("sidebar-new-project");
-pub(crate) const OPEN_GITHUB_PROJECT: Msg = msg("sidebar-open-github-project");
-/// The menu row that clones a GitLab project.
-pub(crate) const OPEN_GITLAB_PROJECT: Msg = msg("sidebar-open-gitlab-project");
+/// The menu row that opens a repository from any forge or git address.
+pub(crate) const OPEN_HOSTED_PROJECT: Msg = msg("sidebar-open-hosted-project");
 pub(crate) const QUICK_START: Msg = msg("sidebar-quick-start");
 /// The search button's tooltip.
 pub(crate) const SEARCH: Msg = msg("sidebar-search");

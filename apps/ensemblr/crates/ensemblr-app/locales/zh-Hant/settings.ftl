@@ -25,10 +25,8 @@ settings-command-open-in-menu = 開啟方式…
 settings-command-open-in-target = 開啟方式
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = 複製路徑
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = 開啟 GitHub 專案…
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = 開啟 GitLab 專案…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = 開啟儲存庫…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = 快速開始…
 
@@ -105,24 +103,24 @@ settings-notice-publish-owner-refused = 該擁有者無法新增儲存庫，專�
 settings-notice-publish-failed = GitHub 拒絕建立儲存庫，專案暫時留在此電腦。
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根資料夾的 repos 中有 { $count } 個儲存庫尚未加入專案清單。請使用「開啟專案…」新增。
-# Open GitLab project's title.
-settings-gitlab-title = 複製 GitLab 儲存庫
+# Open repository's title.
+settings-open-title = 開啟儲存庫
 # The label above its address field.
-settings-gitlab-address = 儲存庫位址
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = 搜尋儲存庫，或貼上 群組/專案 或 URL
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = GitLab 主機
-# The label above its list.
-settings-gitlab-recent = 最近的儲存庫
+settings-open-address = 儲存庫位址
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = 搜尋儲存庫，或貼上位址
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = 你的儲存庫
+# What the list says while the forges answer.
+settings-open-loading = 正在載入你的儲存庫…
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = 沒有符合的儲存庫。貼上 主機/群組/專案 或 URL 即可複製。
+settings-open-no-results = 沒有符合的儲存庫。貼上位址即可複製。
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 內部
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = 請用 glab 登入以列出你的 GitLab 儲存庫。你仍可貼上位址來複製。
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = 發佈到
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = 請用 gh 或 glab 登入以列出你的儲存庫。你仍可貼上位址來複製。
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = 擁有者
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
 settings-forge-choice = { $forge ->
@@ -130,11 +128,14 @@ settings-forge-choice = { $forge ->
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = GitLab 群組
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = 正在向 GitLab 查詢你的群組…
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = 僅留在此電腦：GitLab 尚未登入。
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] 正在向 GitLab 查詢你的群組…
+   *[github] 正在向 GitHub 取得你的帳號…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = 僅限這台電腦
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = 用 gh 或 glab 登入後，快速開始也能發布該專案。
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（你）

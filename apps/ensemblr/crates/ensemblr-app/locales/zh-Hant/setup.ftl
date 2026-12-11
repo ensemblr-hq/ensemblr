@@ -200,14 +200,6 @@ setup-show-in-folder = 在資料夾中顯示
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = 複製 GitHub 儲存庫
-# The label above its filter.
-setup-repository-url = 儲存庫網址
-# Its filter's placeholder.
-setup-github-filter = 搜尋儲存庫或貼上網址
-# The label above its list.
-setup-recent = 最近使用的儲存庫
 # Its Location row.
 setup-location = 位置
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -222,12 +214,8 @@ setup-cloning = 正在複製…
 setup-clone-goes-on = 仍在複製中。完成後會開啟第一個工作區。
 # Create project closed while the Project is made.
 setup-create-goes-on = 仍在建立專案。完成後會開啟第一個工作區。
-# While the repository list loads.
-setup-loading = 正在向 GitHub 取得你的儲存庫…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ensemblr 重新連線後，會在這裡顯示你的儲存庫。
-# When the filter leaves nothing.
-setup-no-repositories = 沒有符合的儲存庫。貼上 owner/name 或網址即可複製。
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = 複製 { $repository }
 # The pill of a private repository. Keep it short.
@@ -244,14 +232,8 @@ setup-name = 專案名稱
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = 上層資料夾
-# Its owner picker's label.
-setup-owner = GitHub 擁有者
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = 正在向 GitHub 取得你的帳號…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = 選擇存放專案的電腦
-# The owner picker's note when there is no owner to choose.
-setup-local-only = 尚未登入 GitHub，專案會留在此電腦。
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = 專案會留在此電腦：{ $why }
 # Its confirm button. Keep it short.

@@ -200,14 +200,6 @@ setup-show-in-folder = 在文件夹中显示
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = 克隆 GitHub 仓库
-# The label above its filter.
-setup-repository-url = 仓库 URL
-# Its filter's placeholder.
-setup-github-filter = 搜索仓库或粘贴 URL
-# The label above its list.
-setup-recent = 最近的仓库
 # Its Location row.
 setup-location = 位置
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -222,12 +214,8 @@ setup-cloning = 正在克隆…
 setup-clone-goes-on = 仍在克隆。完成后会打开第一个工作区。
 # Create project closed while the Project is made.
 setup-create-goes-on = 仍在创建项目。项目就绪后会打开第一个工作区。
-# While the repository list loads.
-setup-loading = 正在向 GitHub 查询你的仓库…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ensemblr 重新连接后，你的仓库将在此显示。
-# When the filter leaves nothing.
-setup-no-repositories = 没有匹配的仓库。请粘贴 owner/name 或 URL 进行克隆。
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = 克隆 { $repository }
 # The pill of a private repository. Keep it short.
@@ -244,14 +232,8 @@ setup-name = 项目名称
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = 上级文件夹
-# Its owner picker's label.
-setup-owner = GitHub 所有者
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = 正在向 GitHub 查询你的账户…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = 选择存放项目的计算机
-# The owner picker's note when there is no owner to choose.
-setup-local-only = 项目将保留在本机：GitHub 尚未登录。
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = 项目将保留在本机：{ $why }
 # Its confirm button. Keep it short.

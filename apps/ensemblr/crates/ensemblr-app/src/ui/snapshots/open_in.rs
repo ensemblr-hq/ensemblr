@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::settings::{CloneLine, ForgeRepoInfo, ForgeVisibility, GhRepo, OpenTargets};
+use ensemblr_client::settings::OpenTargets;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -19,6 +19,8 @@ use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
 use crate::ui::{open_in, projects};
 
+mod repository;
+
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
@@ -26,24 +28,20 @@ pub(super) fn scenes() -> Vec<Scene> {
         chromes: Chromes::Both,
         build,
     };
-    vec![
-        scene("projects-github-dialog", github_dialog),
-        scene("projects-github-cloning", github_cloning),
+    let mut all = vec![
         scene("projects-quick-start", quick_start),
         scene("projects-quick-start-owners", quick_start_owners),
         scene("projects-quick-start-loading", quick_start_loading),
-        scene("projects-github-offline", github_offline),
-        scene("projects-gitlab-empty", gitlab_empty),
-        scene("projects-gitlab-hosts", gitlab_hosts),
-        scene("projects-gitlab-cloning", gitlab_cloning),
-        scene("projects-gitlab-offline", gitlab_offline),
-        scene("projects-gitlab-problem", gitlab_problem),
-        scene("projects-gitlab-quick-start", gitlab_quick_start),
+        scene("projects-quick-start-gitlab", gitlab_quick_start),
+        scene("projects-quick-start-both", quick_start_both),
+        scene("projects-quick-start-local-only", quick_start_local_only),
         scene("projects-quick-start-offline", quick_start_offline),
         scene("open-in-targets", open_in_targets),
         scene("open-in-menu", open_in_menu),
         scene("footer-setup-popover", footer_setup_popover),
-    ]
+    ];
+    all.extend(repository::scenes());
+    all
 }
 
 /// The five targets' icons, as each app might draw its own, written where
@@ -157,29 +155,6 @@ fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     health_open(main, cx)
 }
 
-/// 120 repositories, newest first, a Location chosen.
-fn github_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_github(&app, window, cx);
-        dialog.update(cx, |dialog, cx| {
-            dialog.as_online(cx);
-            dialog.receive(repositories(), cx);
-            dialog.set_location(PathBuf::from("/home/you/code"), cx);
-        });
-    });
-    main.into()
-}
-
-/// No daemon to ask `gh`: the list says so instead of loading for ever.
-fn github_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        projects::show_github(&app, window, cx);
-    });
-    main.into()
-}
-
 /// Quick start with no daemon to ask for the owners: the line says why
 /// the Project stays on this computer.
 fn quick_start_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
@@ -203,104 +178,6 @@ pub(super) fn quick_start_filled(
         });
     });
     main.into()
-}
-
-/// The dialog cloning its third row: the command, then git's progress,
-/// whose 12% the 45% replaced.
-fn github_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_github(&app, window, cx);
-        dialog.update(cx, |dialog, cx| {
-            dialog.as_online(cx);
-            dialog.receive(repositories(), cx);
-            dialog.set_location(PathBuf::from("/home/you/code"), cx);
-            dialog.show_cloning(2, clone_log(), cx);
-        });
-    });
-    main.into()
-}
-
-/// A clone's log so far, as the daemon sends it.
-fn clone_log() -> Vec<CloneLine> {
-    let line = |text: &str, open, problem| CloneLine {
-        text: text.to_owned(),
-        open,
-        problem,
-    };
-    vec![
-        line(
-            "gh repo clone ensemblr-hq/website /home/you/code/website -- --progress",
-            false,
-            false,
-        ),
-        line("Cloning into '/home/you/code/website'...", false, false),
-        line("remote: Enumerating objects: 4211, done.", false, false),
-        line(
-            "remote: Counting objects: 100% (4211/4211), done.",
-            false,
-            false,
-        ),
-        line("Receiving objects:  12% (506/4211)", true, false),
-        line(
-            "Receiving objects:  45% (1895/4211), 12.40 MiB | 8.10 MiB/s",
-            true,
-            false,
-        ),
-    ]
-}
-
-/// 120 repositories: some private, some with no description.
-fn repositories() -> Vec<GhRepo> {
-    let names = [
-        "ensemblr",
-        "concierge",
-        "website",
-        "infra",
-        "mobile-app",
-        "design-system",
-        "docs",
-        "billing-service",
-        "data-pipeline",
-        "playground",
-        "dotfiles",
-        "nixfiles",
-    ];
-    let describe = [
-        Some("The desktop app for running coding agents side by side"),
-        Some("Claude for work outside code repositories"),
-        None,
-        Some("Terraform for the production cluster"),
-        Some("iOS and Android client"),
-        None,
-    ];
-    (0..120_usize)
-        .map(|n| {
-            let owner = ["you", "ensemblr-hq", "ledgerline"][n % 3];
-            let name = names[n % names.len()];
-            let suffix = if n < names.len() {
-                String::new()
-            } else {
-                format!("-{}", n / names.len())
-            };
-            GhRepo {
-                name_with_owner: format!("{owner}/{name}{suffix}"),
-                description: describe[n % describe.len()].map(str::to_owned),
-                private: n % 4 != 1,
-                updated_at: Some(updated(n)),
-            }
-        })
-        .collect()
-}
-
-/// `n` days before the frozen clock's 2026-10-14, as GitHub writes it.
-fn updated(n: usize) -> String {
-    let (month, day) = if n < 13 {
-        (10, 13 - n)
-    } else {
-        (9 - (n - 13) / 30, 30 - (n - 13) % 30)
-    };
-    format!("2026-{month:02}-{day:02}T09:00:00Z")
 }
 
 /// Quick start with a name typed, the owner chosen and a Parent folder.
@@ -347,134 +224,72 @@ fn quick_start_with(
     main.into()
 }
 
-/// The hosts `glab` is signed in to in the GitLab scenes.
+/// The hosts `glab` is signed in to in the scenes.
 const GITLAB_HOSTS: [&str; 2] = ["gitlab.com", "git.corp.example"];
 
-/// Open GitLab project's projects: nested groups, a private and an
-/// internal one.
-fn gitlab_projects() -> Vec<ForgeRepoInfo> {
-    let project = |path: &str, description: Option<&str>, visibility| ForgeRepoInfo {
-        path: path.to_owned(),
-        description: description.map(str::to_owned),
-        visibility,
-        updated_at: None,
-    };
-    vec![
-        project(
-            "acme/platform/api",
-            Some("The public API"),
-            ForgeVisibility::Private,
-        ),
-        project(
-            "acme/platform/tools/deploy",
-            None,
-            ForgeVisibility::Internal,
-        ),
-        project(
-            "sam/dotfiles",
-            Some("Shell and editor settings"),
-            ForgeVisibility::Public,
-        ),
-    ]
-}
-
-/// The dialog open with `build` run on it, in front of the main window.
-fn gitlab_with(
-    chrome: Chrome,
-    window: &mut Window,
-    cx: &mut App,
-    build: impl FnOnce(
-        &mut projects::GitlabDialog,
-        &mut Window,
-        &mut gpui::Context<'_, projects::GitlabDialog>,
-    ) + 'static,
-) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_gitlab(&app, window, cx);
-        dialog.update(cx, |dialog, cx| build(dialog, window, cx));
-    });
-    main.into()
-}
-
-/// Signed in to nothing: the list says to sign in with `glab`.
-fn gitlab_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    gitlab_with(chrome, window, cx, |dialog, _, cx| {
-        dialog.as_online(Vec::new(), cx);
-        dialog.receive(Vec::new(), cx);
-    })
-}
-
-/// Signed in to two hosts, a nested group typed.
-fn gitlab_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    gitlab_with(chrome, window, cx, |dialog, window, cx| {
-        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
-        dialog.receive(gitlab_projects(), cx);
-        dialog.set_location(PathBuf::from("/home/you/code"), cx);
-        dialog.type_text("acme/platform/tools/lint", window, cx);
-    })
-}
-
-/// The dialog cloning its first row.
-fn gitlab_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    gitlab_with(chrome, window, cx, |dialog, _, cx| {
-        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
-        dialog.receive(gitlab_projects(), cx);
-        dialog.set_location(PathBuf::from("/home/you/code"), cx);
-        dialog.show_cloning(0, gitlab_log(false), cx);
-    })
-}
-
-/// A clone that failed: its last log line in red.
-fn gitlab_problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    gitlab_with(chrome, window, cx, |dialog, _, cx| {
-        dialog.as_online(GITLAB_HOSTS.map(str::to_owned).to_vec(), cx);
-        dialog.receive(gitlab_projects(), cx);
-        dialog.set_location(PathBuf::from("/home/you/code"), cx);
-        dialog.show_cloning(0, gitlab_log(true), cx);
-    })
-}
-
-/// No daemon to ask `glab`.
-fn gitlab_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    gitlab_with(chrome, window, cx, |_, _, _| {})
-}
-
-/// A GitLab clone's log, ending in a failure when `failed`.
-fn gitlab_log(failed: bool) -> Vec<CloneLine> {
-    let line = |text: &str, problem| CloneLine {
-        text: text.to_owned(),
-        open: false,
-        problem,
-    };
-    let mut log = vec![
-        line(
-            "glab repo clone acme/platform/api /home/you/code/api",
-            false,
-        ),
-        line("Cloning into '/home/you/code/api'...", false),
-    ];
-    if failed {
-        log.push(line(
-            "glab can't reach gitlab.com. Check the connection.",
-            true,
-        ));
-    }
-    log
-}
-
-/// Quick start publishing to GitLab: the group menu open over nested
+/// Quick start signed in to GitLab alone: the owner menu open over nested
 /// groups, one of them closed to new projects.
 fn gitlab_quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.as_gitlab(&GITLAB_HOSTS, projects::testing_gitlab_owners(), cx);
+            dialog.as_signed_in(
+                None,
+                vec![(GITLAB_HOSTS[0], projects::testing_gitlab_owners())],
+                cx,
+            );
             dialog.fill(
                 "billing-dashboard",
                 PathBuf::from("/home/you/code"),
                 true,
+                window,
+                cx,
+            );
+        });
+    });
+    main.into()
+}
+
+/// Quick start signed in to GitHub, gitlab.com and a self-managed GitLab:
+/// one owner menu, open, with a heading for each host.
+fn quick_start_both(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_quick_start(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.as_signed_in(
+                Some(projects::testing_owners()),
+                vec![
+                    (GITLAB_HOSTS[0], projects::testing_gitlab_owners()),
+                    (GITLAB_HOSTS[1], projects::testing_self_managed_owners()),
+                ],
+                cx,
+            );
+            dialog.fill(
+                "billing-dashboard",
+                PathBuf::from("/home/you/code"),
+                true,
+                window,
+                cx,
+            );
+        });
+    });
+    main.into()
+}
+
+/// Quick start with neither forge signed in: the Project can only stay on
+/// this computer, and the dialog says how to change that.
+fn quick_start_local_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_quick_start(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.as_signed_in(None, Vec::new(), cx);
+            dialog.fill(
+                "billing-dashboard",
+                PathBuf::from("/home/you/code"),
+                false,
                 window,
                 cx,
             );

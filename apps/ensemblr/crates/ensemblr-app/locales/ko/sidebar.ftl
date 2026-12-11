@@ -2,8 +2,8 @@
 
 # The raised button at the top, and its menu's other two ways to add a Project (Open project… is [`OPEN_PROJECT`]).
 sidebar-new-project = 새 프로젝트
-# Open github project.
-sidebar-open-github-project = GitHub 프로젝트 열기…
+# Open repository: clones from GitHub, GitLab or any git address.
+sidebar-open-hosted-project = 저장소 열기…
 # Quick start.
 sidebar-quick-start = 빠른 시작…
 # The search button's tooltip.
@@ -185,5 +185,3 @@ sidebar-running-script = { $script } 실행 중
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $shell }에서 { $command } 실행 중
 
-# Open GitLab project.
-sidebar-open-gitlab-project = GitLab 프로젝트 열기…

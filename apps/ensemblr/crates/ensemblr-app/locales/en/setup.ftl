@@ -203,14 +203,6 @@ setup-show-in-folder = Show in folder
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Clone GitHub repo
-# The label above its filter.
-setup-repository-url = Repository URL
-# Its filter's placeholder.
-setup-github-filter = Search repos or paste URL
-# The label above its list.
-setup-recent = Recent repos
 # Its Location row.
 setup-location = Location
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -225,12 +217,8 @@ setup-cloning = Cloning…
 setup-clone-goes-on = Still cloning. Its first Workspace opens when the clone is done.
 # Create project closed while the Project is made.
 setup-create-goes-on = Still creating the Project. Its first Workspace opens when it's ready.
-# While the repository list loads.
-setup-loading = Asking GitHub for your repositories…
 # Recent repos while the daemon is away.
 setup-recent-offline = Your repositories show here once Ensemblr reconnects.
-# When the filter leaves nothing.
-setup-no-repositories = No repository matches. Paste owner/name or a URL to clone it.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Clone { $repository }
 # The pill of a private repository. Keep it short.
@@ -246,14 +234,8 @@ setup-name = Project name
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = Parent folder
-# Its owner picker's label.
-setup-owner = GitHub owner
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Asking GitHub for your accounts…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Choose the computer the Project goes on
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Stays on this computer: GitHub isn't signed in.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Stays on this computer: { $why }
 # Its confirm button. Keep it short.

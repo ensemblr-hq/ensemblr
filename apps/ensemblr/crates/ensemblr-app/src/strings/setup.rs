@@ -452,18 +452,6 @@ pub(crate) fn bundle_copied(saved: &std::path::Path) -> String {
 /// Shows the saved bundle in its folder.
 pub(crate) const SHOW_IN_FOLDER: Msg = msg("setup-show-in-folder");
 
-/// Open GitHub project's title.
-pub(crate) const GITHUB_TITLE: Msg = msg("setup-github-title");
-
-/// The label above its filter.
-pub(crate) const REPOSITORY_URL: Msg = msg("setup-repository-url");
-
-/// Its filter.
-pub(crate) const GITHUB_FILTER: Msg = msg("setup-github-filter");
-
-/// The label above its list.
-pub(crate) const RECENT: Msg = msg("setup-recent");
-
 /// Its Location row.
 pub(crate) const LOCATION: Msg = msg("setup-location");
 
@@ -486,14 +474,8 @@ pub(crate) const CLONE_GOES_ON: Msg = msg("setup-clone-goes-on");
 /// Create project closed while the Project is made.
 pub(crate) const CREATE_GOES_ON: Msg = msg("setup-create-goes-on");
 
-/// While the list loads.
-pub(crate) const LOADING: Msg = msg("setup-loading");
-
 /// Recent repos while the daemon is away.
 pub(crate) const RECENT_OFFLINE: Msg = msg("setup-recent-offline");
-
-/// When the filter leaves nothing.
-pub(crate) const NO_REPOSITORIES: Msg = msg("setup-no-repositories");
 
 /// The row that clones what was typed.
 pub(crate) fn clone_typed(repository: &str) -> String {
@@ -518,17 +500,8 @@ pub(crate) const NAME_PLACEHOLDER: Msg = msg("setup-name-placeholder");
 /// Its parent folder row.
 pub(crate) const PARENT: Msg = msg("setup-parent");
 
-/// Its owner picker.
-pub(crate) const OWNER: Msg = msg("setup-owner");
-
-/// The owner select while `gh` is asked for the owners.
-pub(crate) const OWNERS_LOADING: Msg = msg("setup-owners-loading");
-
 /// The Environment picker's tooltip in the flows that add a Project.
 pub(crate) const ENVIRONMENT_TIP: Msg = msg("setup-environment-tip");
-
-/// The owner picker's note when there is no owner to choose.
-pub(crate) const LOCAL_ONLY: Msg = msg("setup-local-only");
 
 /// Quick start's line when asking `gh` for the owners failed, saying why.
 pub(crate) fn kept_local(why: &str) -> String {

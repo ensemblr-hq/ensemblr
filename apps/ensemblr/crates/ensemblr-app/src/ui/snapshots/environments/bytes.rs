@@ -35,7 +35,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("environment-folder-browser-files", choosing_files),
         scene("environment-folder-browser-denied", denied),
         scene("environment-quick-start", quick_start),
-        scene("environment-github-clone", github_clone),
+        scene("environment-open-repository", open_repository),
     ]
 }
 
@@ -177,14 +177,14 @@ fn quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     quick_start_filled(app, main, "/home/ci/code", window, cx)
 }
 
-/// Clone from GitHub with the choice of Environment at the top.
-fn github_clone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// Open repository with the choice of Environment at the top.
+fn open_repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = two_environments(chrome, window, cx);
     window.defer(cx, move |window, cx| {
-        let dialog = projects::show_github(&app, window, cx);
+        let dialog = projects::show_open_project(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.as_online(cx);
-            dialog.receive(Vec::new(), cx);
+            dialog.as_online(vec![projects::Source::github()], cx);
+            dialog.receive(&projects::Source::github(), Vec::new(), cx);
             dialog.set_location(PathBuf::from("/home/ci/code"), cx);
         });
     });

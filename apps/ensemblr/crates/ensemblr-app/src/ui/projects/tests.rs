@@ -1,4 +1,4 @@
-//! The Open GitHub Project and Quick start dialogs closed by the user while
+//! The Open repository and Quick start dialogs closed by the user while
 //! their Project is still being made: the Project still gets its first
 //! Workspace, and the dialog that finished doesn't close one opened since.
 //!
@@ -21,7 +21,7 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 
-use super::{GithubDialog, QuickStartDialog, show_github, show_quick_start};
+use super::{OpenProjectDialog, QuickStartDialog, Source, show_open_project, show_quick_start};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
@@ -165,18 +165,21 @@ fn wait_until_window(
     }
 }
 
-/// Opens the GitHub dialog with its one repository selected and clones it.
-fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<GithubDialog> {
-    let view: Rc<RefCell<Option<Entity<GithubDialog>>>> = Rc::default();
+/// Opens the Open repository dialog with its one repository selected and
+/// clones it.
+fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<OpenProjectDialog> {
+    let view: Rc<RefCell<Option<Entity<OpenProjectDialog>>>> = Rc::default();
     let kept = Rc::clone(&view);
     cx.update(|window, cx| {
-        let dialog = show_github(app, window, cx);
+        let dialog = show_open_project(app, window, cx);
         dialog.update(cx, |dialog, cx| {
+            dialog.as_online(vec![Source::github()], cx);
             dialog.receive(
-                vec![ensemblr_client::settings::GhRepo {
-                    name_with_owner: "octocat/hello-world".to_owned(),
+                &Source::github(),
+                vec![ensemblr_client::settings::ForgeRepoInfo {
+                    path: "octocat/hello-world".to_owned(),
                     description: None,
-                    private: false,
+                    visibility: ensemblr_client::settings::ForgeVisibility::Public,
                     updated_at: None,
                 }],
                 cx,
@@ -234,7 +237,9 @@ fn a_clone_finishing_after_the_user_closed_its_dialog_still_opens_the_workspace(
 
     let dialog = clone_it(&app, cx);
     held(&seen);
-    user_closes(cx, |window, cx| GithubDialog::closed(&dialog, window, cx));
+    user_closes(cx, |window, cx| {
+        OpenProjectDialog::closed(&dialog, window, cx);
+    });
     // Something else is on top by the time the clone ends.
     cx.update(|window, cx| {
         show_quick_start(&app, window, cx);
@@ -266,7 +271,7 @@ fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
         QuickStartDialog::closed(&dialog, window, cx);
     });
     cx.update(|window, cx| {
-        show_github(&app, window, cx);
+        show_open_project(&app, window, cx);
     });
     assert!(dialog_open(cx));
     release.send(()).expect("the daemon waits");
@@ -383,7 +388,7 @@ fn closed_create_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
     assert!(!dialog_open(cx), "the user's close closed the dialog");
     assert_eq!(notices(cx), 1, "the user hears the create goes on, once");
     cx.update(|window, cx| {
-        show_github(&app, window, cx);
+        show_open_project(&app, window, cx);
     });
     release.send(()).expect("the daemon waits");
 
@@ -445,7 +450,7 @@ fn escape_on_an_idle_dialog_closes_it_and_says_nothing(cx: &mut TestAppContext) 
 
     for open in [
         |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
-            show_github(app, window, cx);
+            show_open_project(app, window, cx);
         },
         |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
             show_quick_start(app, window, cx);
@@ -474,11 +479,7 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.answered(
-            left,
-            Ok(super::owners::from_gh(&super::testing_owners())),
-            cx,
-        );
+        dialog.answered(left, 0, Ok(super::testing_owners()), cx);
     });
 
     assert_eq!(

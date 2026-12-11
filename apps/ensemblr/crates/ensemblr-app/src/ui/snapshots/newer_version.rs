@@ -71,7 +71,7 @@ fn report() -> SetupReport {
         ],
         ..ready(HarnessId::ClaudeCode, VERSION, PROGRAM)
     };
-    ensemblr_core::setup::report(with(none_ready(), vec![claude], Vec::new()).checks)
+    ensemblr_core::setup::report(with(none_ready(), vec![claude], Vec::new()).checks, &[])
 }
 
 /// Builds Settings on `pane`, with that Claude Code, in `window` with

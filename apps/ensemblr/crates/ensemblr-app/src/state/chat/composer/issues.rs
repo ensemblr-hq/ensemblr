@@ -68,6 +68,17 @@ impl ComposerState {
             .map(|workspace| workspace.project)
     }
 
+    /// The forge of the composer's Workspace's Project, `None` while the
+    /// Project has none or isn't loaded.
+    pub(crate) fn project_forge(&self, cx: &App) -> Option<ensemblr_core::forge::Forge> {
+        let app = self.app.read(cx);
+        app.store()
+            .project(self.project(cx)?)?
+            .forge
+            .as_ref()
+            .map(|info| info.forge)
+    }
+
     /// The Workspace's own pull request, from its pill and number, and the
     /// issue it was made from, from its detail while it is loaded.
     fn own(&self, cx: &App) -> Own {

@@ -409,7 +409,7 @@ pub(crate) fn banners(
 ) -> Vec<Banner> {
     let mut banners: Vec<Banner> = Vec::new();
     for source in freshness {
-        let Some(problem) = source.failure else {
+        let Some(problem) = source.failure.clone() else {
             continue;
         };
         let named = name(&source.source);

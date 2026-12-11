@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος, pull request ή αιτήματος συγχώνευσης, / εντολές, ! κέλυφος
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή pull request, / εντολές, ! κέλυφος
+    [gitlab] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή αιτήματος συγχώνευσης, / εντολές, ! κέλυφος
+   *[other] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος, pull request ή αιτήματος συγχώνευσης, / εντολές, ! κέλυφος
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Εκτελείται σε νέο τερματικό στο Dock. Ο πράκτορας το παρακολουθεί.

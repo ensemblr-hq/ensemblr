@@ -57,27 +57,17 @@ pub(crate) const fn not_connected(state: &CheckState) -> bool {
 /// Whether `check` asks for the user's eye: it failed or warns, and isn't
 /// dimmed or an optional service left unconnected.
 fn wants_a_look(check: &Check) -> bool {
-    matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_))
+    check.relevant
+        && matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_))
         && !dimmed(check)
         && !not_connected(&check.state)
 }
 
-/// The checks of `report` Setup shows (ADR 0242): `glab`'s two rows only
-/// while `glab` is installed or a Project is on GitLab
-/// (`gitlab_project`), so a user who never touches GitLab never sees them.
-pub(crate) fn shown(report: &SetupReport, gitlab_project: bool) -> Vec<&Check> {
-    let glab_missing = report.checks.iter().any(|check| {
-        check.id == CheckId::GlabInstalled
-            && matches!(check.state, CheckState::Failed(CheckProblem::GlabMissing))
-    });
-    let hide_glab = glab_missing && !gitlab_project;
-    report
-        .checks
-        .iter()
-        .filter(|check| {
-            !(hide_glab && matches!(check.id, CheckId::GlabInstalled | CheckId::GlabSignedIn))
-        })
-        .collect()
+/// The checks of `report` Setup shows: the ones the daemon marks relevant
+/// (ADR 0242), so a user with one forge never sees the other's rows, however
+/// the other's CLI stands, until a Project is on it.
+pub(crate) fn shown(report: &SetupReport) -> Vec<&Check> {
+    report.checks.iter().filter(|check| check.relevant).collect()
 }
 
 /// The checks that want a look, the needed failures first, then the
@@ -97,22 +87,37 @@ pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
     checks
 }
 
+/// Whether `id` is one of a forge's two CLI checks.
+const fn is_forge_check(id: CheckId) -> bool {
+    matches!(
+        id,
+        CheckId::GhInstalled
+            | CheckId::GhSignedIn
+            | CheckId::GlabInstalled
+            | CheckId::GlabSignedIn
+    )
+}
+
 /// The first failed check that breaks work and so warns in the footer
-/// even while a Harness runs (ADR 0139): git, `gh`, or a needed check.
-/// The Harnesses answer through the footer's own lines; Linear, the
-/// keyring and the other optional checks stay in the popover.
+/// even while a Harness runs (ADR 0139): git, or a needed check. A forge's
+/// CLI breaks work only while no forge is ready, and only if the daemon
+/// marks it relevant: either forge alone is enough (ADR 0242). The
+/// Harnesses answer through the footer's own lines; Linear, the keyring and
+/// the other optional checks stay in the popover.
 pub(crate) fn broken(report: Option<&SetupReport>) -> Option<CheckId> {
-    report?
+    let report = report?;
+    report
         .checks
         .iter()
         .find(|check| {
             matches!(check.state, CheckState::Failed(_))
+                && check.relevant
                 && !matches!(check.id, CheckId::Harness(_))
-                && (check.role == Role::Needed
-                    || matches!(
-                        check.id,
-                        CheckId::Git | CheckId::GhInstalled | CheckId::GhSignedIn
-                    ))
+                && if is_forge_check(check.id) {
+                    !report.forge_ready
+                } else {
+                    check.role == Role::Needed || check.id == CheckId::Git
+                }
         })
         .map(|check| check.id)
 }
@@ -161,11 +166,11 @@ pub(crate) const GIT_POLL: Duration = Duration::from_secs(3);
 /// no report yet, git hasn't said.
 pub(crate) fn git_poll_wanted(
     view: &View,
-    wizard_on_github: bool,
+    wizard_on_forge: bool,
     report: Option<&SetupReport>,
 ) -> bool {
     let shown = match view {
-        View::Onboarding => wizard_on_github,
+        View::Onboarding => wizard_on_forge,
         View::Settings(route) => route.pane == Pane::Diagnostics,
         _ => false,
     };
@@ -194,6 +199,7 @@ pub(crate) mod testing {
             fixes,
             facts: Vec::new(),
             checked_at_ms: Some(1_792_000_000_000),
+            relevant: true,
         }
     }
 
@@ -215,6 +221,7 @@ pub(crate) mod testing {
         git.facts = vec![Fact::Version("2.47.1".to_owned())];
         SetupReport {
             ready: true,
+            forge_ready: false,
             runs: Vec::new(),
             checks: vec![
                 check(
@@ -330,34 +337,31 @@ mod tests {
         report
     }
 
-    /// Whether `report` shows `id` for a user with or without a GitLab
-    /// Project.
-    fn shows(report: &SetupReport, id: CheckId, gitlab_project: bool) -> bool {
-        shown(report, gitlab_project)
-            .iter()
-            .any(|check| check.id == id)
+    /// Whether `report` shows `id`.
+    fn shows(report: &SetupReport, id: CheckId) -> bool {
+        shown(report).iter().any(|check| check.id == id)
     }
 
     #[test]
-    fn glab_rows_stay_hidden_while_glab_is_missing_and_no_project_is_on_gitlab() {
-        let report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
-        assert!(!shows(&report, CheckId::GlabInstalled, false));
-        assert!(!shows(&report, CheckId::GlabSignedIn, false));
-        assert!(shows(&report, CheckId::Git, false));
+    fn rows_the_daemon_marks_irrelevant_stay_hidden_and_quiet() {
+        let mut report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
+        for check in &mut report.checks {
+            if matches!(check.id, CheckId::GlabInstalled | CheckId::GlabSignedIn) {
+                check.relevant = false;
+            }
+        }
+        assert!(!shows(&report, CheckId::GlabInstalled));
+        assert!(!shows(&report, CheckId::GlabSignedIn));
+        assert!(shows(&report, CheckId::Git));
+        let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
+        assert!(!ids.contains(&CheckId::GlabInstalled));
     }
 
     #[test]
-    fn glab_rows_show_when_a_project_is_on_gitlab_even_with_glab_missing() {
-        let report = with_glab(CheckState::Failed(CheckProblem::GlabMissing));
-        assert!(shows(&report, CheckId::GlabInstalled, true));
-        assert!(shows(&report, CheckId::GlabSignedIn, true));
-    }
-
-    #[test]
-    fn glab_rows_show_once_glab_is_installed() {
+    fn relevant_rows_show() {
         let report = with_glab(CheckState::Passed);
-        assert!(shows(&report, CheckId::GlabInstalled, false));
-        assert!(shows(&report, CheckId::GlabSignedIn, false));
+        assert!(shows(&report, CheckId::GlabInstalled));
+        assert!(shows(&report, CheckId::GlabSignedIn));
     }
 
     #[test]
@@ -419,17 +423,23 @@ mod tests {
     }
 
     #[test]
-    fn git_and_gh_failing_break_work_and_warnings_do_not() {
+    fn git_breaks_work_and_a_forge_does_only_while_none_is_ready() {
         let mut report = report();
-        assert_eq!(broken(Some(&report)), Some(CheckId::GhSignedIn));
+        assert_eq!(
+            broken(Some(&report)),
+            Some(CheckId::GhSignedIn),
+            "no forge is ready"
+        );
         assert_eq!(broken(None), None);
+        report.forge_ready = true;
+        assert_eq!(broken(Some(&report)), None, "a forge is ready");
+        report.forge_ready = false;
         for check in &mut report.checks {
             if check.id == CheckId::GhSignedIn {
-                check.state = CheckState::Passed;
+                check.relevant = false;
             }
         }
-        // The keyring's warning and the optional Harnesses stay quiet.
-        assert_eq!(broken(Some(&report)), None);
+        assert_eq!(broken(Some(&report)), None, "irrelevant to this user");
         for check in &mut report.checks {
             if check.id == CheckId::Git {
                 check.state = CheckState::Failed(CheckProblem::GitMissing);

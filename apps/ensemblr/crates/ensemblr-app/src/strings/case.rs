@@ -91,7 +91,7 @@ fn menu_labels() -> Vec<String> {
             text(super::commands::PASTE),
             text(super::commands::SELECT_ALL),
             text(super::sidebar::OPEN_PROJECT_ITEM),
-            text(super::sidebar::OPEN_GITHUB_PROJECT),
+            text(super::sidebar::OPEN_HOSTED_PROJECT),
             text(super::sidebar::QUICK_START),
             text(super::terminals::CONFIGURE),
             text(super::review::MARK_NOT_VIEWED),
@@ -127,7 +127,6 @@ fn menu_labels() -> Vec<String> {
                 ),
                 Some(ensemblr_core::forge::Forge::Gitlab),
             )),
-            text(super::sidebar::OPEN_GITLAB_PROJECT),
             // An Environment's ⋯ menu in Settings.
             text(super::environments::SHOW_LOG),
             text(super::environments::HIDE_LOG),

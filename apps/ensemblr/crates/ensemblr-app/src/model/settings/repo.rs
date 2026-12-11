@@ -117,6 +117,7 @@ fn row_of(shown: &RepoKeyView) -> KeyRow {
 pub(crate) fn built_in(key: RepoKey) -> Option<Value> {
     let flag = |id: SettingId| id.spec().map(|spec| (spec.default)());
     match key {
+        RepoKey::Forge => Some(Value::from("auto")),
         RepoKey::RemoteOrigin => Some(Value::from(DEFAULT_REMOTE)),
         RepoKey::FilesToCopy => Some(Value::from(BUILT_IN_FILES_TO_COPY.to_vec())),
         RepoKey::DeleteLocalBranchOnArchive => flag(SettingId::DeleteLocalBranchOnArchive),

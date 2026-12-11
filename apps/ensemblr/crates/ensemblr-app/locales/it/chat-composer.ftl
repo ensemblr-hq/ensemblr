@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Scrivi all’agente. @ per file o chat, # per issue, pull request o richieste di merge, / per i comandi, ! per una shell
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] Scrivi all’agente. @ per file o chat, # per issue o pull request, / per i comandi, ! per una shell
+    [gitlab] Scrivi all’agente. @ per file o chat, # per issue o richieste di merge, / per i comandi, ! per una shell
+   *[other] Scrivi all’agente. @ per file o chat, # per issue, pull request o richieste di merge, / per i comandi, ! per una shell
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Si apre un nuovo terminale nel dock. L’agente ne segue l’esecuzione.

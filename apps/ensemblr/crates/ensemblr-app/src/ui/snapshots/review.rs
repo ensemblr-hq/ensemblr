@@ -106,7 +106,7 @@ fn gitlab_scenes() -> Vec<Scene> {
                 cx,
                 SquashOption::DefaultOff,
                 vec![Blocker::ChecksFailing {
-                    names: vec!["unit".to_owned()],
+                    names: vec!["unit".to_owned(), "e2e".to_owned()],
                 }],
             )
         }),

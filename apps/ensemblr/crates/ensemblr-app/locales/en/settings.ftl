@@ -25,10 +25,8 @@ settings-command-open-in-menu = Open in…
 settings-command-open-in-target = Open In
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = Copy Path
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = Open GitHub Project…
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = Open GitLab Project…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = Open Repository…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Quick Start…
 
@@ -114,37 +112,40 @@ settings-notice-unregistered-clones = { $count ->
    *[other] { $count } repositories in the new root's repos folder aren't Projects yet. Use Open Project… to add them.
 }
 
-## Open GitLab project and Quick start's forge choice (phase 28).
+## Open repository and Quick start's forge choice (phase 28).
 
-# Open GitLab project's title.
-settings-gitlab-title = Clone GitLab repository
+# Open repository's title.
+settings-open-title = Open repository
 # The label above its address field.
-settings-gitlab-address = Repository address
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Search repositories or paste host/path or a URL
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = GitLab host
-# The label above its list.
-settings-gitlab-recent = Recent repositories
+settings-open-address = Repository address
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = Search your repositories or paste an address
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = Your repositories
+# What the list says while the forges answer.
+settings-open-loading = Loading your repositories…
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = No repository matches. Paste host/path or a URL to clone it.
+settings-open-no-results = No repository matches. Paste an address to clone it.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Internal
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Sign in with glab to list your GitLab repositories. You can still paste an address to clone it.
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = Publish to
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = Sign in to gh or glab to list your repositories. You can still paste an address to clone it.
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = Owner
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 settings-forge-choice = { $forge ->
     [github] GitHub
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = GitLab group
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = Asking GitLab for your groups…
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = Stays on this computer: GitLab isn't signed in.
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] Asking GitLab for your groups…
+   *[github] Asking GitHub for your accounts…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = This computer only
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = Sign in with gh or glab and Quick start can publish the Project too.
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (you)

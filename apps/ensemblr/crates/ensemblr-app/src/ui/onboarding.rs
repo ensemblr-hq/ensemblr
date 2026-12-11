@@ -1,11 +1,11 @@
 //! The first-run wizard (phase 15 §1.5, Builder C): a 560 px column over
-//! the whole window, its steps Welcome, Harness, GitHub, Linear and Ready,
+//! the whole window, its steps Welcome, Harness, Forge, Linear and Ready,
 //! each one doable later, the whole of it skippable and run again from
 //! Settings and Help. Its steps go in `onboarding/`, declared here: one
 //! module a step, the footer's buttons, and the parts they share.
 
 mod footer;
-mod github;
+mod forge;
 mod harness;
 mod linear;
 mod parts;
@@ -111,7 +111,7 @@ impl OnboardingView {
                         div()
                             .text_body()
                             .text_color(cx.theme().muted_foreground)
-                            .child(words::line(step, wizard.forges)),
+                            .child(words::line(step)),
                     ),
             )
             .into_any_element()
@@ -125,7 +125,7 @@ impl OnboardingView {
         match onboarding.wizard().step {
             Step::Welcome => welcome::body(&entity, onboarding, cx),
             Step::Harness => harness::body(onboarding, cx),
-            Step::Github => github::body(&entity, onboarding, cx),
+            Step::Forge => forge::body(onboarding, cx),
             Step::Linear => linear::body(onboarding, cx),
             Step::Ready => ready::body(onboarding, cx),
         }
@@ -137,7 +137,7 @@ fn title(step: Step, onboarding: &Onboarding) -> String {
     if step == Step::Ready && !gate(Step::Harness, onboarding.report()) {
         words::ALMOST_READY.get().to_owned()
     } else {
-        words::title(step, onboarding.wizard().forges)
+        words::title(step)
     }
 }
 

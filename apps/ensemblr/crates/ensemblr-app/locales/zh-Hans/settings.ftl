@@ -25,10 +25,8 @@ settings-command-open-in-menu = 打开方式…
 settings-command-open-in-target = 打开方式
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = 复制路径
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = 打开 GitHub 项目…
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = 打开 GitLab 项目…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = 打开仓库…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = 快速开始…
 
@@ -105,24 +103,24 @@ settings-notice-publish-owner-refused = 项目暂时保留在本机：该所有�
 settings-notice-publish-failed = 项目暂时保留在本机：GitHub 拒绝创建仓库。
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根目录的 repos 文件夹中有 { $count } 个仓库尚未添加为项目。请使用「打开项目…」添加。
-# Open GitLab project's title.
-settings-gitlab-title = 克隆 GitLab 仓库
+# Open repository's title.
+settings-open-title = 打开仓库
 # The label above its address field.
-settings-gitlab-address = 仓库地址
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = 搜索仓库，或粘贴 群组/项目 或 URL
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = GitLab 主机
-# The label above its list.
-settings-gitlab-recent = 最近的仓库
+settings-open-address = 仓库地址
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = 搜索仓库，或粘贴地址
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = 你的仓库
+# What the list says while the forges answer.
+settings-open-loading = 正在加载你的仓库…
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = 没有匹配的仓库。粘贴 主机/群组/项目 或 URL 即可克隆。
+settings-open-no-results = 没有匹配的仓库。粘贴地址即可克隆。
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 内部
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = 请用 glab 登录以列出你的 GitLab 仓库。你仍可粘贴地址来克隆。
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = 发布到
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = 请用 gh 或 glab 登录以列出你的仓库。你仍可粘贴地址来克隆。
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = 所有者
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
 settings-forge-choice = { $forge ->
@@ -130,11 +128,14 @@ settings-forge-choice = { $forge ->
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = GitLab 群组
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = 正在向 GitLab 查询你的群组…
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = 仅保留在本机：GitLab 尚未登录。
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] 正在向 GitLab 查询你的群组…
+   *[github] 正在向 GitHub 查询你的账户…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = 仅限这台电脑
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = 用 gh 或 glab 登录后，快速开始也能发布该项目。
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（你）
