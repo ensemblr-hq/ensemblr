@@ -466,10 +466,10 @@ where
         .into_iter()
         .map(|arg| arg.as_ref().to_owned())
         .collect();
-    let target = args
-        .windows(2)
-        .find(|pair| pair[0] == "--hostname")
-        .and_then(|pair| pair[1].to_str());
+    let target = args.windows(2).find_map(|pair| match pair {
+        [flag, host] if flag == "--hostname" => host.to_str(),
+        _ => None,
+    });
     let mut command = spawn::command(config, program);
     if program == config.glab {
         crate::glab::scope_api_tokens(config, &mut command, target).await;
@@ -515,20 +515,37 @@ fn version(text: &str) -> Option<String> {
 /// With `probe`, an explicit recheck also fills a missing global identity from a successful account.
 async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outcome)> {
     let config = &shared.config;
-    let installed = match command(config, &config.glab, ["version"]).await {
+    let installed = glab_installed(config, offer).await;
+    let signed_in = if installed.state == CheckState::Passed {
+        glab_signed_in(shared, probe).await
+    } else {
+        installed.clone()
+    };
+    vec![
+        (CheckId::GlabInstalled, installed),
+        (CheckId::GlabSignedIn, signed_in),
+    ]
+}
+
+/// Whether a `glab` version is at least 1.122: its first two numbers.
+fn glab_supported(found: Option<&str>) -> bool {
+    found
+        .and_then(|v| {
+            let mut parts = v.split('.');
+            Some((
+                parts.next()?.parse::<u64>().ok()?,
+                parts.next()?.parse::<u64>().ok()?,
+            ))
+        })
+        .is_some_and(|v| v >= (1, 122))
+}
+
+/// Runs `glab version` and judges it, with installation `offer` as the fix.
+async fn glab_installed(config: &Config, offer: Offer) -> Outcome {
+    match command(config, &config.glab, ["version"]).await {
         Ok(ran) if ran.status == Some(0) => {
             let found = version(&ran.text);
-            let supported = found
-                .as_deref()
-                .and_then(|v| {
-                    let mut parts = v.split('.');
-                    Some((
-                        parts.next()?.parse::<u64>().ok()?,
-                        parts.next()?.parse::<u64>().ok()?,
-                    ))
-                })
-                .is_some_and(|v| v >= (1, 122));
-            if supported {
+            if glab_supported(found.as_deref()) {
                 Outcome::passed(found.map(Fact::Version).into_iter().collect())
             } else {
                 Outcome::failed(
@@ -545,8 +562,14 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
         ),
         Err(NotRun::Missing) => Outcome::failed(CheckProblem::GlabMissing, fixes::glab(offer)),
         Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
-    };
-    let signed_in = if installed.state == CheckState::Passed {
+    }
+}
+
+/// Judges the hosts `glab` is signed in to against the required ones. With
+/// `probe`, fills a missing global git identity from a successful account.
+async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
+    let config = &shared.config;
+    {
         let accounts = crate::glab::auth_status_hosts(config).await;
         if probe {
             for account in accounts.iter().filter(|account| account.user.is_some()) {
@@ -593,13 +616,7 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
                 ..Outcome::failed(CheckProblem::GlabSignedOut { hosts: missing }, fixes)
             }
         }
-    } else {
-        installed.clone()
-    };
-    vec![
-        (CheckId::GlabInstalled, installed),
-        (CheckId::GlabSignedIn, signed_in),
-    ]
+    }
 }
 
 #[cfg(test)]

@@ -182,6 +182,16 @@ async fn tool_requests(
             remote,
             launch,
         } => open_in::open_remote(shared, target, remote, launch).await,
+        _ => project_requests(shared, request).await,
+    }
+}
+
+/// The new-Project requests: the owners and repositories each forge lists, their avatars and creating a Project.
+async fn project_requests(
+    shared: &Arc<Shared>,
+    request: SettingsRequest,
+) -> Result<Response, Failure> {
+    match request {
         // shortcut: ListGhOwners, ListGhRepositories and GhAvatar stay until the app opens projects through ListForge*, then delete them with their responses and client methods
         SettingsRequest::ListGhOwners => quick_start::owners(shared).await,
         SettingsRequest::ListGhRepositories { owner } => {

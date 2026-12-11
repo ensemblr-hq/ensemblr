@@ -414,11 +414,8 @@ tag_fn! {
     }
 }
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the exhaustive fixture is clearest as one list of every protocol failure"
-)]
-fn every_failure_reads_back_as_it_was_written() {
+/// Every failure up to the branch ones survives the wire, each with its own tag.
+fn every_early_failure_reads_back_as_it_was_written() {
     check_all(
         &[
             Failure::InvalidRequest {
@@ -471,6 +468,17 @@ fn every_failure_reads_back_as_it_was_written() {
                 command: GitCommand::WorktreeAdd,
                 status: None,
             },
+        ],
+        "code",
+        failure_tag,
+    );
+}
+
+#[test]
+/// Every failure from the branch ones on survives the wire, each with its own tag.
+fn every_late_failure_reads_back_as_it_was_written() {
+    check_all(
+        &[
             Failure::BranchNotFound { branch: branch() },
             Failure::BranchCheckedOut {
                 branch: branch(),

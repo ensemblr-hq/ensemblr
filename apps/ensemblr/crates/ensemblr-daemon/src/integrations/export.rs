@@ -124,9 +124,10 @@ async fn glab_secret(
     crate::glab::scope_api_tokens(
         config,
         &mut command,
-        args.windows(2)
-            .find(|pair| matches!(pair[0], "--hostname" | "--host"))
-            .map(|pair| pair[1]),
+        args.windows(2).find_map(|pair| match pair {
+            [flag, host] if matches!(*flag, "--hostname" | "--host") => Some(*host),
+            _ => None,
+        }),
     )
     .await;
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();

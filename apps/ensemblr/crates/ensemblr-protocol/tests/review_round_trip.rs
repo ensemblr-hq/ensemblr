@@ -226,6 +226,7 @@ where
     }
 }
 
+/// The wire tag of a `ReviewRequest`, written by hand so a new variant fails to compile here.
 const fn request_tag(request: &ReviewRequest) -> &'static str {
     match request {
         ReviewRequest::SubscribeChanges { .. } => "subscribe_changes",
@@ -245,6 +246,30 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
         ReviewRequest::SubscribeReview { .. } => "subscribe_review",
         ReviewRequest::AddComments { .. } => "add_comments",
         ReviewRequest::ReplyToComment { .. } => "reply_to_comment",
+        rest => request_tag_rest(rest),
+    }
+}
+
+/// The tags of the `ReviewRequest` variants `request_tag` leaves to this one.
+const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
+    match request {
+        ReviewRequest::SubscribeChanges { .. }
+        | ReviewRequest::ListCommits { .. }
+        | ReviewRequest::ReadFileDiff { .. }
+        | ReviewRequest::ReadWords { .. }
+        | ReviewRequest::ReadText { .. }
+        | ReviewRequest::SetViewed { .. }
+        | ReviewRequest::PreviewDiscard { .. }
+        | ReviewRequest::Discard { .. }
+        | ReviewRequest::ListDirectory { .. }
+        | ReviewRequest::IgnoredPaths { .. }
+        | ReviewRequest::ExistingFiles { .. }
+        | ReviewRequest::SubscribeFiles { .. }
+        | ReviewRequest::ListConflicts { .. }
+        | ReviewRequest::ReadConflict { .. }
+        | ReviewRequest::SubscribeReview { .. }
+        | ReviewRequest::AddComments { .. }
+        | ReviewRequest::ReplyToComment { .. } => request_tag(request),
         ReviewRequest::SetResolved { .. } => "set_resolved",
         ReviewRequest::DeleteComment { .. } => "delete_comment",
         ReviewRequest::RenderDocuments { .. } => "render_documents",
@@ -266,7 +291,8 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
 }
 
 #[test]
-fn every_review_request_reads_back_as_it_was_written() {
+/// The first review requests survive the wire, each with its own tag.
+fn every_early_review_request_reads_back_as_it_was_written() {
     let workspace = workspace();
     check_all(
         vec![
@@ -334,6 +360,19 @@ fn every_review_request_reads_back_as_it_was_written() {
                 paths: vec![path()],
                 worktree: None,
             },
+        ],
+        Request::Review,
+        "type",
+        request_tag,
+    );
+}
+
+#[test]
+/// The later review requests survive the wire, each with its own tag.
+fn every_late_review_request_reads_back_as_it_was_written() {
+    let workspace = workspace();
+    check_all(
+        vec![
             ReviewRequest::SubscribeFiles { workspace },
             ReviewRequest::ListConflicts { workspace },
             ReviewRequest::ReadConflict {
@@ -444,6 +483,7 @@ fn a_subscription_request_says_so() {
     assert!(!ReviewRequest::Push { workspace }.subscribes());
 }
 
+/// The wire tag of a `ReviewResponse`, written by hand so a new variant fails to compile here.
 const fn response_tag(response: &ReviewResponse) -> &'static str {
     match response {
         ReviewResponse::ChangesSubscribed { .. } => "changes_subscribed",
@@ -458,6 +498,25 @@ const fn response_tag(response: &ReviewResponse) -> &'static str {
         ReviewResponse::Existing { .. } => "existing",
         ReviewResponse::FilesSubscribed => "files_subscribed",
         ReviewResponse::Conflicts { .. } => "conflicts",
+        rest => response_tag_rest(rest),
+    }
+}
+
+/// The tags of the `ReviewResponse` variants `response_tag` leaves to this one.
+const fn response_tag_rest(response: &ReviewResponse) -> &'static str {
+    match response {
+        ReviewResponse::ChangesSubscribed { .. }
+        | ReviewResponse::Commits { .. }
+        | ReviewResponse::FileDiff { .. }
+        | ReviewResponse::Words { .. }
+        | ReviewResponse::Text { .. }
+        | ReviewResponse::DiscardPreview { .. }
+        | ReviewResponse::Discarded { .. }
+        | ReviewResponse::Directory { .. }
+        | ReviewResponse::Ignored { .. }
+        | ReviewResponse::Existing { .. }
+        | ReviewResponse::FilesSubscribed
+        | ReviewResponse::Conflicts { .. } => response_tag(response),
         ReviewResponse::Conflict { .. } => "conflict",
         ReviewResponse::ReviewSubscribed { .. } => "review_subscribed",
         ReviewResponse::CommentsAdded { .. } => "comments_added",
@@ -475,59 +534,8 @@ const fn response_tag(response: &ReviewResponse) -> &'static str {
 }
 
 #[test]
-fn every_review_response_reads_back_as_it_was_written() {
-    let review = ReviewView {
-        comments: vec![CommentView {
-            comment: comment(),
-            placement: Placement::Outdated,
-        }],
-        todos: vec![Todo {
-            id: todo_id(),
-            text: "Changelog".to_owned(),
-            done: false,
-        }],
-        ..ReviewView::default()
-    };
-    let checks = ChecksView {
-        github: false,
-        forge: Some(Forge::Gitlab),
-        pushed_head: Some(commit()),
-        merge_policy: Some(GitlabMergePolicy {
-            method: ProjectMergeMethod::SemiLinear,
-            squash: SquashOption::DefaultOn,
-        }),
-        pr: Some(snapshot()),
-        pill: Some(PrPill::Failing),
-        ..ChecksView::default()
-    };
-    let preview = MergePreview {
-        pr: pr(),
-        title: "Add it".to_owned(),
-        state: PrState::Open,
-        head: commit(),
-        checks: vec![check()],
-        pending: 0,
-        unresolved_comments: 1,
-        open_todos: 2,
-        conflicts: Vec::new(),
-        blockers: vec![Blocker::ChecksFailing {
-            names: vec!["test".to_owned()],
-        }],
-        after: AfterMerge {
-            card_done: true,
-            issue: None,
-            base: None,
-            base_sync: BaseSyncPlan::FastForward,
-            archive: false,
-        },
-        methods: vec![MergeMethod::Squash, MergeMethod::Merge],
-        unmerged_worktrees: 1,
-        merge_policy: Some(GitlabMergePolicy {
-            method: ProjectMergeMethod::FastForward,
-            squash: SquashOption::Never,
-        }),
-        override_available: false,
-    };
+/// The first review responses survive the wire, each with its own tag.
+fn every_early_review_response_reads_back_as_it_was_written() {
     check_all(
         vec![
             ReviewResponse::ChangesSubscribed {
@@ -595,6 +603,70 @@ fn every_review_response_reads_back_as_it_was_written() {
                     more: 12,
                 },
             },
+        ],
+        Response::Review,
+        "type",
+        response_tag,
+    );
+}
+
+#[test]
+/// The later review responses survive the wire, each with its own tag.
+fn every_late_review_response_reads_back_as_it_was_written() {
+    let review = ReviewView {
+        comments: vec![CommentView {
+            comment: comment(),
+            placement: Placement::Outdated,
+        }],
+        todos: vec![Todo {
+            id: todo_id(),
+            text: "Changelog".to_owned(),
+            done: false,
+        }],
+        ..ReviewView::default()
+    };
+    let checks = ChecksView {
+        github: false,
+        forge: Some(Forge::Gitlab),
+        pushed_head: Some(commit()),
+        merge_policy: Some(GitlabMergePolicy {
+            method: ProjectMergeMethod::SemiLinear,
+            squash: SquashOption::DefaultOn,
+        }),
+        pr: Some(snapshot()),
+        pill: Some(PrPill::Failing),
+        ..ChecksView::default()
+    };
+    let preview = MergePreview {
+        pr: pr(),
+        title: "Add it".to_owned(),
+        state: PrState::Open,
+        head: commit(),
+        checks: vec![check()],
+        pending: 0,
+        unresolved_comments: 1,
+        open_todos: 2,
+        conflicts: Vec::new(),
+        blockers: vec![Blocker::ChecksFailing {
+            names: vec!["test".to_owned()],
+        }],
+        after: AfterMerge {
+            card_done: true,
+            issue: None,
+            base: None,
+            base_sync: BaseSyncPlan::FastForward,
+            archive: false,
+        },
+        methods: vec![MergeMethod::Squash, MergeMethod::Merge],
+        unmerged_worktrees: 1,
+        merge_policy: Some(GitlabMergePolicy {
+            method: ProjectMergeMethod::FastForward,
+            squash: SquashOption::Never,
+        }),
+        override_available: false,
+    };
+    check_all(
+        vec![
             ReviewResponse::FilesSubscribed,
             ReviewResponse::Conflicts {
                 conflicts: ConflictList {
@@ -699,6 +771,7 @@ fn every_review_update_reads_back_as_it_was_written() {
     );
 }
 
+/// The wire tag of a `ReviewFailure`, written by hand so a new variant fails to compile here.
 const fn failure_tag(failure: &ReviewFailure) -> &'static str {
     match failure {
         ReviewFailure::InvalidPath { .. } => "invalid_path",
@@ -717,6 +790,29 @@ const fn failure_tag(failure: &ReviewFailure) -> &'static str {
         ReviewFailure::NotGithub => "not_github",
         ReviewFailure::GhNotAuthenticated => "gh_not_authenticated",
         ReviewFailure::GhRateLimited { .. } => "gh_rate_limited",
+        rest => failure_tag_rest(rest),
+    }
+}
+
+/// The tags of the `ReviewFailure` variants `failure_tag` leaves to this one.
+const fn failure_tag_rest(failure: &ReviewFailure) -> &'static str {
+    match failure {
+        ReviewFailure::InvalidPath { .. }
+        | ReviewFailure::NotAFile { .. }
+        | ReviewFailure::NotADirectory { .. }
+        | ReviewFailure::FileUnreadable { .. }
+        | ReviewFailure::TextGone { .. }
+        | ReviewFailure::UnknownCommit { .. }
+        | ReviewFailure::UnknownComment { .. }
+        | ReviewFailure::UnknownTodo { .. }
+        | ReviewFailure::EmptyBody
+        | ReviewFailure::BodyTooLong { .. }
+        | ReviewFailure::TooManyComments { .. }
+        | ReviewFailure::LineOutOfRange { .. }
+        | ReviewFailure::DiscardStale
+        | ReviewFailure::NotGithub
+        | ReviewFailure::GhNotAuthenticated
+        | ReviewFailure::GhRateLimited { .. } => failure_tag(failure),
         ReviewFailure::GlabUnavailable => "glab_unavailable",
         ReviewFailure::GlabNotAuthenticated { .. } => "glab_not_authenticated",
         ReviewFailure::GlabRateLimited { .. } => "glab_rate_limited",

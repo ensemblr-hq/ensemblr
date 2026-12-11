@@ -298,7 +298,7 @@ fn gh_explicit_get(args: &[&str]) -> bool {
                 .char_indices()
                 .find(|(_, letter)| "FHXfpqt".contains(*letter))
                 .and_then(|(at, letter)| {
-                    let attached = &letters[at + letter.len_utf8()..];
+                    let attached = letters.get(at + letter.len_utf8()..).unwrap_or_default();
                     let value = if attached.is_empty() {
                         words.next().unwrap_or_default()
                     } else {

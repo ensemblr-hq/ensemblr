@@ -186,6 +186,7 @@ fn repo_view() -> Box<RepoSettingsView> {
     })
 }
 
+/// The wire tag of a `SettingsRequest`, written by hand so a new variant fails to compile here.
 const fn request_tag(request: &SettingsRequest) -> &'static str {
     match request {
         SettingsRequest::SubscribeConfig => "subscribe_config",
@@ -201,6 +202,26 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::StartFix { .. } => "start_fix",
         SettingsRequest::StopFix { .. } => "stop_fix",
         SettingsRequest::DiagnosticsBundle { .. } => "diagnostics_bundle",
+        rest => request_tag_rest(rest),
+    }
+}
+
+/// The tags of the `SettingsRequest` variants `request_tag` leaves to this one.
+const fn request_tag_rest(request: &SettingsRequest) -> &'static str {
+    match request {
+        SettingsRequest::SubscribeConfig
+        | SettingsRequest::PatchConfig { .. }
+        | SettingsRequest::ListForgeOwners { .. }
+        | SettingsRequest::ListForgeRepositories { .. }
+        | SettingsRequest::ForgeAvatar { .. }
+        | SettingsRequest::FinishOnboarding
+        | SettingsRequest::CheckRoot { .. }
+        | SettingsRequest::SetRoot { .. }
+        | SettingsRequest::SubscribeSetup
+        | SettingsRequest::RecheckSetup { .. }
+        | SettingsRequest::StartFix { .. }
+        | SettingsRequest::StopFix { .. }
+        | SettingsRequest::DiagnosticsBundle { .. } => request_tag(request),
         SettingsRequest::CompactStore => "compact_store",
         SettingsRequest::PaletteSearch { .. } => "palette_search",
         SettingsRequest::ListOpenTargets { .. } => "list_open_targets",
@@ -217,6 +238,7 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
     }
 }
 
+/// The wire tag of a `SettingsResponse`, written by hand so a new variant fails to compile here.
 const fn response_tag(response: &SettingsResponse) -> &'static str {
     match response {
         SettingsResponse::ConfigSubscribed { .. } => "config_subscribed",
@@ -249,6 +271,7 @@ const fn update_tag(update: &SettingsUpdate) -> &'static str {
     }
 }
 
+/// The wire tag of a `SettingsFailure`, written by hand so a new variant fails to compile here.
 const fn failure_tag(failure: &SettingsFailure) -> &'static str {
     match failure {
         SettingsFailure::SettingLocked { .. } => "setting_locked",
