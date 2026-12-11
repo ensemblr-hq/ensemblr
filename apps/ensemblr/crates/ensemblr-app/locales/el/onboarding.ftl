@@ -111,3 +111,10 @@ onboarding-open-folder-prompt = Άνοιγμα
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Επιλέξτε αποθήκη μυστικών στις Ρυθμίσεις πριν συνδέσετε το Linear.
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] Ρύθμιση και του GitHub
+    [gitlab] Ρύθμιση και του GitLab
+   *[other] Ρύθμιση και άλλου παρόχου
+}

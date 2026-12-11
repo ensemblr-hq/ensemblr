@@ -77,7 +77,12 @@ settings-failure-preview-stale = 미리보기 후 설정이 바뀌었어요. 병
 # $count is the number of conflicts.
 settings-failure-merge-conflicted = 병합 충돌이 { $count }개 있어 두 파일 모두 그대로예요. 충돌을 직접 해결하세요.
 settings-failure-root-settings-staged = 프로젝트의 settings.toml에 스테이징된 변경 사항이나 충돌이 있어 복원하지 않았어요.
-settings-failure-publish-failed = GitHub에서 저장소를 만들지 못해 생성된 항목이 없어요.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub에서 저장소를 만들지 못해 생성된 항목이 없어요.
+    [gitlab] GitLab에서 저장소를 만들지 못해 생성된 항목이 없어요.
+   *[other] 호스팅 서비스에서 저장소를 만들지 못해 생성된 항목이 없어요.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr에 { $path } 경로에 쓸 권한이 없어요.
@@ -97,7 +102,12 @@ settings-root-forbidden = Ensemblr 0.2 또는 Concierge에서 사용하는 폴�
 settings-notice-publish-gh-missing = gh가 설치되지 않아 지금은 프로젝트가 이 기기에만 있어요.
 settings-notice-publish-gh-signed-out = gh에 로그인하지 않아 지금은 프로젝트가 이 기기에만 있어요.
 settings-notice-publish-owner-refused = 해당 소유자에 새 저장소를 추가할 수 없어 지금은 프로젝트가 이 기기에만 있어요.
-settings-notice-publish-failed = GitHub에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] GitHub에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
+    [gitlab] GitLab에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
+   *[other] 호스팅 서비스에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 새 루트의 repos 폴더에 아직 프로젝트가 아닌 저장소가 { $count }개 있어요. '프로젝트 열기…'로 추가하세요.
 # Open repository's title.

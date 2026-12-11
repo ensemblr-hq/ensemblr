@@ -158,6 +158,11 @@ pub(crate) fn done(step: Step, harness: Option<&str>, forge: Option<Forge>) -> S
     }
 }
 
+/// The button that opens a quiet forge's rows on the forge step.
+pub(crate) fn set_up_forge_too(forge: Forge) -> String {
+    tr_with("onboarding-forge-set-up-too", &[forge_arg(Some(forge))])
+}
+
 /// Ready's title while no agent can start yet.
 pub(crate) const ALMOST_READY: Msg = msg("onboarding-almost-ready");
 

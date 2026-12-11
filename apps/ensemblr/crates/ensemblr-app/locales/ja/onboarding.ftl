@@ -120,3 +120,10 @@ onboarding-done-forge = { $forge ->
     [gitlab] GitLab の準備ができました。
    *[other] GitHub と GitLab の準備ができました。
 }
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] GitHub も設定する
+    [gitlab] GitLab も設定する
+   *[other] ほかのサービスも設定する
+}

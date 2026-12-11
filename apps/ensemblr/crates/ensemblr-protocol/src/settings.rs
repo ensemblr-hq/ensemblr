@@ -458,11 +458,13 @@ pub enum SettingsFailure {
     /// wasn't restored.
     #[error("the root checkout's settings.toml is staged or conflicted")]
     RootSettingsStagedOrConflicted,
-    /// Creating the repository on GitHub failed; nothing was created.
-    #[error("gh repo create failed (status {status:?})")]
+    /// Creating the repository on the owner's forge failed; nothing was created.
+    #[error("creating the repository on {forge:?} failed (status {status:?})")]
     PublishFailed {
-        /// `gh`'s exit status, if it exited.
+        /// The CLI's exit status, if it exited.
         status: Option<i32>,
+        /// The forge of the owner it was created under.
+        forge: Forge,
     },
 }
 
@@ -483,6 +485,8 @@ pub enum PublishProblem {
     OwnerRefused,
     /// `gh repo create` failed otherwise.
     Failed,
+    /// `glab` couldn't create the project or push to it.
+    GlabFailed,
 }
 
 /// What went differently in a phase 15 request, without failing.

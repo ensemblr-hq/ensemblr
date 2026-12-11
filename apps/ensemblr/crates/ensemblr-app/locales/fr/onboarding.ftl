@@ -112,3 +112,10 @@ onboarding-open-folder-prompt = Ouvrir
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Choisissez un stockage des secrets dans les réglages avant de connecter Linear.
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] Configurer aussi GitHub
+    [gitlab] Configurer aussi GitLab
+   *[other] Configurer aussi un autre hébergeur
+}

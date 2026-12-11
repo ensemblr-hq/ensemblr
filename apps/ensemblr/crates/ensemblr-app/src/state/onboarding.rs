@@ -191,6 +191,12 @@ impl Onboarding {
         self.show(true, cx);
     }
 
+    /// Opens `forge`'s quiet rows on the forge step.
+    pub(crate) fn open_forge(&mut self, forge: ensemblr_core::forge::Forge, cx: &mut Context<'_, Self>) {
+        self.wizard.open_forge(forge);
+        cx.notify();
+    }
+
     /// Picks how to start, on Welcome; `None` decides later.
     pub(crate) fn pick(&mut self, start: Option<Start>, cx: &mut Context<'_, Self>) {
         self.wizard.pick(start);

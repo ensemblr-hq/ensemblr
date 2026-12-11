@@ -232,3 +232,93 @@ fn closing_mid_clone_says_the_clone_goes_on(cx: &mut TestAppContext) {
         assert_eq!(window.notifications(cx).len(), 1);
     });
 }
+
+#[gpui::test]
+fn a_pasted_address_stays_selectable_when_its_repository_is_listed(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    for (pasted, sent) in [
+        (
+            "https://github.com/octocat/hello",
+            "https://github.com/octocat/hello",
+        ),
+        (
+            "git@github.com:octocat/hello.git",
+            "git@github.com:octocat/hello.git",
+        ),
+        ("github.com/octocat/hello", "github.com/octocat/hello"),
+    ] {
+        window.update(|window, cx| {
+            dialog.update(cx, |dialog, cx| dialog.type_text(pasted, window, cx));
+        });
+        window.update(|_, cx| {
+            let dialog = dialog.read(cx);
+            assert!(
+                matches!(dialog.shown.first(), Some(Entry::Address)),
+                "{pasted} offers its own row"
+            );
+            assert_eq!(dialog.target(0).as_deref(), Some(sent));
+        });
+    }
+}
+
+#[gpui::test]
+fn a_late_listing_keeps_the_pasted_address(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    let pasted = "https://git.corp.example/team/app";
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.type_text(pasted, window, cx));
+    });
+    window.update(|_, cx| assert_eq!(dialog.read(cx).target(0).as_deref(), Some(pasted)));
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(
+                &Source::gitlab("git.corp.example"),
+                vec![project("team/app")],
+                cx,
+            );
+        });
+    });
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
+        assert_eq!(dialog.target(0).as_deref(), Some(pasted));
+    });
+}
+
+#[gpui::test]
+fn the_sign_ins_of_the_environment_picked_replace_the_hosts_listed(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    let env = window.update(|_, cx| dialog.read(cx).env);
+    let stale = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+    let hosts = |window: &mut gpui::VisualTestContext| {
+        window.update(|_, cx| {
+            dialog
+                .read(cx)
+                .listings
+                .iter()
+                .map(|listing| (listing.source.forge, listing.source.host.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            let report = super::super::signed_in::glab_report(&["elsewhere.example"]);
+            dialog.discovered(stale, Ok(report), cx);
+        });
+    });
+    assert_eq!(hosts(&mut window).len(), 3, "a stale answer changes nothing");
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            let report = super::super::signed_in::glab_report(&["git.corp.example"]);
+            dialog.discovered(env, Ok(report), cx);
+        });
+    });
+    assert_eq!(
+        hosts(&mut window),
+        [(
+            ensemblr_core::forge::Forge::Gitlab,
+            "git.corp.example".to_owned()
+        )],
+        "an Environment with only glab lists only its GitLab host"
+    );
+}

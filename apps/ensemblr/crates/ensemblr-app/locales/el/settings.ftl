@@ -81,7 +81,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] Το merge έχει { $count } συγκρούσεις, οπότε κανένα αρχείο δεν άλλαξε. Επιλύστε τις με το χέρι.
 }
 settings-failure-root-settings-staged = Το settings.toml του έργου έχει staged αλλαγές ή συγκρούσεις, γι' αυτό δεν επαναφέρθηκε.
-settings-failure-publish-failed = Το GitHub δεν δημιούργησε το αποθετήριο, οπότε δεν δημιουργήθηκε τίποτα.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] Το GitHub δεν δημιούργησε το αποθετήριο, οπότε δεν δημιουργήθηκε τίποτα.
+    [gitlab] Το GitLab δεν δημιούργησε το αποθετήριο, οπότε δεν δημιουργήθηκε τίποτα.
+   *[other] Ο πάροχος δεν δημιούργησε το αποθετήριο, οπότε δεν δημιουργήθηκε τίποτα.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Το Ensemblr δεν επιτρέπεται να γράψει το { $path }.
@@ -107,7 +112,12 @@ settings-notice-publish-gh-signed-out = Το έργο μένει προς το �
 settings-notice-publish-glab-missing = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το glab δεν είναι εγκατεστημένο.
 settings-notice-publish-glab-signed-out = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το glab δεν είναι συνδεδεμένο.
 settings-notice-publish-owner-refused = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: αυτός ο κάτοχος δεν δέχεται νέα αποθετήρια.
-settings-notice-publish-failed = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitHub αρνήθηκε να το δημιουργήσει.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitHub αρνήθηκε να το δημιουργήσει.
+    [gitlab] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitLab αρνήθηκε να το δημιουργήσει.
+   *[other] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: ο πάροχος αρνήθηκε να το δημιουργήσει.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] Ένα αποθετήριο στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργο. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να το προσθέσετε.

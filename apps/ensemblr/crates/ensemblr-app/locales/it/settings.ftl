@@ -80,7 +80,12 @@ settings-failure-merge-conflicted = { $count ->
        *[other] Il merge ha { $count } conflitti, quindi nessuno dei due file è cambiato. Risolvili a mano.
     }
 settings-failure-root-settings-staged = Il settings.toml del progetto ha modifiche in staging o in conflitto, quindi non è stato ripristinato.
-settings-failure-publish-failed = GitHub non ha creato il repository, quindi non è stato creato nulla.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub non ha creato il repository, quindi non è stato creato nulla.
+    [gitlab] GitLab non ha creato il repository, quindi non è stato creato nulla.
+   *[other] Il provider non ha creato il repository, quindi non è stato creato nulla.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr non ha i permessi per scrivere { $path }.
@@ -105,7 +110,12 @@ settings-notice-publish-gh-signed-out = Per ora il progetto resta su questo comp
 settings-notice-publish-glab-missing = Per ora il progetto resta su questo computer: glab non è installato.
 settings-notice-publish-glab-signed-out = Per ora il progetto resta su questo computer: in glab non hai effettuato l’accesso.
 settings-notice-publish-owner-refused = Per ora il progetto resta su questo computer: quel proprietario non accetta nuovi repository.
-settings-notice-publish-failed = Per ora il progetto resta su questo computer: GitHub si è rifiutato di crearlo.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] Per ora il progetto resta su questo computer: GitHub si è rifiutato di crearlo.
+    [gitlab] Per ora il progetto resta su questo computer: GitLab si è rifiutato di crearlo.
+   *[other] Per ora il progetto resta su questo computer: il provider si è rifiutato di crearlo.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
         [one] Un repository nella cartella repos della nuova radice non è ancora un progetto. Usa Apri progetto… per aggiungerlo.

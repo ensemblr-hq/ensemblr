@@ -33,6 +33,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-github-signed-out", github_signed_out),
         scene("onboarding-forge-gitlab-only", forge_gitlab_only),
         scene("onboarding-forge-github-only", forge_github_only),
+        scene("onboarding-forge-gitlab-only-opened", forge_gitlab_only_opened),
         scene("onboarding-gitlab-ready", gitlab_ready),
         scene("wizard-linear", linear),
         scene("wizard-ready", ready),
@@ -156,6 +157,23 @@ fn forge_gitlab_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
             onboarding.pick(Some(Start::Remote), cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The forge step as [`forge_gitlab_only`], after the user opened GitHub's
+/// folded rows to set it up on purpose.
+fn forge_gitlab_only_opened(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        with_glab(),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+            onboarding.open_forge(ensemblr_core::forge::Forge::Github, cx);
         },
         chrome,
         window,

@@ -82,7 +82,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] Der Merge hat { $count } Konflikte, daher wurde keine Datei geändert. Lösen Sie sie von Hand.
 }
 settings-failure-root-settings-staged = Die settings.toml des Projekts hat gestagte oder konfliktbehaftete Änderungen und wurde daher nicht wiederhergestellt.
-settings-failure-publish-failed = GitHub hat das Repository nicht angelegt, daher wurde nichts erstellt.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub hat das Repository nicht angelegt, daher wurde nichts erstellt.
+    [gitlab] GitLab hat das Repository nicht angelegt, daher wurde nichts erstellt.
+   *[other] Der Anbieter hat das Repository nicht angelegt, daher wurde nichts erstellt.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr darf { $path } nicht schreiben.
@@ -108,7 +113,12 @@ settings-notice-publish-gh-signed-out = Das Projekt bleibt vorerst auf diesem Co
 settings-notice-publish-glab-missing = Das Projekt bleibt vorerst auf diesem Rechner: glab ist nicht installiert.
 settings-notice-publish-glab-signed-out = Das Projekt bleibt vorerst auf diesem Rechner: glab ist nicht angemeldet.
 settings-notice-publish-owner-refused = Das Projekt bleibt vorerst auf diesem Computer: Dieser Eigentümer nimmt keine neuen Repositories an.
-settings-notice-publish-failed = Das Projekt bleibt vorerst auf diesem Computer: GitHub hat das Anlegen abgelehnt.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] Das Projekt bleibt vorerst auf diesem Computer: GitHub hat das Anlegen abgelehnt.
+    [gitlab] Das Projekt bleibt vorerst auf diesem Computer: GitLab hat das Anlegen abgelehnt.
+   *[other] Das Projekt bleibt vorerst auf diesem Computer: Der Anbieter hat das Anlegen abgelehnt.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] Ein Repository im Ordner repos des neuen Stamms ist noch kein Projekt. Fügen Sie es mit „Projekt öffnen…“ hinzu.

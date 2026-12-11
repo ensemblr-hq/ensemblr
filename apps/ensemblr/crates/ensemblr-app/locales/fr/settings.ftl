@@ -85,7 +85,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] La fusion a { $count } conflits : aucun des deux fichiers n'a changé. Résolvez-les à la main.
 }
 settings-failure-root-settings-staged = Le settings.toml du projet contient des changements indexés ou en conflit : il n'a pas été restauré.
-settings-failure-publish-failed = GitHub n'a pas créé le dépôt : rien n'a été créé.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub n'a pas créé le dépôt : rien n'a été créé.
+    [gitlab] GitLab n'a pas créé le dépôt : rien n'a été créé.
+   *[other] L'hébergeur n'a pas créé le dépôt : rien n'a été créé.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr n'a pas le droit d'écrire { $path }.
@@ -111,7 +116,12 @@ settings-notice-publish-gh-signed-out = Le projet reste sur cet ordinateur pour 
 settings-notice-publish-glab-missing = Le projet reste pour l'instant sur cet ordinateur : glab n'est pas installé.
 settings-notice-publish-glab-signed-out = Le projet reste pour l'instant sur cet ordinateur : glab n'est pas connecté.
 settings-notice-publish-owner-refused = Le projet reste sur cet ordinateur pour l'instant : ce propriétaire n'accepte pas de nouveaux dépôts.
-settings-notice-publish-failed = Le projet reste sur cet ordinateur pour l'instant : GitHub a refusé de le créer.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] Le projet reste sur cet ordinateur pour l'instant : GitHub a refusé de le créer.
+    [gitlab] Le projet reste sur cet ordinateur pour l'instant : GitLab a refusé de le créer.
+   *[other] Le projet reste sur cet ordinateur pour l'instant : l'hébergeur a refusé de le créer.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] Un dépôt du dossier repos de la nouvelle racine n'est pas encore un projet. Utilisez Ouvrir un projet… pour l'ajouter.

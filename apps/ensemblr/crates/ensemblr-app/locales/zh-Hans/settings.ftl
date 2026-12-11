@@ -77,7 +77,12 @@ settings-failure-preview-stale = 设置在预览后发生变化。请重新预�
 # $count is the number of conflicts.
 settings-failure-merge-conflicted = 合并有 { $count } 处冲突，两个文件都未修改。请手动解决。
 settings-failure-root-settings-staged = 项目的 settings.toml 包含已暂存或冲突的变更，未执行恢复。
-settings-failure-publish-failed = GitHub 未能创建仓库，因此未创建任何内容。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub 未能创建仓库，因此未创建任何内容。
+    [gitlab] GitLab 未能创建仓库，因此未创建任何内容。
+   *[other] 托管服务未能创建仓库，因此未创建任何内容。
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr 无权写入 { $path }。
@@ -100,7 +105,12 @@ settings-notice-publish-gh-signed-out = 项目暂时保留在本机：gh 尚未�
 settings-notice-publish-glab-missing = 项目暂时保留在本机：尚未安装 glab。
 settings-notice-publish-glab-signed-out = 项目暂时保留在本机：glab 尚未登录。
 settings-notice-publish-owner-refused = 项目暂时保留在本机：该所有者不接受新仓库。
-settings-notice-publish-failed = 项目暂时保留在本机：GitHub 拒绝创建仓库。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] 项目暂时保留在本机：GitHub 拒绝创建仓库。
+    [gitlab] 项目暂时保留在本机：GitLab 拒绝创建仓库。
+   *[other] 项目暂时保留在本机：托管服务拒绝创建仓库。
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根目录的 repos 文件夹中有 { $count } 个仓库尚未添加为项目。请使用「打开项目…」添加。
 # Open repository's title.

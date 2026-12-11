@@ -84,7 +84,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] La fusión tiene { $count } conflictos. Ningún archivo cambió. Resuélvelos a mano.
 }
 settings-failure-root-settings-staged = El settings.toml del proyecto tiene cambios preparados o en conflicto. No se restauró.
-settings-failure-publish-failed = GitHub no creó el repositorio. No se creó nada.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub no creó el repositorio. No se creó nada.
+    [gitlab] GitLab no creó el repositorio. No se creó nada.
+   *[other] El proveedor no creó el repositorio. No se creó nada.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr no tiene permiso para escribir en { $path }.
@@ -110,7 +115,12 @@ settings-notice-publish-gh-signed-out = El proyecto se queda en este equipo por 
 settings-notice-publish-glab-missing = El proyecto se queda en este ordenador por ahora: glab no está instalado.
 settings-notice-publish-glab-signed-out = El proyecto se queda en este ordenador por ahora: glab no tiene una sesión iniciada.
 settings-notice-publish-owner-refused = El proyecto se queda en este equipo por ahora porque ese propietario no admite repositorios nuevos.
-settings-notice-publish-failed = El proyecto se queda en este equipo por ahora porque GitHub rechazó su creación.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] El proyecto se queda en este equipo por ahora porque GitHub rechazó su creación.
+    [gitlab] El proyecto se queda en este equipo por ahora porque GitLab rechazó su creación.
+   *[other] El proyecto se queda en este equipo por ahora porque el proveedor rechazó su creación.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] Hay un repositorio en la carpeta repos de la nueva raíz que aún no es un proyecto. Usa Abrir proyecto… para agregarlo.
