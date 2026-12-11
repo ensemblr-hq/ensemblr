@@ -416,6 +416,34 @@ impl Client {
         }
     }
 
+    /// Clones `repository` on `host` through its forge CLI into `destination`,
+    /// or the root's repos folder, with plain git fallback when the CLI is unavailable
+    /// or signed out. Sends progress to `log` and returns the Project.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error if the daemon cannot be reached or refuses.
+    pub async fn clone_hosted_project_logged(
+        &self,
+        host: String,
+        repository: String,
+        destination: Option<PathBuf>,
+        mut log: impl FnMut(CloneLine),
+    ) -> Result<ProjectInfo, ClientError> {
+        let response = self.connection().await?.request_with_updates(
+            Request::CloneHostedProject { host, repository, destination },
+            |update| {
+                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                    log(line);
+                }
+            },
+        ).await?;
+        match response {
+            Response::Project { project } => Ok(project),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// `owner`'s GitHub avatar as a file on this computer. The daemon
     /// refreshes a stale file in the background. Returns `None` when it
     /// has no saved avatar and could not fetch one.

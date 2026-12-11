@@ -66,6 +66,17 @@ pub enum Request {
         #[serde(default)]
         destination: Option<PathBuf>,
     },
+    /// Clones a repository path on an explicit forge host through its signed-in
+    /// CLI, falling back to plain git when the CLI is unavailable or signed out.
+    CloneHostedProject {
+        /// The forge authority, including a non-default HTTPS port if needed.
+        host: String,
+        /// The repository path, without a scheme or authority.
+        repository: String,
+        /// The parent folder, or the root's repos folder when absent.
+        #[serde(default)]
+        destination: Option<PathBuf>,
+    },
     /// Forget a Project; its files stay. Refused while it has live
     /// Workspaces → `Done`.
     RemoveProject {
