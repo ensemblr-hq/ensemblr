@@ -152,7 +152,7 @@ A private git ref recorded for each turn, under `refs/ensemblr/checkpoints/`, th
 _Avoid_: Snapshot, Save point
 
 **Attachment**:
-Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a GitHub issue or a pull request, another Session of the Workspace, a sub-agent's included, or the Dock terminal a Shell command runs in. Attachments keep the order they were added in. All but links, Sessions and terminals are stored by content in `.context/attachments/`; a link is its page's address, and a Session or a terminal is its id, which the agent reads it by.
+Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a GitHub or GitLab issue, or a Pull request, another Session of the Workspace, a sub-agent's included, or the Dock terminal a Shell command runs in. Attachments keep the order they were added in. All but links, Sessions and terminals are stored by content in `.context/attachments/`; a link is its page's address, and a Session or a terminal is its id, which the agent reads it by.
 _Avoid_: Chip, Upload
 
 **Linked directory**:
@@ -194,7 +194,7 @@ The app-wide set of slots that every heavy command goes through, from any path.
 _Avoid_: Job queue, Build queue
 
 **Review comment**:
-A comment on a line of a Workspace's diff, written by the user, an agent or a GitHub reviewer.
+A comment on a line of a Workspace's diff, written by the user, an agent or a reviewer on the Project's Forge.
 _Avoid_: Note, Annotation
 
 **Viewed mark**:
@@ -204,6 +204,36 @@ _Avoid_: Seen, Reviewed
 **Close-out**:
 What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
 _Avoid_: Cleanup, Post-merge
+
+### Forges
+
+**Forge**:
+The service a Project's code is hosted on and reviewed through: GitHub on `github.com`, or GitLab on gitlab.com or a self-managed host. A Project has at most one, decided from its `origin`, the hosts the user signed `glab` in to, and the `git.forge` setting (ADR 0239). A Project on any other host has none.
+_Avoid_: Git provider, SCM, Remote (a git remote is something else), Host (alone)
+
+**Forge CLI**:
+The program the daemon reaches a Forge through: `gh` for GitHub, `glab` for GitLab. It keeps the user's sign-in; Ensemblr never stores the token.
+_Avoid_: Client, Integration
+
+**Pull request**:
+A request on the Forge to merge a Workspace's branch into its Base branch. GitLab calls it a merge request, and the UI uses each Forge's own word. Code and the docs say pull request for both.
+_Avoid_: Change request, PR (in prose; fine in identifiers and on screen)
+
+**Merge request**:
+GitLab's name for a Pull request, shown on screen for a GitLab Project, abbreviated MR. Its number is the project's iid, not GitLab's global id.
+_Avoid_: MR (in prose), GitLab PR
+
+**Check**:
+One thing a Pull request's merge waits on: a GitHub check run or status, or a GitLab pipeline job, bridge or external status. Its group is GitHub's workflow or GitLab's stage.
+_Avoid_: Job (alone), Build, CI step
+
+**Probe**:
+A cheap request between the daemon's full refreshes of a Pull request that only says whether something changed: a conditional request on GitHub, a request for recent changes on GitLab (ADR 0241).
+_Avoid_: Ping, Heartbeat, Poll (the full refresh)
+
+**Capability**:
+A Forge feature the daemon found supported, unsupported or unknown for a host or project, such as approvals or merge trains on a self-managed GitLab. Unknown shows as unknown, never as passing.
+_Avoid_: Feature flag, Tier
 
 ### Setup
 
@@ -224,17 +254,17 @@ A Fix in which the daemon runs a program's own installer after the user clicks (
 _Avoid_: Auto-install, Provisioning, Bootstrap
 
 **Sign-in**:
-A Fix in which the daemon starts a program's own sign-in after the user clicks and waits for it to end (ADR 0199). The program keeps the credential, which Ensemblr never sees.
+A Fix in which the daemon starts a program's own sign-in after the user clicks and waits for it to end (ADR 0199). The program keeps the credential, which Ensemblr never sees. For `glab` the user runs the sign-in themselves, in a Dock terminal or a terminal of their own, for each GitLab host (ADR 0242). A token in the login shell's environment counts as signed in (ADR 0240).
 _Avoid_: Login, Authentication, Auth
 
 ### Integrations
 
 **Tracker issue**:
-An issue in Linear or GitHub that the Board's Backlog shows until a Workspace is created from it or the user dismisses it.
+An issue in Linear, GitHub or GitLab that the Board's Backlog shows until a Workspace is created from it or the user dismisses it.
 _Avoid_: Ticket, Task, Backlog item
 
 **Linked issue**:
-The Tracker issue a Workspace was created from. It names the issue's Linear organization or GitHub repository, never an Environment's account.
+The Tracker issue a Workspace was created from. It names the issue's Linear organization, GitHub repository or GitLab project, never an Environment's account.
 _Avoid_: Source issue, Attached issue
 
 **Linear account**:
