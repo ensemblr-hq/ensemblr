@@ -18,6 +18,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "key", content = "prompt", rename_all = "snake_case")]
 pub enum RepoKey {
+    /// `git.forge`, committed before personal, with Auto as the default.
+    Forge,
     /// `branch_from`.
     BranchFrom,
     /// `branch_prefix`.
