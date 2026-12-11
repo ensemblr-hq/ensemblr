@@ -16,7 +16,8 @@ use ensemblr_protocol::{
 use crate::gh;
 use crate::shared::Shared;
 
-/// The answer to `ExportSignIn` and `ImportGhToken`.
+/// Handles `request` against `shared`, returning a sign-in export or import acknowledgement.
+/// Returns a typed failure for invalid hosts, empty tokens, or unavailable CLIs.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -41,6 +42,44 @@ pub(super) async fn handle(
                 }),
             ))
         }
+        IntegrationsRequest::ExportSignIn {
+            what: SignInRef::Glab { host },
+        } => {
+            validate_host(&host)?;
+            let (token, from_environment, oauth) = glab_token(&shared.config, &host).await?;
+            Ok(Response::Integrations(
+                IntegrationsResponse::SignInExported(SignInExport::Glab {
+                    host,
+                    token: SecretValue::new(token),
+                    from_environment,
+                    oauth,
+                }),
+            ))
+        }
+        IntegrationsRequest::ImportGlabToken { host, token } => {
+            validate_host(&host)?;
+            if token.expose().trim().is_empty() || token.expose().contains(['\n', '\r']) {
+                return Err(Failure::InvalidRequest {
+                    field: "token".into(),
+                });
+            }
+            glab_secret(
+                &shared.config,
+                &["auth", "login", "--hostname", &host, "--stdin"],
+                Some(token.expose()),
+            )
+            .await?;
+            crate::forge::refresh_hosts(shared).await;
+            if crate::setup::git_identity::after_glab_sign_in(&shared.config, &host)
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    "GitLab sign-in was copied, but the missing global git identity could not be filled"
+                );
+            }
+            Ok(Response::Done)
+        }
         IntegrationsRequest::ImportGhToken { token } => {
             if token.expose().trim().is_empty() {
                 return Err(Failure::InvalidRequest {
@@ -52,6 +91,137 @@ pub(super) async fn handle(
         }
         _ => Err(Failure::Unsupported),
     }
+}
+
+/// Validates the explicit `host` before passing it to glab; returns a typed refusal.
+fn validate_host(host: &str) -> Result<(), Failure> {
+    if host.is_empty()
+        || host.starts_with('-')
+        || !host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b':'))
+    {
+        return Err(Failure::InvalidRequest {
+            field: "host".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Runs glab with `args` and optional secret `input`, returning stdout without logging output.
+async fn glab_secret(
+    config: &crate::config::Config,
+    args: &[&str],
+    input: Option<&str>,
+) -> Result<String, Failure> {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt as _;
+    let failed = || Failure::GlabFailed {
+        command: ensemblr_protocol::GlabCommand::Api,
+        status: None,
+    };
+    let mut command = crate::spawn::command(config, &config.glab);
+    command
+        .args(args)
+        .kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    let mut child = command.spawn().map_err(|_| failed())?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        if let Some(input) = input {
+            let mut stdin = child.stdin.take().ok_or_else(failed)?;
+            stdin
+                .write_all(input.as_bytes())
+                .await
+                .map_err(|_| failed())?;
+            stdin.write_all(b"\n").await.map_err(|_| failed())?;
+        }
+        let output = child.wait_with_output().await.map_err(|_| failed())?;
+        if !output.status.success() {
+            return Err(failed());
+        }
+        let bytes = if args.contains(&"--show-token") {
+            [output.stdout, output.stderr].concat()
+        } else {
+            output.stdout
+        };
+        String::from_utf8(bytes).map_err(|_| failed())
+    })
+    .await
+    .map_err(|_| failed())??;
+    Ok(result.trim().to_owned())
+}
+
+/// Exports `host`'s token from `config`'s effective environment, then glab's store, entirely in memory.
+async fn glab_token(
+    config: &crate::config::Config,
+    host: &str,
+) -> Result<(String, bool, bool), Failure> {
+    let effective = |name: &str| {
+        let mut value = std::env::var(name).ok();
+        config.login.for_each(|key, adopted| {
+            if key == name {
+                value = Some(adopted.to_owned());
+            }
+        });
+        value
+    };
+    let token_host = effective("GITLAB_HOST").unwrap_or_else(|| "gitlab.com".into());
+    let token_host = token_host
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/');
+    if token_host.eq_ignore_ascii_case(host) {
+        for name in ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] {
+            if let Some(token) = effective(name).filter(|token| !token.trim().is_empty()) {
+                return Ok((token, true, name == "OAUTH_TOKEN"));
+            }
+        }
+    }
+    if let Ok(token) = glab_secret(config, &["config", "get", "token", "--host", host], None).await
+        && !token.is_empty()
+        && !token.contains(['\n', '\r'])
+    {
+        let oauth = glab_secret(
+            config,
+            &["config", "get", "is_oauth2", "--host", host],
+            None,
+        )
+        .await
+        .is_ok_and(|value| value == "true");
+        return Ok((token, false, oauth));
+    }
+    let status = glab_secret(
+        config,
+        &["auth", "status", "--hostname", host, "--show-token"],
+        None,
+    )
+    .await?;
+    let token = status
+        .lines()
+        .find_map(|line| {
+            let lower = line.to_ascii_lowercase();
+            let at = lower.find("token:")? + "token:".len();
+            line.get(at..).map(str::trim)
+        })
+        .filter(|token| !token.is_empty() && !token.contains('*'))
+        .ok_or(Failure::GlabFailed {
+            command: ensemblr_protocol::GlabCommand::Api,
+            status: None,
+        })?;
+    let oauth = glab_secret(
+        config,
+        &["config", "get", "is_oauth2", "--host", host],
+        None,
+    )
+    .await
+    .is_ok_and(|value| value == "true");
+    Ok((token.to_owned(), false, oauth))
 }
 
 #[cfg(test)]

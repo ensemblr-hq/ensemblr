@@ -58,6 +58,8 @@ pub(super) enum Job {
     GitInstall,
     /// `brew install gh`.
     GhBrew,
+    /// Installs GitLab CLI through Homebrew.
+    GlabBrew,
     /// GitHub's release archive, checked.
     GhArchive,
     /// A Harness's script or cask.
@@ -82,6 +84,9 @@ impl Job {
         match (kind, program, way) {
             (FixKind::Install, Program::Git, Way::Vendor) if installs_here => {
                 Some(Self::GitInstall)
+            }
+            (FixKind::Install, Program::Glab, Way::Homebrew) if installs_here => {
+                Some(Self::GlabBrew)
             }
             (FixKind::Install, Program::Gh, Way::Homebrew) if installs_here => Some(Self::GhBrew),
             (FixKind::Install, Program::Gh, Way::Vendor) if installs_here => Some(Self::GhArchive),
@@ -131,6 +136,7 @@ impl Job {
         match self {
             Self::GitInstall => git_install(shared, sink, stop).await,
             Self::GhBrew => gh_brew(shared, sink, stop).await,
+            Self::GlabBrew => glab_brew(shared, sink, stop).await,
             Self::GhArchive => gh_archive(shared, sink, stop).await,
             Self::HarnessInstall(harness, way) => {
                 harness_install(shared, harness, way, sink, stop).await
@@ -278,6 +284,24 @@ async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiv
     let mut command = Command::new(brew);
     command
         .args(["install", "gh"])
+        .env("HOME", &context.home)
+        .env("PATH", &context.path);
+    without_inherited_ensemblr(&mut command);
+    match ChildRun::start(&mut command, install_options(sink)) {
+        Ok(run) => outcome(wait(run, &mut stop).await, "Homebrew"),
+        Err(error) => Ended::failed(format!("Couldn't start Homebrew: {error}")),
+    }
+}
+
+/// Installs glab for `shared`, sends output to `sink`, and returns its end or `stop`.
+async fn glab_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiver<()>) -> Ended {
+    let Some(brew) = brew_of(shared).await else {
+        return Ended::failed("Homebrew isn't installed.");
+    };
+    let context = context(shared);
+    let mut command = Command::new(brew);
+    command
+        .args(["install", "glab"])
         .env("HOME", &context.home)
         .env("PATH", &context.path);
     without_inherited_ensemblr(&mut command);

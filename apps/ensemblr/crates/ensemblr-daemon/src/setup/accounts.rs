@@ -37,6 +37,21 @@ async fn claude_account(program: &Path) -> Option<Fact> {
     account.email.or(account.organization).map(Fact::Account)
 }
 
+/// Converts glab's successful `accounts` into the host facts shown by Setup.
+pub(super) fn glab_accounts(accounts: &[crate::glab::GlabHost]) -> Fact {
+    Fact::Accounts(
+        accounts
+            .iter()
+            .filter(|account| account.user.is_some())
+            .map(|account| ensemblr_core::setup::HostAccount {
+                host: account.host.clone(),
+                user: account.user.clone(),
+                source: account.source.clone(),
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::setup::Fact;

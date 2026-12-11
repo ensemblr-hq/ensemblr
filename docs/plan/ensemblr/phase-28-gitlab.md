@@ -214,3 +214,11 @@ Then:
 ## Test strategy
 
 The fake `glab` answers `glab api` from files named after the method and path, so each test writes the REST objects it needs. Its objects start from shapes captured once from gitlab.com with the live account and committed as fixtures; `GITLAB_TOKEN` and anything personal are stripped before committing. A self-managed and an old-server variant are hand-edited copies. The policy gets table tests. The app gets snapshot scenes for every GitLab state. Real timing and real GitLab behaviour are checked by the live test and the by-hand pass.
+
+## P3 implementation notes (2026-12-11)
+
+The outside-review daemon and CLI paths now dispatch GitLab clone, issue sources, Backlog, Quick start, avatars, branch usernames, Setup and Fleet credential transfer through glab. The minimum is 1.122.0, pinned from its release notes. The observed authentication JSON is a hosts array; failed accounts are excluded.
+
+macOS offers Homebrew or the installation page; no archive installer is enabled because a release binary’s signing Team ID was not independently verified. Real read-only token lookups were compared in memory. Live import was not attempted because the builder’s brief forbids sign-in changes. Explicit Check again handles git identity after a terminal sign-in; passive startup never writes identity.
+
+Avatar caching lacks single-flight and retry backoff, recorded at its `shortcut:` marker. Lists retain the existing dialog bounds (1000 repositories/namespaces, 200 merge requests, 100 issues). P3’s targeted daemon and CLI nextest/clippy jobs are recorded in its `.context/gitlab/reports/p3.md`; full gates and live flows remain the integration step’s responsibility.
