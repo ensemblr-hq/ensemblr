@@ -103,11 +103,12 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{
-    ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
-    ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
-    DiscardToken, DocumentSelection, FileDiff, FileRef, GitOperation, GitStatusView, GithubThreads,
-    HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure, RefreshProblem,
-    ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta, TextRef,
+    ChangeList, ChangesProblem, ChecksView, ChecksWant, CommentView, CommitInfo, ConflictDiff,
+    ConflictKind, ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview,
+    DiscardScope, DiscardToken, DocumentSelection, FileDiff, FileRef, GitOperation, GitStatusView,
+    GithubThreads, HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure,
+    RefreshProblem, ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta,
+    TextRef,
 };
 pub use ensemblr_protocol::{
     ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,

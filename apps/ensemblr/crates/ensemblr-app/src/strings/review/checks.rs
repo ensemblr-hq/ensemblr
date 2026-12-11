@@ -93,7 +93,9 @@ pub(crate) fn check(state: CheckState) -> &'static str {
         CheckState::Pass => tr("review-checks-state-pass"),
         CheckState::Fail => tr("review-checks-state-fail"),
         CheckState::Pending => tr("review-checks-state-pending"),
-        CheckState::Skipped => tr("review-checks-state-skipped"),
+        CheckState::Skipped | CheckState::Warning | CheckState::Manual => {
+            tr("review-checks-state-skipped") // shortcut: phase 28 words this
+        }
         CheckState::Cancelled => tr("review-checks-state-cancelled"),
     }
 }
@@ -133,14 +135,20 @@ pub(crate) const BODY_PLACEHOLDER: Msg = msg("review-checks-body-placeholder");
 pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
     let since = &[("since", since.into())];
     match problem {
-        RefreshProblem::GhUnavailable => tr_with("review-checks-refresh-failed-unavailable", since),
-        RefreshProblem::GhNotAuthenticated => {
+        RefreshProblem::GhUnavailable | RefreshProblem::GlabUnavailable => {
+            tr_with("review-checks-refresh-failed-unavailable", since) // shortcut: phase 28 words this
+        }
+        RefreshProblem::GhNotAuthenticated | RefreshProblem::GlabNotAuthenticated => {
+            // shortcut: phase 28 words this
             tr_with("review-checks-refresh-failed-not-authenticated", since)
         }
-        RefreshProblem::GhRateLimited { .. } => {
+        RefreshProblem::GhRateLimited { .. } | RefreshProblem::GlabRateLimited { .. } => {
+            // shortcut: phase 28 words this
             tr_with("review-checks-refresh-failed-rate-limited", since)
         }
-        RefreshProblem::GhFailed => tr_with("review-checks-refresh-failed-failed", since),
+        RefreshProblem::GhFailed | RefreshProblem::GlabFailed => {
+            tr_with("review-checks-refresh-failed-failed", since) // shortcut: phase 28 words this
+        }
     }
 }
 

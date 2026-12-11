@@ -104,7 +104,7 @@ impl Daemon {
         })??;
         if shared.config.harnesses {
             let config = shared.config.clone();
-            tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
+            tokio::spawn(async move { crate::spawn::adopt_login_environment(&config).await });
         }
         let (stopping, stopping_receiver) = watch::channel(false);
         let stop = Arc::new(watch::channel(false).0);

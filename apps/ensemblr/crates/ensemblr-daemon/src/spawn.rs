@@ -5,9 +5,9 @@
 //! environment of its own that has none of [`QUIET`].
 //!
 //! Every child loses every inherited `ENSEMBLR_*` variable, Ensemblr 0.2's
-//! control token among them, gets the daemon's `PATH` and the login
-//! shell's SSH agent ([`adopt_login_agent`]), and can't stop to ask for a
-//! password. The rest of the environment passes through, because commands
+//! control token among them, gets the daemon's `PATH`, the login shell's SSH
+//! agent and forge variables ([`adopt_login_environment`], ADR 0240), and
+//! can't stop to ask for a password. The rest of the environment passes through, because commands
 //! such as `nix develop` need it. A Workspace's processes get
 //! `ensemblr_core::env::workspace_env` on top.
 
@@ -17,15 +17,18 @@ use std::process::Stdio;
 use ensemblr_core::env::is_scrubbed;
 use tokio::process::Command;
 
-use crate::config::{Config, EnvChanges};
+use crate::config::{Config, EnvChanges, FORGE_VARIABLES};
 
 /// What every child gets so that it never prompts or decorates its output.
 /// The terminals' environment takes them out again.
-pub(crate) const QUIET: [(&str, &str); 5] = [
+pub(crate) const QUIET: [(&str, &str); 8] = [
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GCM_INTERACTIVE", "never"),
     ("GH_PROMPT_DISABLED", "1"),
     ("GH_NO_UPDATE_NOTIFIER", "1"),
+    ("GLAB_NO_PROMPT", "1"),
+    ("GLAB_CHECK_UPDATE", "false"),
+    ("GLAB_SEND_TELEMETRY", "false"),
     ("NO_COLOR", "1"),
 ];
 
@@ -41,7 +44,8 @@ const EVAL: &str = "eval \"$1\"";
 const SSH_AGENT: [&str; 2] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"];
 
 /// A command for `program` with the daemon's environment: no inherited
-/// `ENSEMBLR_*` or AppImage runtime variables, `config`'s `PATH`, its SSH agent once known, [`QUIET`],
+/// `ENSEMBLR_*` or AppImage runtime variables, `config`'s `PATH`, its SSH
+/// agent and the login shell's forge variables once known, [`QUIET`],
 /// nothing on standard input, and killed when dropped.
 pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
@@ -56,6 +60,9 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
             None => command.env_remove(name),
         };
     }
+    config.login.for_each(|name, value| {
+        command.env(name, value);
+    });
     command
         .env("PATH", &config.path)
         .envs(QUIET)
@@ -64,24 +71,83 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     command
 }
 
-/// Asks the user's login shell which SSH agent it uses, and hands that one
-/// to every child [`command`] starts from then on. The daemon inherits the
-/// desktop session's agent, which can be another: on NixOS with gpg-agent's
-/// SSH support, gpg-agent's, which asks for a key's passphrase each time
-/// its cache runs out while the shell's agent holds the key unlocked. The
+/// Asks the user's login shell, once, which SSH agent it uses and which
+/// forge variables it sets (ADR 0240), and hands them to every child
+/// [`command`] starts from then on. The daemon inherits the desktop
+/// session's agent, which can be another: on NixOS with gpg-agent's SSH
+/// support, gpg-agent's, which asks for a key's passphrase each time its
+/// cache runs out while the shell's agent holds the key unlocked. The
 /// Sessions and the terminals already run with the shell's; Ensemblr 0.2
-/// ran its own git and gh with it too.
+/// ran its own git and gh with it too. A value the shell sets wins over the
+/// inherited one; one it doesn't set leaves the inherited one alone. A
+/// shell that won't answer changes nothing.
 ///
-/// shortcut: asked once per daemon run, so an agent restarted on another
-/// socket counts from the next start.
-pub(crate) async fn adopt_login_agent(config: &Config) {
-    let agent = ssh_agent(&ensemblr_harness::user_login_environment().await);
-    if let Some((_, Some(socket))) = agent.first() {
-        tracing::info!(socket = %socket.display(), "git and gh use the login shell's SSH agent");
-    } else {
-        tracing::info!("the login shell names no SSH agent; git and gh keep the daemon's");
+/// shortcut: the SSH agent is taken from the first read only, so an agent
+/// restarted on another socket counts from the next start; the forge
+/// variables follow [`refresh_login_environment`].
+///
+/// # Arguments
+///
+/// * `config` - The daemon's configuration, whose stores this fills.
+pub(crate) async fn adopt_login_environment(config: &Config) {
+    refresh_login_environment(config).await;
+}
+
+/// Reads the login shell again, unless one read started within
+/// [`crate::config::LOGIN_REREAD`]: then it is a cheap no-op. Setup's Check
+/// again and the like call it so that a token the user just exported is
+/// used.
+///
+/// # Arguments
+///
+/// * `config` - The daemon's configuration, whose forge variables this
+///   replaces when the shell answers.
+pub(crate) async fn refresh_login_environment(config: &Config) {
+    if config.login.begin_read(tokio::time::Instant::now()) {
+        take_login_environment(config).await;
     }
-    let _first = config.ssh_agent.set(agent);
+}
+
+/// One read of the login shell: the SSH agent (first read only) and the
+/// forge variables, logged by name only.
+async fn take_login_environment(config: &Config) {
+    let environment = config.login.read().await;
+    let agent = ssh_agent(&environment);
+    if config.ssh_agent.get().is_none() {
+        if let Some((_, Some(socket))) = agent.first() {
+            tracing::info!(socket = %socket.display(), "git and gh use the login shell's SSH agent");
+        } else {
+            tracing::info!("the login shell names no SSH agent; git and gh keep the daemon's");
+        }
+        let _first = config.ssh_agent.set(agent);
+    }
+    config.login.adopt(&environment);
+    tracing::info!(
+        forge_variables = ?config.login.names(),
+        "the forge CLIs use these variables of the login shell"
+    );
+}
+
+/// Which forge variables are set, for the diagnostics bundle: by the login
+/// shell, or inherited from the daemon's own environment. Never a value.
+///
+/// # Arguments
+///
+/// * `config` - The daemon's configuration.
+///
+/// # Returns
+///
+/// Each of ADR 0240's variables, in its order, with whether it is set.
+pub(crate) fn forge_variable_names_set(config: &Config) -> Vec<(&'static str, bool)> {
+    let from_shell = config.login.names();
+    FORGE_VARIABLES
+        .iter()
+        .map(|&name| {
+            let set = from_shell.contains(&name)
+                || std::env::var_os(name).is_some_and(|value| !value.is_empty());
+            (name, set)
+        })
+        .collect()
 }
 
 /// The SSH agent `environment` names, as variables to set or remove so that
@@ -145,8 +211,13 @@ mod tests {
 
     use ensemblr_core::paths::Places;
 
-    use super::{command, script, ssh_agent};
-    use crate::config::{Config, EnvChanges};
+    use std::ffi::OsString;
+    use std::time::Duration;
+
+    use super::{
+        QUIET, command, forge_variable_names_set, refresh_login_environment, script, ssh_agent,
+    };
+    use crate::config::{Config, EnvChanges, LOGIN_REREAD, LoginEnvironment};
 
     fn config() -> Config {
         Config {
@@ -203,6 +274,120 @@ mod tests {
 
         assert_eq!(ssh_agent(&environment), EnvChanges::new());
         assert_eq!(ssh_agent(&[]), EnvChanges::new());
+    }
+
+    /// A config whose login shell sets `pairs`.
+    fn login_config(pairs: &[(&str, &str)]) -> Config {
+        Config {
+            login: LoginEnvironment::fixed(shell(pairs)),
+            ..config()
+        }
+    }
+
+    /// `pairs` as a login shell's environment.
+    fn shell(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        pairs
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect()
+    }
+
+    #[test]
+    fn a_child_gets_the_forge_variables_the_login_shell_sets_and_no_others() {
+        let config = login_config(&[
+            ("GITLAB_TOKEN", "glpat-secret-1"),
+            ("GH_TOKEN", "ghp-secret-2"),
+            ("GITLAB_HOST", ""),
+            ("UNRELATED", "x"),
+        ]);
+
+        let command = command(&config, "glab");
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+
+        assert!(envs.contains(&(
+            OsStr::new("GITLAB_TOKEN"),
+            Some(OsStr::new("glpat-secret-1"))
+        )));
+        assert!(envs.contains(&(OsStr::new("GH_TOKEN"), Some(OsStr::new("ghp-secret-2")))));
+        // Not set, or set empty: the inherited value stays alone.
+        for untouched in ["GITLAB_HOST", "GITHUB_TOKEN", "UNRELATED"] {
+            assert!(
+                !envs.iter().any(|(name, _)| *name == untouched),
+                "{untouched} is overridden"
+            );
+        }
+    }
+
+    #[test]
+    fn the_quiet_variables_silence_glab_too() {
+        for pair in [
+            ("GLAB_NO_PROMPT", "1"),
+            ("GLAB_CHECK_UPDATE", "false"),
+            ("GLAB_SEND_TELEMETRY", "false"),
+        ] {
+            assert!(QUIET.contains(&pair), "{pair:?} is missing");
+        }
+    }
+
+    #[test]
+    fn the_diagnostics_list_names_and_never_values() {
+        let config = login_config(&[("GITLAB_TOKEN", "glpat-secret-1")]);
+
+        let listed = forge_variable_names_set(&config);
+
+        assert_eq!(listed.len(), 15);
+        assert!(listed.contains(&("GITLAB_TOKEN", true)));
+        assert!(!format!("{listed:?}").contains("glpat-secret-1"));
+        assert!(!format!("{config:?}").contains("glpat-secret-1"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_refreshes_inside_the_window_read_the_login_shell_once() {
+        let config = login_config(&[("GITLAB_TOKEN", "glpat-secret-1")]);
+        let before = config.login.reads();
+
+        refresh_login_environment(&config).await;
+        refresh_login_environment(&config).await;
+        tokio::time::advance(LOGIN_REREAD - Duration::from_secs(1)).await;
+        refresh_login_environment(&config).await;
+
+        assert_eq!(config.login.reads() - before, 1);
+
+        tokio::time::advance(Duration::from_secs(2)).await;
+        refresh_login_environment(&config).await;
+
+        assert_eq!(config.login.reads() - before, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refresh_takes_a_new_token_and_a_failed_read_keeps_it() {
+        let config = login_config(&[("GITLAB_TOKEN", "glpat-old")]);
+        let token = |config: &Config| {
+            let mut found = None;
+            config.login.for_each(|name, value| {
+                if name == "GITLAB_TOKEN" {
+                    found = Some(value.to_owned());
+                }
+            });
+            found
+        };
+
+        config
+            .login
+            .set_fixed(shell(&[("GITLAB_TOKEN", "glpat-new")]));
+        tokio::time::advance(LOGIN_REREAD).await;
+        refresh_login_environment(&config).await;
+        assert_eq!(token(&config).as_deref(), Some("glpat-new"));
+
+        config.login.set_fixed(Vec::new());
+        tokio::time::advance(LOGIN_REREAD).await;
+        refresh_login_environment(&config).await;
+        assert_eq!(token(&config).as_deref(), Some("glpat-new"));
+
+        config.login.set_fixed(shell(&[("PATH", "/bin")]));
+        tokio::time::advance(LOGIN_REREAD).await;
+        refresh_login_environment(&config).await;
+        assert_eq!(token(&config), None);
     }
 
     #[tokio::test]

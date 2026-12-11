@@ -92,6 +92,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::ForbiddenPlace { .. } => place(failure),
         Failure::GhUnavailable
         | Failure::GhFailed { .. }
+        | Failure::GlabUnavailable
+        | Failure::GlabFailed { .. }
         | Failure::GitFailed { .. }
         | Failure::BranchNotFound { .. }
         | Failure::BranchCheckedOut { .. }
@@ -311,8 +313,12 @@ fn place(failure: &Failure) -> String {
 /// git, GitHub, branches and names.
 fn git(failure: &Failure) -> String {
     match failure {
-        Failure::GhUnavailable => tr("failures-gh-unavailable").to_owned(),
-        Failure::GhFailed { .. } => tr("failures-gh-failed").to_owned(),
+        Failure::GhUnavailable | Failure::GlabUnavailable => {
+            tr("failures-gh-unavailable").to_owned() // shortcut: phase 28 words this
+        }
+        Failure::GhFailed { .. } | Failure::GlabFailed { .. } => {
+            tr("failures-gh-failed").to_owned() // shortcut: phase 28 words this
+        }
         Failure::GitFailed { .. } => tr("failures-git-failed").to_owned(),
         Failure::BranchNotFound { branch } => tr_with(
             "failures-branch-not-found",

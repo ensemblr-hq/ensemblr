@@ -305,7 +305,9 @@ fn sources_failing_alike_fold_into_one_banner_and_the_stamp_is_the_oldest_answer
         source(4, Some(40), Some(SourceProblem::GhRateLimited)),
     ];
     let name = |source: &TrackerSource| match source {
-        TrackerSource::Github { repo, .. } => repo.clone().unwrap_or_default(),
+        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
+            repo.clone().unwrap_or_default() // shortcut: phase 28 words this
+        }
         TrackerSource::Linear { account } => account.to_string(),
     };
     let folded = banners(&freshness, name);

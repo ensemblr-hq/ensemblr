@@ -12,7 +12,7 @@ use ensemblr_protocol::{Failure, ReviewFailure};
 
 use super::base_sync;
 use crate::review::changes;
-use crate::review::github::{self, facts};
+use crate::review::forge::{self, facts};
 use crate::shared::Shared;
 
 /// Returns the merge preview for `workspace` from the daemon's `shared` state.

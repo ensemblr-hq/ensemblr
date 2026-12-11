@@ -234,10 +234,13 @@ pub(crate) fn open(issue: &TrackerIssue, cx: &App) {
 /// a Linear issue that came through no account here.
 pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
     match &issue.key {
-        TrackerKey::Github { repo, number } => Some(SourceRequest::Issue {
-            repo: Some(repo.clone()),
-            number: *number,
-        }),
+        TrackerKey::Github { repo, number } | TrackerKey::Gitlab { repo, iid: number } => {
+            Some(SourceRequest::Issue {
+                // shortcut: phase 28 words this
+                repo: Some(repo.clone()),
+                number: *number,
+            })
+        }
         TrackerKey::Linear { issue: id, .. } => Some(SourceRequest::LinearIssue {
             account: issue.account?,
             issue: id.clone(),

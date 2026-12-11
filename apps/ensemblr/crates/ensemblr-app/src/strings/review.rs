@@ -255,6 +255,10 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
         ReviewFailure::NotGithub
         | ReviewFailure::GhNotAuthenticated
         | ReviewFailure::GhRateLimited { .. }
+        | ReviewFailure::GlabUnavailable
+        | ReviewFailure::GlabNotAuthenticated { .. }
+        | ReviewFailure::GlabRateLimited { .. }
+        | ReviewFailure::GlabFailed { .. }
         | ReviewFailure::NoPullRequest
         | ReviewFailure::PullRequestIsDraft
         | ReviewFailure::PullRequestNotOpen { .. }
@@ -279,8 +283,15 @@ pub(crate) const GH_SIGN_IN: Msg = msg("review-gh-sign-in");
 fn remote(failure: &ReviewFailure) -> String {
     match failure {
         ReviewFailure::NotGithub => tr("review-failure-not-github").to_owned(),
-        ReviewFailure::GhNotAuthenticated => tr("review-failure-gh-not-authenticated").to_owned(),
-        ReviewFailure::GhRateLimited { .. } => tr("review-failure-gh-rate-limited").to_owned(),
+        ReviewFailure::GhNotAuthenticated | ReviewFailure::GlabNotAuthenticated { .. } => {
+            tr("review-failure-gh-not-authenticated").to_owned() // shortcut: phase 28 words this
+        }
+        ReviewFailure::GhRateLimited { .. } | ReviewFailure::GlabRateLimited { .. } => {
+            tr("review-failure-gh-rate-limited").to_owned() // shortcut: phase 28 words this
+        }
+        ReviewFailure::GlabUnavailable | ReviewFailure::GlabFailed { .. } => {
+            tr("review-failure-not-github").to_owned() // shortcut: phase 28 words this
+        }
         ReviewFailure::NoPullRequest => tr("review-failure-no-pull-request").to_owned(),
         ReviewFailure::PullRequestIsDraft => tr("review-failure-pull-request-is-draft").to_owned(),
         ReviewFailure::PullRequestNotOpen { .. } => {

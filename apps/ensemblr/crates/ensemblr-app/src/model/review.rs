@@ -17,6 +17,7 @@ pub(crate) mod merge;
 pub(crate) mod notices;
 pub(crate) mod strip;
 pub(crate) mod text;
+pub(crate) mod want;
 pub(crate) mod zoom;
 
 /// The right panel's four tabs.

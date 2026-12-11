@@ -4,18 +4,185 @@
 //! first on `PATH`.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use ensemblr_core::paths::{Isolation, Places};
 use ensemblr_core::port;
 use ensemblr_core::product::Product;
 use ensemblr_fake_harness::FakeConfig;
+use ensemblr_protocol::SecretValue;
+use tokio::time::Instant;
 
 /// Environment variables to set (`Some`) or remove (`None`).
 pub(crate) type EnvChanges = Vec<(OsString, Option<OsString>)>;
+
+/// How long a read of the login shell's forge variables stays good before
+/// another may start (ADR 0240).
+pub const LOGIN_REREAD: Duration = Duration::from_secs(10);
+
+/// The variables the forge CLIs take their token, host and configuration
+/// from (ADR 0240). Every value is a secret: none is logged, shown or
+/// stored outside [`LoginEnvironment`].
+pub(crate) const FORGE_VARIABLES: [&str; 15] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_HOST",
+    "GH_CONFIG_DIR",
+    "GITLAB_TOKEN",
+    "GITLAB_ACCESS_TOKEN",
+    "OAUTH_TOKEN",
+    "GITLAB_HOST",
+    "GITLAB_URI",
+    "GL_HOST",
+    "GITLAB_API_HOST",
+    "GITLAB_API_PROTOCOL",
+    "GLAB_CONFIG_DIR",
+];
+
+/// What a read of the login shell answers: every variable it sets.
+pub(crate) type ShellEnvironment = Vec<(OsString, OsString)>;
+
+/// The forge variables of the user's login shell, which every child the
+/// daemon starts for a forge CLI gets (ADR 0240), and when they were last
+/// read. Clones share one store.
+#[derive(Clone, Default)]
+pub struct LoginEnvironment {
+    state: Arc<LoginState>,
+}
+
+/// What [`LoginEnvironment`] keeps.
+#[derive(Default)]
+struct LoginState {
+    /// The forge variables the shell set at the last read that answered.
+    forge: RwLock<Vec<(&'static str, SecretValue)>>,
+    /// When the last read started.
+    last_read: Mutex<Option<Instant>>,
+    /// What a read answers instead of asking the shell, in tests.
+    fixed: Mutex<Option<ShellEnvironment>>,
+    /// How many reads started.
+    reads: AtomicUsize,
+}
+
+impl fmt::Debug for LoginEnvironment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginEnvironment")
+            .field("reads", &self.reads())
+            .finish_non_exhaustive()
+    }
+}
+
+impl LoginEnvironment {
+    /// A store whose reads answer `environment` instead of asking the
+    /// shell, and which has taken its forge variables already. For tests.
+    #[must_use]
+    pub fn fixed(environment: Vec<(OsString, OsString)>) -> Self {
+        let login = Self::default();
+        login.adopt(&environment);
+        login.set_fixed(environment);
+        login
+    }
+
+    /// Changes what the next read answers. For tests.
+    pub fn set_fixed(&self, environment: Vec<(OsString, OsString)>) {
+        *self
+            .state
+            .fixed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(environment);
+    }
+
+    /// How many reads started.
+    #[must_use]
+    pub fn reads(&self) -> usize {
+        self.state.reads.load(Ordering::Relaxed)
+    }
+
+    /// Whether a read may start at `now`: `false` inside [`LOGIN_REREAD`]
+    /// of the last one. Starting one is recorded here, so two callers that
+    /// ask together start one read.
+    pub(crate) fn begin_read(&self, now: Instant) -> bool {
+        let mut last = self
+            .state
+            .last_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|last| now.saturating_duration_since(last) < LOGIN_REREAD) {
+            return false;
+        }
+        *last = Some(now);
+        self.state.reads.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    /// What a read answers: the fixed environment when a test set one, else
+    /// the user's login shell's. Empty when the shell won't say.
+    pub(crate) async fn read(&self) -> ShellEnvironment {
+        let fixed = self
+            .state
+            .fixed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match fixed {
+            Some(environment) => environment,
+            None => ensemblr_harness::user_login_environment().await,
+        }
+    }
+
+    /// Takes the forge variables `environment` sets, replacing the ones
+    /// kept. An empty `environment` is a read that failed and changes
+    /// nothing; a variable it doesn't set, or sets empty or not as text, is
+    /// no longer kept, so the child inherits the daemon's.
+    pub(crate) fn adopt(&self, environment: &ShellEnvironment) {
+        if environment.is_empty() {
+            return;
+        }
+        let taken = FORGE_VARIABLES
+            .iter()
+            .filter_map(|&name| {
+                environment
+                    .iter()
+                    .find(|(variable, _)| variable == name)
+                    .and_then(|(_, value)| value.to_str())
+                    .filter(|value| !value.is_empty())
+                    .map(|value| (name, SecretValue::new(value.to_owned())))
+            })
+            .collect();
+        *self
+            .state
+            .forge
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = taken;
+    }
+
+    /// Calls `each` with the name and the value of every forge variable the
+    /// login shell set.
+    pub(crate) fn for_each(&self, mut each: impl FnMut(&'static str, &str)) {
+        for (name, value) in self
+            .state
+            .forge
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            each(name, value.expose());
+        }
+    }
+
+    /// The forge variables the login shell set, by name.
+    pub(crate) fn names(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        self.for_each(|name, _| names.push(name));
+        names
+    }
+}
 
 /// The daemon's configuration.
 #[derive(Debug, Clone)]
@@ -38,15 +205,21 @@ pub struct Config {
     pub git: PathBuf,
     /// The `gh` program.
     pub gh: PathBuf,
+    /// The `glab` program.
+    pub glab: PathBuf,
     /// Variables every `git` command gets on top, such as tests'
     /// `GIT_AUTHOR_*`, `GIT_COMMITTER_*` and `GIT_CONFIG_GLOBAL`.
     pub git_env: Vec<(OsString, OsString)>,
     /// The SSH agent the user's login shell uses, as variables to set
     /// (`Some`) or remove (`None`), which every child `spawn::command`
-    /// starts and every terminal gets once `spawn::adopt_login_agent` has
-    /// asked. Unset until then, and in a daemon that runs none of the
-    /// user's own programs.
+    /// starts and every terminal gets once `spawn::adopt_login_environment`
+    /// has asked. Unset until then, and in a daemon that runs none of the
+    /// user's own programs. Kept from the first read of the login shell.
     pub ssh_agent: Arc<OnceLock<EnvChanges>>,
+    /// The forge variables of the login shell (ADR 0240), re-read at most
+    /// every [`LOGIN_REREAD`] by `spawn::refresh_login_environment`, which
+    /// every child `spawn::command` starts gets.
+    pub login: LoginEnvironment,
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
     /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
@@ -163,6 +336,17 @@ impl Homes {
 }
 
 impl Config {
+    /// This configuration with a login shell that sets `environment`,
+    /// whose forge variables its children get at once. For tests, which
+    /// never run the user's own shell.
+    #[must_use]
+    pub fn with_login_environment(self, environment: Vec<(OsString, OsString)>) -> Self {
+        Self {
+            login: LoginEnvironment::fixed(environment),
+            ..self
+        }
+    }
+
     /// `places`, with this process's `PATH`, and `git` and `gh` found on it.
     #[must_use]
     pub fn new(places: Places) -> Self {
@@ -173,8 +357,10 @@ impl Config {
             path: std::env::var_os("PATH").unwrap_or_default(),
             git: PathBuf::from("git"),
             gh: PathBuf::from("gh"),
+            glab: PathBuf::from("glab"),
             git_env: Vec::new(),
             ssh_agent: Arc::default(),
+            login: LoginEnvironment::default(),
             fake: None,
             harnesses: true,
             integrations: crate::IntegrationsConfig::default(),

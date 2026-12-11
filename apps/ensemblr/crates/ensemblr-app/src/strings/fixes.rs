@@ -67,10 +67,13 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
                 "fixes-working-finish-signing-in-to",
                 &[("name", harness_name(harness).into())],
             ),
-            Program::Gh => tr_with(
-                "fixes-working-finish-signing-in-to",
-                &[("name", "GitHub".into())],
-            ),
+            Program::Gh | Program::Glab => {
+                // shortcut: phase 28 words this
+                tr_with(
+                    "fixes-working-finish-signing-in-to",
+                    &[("name", "GitHub".into())],
+                )
+            }
             Program::Git => tr("fixes-working-finish-signing-in").to_owned(),
         },
         (FixKind::SignIn, RunState::Code { .. }) => CODE_HEAD.get().to_owned(),
@@ -83,10 +86,13 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
 pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
     match (kind, program, way) {
         (FixKind::Install, Program::Git, _) => tr("fixes-says-install-git").to_owned(),
-        (FixKind::Install, Program::Gh, Way::Homebrew) => {
+        (FixKind::Install, Program::Gh | Program::Glab, Way::Homebrew) => {
+            // shortcut: phase 28 words this
             tr("fixes-says-install-gh-homebrew").to_owned()
         }
-        (FixKind::Install, Program::Gh, _) => tr("fixes-says-install-gh").to_owned(),
+        (FixKind::Install, Program::Gh | Program::Glab, _) => {
+            tr("fixes-says-install-gh").to_owned()
+        }
         (FixKind::Install, Program::Harness(harness), Way::Homebrew) => tr_with(
             "fixes-says-install-harness-homebrew",
             &[("cask", cask(harness).into())],
@@ -101,7 +107,7 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
             "fixes-says-install-harness",
             &[("harness", harness_name(harness).into())],
         ),
-        (FixKind::SignIn, Program::Gh, _) => tr("fixes-says-sign-in-gh").to_owned(),
+        (FixKind::SignIn, Program::Gh | Program::Glab, _) => tr("fixes-says-sign-in-gh").to_owned(),
         (FixKind::SignIn, Program::Harness(HarnessId::ClaudeCode), Way::Console) => {
             tr("fixes-says-sign-in-console").to_owned()
         }

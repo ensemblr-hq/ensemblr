@@ -55,7 +55,7 @@ fn table(issues: &[TrackerIssue]) -> String {
     issues.iter().fold(String::new(), |mut text, issue| {
         let from = issue.team.as_ref().map_or_else(
             || match &issue.key {
-                TrackerKey::Github { repo, .. } => repo.clone(),
+                TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(), // shortcut: phase 28 words this
                 TrackerKey::Linear { .. } => String::new(),
             },
             |team| team.key.clone(),
@@ -78,7 +78,9 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
         .filter_map(|source| {
             let problem = source.failure?;
             let what = match &source.source {
-                TrackerSource::Github { repo, project } => {
+                TrackerSource::Github { repo, project }
+                | TrackerSource::Gitlab { repo, project } => {
+                    // shortcut: phase 28 words this
                     repo.clone().unwrap_or_else(|| format!("Project {project}"))
                 }
                 TrackerSource::Linear { account } => format!("Linear account {account}"),
@@ -91,10 +93,14 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
 /// A source's problem, in English.
 const fn said(problem: SourceProblem) -> &'static str {
     match problem {
-        SourceProblem::GhMissing => "gh isn't installed",
-        SourceProblem::GhNotAuthenticated => "gh isn't signed in (run `gh auth login`)",
-        SourceProblem::GhRateLimited => "GitHub is limiting requests",
-        SourceProblem::GhFailed => "gh failed",
+        SourceProblem::GhMissing | SourceProblem::GlabMissing => "gh isn't installed", // shortcut: phase 28 words this
+        SourceProblem::GhNotAuthenticated | SourceProblem::GlabNotAuthenticated => {
+            "gh isn't signed in (run `gh auth login`)" // shortcut: phase 28 words this
+        }
+        SourceProblem::GhRateLimited | SourceProblem::GlabRateLimited => {
+            "GitHub is limiting requests" // shortcut: phase 28 words this
+        }
+        SourceProblem::GhFailed | SourceProblem::GlabFailed => "gh failed", // shortcut: phase 28 words this
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
 }

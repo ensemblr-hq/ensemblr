@@ -73,7 +73,7 @@ pub(in crate::review) async fn push(
     };
     let ran = run::git(config, &facts.worktree, args, ReviewGit::Push).await?;
     let pushed = outcome(&ran);
-    shared.review.github.inner.poke(workspace);
+    shared.review.forge.inner.poke(workspace);
     pushed.map(|()| ReviewResponse::Pushed { set_upstream })
 }
 

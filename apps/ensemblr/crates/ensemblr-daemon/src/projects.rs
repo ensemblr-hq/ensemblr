@@ -22,6 +22,12 @@ use crate::{gh, workspaces};
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
 
+/// What `git remote get-url origin` prints in the checkout at `path`;
+/// `None` when it has no `origin` or isn't readable.
+pub(crate) fn origin_url_of(path: &Path) -> Option<String> {
+    origin_of(path).1
+}
+
 /// What `git remote get-url origin` prints in the checkout at `path`, and
 /// that address normalised (`ensemblr_core::project_key::normalize`); both
 /// `None` when it has no `origin` or isn't readable.

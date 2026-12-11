@@ -3,7 +3,9 @@
 //! repository facts. Never synced (ADR 0113); values are JSON.
 
 use ensemblr_core::review::merge::MergeMethod;
-use ensemblr_core::review::pr::{GithubThread, PrSnapshot};
+use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo, GITHUB_HOST};
+use ensemblr_core::review::merge::GitlabMergePolicy;
+use ensemblr_core::review::pr::{ForgeThread, PrSnapshot};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::RefreshFailure;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
@@ -12,23 +14,54 @@ use serde::{Deserialize, Serialize};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
-/// A Project's repository on GitHub.
+/// A Project's repository on its forge, and what the daemon found out about
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::review) struct Repo {
-    /// Its owner.
-    pub(in crate::review) owner: String,
-    /// Its name.
-    pub(in crate::review) name: String,
-    /// Its page.
-    pub(in crate::review) url: String,
+    /// Which repository.
+    pub(in crate::review) forge: ForgeRepo,
+    /// The project's numeric id on GitLab, which its REST paths can use in
+    /// place of the encoded path; `None` on GitHub.
+    pub(in crate::review) project_id: Option<u64>,
     /// The merge methods it allows, the default first.
     pub(in crate::review) methods: Vec<MergeMethod>,
+    /// What a GitLab project forces on its merges; `None` on GitHub.
+    pub(in crate::review) merge_policy: Option<GitlabMergePolicy>,
+    /// What its host and project were found to support.
+    pub(in crate::review) capabilities: ForgeCapabilities,
 }
 
 impl Repo {
-    /// `owner/name`, for `--repo`.
+    /// A GitHub repository `owner/name`, with the merge `methods` it
+    /// allows.
+    pub(in crate::review) fn github(path: &str, methods: Vec<MergeMethod>) -> Self {
+        Self {
+            forge: ForgeRepo::new(Forge::Github, GITHUB_HOST, path),
+            project_id: None,
+            methods,
+            merge_policy: None,
+            capabilities: ForgeCapabilities::default(),
+        }
+    }
+
+    /// Its path, `owner/name` on GitHub, for `--repo`.
     pub(in crate::review) fn slug(&self) -> String {
-        format!("{}/{}", self.owner, self.name)
+        self.forge.path.clone()
+    }
+
+    /// Its owner on GitHub: the first segment of its path.
+    pub(in crate::review) fn owner(&self) -> &str {
+        self.forge.path.split('/').next().unwrap_or_default()
+    }
+
+    /// Its name: the last segment of its path.
+    pub(in crate::review) fn name(&self) -> &str {
+        self.forge.path.rsplit('/').next().unwrap_or_default()
+    }
+
+    /// Its page.
+    pub(in crate::review) fn url(&self) -> &str {
+        &self.forge.web_url
     }
 }
 
@@ -43,8 +76,8 @@ pub(in crate::review) struct Stored {
     pub(in crate::review) checks_seen_at: Option<i64>,
     /// Why the last refresh failed, if it did.
     pub(in crate::review) failure: Option<RefreshFailure>,
-    /// Its GitHub threads.
-    pub(in crate::review) threads: Vec<GithubThread>,
+    /// Its threads on the forge.
+    pub(in crate::review) threads: Vec<ForgeThread>,
     /// When they were read.
     pub(in crate::review) threads_at: Option<i64>,
 }
@@ -151,25 +184,33 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
     let read = shared.state.store().read(|connection| {
         Ok(connection
             .query_row(
-                "SELECT owner, name, url, merge_methods FROM repo_github WHERE project = ?1",
+                "SELECT forge, host, path, project_id, merge_methods, merge_policy, capabilities
+                 FROM forge_repo WHERE project = ?1",
                 params![project.to_string()],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, String>(6)?,
                     ))
                 },
             )
             .optional()?)
     });
     match read {
-        Ok(row) => row.map(|(owner, name, url, methods)| Repo {
-            owner,
-            name,
-            url,
-            methods: decode(Some(&methods)),
+        Ok(row) => row.and_then(|(forge, host, path, project_id, methods, policy, capabilities)| {
+            let forge = serde_json::from_value(serde_json::Value::String(forge)).ok()?;
+            Some(Repo {
+                forge: ForgeRepo::new(forge, &host, &path),
+                project_id: project_id.and_then(|id| u64::try_from(id).ok()),
+                methods: decode(Some(&methods)),
+                merge_policy: policy.as_deref().and_then(|text| serde_json::from_str(text).ok()),
+                capabilities: decode(Some(&capabilities)),
+            })
         }),
         Err(error) => {
             tracing::warn!(%error, %project, "couldn't read the repository's facts");
@@ -181,15 +222,25 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
 /// Keeps `project`'s repository facts.
 pub(in crate::review) fn put_repo(shared: &Shared, project: ProjectId, repo: &Repo, at: i64) {
     let written = shared.state.store().local(|sql| {
+        let forge = repo.forge.forge;
         sql.execute(
-            "INSERT OR REPLACE INTO repo_github (project, owner, name, url, merge_methods, fetched_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO forge_repo
+             (project, forge, host, path, project_id, web_url, merge_methods, merge_policy,
+              capabilities, fetched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 project.to_string(),
-                repo.owner,
-                repo.name,
-                repo.url,
+                match forge {
+                    Forge::Github => "github",
+                    Forge::Gitlab => "gitlab",
+                },
+                repo.forge.host,
+                repo.forge.path,
+                repo.project_id.and_then(|id| i64::try_from(id).ok()),
+                repo.forge.web_url,
                 encode(&repo.methods)?,
+                repo.merge_policy.as_ref().map(encode).transpose()?,
+                encode(&repo.capabilities)?,
                 at
             ],
         )?;

@@ -220,6 +220,7 @@ mod tests {
             state: ensemblr_client::PullRequestState::Open,
             cross_repository: false,
             updated_at: "2026-10-28T00:00:00Z".to_owned(),
+            forge: None,
         }
     }
 

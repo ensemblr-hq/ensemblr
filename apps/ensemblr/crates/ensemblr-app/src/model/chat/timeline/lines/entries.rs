@@ -388,8 +388,12 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name).into(),
             AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText.into(),
             AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
-            AttachmentKind::GithubIssue => Glyph::Svg(composer::ISSUE_MARK),
-            AttachmentKind::PullRequest => Glyph::Svg(composer::PULL_MARK),
+            AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
+                Glyph::Svg(composer::ISSUE_MARK) // shortcut: phase 28 words this
+            }
+            AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
+                Glyph::Svg(composer::PULL_MARK) // shortcut: phase 28 words this
+            }
             AttachmentKind::Session => Glyph::Svg(composer::CHAT_MARK),
         },
         // A link's path is its page, a Session's or a terminal's its id:

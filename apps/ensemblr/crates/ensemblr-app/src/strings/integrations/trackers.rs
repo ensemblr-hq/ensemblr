@@ -115,14 +115,20 @@ pub(crate) fn banner(banner: &Banner) -> String {
     };
     let args = [("what", what.into())];
     match banner.problem {
-        SourceProblem::GhMissing => tr_with("integrations-trackers-banner-gh-missing", &args),
-        SourceProblem::GhNotAuthenticated => {
+        SourceProblem::GhMissing | SourceProblem::GlabMissing => {
+            tr_with("integrations-trackers-banner-gh-missing", &args) // shortcut: phase 28 words this
+        }
+        SourceProblem::GhNotAuthenticated | SourceProblem::GlabNotAuthenticated => {
+            // shortcut: phase 28 words this
             tr_with("integrations-trackers-banner-gh-not-authenticated", &args)
         }
-        SourceProblem::GhRateLimited => {
+        SourceProblem::GhRateLimited | SourceProblem::GlabRateLimited => {
+            // shortcut: phase 28 words this
             tr_with("integrations-trackers-banner-gh-rate-limited", &args)
         }
-        SourceProblem::GhFailed => tr_with("integrations-trackers-banner-gh-failed", &args),
+        SourceProblem::GhFailed | SourceProblem::GlabFailed => {
+            tr_with("integrations-trackers-banner-gh-failed", &args) // shortcut: phase 28 words this
+        }
         SourceProblem::Linear { .. } => tr_with("integrations-trackers-banner-linear", &args),
     }
 }
@@ -158,7 +164,8 @@ pub(crate) fn origin(issue: &TrackerIssue) -> String {
                 .as_deref()
                 .or_else(|| issue.team.as_ref().map(|team| team.key.as_str())),
         ),
-        TrackerKey::Github { repo, .. } => (
+        TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => (
+            // shortcut: phase 28 words this
             source(SourceFacet::Github),
             Some(
                 repo.rsplit_once('/')

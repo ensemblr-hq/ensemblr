@@ -6,7 +6,7 @@
 
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
-use ensemblr_core::review::pr::GithubThread;
+use ensemblr_core::review::pr::ForgeThread;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -125,7 +125,7 @@ fn local(comment: &Comment, review: &Entity<ReviewState>, cx: &App) -> Shown {
 }
 
 /// One of GitHub's threads, read-only.
-fn github(thread: &GithubThread) -> Option<Shown> {
+fn github(thread: &ForgeThread) -> Option<Shown> {
     let (first, rest) = thread.comments.split_first()?;
     Some(Shown {
         id: first.url.clone(),

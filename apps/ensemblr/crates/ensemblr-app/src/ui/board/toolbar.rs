@@ -523,12 +523,15 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
     let app = view.app.read(cx);
     let store = app.store();
     trackers::banners(app.trackers.backlog.freshness(), |source| match source {
-        TrackerSource::Github { repo, project } => repo.clone().unwrap_or_else(|| {
-            store
-                .project(*project)
-                .map(|project| project.name.as_str().to_owned())
-                .unwrap_or_default()
-        }),
+        TrackerSource::Github { repo, project } | TrackerSource::Gitlab { repo, project } => {
+            repo.clone().unwrap_or_else(|| {
+                // shortcut: phase 28 words this
+                store
+                    .project(*project)
+                    .map(|project| project.name.as_str().to_owned())
+                    .unwrap_or_default()
+            })
+        }
         TrackerSource::Linear { account } => account.to_string(),
     })
 }

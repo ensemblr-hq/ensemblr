@@ -435,14 +435,14 @@ fn a_review_action_on_a_remote_workspace_is_asked_of_the_environment_that_holds_
             .iter()
             .any(|request| request.to_string().contains("subscribe_review"))
     });
-    review.update(cx, |review, cx| review.app_focused(cx));
+    review.update(cx, |review, cx| review.report_visibility(cx));
 
     wait_until(cx, |_| {
         remote
             .other
             .requests("review")
             .iter()
-            .any(|request| request.to_string().contains("app_focused"))
+            .any(|request| request.to_string().contains("app_visibility"))
     });
     // A review action runs through `call`, on the shown Workspace's client.
     let _pushing = review.update(cx, |review, cx| {
@@ -462,6 +462,112 @@ fn a_review_action_on_a_remote_workspace_is_asked_of_the_environment_that_holds_
         remote.own.requests("review").is_empty(),
         "the own daemon knows no Workspace of another Environment"
     );
+}
+
+/// How many requests of `kind` the fake holds whose text contains `needle`.
+fn counted(daemon: &FakeDaemon, kind: &str, needle: &str) -> usize {
+    daemon
+        .requests(kind)
+        .iter()
+        .filter(|request| request.to_string().contains(needle))
+        .count()
+}
+
+#[gpui::test]
+fn the_checks_feed_follows_the_tab_on_screen(cx: &mut TestAppContext) {
+    use crate::model::review::PanelTab;
+    use crate::state::review::ReviewState;
+
+    let remote = remote(cx);
+    let review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "subscribe_checks") > 0
+    });
+    let subscribed_with = |daemon: &FakeDaemon| {
+        daemon
+            .requests("review")
+            .into_iter()
+            .find(|request| request.to_string().contains("subscribe_checks"))
+            .and_then(|request| request.pointer("/want").cloned())
+    };
+    assert_eq!(
+        subscribed_with(&remote.other),
+        Some(json!({"threads": true, "deployment": false})),
+        "the review surface shows threads, not the deployment"
+    );
+
+    review.update(cx, |review, cx| {
+        review.show_tab(PanelTab::Checks, gpui::px(320.), cx);
+    });
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "set_checks_want") == 1
+    });
+    review.update(cx, |review, cx| {
+        review.show_tab(PanelTab::Agents, gpui::px(320.), cx);
+    });
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "set_checks_want") == 2
+    });
+    let last = remote
+        .other
+        .requests("review")
+        .into_iter()
+        .rfind(|request| request.to_string().contains("set_checks_want"))
+        .and_then(|request| request.pointer("/want").cloned());
+    assert_eq!(last, Some(json!({"threads": false, "deployment": false})));
+    assert_eq!(
+        counted(&remote.other, "review", "subscribe_checks"),
+        1,
+        "a changed want is sent, not a new subscription"
+    );
+}
+
+#[gpui::test]
+fn the_daemon_hears_of_activation_deactivation_and_a_workspace_switch_once_each(
+    cx: &mut TestAppContext,
+) {
+    use crate::state::review::ReviewState;
+
+    let remote = remote(cx);
+    let review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "\"active\":false") == 1
+    });
+
+    remote
+        .app
+        .update(cx, |app, cx| app.set_window_active(true, cx));
+    review.update(cx, |review, cx| review.report_visibility(cx));
+    review.update(cx, |review, cx| review.report_visibility(cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "\"active\":true") == 1
+    });
+
+    remote
+        .app
+        .update(cx, |app, cx| app.set_window_active(false, cx));
+    review.update(cx, |review, cx| review.report_visibility(cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "\"active\":false") == 2
+    });
+
+    remote
+        .app
+        .update(cx, |app, cx| app.set_window_active(true, cx));
+    review.update(cx, |review, cx| review.report_visibility(cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "\"active\":true") == 2
+    });
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(1), cx));
+    wait_until(cx, |_| counted(&remote.own, "review", "app_visibility") > 0);
 }
 
 #[gpui::test]

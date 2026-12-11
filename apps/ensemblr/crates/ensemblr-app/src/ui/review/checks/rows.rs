@@ -258,7 +258,8 @@ fn check_state(state: CheckState, cx: &App) -> AnyElement {
             .flex_none()
             .child(status_mark(Mark::Working, cx))
             .into_any_element(),
-        CheckState::Skipped => icon(
+        CheckState::Skipped | CheckState::Warning | CheckState::Manual => icon(
+            // shortcut: phase 28 words this
             Icon::default().path("icons/circle-slash.svg"),
             cx.theme().muted_foreground,
         )

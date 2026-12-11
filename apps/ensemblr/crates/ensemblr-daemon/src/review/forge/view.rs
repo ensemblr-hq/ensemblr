@@ -6,6 +6,8 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::forge::Forge;
+use ensemblr_core::review::merge::GitlabMergePolicy;
 use ensemblr_core::review::{CommitId, pr};
 use ensemblr_protocol::{ChecksView, GitStatusView, ReviewUpdate};
 use gix::ObjectId;
@@ -84,18 +86,24 @@ pub(in crate::review) async fn checks_view(
                 ensemblr_protocol::ConflictList::default()
             });
     }
-    let inner = &shared.review.github.inner;
-    let github = facts.as_ref().is_some_and(|facts| {
-        !matches!(
-            lock(&inner.state).repos.get(&facts.project),
-            Some(Known::NotGithub)
-        )
+    let inner = &shared.review.forge.inner;
+    let (forge, merge_policy) = facts.as_ref().map_or((None, None), |facts| {
+        known_forge(shared, facts.project)
     });
     inner.with(workspace, |watched| {
-        let checking = watched.checking(facts::now());
+        let now = facts::now();
+        let awaiting = watched.awaiting_head(now);
+        let checking = watched.checking(now);
         ChecksView {
-            github,
-            pill: pr::pill(watched.stored.snapshot.as_ref(), checking),
+            github: forge == Some(Forge::Github),
+            forge,
+            pushed_head: awaiting,
+            merge_policy,
+            pill: pr::pill(
+                watched.stored.snapshot.as_ref(),
+                checking,
+                awaiting.is_some(),
+            ),
             pr: watched.stored.snapshot.clone(),
             checking,
             deployment: watched.deployment.clone(),
@@ -104,6 +112,30 @@ pub(in crate::review) async fn checks_view(
             ..view
         }
     })
+}
+
+/// `project`'s forge, and what a GitLab project forces on its merges: what
+/// the monitor has read of the repository, else what its remote's address
+/// says, else GitHub until a refresh says otherwise.
+fn known_forge(
+    shared: &Shared,
+    project: ensemblr_core::ProjectId,
+) -> (Option<Forge>, Option<GitlabMergePolicy>) {
+    let known = lock(&shared.review.forge.inner.state)
+        .repos
+        .get(&project)
+        .cloned();
+    match known {
+        Some(Known::Forge { repo, .. }) => (Some(repo.forge.forge), repo.merge_policy),
+        Some(Known::NoForge) => (None, None),
+        None => (
+            Some(
+                crate::forge::resolve(shared, project)
+                    .map_or(Forge::Github, |repo| repo.forge),
+            ),
+            None,
+        ),
+    }
 }
 
 /// Sends `workspace`'s Checks tab to its followers, if it has any.

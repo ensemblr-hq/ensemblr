@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::str::FromStr as _;
 
 use clap::{Args, Subcommand, ValueEnum};
-use ensemblr_client::{ChecksView, Client, NewComment, ReviewView};
+use ensemblr_client::{ChecksView, ChecksWant, Client, NewComment, ReviewView};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::comment::CommentAuthor;
@@ -376,7 +376,9 @@ async fn pr(client: &Client, command: PrCommand) -> Result<ExitCode, CliError> {
             let workspace = workspace.resolve(client).await?;
             // The view says why a refresh failed; it is the answer either way.
             let _refreshed = client.refresh_pull_request(workspace).await;
-            let feed = client.subscribe_checks(workspace).await?;
+            let feed = client
+                .subscribe_checks(workspace, ChecksWant::default())
+                .await?;
             let checks: &ChecksView = feed.start();
             if json {
                 out(&json::pretty(checks)?)?;

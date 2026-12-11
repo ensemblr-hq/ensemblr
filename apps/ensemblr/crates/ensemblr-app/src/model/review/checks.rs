@@ -131,7 +131,7 @@ pub(crate) fn tally(checks: &[Check]) -> Tally {
             CheckState::Fail | CheckState::Cancelled => tally.failing += 1,
             CheckState::Pending => tally.running += 1,
             CheckState::Pass => tally.passed += 1,
-            CheckState::Skipped => tally.skipped += 1,
+            CheckState::Skipped | CheckState::Warning | CheckState::Manual => tally.skipped += 1, // shortcut: phase 28 words this
         }
         tally
     })
@@ -144,7 +144,7 @@ pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
         CheckState::Fail | CheckState::Cancelled => 0,
         CheckState::Pending => 1,
         CheckState::Pass => 2,
-        CheckState::Skipped => 3,
+        CheckState::Skipped | CheckState::Warning | CheckState::Manual => 3, // shortcut: phase 28 words this
     };
     let mut order: Vec<(usize, &Check)> = checks.iter().enumerate().collect();
     order.sort_by(|(_, a), (_, b)| {
@@ -615,6 +615,8 @@ pub(crate) mod testing {
                 checks,
                 comments: 3,
                 updated_at: 1_792_000_000_000,
+                merge_detail: None,
+                approvals: None,
             }),
             pill: Some(pill),
             checking: pill == PrPill::Checking,

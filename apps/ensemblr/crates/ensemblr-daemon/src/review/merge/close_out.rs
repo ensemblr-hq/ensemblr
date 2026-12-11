@@ -13,7 +13,7 @@ use ensemblr_core::review::settings;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 
 use super::base_sync;
-use crate::review::github::facts;
+use crate::review::forge::facts;
 use crate::review::records;
 use crate::shared::Shared;
 use crate::workspaces;

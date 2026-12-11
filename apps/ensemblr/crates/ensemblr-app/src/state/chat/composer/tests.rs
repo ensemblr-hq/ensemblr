@@ -133,6 +133,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
                     url: "https://github.com/o/r/issues/8".to_owned(),
                     closed: false,
                     updated_at: String::new(),
+                    forge: None,
                 }],
                 pulls: vec![PullRequestInfo {
                     number: 9,
@@ -145,6 +146,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
                     state: PullRequestState::Open,
                     cross_repository: false,
                     updated_at: String::new(),
+                    forge: None,
                 }],
                 ..Found::default()
             }),

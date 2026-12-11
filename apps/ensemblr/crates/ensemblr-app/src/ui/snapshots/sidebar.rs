@@ -184,6 +184,7 @@ fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
         state: ensemblr_client::PullRequestState::Open,
         cross_repository: number == 91,
         updated_at: "2026-10-28T12:00:00Z".to_owned(),
+        forge: None,
     };
     let branches = vec![
         branch("master", true, true),

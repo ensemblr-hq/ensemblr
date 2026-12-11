@@ -7,7 +7,7 @@ use std::path::Path;
 use ensemblr_core::BranchName;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::MergeMethod;
-use ensemblr_core::review::pr::{Check, GithubComment, GithubThread, PrSnapshot, PrState};
+use ensemblr_core::review::pr::{Check, ForgeComment, ForgeThread, PrSnapshot, PrState};
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
@@ -267,7 +267,7 @@ pub(in crate::review) async fn threads(
     config: &Config,
     repo: &Repo,
     number: u64,
-) -> Result<Vec<GithubThread>, Failure> {
+) -> Result<Vec<ForgeThread>, Failure> {
     let query = format!("query={THREADS_QUERY}");
     let (owner, name, number) = (
         format!("owner={}", repo.owner),
@@ -304,7 +304,7 @@ pub(in crate::review) async fn threads(
 async fn thread_comments(
     config: &Config,
     rest: &parse::MoreComments,
-) -> Result<Vec<GithubComment>, Failure> {
+) -> Result<Vec<ForgeComment>, Failure> {
     let query = format!("query={THREAD_COMMENTS_QUERY}");
     let (id, after) = (
         format!("id={}", rest.id),

@@ -89,8 +89,12 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
         AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
-        AttachmentKind::GithubIssue => Icon::default().path(ISSUE_MARK),
-        AttachmentKind::PullRequest => Icon::default().path(PULL_MARK),
+        AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
+            Icon::default().path(ISSUE_MARK) // shortcut: phase 28 words this
+        }
+        AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
+            Icon::default().path(PULL_MARK) // shortcut: phase 28 words this
+        }
         AttachmentKind::Session => Icon::default().path(CHAT_MARK),
     }
 }

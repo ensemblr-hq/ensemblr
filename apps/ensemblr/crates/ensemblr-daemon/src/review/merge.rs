@@ -35,7 +35,7 @@ use ensemblr_protocol::{Failure, MergeRefusal, ReviewFailure, ReviewGh};
 use tokio::sync::watch;
 
 use crate::config::Config;
-use crate::review::github::{self, facts};
+use crate::review::forge::{self, facts};
 use crate::review::run;
 use crate::shared::Shared;
 use crate::state::lock;

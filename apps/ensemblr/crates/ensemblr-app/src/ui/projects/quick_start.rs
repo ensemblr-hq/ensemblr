@@ -285,7 +285,7 @@ impl QuickStartDialog {
         let (parent, owner) = (self.parent.clone(), self.owner.clone());
         self.creating = true;
         cx.notify();
-        let asked = io.run(async move { client.create_project(name, parent, owner).await });
+        let asked = io.run(async move { client.create_project(name, parent, owner, None).await });
         let handle = window.window_handle();
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {

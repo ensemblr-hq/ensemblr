@@ -15,8 +15,8 @@ use ensemblr_core::review::merge::{
 use ensemblr_core::{BoardColumn, Lifecycle};
 
 use super::{Closing, LinkedIssueCloser, merge};
-use crate::review::github::fixture::{NUMBER, World, git};
-use crate::review::github::refresh;
+use crate::review::forge::fixture::{NUMBER, World, git};
+use crate::review::forge::refresh;
 use crate::shared::Shared;
 
 /// Counts its calls, and takes a while, so concurrent callers overlap.

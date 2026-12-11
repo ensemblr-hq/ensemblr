@@ -15,7 +15,7 @@ use ensemblr_client::{
 use ensemblr_core::review::anchor::{Anchor, Placement, Side};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, Reply, Resolution};
 use ensemblr_core::review::hunks::HunkSpan;
-use ensemblr_core::review::pr::{CheckState, GithubComment, GithubThread, PrPill, PrState};
+use ensemblr_core::review::pr::{CheckState, ForgeComment, ForgeThread, PrPill, PrState};
 use ensemblr_core::review::todo::Todo;
 use ensemblr_core::review::{
     ChangeStatus, CommentId, CommitId, ContentHash, DiffSource, Lines as Counts, ReplyId, TodoId,
@@ -212,14 +212,14 @@ pub(crate) fn review() -> ReviewView {
     ReviewView {
         comments: views,
         github: GithubThreads {
-            threads: vec![GithubThread {
+            threads: vec![ForgeThread {
                 path: Some(path(DIFF_PATH)),
                 line: Some(35),
                 original_line: Some(35),
                 side: Side::New,
                 resolved: false,
                 outdated: false,
-                comments: vec![GithubComment {
+                comments: vec![ForgeComment {
                     login: "mkovacs".to_owned(),
                     body: "Does this keep the scroll position when a comment lands above the viewport?".to_owned(),
                     url: "https://github.com/ensemblr-hq/ensemblr/pull/482#discussion_r1849302".to_owned(),

@@ -24,6 +24,27 @@ pub fn normalize(origin: &str) -> Option<String> {
     Some(format!("{host}/{path}").to_lowercase())
 }
 
+/// A Project's `origin` as its host and its path, the path keeping its case
+/// and nothing else of the address: no scheme, user, port, `.git` or
+/// trailing slash. The host is lowercased. `None` where [`normalize`] is, and
+/// for an address with a query or a fragment, which no forge remote has.
+#[must_use]
+pub fn host_and_path(origin: &str) -> Option<(String, String)> {
+    let origin = origin.trim();
+    if origin.contains(['?', '#']) {
+        return None;
+    }
+    let (host, path) = split(origin)?;
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    if path.is_empty() || path.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some((host.to_lowercase(), path.to_owned()))
+}
+
 /// The host and the path of a URL or an scp-like address.
 fn split(origin: &str) -> Option<(String, &str)> {
     if let Some((scheme, rest)) = origin.split_once("://") {
@@ -65,6 +86,20 @@ fn host_of(authority: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::normalize;
+
+    #[test]
+    fn the_host_and_path_keep_the_paths_case_and_refuse_a_query() {
+        assert_eq!(
+            super::host_and_path("git@GitLab.com:Group/Sub/Project.git"),
+            Some(("gitlab.com".to_owned(), "Group/Sub/Project".to_owned()))
+        );
+        assert_eq!(
+            super::host_and_path("https://user:t@git.example.test:8443/a/b/"),
+            Some(("git.example.test".to_owned(), "a/b".to_owned()))
+        );
+        assert_eq!(super::host_and_path("https://github.com/o/r.git?token=x"), None);
+        assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
+    }
 
     #[test]
     fn the_same_repository_written_four_ways_is_one_key() {

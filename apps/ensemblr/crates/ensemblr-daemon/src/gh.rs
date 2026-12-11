@@ -11,12 +11,14 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Stdio;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo, PullRequestState};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use crate::config::Config;
+use crate::forge::api::{ApiAnswer, parse_include};
 use crate::review::run::{Ran, gh_ran};
 use crate::spawn;
 
@@ -101,6 +103,7 @@ impl From<Listed> for PullRequestInfo {
             },
             cross_repository: listed.is_cross_repository,
             updated_at: listed.updated_at,
+            forge: Some(Forge::Github),
         }
     }
 }
@@ -126,6 +129,7 @@ impl From<ListedIssue> for IssueInfo {
             url: listed.url,
             closed: listed.state == "CLOSED",
             updated_at: listed.updated_at,
+            forge: Some(Forge::Github),
         }
     }
 }
@@ -150,6 +154,48 @@ where
     gh_ran(config, dir, args).await.map_err(|error| {
         tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
         Failure::GhUnavailable
+    })
+}
+
+/// Calls GitHub's REST API through `gh api --include`, with `If-None-Match`
+/// when `etag` is given (ADR 0241). The status is read from the answer
+/// whatever the exit code: `gh` may exit non-zero on a 304 or a 4xx, so the
+/// caller classifies by [`ApiAnswer::status`].
+///
+/// # Arguments
+///
+/// * `config` - The daemon's configuration.
+/// * `dir` - Where to run `gh`, for the repository it resolves.
+/// * `method` - The HTTP method, `GET`.
+/// * `path` - The API path, such as `repos/{owner}/{repo}/pulls/7`.
+/// * `etag` - The `ETag` of the last answer, sent as `If-None-Match`.
+///
+/// # Returns
+///
+/// The answer, whatever its status.
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` can't be started; `GhFailed` with
+/// `GhCommand::ApiUser`, the closest of its commands, when the output has
+/// no status line (a timeout, a signed-out `gh`, a network failure).
+pub(crate) async fn api(
+    config: &Config,
+    dir: Option<&Path>,
+    method: &str,
+    path: &str,
+    etag: Option<&str>,
+) -> Result<ApiAnswer, Failure> {
+    let mut args = vec!["api", "--include", "--method", method];
+    let condition = etag.map(|etag| format!("If-None-Match: {etag}"));
+    if let Some(condition) = &condition {
+        args.extend(["-H", condition]);
+    }
+    args.push(path);
+    let ran = run(config, dir, args).await?;
+    parse_include(&ran.stdout).ok_or(Failure::GhFailed {
+        command: GhCommand::ApiUser,
+        status: ran.status,
     })
 }
 
@@ -495,10 +541,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::sync::Mutex;
 
+    use ensemblr_core::forge::Forge;
     use ensemblr_core::paths::Places;
     use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo, PullRequestState};
 
-    use super::{Listed, PullRequest, issue_list, parse, pr_list, repo_clone, search_words};
+    use super::{Listed, PullRequest, api, issue_list, parse, pr_list, repo_clone, search_words};
     use crate::config::Config;
 
     /// A `gh` that prints its arguments, then git's progress and a failure
@@ -629,6 +676,7 @@ printf '[]'
                     url: "https://github.com/o/r/issues/12".to_owned(),
                     closed: false,
                     updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                    forge: Some(Forge::Github),
                 },
                 IssueInfo {
                     number: 9,
@@ -636,6 +684,7 @@ printf '[]'
                     url: "https://github.com/o/r/issues/9".to_owned(),
                     closed: true,
                     updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                    forge: Some(Forge::Github),
                 },
             ]
         );
@@ -744,5 +793,63 @@ printf '[]'
                 PullRequestState::Closed
             ]
         );
+    }
+
+    /// The fake `gh` the daemon's tests share.
+    const FAKE_GH: &str = include_str!("../tests/support/fake-gh");
+
+    #[tokio::test]
+    async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("bin/gh");
+        std::fs::create_dir_all(gh.parent().unwrap()).unwrap();
+        std::fs::write(&gh, FAKE_GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let state = dir.path().join("gh/api/GET");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("repos_o_r_pulls_1.json"), "{\"number\":1}").unwrap();
+        std::fs::write(state.join("repos_o_r_pulls_1.etag"), "W/\"p1\"").unwrap();
+        std::fs::write(
+            state.join("repos_o_r_pulls_1.headers"),
+            "X-RateLimit-Remaining: 4000\n",
+        )
+        .unwrap();
+        let mut config = Config::new(Places::under(&dir.path().join("dirs")));
+        config.gh = gh;
+
+        let fresh = api(&config, None, "GET", "repos/o/r/pulls/1", None).await;
+        let unchanged = api(&config, None, "GET", "repos/o/r/pulls/1", Some("W/\"p1\"")).await;
+        let missing = api(&config, None, "GET", "repos/o/r/pulls/2", None).await;
+
+        let fresh = fresh.unwrap();
+        assert!(fresh.ok());
+        assert_eq!(fresh.etag.as_deref(), Some("W/\"p1\""));
+        assert_eq!(fresh.rate.remaining, Some(4000));
+        assert_eq!(fresh.body, b"{\"number\":1}\n");
+        assert!(unchanged.unwrap().not_modified());
+        assert_eq!(missing.unwrap().status, 404);
+    }
+
+    #[tokio::test]
+    async fn an_api_call_with_no_status_line_fails_with_the_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::write(&gh, "#!/bin/sh\necho 'not logged in' >&2\nexit 4\n").unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path()));
+        config.gh = gh;
+
+        let answer = api(&config, None, "GET", "user", None).await;
+        config.gh = dir.path().join("missing");
+        let missing = api(&config, None, "GET", "user", None).await;
+
+        assert_eq!(
+            answer,
+            Err(Failure::GhFailed {
+                command: GhCommand::ApiUser,
+                status: Some(4)
+            })
+        );
+        assert_eq!(missing, Err(Failure::GhUnavailable));
     }
 }

@@ -159,7 +159,7 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
         "--json", FIELDS,
     ];
     // Bounded: a stalled `gh` must not keep the shared permit.
-    let permit = shared.review.github.gh_permit().await;
+    let permit = shared.review.forge.gh_permit().await;
     let output = gh_ran(&shared.config, Some(root), args).await;
     drop(permit);
     let output = match output {

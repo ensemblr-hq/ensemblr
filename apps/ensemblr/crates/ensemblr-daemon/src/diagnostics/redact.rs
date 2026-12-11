@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use crate::config::FORGE_VARIABLES;
 use crate::shared::Shared;
 
 /// The variable that carries Ensemblr 0.2's control token, which the
@@ -13,6 +14,35 @@ const CONTROL_TOKEN: &str = "ENSEMBLR_CONTROL_TOKEN";
 
 /// A name shorter than this is too common a run of letters to replace.
 const SHORTEST_NAME: usize = 3;
+
+/// The whole strings the bundle hides: Ensemblr 0.2's control token, and the
+/// value of each forge token variable (ADR 0240), whether the login shell
+/// set it or the daemon inherited it. Hosts, directories and protocols are
+/// no credentials and stay readable.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's state, which holds the login shell's forge
+///   variables.
+///
+/// # Returns
+///
+/// The strings to replace, empty ones included.
+fn secret_strings(shared: &Shared) -> Vec<String> {
+    let mut secrets: Vec<String> = std::env::var(CONTROL_TOKEN).ok().into_iter().collect();
+    shared.config.login.for_each(|name, value| {
+        if name.contains("TOKEN") {
+            secrets.push(value.to_owned());
+        }
+    });
+    secrets.extend(
+        FORGE_VARIABLES
+            .iter()
+            .filter(|name| name.contains("TOKEN"))
+            .filter_map(|name| std::env::var(name).ok()),
+    );
+    secrets
+}
 
 /// The replacements, in the order they apply.
 #[derive(Debug, Default)]
@@ -40,7 +70,7 @@ impl Redaction {
         names.extend(login.map(|login| (login, "<github-login>")));
         Self {
             values: crate::integrations::secrets::pairs(shared, None),
-            secrets: std::env::var(CONTROL_TOKEN).ok().into_iter().collect(),
+            secrets: secret_strings(shared),
             home,
             names,
         }

@@ -1,20 +1,24 @@
-//! One refresh of a Workspace's pull request: `pr view`, `pr checks`, the
-//! threads and the deployment while Checks shows, then what follows from
-//! it: the link and state events (only on a change), the pill on the hub,
-//! the Checks feed, the close-out of a merge the log recorded open, and the
-//! next deadline.
+//! One refresh of a Workspace's pull request: the pull request, its checks,
+//! the threads and the deployment while they are wanted, then what follows
+//! from it: the link and state events (only on a change), the pill on the
+//! hub, the Checks feed, the close-out of a merge the log recorded open, and
+//! the next deadline. Each CLI call holds one lane of its host for as long
+//! as it runs, and the calls after the pull request's own run side by side.
 
+use std::future::Future;
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::merge::MergeOrigin;
-use ensemblr_core::review::pr::{self, Carried, GithubThread, Mergeable, PrSnapshot};
+use ensemblr_core::review::pr::{self, Carried, ForgeThread, Mergeable, PrSnapshot};
+use ensemblr_core::{WorkspaceId, layers};
 use ensemblr_protocol::{Failure, RefreshFailure, RefreshProblem, ReviewFailure};
 use tokio::time::Instant;
 
 use super::facts::{self, Facts};
-use super::monitor::{Extra, Known, RemoteRef};
+use super::lanes::Lane;
+use super::monitor::{Awaiting, Extra, Known, RemoteRef, Scope};
 use super::store::{self, Repo};
 use super::{fetch, view};
 use crate::review::feeds::Topic;
@@ -22,44 +26,57 @@ use crate::review::{merge, records};
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// What one refresh read from GitHub.
+/// What one refresh read from the forge.
 #[derive(Debug, Default)]
 struct Fetched {
     snapshot: Option<PrSnapshot>,
-    threads: Option<Result<Vec<GithubThread>, Failure>>,
+    threads: Option<Result<Vec<ForgeThread>, Failure>>,
     /// The deployment was asked about.
     deployment_read: bool,
     deployment: Option<String>,
 }
 
-/// Asks GitHub about `workspace`'s pull request now, and acts on what it
-/// says; with `required`, marks the checks branch protection requires (the
-/// merge preview's). The pull request, if the branch has one.
+/// Asks the forge about `workspace`'s pull request now, for the user, and
+/// acts on what it says; with `required`, marks the checks branch protection
+/// requires (the merge preview's). The pull request, if the branch has one.
 ///
 /// # Errors
 ///
-/// What `gh` failed with, also kept as the Checks tab's refresh failure;
-/// [`Failure::AlreadyArchived`] for an archived Workspace.
+/// What the forge CLI failed with, also kept as the Checks tab's refresh
+/// failure; [`Failure::AlreadyArchived`] for an archived Workspace.
 pub(in crate::review) async fn refresh(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     required: bool,
 ) -> Result<Option<PrSnapshot>, Failure> {
-    let inner = &shared.review.github.inner;
+    refresh_in(shared, workspace, required, Lane::Interactive).await
+}
+
+/// [`refresh`], its calls taking `lane` of their host.
+///
+/// # Errors
+///
+/// As [`refresh`].
+pub(in crate::review) async fn refresh_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    required: bool,
+    lane: Lane,
+) -> Result<Option<PrSnapshot>, Failure> {
+    let inner = &shared.review.forge.inner;
     let held = inner.refresh_lock(workspace);
     let _held = held.lock().await;
     let facts = facts::live(shared, workspace)?;
     load(shared, workspace);
-    let permit = inner.permits.acquire().await;
     inner.with(workspace, |watched| {
         watched.last_started = Some(Instant::now());
     });
-    let fetched = fetch_all(shared, &facts, required).await;
-    drop(permit);
+    let fetched = fetch_all(shared, &facts, required, lane).await;
     let upstream = view::tracking_tip(&facts).await;
     inner.with(workspace, |watched| {
         watched.remote_ref = RemoteRef::Read(upstream);
     });
+    note_scope(shared, &facts, upstream.is_some()).await;
     let outcome = match fetched {
         Ok(fetched) => Ok(apply(shared, &facts, fetched).await),
         Err(failure) => {
@@ -73,7 +90,7 @@ pub(in crate::review) async fn refresh(
 
 /// Reads `workspace`'s stored row the first time it is needed.
 pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
-    let inner = &shared.review.github.inner;
+    let inner = &shared.review.forge.inner;
     if inner.with(workspace, |watched| watched.loaded) {
         return;
     }
@@ -86,50 +103,92 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
     });
 }
 
-/// Resolves the repository for `facts` in the daemon's `shared` state.
-///
-/// A github.com remote overrides stale stored metadata. In memory, the
-/// requested slug identifies the lookup even when GitHub redirects it.
-///
-/// # Errors
-///
-/// Returns the GitHub CLI failure or a cached `NotGithub` for the checkout fallback.
-pub(in crate::review) async fn repo(shared: &Shared, facts: &Facts) -> Result<Repo, Failure> {
-    let slug =
-        crate::projects::remote_github_repository(&shared.config, &facts.root, &facts.remote).await;
-    repo_for_slug(shared, facts, slug.as_deref()).await
+/// Keeps what the probes need to know of `facts`' Workspace: its Project,
+/// its branch, its repository as its remote's address says and whether it
+/// has an upstream.
+pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstream: bool) {
+    let forge = forge_of(shared, facts).await;
+    shared.review.forge.inner.with(facts.workspace, |watched| {
+        watched.scope = Some(Scope {
+            project: facts.project,
+            branch: facts.branch.clone(),
+            forge,
+            upstream,
+            archived: facts.archived,
+        });
+    });
 }
 
-/// Resolves the repository for `facts` in `shared` from the already-read
-/// remote `slug` or the checkout default.
+/// The repository `facts`' remote's address names, if its host has a forge
+/// under the `git.forge` setting (ADR 0239); no request is sent.
+pub(in crate::review) async fn forge_of(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
+    let url = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote)
+        .await
+        .ok()
+        .flatten()?;
+    crate::forge::classify_url(shared, &url, setting(facts))
+}
+
+/// `facts`' `git.forge` setting.
+fn setting(facts: &Facts) -> ForgeSetting {
+    layers::forge(&facts.layers.layers()).0
+}
+
+/// Resolves the repository for `facts` in the daemon's `shared` state.
+///
+/// A remote on a forge host overrides stale stored metadata. In memory, the
+/// repository the remote names identifies the lookup even when the forge
+/// redirects it.
 ///
 /// # Errors
 ///
-/// Returns the GitHub CLI failure or a cached `NotGithub` for the checkout fallback.
-pub(super) async fn repo_for_slug(
+/// Returns the forge CLI failure or a cached `NotGithub` for the checkout
+/// fallback.
+pub(in crate::review) async fn repo(shared: &Shared, facts: &Facts) -> Result<Repo, Failure> {
+    let asked = forge_of(shared, facts).await;
+    repo_for(shared, facts, asked.as_ref()).await
+}
+
+/// Whether `one` and `two` name the same repository, whatever the case of
+/// its path.
+fn same_repo(one: &ForgeRepo, two: &ForgeRepo) -> bool {
+    one.forge == two.forge && one.host == two.host && one.path.eq_ignore_ascii_case(&two.path)
+}
+
+/// Resolves the repository for `facts` in `shared` from the repository its
+/// remote names (`asked`), or, with none and the setting on `auto`, from the
+/// checkout's default, which `gh` decides.
+///
+/// # Errors
+///
+/// Returns the forge CLI failure or a cached `NotGithub` for the checkout
+/// fallback.
+pub(super) async fn repo_for(
     shared: &Shared,
     facts: &Facts,
-    slug: Option<&str>,
+    asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
     let matches_stored =
-        |repo: &Repo| slug.is_none_or(|slug| repo.slug().eq_ignore_ascii_case(slug));
-    let same_request = |asked: Option<&str>| match (asked, slug) {
-        (Some(asked), Some(slug)) => asked.eq_ignore_ascii_case(slug),
+        |repo: &Repo| asked.is_none_or(|asked| same_repo(&repo.forge, asked));
+    let same_request = |before: Option<&ForgeRepo>| match (before, asked) {
+        (Some(before), Some(asked)) => same_repo(before, asked),
         (None, None) => true,
         _ => false,
     };
-    let inner = &shared.review.github.inner;
+    let inner = &shared.review.forge.inner;
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
     match known {
-        Some(Known::Github { repo, asked }) if same_request(asked.as_deref()) => return Ok(repo),
-        Some(Known::NotGithub) if slug.is_none() => {
+        Some(Known::Forge { repo, asked: before }) if same_request(before.as_ref()) => {
+            return Ok(repo);
+        }
+        Some(Known::NoForge) if asked.is_none() => {
             return Err(Failure::Review(ReviewFailure::NotGithub));
         }
         _ => {}
     }
     let repo = match store::repo(shared, facts.project).filter(matches_stored) {
         Some(repo) => repo,
-        None => match fetch::repo_view(&shared.config, &facts.root, slug).await {
+        None => match view_repo(shared, facts, asked).await {
             Ok(repo) => {
                 store::put_repo(shared, facts.project, &repo, facts::now());
                 repo
@@ -137,7 +196,7 @@ pub(super) async fn repo_for_slug(
             Err(failure @ Failure::Review(ReviewFailure::NotGithub)) => {
                 lock(&inner.state)
                     .repos
-                    .insert(facts.project, Known::NotGithub);
+                    .insert(facts.project, Known::NoForge);
                 return Err(failure);
             }
             Err(failure) => return Err(failure),
@@ -145,44 +204,77 @@ pub(super) async fn repo_for_slug(
     };
     lock(&inner.state).repos.insert(
         facts.project,
-        Known::Github {
+        Known::Forge {
             repo: repo.clone(),
-            asked: slug.map(str::to_owned),
+            asked: asked.cloned(),
         },
     );
     Ok(repo)
 }
 
-/// Fetches the pull request for `facts` using `shared` and reads required checks
-/// when `required` is set.
+/// Reads the repository's facts from the forge: the repository `asked`
+/// names, or the checkout's own default on GitHub when the remote names none
+/// and the setting is `auto`.
+async fn view_repo(
+    shared: &Shared,
+    facts: &Facts,
+    asked: Option<&ForgeRepo>,
+) -> Result<Repo, Failure> {
+    match asked {
+        Some(forge) => fetch::repo_view(&shared.config, &facts.root, forge).await,
+        None if setting(facts) == ForgeSetting::Auto => {
+            super::github::fetch::repo_view(&shared.config, &facts.root, None).await
+        }
+        None => Err(Failure::Review(ReviewFailure::NotGithub)),
+    }
+}
+
+/// Runs `call` holding a `lane` of `repo`'s host.
+async fn held<T>(shared: &Shared, repo: &Repo, lane: Lane, call: impl Future<Output = T>) -> T {
+    let _permit = shared
+        .review
+        .forge
+        .inner
+        .lanes
+        .lane(repo.forge.forge, &repo.forge.host, lane)
+        .await;
+    call.await
+}
+
+/// Fetches the pull request for `facts` using `shared`, reads required checks
+/// when `required` is set, and the threads and the deployment when a
+/// follower of the Checks feed wants them. Every call after the pull request
+/// itself runs beside the others.
 ///
 /// # Errors
 ///
 /// Returns repository, pull request, or check lookup failures.
-async fn fetch_all(shared: &Shared, facts: &Facts, required: bool) -> Result<Fetched, Failure> {
+async fn fetch_all(
+    shared: &Shared,
+    facts: &Facts,
+    required: bool,
+    lane: Lane,
+) -> Result<Fetched, Failure> {
     let config = &shared.config;
     let repo = repo(shared, facts).await?;
-    let Some(mut snapshot) = fetch::pr_view(config, &facts.worktree, &repo, &facts.branch).await?
+    let Some(mut snapshot) = held(
+        shared,
+        &repo,
+        lane,
+        fetch::pr_view(config, &facts.worktree, &repo, &facts.branch),
+    )
+    .await?
     else {
         return Ok(Fetched::default());
     };
     let number = snapshot.pr.number;
-    snapshot.checks = fetch::pr_checks(config, &facts.worktree, &repo, number, false).await?;
-    if required {
-        let names: Vec<String> = fetch::pr_checks(config, &facts.worktree, &repo, number, true)
-            .await?
-            .into_iter()
-            .map(|check| check.name)
-            .collect();
-        for check in &mut snapshot.checks {
-            check.required = Some(names.contains(&check.name));
-        }
-    }
-    let shown = shared
+    let inner = &shared.review.forge.inner;
+    let followers = shared
         .review
         .feeds
-        .followed(&Topic::Checks(facts.workspace));
-    let commented = shared.review.github.inner.with(facts.workspace, |watched| {
+        .followers(&Topic::Checks(facts.workspace));
+    let want = inner.want(facts.workspace, &followers);
+    let commented = inner.with(facts.workspace, |watched| {
         let stored = &watched.stored;
         stored.threads_at.is_none()
             || stored
@@ -191,25 +283,61 @@ async fn fetch_all(shared: &Shared, facts: &Facts, required: bool) -> Result<Fet
                 .map(|old| (&old.pr.url, old.comments))
                 != Some((&snapshot.pr.url, snapshot.comments))
     });
-    let threads = if shown || commented {
-        Some(fetch::threads(config, &repo, number).await)
-    } else {
-        None
-    };
-    let deployment = if shown {
-        fetch::deployment(config, &repo, snapshot.head)
-            .await
-            .unwrap_or_else(|failure| {
-                tracing::debug!(%failure, "couldn't read the deployment preview");
+    let (checks, required_names, threads, deployment) = tokio::join!(
+        held(
+            shared,
+            &repo,
+            lane,
+            fetch::pr_checks(config, &facts.worktree, &repo, number, false)
+        ),
+        async {
+            if required {
+                Some(
+                    held(
+                        shared,
+                        &repo,
+                        lane,
+                        fetch::pr_checks(config, &facts.worktree, &repo, number, true),
+                    )
+                    .await,
+                )
+            } else {
                 None
-            })
-    } else {
-        None
-    };
+            }
+        },
+        async {
+            if want.threads || commented {
+                Some(held(shared, &repo, lane, fetch::threads(config, &repo, number)).await)
+            } else {
+                None
+            }
+        },
+        async {
+            if want.deployment {
+                Some(held(shared, &repo, lane, fetch::deployment(config, &repo, snapshot.head)).await)
+            } else {
+                None
+            }
+        },
+    );
+    snapshot.checks = checks?;
+    if let Some(names) = required_names {
+        let names: Vec<String> = names?.into_iter().map(|check| check.name).collect();
+        for check in &mut snapshot.checks {
+            check.required = Some(names.contains(&check.name));
+        }
+    }
+    let deployment_read = deployment.is_some();
+    let deployment = deployment.and_then(|read| {
+        read.unwrap_or_else(|failure| {
+            tracing::debug!(%failure, "couldn't read the deployment preview");
+            None
+        })
+    });
     Ok(Fetched {
         snapshot: Some(snapshot),
         threads,
-        deployment_read: shown,
+        deployment_read,
         deployment,
     })
 }
@@ -224,7 +352,7 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
         deployment_read,
         deployment,
     } = fetched;
-    let (stored, threads_changed) = shared.review.github.inner.with(workspace, |watched| {
+    let (stored, threads_changed) = shared.review.forge.inner.with(workspace, |watched| {
         if let Some(snapshot) = &mut snapshot {
             let seen = snapshot.mergeable;
             if watched
@@ -246,7 +374,13 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
             if !snapshot.checks.is_empty() {
                 watched.stored.checks_seen_at = Some(now);
             }
-            watched.extras.retain(|_, extra| *extra == Extra::Command);
+            watched.extras.retain(|_, extra| *extra != Extra::Push);
+            if watched
+                .awaiting
+                .is_some_and(|Awaiting { pushed, .. }| pushed == snapshot.head)
+            {
+                watched.awaiting = None;
+            }
         }
         watched.stored.snapshot.clone_from(&snapshot);
         watched.stored.fetched_at = Some(now);
@@ -317,17 +451,19 @@ fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
 }
 
 /// The pill on the hub, the Checks tab to its followers, and the review to
-/// its own when GitHub's threads changed.
+/// its own when the forge's threads changed.
 pub(in crate::review) async fn put(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     threads_changed: bool,
 ) {
-    let (pill, number) = shared.review.github.inner.with(workspace, |watched| {
+    let (pill, number) = shared.review.forge.inner.with(workspace, |watched| {
+        let now = facts::now();
         (
             pr::pill(
                 watched.stored.snapshot.as_ref(),
-                watched.checking(facts::now()),
+                watched.checking(now),
+                watched.awaiting_head(now).is_some(),
             ),
             watched
                 .stored
@@ -353,6 +489,20 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
                 retry_after_s: *retry_after_s,
             }
         }
+        Failure::GlabUnavailable | Failure::Review(ReviewFailure::GlabUnavailable) => {
+            RefreshProblem::GlabUnavailable
+        }
+        Failure::Review(ReviewFailure::GlabNotAuthenticated { .. }) => {
+            RefreshProblem::GlabNotAuthenticated
+        }
+        Failure::Review(ReviewFailure::GlabRateLimited { retry_after_s }) => {
+            RefreshProblem::GlabRateLimited {
+                retry_after_s: *retry_after_s,
+            }
+        }
+        Failure::Review(ReviewFailure::GlabFailed { .. }) | Failure::GlabFailed { .. } => {
+            RefreshProblem::GlabFailed
+        }
         _ => RefreshProblem::GhFailed,
     };
     RefreshFailure {
@@ -362,7 +512,7 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
 }
 
 /// Keeps the last good snapshot and says since when refreshing fails; a
-/// repository off GitHub fails nothing.
+/// repository with no forge fails nothing.
 async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
     let workspace = facts.workspace;
     if matches!(failure, Failure::Review(ReviewFailure::NotGithub)) {
@@ -370,7 +520,7 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
         return;
     }
     let now = facts::now();
-    let stored = shared.review.github.inner.with(workspace, |watched| {
+    let stored = shared.review.forge.inner.with(workspace, |watched| {
         let since = watched.stored.failure.map_or(now, |failure| failure.since);
         watched.stored.failure = Some(RefreshFailure {
             since,
@@ -378,9 +528,14 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
         });
         watched.failures = watched.failures.saturating_add(1);
         watched.retry_after = match failure {
-            Failure::Review(ReviewFailure::GhRateLimited {
-                retry_after_s: Some(seconds),
-            }) => Some(std::time::Duration::from_secs(u64::from(*seconds))),
+            Failure::Review(
+                ReviewFailure::GhRateLimited {
+                    retry_after_s: Some(seconds),
+                }
+                | ReviewFailure::GlabRateLimited {
+                    retry_after_s: Some(seconds),
+                },
+            ) => Some(std::time::Duration::from_secs(u64::from(*seconds))),
             _ => None,
         };
         watched.stored.clone()
@@ -392,10 +547,10 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
 /// Puts `facts`' Workspace back in the queue for when its tier, backoff or
 /// extras say.
 pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {
-    let inner = &shared.review.github.inner;
-    let github = !matches!(
+    let inner = &shared.review.forge.inner;
+    let forge = !matches!(
         lock(&inner.state).repos.get(&facts.project),
-        Some(Known::NotGithub)
+        Some(Known::NoForge)
     );
     let now = Instant::now();
     let next = {
@@ -403,7 +558,7 @@ pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {
         let state = &mut *state;
         let watched = state.watched.entry(facts.workspace).or_default();
         watched.extras.retain(|at, _| *at > now);
-        let tier = watched.tier_facts((github, upstream, facts.archived), facts::now());
+        let tier = watched.tier_facts((forge, upstream, facts.archived), facts::now());
         watched.next(&tier, &state.queue, now)
     };
     if let Some(next) = next {
@@ -414,7 +569,7 @@ pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {
 #[cfg(test)]
 mod tests {
     use super::{facts, repo, store};
-    use crate::review::github::fixture::{World, git};
+    use crate::review::forge::fixture::{World, git};
 
     /// Switches the Workspace's remote to a fork after caching the upstream.
     #[tokio::test]
@@ -617,7 +772,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(fork.pr.number, upstream.pr.number);
-        assert!(fork.pr.belongs_to(fork_url));
+        assert!(fork.pr.belongs_to(&ensemblr_core::forge::ForgeRepo::new(
+            ensemblr_core::forge::Forge::Github,
+            "github.com",
+            "contributor/demo"
+        )));
         assert_eq!(
             world.shared.review.records.read(world.workspace, |state| {
                 state.pr.as_ref().map(|record| record.pr.url.clone())

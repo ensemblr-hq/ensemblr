@@ -23,8 +23,8 @@ pub(crate) fn name(id: CheckId) -> &'static str {
         CheckId::Shell => tr("setup-name-shell"),
         CheckId::Keyring => tr("setup-name-keyring"),
         CheckId::Git => tr("setup-name-git"),
-        CheckId::GhInstalled => tr("setup-name-gh-installed"),
-        CheckId::GhSignedIn => tr("setup-name-gh-signed-in"),
+        CheckId::GhInstalled | CheckId::GlabInstalled => tr("setup-name-gh-installed"), // shortcut: phase 28 words this
+        CheckId::GhSignedIn | CheckId::GlabSignedIn => tr("setup-name-gh-signed-in"), // shortcut: phase 28 words this
         CheckId::Harness(harness) => harness_name(harness),
         CheckId::Linear => tr("setup-name-linear"),
     }
@@ -73,9 +73,13 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::LowDisk { .. } => tr("setup-word-low-disk"),
         CheckProblem::KeyringUnavailable => tr("setup-word-keyring-unavailable"),
         CheckProblem::KeyringFallback => tr("setup-word-keyring-fallback"),
-        CheckProblem::GitMissing | CheckProblem::GhMissing => tr("setup-word-not-installed"),
-        CheckProblem::GitOld { .. } => tr("setup-word-git-old"),
-        CheckProblem::GhSignedOut => tr("setup-word-not-signed-in"),
+        CheckProblem::GitMissing | CheckProblem::GhMissing | CheckProblem::GlabMissing => {
+            tr("setup-word-not-installed") // shortcut: phase 28 words this
+        }
+        CheckProblem::GitOld { .. } | CheckProblem::GlabOld { .. } => tr("setup-word-git-old"), // shortcut: phase 28 words this
+        CheckProblem::GhSignedOut | CheckProblem::GlabSignedOut { .. } => {
+            tr("setup-word-not-signed-in") // shortcut: phase 28 words this
+        }
         CheckProblem::LinearNotConnected => tr("setup-word-not-connected"),
         CheckProblem::LinearReconnect { .. } => tr("setup-word-linear-reconnect"),
         CheckProblem::TimedOut => tr("setup-word-timed-out"),
@@ -127,8 +131,10 @@ pub(crate) fn passed(id: CheckId) -> &'static str {
         CheckId::Root => tr("setup-passed-root"),
         CheckId::Shell => tr("setup-passed-shell"),
         CheckId::Keyring => tr("setup-passed-keyring"),
-        CheckId::Git | CheckId::GhInstalled => tr("setup-passed-installed"),
-        CheckId::GhSignedIn => tr("setup-passed-gh-signed-in"),
+        CheckId::Git | CheckId::GhInstalled | CheckId::GlabInstalled => {
+            tr("setup-passed-installed") // shortcut: phase 28 words this
+        }
+        CheckId::GhSignedIn | CheckId::GlabSignedIn => tr("setup-passed-gh-signed-in"), // shortcut: phase 28 words this
         CheckId::Harness(_) => tr("setup-passed-harness"),
         CheckId::Linear => tr("setup-passed-linear"),
     }
@@ -172,8 +178,12 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             ],
         ),
         CheckProblem::GitMissing => tr("setup-problem-git-missing").to_owned(),
-        CheckProblem::GhMissing => tr("setup-problem-gh-missing").to_owned(),
-        CheckProblem::GhSignedOut => tr("setup-problem-gh-signed-out").to_owned(),
+        CheckProblem::GhMissing | CheckProblem::GlabMissing | CheckProblem::GlabOld { .. } => {
+            tr("setup-problem-gh-missing").to_owned() // shortcut: phase 28 words this
+        }
+        CheckProblem::GhSignedOut | CheckProblem::GlabSignedOut { .. } => {
+            tr("setup-problem-gh-signed-out").to_owned() // shortcut: phase 28 words this
+        }
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(
@@ -262,6 +272,7 @@ pub(crate) fn fact(fact: &Fact) -> String {
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
+        Fact::Accounts(_) => String::new(), // shortcut: phase 28 words this
         Fact::Account(account) => {
             tr_with("setup-fact-account", &[("account", account.clone().into())])
         }

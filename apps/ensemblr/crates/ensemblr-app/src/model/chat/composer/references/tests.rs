@@ -46,6 +46,7 @@ fn listed(number: u64, title: &str) -> IssueInfo {
         url: format!("https://github.com/acme/app/issues/{number}"),
         closed: false,
         updated_at: String::new(),
+        forge: None,
     }
 }
 
@@ -61,6 +62,7 @@ fn pull(number: u64, title: &str) -> PullRequestInfo {
         state: PullRequestState::Open,
         cross_repository: false,
         updated_at: String::new(),
+        forge: None,
     }
 }
 

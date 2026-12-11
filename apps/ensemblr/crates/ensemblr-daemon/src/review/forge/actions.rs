@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::followup::SendHow;
+use ensemblr_core::forge::{self, Forge};
 use ensemblr_core::message::Message;
 use ensemblr_core::review::pr::{PrRef, PrState};
 use ensemblr_core::review::prompts::{self, BriefContext, PromptAction};
@@ -103,21 +104,19 @@ pub(in crate::review) async fn send(
 /// Selects the pull request repository for `facts` using `shared`. A failed
 /// metadata lookup keeps the remote slug and its github.com URL.
 async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<PromptRepository> {
-    let slug =
-        crate::projects::remote_github_repository(&shared.config, &facts.root, &facts.remote)
-            .await?;
-    Some(
-        match refresh::repo_for_slug(shared, facts, Some(&slug)).await {
-            Ok(repo) => PromptRepository {
-                slug: repo.slug(),
-                url: repo.url,
-            },
-            Err(_) => PromptRepository {
-                url: format!("https://github.com/{slug}"),
-                slug,
-            },
+    let asked = refresh::forge_of(shared, facts)
+        .await
+        .filter(|forge| forge.forge == Forge::Github)?;
+    Some(match refresh::repo_for(shared, facts, Some(&asked)).await {
+        Ok(repo) => PromptRepository {
+            slug: repo.slug(),
+            url: repo.url().to_owned(),
         },
-    )
+        Err(_) => PromptRepository {
+            url: asked.web_url,
+            slug: asked.path,
+        },
+    })
 }
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
@@ -132,7 +131,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
     let pr = linked(shared, facts).filter(|pr| {
         repository
             .as_ref()
-            .is_none_or(|repo| pr.belongs_to(&repo.url))
+            .is_none_or(|repo| pr.belongs_to(&repo.forge))
     });
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
@@ -187,24 +186,23 @@ async fn open(
     Ok(summary.id)
 }
 
-/// An agent was asked to run a pull request command: ask GitHub again
-/// soon after.
+/// A pull request command ran, or an agent was asked to run one: ask the
+/// forge again at [`AFTER_COMMAND`]'s offsets from now.
 pub(super) fn expect_command(shared: &Shared, workspace: WorkspaceId) {
-    let inner = &shared.review.github.inner;
-    let now = tokio::time::Instant::now();
-    inner.with(workspace, |watched| {
-        for after in AFTER_COMMAND {
-            watched.extras.insert(now + after, Extra::Command);
-        }
-    });
-    inner.schedule(workspace, now + AFTER_COMMAND[0]);
+    shared
+        .review
+        .forge
+        .inner
+        .poke_and_follow(workspace, Extra::Command, &AFTER_COMMAND);
 }
 
-/// `CompareUrl`: GitHub's compare page for base...head.
+/// `CompareUrl`: the forge's page for a new pull request from the branch
+/// into its base.
 ///
 /// # Errors
 ///
-/// [`ReviewFailure::NotGithub`], or what `gh repo view` fails with.
+/// [`ReviewFailure::NotGithub`], or what the forge CLI fails with reading
+/// the repository.
 pub(in crate::review) async fn compare_url(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -212,13 +210,10 @@ pub(in crate::review) async fn compare_url(
     let facts = facts::live(shared, workspace)?;
     let repo = refresh::repo(shared, &facts).await?;
     let base = linked(shared, &facts)
-        .filter(|pr| pr.belongs_to(&repo.url))
+        .filter(|pr| pr.belongs_to(&repo.forge))
         .map(|pr| pr.base.as_str().to_owned())
         .or_else(|| facts.base_name());
-    let url = match base {
-        Some(base) => format!("{}/compare/{base}...{}?expand=1", repo.url, facts.branch),
-        None => format!("{}/compare/{}?expand=1", repo.url, facts.branch),
-    };
+    let url = forge::new_change_url(&repo.forge, base.as_deref(), facts.branch.as_str());
     Ok(ReviewResponse::Url { url })
 }
 
@@ -236,19 +231,19 @@ pub(in crate::review) async fn mark_ready(
     refresh::load(shared, workspace);
     let number = shared
         .review
-        .github
+        .forge
         .inner
         .with(workspace, |watched| {
             watched
                 .stored
                 .snapshot
                 .as_ref()
-                .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
+                .filter(|snapshot| snapshot.pr.belongs_to(&repo.forge))
                 .map(|snapshot| snapshot.pr.number)
         })
         .or_else(|| {
             linked(shared, &facts)
-                .filter(|pr| pr.belongs_to(&repo.url))
+                .filter(|pr| pr.belongs_to(&repo.forge))
                 .map(|pr| pr.number)
         })
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
@@ -275,7 +270,7 @@ pub(crate) async fn retarget(
 ) -> Result<(), Failure> {
     let facts = facts::of(shared, workspace)?;
     refresh::load(shared, workspace);
-    let open = shared.review.github.inner.with(workspace, |watched| {
+    let open = shared.review.forge.inner.with(workspace, |watched| {
         watched
             .stored
             .snapshot
@@ -288,7 +283,7 @@ pub(crate) async fn retarget(
         return Ok(());
     };
     let repo = refresh::repo(shared, &facts).await?;
-    if pr.belongs_to(&repo.url) {
+    if pr.belongs_to(&repo.forge) {
         fetch::pr_edit_base(&shared.config, &facts.worktree, &repo, pr.number, base).await?;
     }
     super::poke(shared, workspace);

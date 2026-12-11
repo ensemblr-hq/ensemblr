@@ -8,7 +8,7 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{
-    Check, CheckState, GithubComment, GithubThread, MergeStateStatus, Mergeable, PrRef, PrSnapshot,
+    Check, CheckState, ForgeComment, ForgeThread, MergeStateStatus, Mergeable, PrRef, PrSnapshot,
     PrState, ReviewDecision,
 };
 use ensemblr_core::{BranchName, RepoPath};
@@ -252,7 +252,7 @@ struct RawAuthor {
 /// value after another (or one, merged). GitHub's lines are 1-based; a
 /// thread's become 0-based here. Also the threads whose comments have
 /// another page.
-pub(in crate::review) fn threads(json: &[u8]) -> Option<(Vec<GithubThread>, Vec<MoreComments>)> {
+pub(in crate::review) fn threads(json: &[u8]) -> Option<(Vec<ForgeThread>, Vec<MoreComments>)> {
     let mut threads = Vec::new();
     let mut more = Vec::new();
     for page in serde_json::Deserializer::from_slice(json).into_iter::<serde_json::Value>() {
@@ -276,7 +276,7 @@ pub(in crate::review) fn threads(json: &[u8]) -> Option<(Vec<GithubThread>, Vec<
 
 /// The comments in the pages of `gh api graphql --paginate` over one
 /// thread's `node(id:)`.
-pub(in crate::review) fn thread_comments(json: &[u8]) -> Option<Vec<GithubComment>> {
+pub(in crate::review) fn thread_comments(json: &[u8]) -> Option<Vec<ForgeComment>> {
     let mut comments = Vec::new();
     for page in serde_json::Deserializer::from_slice(json).into_iter::<serde_json::Value>() {
         let page = page.ok()?;
@@ -287,8 +287,8 @@ pub(in crate::review) fn thread_comments(json: &[u8]) -> Option<Vec<GithubCommen
     Some(comments)
 }
 
-fn comment(raw: RawComment) -> GithubComment {
-    GithubComment {
+fn comment(raw: RawComment) -> ForgeComment {
+    ForgeComment {
         login: raw
             .author
             .map_or_else(|| "ghost".to_owned(), |author| author.login),
@@ -298,8 +298,8 @@ fn comment(raw: RawComment) -> GithubComment {
     }
 }
 
-fn thread(raw: RawThread) -> GithubThread {
-    GithubThread {
+fn thread(raw: RawThread) -> ForgeThread {
+    ForgeThread {
         path: raw.path.and_then(|path| RepoPath::parse(&path).ok()),
         line: raw.line.and_then(|line| line.checked_sub(1)),
         original_line: raw.original_line.and_then(|line| line.checked_sub(1)),

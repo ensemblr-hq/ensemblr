@@ -58,7 +58,10 @@ impl ChipClick {
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
-            AttachmentKind::GithubIssue | AttachmentKind::PullRequest => Self::Browser,
+            AttachmentKind::GithubIssue
+            | AttachmentKind::PullRequest
+            | AttachmentKind::GitlabIssue
+            | AttachmentKind::MergeRequest => Self::Browser, // shortcut: phase 28 words this
             AttachmentKind::Session => Self::Chat,
             AttachmentKind::Terminal => Self::Terminal,
         }

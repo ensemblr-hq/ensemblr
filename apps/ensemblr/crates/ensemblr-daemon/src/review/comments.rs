@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::review::anchor::{Anchor, Placement};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, MAX_BATCH, MAX_BODY};
-use ensemblr_core::review::pr::GithubThread;
+use ensemblr_core::review::pr::ForgeThread;
 use ensemblr_core::review::{CommentId, ContentHash, LineHash, ReplyId, ReviewEvent};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_protocol::{
@@ -439,13 +439,13 @@ pub(crate) async fn list(
 
 /// A GitHub thread as a comment, read-only: its id derived from its first
 /// comment's link, so it is the same on every read.
-fn github_view(thread: &GithubThread) -> Option<CommentView> {
+fn github_view(thread: &ForgeThread) -> Option<CommentView> {
     let path = thread.path.clone()?;
     let first = thread.comments.first()?;
     let high = LineHash::of(&first.url).0;
     let low = LineHash::of(&format!("{}#github", first.url)).0;
     let id = CommentId::from_uuid(uuid::Uuid::from_u64_pair(high, low));
-    let author = |comment: &ensemblr_core::review::pr::GithubComment| CommentAuthor::Github {
+    let author = |comment: &ensemblr_core::review::pr::ForgeComment| CommentAuthor::Github {
         login: comment.login.clone(),
         url: comment.url.clone(),
     };

@@ -148,8 +148,12 @@ pub(crate) fn root_problem(problem: RootProblem) -> String {
 pub(crate) fn notice(notice: &SettingsNotice) -> String {
     match notice {
         SettingsNotice::PublishSkipped { reason } => match reason {
-            PublishProblem::GhMissing => tr("settings-notice-publish-gh-missing"),
-            PublishProblem::GhSignedOut => tr("settings-notice-publish-gh-signed-out"),
+            PublishProblem::GhMissing | PublishProblem::GlabMissing => {
+                tr("settings-notice-publish-gh-missing") // shortcut: phase 28 words this
+            }
+            PublishProblem::GhSignedOut | PublishProblem::GlabSignedOut => {
+                tr("settings-notice-publish-gh-signed-out") // shortcut: phase 28 words this
+            }
             PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused"),
             PublishProblem::Failed => tr("settings-notice-publish-failed"),
         }

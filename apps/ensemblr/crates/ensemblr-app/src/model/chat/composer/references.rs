@@ -84,7 +84,7 @@ impl Reference {
         Self {
             kind: match issue.key.source() {
                 IssueSource::Linear => ReferenceKind::LinearIssue,
-                IssueSource::Github => ReferenceKind::GithubIssue,
+                IssueSource::Github | IssueSource::Gitlab => ReferenceKind::GithubIssue, // shortcut: phase 28 words this
             },
             identifier: issue.identifier.clone(),
             title: issue.title.clone(),
@@ -282,7 +282,9 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
     };
     let (kind, identifier) = match tracker {
         Tracker::Linear(linked) => (ReferenceKind::LinearIssue, linked.identifier.clone()),
-        Tracker::Github { number } => (ReferenceKind::GithubIssue, format!("#{number}")),
+        Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
+            (ReferenceKind::GithubIssue, format!("#{number}")) // shortcut: phase 28 words this
+        }
         Tracker::Other => return None,
     };
     Some(Reference {

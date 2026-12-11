@@ -366,6 +366,7 @@ pub(crate) mod tests {
             cloned: false,
             origin: None,
             origin_url: None,
+            forge: None,
         }
     }
 

@@ -59,10 +59,12 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     match issue.key.source() {
         IssueSource::Linear => ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
-        IssueSource::Github => Icon::from(IconName::Github)
-            .small()
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
+        IssueSource::Github | IssueSource::Gitlab => {
+            Icon::from(IconName::Github) // shortcut: phase 28 words this
+                .small()
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
+        }
     }
 }
 
@@ -292,7 +294,7 @@ fn issue_menu(
     let dismiss_key = key.clone();
     let open_label = match source {
         IssueSource::Linear => words::OPEN_IN_LINEAR,
-        IssueSource::Github => words::OPEN_IN_GITHUB,
+        IssueSource::Github | IssueSource::Gitlab => words::OPEN_IN_GITHUB, // shortcut: phase 28 words this
     };
     Menu::new()
         .row(

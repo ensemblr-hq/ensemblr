@@ -33,7 +33,7 @@ pub(crate) mod worktrees;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
+use ensemblr_client::{ChangeList, ChecksView, ChecksWant, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
@@ -44,6 +44,7 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use crate::model::review::PanelTab;
 use crate::model::review::changes::Grouping;
 use crate::model::review::files::FileTree;
+use crate::model::review::want::checks_want;
 use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -235,7 +236,28 @@ struct Follows {
     changes: Option<(Followed, Task<()>)>,
     files: Option<Task<()>>,
     review: Option<Task<()>>,
-    checks: Option<Task<()>>,
+    checks: Option<ChecksFollow>,
+}
+
+/// The Checks feed's task and the want it opens and reopens with, shared
+/// so a change of want reaches a reconnect too.
+struct ChecksFollow {
+    want: std::sync::Arc<std::sync::Mutex<ChecksWant>>,
+    _task: Task<()>,
+}
+
+impl ChecksFollow {
+    /// The want the feed carries now.
+    fn current(&self) -> ChecksWant {
+        current_want(&self.want)
+    }
+}
+
+/// The want held in `shared`; every want when its lock was poisoned.
+fn current_want(shared: &std::sync::Mutex<ChecksWant>) -> ChecksWant {
+    shared
+        .lock()
+        .map_or_else(|_| ChecksWant::default(), |want| *want)
 }
 
 /// Why the last merge couldn't be prepared, and the command it asks the
@@ -266,6 +288,9 @@ pub(crate) struct ReviewState {
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
+    /// The Workspace and window state the daemon knows of; a new
+    /// connection starts at none shown and the window inactive.
+    visibility_sent: Option<(Option<WorkspaceId>, bool)>,
     prefs: Prefs,
     drafts: HashMap<WorkspaceId, PrDraft>,
     /// The document the code surface's commands act on: the last one
@@ -317,6 +342,7 @@ impl ReviewState {
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
+            visibility_sent: Some((None, false)),
             prefs: Prefs::default(),
             drafts: HashMap::new(),
             active: None,
@@ -618,7 +644,11 @@ impl ReviewState {
                 .as_ref()
                 .is_some_and(|(followed, _)| *followed == (view.source, view.worktree))
                 || self.follows.review.is_none()
-                || self.follows.checks.is_none()
+                || self
+                    .follows
+                    .checks
+                    .as_ref()
+                    .is_none_or(|follow| follow.current() != checks_want(view.tab))
                 || (view.tab == PanelTab::AllFiles) != self.follows.files.is_some()
         };
         self.views
@@ -651,6 +681,7 @@ impl ReviewState {
             self.drafts.retain(|id, _| kept(id));
             cx.notify();
         }
+        self.report_visibility(cx);
         let Some(workspace) = workspace else {
             return;
         };
@@ -670,7 +701,7 @@ impl ReviewState {
             });
         self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
-        self.follow_checks(workspace, true, cx);
+        self.follow_checks(workspace, checks_want(tab), cx);
         self.follow_files(workspace, tab == PanelTab::AllFiles, cx);
     }
 

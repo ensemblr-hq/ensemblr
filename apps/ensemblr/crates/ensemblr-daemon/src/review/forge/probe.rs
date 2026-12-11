@@ -1,0 +1,429 @@
+//! The cheap requests between a pull request's full refreshes, and the timer
+//! that sends them (ADR 0241). A repository probe asks for the Project's
+//! recently updated pull requests every [`REPO_PROBE`]; a Workspace probe
+//! asks about its pull request and its head commit's checks every
+//! [`CHECKS_PROBE`] while they run (and every [`SHOWN_PROBE`] on screen).
+//! Each is conditional where the forge allows it, so an unchanged answer
+//! costs no rate limit. A probe that sees a change pokes the Workspace whose
+//! branch it is, which refreshes in full; it never changes a snapshot
+//! itself. Each host's budget stretches the intervals and its rate floor
+//! pauses them.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Weak};
+
+use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::review::pr::{self, PrState};
+use ensemblr_core::{ProjectId, WorkspaceId};
+use tokio::time::Instant;
+
+use super::github::probe as github;
+use super::lanes::Lane;
+use super::monitor::{CHECKS_PROBE, Inner, PROBE_TICK, REPO_PROBE, SHOWN_PROBE, State};
+use crate::forge::api::ApiAnswer;
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// One probe the timer has decided to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Job {
+    /// A Project's recently updated pull requests.
+    Repo {
+        /// The Project.
+        project: ProjectId,
+        /// Its repository.
+        forge: ForgeRepo,
+    },
+    /// One Workspace's pull request and head commit.
+    Workspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// Its repository.
+        forge: ForgeRepo,
+        /// Its pull request's number.
+        number: u64,
+        /// The commit whose checks are asked about.
+        sha: String,
+        /// The pull request itself is asked about: an active window shows it.
+        pull: bool,
+        /// Its checks are asked about: they run, or the head is awaited.
+        checks: bool,
+        /// The head asked about is the one just pushed.
+        awaiting: bool,
+    },
+}
+
+/// What a probe asks the monitor to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Effect {
+    /// Refresh this Workspace now.
+    Poke(WorkspaceId),
+    /// This Project's base branch moved: a pull request merged into it.
+    BaseMoved(ProjectId, String),
+}
+
+/// The probe timer: every [`PROBE_TICK`], sends the probes that are due.
+pub(super) async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
+    let mut ticker = tokio::time::interval(PROBE_TICK);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticker.tick().await;
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let jobs = plan(&inner, Instant::now(), chrono::Utc::now().timestamp_millis());
+        for job in jobs {
+            let shared = Arc::clone(&shared);
+            tokio::spawn(async move { execute(&shared, job).await });
+        }
+    }
+}
+
+/// The probes due at `now` (`now_ms` since the Unix epoch), each admitted by
+/// its host's budget and marked as running.
+pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
+    let shown = inner.shown_workspaces();
+    let mut state = lock(&inner.state);
+    let State {
+        watched, projects, ..
+    } = &mut *state;
+    let mut jobs = Vec::new();
+    let mut repos: Vec<(ProjectId, ForgeRepo)> = Vec::new();
+    for watched in watched.values() {
+        let Some(scope) = &watched.scope else {
+            continue;
+        };
+        let Some(forge) = &scope.forge else {
+            continue;
+        };
+        let facts = watched.tier_facts((true, scope.upstream, scope.archived), now_ms);
+        if pr::tier(&facts).is_some() && !repos.iter().any(|(project, _)| *project == scope.project)
+        {
+            repos.push((scope.project, forge.clone()));
+        }
+    }
+    for (project, forge) in repos {
+        let probe = projects.entry(project).or_default();
+        if probe.in_flight || probe.at.is_some_and(|at| now.saturating_duration_since(at) < REPO_PROBE)
+        {
+            continue;
+        }
+        if admit(inner, &forge, now, 1) {
+            probe.at = Some(now);
+            probe.in_flight = true;
+            jobs.push(Job::Repo { project, forge });
+        }
+    }
+    for (workspace, watched) in watched.iter_mut() {
+        let (Some(scope), Some(snapshot)) = (&watched.scope, &watched.stored.snapshot) else {
+            continue;
+        };
+        let Some(forge) = scope.forge.clone() else {
+            continue;
+        };
+        if !matches!(snapshot.state, PrState::Open | PrState::Draft)
+            || watched.probe.in_flight
+            || scope.archived
+        {
+            continue;
+        }
+        let pull = shown.contains(workspace);
+        let awaiting = watched.awaiting_head(now_ms);
+        let checks = watched.checking(now_ms);
+        let interval = if pull { SHOWN_PROBE } else { CHECKS_PROBE };
+        if !(pull || checks)
+            || watched
+                .probe
+                .at
+                .is_some_and(|at| now.saturating_duration_since(at) < interval)
+        {
+            continue;
+        }
+        let cost = u32::from(pull) + if checks { 2 } else { 0 };
+        if admit(inner, &forge, now, cost) {
+            watched.probe.at = Some(now);
+            watched.probe.in_flight = true;
+            jobs.push(Job::Workspace {
+                workspace: *workspace,
+                forge,
+                number: snapshot.pr.number,
+                sha: awaiting.unwrap_or(snapshot.head).to_string(),
+                pull,
+                checks,
+                awaiting: awaiting.is_some(),
+            });
+        }
+    }
+    jobs
+}
+
+/// Whether `forge`'s host's budget admits `requests` more at `now`.
+fn admit(inner: &Inner, forge: &ForgeRepo, now: Instant, requests: u32) -> bool {
+    let host = inner.lanes.of(forge.forge, &forge.host);
+    let admitted = lock(&host.budget).admit(now, requests);
+    admitted
+}
+
+/// Sends `job`, then applies what it found and frees it to run again.
+async fn execute(shared: &Arc<Shared>, job: Job) {
+    let inner = &shared.review.forge.inner;
+    let effects = match &job {
+        Job::Repo { project, forge } => repo_probe(shared, *project, forge).await,
+        Job::Workspace { .. } => workspace_probe(shared, &job).await,
+    };
+    match &job {
+        Job::Repo { project, .. } => {
+            if let Some(probe) = lock(&inner.state).projects.get_mut(project) {
+                probe.in_flight = false;
+            }
+        }
+        Job::Workspace { workspace, .. } => {
+            inner.with(*workspace, |watched| watched.probe.in_flight = false);
+        }
+    }
+    for effect in effects {
+        match effect {
+            Effect::Poke(workspace) => inner.poke(workspace),
+            Effect::BaseMoved(project, base) => super::base_moved(shared, project, &base),
+        }
+    }
+}
+
+/// One `api` request of a probe, through a lane of the host and noted by its
+/// budget; `None` when the forge couldn't be asked or has no probe yet.
+async fn call(
+    shared: &Shared,
+    forge: &ForgeRepo,
+    lane: Lane,
+    path: &str,
+    etag: Option<&str>,
+) -> Option<ApiAnswer> {
+    let inner = &shared.review.forge.inner;
+    let permit = inner.lanes.lane(forge.forge, &forge.host, lane).await;
+    let answer = match forge.forge {
+        Forge::Github => crate::gh::api(&shared.config, None, "GET", path, etag).await,
+        Forge::Gitlab => return None, // shortcut: GitLab's probes are phase 28's; the scheduler, budget and `ApiAnswer` are ready for them
+    };
+    drop(permit);
+    let host = inner.lanes.of(forge.forge, &forge.host);
+    match answer {
+        Ok(answer) => {
+            lock(&host.budget).note(
+                &answer.rate,
+                answer.rate_limited(),
+                Instant::now(),
+                chrono::Utc::now().timestamp(),
+            );
+            Some(answer)
+        }
+        Err(failure) => {
+            tracing::debug!(%failure, path, "a probe failed");
+            None
+        }
+    }
+}
+
+/// The Project's repository probe: which Workspaces' pull requests differ
+/// from their snapshots, and whether a pull request merged since the last
+/// one.
+async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> Vec<Effect> {
+    let inner = &shared.review.forge.inner;
+    let path = github::pulls_path(forge);
+    let etag = lock(&inner.state)
+        .projects
+        .get(&project)
+        .and_then(|probe| probe.etag.clone());
+    let Some(answer) = call(shared, forge, Lane::Background, &path, etag.as_deref()).await else {
+        return Vec::new();
+    };
+    if !answer.ok() {
+        return Vec::new();
+    }
+    let Some(pulls) = github::pulls(&answer.body) else {
+        return Vec::new();
+    };
+    let mut state = lock(&inner.state);
+    let State {
+        watched, projects, ..
+    } = &mut *state;
+    let probe = projects.entry(project).or_default();
+    probe.etag = answer.etag;
+    let merged: HashSet<u64> = pulls
+        .iter()
+        .filter(|probed| probed.standing == github::Standing::Merged)
+        .map(|probed| probed.number)
+        .collect();
+    let mut effects = Vec::new();
+    if let Some(seen) = &probe.merged {
+        let mut moved: Vec<&github::Probed> = pulls
+            .iter()
+            .filter(|probed| merged.contains(&probed.number) && !seen.contains(&probed.number))
+            .collect();
+        moved.dedup_by(|one, two| one.base_ref == two.base_ref);
+        effects.extend(
+            moved
+                .into_iter()
+                .map(|probed| Effect::BaseMoved(project, probed.base_ref.clone())),
+        );
+    }
+    probe.merged = Some(merged);
+    for probed in &pulls {
+        let version = probed.version();
+        for (workspace, watched) in watched.iter() {
+            let ours = watched
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.project == project && scope.branch.as_str() == probed.head_ref);
+            let differs = watched
+                .stored
+                .snapshot
+                .as_ref()
+                .is_none_or(|snapshot| !probed.matches(snapshot));
+            if ours && differs && probe.poked.get(workspace) != Some(&version) {
+                probe.poked.insert(*workspace, version.clone());
+                effects.push(Effect::Poke(*workspace));
+            }
+        }
+    }
+    effects
+}
+
+/// One Workspace's probe: its pull request while an active window shows it,
+/// and its head commit's checks while they run.
+async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
+    let Job::Workspace {
+        workspace,
+        forge,
+        number,
+        sha,
+        pull,
+        checks,
+        awaiting,
+    } = job
+    else {
+        return Vec::new();
+    };
+    let mut poke = false;
+    if *pull {
+        poke |= pull_probe(shared, *workspace, forge, *number).await;
+    }
+    if *checks {
+        poke |= checks_probe(shared, *workspace, forge, sha, *awaiting).await;
+    }
+    if poke {
+        vec![Effect::Poke(*workspace)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Asks about `workspace`'s pull request, conditionally; whether it differs
+/// from the snapshot and wasn't poked for already.
+async fn pull_probe(shared: &Shared, workspace: WorkspaceId, forge: &ForgeRepo, number: u64) -> bool {
+    let inner = &shared.review.forge.inner;
+    let path = github::pull_path(forge, number);
+    let etag = inner.with(workspace, |watched| watched.probe.etags.get(&path).cloned());
+    let Some(answer) = call(shared, forge, Lane::Interactive, &path, etag.as_deref()).await else {
+        return false;
+    };
+    if !answer.ok() {
+        return false;
+    }
+    let Some(probed) = github::pull(&answer.body) else {
+        return false;
+    };
+    inner.with(workspace, |watched| {
+        if let Some(etag) = answer.etag {
+            watched.probe.etags.insert(path, etag);
+        }
+        let version = probed.version();
+        let differs = watched
+            .stored
+            .snapshot
+            .as_ref()
+            .is_none_or(|snapshot| !probed.matches(snapshot));
+        let fresh = watched.probe.poked.as_deref() != Some(&version);
+        if differs && fresh {
+            watched.probe.poked = Some(version);
+        }
+        differs && fresh
+    })
+}
+
+/// Asks about the checks of commit `sha`, conditionally; whether they
+/// changed since the last probe, finished while the snapshot says they run,
+/// or (with `awaiting`) appeared for the pushed head.
+async fn checks_probe(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    forge: &ForgeRepo,
+    sha: &str,
+    awaiting: bool,
+) -> bool {
+    let inner = &shared.review.forge.inner;
+    let suites_path = github::suites_path(forge, sha);
+    let status_path = github::status_path(forge, sha);
+    let (suites_etag, status_etag) = inner.with(workspace, |watched| {
+        (
+            watched.probe.etags.get(&suites_path).cloned(),
+            watched.probe.etags.get(&status_path).cloned(),
+        )
+    });
+    let suites = call(shared, forge, Lane::Background, &suites_path, suites_etag.as_deref()).await;
+    let status = call(shared, forge, Lane::Background, &status_path, status_etag.as_deref()).await;
+    let read = |answer: &Option<ApiAnswer>, parse: fn(&[u8]) -> Option<github::Checks>| {
+        answer
+            .as_ref()
+            .filter(|answer| answer.ok())
+            .and_then(|answer| parse(&answer.body))
+    };
+    let (suites_read, status_read) = (
+        read(&suites, github::suites),
+        read(&status, github::status),
+    );
+    let changed_known = [(&suites, &suites_etag), (&status, &status_etag)]
+        .iter()
+        .any(|(answer, before)| answer.as_ref().is_some_and(ApiAnswer::ok) && before.is_some());
+    let pending = suites_read.is_some_and(|read| read.pending)
+        || status_read.is_some_and(|read| read.pending);
+    let appeared = suites_read.is_some_and(|read| read.suites > 0);
+    inner.with(workspace, |watched| {
+        for (path, answer) in [(suites_path, &suites), (status_path, &status)] {
+            if let Some(etag) = answer
+                .as_ref()
+                .filter(|answer| answer.ok())
+                .and_then(|answer| answer.etag.clone())
+            {
+                watched.probe.etags.insert(path, etag);
+            }
+        }
+        let tag = |answer: &Option<ApiAnswer>| {
+            answer
+                .as_ref()
+                .and_then(|answer| answer.etag.clone())
+                .unwrap_or_default()
+        };
+        let version = format!(
+            "checks:{sha}:{}:{}:{pending}:{appeared}",
+            tag(&suites),
+            tag(&status)
+        );
+        let snapshot_running = watched
+            .stored
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.checks.iter().any(|check| check.state == pr::CheckState::Pending));
+        let wanted = if awaiting {
+            appeared
+        } else if changed_known {
+            true
+        } else {
+            snapshot_running && !pending && (suites_read.is_some() || status_read.is_some())
+        };
+        let fresh = watched.probe.poked.as_deref() != Some(&version);
+        if wanted && fresh {
+            watched.probe.poked = Some(version);
+        }
+        wanted && fresh
+    })
+}

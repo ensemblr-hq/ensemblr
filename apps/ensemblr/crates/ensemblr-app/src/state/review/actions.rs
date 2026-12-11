@@ -489,19 +489,24 @@ impl ReviewState {
         );
     }
 
-    /// The window became active, showing the Workspace on screen: a hint
-    /// for the daemon to refresh its pull request.
-    pub(crate) fn app_focused(&self, cx: &mut Context<'_, Self>) {
+    /// Tells the daemon which Workspace the window shows and whether the
+    /// window is active, unless it was told that already.
+    pub(crate) fn report_visibility(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let workspace = self.shown.workspace;
+        let active = app.window_active;
+        if self.visibility_sent == Some((workspace, active)) {
+            return;
+        }
         let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
         let (Some(client), Some(io)) = (client.cloned(), app.io()) else {
             return;
         };
+        self.visibility_sent = Some((workspace, active));
         // `run` spawns at once and a dropped tokio handle doesn't cancel.
         drop(io.run(async move {
-            if let Err(error) = client.app_focused(workspace).await {
-                tracing::debug!(%error, "the daemon didn't take the focus hint");
+            if let Err(error) = client.app_visibility(workspace, active).await {
+                tracing::debug!(%error, "the daemon didn't take the visibility hint");
             }
         }));
     }
