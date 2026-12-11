@@ -15,6 +15,13 @@
 )]
 #[path = "support/review.rs"]
 mod review_support;
+
+#[allow(
+    dead_code,
+    reason = "each review test binary uses different fixture operations"
+)]
+#[path = "support/gitlab_review.rs"]
+mod gitlab_review;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -179,111 +186,155 @@ async fn an_issue_done_already_is_left_alone() {
 
 #[tokio::test]
 async fn a_dirty_root_on_the_base_blocks_the_fast_forward() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, head) = merged_on_github(&fixture, &daemon, SourceRequest::DefaultBranch).await;
-    git(&fixture.root, &["checkout", "--quiet", "main"]);
-    std::fs::write(fixture.root.join("README.md"), "mine\n").unwrap();
-    let before = git_out(&fixture.root, &["rev-parse", "main"]);
+    for case in gitlab_review::CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (workspace, head) =
+            merged_on_forge(case, &fixture, &daemon, SourceRequest::DefaultBranch).await;
+        git(&fixture.root, &["checkout", "--quiet", "main"]);
+        std::fs::write(fixture.root.join("README.md"), "mine\n").unwrap();
+        let before = git_out(&fixture.root, &["rev-parse", "main"]);
 
-    let base = base_after_merge(&daemon, workspace, head).await;
+        let base = base_after_merge(&daemon, workspace, head).await;
 
-    assert!(
-        matches!(base, LocalBaseSync::Blocked { detail: Some(_) }),
-        "{base:?}"
-    );
-    assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+        assert!(
+            matches!(base, LocalBaseSync::Blocked { detail: Some(_) }),
+            "{base:?}"
+        );
+        assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+    }
 }
 
 #[tokio::test]
 async fn a_clean_root_on_the_base_fast_forwards_with_merge_ff_only() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, head) = merged_on_github(&fixture, &daemon, SourceRequest::DefaultBranch).await;
-    git(&fixture.root, &["checkout", "--quiet", "main"]);
+    for case in gitlab_review::CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (workspace, head) =
+            merged_on_forge(case, &fixture, &daemon, SourceRequest::DefaultBranch).await;
+        git(&fixture.root, &["checkout", "--quiet", "main"]);
 
-    let base = base_after_merge(&daemon, workspace, head).await;
+        let base = base_after_merge(&daemon, workspace, head).await;
 
-    assert_eq!(base, LocalBaseSync::FastForwarded);
-    assert_eq!(
-        std::fs::read_to_string(fixture.root.join("README.md")).unwrap(),
-        "demo, merged\n"
-    );
+        assert_eq!(base, LocalBaseSync::FastForwarded);
+        assert_eq!(
+            std::fs::read_to_string(fixture.root.join("README.md")).unwrap(),
+            "demo, merged\n"
+        );
+    }
 }
 
 #[tokio::test]
 async fn a_base_checked_out_in_another_worktree_is_left_alone() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, head) = merged_on_github(&fixture, &daemon, SourceRequest::DefaultBranch).await;
-    let other = fixture.temp.path().join("other");
-    git(
-        &fixture.root,
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            other.to_str().unwrap(),
-            "main",
-        ],
-    );
-    let before = git_out(&fixture.root, &["rev-parse", "main"]);
+    for case in gitlab_review::CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (workspace, head) =
+            merged_on_forge(case, &fixture, &daemon, SourceRequest::DefaultBranch).await;
+        let other = fixture.temp.path().join("other");
+        git(
+            &fixture.root,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                other.to_str().unwrap(),
+                "main",
+            ],
+        );
+        let before = git_out(&fixture.root, &["rev-parse", "main"]);
 
-    let base = base_after_merge(&daemon, workspace, head).await;
+        let base = base_after_merge(&daemon, workspace, head).await;
 
-    assert_eq!(base, LocalBaseSync::CheckedOutElsewhere);
-    assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+        assert_eq!(base, LocalBaseSync::CheckedOutElsewhere);
+        assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+    }
 }
 
 #[tokio::test]
 async fn a_base_with_commits_of_its_own_is_never_touched() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, head) = merged_on_github(&fixture, &daemon, SourceRequest::DefaultBranch).await;
-    git(&fixture.root, &["checkout", "--quiet", "main"]);
-    commit(&fixture.root, "local.txt");
-    git(&fixture.root, &["checkout", "--quiet", "work"]);
-    let before = git_out(&fixture.root, &["rev-parse", "main"]);
+    for case in gitlab_review::CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (workspace, head) =
+            merged_on_forge(case, &fixture, &daemon, SourceRequest::DefaultBranch).await;
+        git(&fixture.root, &["checkout", "--quiet", "main"]);
+        commit(&fixture.root, "local.txt");
+        git(&fixture.root, &["checkout", "--quiet", "work"]);
+        let before = git_out(&fixture.root, &["rev-parse", "main"]);
 
-    let base = base_after_merge(&daemon, workspace, head).await;
+        let base = base_after_merge(&daemon, workspace, head).await;
 
-    assert_eq!(base, LocalBaseSync::Diverged);
-    assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+        assert_eq!(base, LocalBaseSync::Diverged);
+        assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), before);
+    }
 }
 
 #[tokio::test]
 async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
-    let fixture = Fixture::new();
-    config_json(
-        &fixture,
-        r#"{"app":{"git":{"archiveAfterMerge":true,"deleteLocalBranchOnArchive":true}},"repositoryDefaults":{"updateBaseAfterMerge":false}}"#,
-    );
-    let daemon = fixture.open();
-    let source = SourceRequest::Branch {
-        name: "feature".to_owned(),
-        duplicate: false,
-    };
-    let (workspace, head) = merged_on_github(&fixture, &daemon, source).await;
+    for case in gitlab_review::CASES {
+        let fixture = Fixture::new();
+        config_json(
+            &fixture,
+            r#"{"app":{"git":{"archiveAfterMerge":true,"deleteLocalBranchOnArchive":true}},"repositoryDefaults":{"updateBaseAfterMerge":false}}"#,
+        );
+        let daemon = case.open(&fixture);
+        let source = SourceRequest::Branch {
+            name: "feature".to_owned(),
+            duplicate: false,
+        };
+        let (workspace, head) = merged_on_forge(case, &fixture, &daemon, source).await;
 
-    let merged = review(&daemon, merge(workspace, head)).await;
+        let merged = review(&daemon, merge(workspace, head)).await;
 
-    assert_eq!(
-        merged,
-        Ok(ReviewResponse::Merged {
-            outcome: MergeOutcome::Merged {
-                number: NUMBER,
-                issue: IssueCloseOut::NoLinkedIssue,
-                base: LocalBaseSync::Disabled,
-                archived: true,
-            }
-        })
-    );
-    assert_eq!(
-        summary(&daemon, workspace).await.lifecycle,
-        Lifecycle::Archived
-    );
-    assert!(git_ok(
-        &fixture.root,
-        &["rev-parse", "--verify", "refs/heads/feature"]
-    ));
+        assert_eq!(
+            merged,
+            Ok(ReviewResponse::Merged {
+                outcome: MergeOutcome::Merged {
+                    number: NUMBER,
+                    issue: IssueCloseOut::NoLinkedIssue,
+                    base: LocalBaseSync::Disabled,
+                    archived: true,
+                }
+            })
+        );
+        assert_eq!(
+            summary(&daemon, workspace).await.lifecycle,
+            Lifecycle::Archived
+        );
+        assert!(git_ok(
+            &fixture.root,
+            &["rev-parse", "--verify", "refs/heads/feature"]
+        ));
+    }
+}
+
+/// Opens and records the request on `case`, pushes a remote base update, and returns its Workspace and head.
+async fn merged_on_forge(
+    case: gitlab_review::Case,
+    fixture: &Fixture,
+    daemon: &InProcess,
+    source: SourceRequest,
+) -> (ensemblr_core::WorkspaceId, CommitId) {
+    let (created, worktree) = workspace(daemon, fixture, source).await;
+    let head = commit(&worktree, "login.rs");
+    review(
+        daemon,
+        ReviewRequest::Push {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    case.request(fixture, created.branch.as_str(), &head, false, false);
+    ask(
+        daemon,
+        ReviewRequest::RefreshPullRequest {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    merge_on_github(fixture);
+    (created.id, CommitId::from_str(&head).unwrap())
 }

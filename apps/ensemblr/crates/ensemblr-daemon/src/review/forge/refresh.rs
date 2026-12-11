@@ -8,7 +8,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
+use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::merge::MergeOrigin;
 use ensemblr_core::review::pr::{self, Carried, ForgeThread, Mergeable, PrSnapshot};
@@ -243,6 +243,35 @@ async fn held<T>(shared: &Shared, repo: &Repo, lane: Lane, call: impl Future<Out
     call.await
 }
 
+/// Saves newly observed GitLab endpoint capabilities for `repo` in `shared` and `facts`' project.
+fn save_capabilities(shared: &Shared, facts: &Facts, repo: &Repo) {
+    if repo.forge.forge != Forge::Gitlab {
+        return;
+    }
+    let capabilities = super::gitlab::fetch::capabilities(&shared.config, repo);
+    if capabilities == repo.capabilities {
+        return;
+    }
+    let updated = Repo {
+        capabilities,
+        ..repo.clone()
+    };
+    store::put_repo(shared, facts.project, &updated, facts::now());
+    let mut state = lock(&shared.review.forge.inner.state);
+    if let Some(Known::Forge { repo: known, asked }) = state.repos.get(&facts.project)
+        && known.forge == repo.forge
+    {
+        let asked = asked.clone();
+        state.repos.insert(
+            facts.project,
+            Known::Forge {
+                repo: updated,
+                asked,
+            },
+        );
+    }
+}
+
 /// Fetches the pull request for `facts` using `shared`, reads required checks
 /// when `required` is set, and the threads and the deployment when a
 /// follower of the Checks feed wants them. Every call after the pull request
@@ -259,14 +288,15 @@ async fn fetch_all(
 ) -> Result<Fetched, Failure> {
     let config = &shared.config;
     let repo = repo(shared, facts).await?;
-    let Some(mut snapshot) = held(
+    let snapshot = held(
         shared,
         &repo,
         lane,
         fetch::pr_view(config, &facts.worktree, &repo, &facts.branch),
     )
-    .await?
-    else {
+    .await;
+    save_capabilities(shared, facts, &repo);
+    let Some(mut snapshot) = snapshot? else {
         return Ok(Fetched::default());
     };
     let number = snapshot.pr.number;
@@ -330,6 +360,7 @@ async fn fetch_all(
             }
         },
     );
+    save_capabilities(shared, facts, &repo);
     snapshot.checks = checks?;
     if let Some(names) = required_names {
         let names: Vec<String> = names?.into_iter().map(|check| check.name).collect();

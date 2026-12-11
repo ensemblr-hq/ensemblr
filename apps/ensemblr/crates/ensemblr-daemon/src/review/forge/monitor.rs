@@ -178,6 +178,8 @@ pub(super) struct WatchProbe {
 /// One Project's repository probe.
 #[derive(Debug, Default)]
 pub(super) struct ProjectProbe {
+    /// Last successful repository probe, as Unix seconds, for GitLab's overlap window.
+    pub(super) last_successful: Option<i64>,
     /// The pull request list's `ETag`.
     pub(super) etag: Option<String>,
     /// When the probe last started.

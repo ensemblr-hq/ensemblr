@@ -1,0 +1,6 @@
+{
+  "id": 1,
+  "name": "preview",
+  "external_url": "https://preview.example.test",
+  "state": "stopped"
+}

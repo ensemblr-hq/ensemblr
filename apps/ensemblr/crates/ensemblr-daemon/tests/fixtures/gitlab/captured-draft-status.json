@@ -1,0 +1,9 @@
+{
+  "state": "opened",
+  "draft": true,
+  "merge_status": "can_be_merged",
+  "detailed_merge_status": "draft_status",
+  "has_conflicts": false,
+  "blocking_discussions_resolved": true,
+  "merge_when_pipeline_succeeds": false
+}

@@ -12,6 +12,7 @@
 
 mod base_sync;
 mod close_out;
+mod gitlab;
 mod preview;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,7 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
 pub(crate) struct GithubIssueCloser;
 
 impl LinkedIssueCloser for GithubIssueCloser {
+    /// Completes `issue` through `shared` and returns the close-out outcome.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
         Box::pin(close_github_issue(&shared.config, issue))
     }
@@ -82,11 +84,12 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
-        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None, // shortcut: closing a GitLab issue at close-out is phase 28 (P2)
+        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }
 
+/// Closes the linked `issue` through `config`; returns the recorded issue outcome.
 async fn close_github_issue(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
     let Some((slug, number)) = issue_of(issue) else {
         tracing::warn!(url = %issue.url, "the linked issue isn't a GitHub issue's page");
@@ -131,6 +134,8 @@ pub(crate) struct Merges {
     pub(crate) github: Arc<dyn LinkedIssueCloser>,
     /// Completes any other tracker's issue (Linear's, phase 14).
     pub(crate) linear: Arc<dyn LinkedIssueCloser>,
+    /// Completes a GitLab issue.
+    gitlab: Arc<dyn LinkedIssueCloser>,
     /// Each close-out started, by Workspace and pull request: its outcome
     /// once it has one.
     closing: Mutex<Closings>,
@@ -143,10 +148,11 @@ pub(crate) struct Merges {
 }
 
 impl Merges {
-    /// The production ports.
+    /// Returns the production linked-issue ports with empty close-out and merge state.
     pub(crate) fn new() -> Self {
         Self {
             github: Arc::new(GithubIssueCloser),
+            gitlab: Arc::new(gitlab::GitlabIssueCloser),
             linear: Arc::new(crate::integrations::linear::Closer),
             closing: Mutex::default(),
             merging: Mutex::default(),
@@ -155,7 +161,7 @@ impl Merges {
         }
     }
 
-    /// The port for `issue`'s tracker.
+    /// Returns the close-out port selected by `issue`'s tracker from this registry.
     fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
         let github = matches!(issue.tracker, Tracker::Github { .. });
         #[cfg(test)]
@@ -166,7 +172,9 @@ impl Merges {
                 doubled_linear
             };
         }
-        if github {
+        if matches!(issue.tracker, Tracker::Gitlab { .. }) {
+            Arc::clone(&self.gitlab)
+        } else if github {
             Arc::clone(&self.github)
         } else {
             Arc::clone(&self.linear)
@@ -218,7 +226,13 @@ pub(crate) async fn merge(
     if matches!(snapshot.state, PrState::Merged { .. }) {
         return Ok(merged(shared, workspace, number, origin).await);
     }
-    let admin = refuse(&snapshot, override_checks, expected_head)?;
+    let gitlab = repo.forge.forge == ensemblr_core::forge::Forge::Gitlab;
+    if gitlab && method == MergeMethod::Rebase {
+        return Err(Failure::Review(ReviewFailure::MergeRefused {
+            reason: MergeRefusal::Policy,
+        }));
+    }
+    let admin = refuse(&snapshot, override_checks && !gitlab, expected_head)?;
     lock(&shared.review.merge.merging).insert(workspace, origin);
     let outcome = run_merge(shared, (&facts, &repo), &snapshot, method, admin, origin).await;
     lock(&shared.review.merge.merging).remove(&workspace);
@@ -265,8 +279,13 @@ fn refuse(
     Ok(checks_block)
 }
 
-/// Runs `gh pr merge` and reads the pull request again: merged, it is
-/// closed out; still open, a queue took it.
+/// Merges `snapshot` in `(facts, repo)` through `shared` with `method` and
+/// GitHub-only `admin`, attributing close-out to `origin`.
+/// Returns the merged close-out outcome or Queued when the forge keeps it open.
+///
+/// # Errors
+///
+/// Returns the forge's refusal, a stale head, or a failed follow-up read.
 async fn run_merge(
     shared: &Arc<Shared>,
     (facts, repo): (&facts::Facts, &forge::store::Repo),
@@ -280,7 +299,26 @@ async fn run_merge(
     let pr = (number, snapshot.head);
     let ran = forge::pr_merge(&shared.config, &facts.worktree, repo, pr, method, admin).await?;
     if !ran.succeeded() {
-        return Err(refusal(shared, workspace, snapshot, &ran).await);
+        return Err(if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab {
+            gitlab::refusal(shared, workspace, snapshot, ran.status).await
+        } else {
+            refusal(shared, workspace, snapshot, &ran).await
+        });
+    }
+    if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
+        && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
+            .is_ok_and(|mr| mr["state"] == "merged")
+    {
+        if let Err(failure) = forge::refresh(shared, workspace, false).await {
+            tracing::debug!(%failure, "the refresh after the GitLab merge failed");
+        }
+        return Ok(merged(shared, workspace, number, origin).await);
+    }
+    if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
+        && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
+            .is_ok_and(|mr| mr["state"] == "opened")
+    {
+        return Ok(MergeOutcome::Queued { number });
     }
     for attempt in 0..2 {
         if attempt > 0 {
