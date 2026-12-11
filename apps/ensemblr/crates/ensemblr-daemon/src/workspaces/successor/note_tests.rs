@@ -23,8 +23,19 @@ fn owned(fixture: &Fixture) -> BranchName {
         .unwrap()
 }
 
-/// What `session`'s next turn is told before the user's prompt.
+/// What `session`'s next turn is told before the user's prompt, the turn
+/// reaching the Harness: the Session is then marked told, as the actor does
+/// once a send succeeds.
 fn said(fixture: &Fixture, session: SessionId) -> String {
+    let turn = preamble(&fixture.shared, session, None);
+    if let Some(workspace) = turn.continued {
+        fixture.shared.agent.continued.told(workspace, session);
+    }
+    turn.text.unwrap_or_default()
+}
+
+/// What `session`'s next turn is told when the send fails: nothing is marked.
+fn said_undelivered(fixture: &Fixture, session: SessionId) -> String {
     preamble(&fixture.shared, session, None)
         .text
         .unwrap_or_default()
@@ -89,6 +100,17 @@ async fn a_continued_workspaces_next_turn_carries_the_note_once_per_session() {
         said(&fixture, second).contains("#112"),
         "another Session is told too"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_fails_to_send_leaves_the_note_for_the_next_one() {
+    let fixture = Fixture::new().await;
+    let session = root(&fixture);
+    continued(&fixture, 112);
+
+    assert!(said_undelivered(&fixture, session).contains("#112"));
+    assert!(said(&fixture, session).contains("#112"), "told again");
+    assert_eq!(said(&fixture, session), "", "and then once");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -643,3 +643,4 @@ deny	glab api projects/1/variables	glab: api on variables prints secrets
 deny	glab api groups/9/variables --paginate	glab: api on a group's variables
 deny	glab api projects/1/access_tokens	glab: api on access tokens
 deny	glab api projects/1/pipelines/5/variables	glab: api on a pipeline's variables
+deny	glab api projects/1/pipeline_schedules/2	glab: api on a pipeline schedule prints its variables

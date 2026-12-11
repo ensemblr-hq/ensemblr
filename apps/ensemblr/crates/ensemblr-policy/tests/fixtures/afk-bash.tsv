@@ -115,6 +115,25 @@ deny	glab api https://git.example.test/api/v4/projects/1/merge_requests/7/merge	
 deny	glab api graphql -f query='mutation { mergeRequestAccept(input: {}) { x } }'	the GraphQL merge
 deny	glab api graphql -f query='mutation { discussionToggleResolve(input: {}) { x } }'	resolves a discussion
 deny	glab api graphql -f query='mutation { createNote(input: {}) { x } }'	comments
+deny	glab api projects/1/pipeline_schedules/2	REST on a pipeline schedule, whose variables are values
+deny	glab api -X PUT projects/1/merge_requests/7 --input close.json	a body from a file can close the merge request
+deny	glab api -X PUT projects/1/merge_requests/7 -F description=@body.md	a field from a file is not checked
+deny	glab api graphql -F query=@m.graphql	a GraphQL query from a file
+deny	glab api graphql --input q.json	a GraphQL body from a file
+deny	glab api graphql -f query='mutation { mergeRequestUpdate(input: {}) { x } }'	updates or closes through GraphQL
+deny	glab alias set mrm 'mr merge'	an alias can hide a denied command
+deny	glab alias import aliases.yml	imports aliases
+deny	gh alias set pm 'pr merge'	an alias can hide a denied command
+deny	gh alias import aliases.yml	imports aliases
+deny	gh api -X PATCH repos/o/r/pulls/7 -f state=closed	closes through the REST update
+deny	gh api repos/o/r/pulls/7 -f state=closed	a field makes it a write
+deny	gh api -X PATCH repos/o/r/pulls/7 --input close.json	a body from a file can close it
+deny	gh api repos/o/r/pulls/7 -F body=@b.md	a field from a file is not checked
+allow	gh api repos/o/r/pulls/7 --jq .state	reading the state
+allow	gh api -X GET repos/o/r/pulls/7 -f state=open	an explicit GET takes a query parameter
+allow	gh api -X PATCH repos/o/r/pulls/7 -f title=x	editing the title
+allow	gh api repos/o/r/pulls?state=open	listing pull requests
+allow	glab alias list	reading the aliases
 deny	glab variable list	prints variables
 deny	glab variable get API_KEY	prints a variable
 deny	glab variable export	prints all variables

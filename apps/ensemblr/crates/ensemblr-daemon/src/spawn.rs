@@ -6,8 +6,9 @@
 //!
 //! Every child loses every inherited `ENSEMBLR_*` variable, Ensemblr 0.2's
 //! control token among them, gets the daemon's `PATH`, the login shell's SSH
-//! agent and forge variables ([`adopt_login_environment`], ADR 0240), and
-//! can't stop to ask for a password. The rest of the environment passes through, because commands
+//! agent and, for [`command`] only, the login shell's forge variables
+//! ([`adopt_login_environment`], ADR 0240), and can't stop to ask for a
+//! password. The rest of the environment passes through, because commands
 //! such as `nix develop` need it. A Workspace's processes get
 //! `ensemblr_core::env::workspace_env` on top.
 
@@ -46,8 +47,21 @@ const SSH_AGENT: [&str; 2] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"];
 /// A command for `program` with the daemon's environment: no inherited
 /// `ENSEMBLR_*` or AppImage runtime variables, `config`'s `PATH`, its SSH
 /// agent and the login shell's forge variables once known, [`QUIET`],
-/// nothing on standard input, and killed when dropped.
+/// nothing on standard input, and killed when dropped. For the daemon's own
+/// tools: git, `gh`, `glab` and the like (ADR 0240).
 pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
+    let mut command = base_command(config, program);
+    config.login.for_each(|name, value| {
+        command.env(name, value);
+    });
+    command
+}
+
+/// [`command`] without the login shell's forge variables: what runs code
+/// the daemon doesn't own, a repository's archive script or a queued job.
+/// A forge token must not reach it (ADR 0240); the daemon's own inherited
+/// environment does, as before.
+pub(crate) fn base_command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     std::env::vars_os()
         .filter(|(name, _)| is_scrubbed(name))
@@ -60,9 +74,6 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
             None => command.env_remove(name),
         };
     }
-    config.login.for_each(|name, value| {
-        command.env(name, value);
-    });
     command
         .env("PATH", &config.path)
         .envs(QUIET)
@@ -172,9 +183,10 @@ fn ssh_agent(environment: &[(OsString, OsString)]) -> EnvChanges {
 
 /// A command that runs `script`, a repository's own setup or archive
 /// command, through the shell, in a process group of its own so that
-/// [`kill_group`] ends everything it started.
+/// [`kill_group`] ends everything it started. It gets no forge variable of
+/// the login shell ([`base_command`]).
 pub(crate) fn script(config: &Config, script: &str) -> Command {
-    let mut command = command(config, SHELL);
+    let mut command = base_command(config, SHELL);
     command
         .args(["-c", EVAL, SHELL])
         .arg(script)
@@ -215,7 +227,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        QUIET, command, forge_variable_names_set, refresh_login_environment, script, ssh_agent,
+        QUIET, base_command, command, forge_variable_names_set, refresh_login_environment, script,
+        ssh_agent,
     };
     use crate::config::{Config, EnvChanges, LOGIN_REREAD, LoginEnvironment};
 
@@ -316,6 +329,25 @@ mod tests {
                 "{untouched} is overridden"
             );
         }
+    }
+
+    #[test]
+    fn a_script_and_a_queued_job_get_no_forge_variable_of_the_login_shell() {
+        let config = login_config(&[("GITLAB_TOKEN", "glpat-secret-1"), ("GH_TOKEN", "ghp-2")]);
+        let from_login = |command: &tokio::process::Command| {
+            command
+                .as_std()
+                .get_envs()
+                .any(|(name, value)| name == "GITLAB_TOKEN" && value.is_some())
+                || command
+                    .as_std()
+                    .get_envs()
+                    .any(|(name, value)| name == "GH_TOKEN" && value.is_some())
+        };
+
+        assert!(from_login(&command(&config, "gh")));
+        assert!(!from_login(&base_command(&config, "nice")));
+        assert!(!from_login(&script(&config, "true")));
     }
 
     #[test]

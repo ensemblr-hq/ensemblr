@@ -38,6 +38,7 @@ const SECRET_SEGMENTS: &[&str] = &[
     "deploy_tokens",
     "triggers",
     "secure_files",
+    "pipeline_schedules",
 ];
 
 /// What a `glab api` call's flags say it does.
@@ -49,6 +50,9 @@ pub(super) struct ApiCall<'a> {
     pub fields: bool,
     /// An `--input` file or a `--form` was given: a request body.
     pub body: bool,
+    /// The call reads what it sends from a file the line doesn't show: an
+    /// `--input` file, a `--form`, or a field whose value is `@file`.
+    pub from_file: bool,
     /// The words that are no flag nor a flag's value, the endpoint first.
     pub operands: Vec<&'a str>,
 }
@@ -114,10 +118,23 @@ fn api_long<'a>(call: &mut ApiCall<'a>, long: &'a str, words: &mut impl Iterator
     let value = attached.or_else(|| words.next()).unwrap_or_default();
     match flag {
         "--method" => call.methods.push(value),
-        "--field" | "--raw-field" => call.fields = true,
-        "--input" | "--form" => call.body = true,
+        "--field" | "--raw-field" => {
+            call.fields = true;
+            call.from_file |= file_field(value);
+        }
+        "--input" | "--form" => {
+            call.body = true;
+            call.from_file = true;
+        }
         _ => {}
     }
+}
+
+/// Whether the field `value` (`name=@path`) reads its content from a file.
+fn file_field(value: &str) -> bool {
+    value
+        .split_once('=')
+        .is_some_and(|(_, content)| content.starts_with('@'))
 }
 
 /// The short flags of `glab api` in `letters` (past the `-`); a letter
@@ -140,7 +157,10 @@ fn api_short<'a>(
         };
         match letter {
             'X' => call.methods.push(value),
-            'F' | 'f' => call.fields = true,
+            'F' | 'f' => {
+                call.fields = true;
+                call.from_file |= file_field(value);
+            }
             _ => {}
         }
         return;
@@ -212,6 +232,16 @@ mod tests {
     }
 
     #[test]
+    fn a_body_the_line_does_not_show_comes_from_a_file() {
+        assert!(parse_api(&["--input", "b.json", "x"]).from_file);
+        assert!(parse_api(&["-F", "query=@m.graphql", "graphql"]).from_file);
+        assert!(parse_api(&["--field=a=@x", "x"]).from_file);
+        assert!(parse_api(&["-fa=@x", "x"]).from_file);
+        assert!(!parse_api(&["-F", "state_event=close", "x"]).from_file);
+        assert!(parse_api(&["--form", "file=@x", "x"]).from_file);
+    }
+
+    #[test]
     fn what_a_path_names_of_a_merge_request() {
         assert_eq!(
             merge_request_part("projects/g%2Fp/merge_requests/7/merge"),
@@ -230,6 +260,7 @@ mod tests {
     fn secrets_and_tokens_are_spotted() {
         assert!(secret_endpoint("projects/1/variables"));
         assert!(secret_endpoint("/groups/9/access_tokens?x=1"));
+        assert!(secret_endpoint("projects/1/pipeline_schedules/2"));
         assert!(!secret_endpoint("projects/1/merge_requests/7/notes"));
     }
 

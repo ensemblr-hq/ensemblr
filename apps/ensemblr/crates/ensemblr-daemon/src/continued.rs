@@ -58,31 +58,43 @@ impl Continued {
         );
     }
 
-    /// The note `session` hasn't had yet, once; `None` after it, and for a
-    /// Workspace whose Owned branch is no longer the successor (the user
-    /// renamed it, so the note is stale and goes).
+    /// The note `session` hasn't been told yet; `None` once [`Self::told`]
+    /// has marked it, and for a Workspace whose Owned branch is no longer
+    /// the successor (the user renamed it, so the note is stale and goes).
+    /// It marks nothing: a turn that fails to reach the Harness leaves the
+    /// note for the next one.
     ///
     /// # Arguments
     ///
     /// * `workspace` - The Workspace the Session works in.
     /// * `session` - The Session whose turn starts.
     /// * `owned` - The Workspace's Owned branch now.
-    pub(crate) fn take(
+    pub(crate) fn peek(
         &self,
         workspace: WorkspaceId,
         session: SessionId,
         owned: &str,
     ) -> Option<Note> {
         let mut notes = lock(&self.by_workspace);
-        let continuation = notes.get_mut(&workspace)?;
+        let continuation = notes.get(&workspace)?;
         if continuation.note.branch != owned {
             notes.remove(&workspace);
             return None;
         }
-        continuation
-            .told
-            .insert(session)
-            .then(|| continuation.note.clone())
+        (!continuation.told.contains(&session)).then(|| continuation.note.clone())
+    }
+
+    /// Marks that `session` has had `workspace`'s note, once its turn
+    /// reached the Harness.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The Workspace the Session works in.
+    /// * `session` - The Session that was told.
+    pub(crate) fn told(&self, workspace: WorkspaceId, session: SessionId) {
+        if let Some(continuation) = lock(&self.by_workspace).get_mut(&workspace) {
+            continuation.told.insert(session);
+        }
     }
 }
 
@@ -91,6 +103,8 @@ impl Continued {
 pub(crate) struct BranchNotes {
     /// The Continue note this Session hasn't had.
     note: Option<Note>,
+    /// The Workspace the note belongs to, for [`Continued::told`].
+    pub(crate) workspace: Option<WorkspaceId>,
     /// The Owned branch and the branch `HEAD` is on, when they differ.
     mismatch: Option<(String, String)>,
 }
@@ -115,7 +129,8 @@ impl BranchNotes {
 
 /// The branch notes of `session`'s next turn. A Session in a Child
 /// worktree gets none, since its branch is its own (ADR 0206); the
-/// Continue note goes to a root only, and is spent here.
+/// Continue note goes to a root only, and is spent by
+/// [`Continued::told`] once the turn is sent.
 ///
 /// # Arguments
 ///
@@ -134,12 +149,16 @@ pub(crate) fn notes(
         return BranchNotes::default();
     };
     let note = (role == Role::Root)
-        .then(|| shared.agent.continued.take(workspace, session, &owned))
+        .then(|| shared.agent.continued.peek(workspace, session, &owned))
         .flatten();
     let mismatch = workspaces::checked_out_branch(shared, workspace)
         .filter(|checked_out| *checked_out != owned)
         .map(|checked_out| (owned, checked_out));
-    BranchNotes { note, mismatch }
+    BranchNotes {
+        workspace: note.is_some().then_some(workspace),
+        note,
+        mismatch,
+    }
 }
 
 /// The Workspace `session` works in and its Owned branch.
@@ -186,14 +205,24 @@ mod tests {
         let (workspace, first, second) = (workspace(), session(), session());
         continued.record(workspace, note("bach-v1"));
         assert_eq!(
-            continued.take(workspace, first, "bach-v1"),
+            continued.peek(workspace, first, "bach-v1"),
             Some(note("bach-v1"))
         );
-        assert_eq!(continued.take(workspace, first, "bach-v1"), None);
+        continued.told(workspace, first);
+        assert_eq!(continued.peek(workspace, first, "bach-v1"), None);
         assert_eq!(
-            continued.take(workspace, second, "bach-v1"),
+            continued.peek(workspace, second, "bach-v1"),
             Some(note("bach-v1"))
         );
+    }
+
+    #[test]
+    fn a_turn_that_never_reached_the_harness_leaves_the_note_for_the_next() {
+        let continued = Continued::default();
+        let (workspace, session) = (workspace(), session());
+        continued.record(workspace, note("bach-v1"));
+        assert!(continued.peek(workspace, session, "bach-v1").is_some());
+        assert!(continued.peek(workspace, session, "bach-v1").is_some());
     }
 
     #[test]
@@ -201,8 +230,8 @@ mod tests {
         let continued = Continued::default();
         let (workspace, session) = (workspace(), session());
         continued.record(workspace, note("bach-v1"));
-        assert_eq!(continued.take(workspace, session, "other"), None);
-        assert_eq!(continued.take(workspace, session, "bach-v1"), None);
+        assert_eq!(continued.peek(workspace, session, "other"), None);
+        assert_eq!(continued.peek(workspace, session, "bach-v1"), None);
     }
 
     #[test]
@@ -210,8 +239,9 @@ mod tests {
         let continued = Continued::default();
         let (workspace, session) = (workspace(), session());
         continued.record(workspace, note("bach-v1"));
-        assert!(continued.take(workspace, session, "bach-v1").is_some());
+        continued.told(workspace, session);
+        assert!(continued.peek(workspace, session, "bach-v1").is_none());
         continued.record(workspace, note("bach-v2"));
-        assert!(continued.take(workspace, session, "bach-v2").is_some());
+        assert!(continued.peek(workspace, session, "bach-v2").is_some());
     }
 }

@@ -27,7 +27,7 @@ use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::queue::QueueSettings;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
-use ensemblr_core::{HarnessId, SessionId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::brief::{
     BriefFacts, Mechanism, WorktreeBrief, afk_block, delivery_block, linked_block, plan_block,
     refinement_block, switched_block,
@@ -193,18 +193,33 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     })
 }
 
-/// The forge `session`'s Workspace's Project is on, if it has one.
+/// The forge `session`'s Workspace reviews on, if it has one: the one its
+/// review remote's address names under the Workspace's `git.forge` setting,
+/// as review reads it (ADR 0239), not the Project's `origin`. `None` for a
+/// remote that is missing or whose host has no forge.
 fn forge_of(shared: &Shared, session: SessionId) -> Option<ensemblr_core::forge::Forge> {
-    let project = {
+    let (workspace, root) = {
         let records = shared.state.records();
-        records
+        let entry = records
             .workspaces
             .values()
-            .find(|entry| entry.workspace.sessions.contains_key(&session))?
-            .workspace
-            .project
+            .find(|entry| entry.workspace.sessions.contains_key(&session))?;
+        let project = records.projects.get(&entry.workspace.project)?;
+        (entry.workspace.id, project.place.path.clone())
     };
-    crate::forge::resolve(shared, project).map(|repo| repo.forge)
+    let layers = crate::settings::workspace_layers(shared, workspace).ok()?;
+    let url = remote_url(&root, &ensemblr_core::layers::remote(&layers.layers()))?;
+    let setting = ensemblr_core::layers::forge(&layers.layers()).0;
+    crate::forge::classify_url(shared, &url, setting).map(|repo| repo.forge)
+}
+
+/// The fetch address of `remote` in the checkout at `root`; `None` when it
+/// has none or the checkout isn't readable.
+fn remote_url(root: &std::path::Path, remote: &str) -> Option<String> {
+    let repo = crate::git::read::open(root).ok()?;
+    let found = repo.find_remote(remote).ok()?;
+    let url = found.url(gix::remote::Direction::Fetch)?;
+    Some(url.to_bstring().to_string())
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,
@@ -451,6 +466,10 @@ pub(crate) struct Preamble {
     /// It tells the agent to implement an approved plan: the turn spends
     /// that approval once it reaches the Harness (`crate::plans::delivered`).
     pub(crate) approval: bool,
+    /// The Workspace whose Continue note this turn carries: the turn marks
+    /// the Session told once it reaches the Harness
+    /// (`crate::continued::Continued::told`).
+    pub(crate) continued: Option<WorkspaceId>,
 }
 
 /// The preamble of `session`'s next turn, from its modes, role, plan,
@@ -500,6 +519,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
     Preamble {
         text: on_request(shared, &brief, preamble),
         approval,
+        continued: branch_notes.workspace,
     }
 }
 

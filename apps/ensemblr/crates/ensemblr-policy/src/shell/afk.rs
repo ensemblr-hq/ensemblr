@@ -13,7 +13,7 @@
 //! `python -c` can still run `gh`.
 
 use super::Denial;
-use super::glab_words::{merge_request_part, parse_api, secret_endpoint, shows_token};
+use super::glab_words::{is_graphql, merge_request_part, parse_api, secret_endpoint, shows_token};
 use super::lex::{LexMode, lex};
 use super::words::{dispatch, long_match, words};
 
@@ -21,6 +21,7 @@ const GH_MERGE: &str = "`gh pr merge` merges a pull request.";
 const GH_ANSWER: &str = "`gh pr review`, `comment`, `close` and `reopen` answer or close a pull \
                          request.";
 const GH_API_MERGE: &str = "This `gh api` call merges a pull request.";
+const GH_API_PULL: &str = "This `gh api` call changes a pull request, so it can close it.";
 const GH_GRAPHQL: &str = "This `gh api` call merges or auto-merges a pull request, or answers, \
                           resolves or dismisses a review.";
 const PUSH: &str = "This `git push` forces without `--force-with-lease`, or deletes, so it can \
@@ -33,8 +34,11 @@ const GLAB_ANSWER: &str = "`glab mr approve`, `unapprove`, `revoke`, `note`, `co
                            `reopen` and `delete` answer, close or remove a merge request.";
 const GLAB_API: &str = "This `glab api` call merges, approves, answers or closes a merge \
                         request.";
-const GLAB_GRAPHQL: &str = "This `glab api` call merges a merge request, or answers or resolves a \
-                            discussion.";
+const GLAB_GRAPHQL: &str = "This `glab api` call merges, updates or closes a merge request, or \
+                            answers or resolves a discussion.";
+const GLAB_FILE_BODY: &str = "This `glab api` call reads its body or its GraphQL query from a \
+                              file, so it can't be checked for a merge, a close or an answer.";
+const ALIAS: &str = "`alias set` and `alias import` define a command that can hide a denied one.";
 const GLAB_SECRET: &str = "`glab variable`, a token key of `glab config get`, `glab auth status \
                            --show-token`, `glab ci get --with-variables` and `glab api` on \
                            variables or tokens print secrets.";
@@ -43,6 +47,7 @@ const GLAB_SECRET: &str = "`glab variable`, a token key of `glab config get`, `g
 const GLAB_MUTATIONS: &[&str] = &[
     "mergeRequestAccept",
     "mergeRequestApprove",
+    "mergeRequestUpdate",
     "discussionToggleResolve",
     "createNote",
     "createDiffNote",
@@ -133,6 +138,8 @@ fn gh_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
     match positionals.as_slice() {
         ["pr", "merge", ..] => Some(GH_MERGE),
         ["pr", "review" | "comment" | "close" | "reopen", ..] => Some(GH_ANSWER),
+        ["alias", "set" | "import", ..] => Some(ALIAS),
+        ["api", operands @ ..] if changes_pull(operands, args) => Some(GH_API_PULL),
         // Any operand: a flag's value (`-X PUT`) reads as one too.
         ["api", operands @ ..] if operands.iter().any(|operand| merges(operand)) => {
             Some(GH_API_MERGE)
@@ -193,6 +200,7 @@ fn glab_command(positionals: &[&str], args: &[&str]) -> Option<&'static str> {
         ["mr", "update", ..] if args.iter().any(|word| long(word, &["--auto-merge"])) => {
             Some(GLAB_MERGE)
         }
+        ["alias", "set" | "import", ..] => Some(ALIAS),
         ["variable", ..] => Some(GLAB_SECRET),
         ["config", "get", key, ..] if key.eq_ignore_ascii_case("token") => Some(GLAB_SECRET),
         ["auth", "status", ..] if shows_token(args) => Some(GLAB_SECRET),
@@ -222,8 +230,12 @@ fn glab_api(args: &[&str]) -> Option<&'static str> {
             Some("") if writes && args.iter().any(|word| word.contains("state_event")) => {
                 return Some(GLAB_API);
             }
+            Some("") if writes && call.from_file => return Some(GLAB_FILE_BODY),
             _ => {}
         }
+    }
+    if call.from_file && args.iter().any(|word| is_graphql(word)) {
+        return Some(GLAB_FILE_BODY);
     }
     args.iter()
         .any(|word| {
@@ -232,6 +244,32 @@ fn glab_api(args: &[&str]) -> Option<&'static str> {
                 .any(|mutation| word.contains(mutation))
         })
         .then_some(GLAB_GRAPHQL)
+}
+
+/// Whether `gh api` with `args` writes to a pull request itself
+/// (`…/pulls/<n>`, not a sub-path) in a way that can close it: a `state`
+/// field, or a body or field read from a file. A read such as `--jq
+/// .state` has no `state=`, so it passes. `operands` are the words
+/// after `api`.
+fn changes_pull(operands: &[&str], args: &[&str]) -> bool {
+    let explicit_get = args.windows(2).any(
+        |pair| matches!(pair, ["-X" | "--method", method] if method.eq_ignore_ascii_case("GET")),
+    );
+    operands.iter().any(|operand| pull_itself(operand))
+        && !explicit_get
+        && args
+            .iter()
+            .any(|word| word.contains("state=") || word.contains("=@") || long(word, &["--input"]))
+}
+
+/// A REST endpoint of one pull request: `…/pulls/<n>`.
+fn pull_itself(endpoint: &str) -> bool {
+    let path = endpoint.split(['?', '#']).next().unwrap_or(endpoint);
+    let mut tail = path.trim_end_matches('/').rsplit('/');
+    let number = tail.next().unwrap_or_default();
+    !number.is_empty()
+        && number.bytes().all(|byte| byte.is_ascii_digit())
+        && tail.next() == Some("pulls")
 }
 
 /// A REST endpoint that merges a pull request: `…/pulls/<n>/merge`.

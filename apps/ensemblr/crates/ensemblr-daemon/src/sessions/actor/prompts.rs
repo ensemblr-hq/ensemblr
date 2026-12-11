@@ -295,6 +295,11 @@ impl Actor {
         if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id);
         }
+        if sent.is_ok()
+            && let Some(workspace) = preamble.continued
+        {
+            shared.agent.continued.told(workspace, id);
+        }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
             Ok(true) if sent.is_ok() => self.out.unkept.push(self.out.seq),
