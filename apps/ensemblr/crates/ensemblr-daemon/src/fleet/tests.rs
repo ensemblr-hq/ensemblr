@@ -158,7 +158,10 @@ async fn a_machine_that_finds_itself_removed_deletes_its_key_and_stops_listening
     let view = b.client.fleet_view().await.unwrap();
     assert!(view.list.members.is_empty() && view.listening.is_empty());
     assert!(key::held(b.daemon.shared()).await.is_none());
-    assert!(TcpStream::connect(address).await.is_err());
+    until("B kept listening after it was removed", || async {
+        TcpStream::connect(address).await.is_err()
+    })
+    .await;
 
     // Joining again makes a new key; the old one stays refused.
     let again = b.client.fleet_join().await.unwrap();
