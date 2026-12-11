@@ -74,19 +74,28 @@ fn environment(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The Git pane with the forge row: GitLab chosen by the user, GitHub
 /// committed, so the committed value wins and the user's own one is shadowed.
 fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    cx.set_global(crate::ui::settings::repo::git::ForgeRowPreview(
-        crate::model::settings::forge_row::ForgeRow {
-            committed: Some(ensemblr_core::forge::ForgeSetting::Gitlab),
-            personal: Some(ensemblr_core::forge::ForgeSetting::Github),
-        },
+    let mut view = checkout();
+    view.keys.retain(|shown| shown.key != RepoKey::Forge);
+    view.keys.push(key(
+        RepoKey::Forge,
+        vec![
+            layer(Provenance::Committed, json!("gitlab")),
+            layer(Provenance::Personal, json!("github")),
+        ],
+        None,
     ));
-    git_pane(chrome, window, cx)
+    framed(
+        Pane::RepoGit,
+        crowded(),
+        view,
+        Merge::Idle,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    if cx.has_global::<crate::ui::settings::repo::git::ForgeRowPreview>() {
-        cx.remove_global::<crate::ui::settings::repo::git::ForgeRowPreview>();
-    }
     git_pane(chrome, window, cx)
 }
 
@@ -256,6 +265,7 @@ fn checkout() -> RepoSettingsView {
             ],
             None,
         ),
+        key(RepoKey::Forge, Vec::new(), Some(json!("auto"))),
         key(RepoKey::BranchPrefix, Vec::new(), Some(json!("you/"))),
         key(
             RepoKey::RemoteOrigin,

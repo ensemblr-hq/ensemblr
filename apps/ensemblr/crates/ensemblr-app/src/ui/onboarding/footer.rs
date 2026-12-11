@@ -44,9 +44,9 @@ pub(super) fn footer(
         // with a start picked it goes on with it, with none the setup
         // steps go on and Ready opens the app with no Project added.
         Step::Welcome => right.push(proceed(entity, true, "", cx)),
-        Step::Harness | Step::Github | Step::Linear => {
+        Step::Harness | Step::Forge | Step::Linear => {
             let live = wizard.can_continue(onboarding.report());
-            let blocked = words::blocked(step, wizard.forges);
+            let blocked = words::blocked(step);
             if !live {
                 right.push(reason(&blocked, cx));
             }
@@ -82,7 +82,7 @@ pub(super) fn footer(
             right.push(
                 Button::new("perform-start")
                     .primary()
-                    .label(words::perform(wizard.start, wizard.forges))
+                    .label(words::perform(wizard.start))
                     .on_click(move |_, window, cx| {
                         let start = entity.update(cx, |onboarding, cx| onboarding.finish(true, cx));
                         if let Some(start) = start {

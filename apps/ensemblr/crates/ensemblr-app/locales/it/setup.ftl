@@ -209,14 +209,6 @@ setup-show-in-folder = Mostra nella cartella
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Clona repository GitHub
-# The label above its filter.
-setup-repository-url = URL del repository
-# Its filter's placeholder.
-setup-github-filter = Cerca i repository o incolla l’URL
-# The label above its list.
-setup-recent = Repository recenti
 # Its Location row.
 setup-location = Posizione
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -231,12 +223,8 @@ setup-cloning = Clonazione…
 setup-clone-goes-on = Clonazione in corso. Il primo spazio di lavoro si aprirà al termine.
 # Create project closed while the Project is made.
 setup-create-goes-on = Creazione del progetto in corso. Il primo spazio di lavoro si aprirà quando il progetto sarà pronto.
-# While the repository list loads.
-setup-loading = Richiesta dei tuoi repository a GitHub…
 # Recent repos while the daemon is away.
 setup-recent-offline = I tuoi repository compariranno qui quando Ensemblr si sarà riconnesso.
-# When the filter leaves nothing.
-setup-no-repositories = Nessun repository corrispondente. Incolla proprietario/nome o un URL per clonarlo.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Clona { $repository }
 # The pill of a private repository. Keep it short.
@@ -253,14 +241,8 @@ setup-name = Nome del progetto
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = Cartella padre
-# Its owner picker's label.
-setup-owner = Proprietario su GitHub
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Richiesta dei tuoi account a GitHub…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Scegli il computer su cui creare il progetto
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Rimane su questo computer: non hai eseguito l’accesso a GitHub.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Rimane su questo computer: { $why }
 # Its confirm button. Keep it short.

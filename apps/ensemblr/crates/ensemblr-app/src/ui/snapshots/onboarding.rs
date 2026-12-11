@@ -8,10 +8,10 @@ use gpui::{AnyView, App, AppContext as _, Context, Window};
 
 use super::fixtures::empty;
 use super::{Chromes, Scene};
-use crate::model::fix_row::testing::{gitlab, glab_signed_out, with};
+use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with};
 use crate::model::linear::LinearModel;
 use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
-use crate::model::onboarding::{Forges, Start};
+use crate::model::onboarding::Start;
 use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
@@ -31,8 +31,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-harness-none", harness_none),
         scene("wizard-harness-codex-only", harness_codex_only),
         scene("wizard-github-signed-out", github_signed_out),
-        scene("onboarding-gitlab-forge-choice", gitlab_forge_choice),
-        scene("onboarding-gitlab-both-forges", gitlab_both_forges),
+        scene("onboarding-forge-gitlab-only", forge_gitlab_only),
+        scene("onboarding-forge-github-only", forge_github_only),
         scene("onboarding-gitlab-ready", gitlab_ready),
         scene("wizard-linear", linear),
         scene("wizard-ready", ready),
@@ -123,27 +123,39 @@ fn github_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     )
 }
 
-/// codex ready, `glab` installed and signed out of gitlab.com, in the report.
+/// codex ready, `glab` installed and signed in, `gh` installed and signed
+/// out: GitLab alone is enough.
 fn with_glab() -> SetupReport {
     let rows = gitlab(
         CheckState::Passed,
         CheckState::Passed,
-        glab_signed_out(&["gitlab.com"]),
+        CheckState::Passed,
         (false, &["gitlab.com"]),
     );
     with(codex_only(), rows, Vec::new())
 }
 
-/// The forge step with GitLab picked: glab's rows lead and the title and
-/// line name GitLab.
-fn gitlab_forge_choice(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// codex ready and `gh` signed in, `glab` not installed: GitHub alone is
+/// enough.
+fn with_gh_only() -> SetupReport {
+    let rows = gitlab(
+        CheckState::Passed,
+        glab_missing(),
+        glab_signed_out(&["gitlab.com"]),
+        (false, &["gitlab.com"]),
+    );
+    with(all_but_linear(), rows, Vec::new())
+}
+
+/// The forge step with only `glab` ready: its rows lead, `gh`'s are optional
+/// and quiet, and Continue is on.
+fn forge_gitlab_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(
         with_glab(),
         |onboarding, cx| {
-            onboarding.pick(Some(Start::Github), cx);
+            onboarding.pick(Some(Start::Remote), cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);
-            onboarding.pick_forges(Forges::Gitlab, cx);
         },
         chrome,
         window,
@@ -151,15 +163,14 @@ fn gitlab_forge_choice(chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
     )
 }
 
-/// The forge step with both picked: neutral words, glab's rows then gh's.
-fn gitlab_both_forges(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The GitHub twin: only `gh` ready, `glab`'s rows optional and quiet.
+fn forge_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(
-        with_glab(),
+        with_gh_only(),
         |onboarding, cx| {
-            onboarding.pick(Some(Start::Github), cx);
+            onboarding.pick(Some(Start::Remote), cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);
-            onboarding.pick_forges(Forges::Both, cx);
         },
         chrome,
         window,
@@ -167,17 +178,15 @@ fn gitlab_both_forges(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
     )
 }
 
-/// Ready with GitLab picked and still signed out: its merge requests
-/// consequence and "Open a GitLab Project".
+/// Ready with GitLab alone set up: "GitLab is ready." and Clone a Project.
 fn gitlab_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(
         with_glab(),
         |onboarding, cx| {
-            onboarding.pick(Some(Start::Github), cx);
+            onboarding.pick(Some(Start::Remote), cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);
-            onboarding.pick_forges(Forges::Gitlab, cx);
-            onboarding.defer(cx);
+            onboarding.proceed(cx);
             onboarding.proceed(cx);
         },
         chrome,

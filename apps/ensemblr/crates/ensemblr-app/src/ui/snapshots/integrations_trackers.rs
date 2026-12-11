@@ -46,7 +46,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("board-gitlab-banner-signed-out", |chrome, window, cx| {
             gitlab(
-                Some(SourceProblem::GlabNotAuthenticated),
+                Some(SourceProblem::GlabNotAuthenticated {
+                    host: "gitlab.com".to_owned(),
+                }),
                 chrome,
                 window,
                 cx,

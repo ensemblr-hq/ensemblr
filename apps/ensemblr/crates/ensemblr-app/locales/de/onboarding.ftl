@@ -3,30 +3,14 @@
 # A step's title.
 onboarding-title-welcome = Willkommen bei Ensemblr
 onboarding-title-harness = Agenten wählen
-onboarding-title-forge = { $forge ->
-    [github] GitHub einrichten
-    [gitlab] GitLab einrichten
-   *[other] GitHub und GitLab einrichten
-}
+onboarding-title-forge = Git-Hoster verbinden
 onboarding-title-linear = Linear verbinden
 onboarding-title-ready = Bereit zum Start
 
 # The sentence under a step's title.
 onboarding-line-welcome = Jeder Agent arbeitet in einem eigenen Workspace. Wie möchten Sie beginnen?
 onboarding-line-harness = Ensemblr steuert die Agentenprogramme, die Sie schon nutzen. Ein installiertes und angemeldetes genügt.
-onboarding-line-forge = { $forge ->
-    [github] Ensemblr nutzt git und gh, um Ihre Repositories zu klonen und aus einem Workspace Pull Requests zu öffnen. Beide müssen installiert und gh angemeldet sein.
-    [gitlab] Ensemblr nutzt git und glab, um Ihre Repositories zu klonen und aus einem Workspace Merge-Requests zu öffnen. Beide müssen installiert und glab angemeldet sein.
-   *[other] Ensemblr nutzt git, gh und glab, um Ihre Repositories zu klonen und aus einem Workspace Pull- und Merge-Requests zu öffnen. Alle müssen installiert und angemeldet sein.
-}
-# The forge step's question, over its choice.
-onboarding-forge-label = Wo liegen Ihre Repositories?
-# The forge step's choices: the forge to set up. "Both" sets up GitHub and GitLab.
-# Same as English.
-onboarding-forge-github = GitHub
-# Same as English.
-onboarding-forge-gitlab = GitLab
-onboarding-forge-both = Beide
+onboarding-line-forge = Ensemblr nutzt git sowie gh für GitHub oder glab für GitLab, um Ihre Repositories zu klonen und aus einem Workspace Pull- oder Merge-Requests zu öffnen. Ein installierter und angemeldeter Git-Hoster genügt.
 onboarding-line-linear = Optional. Agenten können das Issue lesen, an dem sie arbeiten, und es weiterschieben.
 onboarding-line-ready = Das ist eingerichtet. Alles lässt sich später in den Einstellungen ändern.
 
@@ -35,27 +19,19 @@ onboarding-progress = Schritt { $number } von { $of }
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = { $resolved } von { $of } bereit
-# A start card's title. $forge is the forge picked on the forge step: github, gitlab, or other when none or both.
-onboarding-start-forge = { $forge ->
-    [github] GitHub-Projekt öffnen
-    [gitlab] GitLab-Projekt öffnen
-   *[other] Gehostetes Projekt öffnen
-}
+# A start card's title.
+onboarding-start-remote = Projekt klonen
 
 # A start card's title.
 onboarding-start-folder = Projekt öffnen
 onboarding-start-new = Schnellstart
-
 # The line under a start card's title.
-onboarding-start-line-github = Eines Ihrer Repositories oder ein beliebiges per URL klonen.
+onboarding-start-line-remote = Von GitHub, GitLab oder einer beliebigen Git-URL.
+
 onboarding-start-line-folder = Ein Checkout, der schon auf diesem Computer liegt, wird dort genutzt.
 onboarding-start-line-new = Ein neues privates Repository, das für Sie angelegt wird.
-# Ready's primary button for the start picked. $forge is the forge picked on the forge step: github, gitlab, or other when both.
-onboarding-perform-forge = { $forge ->
-    [github] GitHub-Projekt öffnen
-    [gitlab] GitLab-Projekt öffnen
-   *[other] Projekt klonen
-}
+# Ready's primary button for the start picked.
+onboarding-perform-remote = Projekt klonen
 
 # Ready's primary button for the start picked.
 onboarding-perform-folder = Ordner öffnen
@@ -77,12 +53,8 @@ onboarding-skip = Vorerst überspringen
 
 # Why Continue is off on the agent step. Sits beside "Do this later".
 onboarding-blocked-harness = Richten Sie zuerst einen Agenten ein.
-# Why Continue is off on the forge step. $forge is the forge picked: github, gitlab, or other when both.
-onboarding-blocked-forge = { $forge ->
-    [github] Installieren Sie zuerst git und gh und melden Sie sich bei GitHub an.
-    [gitlab] Installieren Sie zuerst git und glab und melden Sie sich bei GitLab an.
-   *[other] Installieren Sie zuerst git, gh und glab und melden Sie sich bei GitHub und GitLab an.
-}
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = Installieren Sie zuerst git, dann gh oder glab, und melden Sie sich an.
 
 # An agent card's pill: what its check says; keep it short.
 onboarding-state-pending = Nicht geprüft
@@ -110,18 +82,18 @@ onboarding-not-connected = Nicht verbunden
 
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = Ein Agent
-onboarding-summary-forge = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] GitHub und GitLab
-}
+onboarding-summary-forge = Ein Git-Hoster
 # Same as English.
 onboarding-summary-linear = Linear
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } ist bereit.
-# Forge step resolved, in Ready's summary.
-onboarding-done-forge = Angemeldet.
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub ist bereit.
+    [gitlab] GitLab ist bereit.
+   *[other] GitHub und GitLab sind bereit.
+}
 # Linear step resolved, in Ready's summary.
 onboarding-done-linear = Verbunden.
 # Any other step resolved, in Ready's summary.
@@ -132,11 +104,7 @@ onboarding-almost-ready = Fast bereit
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Kein Agent startet, bis einer installiert und angemeldet ist.
-onboarding-consequence-pull-requests = { $forge ->
-    [github] Pull Requests funktionieren erst nach der GitHub-Anmeldung.
-    [gitlab] Merge-Requests funktionieren erst nach der GitLab-Anmeldung.
-   *[other] Pull- und Merge-Requests funktionieren erst nach der Anmeldung bei GitHub und GitLab.
-}
+onboarding-consequence-pull-requests = Pull- und Merge-Requests funktionieren erst, wenn gh oder glab installiert und angemeldet ist.
 onboarding-consequence-issues = Workspaces verknüpfen sich nicht mit Linear-Issues.
 
 # The folder prompt's button for "Open a folder".

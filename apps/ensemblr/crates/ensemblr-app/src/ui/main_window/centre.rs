@@ -153,7 +153,7 @@ const CARDS_MAX: f32 = 680.;
 const fn start_command(start: Start) -> CommandId {
     match start {
         Start::Folder => CommandId::OpenProject,
-        Start::Github => CommandId::Settings(SettingsCommand::OpenGithubProject),
+        Start::Remote => CommandId::Settings(SettingsCommand::OpenHostedProject),
         Start::New => CommandId::Settings(SettingsCommand::QuickStartProject),
     }
 }
@@ -169,9 +169,7 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let live = why.is_none();
     let icon = match start {
         Start::Folder => Icon::from(IconName::FolderOpen),
-        Start::Github => {
-            crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Github))
-        }
+        Start::Remote => crate::ui::forge_mark::forge_icon(None),
         Start::New => Icon::from(IconName::Plus),
     };
     let card = v_flex()

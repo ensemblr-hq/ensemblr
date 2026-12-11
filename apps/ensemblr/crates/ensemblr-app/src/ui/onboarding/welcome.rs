@@ -1,5 +1,5 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
-//! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
+//! and done on Ready, once an agent and a forge are set (phase 15 Q2).
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::state::Fill;
@@ -12,7 +12,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::parts::card;
-use crate::model::onboarding::{Forges, Start};
+use crate::model::onboarding::Start;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
 use crate::ui::forge_mark::forge_icon;
@@ -28,7 +28,6 @@ const ICON: f32 = 20.;
 /// do, which shows in Dark where the border alone doesn't.
 pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &App) -> AnyElement {
     let picked = onboarding.wizard().start;
-    let forges = onboarding.wizard().forges;
     v_flex()
         .gap_2()
         .arrow_keys()
@@ -55,7 +54,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                 h_flex()
                     .gap_3()
                     .child(
-                        icon(start, forges)
+                        icon(start)
                             .size(px(ICON))
                             .text_color(cx.theme().muted_foreground),
                     )
@@ -68,7 +67,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                                 div()
                                     .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(words::start_for(start, forges)),
+                                    .child(words::start(start)),
                             )
                             .child(
                                 div()
@@ -90,16 +89,15 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
         .into_any_element()
 }
 
-/// A start's icon: the forge's mark on the forge start, the neutral one
-/// when both forges are picked.
+/// A start's icon: the neutral forge mark on the remote start, which takes
+/// GitHub, GitLab or any git URL.
 ///
 /// # Arguments
 ///
 /// * `start`: the start the card is for.
-/// * `forges`: the forge or forges the forge step sets up.
-fn icon(start: Start, forges: Forges) -> Icon {
+fn icon(start: Start) -> Icon {
     match start {
-        Start::Github => forge_icon(forges.forge()),
+        Start::Remote => forge_icon(None),
         Start::Folder => Icon::new(IconName::FolderOpen),
         Start::New => Icon::new(IconName::Plus),
     }

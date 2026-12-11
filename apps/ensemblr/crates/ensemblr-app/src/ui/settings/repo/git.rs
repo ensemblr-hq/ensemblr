@@ -62,35 +62,12 @@ const SECTIONS: [(Msg, &[RepoKey]); 4] = [
     (words::NEW_WORKSPACES, &[RepoKey::FilesToCopy]),
 ];
 
-/// What a scene or test hands the Git pane for its forge row, until the
-/// daemon sends the `git.forge` key.
-#[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) struct ForgeRowPreview(pub(crate) ForgeRow);
-
-#[cfg(any(test, feature = "ui-snapshots"))]
-impl gpui::Global for ForgeRowPreview {}
-
-/// The forge row a scene or test set, if any.
-#[cfg(any(test, feature = "ui-snapshots"))]
-fn preview_forge(cx: &Context<'_, GitPane>) -> Option<ForgeRow> {
-    cx.try_global::<ForgeRowPreview>().map(|preview| preview.0)
-}
-
-/// The forge row of a build: none until the daemon sends the key.
-#[cfg(not(any(test, feature = "ui-snapshots")))]
-fn preview_forge(_: &Context<'_, GitPane>) -> Option<ForgeRow> {
-    None
-}
-
 /// The pane.
 pub(in super::super) struct GitPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<RepoKey, Entity<InputState>>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
-    /// The forge row's layers; `None` until the daemon sends the key, which
-    /// hides the row.
-    forge: Option<ForgeRow>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -127,7 +104,6 @@ impl GitPane {
             state,
             fields,
             open: BTreeSet::new(),
-            forge: preview_forge(cx),
             _subscriptions: subscriptions,
         };
         pane.sync(window, cx);
@@ -202,7 +178,6 @@ impl GitPane {
             .collect();
         let shown = words::forge_choice(row.personal.unwrap_or_default()).0;
         let state = self.state.clone();
-        let this = cx.entity().downgrade();
         let control = picker(
             "git-forge",
             SharedString::from(shown),
@@ -215,13 +190,6 @@ impl GitPane {
                 let kept = (choice != ensemblr_core::forge::ForgeSetting::Auto).then_some(choice);
                 state.update(cx, |state, cx| {
                     state.set_personal(PersonalSetting::Forge(kept), cx);
-                });
-                let _gone = this.update(cx, |this, cx| {
-                    this.forge = this.forge.map(|row| ForgeRow {
-                        personal: kept,
-                        ..row
-                    });
-                    cx.notify();
                 });
             },
         )
@@ -380,11 +348,8 @@ impl Render for GitPane {
             let rows = keys.iter().map(|key| self.key(&view, *key, cx)).collect();
             section(title.get(), None, group(rows, cx), cx).into_any_element()
         }));
-        if let Some(forge) = self.forge {
-            let rows = vec![self.forge_row(forge, cx)];
-            sections
-                .push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
-        }
+        let rows = vec![self.forge_row(ForgeRow::of_view(&view), cx)];
+        sections.push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
         column(sections)
     }
 }

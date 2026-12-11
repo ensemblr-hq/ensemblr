@@ -1,10 +1,11 @@
-//! Open GitLab project (phase 28): the GitHub dialog's twin for `glab`. A
-//! filter over the signed-in host's projects, one row each (GitLab's mark,
-//! the full path, a Private or Internal pill, the description), a host
-//! choice when `glab` is signed in to several, and a Location. Typing
-//! `host/group/project` (groups nest) or a URL offers to clone that. The
-//! clone, its log, its offline state and its failures are the GitHub
-//! dialog's.
+//! Open repository (phase 28): one dialog for every forge. A filter over the
+//! repositories of each forge the user is signed in to, in one list grouped by
+//! host (GitHub first, then each GitLab host), each row with its forge's mark
+//! or owner avatar, its path, a Private or Internal pill, its host and its
+//! description. Typing or pasting an address (`owner/repo`, a group path, a
+//! host path, an https or ssh URL) offers to clone that, the forge detected
+//! from the host. A Location overrides the root's `repos/`. The clone, its
+//! log, its offline state and its failures are `forge_dialog`'s.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -23,54 +24,69 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, px, uniform_list,
 };
-use gpui_component::Selectable as _;
-use gpui_component::button::Button;
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
 
 use super::forge_dialog::{
     self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
     opened, status, step_row,
 };
-use super::gitlab_input::{DEFAULT_HOST, Typed, parse, signed_in_hosts};
+use super::open_input::{Source, Typed, parse, sources};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
-use crate::strings::{failures, settings as gitlab_words, setup as words};
+use crate::strings::{failures, settings as open_words, setup as words};
+use crate::ui::avatar::owner_avatar;
 use crate::ui::forge_mark::forge_icon;
 use crate::ui::setup::{PillTone, pill};
 
+/// One signed-in forge host and what it listed.
+struct Listing {
+    source: Source,
+    repositories: Loaded<Vec<ForgeRepoInfo>>,
+}
+
+/// A row of the list.
+#[derive(Clone)]
+enum Entry {
+    /// The row that clones the address typed.
+    Address,
+    /// A repository a forge listed.
+    Listed {
+        source: Source,
+        repository: ForgeRepoInfo,
+    },
+}
+
 /// What the dialog keeps.
-pub(crate) struct GitlabDialog {
+pub(crate) struct OpenProjectDialog {
     app: Entity<AppState>,
+    /// The Environment the repository is cloned on.
     env: EnvironmentId,
     filter: Entity<InputState>,
     text: String,
-    /// The hosts `glab` is signed in to.
-    hosts: Vec<String>,
-    /// The host the list shows and a bare `group/project` goes to.
-    host: String,
-    repositories: Loaded<Vec<ForgeRepoInfo>>,
-    /// The rows shown: `None` for the typed project, else an index into the
-    /// repositories.
-    shown: Rc<[Option<usize>]>,
+    /// Every signed-in forge host, GitHub first, with what it listed.
+    listings: Vec<Listing>,
+    /// The rows shown: the typed address first, then the listings in order.
+    shown: Rc<[Entry]>,
     selected: usize,
     location: Option<PathBuf>,
     scroll: UniformListScrollHandle,
     /// The clone's running state and log.
     run: CloneRun,
+    /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
     _changed: Subscription,
 }
 
-impl GitlabDialog {
+impl OpenProjectDialog {
     /// The field that takes the keyboard once the dialog opens.
     pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
         view.read(cx).filter.clone()
     }
 
+    /// Builds the dialog for `app`: its address field, and a request to every
+    /// forge the Setup report says is signed in.
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
@@ -78,7 +94,7 @@ impl GitlabDialog {
     ) -> Self {
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder_following(window, cx, || gitlab_words::GITLAB_FILTER)
+                .placeholder_following(window, cx, || open_words::OPEN_FILTER)
         });
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -87,23 +103,17 @@ impl GitlabDialog {
             }
         });
         let env = crate::state::folders::own(&app, cx);
-        let hosts = signed_in_hosts(
+        let found = sources(
             crate::state::prefs::Prefs::get(cx)
                 .and_then(|prefs| prefs.setup.read(cx).report().cloned())
                 .as_ref(),
         );
-        let host = hosts
-            .first()
-            .cloned()
-            .unwrap_or_else(|| DEFAULT_HOST.to_owned());
         let mut dialog = Self {
             app,
             env,
             filter,
             text: String::new(),
-            hosts,
-            host,
-            repositories: Loaded::Loading,
+            listings: loading(found),
             shown: Rc::from(Vec::new()),
             selected: 0,
             location: None,
@@ -122,53 +132,75 @@ impl GitlabDialog {
     }
 
     /// For a scene: draws the dialog as a connected daemon would, signed in
-    /// to `hosts`.
+    /// to `found`.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn as_online(&mut self, hosts: Vec<String>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn as_online(&mut self, found: Vec<Source>, cx: &mut Context<'_, Self>) {
         self.scene_online = true;
-        if let Some(first) = hosts.first() {
-            self.host.clone_from(first);
-        }
-        self.hosts = hosts;
-        cx.notify();
+        self.listings = loading(found);
+        self.refilter(cx);
     }
 
-    /// Asks `glab` for the host's projects, through the daemon.
+    /// Asks each signed-in forge host for its repositories, through the
+    /// daemon, each answer landing on its own.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
-            self.repositories = Loaded::Failed(failures::of(&ClientError::Disconnected));
+            for listing in &mut self.listings {
+                listing.repositories = Loaded::Failed(failures::of(&ClientError::Disconnected));
+            }
             return;
         };
-        if self.hosts.is_empty() {
-            self.repositories = Loaded::Ready(Vec::new());
-            return;
-        }
-        let (env, host) = (self.env, self.host.clone());
-        let asked = {
-            let host = host.clone();
-            io.run(async move {
-                client
-                    .list_forge_repositories(Forge::Gitlab, host, None)
-                    .await
+        let env = self.env;
+        for listing in &self.listings {
+            let source = listing.source.clone();
+            let asked = {
+                let (client, source) = (client.clone(), source.clone());
+                io.run(async move {
+                    client
+                        .list_forge_repositories(source.forge, source.host, None)
+                        .await
+                })
+            };
+            cx.spawn(async move |this, cx| {
+                let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+                let _gone = this.update(cx, |this, cx| match answer {
+                    _ if this.env != env => {}
+                    Ok(repositories) => this.receive(&source, repositories, cx),
+                    Err(error) => this.fail(&source, failures::of(&error), cx),
+                });
             })
-        };
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| match answer {
-                _ if this.env != env || this.host != host => {}
-                Ok(repositories) => this.receive(repositories, cx),
-                Err(error) => {
-                    this.repositories = Loaded::Failed(failures::of(&error));
-                    this.refilter(cx);
-                }
-            });
-        })
-        .detach();
+            .detach();
+        }
     }
 
-    /// Takes the projects, as the daemon or a scene gives them.
-    pub(crate) fn receive(&mut self, repositories: Vec<ForgeRepoInfo>, cx: &mut Context<'_, Self>) {
-        self.repositories = Loaded::Ready(repositories);
+    /// Takes `source`'s repositories, as the daemon or a scene gives them.
+    pub(crate) fn receive(
+        &mut self,
+        source: &Source,
+        repositories: Vec<ForgeRepoInfo>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set(source, Loaded::Ready(repositories), cx);
+    }
+
+    /// Records why `source` listed nothing.
+    pub(crate) fn fail(&mut self, source: &Source, why: String, cx: &mut Context<'_, Self>) {
+        self.set(source, Loaded::Failed(why), cx);
+    }
+
+    /// Sets what `source` listed and works the rows out again.
+    fn set(
+        &mut self,
+        source: &Source,
+        repositories: Loaded<Vec<ForgeRepoInfo>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(listing) = self
+            .listings
+            .iter_mut()
+            .find(|listing| listing.source == *source)
+        {
+            listing.repositories = repositories;
+        }
         self.refilter(cx);
     }
 
@@ -206,43 +238,47 @@ impl GitlabDialog {
         self.refilter(cx);
     }
 
-    /// The project the typed text names, on the chosen host.
+    /// The repository the typed text names.
     fn typed(&self) -> Option<Typed> {
-        parse(&self.text, &self.hosts, &self.host)
+        let gitlab_hosts: Vec<String> = self
+            .listings
+            .iter()
+            .filter(|listing| listing.source.forge == Forge::Gitlab)
+            .map(|listing| listing.source.host.clone())
+            .collect();
+        let github = self
+            .listings
+            .iter()
+            .any(|listing| listing.source.forge == Forge::Github);
+        parse(&self.text, &gitlab_hosts, github)
     }
 
     /// Works the shown rows out again.
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let needle = self.text.to_lowercase();
-        let listed = match &self.repositories {
-            Loaded::Ready(repositories) => repositories.as_slice(),
-            _ => &[],
-        };
         let typed = self.typed();
         let exact = typed.as_ref().is_some_and(|typed| {
-            typed.host == self.host
-                && listed
+            self.listings.iter().any(|listing| {
+                ready(listing)
                     .iter()
-                    .any(|repository| repository.path.eq_ignore_ascii_case(&typed.path))
+                    .any(|repository| typed.is(&listing.source, &repository.path))
+            })
         });
-        let mut shown: Vec<Option<usize>> = Vec::new();
+        let mut shown: Vec<Entry> = Vec::new();
         if typed.is_some() && !exact {
-            shown.push(None);
+            shown.push(Entry::Address);
         }
-        shown.extend(
-            listed
-                .iter()
-                .enumerate()
-                .filter(|(_, repository)| {
-                    needle.is_empty()
-                        || repository.path.to_lowercase().contains(&needle)
-                        || repository
-                            .description
-                            .as_ref()
-                            .is_some_and(|text| text.to_lowercase().contains(&needle))
-                })
-                .map(|(at, _)| Some(at)),
-        );
+        for listing in &self.listings {
+            shown.extend(
+                ready(listing)
+                    .iter()
+                    .filter(|repository| matches_filter(repository, &needle))
+                    .map(|repository| Entry::Listed {
+                        source: listing.source.clone(),
+                        repository: repository.clone(),
+                    }),
+            );
+        }
         self.shown = Rc::from(shown);
         self.selected = 0;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -252,30 +288,24 @@ impl GitlabDialog {
     /// What row `at` clones.
     fn target(&self, at: usize) -> Option<String> {
         match self.shown.get(at)? {
-            None => self.typed().map(|typed| typed.clone_target()),
-            Some(index) => match &self.repositories {
-                Loaded::Ready(repositories) => repositories.get(*index).map(|repository| {
-                    Typed {
-                        host: self.host.clone(),
-                        path: repository.path.clone(),
-                    }
-                    .clone_target()
-                }),
-                _ => None,
-            },
+            Entry::Address => self.typed().map(|typed| typed.target),
+            Entry::Listed { source, repository } => Some(source.clone_target(&repository.path)),
         }
     }
 
+    /// Up moves the selection.
     fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.step(-1, cx);
     }
 
+    /// Down moves the selection.
     fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.step(1, cx);
     }
 
+    /// Enter and Ctrl+Enter (⌘↩) both clone.
     fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.clone_selected(window, cx);
@@ -293,17 +323,6 @@ impl GitlabDialog {
         ) {
             cx.notify();
         }
-    }
-
-    /// Lists `host`'s projects instead.
-    fn choose_host(&mut self, host: String, cx: &mut Context<'_, Self>) {
-        if self.run.cloning || host == self.host {
-            return;
-        }
-        self.host = host;
-        self.repositories = Loaded::Loading;
-        self.refilter(cx);
-        self.load(cx);
     }
 
     /// Asks for another Location.
@@ -330,7 +349,8 @@ impl GitlabDialog {
         .detach();
     }
 
-    /// A click on row `at`: one selects it, a double click clones it.
+    /// A click on row `at`: one selects it, a double click clones it, as
+    /// Enter and the Clone button do.
     pub(super) fn pick(
         &mut self,
         at: usize,
@@ -346,8 +366,8 @@ impl GitlabDialog {
         }
     }
 
-    /// Clones the selected project, its log shown as it runs, then opens the
-    /// Project's first Workspace and closes.
+    /// Clones the selected repository, its log shown as it runs, then opens
+    /// the Project's first Workspace and closes.
     pub(super) fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.run.cloning {
             return;
@@ -410,32 +430,58 @@ impl GitlabDialog {
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         forge_dialog::foot(view, cx)
     }
-}
 
-impl GitlabDialog {
-    /// The host choice: one button per signed-in host, when there are two
-    /// or more.
-    fn host_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        (self.hosts.len() > 1).then(|| {
-            let buttons = self.hosts.iter().enumerate().map(|(at, host)| {
-                let chosen = host.clone();
-                Button::new(("gitlab-host", at))
-                    .outline()
-                    .h(px(CONTROL))
-                    .px_3()
-                    .label(host.clone())
-                    .selected(*host == self.host)
-                    .disabled(self.run.cloning)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choose_host(chosen.clone(), cx);
-                    }))
-            });
-            field(
-                gitlab_words::GITLAB_HOST.get(),
-                h_flex().gap_2().flex_wrap().children(buttons),
-            )
-            .into_any_element()
-        })
+    /// Clones on `env` instead: its `gh` and `glab` list the repositories,
+    /// and the Location is a folder there.
+    fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if crate::ui::folder_browser::move_to(&mut self.env, env, self.run.cloning) {
+            self.location = None;
+            for listing in &mut self.listings {
+                listing.repositories = Loaded::Loading;
+            }
+            self.refilter(cx);
+            self.load(cx);
+        }
+    }
+
+    /// The choice of Environment to clone on, when there is one.
+    fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let this = cx.entity().downgrade();
+        super::environment_field(
+            &self.app,
+            "open-env",
+            self.env,
+            move |env, cx| {
+                let _gone = this.update(cx, |this, cx| this.switch_env(env, cx));
+            },
+            cx,
+        )
+    }
+
+    /// What the list says when it has no row: why, in one calm line.
+    fn nothing(&self, cx: &App) -> AnyElement {
+        let listings = &self.listings;
+        if listings.is_empty() {
+            return empty_state(open_words::OPEN_SIGNED_OUT.get(), cx);
+        }
+        if listings
+            .iter()
+            .any(|listing| matches!(listing.repositories, Loaded::Loading))
+        {
+            return status(open_words::OPEN_LOADING.get(), cx);
+        }
+        let why = listings
+            .iter()
+            .map(|listing| match &listing.repositories {
+                Loaded::Failed(why) => Some(why.as_str()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .and_then(|all| all.first().copied());
+        match why {
+            Some(why) => empty_state(why, cx),
+            None => empty_state(open_words::OPEN_NO_RESULTS.get(), cx),
+        }
     }
 
     /// The list's box: the rows, or one line saying why there are none.
@@ -456,40 +502,32 @@ impl GitlabDialog {
             reason = "a whole count between 2 and VISIBLE"
         )]
         let list_height = ensemblr_ui::dialog::list_height(count, ROW, fits as usize);
-        let repositories: Rc<Vec<ForgeRepoInfo>> = Rc::new(match &self.repositories {
-            Loaded::Ready(repositories) => repositories.clone(),
-            _ => Vec::new(),
-        });
-        let typed = self.typed().map(|typed| typed.shown()).unwrap_or_default();
+        let typed = self.typed();
         let (selected, cloning) = (self.selected, self.run.cloning);
+        let app = self.app.clone();
         let this = cx.entity().downgrade();
-        let online = self.online(cx);
-        let signed_out = self.hosts.is_empty();
-        let body = match (&self.repositories, count) {
-            _ if !online => empty_state(words::RECENT_OFFLINE.get(), cx),
-            (Loaded::Loading, 0) => status(words::LOADING.get(), cx),
-            (Loaded::Failed(why), 0) => empty_state(why, cx),
-            (Loaded::Ready(_), 0) if signed_out => {
-                empty_state(gitlab_words::GITLAB_SIGNED_OUT.get(), cx)
-            }
-            (Loaded::Ready(_), 0) => empty_state(gitlab_words::GITLAB_NO_PROJECTS.get(), cx),
-            _ => div()
+        let body = if !self.online(cx) {
+            empty_state(words::RECENT_OFFLINE.get(), cx)
+        } else if count == 0 {
+            self.nothing(cx)
+        } else {
+            div()
                 .relative()
                 .child(
-                    uniform_list("gitlab-repositories", count, move |range, _, cx| {
+                    uniform_list("open-repositories", count, move |range, _, cx| {
                         range
-                            .filter_map(|at| Some((at, *shown.get(at)?)))
-                            .map(|(at, index)| {
+                            .filter_map(|at| Some((at, shown.get(at)?.clone())))
+                            .map(|(at, entry)| {
                                 let this = this.clone();
-                                let row = match index {
-                                    None => typed_row(&typed, cx),
-                                    Some(index) => repositories.get(index).map_or_else(
-                                        || div().into_any_element(),
-                                        |repository| repository_row(repository, cx),
-                                    ),
+                                let row = match (&entry, &typed) {
+                                    (Entry::Listed { source, repository }, _) => {
+                                        repository_row(&app, source, repository, cx)
+                                    }
+                                    (Entry::Address, Some(typed)) => address_row(typed, cx),
+                                    (Entry::Address, None) => div().into_any_element(),
                                 };
                                 div()
-                                    .id(SharedString::from(format!("gitlab-repository-{at}")))
+                                    .id(SharedString::from(format!("open-repository-{at}")))
                                     .h(px(ROW))
                                     .px_2()
                                     .rounded(cx.theme().radius)
@@ -514,7 +552,7 @@ impl GitlabDialog {
                     .track_scroll(&self.scroll),
                 )
                 .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
-                .into_any_element(),
+                .into_any_element()
         };
         div()
             .w_full()
@@ -528,7 +566,37 @@ impl GitlabDialog {
     }
 }
 
-impl CloneDialog for GitlabDialog {
+/// What `listing` has listed so far: nothing while it loads or after it failed.
+fn ready(listing: &Listing) -> &[ForgeRepoInfo] {
+    match &listing.repositories {
+        Loaded::Ready(repositories) => repositories,
+        _ => &[],
+    }
+}
+
+/// The listings of `found`, each still loading.
+fn loading(found: Vec<Source>) -> Vec<Listing> {
+    found
+        .into_iter()
+        .map(|source| Listing {
+            source,
+            repositories: Loaded::Loading,
+        })
+        .collect()
+}
+
+/// Whether `repository` answers `needle`, lowercased: in its path or its
+/// description; an empty one matches all.
+fn matches_filter(repository: &ForgeRepoInfo, needle: &str) -> bool {
+    needle.is_empty()
+        || repository.path.to_lowercase().contains(needle)
+        || repository
+            .description
+            .as_ref()
+            .is_some_and(|text| text.to_lowercase().contains(needle))
+}
+
+impl CloneDialog for OpenProjectDialog {
     fn run(&self) -> &CloneRun {
         &self.run
     }
@@ -542,7 +610,7 @@ impl CloneDialog for GitlabDialog {
     }
 }
 
-impl Render for GitlabDialog {
+impl Render for OpenProjectDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let list = self.list(window, cx);
         let offline = (!self.online(cx)).then(|| {
@@ -553,39 +621,21 @@ impl Render for GitlabDialog {
                 cx,
             )
         });
-        let this = cx.entity().downgrade();
-        let environment = super::environment_field(
-            &self.app,
-            "gitlab-env",
-            self.env,
-            move |env, cx| {
-                let _gone = this.update(cx, |this, cx| {
-                    if crate::ui::folder_browser::move_to(&mut this.env, env, this.run.cloning) {
-                        this.location = None;
-                        this.repositories = Loaded::Loading;
-                        this.refilter(cx);
-                        this.load(cx);
-                    }
-                });
-            },
-            cx,
-        );
         v_flex()
             .w_full()
             .gap_4()
             .children(offline)
-            .children(environment)
+            .children(self.environment_field(cx))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
-            .children(self.host_field(cx))
             .child(field(
-                gitlab_words::GITLAB_ADDRESS.get(),
+                open_words::OPEN_ADDRESS.get(),
                 Input::new(&self.filter)
                     .h(px(CONTROL))
                     .disabled(self.run.cloning),
             ))
-            .child(field(gitlab_words::GITLAB_RECENT.get(), list))
+            .child(field(open_words::OPEN_RECENT.get(), list))
             .child(field(
                 words::LOCATION.get(),
                 location_row(
@@ -601,58 +651,78 @@ impl Render for GitlabDialog {
     }
 }
 
-/// The row that clones what was typed.
-fn typed_row(typed: &str, cx: &App) -> AnyElement {
+/// The forge's mark in the avatar's place, muted.
+fn mark(forge: Option<Forge>, cx: &App) -> AnyElement {
     h_flex()
-        .size_full()
-        .gap_3()
+        .flex_none()
+        .size(px(AVATAR))
+        .justify_center()
         .child(
-            h_flex()
-                .flex_none()
-                .size(px(AVATAR))
-                .justify_center()
-                .child(
-                    forge_icon(Some(Forge::Gitlab))
-                        .size(px(16.))
-                        .text_color(cx.theme().muted_foreground),
-                ),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_body()
-                .font_weight(FontWeight::MEDIUM)
-                .child(words::clone_typed(typed)),
+            forge_icon(forge)
+                .size(px(16.))
+                .text_color(cx.theme().muted_foreground),
         )
         .into_any_element()
 }
 
-/// A project: GitLab's mark, then its path and its visibility over its
-/// description.
-fn repository_row(repository: &ForgeRepoInfo, cx: &mut App) -> AnyElement {
+/// The row that clones what was typed: the detected forge's mark, what
+/// will be cloned, and the host under it.
+fn address_row(typed: &Typed, cx: &App) -> AnyElement {
+    h_flex()
+        .size_full()
+        .gap_3()
+        .child(mark(typed.forge, cx))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .justify_center()
+                .gap_1()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_body()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(words::clone_typed(&typed.path)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(typed.host.clone()),
+                ),
+        )
+        .into_any_element()
+}
+
+/// A repository: its owner's avatar on GitHub or GitLab's mark, then its
+/// path, its pill and its host over its description.
+fn repository_row(
+    app: &Entity<AppState>,
+    source: &Source,
+    repository: &ForgeRepoInfo,
+    cx: &mut App,
+) -> AnyElement {
+    let leading = match source.forge {
+        Forge::Github => {
+            let owner = repository.path.split('/').next().unwrap_or_default();
+            owner_avatar(app, owner, px(AVATAR), cx)
+        }
+        Forge::Gitlab => mark(Some(Forge::Gitlab), cx),
+    };
     let muted = cx.theme().muted_foreground;
     let pill_for = |visibility: ForgeVisibility, cx: &App| match visibility {
         ForgeVisibility::Private => Some(pill(PillTone::Neutral, words::PRIVATE, cx)),
-        ForgeVisibility::Internal => {
-            Some(pill(PillTone::Neutral, gitlab_words::GITLAB_INTERNAL, cx))
-        }
+        ForgeVisibility::Internal => Some(pill(PillTone::Neutral, open_words::GITLAB_INTERNAL, cx)),
         ForgeVisibility::Public => None,
     };
     h_flex()
         .size_full()
         .gap_3()
-        .child(
-            h_flex()
-                .flex_none()
-                .size(px(AVATAR))
-                .justify_center()
-                .child(
-                    forge_icon(Some(Forge::Gitlab))
-                        .size(px(16.))
-                        .text_color(muted),
-                ),
-        )
+        .child(leading)
         .child(
             v_flex()
                 .flex_1()
@@ -671,7 +741,15 @@ fn repository_row(repository: &ForgeRepoInfo, cx: &mut App) -> AnyElement {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(repository.path.clone()),
                         )
-                        .children(pill_for(repository.visibility, cx)),
+                        .children(pill_for(repository.visibility, cx))
+                        .child(
+                            div()
+                                .flex_none()
+                                .ml_auto()
+                                .text_small()
+                                .text_color(muted)
+                                .child(source.host.clone()),
+                        ),
                 )
                 .when_some(repository.description.clone(), |row, description| {
                     row.child(
@@ -688,122 +766,4 @@ fn repository_row(repository: &ForgeRepoInfo, cx: &mut App) -> AnyElement {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::{AppContext as _, TestAppContext};
-
-    use super::{ForgeRepoInfo, ForgeVisibility};
-    use crate::state::app::AppState;
-
-    fn project(path: &str) -> ForgeRepoInfo {
-        ForgeRepoInfo {
-            path: path.to_owned(),
-            description: None,
-            visibility: ForgeVisibility::Private,
-            updated_at: None,
-        }
-    }
-
-    fn open(
-        cx: &mut TestAppContext,
-    ) -> (gpui::VisualTestContext, gpui::Entity<super::GitlabDialog>) {
-        cx.update(gpui_component::init);
-        cx.update(ensemblr_ui::theme::init);
-        let (_, window) = cx.add_window_view(|window, cx| {
-            let body = cx.new(|_| gpui::Empty);
-            gpui::base::Root::new(body, window, cx)
-        });
-        let mut window = window.clone();
-        let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
-        let dialog = window.update(|window, cx| {
-            let dialog = super::super::show_gitlab(&app, window, cx);
-            dialog.update(cx, |dialog, cx| {
-                dialog.as_online(
-                    vec!["gitlab.com".to_owned(), "git.corp.example".to_owned()],
-                    cx,
-                );
-                dialog.receive(
-                    vec![project("acme/platform/api"), project("sam/dotfiles")],
-                    cx,
-                );
-            });
-            dialog
-        });
-        window.run_until_parked();
-        (window, dialog)
-    }
-
-    #[gpui::test]
-    fn a_nested_group_path_offers_a_typed_row_first(cx: &mut TestAppContext) {
-        let (mut window, dialog) = open(cx);
-        window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| {
-                dialog.type_text("acme/platform/tools/lint", window, cx);
-            });
-        });
-        window.update(|_, cx| {
-            let dialog = dialog.read(cx);
-            assert_eq!(dialog.shown.first(), Some(&None));
-            assert_eq!(
-                dialog.target(0).as_deref(),
-                Some("https://gitlab.com/acme/platform/tools/lint")
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_self_managed_url_clones_from_its_own_host(cx: &mut TestAppContext) {
-        let (mut window, dialog) = open(cx);
-        window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| {
-                dialog.type_text("https://git.corp.example/team/app.git", window, cx);
-            });
-        });
-        window.update(|_, cx| {
-            assert_eq!(
-                dialog.read(cx).target(0).as_deref(),
-                Some("https://git.corp.example/team/app")
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(
-        cx: &mut TestAppContext,
-    ) {
-        let (mut window, dialog) = open(cx);
-        window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| dialog.type_text("has space/x", window, cx));
-        });
-        window.update(|_, cx| assert!(dialog.read(cx).shown.is_empty()));
-        window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| {
-                dialog.type_text("acme/platform/api", window, cx);
-            });
-        });
-        window.update(|_, cx| {
-            let dialog = dialog.read(cx);
-            assert_eq!(dialog.shown.as_ref(), [Some(0)]);
-            assert_eq!(
-                dialog.target(0).as_deref(),
-                Some("https://gitlab.com/acme/platform/api")
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn choosing_another_host_changes_where_a_bare_path_goes(cx: &mut TestAppContext) {
-        let (mut window, dialog) = open(cx);
-        window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| {
-                dialog.choose_host("git.corp.example".to_owned(), cx);
-                dialog.type_text("team/app", window, cx);
-            });
-        });
-        window.update(|_, cx| {
-            assert_eq!(
-                dialog.read(cx).target(0).as_deref(),
-                Some("https://git.corp.example/team/app")
-            );
-        });
-    }
-}
+mod tests;

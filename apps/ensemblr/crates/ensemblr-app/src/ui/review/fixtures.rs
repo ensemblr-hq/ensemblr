@@ -459,7 +459,9 @@ pub(crate) fn glab_missing() -> ChecksView {
 pub(crate) fn glab_signed_out() -> ChecksView {
     let mut checks = gitlab_checks(PrPill::Open);
     checks.failure = Some(RefreshFailure {
-        problem: RefreshProblem::GlabNotAuthenticated,
+        problem: RefreshProblem::GlabNotAuthenticated {
+            host: "gitlab.com".to_owned(),
+        },
         since: NOW - 14 * MINUTE,
     });
     checks

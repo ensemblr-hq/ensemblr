@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈, 풀 리퀘스트 또는 병합 요청 첨부, / 명령, ! 셸
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈 또는 풀 리퀘스트 첨부, / 명령, ! 셸
+    [gitlab] 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈 또는 병합 요청 첨부, / 명령, ! 셸
+   *[other] 에이전트에 메시지 보내기. @ 파일 또는 채팅 첨부, # 이슈, 풀 리퀘스트 또는 병합 요청 첨부, / 명령, ! 셸
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 독의 새 터미널에서 실행해요. 에이전트가 실행 내용을 지켜봐요.

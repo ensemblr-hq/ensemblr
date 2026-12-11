@@ -17,14 +17,18 @@ onboarding-progress = { $of }단계 중 { $number }단계
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = { $of }개 중 { $resolved }개 준비됨
+# A start card's title.
+onboarding-start-remote = 프로젝트 복제
 
 onboarding-start-folder = 프로젝트 열기
 onboarding-start-new = 빠른 시작
-
 # The line under a start card's title.
-onboarding-start-line-github = 내 저장소를 복제하거나 URL로 다른 저장소를 복제해요.
+onboarding-start-line-remote = GitHub, GitLab 또는 아무 git URL에서요.
+
 onboarding-start-line-folder = 이 기기에 이미 체크아웃된 저장소를 현재 위치에서 사용해요.
 onboarding-start-line-new = 새 비공개 저장소를 만들어요.
+# Ready's primary button for the start picked.
+onboarding-perform-remote = 프로젝트 복제
 
 onboarding-perform-folder = 폴더 열기
 onboarding-perform-new = 프로젝트 만들기
@@ -86,12 +90,7 @@ onboarding-almost-ready = 거의 다 됐어요
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = 에이전트 하나를 설치하고 로그인해야 에이전트를 시작할 수 있어요.
-# $forge is the forge picked on the forge step: github, gitlab, or other when both.
-onboarding-consequence-pull-requests = { $forge ->
-    [github] GitHub에 로그인해야 풀 리퀘스트를 사용할 수 있어요.
-    [gitlab] GitLab에 로그인해야 병합 요청을 사용할 수 있어요.
-   *[other] GitHub와 GitLab에 로그인해야 풀 리퀘스트와 병합 요청을 사용할 수 있어요.
-}
+onboarding-consequence-pull-requests = gh 또는 glab을 설치하고 로그인해야 풀 리퀘스트와 병합 요청을 사용할 수 있어요.
 onboarding-consequence-issues = 워크스페이스를 Linear 이슈에 연결할 수 없어요.
 
 # The folder prompt's button for "Open a folder".
@@ -100,56 +99,24 @@ onboarding-open-folder-prompt = 열기
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Linear를 연결하기 전에 설정에서 시크릿 저장소를 선택하세요.
 
-onboarding-title-forge = { $forge ->
-    [github] GitHub 설정
-    [gitlab] GitLab 설정
-   *[other] GitHub와 GitLab 설정
+onboarding-title-forge = Git 호스팅 연결
+
+onboarding-line-forge = Ensemblr는 git과 함께 GitHub에는 gh, GitLab에는 glab을 사용해 저장소를 복제하고 워크스페이스에서 풀 리퀘스트나 병합 요청을 열어요. 설치하고 로그인한 호스팅이 하나만 있으면 돼요.
+
+
+
+
+
+
+
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = 먼저 git을 설치한 다음 gh 또는 glab을 설치하고 로그인하세요.
+
+onboarding-summary-forge = Git 호스팅
+
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub 준비가 끝났어요.
+    [gitlab] GitLab 준비가 끝났어요.
+   *[other] GitHub와 GitLab 준비가 끝났어요.
 }
-
-onboarding-line-forge = { $forge ->
-    [github] Ensemblr는 git과 gh로 저장소를 복제하고 워크스페이스에서 풀 리퀘스트를 열어요. 두 프로그램을 모두 설치하고 gh에 로그인하세요.
-    [gitlab] Ensemblr는 git과 glab으로 저장소를 복제하고 워크스페이스에서 병합 요청을 열어요. 두 프로그램을 모두 설치하고 glab에 로그인하세요.
-   *[other] Ensemblr는 git, gh, glab으로 저장소를 복제하고 워크스페이스에서 풀 리퀘스트와 병합 요청을 열어요. 모두 설치하고 로그인하세요.
-}
-
-# The forge step's question, over its choice.
-onboarding-forge-label = 저장소는 어디에 있나요?
-
-# The forge step's choices: the forge to set up. "Both" sets up GitHub and GitLab.
-# Same as English.
-onboarding-forge-github = GitHub
-
-# Same as English.
-onboarding-forge-gitlab = GitLab
-
-onboarding-forge-both = 둘 다
-
-# A start card's title. $forge is the forge picked on the forge step: github, gitlab, or other when none or both.
-onboarding-start-forge = { $forge ->
-    [github] GitHub 프로젝트 열기
-    [gitlab] GitLab 프로젝트 열기
-   *[other] 호스팅된 프로젝트 열기
-}
-
-# Ready's primary button for the start picked. $forge is the forge picked on the forge step: github, gitlab, or other when both.
-onboarding-perform-forge = { $forge ->
-    [github] GitHub 프로젝트 열기
-    [gitlab] GitLab 프로젝트 열기
-   *[other] 프로젝트 복제
-}
-
-# Why Continue is off on the forge step. $forge is the forge picked: github, gitlab, or other when both.
-onboarding-blocked-forge = { $forge ->
-    [github] 먼저 git과 gh를 설치하고 GitHub에 로그인하세요.
-    [gitlab] 먼저 git과 glab을 설치하고 GitLab에 로그인하세요.
-   *[other] 먼저 git, gh, glab을 설치하고 GitHub와 GitLab에 로그인하세요.
-}
-
-onboarding-summary-forge = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] GitHub와 GitLab
-}
-
-# Forge step resolved, in Ready's summary.
-onboarding-done-forge = 로그인했어요.

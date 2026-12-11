@@ -162,14 +162,6 @@ setup-show-in-folder = 폴더에서 보기
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = GitHub 저장소 복제
-# The label above its filter.
-setup-repository-url = 저장소 URL
-# Its filter's placeholder.
-setup-github-filter = 저장소 검색 또는 URL 붙여넣기
-# The label above its list.
-setup-recent = 최근 저장소
 # Its Location row.
 setup-location = 위치
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -184,12 +176,8 @@ setup-cloning = 복제 중…
 setup-clone-goes-on = 아직 복제 중이에요. 복제가 끝나면 첫 워크스페이스가 열려요.
 # Create project closed while the Project is made.
 setup-create-goes-on = 아직 프로젝트를 만드는 중이에요. 준비되면 첫 워크스페이스가 열려요.
-# While the repository list loads.
-setup-loading = GitHub에서 내 저장소를 가져오는 중…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ensemblr가 다시 연결되면 여기에 저장소가 표시돼요.
-# When the filter leaves nothing.
-setup-no-repositories = 일치하는 저장소가 없어요. 복제하려면 owner/name 형식이나 URL을 붙여넣으세요.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = { $repository } 복제
 # The pill of a private repository. Keep it short.
@@ -206,14 +194,8 @@ setup-name = 프로젝트 이름
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = 상위 폴더
-# Its owner picker's label.
-setup-owner = GitHub 소유자
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = GitHub에서 내 계정을 가져오는 중…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = 프로젝트를 저장할 기기 선택
-# The owner picker's note when there is no owner to choose.
-setup-local-only = GitHub에 로그인하지 않아 이 기기에만 저장돼요.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = 이 기기에만 저장돼요. 사유: { $why }
 # Its confirm button. Keep it short.

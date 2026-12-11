@@ -17,14 +17,18 @@ onboarding-progress = ステップ { $number } / { $of }
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = { $of }件中 { $resolved }件が完了
+# A start card's title.
+onboarding-start-remote = プロジェクトをクローン
 
 onboarding-start-folder = プロジェクトを開く
 onboarding-start-new = クイックスタート
-
 # The line under a start card's title.
-onboarding-start-line-github = 自分のリポジトリ、または URL を指定した任意のリポジトリをクローンします。
+onboarding-start-line-remote = GitHub、GitLab、または任意の git URL から。
+
 onboarding-start-line-folder = このコンピューターにあるチェックアウトを、そのまま使います。
 onboarding-start-line-new = 新しいプライベートリポジトリを作成します。
+# Ready's primary button for the start picked.
+onboarding-perform-remote = プロジェクトをクローン
 
 onboarding-perform-folder = フォルダを開く
 onboarding-perform-new = プロジェクトを作成
@@ -86,12 +90,7 @@ onboarding-almost-ready = もうすぐ完了
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = エージェントを 1 つインストールしてサインインするまで、どのエージェントも起動できません。
-# $forge is the forge picked on the forge step: github, gitlab, or other when both.
-onboarding-consequence-pull-requests = { $forge ->
-    [github] GitHub にサインインするまで、プルリクエストは使えません。
-    [gitlab] GitLab にサインインするまで、マージリクエストは使えません。
-   *[other] GitHub と GitLab にサインインするまで、プルリクエストとマージリクエストは使えません。
-}
+onboarding-consequence-pull-requests = gh または glab をインストールしてサインインするまで、プルリクエストとマージリクエストは使えません。
 onboarding-consequence-issues = ワークスペースは Linear の課題にリンクされません。
 
 # The folder prompt's button for "Open a folder".
@@ -100,56 +99,24 @@ onboarding-open-folder-prompt = 開く
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Linear を接続する前に、設定でシークレットの保管先を選んでください。
 
-onboarding-title-forge = { $forge ->
-    [github] GitHub を設定
-    [gitlab] GitLab を設定
-   *[other] GitHub と GitLab を設定
+onboarding-title-forge = Git ホスティングを接続
+
+onboarding-line-forge = Ensemblr は git と、GitHub 用の gh または GitLab 用の glab を使って、リポジトリをクローンし、ワークスペースからプルリクエストやマージリクエストを作成します。インストールしてサインインしたホスティングが 1 つあれば十分です。
+
+
+
+
+
+
+
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = 先に git をインストールし、続けて gh または glab をインストールしてサインインしてください。
+
+onboarding-summary-forge = Git ホスティング
+
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub の準備ができました。
+    [gitlab] GitLab の準備ができました。
+   *[other] GitHub と GitLab の準備ができました。
 }
-
-onboarding-line-forge = { $forge ->
-    [github] Ensemblr は git と gh を使って、リポジトリのクローンやワークスペースからのプルリクエスト作成を行います。どちらもインストールし、gh にはサインインしておく必要があります。
-    [gitlab] Ensemblr は git と glab を使って、リポジトリのクローンやワークスペースからのマージリクエスト作成を行います。どちらもインストールし、glab にはサインインしておく必要があります。
-   *[other] Ensemblr は git、gh、glab を使って、リポジトリのクローンやワークスペースからのプルリクエスト・マージリクエスト作成を行います。いずれもインストールし、サインインしておく必要があります。
-}
-
-# The forge step's question, over its choice.
-onboarding-forge-label = リポジトリはどこにありますか？
-
-# The forge step's choices: the forge to set up. "Both" sets up GitHub and GitLab.
-# Same as English.
-onboarding-forge-github = GitHub
-
-# Same as English.
-onboarding-forge-gitlab = GitLab
-
-onboarding-forge-both = 両方
-
-# A start card's title. $forge is the forge picked on the forge step: github, gitlab, or other when none or both.
-onboarding-start-forge = { $forge ->
-    [github] GitHub プロジェクトを開く
-    [gitlab] GitLab プロジェクトを開く
-   *[other] ホスティング上のプロジェクトを開く
-}
-
-# Ready's primary button for the start picked. $forge is the forge picked on the forge step: github, gitlab, or other when both.
-onboarding-perform-forge = { $forge ->
-    [github] GitHub プロジェクトを開く
-    [gitlab] GitLab プロジェクトを開く
-   *[other] プロジェクトをクローン
-}
-
-# Why Continue is off on the forge step. $forge is the forge picked: github, gitlab, or other when both.
-onboarding-blocked-forge = { $forge ->
-    [github] 先に git と gh をインストールし、GitHub にサインインしてください。
-    [gitlab] 先に git と glab をインストールし、GitLab にサインインしてください。
-   *[other] 先に git、gh、glab をインストールし、GitHub と GitLab にサインインしてください。
-}
-
-onboarding-summary-forge = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] GitHub と GitLab
-}
-
-# Forge step resolved, in Ready's summary.
-onboarding-done-forge = サインイン済みです。

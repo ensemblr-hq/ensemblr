@@ -21,6 +21,7 @@ fn claude(state: CheckState, fixes: Vec<ensemblr_core::setup::Fix>) -> Check {
 fn report(checks: Vec<Check>, runs: Vec<FixRun>) -> SetupReport {
     SetupReport {
         ready: false,
+        forge_ready: false,
         checks,
         runs,
     }
@@ -106,7 +107,7 @@ fn a_failed_install_shows_its_last_lines_and_the_command_to_copy() {
 
 #[test]
 fn the_github_rows_go_from_install_to_sign_in_to_ready_and_the_gate_needs_all_three() {
-    let gate = |checks: Vec<Check>| onboarding::gate(Step::Github, &report(checks, Vec::new()));
+    let gate = |checks: Vec<Check>| onboarding::gate(Step::Forge, &report(checks, Vec::new()));
     let start = github(missing(), gh_missing(), gh_signed_out(), true);
     assert!(!gate(start.clone()));
     for row in &start {

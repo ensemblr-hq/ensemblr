@@ -1,29 +1,31 @@
-//! Quick start's owner, as plain data (phase 15 §1.6, phase 28): the picker
-//! lists the user, then the organizations or groups, a blocked one
-//! disabled; the one used last is chosen, else the user. It hides itself
-//! when the forge's CLI can't say (missing or signed out) or the user has
-//! no organization or group. GitHub's owners are turned into the same
-//! [`ForgeOwners`] GitLab's come as.
+//! Quick start's owner, as plain data (phase 15 §1.6, phase 28): one list
+//! for every forge the user is signed in to. Each host is a group of it, its
+//! user first, then the organizations or groups, a blocked one disabled; the
+//! row picked implies the forge and the host. The picker hides itself when
+//! the list has one row or none. Both forges' owners come as [`ForgeOwners`].
 
-use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners, GhOwners, OwnerKind};
+use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{CheckId, SetupReport};
+
+/// One row of the owner list: an owner of the host group at `group`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    /// The index of the host group it belongs to.
+    pub(crate) group: usize,
+    /// The owner.
+    pub(crate) owner: ForgeOwner,
+}
 
 /// What Quick start offers for the owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OwnerChoice {
-    /// No picker: the project is published under `owner`, or stays local
-    /// with `None`.
-    Hidden {
-        /// The owner, when there is one.
-        owner: Option<String>,
-    },
-    /// The picker, with `selected` chosen.
+    /// No picker: at most one owner to publish under.
+    Hidden,
+    /// The picker over every group's rows.
     Picker {
-        /// The owners, the user first.
-        owners: Vec<ForgeOwner>,
-        /// The chosen one's path.
-        selected: String,
+        /// The rows, group by group, each group's user first.
+        entries: Vec<Entry>,
     },
 }
 
@@ -37,8 +39,13 @@ pub(crate) struct Target {
 }
 
 /// The forges the user is signed in to, GitHub first, then one entry for each
-/// GitLab host `glab` has an account on. Before the daemon has said, and
-/// when none is signed in, GitHub alone: its owner note says what is missing.
+/// GitLab host `glab` has an account on. Before the daemon has said, GitHub
+/// alone; once it has, none when none is signed in: the Project then stays on
+/// this computer.
+///
+/// # Arguments
+///
+/// * `report`: the latest Setup report, if the daemon sent one.
 pub(crate) fn targets(report: Option<&SetupReport>) -> Vec<Target> {
     let github = report.is_none_or(|report| {
         report
@@ -47,109 +54,99 @@ pub(crate) fn targets(report: Option<&SetupReport>) -> Vec<Target> {
             .find(|check| check.id == CheckId::GhSignedIn)
             .is_none_or(|check| check.state.passes())
     });
-    let mut targets: Vec<Target> = github
-        .then(|| Target {
-            forge: Forge::Github,
-            host: "github.com".to_owned(),
-        })
+    let github = github.then(|| Target {
+        forge: Forge::Github,
+        host: "github.com".to_owned(),
+    });
+    let gitlab = super::signed_in::signed_in_hosts(report)
         .into_iter()
-        .collect();
-    targets.extend(
-        super::gitlab_input::signed_in_hosts(report)
-            .into_iter()
-            .map(|host| Target {
-                forge: Forge::Gitlab,
-                host,
-            }),
-    );
-    if targets.is_empty() {
-        targets.push(Target {
-            forge: Forge::Github,
-            host: "github.com".to_owned(),
+        .map(|host| Target {
+            forge: Forge::Gitlab,
+            host,
         });
-    }
-    targets
+    github.into_iter().chain(gitlab).collect()
 }
 
-/// GitHub's `owners` as the forge-neutral list.
-pub(crate) fn from_gh(owners: &GhOwners) -> ForgeOwners {
-    ForgeOwners {
-        owners: owners
-            .owners
-            .iter()
-            .map(|owner| ForgeOwner {
-                path: owner.login.clone(),
-                name: owner.login.clone(),
-                kind: match owner.kind {
-                    OwnerKind::User => ForgeOwnerKind::User,
-                    OwnerKind::Organization => ForgeOwnerKind::Group,
-                },
-                blocked: owner.blocked,
+/// The rows of the owner list.
+///
+/// # Arguments
+///
+/// * `groups`: each host group's owners, `None` while they are unknown.
+pub(crate) fn entries<'a>(groups: impl IntoIterator<Item = Option<&'a ForgeOwners>>) -> Vec<Entry> {
+    groups
+        .into_iter()
+        .enumerate()
+        .flat_map(|(group, owners)| {
+            owners.into_iter().flat_map(move |owners| {
+                owners.owners.iter().map(move |owner| Entry {
+                    group,
+                    owner: owner.clone(),
+                })
             })
-            .collect(),
-        last: owners.last.clone(),
-    }
+        })
+        .collect()
 }
 
-/// The choice `owners` gives; `None` when the forge couldn't list any.
-pub(crate) fn choice(owners: Option<&ForgeOwners>) -> OwnerChoice {
-    let Some(owners) = owners else {
-        return OwnerChoice::Hidden { owner: None };
-    };
+/// The owner a group is published under unless the user picks another: the
+/// one used last when it can take a project, else the user.
+pub(crate) fn default_pick(owners: &ForgeOwners) -> Option<String> {
     let user = owners
         .owners
         .iter()
         .find(|owner| owner.kind == ForgeOwnerKind::User)
         .map(|owner| owner.path.clone());
-    let groups = owners
-        .owners
-        .iter()
-        .any(|owner| owner.kind == ForgeOwnerKind::Group);
-    if !groups {
-        return OwnerChoice::Hidden { owner: user };
-    }
-    let usable = |path: &str| {
-        owners
-            .owners
-            .iter()
-            .any(|owner| owner.path == path && owner.blocked.is_none())
-    };
-    let selected = owners
+    owners
         .last
         .clone()
-        .filter(|last| usable(last))
+        .filter(|last| {
+            owners
+                .owners
+                .iter()
+                .any(|owner| owner.path == *last && owner.blocked.is_none())
+        })
         .or(user)
-        .unwrap_or_default();
-    OwnerChoice::Picker {
-        owners: owners.owners.clone(),
-        selected,
-    }
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
-    use ensemblr_client::settings::{
-        ForgeOwner, ForgeOwnerKind, ForgeOwners, GhOwner, GhOwners, OwnerBlock, OwnerKind,
-    };
+    use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners, OwnerBlock};
 
     /// The user, then two organizations, one of them Owners only.
-    pub(crate) fn owners(last: Option<&str>) -> GhOwners {
-        let owner = |login: &str, kind, blocked| GhOwner {
-            login: login.to_owned(),
+    pub(crate) fn owners(last: Option<&str>) -> ForgeOwners {
+        let owner = |login: &str, kind, blocked| ForgeOwner {
+            path: login.to_owned(),
+            name: login.to_owned(),
             kind,
             blocked,
         };
-        GhOwners {
+        ForgeOwners {
             owners: vec![
-                owner("sam", OwnerKind::User, None),
-                owner("ensemblr-hq", OwnerKind::Organization, None),
+                owner("sam", ForgeOwnerKind::User, None),
+                owner("ensemblr-hq", ForgeOwnerKind::Group, None),
                 owner(
                     "ledgerline",
-                    OwnerKind::Organization,
+                    ForgeOwnerKind::Group,
                     Some(OwnerBlock::OwnersOnly),
                 ),
             ],
             last: last.map(str::to_owned),
+        }
+    }
+
+    /// A self-managed host's user and one group.
+    pub(crate) fn self_managed_owners() -> ForgeOwners {
+        let owner = |path: &str, kind| ForgeOwner {
+            path: path.to_owned(),
+            name: path.to_owned(),
+            kind,
+            blocked: None,
+        };
+        ForgeOwners {
+            owners: vec![
+                owner("sam.k", ForgeOwnerKind::User),
+                owner("corp/tools", ForgeOwnerKind::Group),
+            ],
+            last: None,
         }
     }
 
@@ -178,51 +175,52 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::settings::{GhOwner, GhOwners, OwnerKind};
+    use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners};
 
-    use super::testing::{gitlab_owners, owners};
-    use super::{OwnerChoice, choice, from_gh};
-
-    #[test]
-    fn quick_start_without_orgs_hides_the_picker() {
-        let alone = GhOwners {
-            owners: vec![GhOwner {
-                login: "sam".to_owned(),
-                kind: OwnerKind::User,
-                blocked: None,
-            }],
-            last: None,
-        };
-
-        assert_eq!(
-            choice(Some(&from_gh(&alone))),
-            OwnerChoice::Hidden {
-                owner: Some("sam".to_owned())
-            }
-        );
-        assert_eq!(choice(None), OwnerChoice::Hidden { owner: None });
-    }
+    use super::testing::{gitlab_owners, owners, self_managed_owners};
+    use super::{default_pick, entries};
 
     #[test]
     fn the_owner_used_last_is_chosen_unless_it_cant_take_a_repository() {
-        let picked = |last| match choice(Some(&from_gh(&owners(last)))) {
-            OwnerChoice::Picker { selected, .. } => selected,
-            OwnerChoice::Hidden { .. } => panic!("no picker"),
-        };
-
-        assert_eq!(picked(Some("ensemblr-hq")), "ensemblr-hq");
-        assert_eq!(picked(Some("ledgerline")), "sam");
-        assert_eq!(picked(None), "sam");
+        assert_eq!(
+            default_pick(&owners(Some("ensemblr-hq"))).as_deref(),
+            Some("ensemblr-hq")
+        );
+        assert_eq!(
+            default_pick(&owners(Some("ledgerline"))).as_deref(),
+            Some("sam")
+        );
+        assert_eq!(default_pick(&owners(None)).as_deref(), Some("sam"));
     }
 
     #[test]
     fn gitlab_groups_pick_by_their_full_path() {
-        let picked = |last| match choice(Some(&gitlab_owners(last))) {
-            OwnerChoice::Picker { selected, .. } => selected,
-            OwnerChoice::Hidden { .. } => panic!("no picker"),
-        };
+        assert_eq!(
+            default_pick(&gitlab_owners(Some("acme/platform"))).as_deref(),
+            Some("acme/platform")
+        );
+        assert_eq!(
+            default_pick(&gitlab_owners(Some("acme/legal"))).as_deref(),
+            Some("sam")
+        );
+    }
 
-        assert_eq!(picked(Some("acme/platform")), "acme/platform");
-        assert_eq!(picked(Some("acme/legal")), "sam");
+    #[test]
+    fn a_host_with_no_owner_to_pick_gives_none() {
+        let empty = ForgeOwners {
+            owners: Vec::<ForgeOwner>::new(),
+            last: None,
+        };
+        assert_eq!(default_pick(&empty), None);
+    }
+
+    #[test]
+    fn the_rows_run_group_by_group_and_skip_unknown_groups() {
+        let (github, gitlab) = (owners(None), self_managed_owners());
+        let rows = entries([Some(&github), None, Some(&gitlab)]);
+
+        let groups: Vec<usize> = rows.iter().map(|row| row.group).collect();
+        assert_eq!(groups, [0, 0, 0, 2, 2]);
+        assert_eq!(rows[3].owner.kind, ForgeOwnerKind::User);
     }
 }

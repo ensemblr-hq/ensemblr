@@ -5,7 +5,7 @@
 //! sources folded. Below [`WIDE`] the stamp goes into Refresh's tooltip and
 //! the filter narrows, so the toolbar fits the narrowest window.
 
-use ensemblr_client::integrations::{SourceProblem, TrackerSource};
+use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource};
 use ensemblr_core::{BoardColumn, ProjectId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -211,6 +211,7 @@ fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyEl
     let filters = backlog.board.clone();
     let issues = has_issues(view, cx);
     let people = trackers::assignees(backlog.issues());
+    let facets = source_facets(backlog.freshness(), filters.source);
     let teams = trackers::teams(backlog.issues());
     let teams = trackers::offers_teams(&teams, &filters).then_some(teams);
     let counts = overflowing(view).then(|| column_counts(view));
@@ -228,7 +229,7 @@ fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyEl
             .dropdown_menu(move |menu, window, cx| {
                 let mut rows = Menu::new();
                 if issues {
-                    rows = issue_view_rows(rows, &filters, &people, &board);
+                    rows = issue_view_rows(rows, &filters, &people, &facets, &board);
                 }
                 if let Some(teams) = &teams {
                     rows = team_rows(rows.heading(TEAM), &filters, teams, &board, false);
@@ -335,6 +336,7 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
     let backlog = &view.app.read(cx).trackers.backlog;
     let filters = backlog.board.clone();
     let people = trackers::assignees(backlog.issues());
+    let facets = source_facets(backlog.freshness(), filters.source);
     let board = cx.entity().downgrade();
     Button::new("board-issue-view")
         .outline()
@@ -343,8 +345,29 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .dropdown_caret(true)
         .probe("board-issue-view")
         .dropdown_menu(move |menu, window, cx| {
-            issue_view_rows(Menu::new(), &filters, &people, &board).build(menu, window, cx)
+            issue_view_rows(Menu::new(), &filters, &people, &facets, &board).build(menu, window, cx)
         })
+}
+
+/// The source facets the issue view offers: `All`, then one per tracker the
+/// freshness list carries, and the facet already chosen even when its
+/// source has gone, so its row stays visible.
+fn source_facets(freshness: &[SourceFreshness], chosen: SourceFacet) -> Vec<SourceFacet> {
+    let mut facets = vec![SourceFacet::All];
+    for facet in [SourceFacet::Linear, SourceFacet::Github, SourceFacet::Gitlab] {
+        let carried = freshness.iter().any(|fresh| {
+            matches!(
+                (&fresh.source, facet),
+                (TrackerSource::Linear { .. }, SourceFacet::Linear)
+                    | (TrackerSource::Github { .. }, SourceFacet::Github)
+                    | (TrackerSource::Gitlab { .. }, SourceFacet::Gitlab)
+            )
+        });
+        if carried || chosen == facet {
+            facets.push(facet);
+        }
+    }
+    facets
 }
 
 /// The issue view's rows: a section each for source, Assignee and sort,
@@ -353,6 +376,7 @@ fn issue_view_rows(
     rows: Menu,
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
+    facets: &[SourceFacet],
     board: &gpui::WeakEntity<BoardView>,
 ) -> Menu {
     let row = |label: SharedString, checked: bool, change: Filters| {
@@ -368,12 +392,7 @@ fn issue_view_rows(
         next
     };
     let mut rows = rows.heading(said::SOURCE);
-    for facet in [
-        SourceFacet::All,
-        SourceFacet::Linear,
-        SourceFacet::Github,
-        SourceFacet::Gitlab,
-    ] {
+    for &facet in facets {
         rows = rows.row(row(
             said::source(facet).into(),
             filters.source == facet,
@@ -579,12 +598,17 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             cx,
                         ))
                     })
-                    .when(
-                        banner.problem == SourceProblem::GlabNotAuthenticated,
-                        |row| {
+                    .when_some(
+                        match &banner.problem {
+                            SourceProblem::GlabNotAuthenticated { host } => Some(host.clone()),
+                            _ => None,
+                        },
+                        |row, host| {
                             row.child(ensemblr_ui::parts::command_chip(
                                 ("board-banner-command", at),
-                                crate::strings::review::glab_sign_in(None),
+                                crate::strings::review::glab_sign_in(
+                                    (!host.is_empty()).then_some(host.as_str()),
+                                ),
                                 cx,
                             ))
                         },
@@ -592,4 +616,40 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
             }))
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::workspaces::testing::project_id;
+
+    fn fresh(source: TrackerSource) -> SourceFreshness {
+        SourceFreshness {
+            source,
+            fetched_at: None,
+            refreshing: false,
+            failure: None,
+            failure_since: None,
+        }
+    }
+
+    #[test]
+    fn a_github_only_user_is_offered_no_gitlab_facet() {
+        let github = fresh(TrackerSource::Github {
+            project: project_id(1),
+            repo: None,
+        });
+        assert_eq!(
+            source_facets(&[github], SourceFacet::All),
+            vec![SourceFacet::All, SourceFacet::Github]
+        );
+    }
+
+    #[test]
+    fn the_chosen_facet_stays_offered_without_its_source() {
+        assert_eq!(
+            source_facets(&[], SourceFacet::Gitlab),
+            vec![SourceFacet::All, SourceFacet::Gitlab]
+        );
+    }
 }

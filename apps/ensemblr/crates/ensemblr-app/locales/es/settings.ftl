@@ -25,10 +25,8 @@ settings-command-open-in-menu = Abrir en…
 settings-command-open-in-target = Abrir en
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = Copiar ruta
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = Abrir proyecto de GitHub…
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = Abrir proyecto de GitLab…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = Abrir repositorio…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Inicio rápido…
 
@@ -118,24 +116,24 @@ settings-notice-unregistered-clones = { $count ->
     [one] Hay un repositorio en la carpeta repos de la nueva raíz que aún no es un proyecto. Usa Abrir proyecto… para agregarlo.
    *[other] Hay { $count } repositorios en la carpeta repos de la nueva raíz que aún no son proyectos. Usa Abrir proyecto… para agregarlos.
 }
-# Open GitLab project's title.
-settings-gitlab-title = Clonar repositorio de GitLab
+# Open repository's title.
+settings-open-title = Abrir repositorio
 # The label above its address field.
-settings-gitlab-address = Dirección del repositorio
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Busca repositorios o pega grupo/proyecto o una URL
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = Host de GitLab
-# The label above its list.
-settings-gitlab-recent = Repositorios recientes
+settings-open-address = Dirección del repositorio
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = Busca repositorios o pega una dirección
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = Tus repositorios
+# What the list says while the forges answer.
+settings-open-loading = Cargando tus repositorios…
 # What the list says when nothing matches the address.
-settings-gitlab-no-projects = Ningún repositorio coincide. Pega host/grupo/proyecto o una URL para clonarlo.
+settings-open-no-results = Ningún repositorio coincide. Pega una dirección para clonarlo.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Interno
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Inicia sesión con glab para ver tus repositorios de GitLab. Aun así puedes pegar una dirección para clonarlo.
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = Publicar en
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = Inicia sesión en gh o glab para ver tus repositorios. Aun así puedes pegar una dirección para clonarlo.
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = Propietario
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
 settings-forge-choice = { $forge ->
@@ -143,11 +141,14 @@ settings-forge-choice = { $forge ->
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = Grupo de GitLab
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = Consultando a GitLab tus grupos…
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = Se queda en este ordenador: GitLab no tiene una sesión iniciada.
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] Consultando a GitLab tus grupos…
+   *[github] Consultando a GitHub tus cuentas…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = Solo este ordenador
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = Inicia sesión con gh o glab y el inicio rápido también podrá publicar el proyecto.
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (tú)

@@ -291,8 +291,8 @@ fn source(
         },
         fetched_at,
         refreshing: false,
+        failure_since: failure.as_ref().map(|_| 5),
         failure,
-        failure_since: failure.map(|_| 5),
     }
 }
 
@@ -459,8 +459,8 @@ fn a_gitlab_source_that_answered_shows_no_banner_and_its_failures_fold_by_glab_p
         },
         fetched_at: Some(1),
         refreshing: false,
+        failure_since: failure.as_ref().map(|_| 5),
         failure,
-        failure_since: failure.map(|_| 5),
     };
     let name = |source: &TrackerSource| match source {
         TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {

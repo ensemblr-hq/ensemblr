@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
-use crate::model::onboarding::{Outcome, Start, Step, Wizard, harness_checks};
+use crate::model::onboarding::{Outcome, Start, Step, Wizard, harness_checks, ready_forge};
 use crate::state::app::AppState;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
@@ -24,8 +24,8 @@ const TEXT_COLUMN: f32 = 40.;
 /// The summary, one row a gated step.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
-    let forges = onboarding.wizard().forges;
-    let missing = Wizard::consequences(report, forges);
+    let forge = ready_forge(report);
+    let missing = Wizard::consequences(report);
     let agent = harness_checks(report)
         .into_iter()
         .find(|(_, check)| check.state.passes())
@@ -37,7 +37,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             let consequence = missing
                 .iter()
                 .find(|(missing, _)| *missing == step)
-                .map(|(_, consequence)| words::consequence(*consequence, forges));
+                .map(|(_, consequence)| words::consequence(*consequence));
             let icon = if resolved {
                 Icon::new(IconName::Check).text_color(ensemblr_ui::theme::hues(cx).finished)
             } else {
@@ -58,13 +58,13 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                             div()
                                 .text_body()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(words::summary(step, forges)),
+                                .child(words::summary(step)),
                         )
                         .child(
                             div()
                                 .text_body()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(consequence.unwrap_or_else(|| words::done(step, agent))),
+                                .child(consequence.unwrap_or_else(|| words::done(step, agent, forge))),
                         ),
                 )
                 .into_any_element()
@@ -87,11 +87,11 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     group(std::iter::once(tally).chain(rows).collect(), cx).into_any_element()
 }
 
-/// Does `start` on the Main window: the GitHub dialog, a folder to open,
-/// or the Quick start dialog.
+/// Does `start` on the Main window: the Open Project dialog, a folder to
+/// open, or the Quick start dialog.
 pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window, cx: &mut App) {
     match start {
-        Start::Github => crate::ui::projects::open_github(app, window, cx),
+        Start::Remote => crate::ui::projects::open_project(app, window, cx),
         Start::New => crate::ui::projects::quick_start(app, window, cx),
         Start::Folder => {
             let own = crate::state::folders::own(app, cx);

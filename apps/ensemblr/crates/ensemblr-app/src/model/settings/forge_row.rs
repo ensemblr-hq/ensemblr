@@ -5,7 +5,7 @@
 
 use ensemblr_core::forge::ForgeSetting;
 use ensemblr_core::layers::Provenance;
-#[cfg(test)]
+use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use serde_json::Value;
 
 /// The choices, in the order the picker lists them.
@@ -26,6 +26,23 @@ pub(crate) struct ForgeRow {
 }
 
 impl ForgeRow {
+    /// The row `view` carries for `git.forge`: the committed and the personal
+    /// layer, each `None` when it isn't set or names no known setting. A view
+    /// with no `git.forge` key reads as neither set, which is `auto`.
+    pub(crate) fn of_view(view: &RepoSettingsView) -> Self {
+        let layer = |provenance| {
+            view.keys
+                .iter()
+                .find(|shown| shown.key == RepoKey::Forge)
+                .and_then(|shown| shown.layers.iter().find(|l| l.provenance == provenance))
+                .and_then(|layer| from_value(&layer.value))
+        };
+        Self {
+            committed: layer(Provenance::Committed),
+            personal: layer(Provenance::Personal),
+        }
+    }
+
     /// The value in effect and the layer it comes from.
     pub(crate) fn effective(self) -> (ForgeSetting, Provenance) {
         self.committed
@@ -47,7 +64,6 @@ pub(crate) fn to_value(setting: ForgeSetting) -> Value {
     Value::from(setting.word())
 }
 
-#[cfg(test)]
 /// The setting a row's JSON value names.
 pub(crate) fn from_value(value: &Value) -> Option<ForgeSetting> {
     value.as_str().and_then(ForgeSetting::from_word)

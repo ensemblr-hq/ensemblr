@@ -130,7 +130,7 @@ pub(crate) fn banner(banner: &Banner) -> String {
             "integrations-trackers-banner-forge-not-authenticated",
             &with(Forge::Github),
         ),
-        SourceProblem::GlabNotAuthenticated => tr_with(
+        SourceProblem::GlabNotAuthenticated { .. } => tr_with(
             "integrations-trackers-banner-forge-not-authenticated",
             &with(Forge::Gitlab),
         ),

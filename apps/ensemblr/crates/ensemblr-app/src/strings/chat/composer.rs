@@ -14,8 +14,11 @@ use crate::model::chat::sub_agent::Kind;
 use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
-/// The empty field, in a draft tab and a Session's alike.
-pub(crate) const PLACEHOLDER: Msg = msg("chat-composer-placeholder");
+/// The empty field, in a draft tab and a Session's alike, naming the pull
+/// or merge requests of `forge`.
+pub(crate) fn placeholder(forge: Option<Forge>) -> String {
+    tr_with("chat-composer-placeholder", &[forge_arg(forge)])
+}
 /// The line in the box while the draft is a `!` shell command.
 pub(crate) const SHELL_CUE: Msg = msg("chat-composer-shell-cue");
 /// Send's tooltip while the draft is a `!` shell command.

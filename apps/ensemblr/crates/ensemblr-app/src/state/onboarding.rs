@@ -10,7 +10,7 @@ use ensemblr_core::setup::SetupReport;
 use gpui::{Context, Entity, Subscription};
 
 use crate::model::View;
-use crate::model::onboarding::{Forges, Start, Step, Wizard};
+use crate::model::onboarding::{Start, Step, Wizard};
 use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::setup::Setup;
@@ -171,12 +171,12 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Tells the checks whether the GitHub step shows, which is what makes
+    /// Tells the checks whether the forge step shows, which is what makes
     /// git's check run again by itself.
     fn sync_git_poll(&self, cx: &mut Context<'_, Self>) {
-        let on = self.wizard.step == Step::Github;
+        let on = self.wizard.step == Step::Forge;
         self.setup
-            .update(cx, |setup, cx| setup.set_wizard_on_github(on, cx));
+            .update(cx, |setup, cx| setup.set_wizard_on_forge(on, cx));
     }
 
     /// Shows the wizard as the start does, for the tests that have no
@@ -194,12 +194,6 @@ impl Onboarding {
     /// Picks how to start, on Welcome; `None` decides later.
     pub(crate) fn pick(&mut self, start: Option<Start>, cx: &mut Context<'_, Self>) {
         self.wizard.pick(start);
-        cx.notify();
-    }
-
-    /// Picks the forge the forge step sets up: GitHub, GitLab or both.
-    pub(crate) fn pick_forges(&mut self, forges: Forges, cx: &mut Context<'_, Self>) {
-        self.wizard.pick_forges(forges);
         cx.notify();
     }
 

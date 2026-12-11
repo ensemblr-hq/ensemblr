@@ -25,8 +25,8 @@ settings-command-open-in-menu = 다른 앱에서 열기…
 settings-command-open-in-target = 다른 앱에서 열기
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = 경로 복사
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = GitHub 프로젝트 열기…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = 저장소 열기…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = 빠른 시작…
 
@@ -100,41 +100,39 @@ settings-notice-publish-owner-refused = 해당 소유자에 새 저장소를 추
 settings-notice-publish-failed = GitHub에서 저장소 생성을 거부해 지금은 프로젝트가 이 기기에만 있어요.
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 새 루트의 repos 폴더에 아직 프로젝트가 아닌 저장소가 { $count }개 있어요. '프로젝트 열기…'로 추가하세요.
+# Open repository's title.
+settings-open-title = 저장소 열기
+# The label above its address field.
+settings-open-address = 저장소 주소
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = 저장소를 검색하거나 주소 붙여넣기
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = 내 저장소
+# What the list says while the forges answer.
+settings-open-loading = 저장소를 불러오는 중…
+# What the list says when nothing matches the address.
+settings-open-no-results = 일치하는 저장소가 없어요. 주소를 붙여넣으면 복제할 수 있어요.
 
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = GitLab 프로젝트 열기…
 
 # A notice: why a new Project wasn't published to GitLab.
 settings-notice-publish-glab-missing = glab이 설치되지 않아 프로젝트는 당분간 이 컴퓨터에만 있어요.
 
 settings-notice-publish-glab-signed-out = glab에 로그인하지 않아 프로젝트는 당분간 이 컴퓨터에만 있어요.
 
-# Open GitLab project's title.
-settings-gitlab-title = GitLab 저장소 복제
 
-# The label above its address field.
-settings-gitlab-address = 저장소 주소
 
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = 저장소를 검색하거나 group/project 또는 URL 붙여넣기
 
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = GitLab 호스트
 
-# The label above its list.
-settings-gitlab-recent = 최근 저장소
 
-# What the list says when nothing matches the address.
-settings-gitlab-no-projects = 일치하는 저장소가 없어요. host/group/project 또는 URL을 붙여넣으면 복제할 수 있어요.
 
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 내부
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = gh 또는 glab으로 로그인하면 저장소 목록을 볼 수 있어요. 주소를 붙여넣어 복제할 수도 있어요.
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = 소유자
 
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = glab으로 로그인하면 GitLab 저장소 목록을 볼 수 있어요. 주소를 붙여넣어 복제할 수도 있어요.
 
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = 게시 위치
 
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
@@ -143,15 +141,18 @@ settings-forge-choice = { $forge ->
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] GitLab에서 그룹을 가져오는 중…
+   *[github] GitHub에서 계정을 가져오는 중…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = 이 컴퓨터에만
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = gh 또는 glab으로 로그인하면 빠른 시작에서 프로젝트도 게시할 수 있어요.
 
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = GitLab 그룹
 
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = GitLab에서 그룹을 가져오는 중…
 
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = 이 컴퓨터에만 있어요. GitLab에 로그인하지 않았어요.
 
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }(나)

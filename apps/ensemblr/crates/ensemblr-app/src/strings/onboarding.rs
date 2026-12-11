@@ -1,45 +1,33 @@
 //! The wizard's words (phase 15, Builder C), from the catalogue's
 //! `onboarding.ftl`.
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{CheckState, Fix};
 use ensemblr_lang::Msg;
 
-use crate::model::onboarding::{Consequence, Forges, Start, Step};
+use crate::model::onboarding::{Consequence, Start, Step};
 use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
-/// A step's title; the forge step's names the forge `forges` picked.
-pub(crate) fn title(step: Step, forges: Forges) -> String {
+/// A step's title.
+pub(crate) fn title(step: Step) -> String {
     match step {
         Step::Welcome => tr("onboarding-title-welcome").to_owned(),
         Step::Harness => tr("onboarding-title-harness").to_owned(),
-        Step::Github => tr_with("onboarding-title-forge", &[forge_arg(forges.forge())]),
+        Step::Forge => tr("onboarding-title-forge").to_owned(),
         Step::Linear => tr("onboarding-title-linear").to_owned(),
         Step::Ready => tr("onboarding-title-ready").to_owned(),
     }
 }
 
-/// The sentence under a step's title; the forge step's names the CLI of the
-/// forge `forges` picked.
-pub(crate) fn line(step: Step, forges: Forges) -> String {
+/// The sentence under a step's title.
+pub(crate) fn line(step: Step) -> String {
     match step {
         Step::Welcome => tr("onboarding-line-welcome").to_owned(),
         Step::Harness => tr("onboarding-line-harness").to_owned(),
-        Step::Github => tr_with("onboarding-line-forge", &[forge_arg(forges.forge())]),
+        Step::Forge => tr("onboarding-line-forge").to_owned(),
         Step::Linear => tr("onboarding-line-linear").to_owned(),
         Step::Ready => tr("onboarding-line-ready").to_owned(),
-    }
-}
-
-/// The forge step's question, over its choice.
-pub(crate) const FORGE_LABEL: Msg = msg("onboarding-forge-label");
-
-/// The label of one choice on the forge step.
-pub(crate) fn forges_choice(forges: Forges) -> &'static str {
-    match forges {
-        Forges::Github => tr("onboarding-forge-github"),
-        Forges::Gitlab => tr("onboarding-forge-gitlab"),
-        Forges::Both => tr("onboarding-forge-both"),
     }
 }
 
@@ -59,15 +47,10 @@ pub(crate) fn ready_tally(resolved: usize, of: usize) -> String {
     )
 }
 
-/// A start card's title, with GitHub as the forge.
+/// A start card's title.
 pub(crate) fn start(start: Start) -> String {
-    start_for(start, Forges::Github)
-}
-
-/// A start card's title; the forge start names the forge `forges` picked.
-pub(crate) fn start_for(start: Start, forges: Forges) -> String {
     match start {
-        Start::Github => tr_with("onboarding-start-forge", &[forge_arg(forges.forge())]),
+        Start::Remote => tr("onboarding-start-remote").to_owned(),
         Start::Folder => tr("onboarding-start-folder").to_owned(),
         Start::New => tr("onboarding-start-new").to_owned(),
     }
@@ -76,16 +59,16 @@ pub(crate) fn start_for(start: Start, forges: Forges) -> String {
 /// The line under a start card's title.
 pub(crate) fn start_line(start: Start) -> &'static str {
     match start {
-        Start::Github => tr("onboarding-start-line-github"),
+        Start::Remote => tr("onboarding-start-line-remote"),
         Start::Folder => tr("onboarding-start-line-folder"),
         Start::New => tr("onboarding-start-line-new"),
     }
 }
 
 /// Ready's primary for the start picked; `None` finishes without one.
-pub(crate) fn perform(start: Option<Start>, forges: Forges) -> String {
+pub(crate) fn perform(start: Option<Start>) -> String {
     match start {
-        Some(Start::Github) => tr_with("onboarding-perform-forge", &[forge_arg(forges.forge())]),
+        Some(Start::Remote) => tr("onboarding-perform-remote").to_owned(),
         Some(Start::Folder) => tr("onboarding-perform-folder").to_owned(),
         Some(Start::New) => tr("onboarding-perform-new").to_owned(),
         None => OPEN_ENSEMBLR.get().to_owned(),
@@ -108,10 +91,10 @@ pub(crate) const CONTINUE: Msg = msg("onboarding-continue");
 pub(crate) const SKIP: Msg = msg("onboarding-skip");
 
 /// Why Continue is off on a gated step; empty where the step is not gated.
-pub(crate) fn blocked(step: Step, forges: Forges) -> String {
+pub(crate) fn blocked(step: Step) -> String {
     match step {
         Step::Harness => tr("onboarding-blocked-harness").to_owned(),
-        Step::Github => tr_with("onboarding-blocked-forge", &[forge_arg(forges.forge())]),
+        Step::Forge => tr("onboarding-blocked-forge").to_owned(),
         Step::Welcome | Step::Linear | Step::Ready => String::new(),
     }
 }
@@ -153,23 +136,23 @@ pub(crate) const CONNECTED: Msg = msg("onboarding-connected");
 pub(crate) const NOT_CONNECTED: Msg = msg("onboarding-not-connected");
 
 /// A gated step's name in Ready's summary; empty where the step is not gated.
-pub(crate) fn summary(step: Step, forges: Forges) -> String {
+pub(crate) fn summary(step: Step) -> String {
     match step {
         Step::Harness => tr("onboarding-summary-harness").to_owned(),
-        Step::Github => tr_with("onboarding-summary-forge", &[forge_arg(forges.forge())]),
+        Step::Forge => tr("onboarding-summary-forge").to_owned(),
         Step::Linear => tr("onboarding-summary-linear").to_owned(),
         Step::Welcome | Step::Ready => String::new(),
     }
 }
 
 /// A resolved step, in Ready's summary: `harness` names the agent that is
-/// ready.
-pub(crate) fn done(step: Step, harness: Option<&str>) -> String {
+/// ready, `forge` the one forge that is, `None` for both.
+pub(crate) fn done(step: Step, harness: Option<&str>, forge: Option<Forge>) -> String {
     match (step, harness) {
         (Step::Harness, Some(harness)) => {
             tr_with("onboarding-done-harness", &[("harness", harness.into())])
         }
-        (Step::Github, _) => tr("onboarding-done-forge").to_owned(),
+        (Step::Forge, _) => tr_with("onboarding-done-forge", &[forge_arg(forge)]),
         (Step::Linear, _) => tr("onboarding-done-linear").to_owned(),
         _ => tr("onboarding-done-other").to_owned(),
     }
@@ -179,13 +162,10 @@ pub(crate) fn done(step: Step, harness: Option<&str>) -> String {
 pub(crate) const ALMOST_READY: Msg = msg("onboarding-almost-ready");
 
 /// What a missing step costs.
-pub(crate) fn consequence(consequence: Consequence, forges: Forges) -> String {
+pub(crate) fn consequence(consequence: Consequence) -> String {
     match consequence {
         Consequence::Agents => tr("onboarding-consequence-agents").to_owned(),
-        Consequence::PullRequests => tr_with(
-            "onboarding-consequence-pull-requests",
-            &[forge_arg(forges.forge())],
-        ),
+        Consequence::PullRequests => tr("onboarding-consequence-pull-requests").to_owned(),
         Consequence::Issues => tr("onboarding-consequence-issues").to_owned(),
     }
 }
@@ -208,34 +188,35 @@ mod tests {
 
 #[cfg(test)]
 mod forge_tests {
-    use super::{blocked, consequence, perform, title};
-    use crate::model::onboarding::{Consequence, Forges, Start, Step};
+    use super::{blocked, consequence, done, perform, title};
+    use crate::model::onboarding::{Consequence, Start, Step};
+    use ensemblr_core::forge::Forge;
 
     #[test]
-    fn the_forge_step_names_the_forge_picked_and_both_read_neutral() {
-        assert_eq!(title(Step::Github, Forges::Github), "Set up GitHub");
-        assert_eq!(title(Step::Github, Forges::Gitlab), "Set up GitLab");
-        assert_eq!(
-            title(Step::Github, Forges::Both),
-            "Set up GitHub and GitLab"
-        );
-        assert!(blocked(Step::Github, Forges::Gitlab).contains("glab"));
-        assert_eq!(blocked(Step::Linear, Forges::Gitlab), "");
+    fn the_forge_step_is_one_neutral_step_and_either_forge_is_enough() {
+        assert_eq!(title(Step::Forge), "Connect a forge");
+        assert!(blocked(Step::Forge).contains("gh or glab"));
+        assert_eq!(blocked(Step::Linear), "");
     }
 
     #[test]
-    fn ready_says_merge_requests_for_gitlab_and_names_the_start_for_it() {
+    fn ready_names_the_forge_that_is_ready_and_never_the_one_that_is_not() {
         assert_eq!(
-            consequence(Consequence::PullRequests, Forges::Gitlab),
-            "Merge requests won't work until GitLab is signed in."
+            done(Step::Forge, None, Some(Forge::Gitlab)),
+            "GitLab is ready."
         );
         assert_eq!(
-            consequence(Consequence::PullRequests, Forges::Github),
-            "Pull requests won't work until GitHub is signed in."
+            done(Step::Forge, None, Some(Forge::Github)),
+            "GitHub is ready."
         );
         assert_eq!(
-            perform(Some(Start::Github), Forges::Gitlab),
-            "Open a GitLab Project"
+            done(Step::Forge, None, None),
+            "GitHub and GitLab are ready."
         );
+        assert_eq!(
+            consequence(Consequence::PullRequests),
+            "Pull and merge requests won't work until gh or glab is installed and signed in."
+        );
+        assert_eq!(perform(Some(Start::Remote)), "Clone a Project");
     }
 }

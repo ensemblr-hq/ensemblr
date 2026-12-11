@@ -39,8 +39,8 @@ pub(crate) struct Setup {
     report: Option<SetupReport>,
     /// The subscription's pump, while it follows.
     pump: Option<Task<()>>,
-    /// The wizard is on its GitHub step.
-    wizard_on_github: bool,
+    /// The wizard is on its forge step.
+    wizard_on_forge: bool,
     /// The runs whose output shows.
     details: BTreeSet<Program>,
     /// The git poll's timer, while it runs.
@@ -72,7 +72,7 @@ impl Setup {
             io,
             report: None,
             pump: None,
-            wizard_on_github: false,
+            wizard_on_forge: false,
             details: BTreeSet::new(),
             poll: None,
             _connection: connection,
@@ -122,17 +122,6 @@ impl Setup {
             cx,
             move |client| async move { client.start_fix(program, kind, way).await },
         );
-    }
-
-    /// Whether any Project is on GitLab, which is what makes `glab`'s rows
-    /// show while `glab` isn't installed (ADR 0242).
-    pub(crate) fn has_gitlab_project(&self, cx: &App) -> bool {
-        self.app.read(cx).store().projects().any(|project| {
-            project
-                .forge
-                .as_ref()
-                .is_some_and(|info| info.forge == ensemblr_core::forge::Forge::Gitlab)
-        })
     }
 
     /// The Workspace a command typed into a Dock terminal runs in: the one
@@ -247,10 +236,10 @@ impl Setup {
         cx.notify();
     }
 
-    /// The wizard is on its GitHub step, or left it.
-    pub(crate) fn set_wizard_on_github(&mut self, on: bool, cx: &mut Context<'_, Self>) {
-        if self.wizard_on_github != on {
-            self.wizard_on_github = on;
+    /// The wizard is on its forge step, or left it.
+    pub(crate) fn set_wizard_on_forge(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        if self.wizard_on_forge != on {
+            self.wizard_on_forge = on;
             self.ensure_poll(cx);
         }
     }
@@ -259,7 +248,7 @@ impl Setup {
     fn poll_wanted(&self, cx: &App) -> bool {
         git_poll_wanted(
             &self.app.read(cx).view(),
-            self.wizard_on_github,
+            self.wizard_on_forge,
             self.report.as_ref(),
         )
     }

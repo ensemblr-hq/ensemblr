@@ -1,0 +1,234 @@
+//! Open repository's behaviours: the rows' order, what a typed address
+//! clones, one click and a double click, and closing mid-clone.
+
+use gpui::{AppContext as _, TestAppContext};
+use gpui_component::WindowExt as _;
+
+use super::{Entry, ForgeRepoInfo, ForgeVisibility, OpenProjectDialog, Source};
+use crate::state::app::AppState;
+
+fn project(path: &str) -> ForgeRepoInfo {
+    ForgeRepoInfo {
+        path: path.to_owned(),
+        description: None,
+        visibility: ForgeVisibility::Private,
+        updated_at: None,
+    }
+}
+
+fn listed(dialog: &OpenProjectDialog) -> Vec<(String, String)> {
+    dialog
+        .shown
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Listed { source, repository } => {
+                Some((source.host.clone(), repository.path.clone()))
+            }
+            Entry::Address => None,
+        })
+        .collect()
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    found: Vec<Source>,
+) -> (gpui::VisualTestContext, gpui::Entity<OpenProjectDialog>) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let mut window = window.clone();
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let dialog = window.update(|window, cx| {
+        let dialog = super::super::show_open_project(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.as_online(found, cx);
+            dialog.receive(
+                &Source::github(),
+                vec![project("octocat/hello"), project("octocat/spoon")],
+                cx,
+            );
+            dialog.receive(
+                &Source::gitlab("gitlab.com"),
+                vec![project("acme/platform/api"), project("sam/dotfiles")],
+                cx,
+            );
+        });
+        dialog
+    });
+    window.run_until_parked();
+    (window, dialog)
+}
+
+fn both(cx: &mut TestAppContext) -> (gpui::VisualTestContext, gpui::Entity<OpenProjectDialog>) {
+    open(
+        cx,
+        vec![
+            Source::github(),
+            Source::gitlab("gitlab.com"),
+            Source::gitlab("git.corp.example"),
+        ],
+    )
+}
+
+#[gpui::test]
+fn the_rows_are_grouped_by_host_github_first(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|_, cx| {
+        let hosts: Vec<String> = listed(dialog.read(cx))
+            .into_iter()
+            .map(|(host, _)| host)
+            .collect();
+        assert_eq!(
+            hosts,
+            ["github.com", "github.com", "gitlab.com", "gitlab.com"]
+        );
+        assert_eq!(
+            dialog.read(cx).target(0).as_deref(),
+            Some("octocat/hello"),
+            "a GitHub row clones by its owner/name"
+        );
+        assert_eq!(
+            dialog.read(cx).target(2).as_deref(),
+            Some("https://gitlab.com/acme/platform/api")
+        );
+    });
+}
+
+#[gpui::test]
+fn one_host_failing_keeps_the_rows_of_the_others(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.fail(&Source::gitlab("git.corp.example"), "no".to_owned(), cx);
+        });
+        assert_eq!(listed(dialog.read(cx)).len(), 4);
+    });
+}
+
+#[gpui::test]
+fn a_nested_group_path_offers_a_typed_row_first(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("acme/platform/tools/lint", window, cx);
+        });
+    });
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
+        assert_eq!(
+            dialog.target(0).as_deref(),
+            Some("https://gitlab.com/acme/platform/tools/lint"),
+            "the first signed-in GitLab host takes a bare group path"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_self_managed_url_clones_from_its_own_host(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("https://git.corp.example/team/app.git", window, cx);
+        });
+    });
+    window.update(|_, cx| {
+        assert_eq!(
+            dialog.read(cx).target(0).as_deref(),
+            Some("https://git.corp.example/team/app.git")
+        );
+    });
+}
+
+#[gpui::test]
+fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.type_text("has space/x", window, cx));
+    });
+    window.update(|_, cx| assert!(dialog.read(cx).shown.is_empty()));
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("acme/platform/api", window, cx);
+        });
+    });
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert_eq!(
+            listed(dialog),
+            [("gitlab.com".to_owned(), "acme/platform/api".to_owned())]
+        );
+        assert_eq!(dialog.shown.len(), 1);
+        assert_eq!(
+            dialog.target(0).as_deref(),
+            Some("https://gitlab.com/acme/platform/api")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_typed_owner_and_name_clones_bare_when_github_is_signed_in(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("octocat/new-thing", window, cx);
+        });
+    });
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
+        assert_eq!(dialog.target(0).as_deref(), Some("octocat/new-thing"));
+    });
+}
+
+#[gpui::test]
+fn an_owner_and_name_goes_to_gitlab_when_only_gitlab_is_signed_in(cx: &mut TestAppContext) {
+    let (mut window, dialog) = open(cx, vec![Source::gitlab("gitlab.com")]);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.type_text("sam/tool", window, cx));
+    });
+    window.update(|_, cx| {
+        assert_eq!(
+            dialog.read(cx).target(0).as_deref(),
+            Some("https://gitlab.com/sam/tool")
+        );
+    });
+}
+
+#[gpui::test]
+fn one_click_selects_a_repository_and_a_double_click_clones_it(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.pick(1, 1, window, cx));
+    });
+    window.update(|window, cx| {
+        let dialog = dialog.read(cx);
+        assert_eq!(dialog.selected, 1);
+        assert!(!dialog.run.cloning);
+        assert!(window.notifications(cx).is_empty(), "nothing was tried");
+    });
+    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.pick(1, 2, window, cx)));
+    window.run_until_parked();
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1,
+        "offline, the double click tries and says why it can't"
+    );
+}
+
+#[gpui::test]
+fn closing_mid_clone_says_the_clone_goes_on(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, _| dialog.run.cloning = true);
+        OpenProjectDialog::closed(&dialog, window, cx);
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        assert!(dialog.read(cx).run.dismissed);
+        assert_eq!(window.notifications(cx).len(), 1);
+    });
+}

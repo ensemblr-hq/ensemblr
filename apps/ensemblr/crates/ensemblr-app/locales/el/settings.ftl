@@ -25,10 +25,8 @@ settings-command-open-in-menu = Άνοιγμα σε…
 settings-command-open-in-target = Άνοιγμα σε
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = Αντιγραφή διαδρομής
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = Άνοιγμα έργου GitHub…
-# Menu and palette label: opens a GitLab Project.
-settings-command-open-gitlab-project = Άνοιγμα έργου GitLab…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = Άνοιγμα αποθετηρίου…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Γρήγορη εκκίνηση…
 
@@ -115,27 +113,27 @@ settings-notice-unregistered-clones = { $count ->
     [one] Ένα αποθετήριο στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργο. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να το προσθέσετε.
    *[other] { $count } αποθετήρια στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργα. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να τα προσθέσετε.
 }
+# Open repository's title.
+settings-open-title = Άνοιγμα αποθετηρίου
+# The label above its address field.
+settings-open-address = Διεύθυνση αποθετηρίου
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = Αναζήτηση αποθετηρίων ή επικόλληση διεύθυνσης
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = Τα αποθετήριά σας
+# What the list says while the forges answer.
+settings-open-loading = Φόρτωση των αποθετηρίων σας…
+# What the list says when nothing matches the address.
+settings-open-no-results = Κανένα αποθετήριο δεν ταιριάζει. Επικολλήστε μια διεύθυνση για να το κλωνοποιήσετε.
 
 ## Open GitLab project and Quick start's forge choice (phase 28).
 
-# Open GitLab project's title.
-settings-gitlab-title = Κλωνοποίηση αποθετηρίου GitLab
-# The label above its address field.
-settings-gitlab-address = Διεύθυνση αποθετηρίου
-# Its address field's placeholder. Say that a host, a group path or a URL all work.
-settings-gitlab-filter = Αναζήτηση αποθετηρίων ή επικόλληση group/project ή URL
-# The label above its host select. Shown when the user is signed in to more than one GitLab host.
-settings-gitlab-host = Διακομιστής GitLab
-# The label above its list.
-settings-gitlab-recent = Πρόσφατα αποθετήρια
-# What the list says when nothing matches the address.
-settings-gitlab-no-projects = Κανένα αποθετήριο δεν ταιριάζει. Επικολλήστε host/group/project ή ένα URL για να το κλωνοποιήσετε.
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = Εσωτερικό
-# What the list says when the user isn't signed in to any GitLab host.
-settings-gitlab-signed-out = Συνδεθείτε με το glab για να δείτε τα αποθετήριά σας στο GitLab. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
-# Quick start: the label above the forge choice.
-settings-quick-start-forge = Δημοσίευση στο
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = Συνδεθείτε με το gh ή το glab για να δείτε τα αποθετήριά σας. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = Κάτοχος
 # Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
 settings-forge-choice = { $forge ->
@@ -143,11 +141,14 @@ settings-forge-choice = { $forge ->
     [gitlab] GitLab · { $host }
    *[other] { $host }
 }
-# Quick start's owner label when the forge is GitLab.
-settings-quick-start-gitlab-owner = Ομάδα GitLab
-# The owner select while `glab` is asked for the groups.
-settings-quick-start-gitlab-loading = Ζητούνται από το GitLab οι ομάδες σας…
-# Quick start's note when GitLab has no namespace to publish under.
-settings-quick-start-gitlab-local-only = Μένει σε αυτόν τον υπολογιστή: το GitLab δεν είναι συνδεδεμένο.
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] Ζητούνται από το GitLab οι ομάδες σας…
+   *[github] Ζητούνται από το GitHub οι λογαριασμοί σας…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = Μόνο αυτός ο υπολογιστής
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = Συνδεθείτε με το gh ή το glab και η Γρήγορη εκκίνηση μπορεί να δημοσιεύσει και το έργο.
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (εσείς)

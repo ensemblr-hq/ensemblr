@@ -32,8 +32,7 @@ pub(crate) fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::OpenInMenu => tr("settings-command-open-in-menu"),
         SettingsCommand::OpenInTarget(_) => tr("settings-command-open-in-target"),
         SettingsCommand::CopyWorkspacePath => tr("settings-command-copy-path"),
-        SettingsCommand::OpenGithubProject => tr("settings-command-open-github-project"),
-        SettingsCommand::OpenGitlabProject => tr("settings-command-open-gitlab-project"),
+        SettingsCommand::OpenHostedProject => tr("settings-command-open-hosted-project"),
         SettingsCommand::QuickStartProject => tr("settings-command-quick-start"),
     }
 }
@@ -164,30 +163,36 @@ pub(crate) fn notice(notice: &SettingsNotice) -> String {
     }
 }
 
-/// Open GitLab project's title.
-pub(crate) const GITLAB_TITLE: Msg = msg("settings-gitlab-title");
+/// Open repository's title.
+pub(crate) const OPEN_TITLE: Msg = msg("settings-open-title");
 /// The label above its address field.
-pub(crate) const GITLAB_ADDRESS: Msg = msg("settings-gitlab-address");
+pub(crate) const OPEN_ADDRESS: Msg = msg("settings-open-address");
 /// Its address field's placeholder.
-pub(crate) const GITLAB_FILTER: Msg = msg("settings-gitlab-filter");
-/// The label above its host choice.
-pub(crate) const GITLAB_HOST: Msg = msg("settings-gitlab-host");
+pub(crate) const OPEN_FILTER: Msg = msg("settings-open-filter");
 /// The label above its list.
-pub(crate) const GITLAB_RECENT: Msg = msg("settings-gitlab-recent");
+pub(crate) const OPEN_RECENT: Msg = msg("settings-open-recent");
+/// What its list says while the forges answer.
+pub(crate) const OPEN_LOADING: Msg = msg("settings-open-loading");
 /// What its list says when nothing matches.
-pub(crate) const GITLAB_NO_PROJECTS: Msg = msg("settings-gitlab-no-projects");
+pub(crate) const OPEN_NO_RESULTS: Msg = msg("settings-open-no-results");
 /// The pill of an internal project.
 pub(crate) const GITLAB_INTERNAL: Msg = msg("settings-gitlab-internal");
-/// What its list says when `glab` isn't signed in.
-pub(crate) const GITLAB_SIGNED_OUT: Msg = msg("settings-gitlab-signed-out");
-/// Quick start: the label above the forge choice.
-pub(crate) const QUICK_START_FORGE: Msg = msg("settings-quick-start-forge");
-/// Quick start's owner label on GitLab.
-pub(crate) const QUICK_START_GITLAB_OWNER: Msg = msg("settings-quick-start-gitlab-owner");
-/// Quick start's owner select while GitLab is asked.
-pub(crate) const QUICK_START_GITLAB_LOADING: Msg = msg("settings-quick-start-gitlab-loading");
-/// Quick start's note when GitLab can't take the Project.
-pub(crate) const QUICK_START_GITLAB_LOCAL_ONLY: Msg = msg("settings-quick-start-gitlab-local-only");
+/// What its list says when no forge is signed in.
+pub(crate) const OPEN_SIGNED_OUT: Msg = msg("settings-open-signed-out");
+/// Quick start: the label above the owner select.
+pub(crate) const QUICK_START_OWNER: Msg = msg("settings-quick-start-owner");
+/// Quick start's only owner choice when no forge is signed in.
+pub(crate) const QUICK_START_THIS_COMPUTER: Msg = msg("settings-quick-start-this-computer");
+/// Quick start's note under it.
+pub(crate) const QUICK_START_LOCAL_ONLY: Msg = msg("settings-quick-start-local-only");
+
+/// Quick start's owner select while `forge` is asked for its owners.
+pub(crate) fn quick_start_loading(forge: Option<ensemblr_core::forge::Forge>) -> String {
+    tr_with(
+        "settings-quick-start-loading",
+        &[crate::strings::forge::forge_arg(forge)],
+    )
+}
 
 /// One entry of Quick start's forge menu: `forge` on `host`.
 pub(crate) fn forge_choice(forge: Option<ensemblr_core::forge::Forge>, host: &str) -> String {

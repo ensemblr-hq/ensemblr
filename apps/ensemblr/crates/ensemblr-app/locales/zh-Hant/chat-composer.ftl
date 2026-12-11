@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題、拉取請求或合併請求、/ 選擇指令、! 執行 Shell 指令
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或拉取請求、/ 選擇指令、! 執行 Shell 指令
+    [gitlab] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或合併請求、/ 選擇指令、! 執行 Shell 指令
+   *[other] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題、拉取請求或合併請求、/ 選擇指令、! 執行 Shell 指令
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 會在底部面板的新終端機執行，代理程式會監看。

@@ -214,14 +214,6 @@ setup-show-in-folder = Показать в папке
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Клонировать репозиторий GitHub
-# The label above its filter.
-setup-repository-url = URL репозитория
-# Its filter's placeholder.
-setup-github-filter = Найдите репозиторий или вставьте URL
-# The label above its list.
-setup-recent = Недавние репозитории
 # Its Location row.
 setup-location = Расположение
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -236,12 +228,8 @@ setup-cloning = Клонирование…
 setup-clone-goes-on = Клонирование продолжается. Первое рабочее пространство откроется, когда оно закончится.
 # Create project closed while the Project is made.
 setup-create-goes-on = Проект ещё создаётся. Первое рабочее пространство откроется, когда он будет готов.
-# While the repository list loads.
-setup-loading = Запрашиваем у GitHub ваши репозитории…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ваши репозитории появятся здесь, когда Ensemblr подключится снова.
-# When the filter leaves nothing.
-setup-no-repositories = Подходящих репозиториев нет. Вставьте owner/name или URL, чтобы клонировать.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Клонировать { $repository }
 # The pill of a private repository. Keep it short.
@@ -258,14 +246,8 @@ setup-name = Название проекта
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = Родительская папка
-# Its owner picker's label.
-setup-owner = Владелец на GitHub
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Запрашиваем у GitHub ваши аккаунты…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Выберите систему для проекта
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Останется в этой системе: вход в GitHub не выполнен.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Останется в этой системе: { $why }
 # Its confirm button. Keep it short.
