@@ -95,7 +95,7 @@ if [ "$1 $2 $3" = "config get token" ]; then
 fi
 if [ "$1 $2" = "repo clone" ]; then
     repository=${3%.git}
-    git clone "$state/remotes/$repository.git" "$4" || exit $?
+    GIT_ALLOW_PROTOCOL=file git clone "$state/remotes/$repository.git" "$4" || exit $?
     exec git -C "$4" remote set-url origin "https://$GITLAB_HOST/$repository"
 fi
 if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi

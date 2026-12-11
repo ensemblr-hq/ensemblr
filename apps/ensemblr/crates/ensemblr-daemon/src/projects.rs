@@ -305,9 +305,12 @@ pub(crate) async fn clone(
     register(shared, real, true, remote)
 }
 
-/// Clones `source` into `destination` using `shared`'s signed-in forge CLI
-/// by repository path, streaming progress to `log`. Unknown hosts and missing
-/// or signed-out CLIs use git with the original address, including SSH ports.
+/// Clones `source` into `destination`, streaming progress to `log`. An
+/// explicit address always runs through plain git exactly as written, SSH
+/// ports and users included; an explicit HTTPS address on a forge whose CLI
+/// is signed in gets that CLI as git's only credential helper. A forge
+/// shorthand uses the signed-in CLI by repository path, else git on its
+/// web address. Every git child is limited to HTTPS and SSH.
 /// Returns clone startup and process failures.
 async fn run_clone(
     shared: &Shared,
@@ -321,28 +324,20 @@ async fn run_clone(
     let Some(target) = source.target.as_ref() else {
         return gh::git_clone(config, &source.address, destination, log).await;
     };
-    let signed_in = match target.forge {
-        Forge::Github => crate::review::run::gh_ran(
-            config,
-            None,
-            ["api", "user", "--hostname", &target.host, "--jq", ".login"],
-        )
-        .await
-        .is_ok_and(|ran| ran.succeeded() && !ran.stdout.is_empty()),
-        Forge::Gitlab => crate::glab::auth_status_hosts(config)
-            .await
-            .iter()
-            .any(|account| {
-                account.host.eq_ignore_ascii_case(&target.host) && account.user.is_some()
-            }),
-    };
-    let fallback = if source.explicit {
-        &source.address
-    } else {
-        &target.web_url
-    };
+    if source.explicit && !is_https(&source.address) {
+        return gh::git_clone(config, &source.address, destination, log).await;
+    }
+    let signed_in = forge_signed_in(config, target).await;
+    if source.explicit {
+        let helper = signed_in.then(|| gh::CredentialHelper {
+            forge: target.forge,
+            host: target.host.clone(),
+        });
+        return gh::git_clone_with(config, &source.address, destination, helper.as_ref(), log)
+            .await;
+    }
     if !signed_in {
-        return gh::git_clone(config, fallback, destination, log).await;
+        return gh::git_clone(config, &target.web_url, destination, log).await;
     }
     let tried = match target.forge {
         Forge::Github => gh::repo_clone(config, &target.web_url, destination, log).await,
@@ -350,9 +345,38 @@ async fn run_clone(
     };
     match tried {
         Err(Failure::GhUnavailable | Failure::GlabUnavailable) => {
-            gh::git_clone(config, fallback, destination, log).await
+            gh::git_clone(config, &target.web_url, destination, log).await
         }
         tried => tried,
+    }
+}
+
+/// Whether `address` is an `https://` URL.
+fn is_https(address: &str) -> bool {
+    address
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+/// Whether the forge CLI is signed in on `target`'s host. GitHub asks
+/// `gh api user` for that host; GitLab asks `glab api user` for that
+/// authority alone, never the other configured instances.
+async fn forge_signed_in(
+    config: &crate::config::Config,
+    target: &ensemblr_core::forge::ForgeRepo,
+) -> bool {
+    use ensemblr_core::forge::Forge;
+    match target.forge {
+        Forge::Github => crate::review::run::gh_ran(
+            config,
+            None,
+            ["api", "user", "--hostname", &target.host, "--jq", ".login"],
+        )
+        .await
+        .is_ok_and(|ran| ran.succeeded() && !ran.stdout.is_empty()),
+        Forge::Gitlab => crate::glab::api(config, &target.host, "GET", "user", &[], None)
+            .await
+            .is_ok_and(|answer| answer.status == 200),
     }
 }
 

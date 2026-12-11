@@ -386,3 +386,162 @@ async fn a_forge_override_republishes_the_project_to_existing_subscribers() {
     .unwrap();
     daemon.shutdown().await;
 }
+
+/// Verifies Project changes with no new GitLab host publish relevance without rerunning glab.
+#[tokio::test]
+async fn project_changes_without_new_gitlab_hosts_do_not_restart_checks() {
+    use ensemblr_client::Client;
+    use ensemblr_core::setup::{CheckId, CheckState};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/team/demo.git",
+        ],
+    );
+    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
+        .await
+        .unwrap();
+    let client = Client::connect(daemon.socket(), "stable setup hosts")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    client.recheck_setup(None).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
+    })
+    .await
+    .unwrap();
+    let before = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn && check.relevant)
+    })
+    .await
+    .unwrap();
+    client.remove_project(project.id).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn && !check.relevant)
+    })
+    .await
+    .unwrap();
+    let after = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+    assert_eq!(
+        before.lines().filter(|line| *line == "version").count(),
+        after.lines().filter(|line| *line == "version").count()
+    );
+    assert_eq!(
+        before
+            .lines()
+            .filter(|line| line.starts_with("auth status"))
+            .count(),
+        after
+            .lines()
+            .filter(|line| line.starts_with("auth status"))
+            .count()
+    );
+    daemon.shutdown().await;
+}
+
+/// Verifies a required-host recheck retains successful CLI and account evidence while publishing relevance.
+#[tokio::test]
+async fn required_host_recheck_keeps_successful_gitlab_evidence() {
+    use ensemblr_client::Client;
+    use ensemblr_core::setup::{CheckId, CheckState, Fact};
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/team/demo.git",
+        ],
+    );
+    let mut config = fixture.config();
+    let wrapper = fixture.glab.join("delayed-glab");
+    std::fs::write(
+        &wrapper,
+        format!(
+            r#"#!/bin/sh
+here=$(dirname "$0")
+if [ -f "$here/delay" ]; then
+  touch "$here/started"
+  while [ -f "$here/delay" ]; do sleep 0.01; done
+fi
+exec '{}' "$@"
+"#,
+            config.glab.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    config.glab = wrapper;
+    let daemon = ensemblr_daemon::Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "retained setup evidence")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    client.recheck_setup(None).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
+    })
+    .await
+    .unwrap();
+    std::fs::write(fixture.glab.join("delay"), "").unwrap();
+    client.add_project(&fixture.root).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !fixture.glab.join("started").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let report = report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GlabSignedIn && check.relevant)
+    })
+    .await
+    .unwrap();
+    for id in [CheckId::GlabInstalled, CheckId::GlabSignedIn] {
+        assert_eq!(
+            report
+                .checks
+                .iter()
+                .find(|check| check.id == id)
+                .unwrap()
+                .state,
+            CheckState::Passed
+        );
+    }
+    assert!(
+        report
+            .checks
+            .iter()
+            .filter(|check| matches!(check.id, CheckId::GhInstalled | CheckId::GhSignedIn))
+            .all(|check| !check.relevant)
+    );
+    assert!(report.checks.iter().find(|check| check.id == CheckId::GlabSignedIn).unwrap().facts.iter().any(|fact| matches!(fact, Fact::Accounts(accounts) if accounts.iter().any(|account| account.user.as_deref() == Some("alice")))));
+    std::fs::remove_file(fixture.glab.join("delay")).unwrap();
+    daemon.shutdown().await;
+}

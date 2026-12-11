@@ -66,6 +66,8 @@ struct Inner {
     fixes: BTreeMap<Program, fix_runs::Slot>,
     /// The start the last slot was made for.
     token: u64,
+    /// GitLab hosts covered by the latest scheduled check.
+    gitlab_hosts: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -98,6 +100,7 @@ impl Service {
                 planned: false,
                 fixes: BTreeMap::new(),
                 token: 0,
+                gitlab_hosts: Vec::new(),
             }),
         }
     }
@@ -246,11 +249,33 @@ pub(crate) fn recheck(
     Ok(Response::Done)
 }
 
-/// Invalidates setup relevance after Projects or their forge settings change
-/// in `shared`, and rechecks GitLab sign-in against the new required hosts.
+/// Publishes relevance for `shared`'s current Projects immediately and schedules
+/// GitLab checks only when their required hosts changed; returns nothing.
 pub(crate) fn projects_changed(shared: &Arc<Shared>) {
-    changed(shared, &mut shared.settings.setup.lock());
-    run(shared, Some(&[CheckId::GlabSignedIn]), false);
+    let hosts = required_gitlab_hosts(shared);
+    let recheck = {
+        let mut inner = shared.settings.setup.lock();
+        let recheck = inner.gitlab_hosts != hosts;
+        changed(shared, &mut inner);
+        recheck
+    };
+    if recheck {
+        run(shared, Some(&[CheckId::GlabSignedIn]), false);
+    }
+}
+
+/// Returns the sorted unique GitLab authorities required by `shared`'s Projects.
+fn required_gitlab_hosts(shared: &Shared) -> Vec<String> {
+    let projects: Vec<_> = shared.state.records().projects.keys().copied().collect();
+    let mut hosts: Vec<_> = projects
+        .into_iter()
+        .filter_map(|project| crate::forge::resolve(shared, project))
+        .filter(|repo| repo.forge == Forge::Gitlab)
+        .map(|repo| repo.host)
+        .collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
 }
 
 /// The forges the daemon's Projects resolve to, each once: what decides
@@ -351,15 +376,26 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
     }
 }
 
-/// Marks `ids` running, as a new run each: the run numbers.
+/// Starts new runs of `ids` for `shared`, returning their run numbers.
+/// Successful GitLab evidence stays visible until its replacement arrives,
+/// preserving forge readiness and account discovery during a host recheck.
 fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
+    let hosts = ids
+        .contains(&CheckId::GlabSignedIn)
+        .then(|| required_gitlab_hosts(shared));
     let mut inner = shared.settings.setup.lock();
+    if let Some(hosts) = hosts {
+        inner.gitlab_hosts = hosts;
+    }
     let mut runs = BTreeMap::new();
     for id in ids {
         let run = inner.runs.get(id).map_or(1, |run| run + 1);
         inner.runs.insert(*id, run);
         runs.insert(*id, run);
-        if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id) {
+        if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id)
+            && (!matches!(id, CheckId::GlabInstalled | CheckId::GlabSignedIn)
+                || !check.state.passes())
+        {
             check.state = CheckState::Running;
         }
     }

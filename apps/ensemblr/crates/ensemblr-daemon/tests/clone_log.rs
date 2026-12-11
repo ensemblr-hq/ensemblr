@@ -100,56 +100,69 @@ async fn an_unknown_host_clones_with_plain_git_and_names_the_address_it_ran() {
     daemon.shutdown().await;
 }
 
-/// Verifies an explicit GitHub web address clones through authenticated gh.
+/// Verifies a signed-in explicit HTTPS address clones through plain git on
+/// the original address, with the CLI as the only credential helper by
+/// absolute path and the transport guard set; a shorthand still uses the CLI.
 #[tokio::test]
-async fn an_https_github_address_uses_the_signed_in_cli_by_path() {
-    let fixture = Fixture::new();
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
-    let client = Client::connect(daemon.socket(), "github URL clone")
-        .await
-        .unwrap();
-    let mut lines = Vec::new();
-    client
-        .clone_project_logged("https://github.com/octocat/demo.git".into(), None, |line| {
-            lines.push(line);
-        })
-        .await
-        .unwrap();
-    assert!(
-        lines[0].text.starts_with("gh repo clone octocat/demo "),
-        "{lines:?}"
-    );
-    let log = std::fs::read_to_string(fixture.gh.join("log")).unwrap();
-    assert!(log.contains("api user --hostname github.com"), "{log}");
-    daemon.shutdown().await;
-}
-
-/// Verifies an explicit GitLab web address uses glab's path and host authority.
-#[tokio::test]
-async fn an_https_gitlab_address_uses_the_signed_in_cli_by_path() {
-    let fixture = Fixture::new();
-    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    let remote = fixture.glab.join("remotes/team/demo.git");
-    std::fs::create_dir_all(remote.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&fixture.origin, &remote).unwrap();
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
-    let client = Client::connect(daemon.socket(), "gitlab URL clone")
-        .await
-        .unwrap();
-    let mut lines = Vec::new();
-    client
-        .clone_project_logged("https://gitlab.com/team/demo.git".into(), None, |line| {
-            lines.push(line);
-        })
-        .await
-        .unwrap();
-    assert!(
-        lines[0]
-            .text
-            .starts_with("GITLAB_HOST=gitlab.com glab repo clone team/demo "),
-        "{lines:?}"
-    );
-    daemon.shutdown().await;
+async fn a_signed_in_https_address_runs_plain_git_with_the_cli_credential_helper() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for (url, helper_cli) in [
+        ("https://github.com/octocat/demo.git", "gh"),
+        ("https://gitlab.com/team/demo.git", "glab"),
+    ] {
+        let fixture = Fixture::new();
+        std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+        fixture.write_api(
+            ensemblr_core::forge::Forge::Gitlab,
+            "GET",
+            "user",
+            200,
+            None,
+            "{}",
+        );
+        let path = fixture.gh.join("clone-git");
+        let script = format!(
+            "#!/bin/sh\ncase \" $* \" in *' clone '*) ;; *) exec git \"$@\" ;; esac\nprintf '%s\\n' \"$*\" > '{}'\nprintf '%s\\n' \"$GIT_ALLOW_PROTOCOL\" > '{}'\nfor last; do :; done\nGIT_ALLOW_PROTOCOL=file exec git clone --quiet '{}' \"$last\"\n",
+            fixture.gh.join("git-args").display(),
+            fixture.gh.join("git-protocols").display(),
+            fixture.origin.display()
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = fixture.config();
+        config.git = path;
+        let daemon = Daemon::start(config).await.unwrap();
+        let client = Client::connect(daemon.socket(), "helper clone")
+            .await
+            .unwrap();
+        let mut lines = Vec::new();
+        client
+            .clone_project_logged(url.into(), None, |line| lines.push(line))
+            .await
+            .unwrap();
+        assert!(
+            lines[0]
+                .text
+                .starts_with(&format!("git clone --progress {url} ")),
+            "{lines:?}"
+        );
+        let args = std::fs::read_to_string(fixture.gh.join("git-args")).unwrap();
+        assert!(
+            args.starts_with("-c credential.helper= -c credential.helper=!'/"),
+            "{args}"
+        );
+        assert!(
+            args.contains(&format!("/{helper_cli}' auth git-credential clone")),
+            "{args}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(fixture.gh.join("git-protocols"))
+                .unwrap()
+                .trim(),
+            "https:ssh"
+        );
+        daemon.shutdown().await;
+    }
 }
 
 /// Installs a fake git under `fixture` that records clone operands and clones
@@ -176,19 +189,37 @@ exec git "$@"
     Ok(config)
 }
 
-/// Verifies unknown, signed-out and missing forge CLIs fall back to git
-/// without rewriting explicit SSH users, transports or ports.
+/// Verifies unknown, signed-out, signed-in and missing forge CLIs all hand
+/// an explicit address to git unchanged: SSH users, transports and ports
+/// survive, and a signed-in SSH address gets no credential helper.
 #[tokio::test]
 async fn plain_git_fallback_preserves_the_original_explicit_url() {
-    for (url, missing) in [
-        ("ssh://git@unknown.test:2222/team/demo.git", false),
-        ("ssh://git@github.com:2222/team/demo.git", false),
-        ("https://github.com/team/demo.git", true),
-        ("ssh://git@gitlab.com:2222/team/demo.git", false),
-        ("https://unknown.test/team/demo.git", false),
+    for (url, signed_in, missing) in [
+        ("ssh://git@unknown.test:2222/team/demo.git", false, false),
+        ("ssh://git@github.com:2222/team/demo.git", false, false),
+        ("git@github.com:team/demo.git", false, false),
+        ("ssh://git@gitlab.com:2222/team/demo.git", false, false),
+        ("https://github.com/team/demo.git", false, true),
+        ("https://unknown.test/team/demo.git", false, false),
+        ("ssh://git@github.com:2222/team/demo.git", true, false),
+        ("git@github.com:team/demo.git", true, false),
+        ("ssh://git@gitlab.com:2222/team/demo.git", true, false),
+        ("git@gitlab.com:team/demo.git", true, false),
     ] {
         let fixture = Fixture::new();
-        std::fs::remove_file(fixture.gh.join("login")).unwrap();
+        if signed_in {
+            std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+            fixture.write_api(
+                ensemblr_core::forge::Forge::Gitlab,
+                "GET",
+                "user",
+                200,
+                None,
+                "{}",
+            );
+        } else {
+            std::fs::remove_file(fixture.gh.join("login")).unwrap();
+        }
         let mut config = local_clone_git(&fixture).unwrap();
         if missing {
             config.gh = fixture.gh.join("missing-gh");
@@ -206,7 +237,7 @@ async fn plain_git_fallback_preserves_the_original_explicit_url() {
             lines[0]
                 .text
                 .starts_with(&format!("git clone --progress {url} ")),
-            "{lines:?}"
+            "{url} signed_in={signed_in}: {lines:?}"
         );
         assert_eq!(
             std::fs::read_to_string(fixture.gh.join("clone-url"))
@@ -216,4 +247,49 @@ async fn plain_git_fallback_preserves_the_original_explicit_url() {
         );
         daemon.shutdown().await;
     }
+}
+
+/// Verifies shorthands keep the signed-in CLI's own clone by repository path.
+#[tokio::test]
+async fn a_shorthand_uses_the_signed_in_cli_by_path() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    fixture.write_api(
+        ensemblr_core::forge::Forge::Gitlab,
+        "GET",
+        "user",
+        200,
+        None,
+        "{}",
+    );
+    let remote = fixture.glab.join("remotes/team/gitlab-demo.git");
+    std::fs::create_dir_all(remote.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&fixture.origin, &remote).unwrap();
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "shorthand clone")
+        .await
+        .unwrap();
+    let mut lines = Vec::new();
+    client
+        .clone_project_logged("octocat/demo".into(), None, |line| lines.push(line))
+        .await
+        .unwrap();
+    assert!(
+        lines[0].text.starts_with("gh repo clone octocat/demo "),
+        "{lines:?}"
+    );
+    lines.clear();
+    client
+        .clone_project_logged("gitlab.com/team/gitlab-demo".into(), None, |line| {
+            lines.push(line);
+        })
+        .await
+        .unwrap();
+    assert!(
+        lines[0]
+            .text
+            .starts_with("GITLAB_HOST=gitlab.com glab repo clone team/gitlab-demo "),
+        "{lines:?}"
+    );
+    daemon.shutdown().await;
 }

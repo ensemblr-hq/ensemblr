@@ -46,10 +46,12 @@ use crate::workspaces;
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
 pub(crate) use forge::{last_pr, left_branch, retarget};
 
-/// Invalidates review presentation and schedules fresh forge reads for every
-/// Workspace belonging to `project` in the daemon state `shared`.
+/// Invalidates the cached forge answer and review presentation, and schedules
+/// fresh forge reads, for every Workspace belonging to `project` in the daemon
+/// state `shared`.
 /// Returns immediately after notifying followed Checks feeds and queueing refreshes.
 pub(crate) fn project_forge_changed(shared: &Arc<Shared>, project: ensemblr_core::ProjectId) {
+    forge::forget_repo(shared, project);
     let workspaces: Vec<_> = shared
         .state
         .records()

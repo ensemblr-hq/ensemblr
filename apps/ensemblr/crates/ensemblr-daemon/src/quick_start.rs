@@ -401,8 +401,8 @@ async fn initialize(config: &Config, destination: &Path) -> Result<(), Failure> 
     Ok(())
 }
 
-/// `gh repo create <owner>/<name> --private --source . --push`, or why
-/// not.
+/// Publishes `destination` as the private GitHub repository `owner`/`name` using
+/// `config`; returns success or the classified creation or push failure.
 async fn publish(
     config: &Config,
     destination: &Path,
@@ -420,6 +420,7 @@ async fn publish(
         "--push",
     ];
     let mut command = spawn::command(config, &config.gh);
+    crate::gh::scope_tokens(config, &mut command, Some("github.com"));
     command.args(args).current_dir(destination);
     let output = match command.output().await {
         Ok(output) => output,
@@ -802,7 +803,8 @@ pub(crate) async fn forge_repositories(
     }))
 }
 
-/// Creates a private project under `owner` on `host`, then pushes `destination`'s initial commit.
+/// Uses `shared` to create the private GitLab repository `owner`/`name` on `host`,
+/// then pushes `destination`'s initial commit. Returns success or a publish failure.
 async fn publish_gitlab(
     shared: &Shared,
     destination: &Path,
@@ -865,6 +867,7 @@ async fn publish_gitlab(
     let project: serde_json::Value =
         serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::GlabFailed)?;
     let mut command = spawn::command(&shared.config, &shared.config.glab);
+    crate::glab::scope_tokens(&shared.config, &mut command, Some(host));
     command.args(["config", "get", "git_protocol", "--host", host]);
     let https = tokio::time::timeout(std::time::Duration::from_secs(45), command.output())
         .await

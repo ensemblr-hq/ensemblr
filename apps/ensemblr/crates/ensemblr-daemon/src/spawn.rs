@@ -57,6 +57,35 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Removes `tokens` from `command` unless `target` matches the login environment's
+/// `host_variable` (or `default_host`). Reads inherited values only when the login
+/// shell has no value; returns no value and never logs credentials.
+pub(crate) fn scope_forge_tokens(
+    config: &Config,
+    command: &mut Command,
+    target: Option<&str>,
+    host_variable: &str,
+    default_host: &str,
+    tokens: &[&str],
+) {
+    let mut origin = std::env::var(host_variable).unwrap_or_else(|_| default_host.to_owned());
+    config.login.for_each(|name, value| {
+        if name == host_variable {
+            value.clone_into(&mut origin);
+        }
+    });
+    let origin = origin
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/');
+    if !target.is_some_and(|target| target.eq_ignore_ascii_case(origin)) {
+        for token in tokens {
+            command.env_remove(token);
+        }
+    }
+}
+
 /// [`command`] without the login shell's forge variables: what runs code
 /// the daemon doesn't own, a repository's archive script or a queued job.
 /// A forge token must not reach it (ADR 0240); the daemon's own inherited

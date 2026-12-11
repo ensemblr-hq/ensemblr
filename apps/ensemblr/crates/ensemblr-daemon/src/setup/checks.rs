@@ -455,13 +455,28 @@ enum NotRun {
     Problem(CheckProblem),
 }
 
-/// Runs `program` with `args` for at most [`TIMEOUT`].
+/// Runs `config`'s `program` with `args` for at most [`TIMEOUT`], scoping forge
+/// credentials to an explicit hostname. Returns captured output or a check failure.
 async fn command<I, S>(config: &Config, program: &Path, args: I) -> Result<Ran, NotRun>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    let args: Vec<std::ffi::OsString> = args
+        .into_iter()
+        .map(|arg| arg.as_ref().to_owned())
+        .collect();
+    let target = args
+        .windows(2)
+        .find(|pair| pair[0] == "--hostname")
+        .and_then(|pair| pair[1].to_str());
     let mut command = spawn::command(config, program);
+    if program == config.gh {
+        crate::gh::scope_tokens(config, &mut command, target);
+    }
+    if program == config.glab {
+        crate::glab::scope_tokens(config, &mut command, target);
+    }
     command.args(args);
     let output = match tokio::time::timeout(TIMEOUT, command.output()).await {
         Err(_) => return Err(NotRun::Problem(CheckProblem::TimedOut)),
@@ -548,15 +563,7 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
                 }
             }
         }
-        let mut required = Vec::new();
-        let projects: Vec<_> = shared.state.records().projects.keys().copied().collect();
-        required.extend(projects.into_iter().filter_map(|project| {
-            crate::forge::resolve(shared, project)
-                .filter(|repo| repo.forge == ensemblr_core::forge::Forge::Gitlab)
-                .map(|repo| repo.host)
-        }));
-        required.sort();
-        required.dedup();
+        let required = super::required_gitlab_hosts(shared);
         let signed_in_host = |host: &str| {
             accounts
                 .iter()
@@ -601,6 +608,31 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
 #[cfg(test)]
 mod tests {
     use super::{trimmed, version};
+
+    /// Verifies setup's explicit GitHub probe cannot inherit an enterprise host's token.
+    #[tokio::test]
+    async fn setup_tokens_never_cross_authorities() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().unwrap();
+        let gh = temp.path().join("gh");
+        std::fs::write(&gh, "#!/bin/sh\nprintf '%s' \"${GH_TOKEN-unset}\"\n").unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = crate::config::Config {
+            gh,
+            ..crate::config::Config::new(ensemblr_core::paths::Places::under(temp.path()))
+        }
+        .with_login_environment(vec![
+            ("GH_HOST".into(), "enterprise.example".into()),
+            ("GH_TOKEN".into(), "fake-token".into()),
+        ]);
+        let ran = super::command(
+            &config,
+            &config.gh,
+            ["auth", "status", "--hostname", "github.com"],
+        )
+        .await;
+        assert_eq!(ran.ok().unwrap().text, "unset");
+    }
 
     #[test]
     fn a_version_line_gives_its_version() {

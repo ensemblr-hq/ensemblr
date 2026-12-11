@@ -166,7 +166,8 @@ where
     gh_ran_within(config, dir, args, GH_PATIENCE).await
 }
 
-/// Runs `gh args`, in `dir` if given, giving up after `patience`.
+/// Runs `args` through `config`'s gh in optional checkout `dir`, with deadline
+/// `patience`; scopes environment tokens to the resolved authority and returns output.
 ///
 /// # Errors
 ///
@@ -181,12 +182,65 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    let args: Vec<std::ffi::OsString> = args
+        .into_iter()
+        .map(|arg| arg.as_ref().to_owned())
+        .collect();
+    let target = github_target(config, dir, &args).await;
     let mut started = spawn::command(config, &config.gh);
+    crate::gh::scope_tokens(config, &mut started, target.as_deref());
     started.args(args);
     if let Some(dir) = dir {
         started.current_dir(dir);
     }
     with_patience(patience, started).await
+}
+
+/// Resolves `args`' GitHub authority, reading `dir`'s origin only for checkout
+/// calls. Uses `config` for git and the default host; returns no host when an
+/// address cannot be classified, so environment tokens cannot cross SSH aliases.
+async fn github_target(
+    config: &Config,
+    dir: Option<&Path>,
+    args: &[std::ffi::OsString],
+) -> Option<String> {
+    let mut default_host = std::env::var("GH_HOST").unwrap_or_else(|_| "github.com".to_owned());
+    config.login.for_each(|name, value| {
+        if name == "GH_HOST" {
+            value.clone_into(&mut default_host);
+        }
+    });
+    if let Some(pair) = args.windows(2).find(|pair| pair[0] == "--hostname") {
+        return pair[1].to_str().map(str::to_owned);
+    }
+    if let Some(pair) = args
+        .windows(2)
+        .find(|pair| pair[0] == "--repo" || pair[0] == "-R")
+    {
+        let repo = pair[1].to_str()?;
+        return Some(
+            ensemblr_core::project_key::authority_and_path(repo)
+                .map_or(default_host.clone(), |(host, _)| host),
+        );
+    }
+    if args
+        .first()
+        .is_some_and(|arg| arg == "api" || arg == "auth")
+        || dir.is_none()
+    {
+        return Some(default_host);
+    }
+    let dir = dir?;
+    let output = cli::git(config, dir, &[])
+        .args(["remote", "get-url", "origin"])
+        .output()
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let address = String::from_utf8(output.stdout).ok()?;
+    ensemblr_core::project_key::authority_and_path(address.trim()).map(|(host, _)| host)
 }
 
 /// Runs `command`; past `patience` it is dropped (which kills it) and answers
@@ -218,6 +272,36 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// Verifies GitHub processes with an explicit target cannot inherit another host's token.
+    #[tokio::test]
+    async fn github_tokens_never_cross_authorities() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().unwrap();
+        let gh = temp.path().join("gh");
+        std::fs::write(&gh, "#!/bin/sh\nprintf '%s' \"${GH_TOKEN-unset}\"\n").unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = Config {
+            gh,
+            ..Config::new(ensemblr_core::paths::Places::under(temp.path()))
+        }
+        .with_login_environment(vec![
+            ("GH_HOST".into(), "github.com".into()),
+            ("GH_TOKEN".into(), "fake-token".into()),
+        ]);
+        let other = gh_ran(
+            &config,
+            None,
+            ["api", "user", "--hostname", "other.example"],
+        )
+        .await
+        .unwrap();
+        assert_eq!(other.stdout, b"unset");
+        let own = gh_ran(&config, None, ["api", "user", "--hostname", "github.com"])
+            .await
+            .unwrap();
+        assert_eq!(own.stdout, b"fake-token");
+    }
 
     #[tokio::test]
     async fn a_command_past_its_patience_is_given_up_on() {

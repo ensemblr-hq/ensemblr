@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use ensemblr_core::forge::ForgeRepo;
+use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::pr::{self, Carried, PrState, TierFacts};
 use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
@@ -119,19 +119,27 @@ pub(super) enum RemoteRef {
 
 /// What the forge's side knows of a Project's repository.
 #[derive(Debug, Clone)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one per Project, kept in a map and never moved around"
-)]
 pub(super) enum Known {
     /// It is on a forge.
     Forge {
         repo: Repo,
         /// The remote's address's repository used for the lookup.
         asked: Option<ForgeRepo>,
+        /// The remote's raw address when no repository was asked for, so a
+        /// changed alias is looked up again; `None` otherwise.
+        source: Option<String>,
     },
-    /// It has none.
-    NoForge,
+}
+
+/// Why one Workspace's forge lookups are suspended: the `git.forge` setting
+/// and the remote's raw address the lookup failed under. It stops applying
+/// when either changes, and it never leaves the Workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Negative {
+    /// The setting the lookup ran under.
+    pub(super) setting: ForgeSetting,
+    /// The remote's raw address; `None` when it has no remote.
+    pub(super) remote: Option<String>,
 }
 
 /// A head the branch was pushed to while the forge still shows another.
@@ -202,6 +210,10 @@ pub(super) struct Watched {
     pub(super) loaded: bool,
     /// Its pull request, as the last good refresh saw it.
     pub(super) stored: Stored,
+    /// The settings and remote under which its last lookup found no forge.
+    pub(super) negative: Option<Negative>,
+    /// Its remote's raw address as last noted.
+    pub(super) remote_url: Option<String>,
     /// The last mergeability verdict the forge gave, for an `Unknown`.
     pub(super) carried: Option<Carried>,
     /// The deployment preview's link.

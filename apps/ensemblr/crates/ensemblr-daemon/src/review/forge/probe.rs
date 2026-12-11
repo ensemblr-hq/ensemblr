@@ -688,6 +688,7 @@ mod tests {
             Known::Forge {
                 repo,
                 asked: Some(forge.clone()),
+                source: None,
             },
         );
         let project_probe = state.projects.entry(project).or_default();
@@ -869,10 +870,10 @@ mod tests {
         let repo = lock(&inner.state)
             .repos
             .values()
-            .find_map(|known| match known {
-                Known::Forge { repo, .. } => Some(repo.clone()),
-                Known::NoForge => None,
+            .map(|known| match known {
+                Known::Forge { repo, .. } => repo.clone(),
             })
+            .next()
             .unwrap();
         timeline(&world, pushed, "success", "new-head", false);
         let result = super::super::fetch::pr_checks(

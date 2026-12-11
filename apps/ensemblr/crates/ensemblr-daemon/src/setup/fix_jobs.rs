@@ -371,6 +371,10 @@ async fn harness_install(
     }
 }
 
+/// Runs GitHub's web sign-in for `shared`, streaming output to `sink` until
+/// completion or `stop`, and returns the sign-in and Git identity setup outcome.
+/// Identity setup failures remain visible as failures because completed slots
+/// disappear immediately, including their explanation of password prompts.
 async fn gh_sign_in(
     shared: &Arc<Shared>,
     sink: LineSink,
@@ -389,6 +393,7 @@ async fn gh_sign_in(
             "https",
             "--web",
         ]);
+    crate::gh::scope_tokens(config, &mut command, Some("github.com"));
     let options = RunOptions::new(config.installs.sign_in_limit).on_line(Arc::clone(&sink));
     let run = match ChildRun::start(&mut command, options) {
         Ok(run) => run,
@@ -399,8 +404,6 @@ async fn gh_sign_in(
         && let Err(problem) = git_identity::after_sign_in(config).await
     {
         tracing::warn!(%problem, "signed in to GitHub, but git isn't set up to use it");
-        // Failed, not Done: a finished run's slot is removed at once, and with
-        // it the only line that says why pushes will ask for a password.
         return Ended::Failed {
             message: format!(
                 "Signed in, but git isn't set up to use it: {problem}. Run `gh auth setup-git` yourself."

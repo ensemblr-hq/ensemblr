@@ -4074,3 +4074,5 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Decision:** phase 27's plan said `just ensemblr-test-live-gh` asserts that a check finishing shows within 15 seconds. `tests/review_live_gh.rs` has no such assertion, and the plan lines now say so. A live deadline test is open work. The Linear issue's own claim is the orchestrator's to correct.
 - **How to undo:** `docs/adr/0239-*.md` and `docs/plan/ensemblr/phase-27-forge-seam-and-pr-latency.md`.
 - **ADR:** 0239.
+
+- Council round 3: explicit clone addresses keep the exact transport and port through git; HTTPS uses a signed-in forge CLI only as a per-command credential helper, while path forms use the host-selected CLI. All clones allow HTTPS and SSH only. Environment tokens are scoped to their login host (GitLab/GitHub defaults when unset); unknown checkout authorities use stored credentials. Workspace settings and remote govern review suppression and cached snapshot relevance (ADR 0244).

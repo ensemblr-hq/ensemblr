@@ -20,7 +20,7 @@ pub(super) fn project_id(shared: &Shared, forge: &ForgeRepo) -> Option<u64> {
         .values()
         .find_map(|known| match known {
             Known::Forge { repo, .. } if repo.forge == *forge => repo.project_id,
-            _ => None,
+            Known::Forge { .. } => None,
         })
 }
 

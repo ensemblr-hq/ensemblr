@@ -121,6 +121,13 @@ async fn glab_secret(
         status: None,
     };
     let mut command = crate::spawn::command(config, &config.glab);
+    crate::glab::scope_tokens(
+        config,
+        &mut command,
+        args.windows(2)
+            .find(|pair| matches!(pair[0], "--hostname" | "--host"))
+            .map(|pair| pair[1]),
+    );
     command
         .args(args)
         .kill_on_drop(true)
