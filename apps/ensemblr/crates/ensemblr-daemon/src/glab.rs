@@ -434,10 +434,16 @@ mod tests {
 
     #[test]
     fn output_that_is_not_json_or_has_no_hosts_gives_an_empty_list() {
-        assert!(parse_auth_status(b"gitlab.com\n  Logged in as ann").is_empty());
-        assert!(parse_auth_status(b"").is_empty());
-        assert!(parse_auth_status(br#"{"hosts":{}}"#).is_empty());
-        assert!(parse_auth_status(br#"{"version":"1.0","count":2}"#).is_empty());
+        assert_eq!(
+            parse_auth_status(b"gitlab.com\n  Logged in as ann").len(),
+            0
+        );
+        assert_eq!(parse_auth_status(b"").len(), 0);
+        assert_eq!(parse_auth_status(br#"{"hosts":{}}"#).len(), 0);
+        assert_eq!(
+            parse_auth_status(br#"{"version":"1.0","count":2}"#).len(),
+            0
+        );
     }
 
     #[test]
@@ -538,7 +544,7 @@ mod tests {
         assert_eq!(fresh.rate.remaining, Some(599));
         assert_eq!(fresh.body, b"[{\"iid\":3}]\n");
         assert_eq!(unchanged.status, 304);
-        assert!(unchanged.body.is_empty());
+        assert_eq!(unchanged.body.len(), 0);
         let names = fs::read_to_string(temp.path().join("glab/env")).unwrap();
         assert!(names.lines().any(|name| name == "GH_TOKEN"));
         assert!(names.lines().any(|name| name == "GITLAB_TOKEN"));
@@ -623,6 +629,6 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let config = fake_config(temp.path(), &[]);
 
-        assert!(auth_status_hosts(&config).await.is_empty());
+        assert_eq!(auth_status_hosts(&config).await.len(), 0);
     }
 }

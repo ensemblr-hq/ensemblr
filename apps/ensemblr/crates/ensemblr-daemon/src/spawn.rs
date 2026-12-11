@@ -348,7 +348,7 @@ mod tests {
 
         refresh_login_environment(&config).await;
         refresh_login_environment(&config).await;
-        tokio::time::advance(LOGIN_REREAD - Duration::from_secs(1)).await;
+        tokio::time::advance(LOGIN_REREAD.saturating_sub(Duration::from_secs(1))).await;
         refresh_login_environment(&config).await;
 
         assert_eq!(config.login.reads() - before, 1);

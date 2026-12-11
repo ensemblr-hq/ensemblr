@@ -5,6 +5,11 @@
 //! deployments, the merge, Mark ready and the retarget here; their
 //! signatures are the ones `super::super::fetch` dispatches to.
 
+#![expect(
+    clippy::unused_async,
+    reason = "the dispatch awaits every forge's call alike; phase 28's calls await `glab`"
+)]
+
 use std::path::Path;
 
 use ensemblr_core::BranchName;

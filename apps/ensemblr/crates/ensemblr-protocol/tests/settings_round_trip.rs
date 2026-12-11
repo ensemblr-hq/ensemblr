@@ -291,6 +291,10 @@ where
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry per request, listed so a new one cannot be forgotten"
+)]
 fn every_settings_request_reads_back_through_the_shared_enum() {
     let samples = vec![
         SettingsRequest::SubscribeConfig,
@@ -408,6 +412,10 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry per response, listed so a new one cannot be forgotten"
+)]
 fn every_settings_response_reads_back_through_the_shared_enum() {
     let info = ProjectInfo {
         id: project(),

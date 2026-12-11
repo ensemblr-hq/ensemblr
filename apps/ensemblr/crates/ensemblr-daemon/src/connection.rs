@@ -16,7 +16,6 @@ use std::time::Duration;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
@@ -26,6 +25,7 @@ use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
+use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_update::{
     App,
     daemon::{DesktopConnection, DesktopProcess},
@@ -562,7 +562,7 @@ async fn answer(
             request @ (ReviewRequest::SetChecksWant { .. }
             | ReviewRequest::AppVisibility { .. }
             | ReviewRequest::AppFocused { .. }),
-        ) => review::connection_request(&shared, outbox.connection(), request),
+        ) => review::connection_request(&shared, outbox.connection(), &request),
         request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;

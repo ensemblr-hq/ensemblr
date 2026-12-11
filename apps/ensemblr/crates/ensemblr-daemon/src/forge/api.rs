@@ -173,7 +173,7 @@ mod tests {
         assert!(with.status == 304 && without.status == 304);
         assert_eq!(with, without);
         assert_eq!(with.etag.as_deref(), Some("\"x\""));
-        assert!(with.body.is_empty());
+        assert_eq!(with.body.len(), 0);
     }
 
     #[test]

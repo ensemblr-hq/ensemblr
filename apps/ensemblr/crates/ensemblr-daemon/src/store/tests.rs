@@ -2,7 +2,8 @@ use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
 use super::{
-    LOCAL_V10, LOCAL_V15, MIGRATIONS, Store, TimelineRow, drop_workspace, local_setting, put_local_setting,
+    LOCAL_V10, LOCAL_V15, MIGRATIONS, Store, TimelineRow, drop_workspace, local_setting,
+    put_local_setting,
 };
 
 #[test]
@@ -232,7 +233,11 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
         )
     );
     let forge: String = connection
-        .query_row("SELECT forge FROM github_issues WHERE number = 3", [], |row| row.get(0))
+        .query_row(
+            "SELECT forge FROM github_issues WHERE number = 3",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(forge, "github");
     let old: i64 = connection

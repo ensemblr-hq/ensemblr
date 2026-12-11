@@ -59,7 +59,8 @@ fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
     let (origin, origin_url) = origin_of(&entry.place.path);
     let forge = origin_url.as_deref().and_then(|url| {
         let project = entry.project.id;
-        let repo = crate::forge::classify_url(shared, url, crate::forge::setting_of_entry(shared, entry))?;
+        let repo =
+            crate::forge::classify_url(shared, url, crate::forge::setting_of_entry(shared, entry))?;
         Some(ensemblr_protocol::ForgeInfo {
             forge: repo.forge,
             host: repo.host,

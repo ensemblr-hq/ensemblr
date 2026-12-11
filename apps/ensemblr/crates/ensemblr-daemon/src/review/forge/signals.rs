@@ -117,7 +117,9 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
         return depth < MAX_DEPTH
             && rest
                 .iter()
-                .position(|word| word.starts_with('-') && word.contains('c') && !word.starts_with("--"))
+                .position(|word| {
+                    word.starts_with('-') && word.contains('c') && !word.starts_with("--")
+                })
                 .and_then(|at| rest.get(at + 1))
                 .is_some_and(|script| line_changes(script, depth + 1));
     }
@@ -125,7 +127,9 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
         "gh" => gh_changes(rest),
         "glab" => glab_changes(rest),
         "nix" => {
-            let after = rest.iter().position(|word| *word == "-c" || *word == "--command");
+            let after = rest
+                .iter()
+                .position(|word| *word == "-c" || *word == "--command");
             after.is_some_and(|at| argv_changes(&rest[at + 1..], depth))
         }
         _ => false,
@@ -274,10 +278,22 @@ mod tests {
             "shell",
             &json!({"command": ["bash", "-lc", "gh pr close 3"]})
         ));
-        assert!(tool_changes_pull_request("shell", &json!({"command": ["gh", "pr", "merge"]})));
-        assert!(tool_changes_pull_request("mcp__github__create_pull_request", &json!({})));
-        assert!(tool_changes_pull_request("mcp__gitlab__merge_merge_request", &json!({})));
-        assert!(!tool_changes_pull_request("mcp__github__get_pull_request", &json!({})));
+        assert!(tool_changes_pull_request(
+            "shell",
+            &json!({"command": ["gh", "pr", "merge"]})
+        ));
+        assert!(tool_changes_pull_request(
+            "mcp__github__create_pull_request",
+            &json!({})
+        ));
+        assert!(tool_changes_pull_request(
+            "mcp__gitlab__merge_merge_request",
+            &json!({})
+        ));
+        assert!(!tool_changes_pull_request(
+            "mcp__github__get_pull_request",
+            &json!({})
+        ));
         assert!(!tool_changes_pull_request(
             "Write",
             &json!({"file_path": "gh/pr/create.md", "content": 3})

@@ -257,7 +257,7 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 pub(crate) fn connection_request(
     shared: &Arc<Shared>,
     connection: ConnectionId,
-    request: ReviewRequest,
+    request: &ReviewRequest,
 ) -> Result<Response, Failure> {
     forge::connection_request(shared, connection, request)
 }

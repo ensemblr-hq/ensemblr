@@ -11,9 +11,9 @@ use ensemblr_core::review::pr::{Check, ForgeComment, ForgeThread, PrSnapshot, Pr
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
-use crate::review::forge::store::Repo;
 use crate::config::Config;
 use crate::git::read;
+use crate::review::forge::store::Repo;
 use crate::review::run::{self, Ran};
 
 /// The fields `pr view` asks for.

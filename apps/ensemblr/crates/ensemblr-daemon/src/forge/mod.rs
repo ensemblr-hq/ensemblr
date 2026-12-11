@@ -72,8 +72,11 @@ pub(crate) async fn refresh_environment(shared: &Shared) {
 /// path that isn't a repository's.
 pub(crate) fn classify_url(shared: &Shared, url: &str, setting: ForgeSetting) -> Option<ForgeRepo> {
     let (host, path) = project_key::host_and_path(url)?;
-    let (forge, host, path) =
-        forge::classify(&format!("{host}/{path}"), setting, &shared.review.hosts.gitlab())?;
+    let (forge, host, path) = forge::classify(
+        &format!("{host}/{path}"),
+        setting,
+        &shared.review.hosts.gitlab(),
+    )?;
     Some(ForgeRepo::new(forge, &host, &path))
 }
 

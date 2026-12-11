@@ -119,6 +119,10 @@ pub(super) enum RemoteRef {
 
 /// What the forge's side knows of a Project's repository.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per Project, kept in a map and never moved around"
+)]
 pub(super) enum Known {
     /// It is on a forge.
     Forge {
@@ -232,7 +236,9 @@ impl Watched {
     /// epoch): the forge shows another and [`pr::CHECKS_EXPECTED_MS`] hasn't
     /// passed.
     pub(super) fn awaiting_head(&self, now: i64) -> Option<CommitId> {
-        let awaiting = self.awaiting.filter(|held| now - held.at <= pr::CHECKS_EXPECTED_MS)?;
+        let awaiting = self
+            .awaiting
+            .filter(|held| now - held.at <= pr::CHECKS_EXPECTED_MS)?;
         self.stored
             .snapshot
             .as_ref()
@@ -424,7 +430,12 @@ impl Inner {
 
     /// Refresh `workspace` after the first of `afters` from now, and keep the
     /// rest as extras, `extra` saying why.
-    pub(super) fn poke_and_follow(&self, workspace: WorkspaceId, extra: Extra, afters: &[Duration]) {
+    pub(super) fn poke_and_follow(
+        &self,
+        workspace: WorkspaceId,
+        extra: Extra,
+        afters: &[Duration],
+    ) {
         let now = Instant::now();
         self.with(workspace, |watched| {
             for after in afters {
@@ -448,7 +459,12 @@ impl Inner {
 
     /// Which Workspace `connection`'s window shows, and whether it is
     /// active.
-    pub(super) fn set_shown(&self, connection: ConnectionId, workspace: Option<WorkspaceId>, active: bool) {
+    pub(super) fn set_shown(
+        &self,
+        connection: ConnectionId,
+        workspace: Option<WorkspaceId>,
+        active: bool,
+    ) {
         lock(&self.shown).insert(connection, Shown { workspace, active });
     }
 
@@ -484,16 +500,18 @@ impl Inner {
     /// following wants nothing.
     pub(super) fn want(&self, workspace: WorkspaceId, connections: &[ConnectionId]) -> ChecksWant {
         let wants = lock(&self.wants);
-        connections.iter().fold(ChecksWant::BAND_ONLY, |sum, connection| {
-            let want = wants
-                .get(&(*connection, workspace))
-                .copied()
-                .unwrap_or_default();
-            ChecksWant {
-                threads: sum.threads || want.threads,
-                deployment: sum.deployment || want.deployment,
-            }
-        })
+        connections
+            .iter()
+            .fold(ChecksWant::BAND_ONLY, |sum, connection| {
+                let want = wants
+                    .get(&(*connection, workspace))
+                    .copied()
+                    .unwrap_or_default();
+                ChecksWant {
+                    threads: sum.threads || want.threads,
+                    deployment: sum.deployment || want.deployment,
+                }
+            })
     }
 
     /// `connection` is gone: its window and its wants with it.

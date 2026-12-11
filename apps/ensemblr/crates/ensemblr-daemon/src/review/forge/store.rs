@@ -2,9 +2,9 @@
 //! each Workspace's pull request, its GitHub threads, and each Project's
 //! repository facts. Never synced (ADR 0113); values are JSON.
 
-use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo, GITHUB_HOST};
 use ensemblr_core::review::merge::GitlabMergePolicy;
+use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{ForgeThread, PrSnapshot};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::RefreshFailure;
@@ -203,16 +203,20 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
             .optional()?)
     });
     match read {
-        Ok(row) => row.and_then(|(forge, host, path, project_id, methods, policy, capabilities)| {
-            let forge = serde_json::from_value(serde_json::Value::String(forge)).ok()?;
-            Some(Repo {
-                forge: ForgeRepo::new(forge, &host, &path),
-                project_id: project_id.and_then(|id| u64::try_from(id).ok()),
-                methods: decode(Some(&methods)),
-                merge_policy: policy.as_deref().and_then(|text| serde_json::from_str(text).ok()),
-                capabilities: decode(Some(&capabilities)),
-            })
-        }),
+        Ok(row) => row.and_then(
+            |(forge, host, path, project_id, methods, policy, capabilities)| {
+                let forge = serde_json::from_value(serde_json::Value::String(forge)).ok()?;
+                Some(Repo {
+                    forge: ForgeRepo::new(forge, &host, &path),
+                    project_id: project_id.and_then(|id| u64::try_from(id).ok()),
+                    methods: decode(Some(&methods)),
+                    merge_policy: policy
+                        .as_deref()
+                        .and_then(|text| serde_json::from_str(text).ok()),
+                    capabilities: decode(Some(&capabilities)),
+                })
+            },
+        ),
         Err(error) => {
             tracing::warn!(%error, %project, "couldn't read the repository's facts");
             None

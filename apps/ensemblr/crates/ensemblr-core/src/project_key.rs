@@ -97,7 +97,10 @@ mod tests {
             super::host_and_path("https://user:t@git.example.test:8443/a/b/"),
             Some(("git.example.test".to_owned(), "a/b".to_owned()))
         );
-        assert_eq!(super::host_and_path("https://github.com/o/r.git?token=x"), None);
+        assert_eq!(
+            super::host_and_path("https://github.com/o/r.git?token=x"),
+            None
+        );
         assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
     }
 

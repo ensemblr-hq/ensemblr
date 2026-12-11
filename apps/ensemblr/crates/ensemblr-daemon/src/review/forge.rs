@@ -152,10 +152,10 @@ pub(crate) async fn handle(
 pub(crate) fn connection_request(
     shared: &Arc<Shared>,
     connection: ConnectionId,
-    request: ReviewRequest,
+    request: &ReviewRequest,
 ) -> Result<Response, Failure> {
     let inner = &shared.review.forge.inner;
-    match request {
+    match *request {
         ReviewRequest::SetChecksWant { workspace, want } => {
             let before = inner.set_want(connection, workspace, want);
             let before = before.unwrap_or_default();
@@ -297,16 +297,12 @@ pub(crate) fn connected(shared: &Arc<Shared>) {
                 continue;
             };
             refresh::load(&shared, workspace);
-            let (fetched_at, upstream) = shared
-                .review
-                .forge
-                .inner
-                .with(workspace, |watched| {
-                    (
-                        watched.stored.fetched_at,
-                        watched.scope.as_ref().is_some_and(|scope| scope.upstream),
-                    )
-                });
+            let (fetched_at, upstream) = shared.review.forge.inner.with(workspace, |watched| {
+                (
+                    watched.stored.fetched_at,
+                    watched.scope.as_ref().is_some_and(|scope| scope.upstream),
+                )
+            });
             let old = fetched_at.is_none_or(|at| facts::now() - at > stale);
             if old && refresh::has_tier(&shared, &facts, upstream) {
                 stagger(&shared, workspace, staggered);
@@ -349,42 +345,38 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
                 monitor::RemoteRef::Unread => false,
             };
             let mut awaiting = false;
-            let poke_now = match std::mem::replace(
-                &mut watched.remote_ref,
-                monitor::RemoteRef::Read(tip),
-            ) {
-                monitor::RemoteRef::Read(before) if before != tip && tip.is_some() => {
-                    watched.pushed_at = Some(facts::now());
-                    let open = watched
-                        .stored
-                        .snapshot
-                        .as_ref()
-                        .is_some_and(|snapshot| matches!(snapshot.state, PrState::Open | PrState::Draft));
-                    if watched.stored.snapshot.is_none() || watched.settled() {
-                        for after in monitor::AFTER_PUSH {
-                            watched.extras.insert(now + after, monitor::Extra::Push);
-                        }
-                        true
-                    } else if let Some(pushed) =
-                        tip.and_then(|tip| CommitId::from_str(&tip.to_string()).ok())
-                        && open
-                    {
-                        watched.awaiting = Some(monitor::Awaiting {
-                            pushed,
-                            at: facts::now(),
+            let poke_now =
+                match std::mem::replace(&mut watched.remote_ref, monitor::RemoteRef::Read(tip)) {
+                    monitor::RemoteRef::Read(before) if before != tip && tip.is_some() => {
+                        watched.pushed_at = Some(facts::now());
+                        let open = watched.stored.snapshot.as_ref().is_some_and(|snapshot| {
+                            matches!(snapshot.state, PrState::Open | PrState::Draft)
                         });
-                        for after in monitor::AFTER_PUSH_OPEN {
-                            watched.extras.insert(now + after, monitor::Extra::PushOpen);
+                        if watched.stored.snapshot.is_none() || watched.settled() {
+                            for after in monitor::AFTER_PUSH {
+                                watched.extras.insert(now + after, monitor::Extra::Push);
+                            }
+                            true
+                        } else if let Some(pushed) =
+                            tip.and_then(|tip| CommitId::from_str(&tip.to_string()).ok())
+                            && open
+                        {
+                            watched.awaiting = Some(monitor::Awaiting {
+                                pushed,
+                                at: facts::now(),
+                            });
+                            for after in monitor::AFTER_PUSH_OPEN {
+                                watched.extras.insert(now + after, monitor::Extra::PushOpen);
+                            }
+                            awaiting = true;
+                            false
+                        } else {
+                            true
                         }
-                        awaiting = true;
-                        false
-                    } else {
-                        true
                     }
-                }
-                monitor::RemoteRef::Read(_) => false,
-                monitor::RemoteRef::Unread => tip.is_some(),
-            };
+                    monitor::RemoteRef::Read(_) => false,
+                    monitor::RemoteRef::Unread => tip.is_some(),
+                };
             (poke_now, base_moved_now, awaiting)
         });
         if awaiting {

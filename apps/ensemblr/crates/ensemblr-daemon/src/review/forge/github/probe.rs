@@ -27,7 +27,10 @@ pub(in crate::review) fn pull_path(repo: &ForgeRepo, number: u64) -> String {
 
 /// The path of the check suites of commit `sha`.
 pub(in crate::review) fn suites_path(repo: &ForgeRepo, sha: &str) -> String {
-    format!("repos/{}/commits/{sha}/check-suites?per_page=100", repo.path)
+    format!(
+        "repos/{}/commits/{sha}/check-suites?per_page=100",
+        repo.path
+    )
 }
 
 /// The path of the combined status of commit `sha`.
@@ -87,7 +90,10 @@ impl Probed {
             .ok()
             .map(|time| time.timestamp_millis());
         snapshot.pr.number == self.number
-            && snapshot.head.to_string().eq_ignore_ascii_case(&self.head_sha)
+            && snapshot
+                .head
+                .to_string()
+                .eq_ignore_ascii_case(&self.head_sha)
             && standing == self.standing
             && (self.standing != Standing::Open
                 || self.draft == matches!(snapshot.state, PrState::Draft))
@@ -238,8 +244,20 @@ mod tests {
         assert!(suites(running).unwrap().pending);
         assert_eq!(suites(done).unwrap().suites, 1);
         assert!(!suites(done).unwrap().pending);
-        assert!(status(br#"{"state":"pending","total_count":2}"#).unwrap().pending);
-        assert!(!status(br#"{"state":"pending","total_count":0}"#).unwrap().pending);
-        assert!(!status(br#"{"state":"success","total_count":2}"#).unwrap().pending);
+        assert!(
+            status(br#"{"state":"pending","total_count":2}"#)
+                .unwrap()
+                .pending
+        );
+        assert!(
+            !status(br#"{"state":"pending","total_count":0}"#)
+                .unwrap()
+                .pending
+        );
+        assert!(
+            !status(br#"{"state":"success","total_count":2}"#)
+                .unwrap()
+                .pending
+        );
     }
 }

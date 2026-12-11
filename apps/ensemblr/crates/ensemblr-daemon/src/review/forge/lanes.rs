@@ -84,7 +84,8 @@ impl Budget {
         if used.saturating_add(requests) > self.per_minute {
             return false;
         }
-        self.window.extend(std::iter::repeat_n(now, requests as usize));
+        self.window
+            .extend(std::iter::repeat_n(now, requests as usize));
         true
     }
 
@@ -188,7 +189,7 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{Budget, Lanes, INTERACTIVE_LANES, Lane};
+    use super::{Budget, INTERACTIVE_LANES, Lane, Lanes};
     use crate::forge::api::RateHeaders;
     use ensemblr_core::forge::Forge;
 

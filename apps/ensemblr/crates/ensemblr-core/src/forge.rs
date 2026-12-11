@@ -164,7 +164,6 @@ pub fn classify(
     let forge = match setting {
         ForgeSetting::Gitlab => Forge::Gitlab,
         ForgeSetting::Github | ForgeSetting::Auto if host == GITHUB_HOST => Forge::Github,
-        ForgeSetting::None | ForgeSetting::Github => return None,
         ForgeSetting::Auto
             if host == GITLAB_HOST
                 || gitlab_hosts
@@ -173,7 +172,7 @@ pub fn classify(
         {
             Forge::Gitlab
         }
-        ForgeSetting::Auto => return None,
+        ForgeSetting::None | ForgeSetting::Github | ForgeSetting::Auto => return None,
     };
     if forge == Forge::Github && path.split('/').count() != 2 {
         return None;

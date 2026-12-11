@@ -71,7 +71,7 @@ pub(in crate::review) async fn refresh_in(
     inner.with(workspace, |watched| {
         watched.last_started = Some(Instant::now());
     });
-    let fetched = fetch_all(shared, &facts, required, lane).await;
+    let fetched = Box::pin(fetch_all(shared, &facts, required, lane)).await;
     let upstream = view::tracking_tip(&facts).await;
     inner.with(workspace, |watched| {
         watched.remote_ref = RemoteRef::Read(upstream);
@@ -168,8 +168,7 @@ pub(super) async fn repo_for(
     facts: &Facts,
     asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
-    let matches_stored =
-        |repo: &Repo| asked.is_none_or(|asked| same_repo(&repo.forge, asked));
+    let matches_stored = |repo: &Repo| asked.is_none_or(|asked| same_repo(&repo.forge, asked));
     let same_request = |before: Option<&ForgeRepo>| match (before, asked) {
         (Some(before), Some(asked)) => same_repo(before, asked),
         (None, None) => true,
@@ -178,7 +177,10 @@ pub(super) async fn repo_for(
     let inner = &shared.review.forge.inner;
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
     match known {
-        Some(Known::Forge { repo, asked: before }) if same_request(before.as_ref()) => {
+        Some(Known::Forge {
+            repo,
+            asked: before,
+        }) if same_request(before.as_ref()) => {
             return Ok(repo);
         }
         Some(Known::NoForge) if asked.is_none() => {
@@ -314,7 +316,15 @@ async fn fetch_all(
         },
         async {
             if want.deployment {
-                Some(held(shared, &repo, lane, fetch::deployment(config, &repo, snapshot.head)).await)
+                Some(
+                    held(
+                        shared,
+                        &repo,
+                        lane,
+                        fetch::deployment(config, &repo, snapshot.head),
+                    )
+                    .await,
+                )
             } else {
                 None
             }

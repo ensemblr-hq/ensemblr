@@ -103,9 +103,9 @@ pub(in crate::review) async fn checks_view(
             });
     }
     let inner = &shared.review.forge.inner;
-    let (forge, merge_policy) = facts.as_ref().map_or((None, None), |facts| {
-        known_forge(shared, facts.project)
-    });
+    let (forge, merge_policy) = facts
+        .as_ref()
+        .map_or((None, None), |facts| known_forge(shared, facts.project));
     inner.with(workspace, |watched| {
         let now = facts::now();
         let awaiting = watched.awaiting_head(now);
@@ -145,10 +145,7 @@ fn known_forge(
         Some(Known::Forge { repo, .. }) => (Some(repo.forge.forge), repo.merge_policy),
         Some(Known::NoForge) => (None, None),
         None => (
-            Some(
-                crate::forge::resolve(shared, project)
-                    .map_or(Forge::Github, |repo| repo.forge),
-            ),
+            Some(crate::forge::resolve(shared, project).map_or(Forge::Github, |repo| repo.forge)),
             None,
         ),
     }

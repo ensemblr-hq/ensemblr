@@ -38,14 +38,16 @@ fn repo() -> ForgeRepo {
 /// A Workspace watched with an open pull request whose one check is
 /// `check`, on `forge`.
 fn watched(state: PrState, check: CheckState, forge: Option<ForgeRepo>) -> Watched {
-    let mut watched = Watched::default();
-    watched.scope = Some(Scope {
-        project: project(),
-        branch: BranchName::new("octocat/x").unwrap(),
-        forge,
-        upstream: true,
-        archived: false,
-    });
+    let mut watched = Watched {
+        scope: Some(Scope {
+            project: project(),
+            branch: BranchName::new("octocat/x").unwrap(),
+            forge,
+            upstream: true,
+            archived: false,
+        }),
+        ..Watched::default()
+    };
     watched.stored.snapshot = Some(PrSnapshot {
         pr: PrRef {
             number: 7,
@@ -108,7 +110,13 @@ async fn a_pending_pull_request_is_probed_by_repository_and_by_checks() {
     assert!(matches!(jobs[0], Job::Repo { project: p, .. } if p == project()));
     assert!(matches!(
         jobs[1],
-        Job::Workspace { pull: false, checks: true, awaiting: false, number: 7, .. }
+        Job::Workspace {
+            pull: false,
+            checks: true,
+            awaiting: false,
+            number: 7,
+            ..
+        }
     ));
 }
 
@@ -116,11 +124,11 @@ async fn a_pending_pull_request_is_probed_by_repository_and_by_checks() {
 async fn a_probe_in_flight_is_not_sent_again_and_the_next_waits_its_interval() {
     let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(repo())));
     assert_eq!(plan(&inner, Instant::now(), NOW_MS).len(), 2);
-    assert!(plan(&inner, Instant::now(), NOW_MS).is_empty());
+    assert_eq!(plan(&inner, Instant::now(), NOW_MS).len(), 0);
     finish(&inner);
 
     tokio::time::advance(Duration::from_secs(9)).await;
-    assert!(plan(&inner, Instant::now(), NOW_MS).is_empty());
+    assert_eq!(plan(&inner, Instant::now(), NOW_MS).len(), 0);
 
     tokio::time::advance(Duration::from_secs(1)).await;
     let again = plan(&inner, Instant::now(), NOW_MS);
@@ -136,20 +144,36 @@ async fn a_probe_in_flight_is_not_sent_again_and_the_next_waits_its_interval() {
 #[tokio::test(start_paused = true)]
 async fn a_pull_request_on_screen_with_settled_checks_is_probed_every_five_seconds() {
     let inner = inner_with(watched(PrState::Open, CheckState::Pass, Some(repo())));
-    assert!(plan(&inner, Instant::now(), NOW_MS).iter().all(|job| !matches!(job, Job::Workspace { .. })));
+    assert!(
+        plan(&inner, Instant::now(), NOW_MS)
+            .iter()
+            .all(|job| !matches!(job, Job::Workspace { .. }))
+    );
 
     inner.set_shown(ConnectionId(1), Some(workspace(1)), true);
     let jobs = plan(&inner, Instant::now(), NOW_MS);
     assert!(jobs.iter().any(|job| matches!(
         job,
-        Job::Workspace { pull: true, checks: false, .. }
+        Job::Workspace {
+            pull: true,
+            checks: false,
+            ..
+        }
     )));
 
     finish(&inner);
     tokio::time::advance(Duration::from_secs(4)).await;
-    assert!(plan(&inner, Instant::now(), NOW_MS).iter().all(|job| !matches!(job, Job::Workspace { .. })));
+    assert!(
+        plan(&inner, Instant::now(), NOW_MS)
+            .iter()
+            .all(|job| !matches!(job, Job::Workspace { .. }))
+    );
     tokio::time::advance(Duration::from_secs(1)).await;
-    assert!(plan(&inner, Instant::now(), NOW_MS).iter().any(|job| matches!(job, Job::Workspace { .. })));
+    assert!(
+        plan(&inner, Instant::now(), NOW_MS)
+            .iter()
+            .any(|job| matches!(job, Job::Workspace { .. }))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -184,21 +208,23 @@ async fn no_forge_and_no_open_pull_request_are_never_probed() {
 #[tokio::test(start_paused = true)]
 async fn two_workspaces_of_one_project_share_one_repository_probe() {
     let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(repo())));
-    inner
-        .state
-        .lock()
-        .unwrap()
-        .watched
-        .insert(workspace(2), watched(PrState::Open, CheckState::Pending, Some(repo())));
+    inner.state.lock().unwrap().watched.insert(
+        workspace(2),
+        watched(PrState::Open, CheckState::Pending, Some(repo())),
+    );
 
     let jobs = plan(&inner, Instant::now(), NOW_MS);
 
     assert_eq!(
-        jobs.iter().filter(|job| matches!(job, Job::Repo { .. })).count(),
+        jobs.iter()
+            .filter(|job| matches!(job, Job::Repo { .. }))
+            .count(),
         1
     );
     assert_eq!(
-        jobs.iter().filter(|job| matches!(job, Job::Workspace { .. })).count(),
+        jobs.iter()
+            .filter(|job| matches!(job, Job::Workspace { .. }))
+            .count(),
         2
     );
 }

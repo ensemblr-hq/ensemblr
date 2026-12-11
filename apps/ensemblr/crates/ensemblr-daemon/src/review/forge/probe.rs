@@ -71,7 +71,11 @@ pub(super) async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
         let Some(shared) = shared.upgrade() else {
             return;
         };
-        let jobs = plan(&inner, Instant::now(), chrono::Utc::now().timestamp_millis());
+        let jobs = plan(
+            &inner,
+            Instant::now(),
+            chrono::Utc::now().timestamp_millis(),
+        );
         for job in jobs {
             let shared = Arc::clone(&shared);
             tokio::spawn(async move { execute(&shared, job).await });
@@ -104,7 +108,10 @@ pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
     }
     for (project, forge) in repos {
         let probe = projects.entry(project).or_default();
-        if probe.in_flight || probe.at.is_some_and(|at| now.saturating_duration_since(at) < REPO_PROBE)
+        if probe.in_flight
+            || probe
+                .at
+                .is_some_and(|at| now.saturating_duration_since(at) < REPO_PROBE)
         {
             continue;
         }
@@ -160,8 +167,7 @@ pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
 /// Whether `forge`'s host's budget admits `requests` more at `now`.
 fn admit(inner: &Inner, forge: &ForgeRepo, now: Instant, requests: u32) -> bool {
     let host = inner.lanes.of(forge.forge, &forge.host);
-    let admitted = lock(&host.budget).admit(now, requests);
-    admitted
+    lock(&host.budget).admit(now, requests)
 }
 
 /// Sends `job`, then applies what it found and frees it to run again.
@@ -270,10 +276,9 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
     for probed in &pulls {
         let version = probed.version();
         for (workspace, watched) in watched.iter() {
-            let ours = watched
-                .scope
-                .as_ref()
-                .is_some_and(|scope| scope.project == project && scope.branch.as_str() == probed.head_ref);
+            let ours = watched.scope.as_ref().is_some_and(|scope| {
+                scope.project == project && scope.branch.as_str() == probed.head_ref
+            });
             let differs = watched
                 .stored
                 .snapshot
@@ -319,7 +324,12 @@ async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
 
 /// Asks about `workspace`'s pull request, conditionally; whether it differs
 /// from the snapshot and wasn't poked for already.
-async fn pull_probe(shared: &Shared, workspace: WorkspaceId, forge: &ForgeRepo, number: u64) -> bool {
+async fn pull_probe(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    forge: &ForgeRepo,
+    number: u64,
+) -> bool {
     let inner = &shared.review.forge.inner;
     let path = github::pull_path(forge, number);
     let etag = inner.with(workspace, |watched| watched.probe.etags.get(&path).cloned());
@@ -369,18 +379,29 @@ async fn checks_probe(
             watched.probe.etags.get(&status_path).cloned(),
         )
     });
-    let suites = call(shared, forge, Lane::Background, &suites_path, suites_etag.as_deref()).await;
-    let status = call(shared, forge, Lane::Background, &status_path, status_etag.as_deref()).await;
+    let suites = call(
+        shared,
+        forge,
+        Lane::Background,
+        &suites_path,
+        suites_etag.as_deref(),
+    )
+    .await;
+    let status = call(
+        shared,
+        forge,
+        Lane::Background,
+        &status_path,
+        status_etag.as_deref(),
+    )
+    .await;
     let read = |answer: &Option<ApiAnswer>, parse: fn(&[u8]) -> Option<github::Checks>| {
         answer
             .as_ref()
             .filter(|answer| answer.ok())
             .and_then(|answer| parse(&answer.body))
     };
-    let (suites_read, status_read) = (
-        read(&suites, github::suites),
-        read(&status, github::status),
-    );
+    let (suites_read, status_read) = (read(&suites, github::suites), read(&status, github::status));
     let changed_known = [(&suites, &suites_etag), (&status, &status_etag)]
         .iter()
         .any(|(answer, before)| answer.as_ref().is_some_and(ApiAnswer::ok) && before.is_some());
@@ -408,11 +429,12 @@ async fn checks_probe(
             tag(&suites),
             tag(&status)
         );
-        let snapshot_running = watched
-            .stored
-            .snapshot
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.checks.iter().any(|check| check.state == pr::CheckState::Pending));
+        let snapshot_running = watched.stored.snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot
+                .checks
+                .iter()
+                .any(|check| check.state == pr::CheckState::Pending)
+        });
         let wanted = if awaiting {
             appeared
         } else if changed_known {
