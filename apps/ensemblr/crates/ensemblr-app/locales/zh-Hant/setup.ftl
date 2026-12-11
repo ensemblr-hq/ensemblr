@@ -102,7 +102,7 @@ setup-problem-git-missing = 尚未安裝 Git。Ensemblr 需要它來使用工作
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] 尚未安裝 GitLab CLI（glab）。安裝後才能使用合併請求。
-   *[other] 尚未安裝 GitHub CLI。安裝後才能使用拉取請求。
+   *[other] 尚未安裝 GitHub CLI（gh）。安裝後才能使用拉取請求。
 }
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-signed-out = { $forge ->

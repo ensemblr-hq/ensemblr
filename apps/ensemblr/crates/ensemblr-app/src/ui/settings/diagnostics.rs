@@ -125,7 +125,7 @@ impl DiagnosticsPane {
         };
         let (mut forges, setup): (Vec<_>, Vec<_>) = crate::model::setup::shown(report)
             .into_iter()
-            .partition(|check| crate::model::setup::is_forge_check(check.id));
+            .partition(|check| check.id.forge().is_some());
         let order = crate::model::onboarding::forge_checks(report);
         forges.retain(|check| !crate::model::forges::hidden(report, check.id));
         forges.sort_by_key(|check| order.iter().position(|id| *id == check.id));
@@ -137,9 +137,10 @@ impl DiagnosticsPane {
         let mut sections = Vec::new();
         if !forges.is_empty() {
             sections.push(
-                section(
+                section_with_action(
                     forge_words::FORGES.get(),
                     Some(forge_words::LINE.get()),
+                    crate::ui::setup::check_forges(report, cx),
                     group(rows_of(forges), cx),
                     cx,
                 )

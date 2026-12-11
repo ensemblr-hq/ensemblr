@@ -26,21 +26,37 @@ const DISPLAY_VARIABLES: [&str; 4] = [
 
 /// Prints `client`'s Setup checks, refreshing them with `recheck`, as JSON when
 /// `json` is true. Rechecks await fresh timestamps for retained passing forge checks.
-/// Returns a connection, serialization or output error on failure.
+/// Returns connection, serialization, output or timeout errors on failure.
 pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<(), CliError> {
+    setup_before(
+        client,
+        recheck,
+        json,
+        tokio::time::Instant::now() + PATIENCE,
+    )
+    .await
+}
+
+/// Prints `client`'s checks as JSON when `json`, refreshing them when `recheck`.
+/// Returns connection/output errors or a timeout if checks are incomplete at `deadline`.
+async fn setup_before(
+    client: &Client,
+    recheck: bool,
+    json: bool,
+    deadline: tokio::time::Instant,
+) -> Result<(), CliError> {
     let mut subscription = client.subscribe_setup().await?;
     let mut report = subscription.current().clone();
     let retained = report
         .checks
         .iter()
-        .filter(|check| recheck && is_forge_check(check.id) && check.state.passes())
+        .filter(|check| recheck && check.id.forge().is_some() && check.state.passes())
         .map(|check| (check.id, check.checked_at_ms))
         .collect::<Vec<_>>();
     if recheck {
         client.recheck_setup(None).await?;
     }
     let mut waiting = recheck || running(&report);
-    let deadline = tokio::time::Instant::now() + PATIENCE;
     while waiting {
         match tokio::time::timeout_at(deadline, subscription.next()).await {
             Ok(Ok(Followed::Changed(now) | Followed::Resubscribed(now))) => {
@@ -53,7 +69,7 @@ pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<
             }
             Ok(Ok(Followed::Disconnected)) => return Err(ClientError::Disconnected.into()),
             Ok(Err(error)) => return Err(error.into()),
-            Err(_) => waiting = false,
+            Err(_) => return Err(CliError::SetupTimedOut),
         }
     }
     if json {
@@ -83,7 +99,7 @@ fn render(report: &SetupReport) -> String {
     for check in report
         .checks
         .iter()
-        .filter(|check| check.relevant || is_forge_check(check.id))
+        .filter(|check| check.relevant || check.id.forge().is_some())
     {
         let unused = !check.relevant;
         let _ = writeln!(
@@ -114,14 +130,6 @@ fn render(report: &SetupReport) -> String {
         }
     }
     text.trim_end().to_owned()
-}
-
-/// Returns whether `id` belongs to either forge's installation or sign-in pair.
-const fn is_forge_check(id: CheckId) -> bool {
-    matches!(
-        id,
-        CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::GlabInstalled | CheckId::GlabSignedIn
-    )
 }
 
 /// Returns a readable detail for `fact`, omitting facts without a CLI presentation.
@@ -297,6 +305,79 @@ mod tests {
     };
 
     use super::render;
+
+    /// Checks an unfinished recheck reports a timeout instead of returning retained passing evidence.
+    #[tokio::test]
+    async fn a_recheck_deadline_returns_a_timeout_error() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::time::Duration;
+
+        use ensemblr_client::{Client, settings::Followed};
+        use ensemblr_core::paths::Places;
+        use ensemblr_daemon::{Config, Daemon};
+
+        let directory = tempfile::tempdir().unwrap();
+        let gh = directory.path().join("gh");
+        fs::write(
+            &gh,
+            r#"#!/bin/sh
+here="$(dirname "$0")"
+case "$1" in
+--version) echo 'gh version 2.62.0' ;;
+config) echo https ;;
+auth)
+    if [ -f "$here/recheck" ]; then
+        while [ ! -f "$here/release" ]; do sleep 0.01; done
+        exit 1
+    fi
+    echo 'Logged in to github.com account octocat' ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        let daemon = Daemon::start(Config {
+            gh,
+            glab: directory.path().join("missing-glab"),
+            harnesses: false,
+            ..Config::new(Places::under(&directory.path().join("places")))
+        })
+        .await
+        .unwrap();
+        let client = Client::connect(daemon.socket(), "setup timeout test")
+            .await
+            .unwrap();
+        let mut subscription = client.subscribe_setup().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let mut report = subscription.current().clone();
+            while !report
+                .checks
+                .iter()
+                .any(|check| check.id == CheckId::GhSignedIn && check.state == CheckState::Passed)
+            {
+                match subscription.next().await.unwrap() {
+                    Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
+                    Followed::Disconnected => panic!("timeout test disconnected"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        fs::write(directory.path().join("recheck"), "").unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        let error = super::setup_before(&client, true, true, deadline)
+            .await
+            .unwrap_err();
+        fs::write(directory.path().join("release"), "").unwrap();
+        assert!(matches!(error, crate::CliError::SetupTimedOut));
+        assert!(
+            error
+                .to_string()
+                .contains("timed out waiting for setup checks")
+        );
+        daemon.shutdown().await;
+    }
 
     #[test]
     fn a_report_reads_as_its_codes_and_fixes() {

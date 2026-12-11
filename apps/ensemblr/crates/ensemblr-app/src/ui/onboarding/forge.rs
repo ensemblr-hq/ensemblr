@@ -47,10 +47,10 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
     let folded = folded(onboarding);
     let mut rows: Vec<AnyElement> = forge_checks(report)
         .into_iter()
-        .filter(|id| forges::owner(*id).is_none_or(|forge| !folded.contains(&forge)))
+        .filter(|id| id.forge().is_none_or(|forge| !folded.contains(&forge)))
         .filter(|id| !forges::hidden(report, *id))
         .filter_map(|id| {
-            let dimmed = forges::owner(id).is_some_and(|forge| forge_quiet(forge, report));
+            let dimmed = id.forge().is_some_and(|forge| forge_quiet(forge, report));
             check(report, id).map(|check| check_row_in_step(check, dimmed, true, cx))
         })
         .collect();

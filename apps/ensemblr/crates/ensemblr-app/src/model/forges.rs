@@ -33,15 +33,6 @@ pub(crate) const fn ids(forge: Forge) -> [CheckId; 2] {
     }
 }
 
-/// The forge whose CLI check `id` is, `None` for every other check.
-pub(crate) const fn owner(id: CheckId) -> Option<Forge> {
-    match id {
-        CheckId::GhInstalled | CheckId::GhSignedIn => Some(Forge::Github),
-        CheckId::GlabInstalled | CheckId::GlabSignedIn => Some(Forge::Gitlab),
-        _ => None,
-    }
-}
-
 /// The forges as a screen lists them: the one that is ready first, GitHub
 /// before GitLab when both or neither are.
 pub(crate) fn ordered(report: &SetupReport) -> [Forge; 2] {

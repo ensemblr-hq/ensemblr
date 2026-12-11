@@ -237,7 +237,7 @@ setup-passed-forge-signed-in = { $forge ->
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] GitLab CLI（glab）がインストールされていません。これがないとマージリクエストは使えません。
-   *[other] GitHub CLI がインストールされていません。これがないとプルリクエストは使えません。
+   *[other] GitHub CLI（gh）がインストールされていません。これがないとプルリクエストは使えません。
 }
 
 # $forge is the forge the CLI is for: github, gitlab or other.

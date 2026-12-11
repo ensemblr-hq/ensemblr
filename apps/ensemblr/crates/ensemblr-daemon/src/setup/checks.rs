@@ -118,16 +118,18 @@ impl Group {
         Self::Linear,
     ];
 
-    /// Whether `id` is one of this group's.
+    /// Returns whether `id` belongs to this command group, using its forge ownership.
     pub(super) const fn holds(self, id: CheckId) -> bool {
         matches!(
+            (self, id.forge()),
+            (Self::Gh, Some(ensemblr_core::forge::Forge::Github))
+                | (Self::Glab, Some(ensemblr_core::forge::Forge::Gitlab))
+        ) || matches!(
             (self, id),
             (Self::Config, CheckId::Config)
                 | (Self::Store, CheckId::Store | CheckId::Keyring)
                 | (Self::Root, CheckId::Root)
                 | (Self::Git, CheckId::Git)
-                | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
-                | (Self::Glab, CheckId::GlabInstalled | CheckId::GlabSignedIn)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
         )

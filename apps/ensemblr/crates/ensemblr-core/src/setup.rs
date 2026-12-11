@@ -52,6 +52,18 @@ pub enum CheckId {
     Linear,
 }
 
+impl CheckId {
+    /// Returns the forge whose installation or sign-in `self` checks, or `None` for other checks.
+    #[must_use]
+    pub const fn forge(self) -> Option<Forge> {
+        match self {
+            Self::GhInstalled | Self::GhSignedIn => Some(Forge::Github),
+            Self::GlabInstalled | Self::GlabSignedIn => Some(Forge::Gitlab),
+            _ => None,
+        }
+    }
+}
+
 /// Where a check stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "problem", rename_all = "snake_case")]
@@ -465,10 +477,10 @@ pub fn report(checks: Vec<Check>, forges: &[Forge]) -> SetupReport {
         .into_iter()
         .map(|check| Check {
             role: role(&check, ready),
-            relevant: match check.id {
-                CheckId::GhInstalled | CheckId::GhSignedIn => github_relevant,
-                CheckId::GlabInstalled | CheckId::GlabSignedIn => gitlab_relevant,
-                _ => true,
+            relevant: match check.id.forge() {
+                Some(Forge::Github) => github_relevant,
+                Some(Forge::Gitlab) => gitlab_relevant,
+                None => true,
             },
             ..check
         })
@@ -503,12 +515,7 @@ const fn role(check: &Check, ready: bool) -> Role {
         CheckId::Config | CheckId::Store | CheckId::Root | CheckId::Shell | CheckId::Git => {
             Role::Needed
         }
-        CheckId::Keyring
-        | CheckId::GhInstalled
-        | CheckId::GhSignedIn
-        | CheckId::GlabInstalled
-        | CheckId::GlabSignedIn
-        | CheckId::Linear => Role::Optional,
+        _ => Role::Optional,
     }
 }
 
@@ -519,6 +526,21 @@ mod tests {
         Step, Way, report,
     };
     use crate::session::HarnessId;
+
+    /// Checks forge ownership for both pairs and an unrelated setup check.
+    #[test]
+    fn forge_checks_name_their_forge() {
+        use crate::forge::Forge;
+        for (id, expected) in [
+            (CheckId::GhInstalled, Some(Forge::Github)),
+            (CheckId::GhSignedIn, Some(Forge::Github)),
+            (CheckId::GlabInstalled, Some(Forge::Gitlab)),
+            (CheckId::GlabSignedIn, Some(Forge::Gitlab)),
+            (CheckId::Git, None),
+        ] {
+            assert_eq!(id.forge(), expected);
+        }
+    }
 
     fn check(id: CheckId, state: CheckState) -> Check {
         Check {

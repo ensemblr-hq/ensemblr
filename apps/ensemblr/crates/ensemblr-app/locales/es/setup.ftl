@@ -104,7 +104,7 @@ setup-problem-git-missing = Git no está instalado. Ensemblr lo necesita para lo
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-missing = { $forge ->
     [gitlab] La CLI de GitLab, glab, no está instalada. Es necesaria para usar solicitudes de fusión.
-   *[other] La CLI de GitHub no está instalada. Es necesaria para usar pull requests.
+   *[other] La CLI de GitHub, gh, no está instalada. Es necesaria para usar pull requests.
 }
 # $forge is the forge the CLI is for: github, gitlab or other.
 setup-problem-forge-signed-out = { $forge ->

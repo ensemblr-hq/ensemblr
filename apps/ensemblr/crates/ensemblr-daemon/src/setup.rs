@@ -393,13 +393,7 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
         inner.runs.insert(*id, run);
         runs.insert(*id, run);
         if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id)
-            && (!matches!(
-                id,
-                CheckId::GhInstalled
-                    | CheckId::GhSignedIn
-                    | CheckId::GlabInstalled
-                    | CheckId::GlabSignedIn
-            ) || !check.state.passes())
+            && (id.forge().is_none() || !check.state.passes())
         {
             check.state = CheckState::Running;
         }

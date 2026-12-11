@@ -268,15 +268,15 @@ async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
     );
     assert!(!report.ready);
     let ran = fs::read_to_string(bin.join("log")).unwrap();
+    let mut calls = ran.lines().collect::<Vec<_>>();
+    calls.sort_unstable();
     assert_eq!(
-        ran.lines().collect::<std::collections::BTreeSet<_>>(),
+        calls,
         [
             "--version",
-            "config get git_protocol",
             "auth status --hostname github.com --active",
+            "config get git_protocol",
         ]
-        .into_iter()
-        .collect::<std::collections::BTreeSet<_>>()
     );
 
     fs::write(bin.join("signed-in"), "").unwrap();

@@ -15,7 +15,7 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane};
+use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane, SetupReport};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::probe::Probe as _;
@@ -36,7 +36,6 @@ use gpui_component::{
 
 use crate::command::settings::OpenSettingsPane;
 use crate::model::fix_row::{self, Plan};
-use crate::model::forges;
 use crate::state::prefs::Prefs;
 use crate::strings::settings_rows::forges as forge_words;
 use crate::strings::setup as words;
@@ -247,7 +246,7 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                 .child(what_next(
                     check,
                     None,
-                    dimmed.then(|| forges::owner(check.id)).flatten(),
+                    dimmed.then(|| check.id.forge()).flatten(),
                     own,
                     cx,
                 )),
@@ -397,6 +396,40 @@ pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
         .on_click(|_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
                 setup.update(cx, |setup, cx| setup.recheck(None, cx));
+            }
+        })
+        .into_any_element()
+}
+
+/// The Forges section's own Check again: the four forge checks run again,
+/// and it spins from the click until they report again, taking no second
+/// click meanwhile.
+///
+/// # Arguments
+///
+/// * `report`: the setup report, for the forge checks and whether any runs.
+/// * `cx`: the app, for whether a recheck is in flight.
+pub(crate) fn check_forges(report: &SetupReport, cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = report
+        .checks
+        .iter()
+        .map(|check| check.id)
+        .filter(|id| id.forge().is_some())
+        .collect();
+    let running = report
+        .checks
+        .iter()
+        .any(|check| ids.contains(&check.id) && check.state == CheckState::Running)
+        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
+    Refresh::new("retry-forges", running)
+        .map(|button| button.ghost().dense().tip(words::RETRY))
+        .on_click(move |_, _, cx| {
+            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+                setup.update(cx, |setup, cx| {
+                    if !setup.rechecking(&ids) {
+                        setup.recheck(Some(ids.clone()), cx);
+                    }
+                });
             }
         })
         .into_any_element()

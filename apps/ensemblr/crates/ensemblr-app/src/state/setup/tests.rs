@@ -241,3 +241,14 @@ fn a_recheck_is_in_flight_until_the_check_finishes_again(cx: &mut TestAppContext
         assert!(!setup.rechecking(&gh), "the checks finished again");
     });
 }
+
+#[gpui::test]
+fn a_recheck_with_no_daemon_is_never_in_flight(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let setup = cx.new(|cx| Setup::new(app, None, cx));
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert!(!setup.rechecking(&[CheckId::Git]), "nothing was asked");
+    });
+}

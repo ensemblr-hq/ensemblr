@@ -194,6 +194,8 @@ pub(crate) enum CliError {
     UnexpectedCutoverAnswer,
     #[error("{0}")]
     Failed(String),
+    #[error("timed out waiting for setup checks to finish; try `ensemblr setup --recheck` again")]
+    SetupTimedOut,
 }
 
 /// Parses the command and returns its exit status.

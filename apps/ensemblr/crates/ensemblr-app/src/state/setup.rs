@@ -303,22 +303,38 @@ impl Setup {
     }
 
     /// Runs the checks again, all or `only` these; the results come on the
-    /// subscription, which starts again first when it had ended.
+    /// subscription, which starts again first when it had ended. The checks
+    /// count as in flight only once there is a daemon to ask, and stop
+    /// counting when the request fails or [`RECHECK_LIMIT`] passes, at which
+    /// point the views are told.
     pub(crate) fn recheck(&mut self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
-        self.note_rechecks(only.as_deref());
-        cx.notify();
         self.follow(cx);
-        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
+        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
+        else {
             return;
         };
+        let noted = self.note_rechecks(only.as_deref());
         let asked = io.run(async move { client.recheck_setup(only).await });
-        cx.background_executor()
-            .spawn(async move {
-                if let Some(Err(error)) = asked.await {
-                    tracing::warn!(%error, "couldn't ask for the setup checks again");
-                }
-            })
-            .detach();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let timer = (!noted.is_empty()).then(|| cx.background_executor().timer(RECHECK_LIMIT));
+            if let Some(Err(error)) = asked.await {
+                tracing::warn!(%error, "couldn't ask for the setup checks again");
+                let _gone = this.update(cx, |this, cx| {
+                    for id in &noted {
+                        this.rechecks.remove(id);
+                    }
+                    cx.notify();
+                });
+                return;
+            }
+            let Some(timer) = timer else {
+                return;
+            };
+            timer.await;
+            let _gone = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     /// Whether any of `ids` was asked to run again and hasn't finished since,
@@ -333,21 +349,24 @@ impl Setup {
     }
 
     /// Remembers that `only` (every check, with `None`) were asked to run
-    /// again, with when each last finished.
-    fn note_rechecks(&mut self, only: Option<&[CheckId]>) {
+    /// again, with when each last finished. Returns the checks it noted.
+    fn note_rechecks(&mut self, only: Option<&[CheckId]>) -> Vec<CheckId> {
         self.rechecks
             .retain(|_, asked| asked.at.elapsed() < RECHECK_LIMIT);
         let Some(report) = &self.report else {
-            return;
+            return Vec::new();
         };
+        let mut noted = Vec::new();
         for check in &report.checks {
             if only.is_none_or(|ids| ids.contains(&check.id)) {
                 self.rechecks.entry(check.id).or_insert(Asked {
                     at: Instant::now(),
                     baseline: check.checked_at_ms,
                 });
+                noted.push(check.id);
             }
         }
+        noted
     }
 
     /// Writes `changes` through the daemon's one writer, then runs `check`

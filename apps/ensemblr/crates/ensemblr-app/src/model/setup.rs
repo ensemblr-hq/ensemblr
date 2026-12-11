@@ -33,7 +33,7 @@ pub(crate) enum Summary {
 /// Shown dimmed, never red.
 pub(crate) fn dimmed(check: &Check) -> bool {
     (matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional)
-        || (is_forge_check(check.id) && !check.relevant)
+        || (check.id.forge().is_some() && !check.relevant)
 }
 
 /// Returns whether `check` found a Harness newer than any version Ensemblr
@@ -73,7 +73,7 @@ pub(crate) fn shown(report: &SetupReport) -> Vec<&Check> {
     report
         .checks
         .iter()
-        .filter(|check| check.relevant || is_forge_check(check.id))
+        .filter(|check| check.relevant || check.id.forge().is_some())
         .collect()
 }
 
@@ -94,14 +94,6 @@ pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
     checks
 }
 
-/// Whether `id` is one of a forge's two CLI checks.
-pub(crate) const fn is_forge_check(id: CheckId) -> bool {
-    matches!(
-        id,
-        CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::GlabInstalled | CheckId::GlabSignedIn
-    )
-}
-
 /// The first failed check that breaks work and so warns in the footer
 /// even while a Harness runs (ADR 0139): git, or a needed check. A forge's
 /// CLI breaks work only while no forge is ready, and only if the daemon
@@ -117,7 +109,7 @@ pub(crate) fn broken(report: Option<&SetupReport>) -> Option<CheckId> {
             matches!(check.state, CheckState::Failed(_))
                 && check.relevant
                 && !matches!(check.id, CheckId::Harness(_))
-                && if is_forge_check(check.id) {
+                && if check.id.forge().is_some() {
                     !report.forge_ready
                 } else {
                     check.role == Role::Needed || check.id == CheckId::Git
