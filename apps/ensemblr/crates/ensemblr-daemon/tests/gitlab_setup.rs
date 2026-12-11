@@ -241,3 +241,148 @@ esac
         "name\nemail\n"
     );
 }
+
+/// Waits for `subscription` to publish a report satisfying `accept`, returning
+/// that report or an error on a broken connection or a 30-second timeout.
+async fn report_matching(
+    subscription: &mut ensemblr_client::settings::SetupSubscription,
+    accept: impl Fn(&ensemblr_core::setup::SetupReport) -> bool,
+) -> Result<ensemblr_core::setup::SetupReport, Box<dyn std::error::Error>> {
+    use ensemblr_client::settings::Followed;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            match subscription.next().await? {
+                Followed::Changed(report) | Followed::Resubscribed(report) if accept(&report) => {
+                    return Ok(report);
+                }
+                _ => {}
+            }
+        }
+    })
+    .await?
+}
+
+/// Verifies Project add/remove updates subscribed relevance and reruns the
+/// GitLab sign-in check against the currently required host.
+#[tokio::test]
+async fn project_add_and_remove_refresh_relevance_and_required_gitlab_sign_in() {
+    use ensemblr_client::Client;
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/team/demo.git",
+        ],
+    );
+    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
+        .await
+        .unwrap();
+    let client = Client::connect(daemon.socket(), "project setup relevance")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    client.recheck_setup(None).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
+    })
+    .await
+    .unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    report_matching(&mut subscription, |report| report.checks.iter().any(|check| check.id == CheckId::GlabSignedIn && check.relevant && matches!(&check.state, CheckState::Failed(CheckProblem::GlabSignedOut { hosts }) if hosts == &["gitlab.com"]))).await.unwrap();
+    client.remove_project(project.id).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
+    })
+    .await
+    .unwrap();
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/team/demo.git",
+        ],
+    );
+    let project = client.add_project(&fixture.root).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn && check.relevant)
+    })
+    .await
+    .unwrap();
+    client.remove_project(project.id).await.unwrap();
+    report_matching(&mut subscription, |report| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == CheckId::GhSignedIn && !check.relevant)
+    })
+    .await
+    .unwrap();
+    daemon.shutdown().await;
+}
+
+/// Verifies a personal Forge override republishes `ProjectInfo` to existing
+/// subscribers, so unknown hosts immediately become usable GitLab Projects.
+#[tokio::test]
+async fn a_forge_override_republishes_the_project_to_existing_subscribers() {
+    use ensemblr_client::{Client, WorkspacesEvent};
+    use ensemblr_core::forge::{Forge, ForgeSetting};
+    use ensemblr_core::layers::PersonalSetting;
+    let fixture = Fixture::new();
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://unknown.test/team/demo.git",
+        ],
+    );
+    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
+        .await
+        .unwrap();
+    let client = Client::connect(daemon.socket(), "override project republish")
+        .await
+        .unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    assert!(project.forge.is_none());
+    let mut subscription = client.subscribe_workspaces().await.unwrap();
+    client
+        .set_personal_setting(
+            project.id,
+            PersonalSetting::Forge(Some(ForgeSetting::Gitlab)),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if let WorkspacesEvent::ProjectChanged(changed) = subscription.next().await.unwrap()
+                && changed.id == project.id
+                && changed
+                    .forge
+                    .as_ref()
+                    .is_some_and(|forge| forge.forge == Forge::Gitlab)
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    daemon.shutdown().await;
+}

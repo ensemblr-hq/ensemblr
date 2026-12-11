@@ -166,3 +166,32 @@ allow	glab api projects/1/merge_requests/7/discussions	reading discussions
 allow	glab api -X GET projects/1/merge_requests/7/discussions -F per_page=100	reading discussions with a query parameter
 allow	glab api projects/1/merge_requests/7	reading the merge request
 allow	glab api -X PUT projects/1/merge_requests/7 -f title=x	editing the title
+
+deny	gh api -X GET -X PATCH repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api -X PATCH -X GET repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api --method GET --method=PATCH repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api --method=PATCH --method GET repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api -XGET -XPATCH repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api -XPATCH -XGET repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api --met=GET --met=PATCH repos/o/r/pulls/7 -f state=closed	every method must be GET
+deny	gh api --met=PATCH --met=GET repos/o/r/pulls/7 -f state=closed	every method must be GET
+allow	gh api -X GET repos/o/r/pulls/7 -f state=closed	GET fields are query parameters
+allow	gh api -XGET repos/o/r/pulls/7 -f state=closed	GET fields are query parameters
+allow	gh api --method=GET repos/o/r/pulls/7 -f state=closed	GET fields are query parameters
+allow	gh api --met=get repos/o/r/pulls/7 -f state=closed	GET fields are query parameters
+allow	gh api -X GET --method=get repos/o/r/pulls/7 -f state=closed	GET fields are query parameters
+deny	glab api -X GET -X PATCH projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api -X PATCH -X GET projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api --method GET --method=PATCH projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api --method=PATCH --method GET projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api -XGET -XPATCH projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api -XPATCH -XGET projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api --met=GET --met=PATCH projects/1/merge_requests/7 -f state_event=close	every method must be GET
+deny	glab api --met=PATCH --met=GET projects/1/merge_requests/7 -f state_event=close	every method must be GET
+allow	glab api -X GET projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
+allow	glab api -XGET projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
+allow	glab api --method=GET projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
+allow	glab api --met=get projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
+allow	glab api -X GET --method=get projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
+deny	gh api repos/o/r/pulls/7 --jq -XGET -f state=closed	a jq value cannot impersonate a method
+deny	gh api repos/o/r/pulls/7 -t -XGET -f state=closed	a template value cannot impersonate a method

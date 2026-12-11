@@ -249,8 +249,8 @@ impl Drop for CloneClaim<'_> {
 /// Opens `repository` as a Project at `destination/<repo>` or under the
 /// root's `repos/`. An absolute path or `file://` URL opens that checkout in
 /// place, as does a matching checkout already at the destination. Otherwise a
-/// whole address (any host, SSH port kept) is cloned with `git clone`, and a
-/// shorthand with its forge's CLI (`gh repo clone`, `glab repo clone`), each
+/// known forge address or shorthand uses its signed-in CLI; other addresses
+/// use `git clone` exactly as supplied, each
 /// streaming its progress to `log`. Returns the Project opened or registered
 /// in `shared`.
 ///
@@ -305,11 +305,10 @@ pub(crate) async fn clone(
     register(shared, real, true, remote)
 }
 
-/// Runs the clone `source` asks for into `destination`: a shorthand on a
-/// forge goes through that forge's CLI, and falls back to plain git when the
-/// CLI can't start. Uses `shared`'s config, streams to `log`, and returns clone
-/// failures. A whole address, whatever its host, goes through plain
-/// git as written, so an SSH port and user survive.
+/// Clones `source` into `destination` using `shared`'s signed-in forge CLI
+/// by repository path, streaming progress to `log`. Unknown hosts and missing
+/// or signed-out CLIs use git with the original address, including SSH ports.
+/// Returns clone startup and process failures.
 async fn run_clone(
     shared: &Shared,
     source: &CloneSource,
@@ -319,29 +318,41 @@ async fn run_clone(
     use ensemblr_core::forge::Forge;
 
     let config = &shared.config;
-    let target = source.target.as_ref().filter(|_| !source.explicit);
-    let tried = match target.map(|target| target.forge) {
-        Some(Forge::Github) => gh::repo_clone(config, &source.address, destination, log).await,
-        Some(Forge::Gitlab) => {
-            crate::glab::repo_clone(
-                config,
-                &source
-                    .target
-                    .as_ref()
-                    .ok_or_else(invalid_repository)?
-                    .web_url,
-                destination,
-                log,
-            )
-            .await
-        }
-        None => return gh::git_clone(config, &source.address, destination, log).await,
+    let Some(target) = source.target.as_ref() else {
+        return gh::git_clone(config, &source.address, destination, log).await;
     };
-    match (tried, target) {
-        (Err(Failure::GhUnavailable | Failure::GlabUnavailable), Some(target)) => {
-            gh::git_clone(config, &target.web_url, destination, log).await
+    let signed_in = match target.forge {
+        Forge::Github => crate::review::run::gh_ran(
+            config,
+            None,
+            ["api", "user", "--hostname", &target.host, "--jq", ".login"],
+        )
+        .await
+        .is_ok_and(|ran| ran.succeeded() && !ran.stdout.is_empty()),
+        Forge::Gitlab => crate::glab::auth_status_hosts(config)
+            .await
+            .iter()
+            .any(|account| {
+                account.host.eq_ignore_ascii_case(&target.host) && account.user.is_some()
+            }),
+    };
+    let fallback = if source.explicit {
+        &source.address
+    } else {
+        &target.web_url
+    };
+    if !signed_in {
+        return gh::git_clone(config, fallback, destination, log).await;
+    }
+    let tried = match target.forge {
+        Forge::Github => gh::repo_clone(config, &target.web_url, destination, log).await,
+        Forge::Gitlab => crate::glab::repo_clone(config, &target.web_url, destination, log).await,
+    };
+    match tried {
+        Err(Failure::GhUnavailable | Failure::GlabUnavailable) => {
+            gh::git_clone(config, fallback, destination, log).await
         }
-        (tried, _) => tried,
+        tried => tried,
     }
 }
 
@@ -353,7 +364,7 @@ struct CloneSource {
     /// The forge repository the address names, when its host has a forge.
     target: Option<ensemblr_core::forge::ForgeRepo>,
     /// Whether the user wrote a whole address (`https://…`, `ssh://…`,
-    /// `git@host:…`), which is cloned with plain git as it stands.
+    /// `git@host:…`), which is preserved for plain-git fallback.
     explicit: bool,
 }
 
@@ -505,7 +516,8 @@ fn shorthand_source(
         })
 }
 
-/// The source of a whole address, cloned with plain git exactly as written.
+/// Classifies a whole `input` address using `shared`, preserving it for fallback.
+/// Returns its source, or `None` for an unsafe address.
 fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
     if input.contains("://") {
         let parsed = url::Url::parse(input).ok()?;
@@ -599,9 +611,10 @@ fn github_repository_path(path: &str) -> Option<String> {
         .then(|| format!("{owner}/{repo}"))
 }
 
-/// Records a new Project at `path`.
+/// Records a new Project at `path` in `shared`, with `cloned` provenance and
+/// optional `remote`, and returns its response or a naming/storage failure.
 fn register(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     path: PathBuf,
     cloned: bool,
     remote: Option<String>,
@@ -650,6 +663,7 @@ fn register(
     let project = info(shared, &entry);
     shared.state.records().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
+    crate::setup::projects_changed(shared);
     Ok(Response::Project { project })
 }
 
@@ -660,7 +674,7 @@ fn register(
 ///
 /// Refuses a Project with live or locked Workspaces or an incoming Move.
 /// Also returns busy and storage failures.
-pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
+pub(crate) fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
     let (archived, _held) = {
         let records = shared.state.records();
@@ -723,12 +737,14 @@ pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Fa
         .map_err(|error| workspaces::internal(&error))?;
     shared.state.records().projects.remove(&project);
     shared.live.hub.remove_project(project);
+    crate::setup::projects_changed(shared);
     Ok(Response::Done)
 }
 
-/// `SetPersonalSetting`.
+/// Persists `setting` for `project` in `shared` and republishes affected views.
+/// Returns Done, or an unknown-project or storage failure.
 pub(crate) fn set_personal(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     project: ProjectId,
     setting: PersonalSetting,
 ) -> Result<Response, Failure> {
@@ -741,11 +757,19 @@ pub(crate) fn set_personal(
         .local(|sql| store::put_personal(sql, project, &setting))
         .map_err(|error| workspaces::internal(&error))?;
     let mode = matches!(setting, PersonalSetting::PermissionMode(_));
+    let forge = matches!(setting, PersonalSetting::Forge(_));
     if let Some(entry) = shared.state.records().projects.get_mut(&project) {
         entry.personal = entry.personal.with(setting);
     }
+    if forge {
+        let entry = shared.state.records().projects.get(&project).cloned();
+        if let Some(entry) = entry {
+            shared.live.hub.put_project(info(shared, &entry));
+        }
+        crate::setup::projects_changed(shared);
+        crate::review::project_forge_changed(shared, project);
+    }
     if mode {
-        // Its Workspaces' summaries carry the mode they run in.
         let workspaces: Vec<_> = shared
             .state
             .records()

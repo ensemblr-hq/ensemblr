@@ -26,6 +26,9 @@ use crate::review::{merge, records};
 use crate::shared::Shared;
 use crate::state::lock;
 
+/// Delay before retrying a head race, limiting repeated pushes to one full read per ten seconds.
+const HEAD_MOVED_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// What one refresh read from the forge.
 #[derive(Debug, Default)]
 struct Fetched {
@@ -153,8 +156,10 @@ pub(in crate::review) async fn repo(shared: &Shared, facts: &Facts) -> Result<Re
 
 /// Whether `one` and `two` name the same repository, whatever the case of
 /// its path.
-fn same_repo(one: &ForgeRepo, two: &ForgeRepo) -> bool {
-    one.forge == two.forge && one.host == two.host && one.path.eq_ignore_ascii_case(&two.path)
+pub(super) fn same_repo(one: &ForgeRepo, two: &ForgeRepo) -> bool {
+    one.forge == two.forge
+        && one.host.eq_ignore_ascii_case(&two.host)
+        && one.path.eq_ignore_ascii_case(&two.path)
 }
 
 /// Resolves the repository for `facts` in `shared` from the repository its
@@ -171,6 +176,9 @@ pub(super) async fn repo_for(
     asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
     if asked.is_none() && setting(facts) != ForgeSetting::Auto {
+        lock(&shared.review.forge.inner.state)
+            .repos
+            .insert(facts.project, Known::NoForge);
         return Err(Failure::Review(ReviewFailure::NotGithub));
     }
     let matches_stored = |repo: &Repo| match asked {
@@ -582,12 +590,29 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
     }
 }
 
-/// Keeps the last good snapshot and says since when refreshing fails; a
-/// repository with no forge fails nothing.
+/// Applies `failure` to the Workspace described by `facts` in `shared`.
+/// Keeps the last good snapshot on refresh failures, retries head races,
+/// and clears cached review data when the repository has no forge.
 async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
     let workspace = facts.workspace;
+    if matches!(failure, Failure::Review(ReviewFailure::HeadMoved { .. })) {
+        shared
+            .review
+            .forge
+            .inner
+            .schedule(workspace, Instant::now() + HEAD_MOVED_RETRY);
+        return;
+    }
     if matches!(failure, Failure::Review(ReviewFailure::NotGithub)) {
-        view::put_checks(shared, workspace).await;
+        let stored = shared.review.forge.inner.with(workspace, |watched| {
+            watched.stored = store::Stored::default();
+            watched.deployment = None;
+            watched.awaiting = None;
+            watched.carried = None;
+            watched.stored.clone()
+        });
+        store::save(shared, workspace, &stored);
+        put(shared, workspace, true).await;
         return;
     }
     let now = facts::now();
@@ -659,6 +684,89 @@ pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {
 mod tests {
     use super::{facts, repo, store};
     use crate::review::forge::fixture::{World, git};
+
+    /// A head race preserves the good snapshot and schedules a complete refresh without a CLI failure.
+    #[tokio::test]
+    async fn a_moved_gitlab_head_retries_without_a_github_failure() {
+        let world = World::new().await;
+        let snapshot = super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let inner = &world.shared.review.forge.inner;
+        inner.stop();
+        crate::state::lock(&inner.state).queue = super::super::queue::Queue::new();
+        let failure =
+            ensemblr_protocol::Failure::Review(ensemblr_protocol::ReviewFailure::HeadMoved {
+                expected: snapshot.head,
+                actual: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".parse().unwrap(),
+            });
+        super::failed(&world.shared, &facts, &failure).await;
+        super::schedule_next(&world.shared, &facts, true);
+        inner.with(world.workspace, |watch| {
+            assert_eq!(watch.stored.snapshot.as_ref(), Some(&snapshot));
+            assert!(watch.stored.failure.is_none());
+            assert_eq!(watch.failures, 0);
+        });
+        let due = crate::state::lock(&inner.state).queue.next().unwrap();
+        assert!(due > tokio::time::Instant::now() + std::time::Duration::from_secs(5));
+        assert!(due <= tokio::time::Instant::now() + super::HEAD_MOVED_RETRY);
+    }
+
+    /// An opt-out hides cached metadata immediately and clears its snapshot on refresh.
+    #[tokio::test]
+    async fn opting_out_hides_and_clears_a_cached_review() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/octocat/demo.git",
+            ],
+        );
+        super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap();
+        let before = super::view::checks_view(&world.shared, world.workspace).await;
+        assert_eq!(before.forge, Some(ensemblr_core::forge::Forge::Github));
+        assert!(before.pr.is_some());
+        crate::projects::set_personal(
+            &world.shared,
+            facts.project,
+            ensemblr_core::layers::PersonalSetting::Forge(Some(
+                ensemblr_core::forge::ForgeSetting::None,
+            )),
+        )
+        .unwrap();
+        let view = super::view::checks_view(&world.shared, world.workspace).await;
+        assert!(view.forge.is_none());
+        assert!(view.pr.is_none());
+        assert!(view.merge_policy.is_none());
+        assert!(view.failure.is_none());
+        assert!(
+            super::refresh(&world.shared, world.workspace, false)
+                .await
+                .is_err()
+        );
+        world
+            .shared
+            .review
+            .forge
+            .inner
+            .with(world.workspace, |watch| {
+                assert!(watch.stored.snapshot.is_none());
+                assert!(watch.stored.failure.is_none());
+            });
+        assert!(
+            store::load(&world.shared, world.workspace)
+                .snapshot
+                .is_none()
+        );
+    }
 
     /// Switches the Workspace's remote to a fork after caching the upstream.
     #[tokio::test]

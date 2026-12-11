@@ -46,6 +46,24 @@ use crate::workspaces;
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
 pub(crate) use forge::{last_pr, left_branch, retarget};
 
+/// Invalidates review presentation and schedules fresh forge reads for every
+/// Workspace belonging to `project` in the daemon state `shared`.
+/// Returns immediately after notifying followed Checks feeds and queueing refreshes.
+pub(crate) fn project_forge_changed(shared: &Arc<Shared>, project: ensemblr_core::ProjectId) {
+    let workspaces: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.project == project)
+        .map(|entry| entry.workspace.id)
+        .collect();
+    for workspace in workspaces {
+        forge::worktree_changed(shared, workspace);
+        forge::poke(shared, workspace);
+    }
+}
+
 /// Phase 10's local tables, never synced (ADR 0113): where each comment
 /// sits on this Machine, the last pull request snapshot and GitHub's
 /// threads per Workspace, and each Project's GitHub repository facts.

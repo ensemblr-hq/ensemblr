@@ -6,7 +6,7 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::forge::Forge;
+use ensemblr_core::forge::{Forge, ForgeSetting};
 use ensemblr_core::review::merge::GitlabMergePolicy;
 use ensemblr_core::review::{CommitId, pr};
 use ensemblr_protocol::{ChecksView, GitStatusView, ReviewUpdate};
@@ -73,7 +73,8 @@ fn git_status(facts: &Facts) -> GitStatusView {
     status
 }
 
-/// `workspace`'s Checks tab as it is now.
+/// Returns `workspace`'s current Checks tab from the daemon state in `shared`.
+/// Cached forge fields are suppressed when the current remote or settings resolve no forge.
 ///
 /// The pull request is read after the worktree's, with no await between it
 /// and the send: a view begun before Continue cleared the merged one would
@@ -103,9 +104,13 @@ pub(in crate::review) async fn checks_view(
             });
     }
     let inner = &shared.review.forge.inner;
-    let (forge, merge_policy) = facts
-        .as_ref()
-        .map_or((None, None), |facts| known_forge(shared, facts.project));
+    let (forge, merge_policy) = match facts.as_ref() {
+        Some(facts) => known_forge(shared, facts).await,
+        None => (None, None),
+    };
+    if forge.is_none() {
+        return view;
+    }
     inner.with(workspace, |watched| {
         let now = facts::now();
         let awaiting = watched.awaiting_head(now);
@@ -130,24 +135,46 @@ pub(in crate::review) async fn checks_view(
     })
 }
 
-/// `project`'s forge, and what a GitLab project forces on its merges: what
-/// the monitor has read of the repository, else what its remote's address
-/// says, else GitHub until a refresh says otherwise.
-fn known_forge(
-    shared: &Shared,
-    project: ensemblr_core::ProjectId,
-) -> (Option<Forge>, Option<GitlabMergePolicy>) {
+/// Returns the forge and cached merge policy for `facts`' selected remote in `shared`.
+/// Repository identity ignores path case and display URLs. Only an absent remote
+/// with automatic detection retains the checkout's GitHub CLI fallback.
+async fn known_forge(shared: &Shared, facts: &Facts) -> (Option<Forge>, Option<GitlabMergePolicy>) {
+    let setting = ensemblr_core::layers::forge(&facts.layers.layers()).0;
+    if setting == ForgeSetting::None {
+        return (None, None);
+    }
+    let Ok(url) = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote).await
+    else {
+        return (None, None);
+    };
     let known = lock(&shared.review.forge.inner.state)
         .repos
-        .get(&project)
+        .get(&facts.project)
         .cloned();
+    let Some(url) = url else {
+        return match (setting, known) {
+            (ForgeSetting::Auto, Some(Known::Forge { repo, .. }))
+                if repo.forge.forge == Forge::Github =>
+            {
+                (Some(Forge::Github), None)
+            }
+            (ForgeSetting::Auto, None) => (Some(Forge::Github), None),
+            _ => (None, None),
+        };
+    };
+    let Some(current) = crate::forge::classify_url(shared, &url, setting) else {
+        return (None, None);
+    };
     match known {
-        Some(Known::Forge { repo, .. }) => (Some(repo.forge.forge), repo.merge_policy),
-        Some(Known::NoForge) => (None, None),
-        None => (
-            Some(crate::forge::resolve(shared, project).map_or(Forge::Github, |repo| repo.forge)),
-            None,
-        ),
+        Some(Known::Forge { repo, asked })
+            if super::refresh::same_repo(&repo.forge, &current)
+                || asked
+                    .as_ref()
+                    .is_some_and(|asked| super::refresh::same_repo(asked, &current)) =>
+        {
+            (Some(current.forge), repo.merge_policy)
+        }
+        _ => (Some(current.forge), None),
     }
 }
 
@@ -159,4 +186,74 @@ pub(in crate::review) async fn put_checks(shared: &Arc<Shared>, workspace: Works
         }
     };
     comments::put_followed(shared, Topic::Checks(workspace), checks).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::forge::fixture::{World, git};
+    use crate::review::forge::refresh;
+    use ensemblr_core::forge::ForgeRepo;
+
+    /// The selected remote and case-insensitive repository identity retain cached GitLab policy.
+    #[tokio::test]
+    async fn selected_remote_keeps_gitlab_policy_across_case_and_display_url_changes() {
+        let world = World::new().await;
+        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
+        facts.remote = "review".to_owned();
+        facts.layers.committed.git.forge = Some(ForgeSetting::Gitlab);
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "add",
+                "review",
+                "https://git.example.test/Group/Repo.git",
+            ],
+        );
+        let forge = ForgeRepo::new(Forge::Gitlab, "git.example.test", "group/repo");
+        let repo = super::super::gitlab::parse::repo(
+            br#"{"id":42,"path_with_namespace":"group/repo","web_url":"https://git.example.test/group/repo/","merge_method":"merge","squash_option":"always"}"#,
+            &forge,
+        ).unwrap();
+        let expected = repo.merge_policy;
+        assert!(expected.is_some());
+        lock(&world.shared.review.forge.inner.state).repos.insert(
+            facts.project,
+            Known::Forge {
+                repo,
+                asked: Some(forge),
+            },
+        );
+        assert_eq!(
+            known_forge(&world.shared, &facts).await,
+            (Some(Forge::Gitlab), expected)
+        );
+    }
+
+    /// Auto retains the absent-remote GitHub fallback but rejects explicit unclassified addresses and opt-outs.
+    #[tokio::test]
+    async fn only_an_absent_auto_remote_keeps_the_github_fallback() {
+        let world = World::new().await;
+        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
+        refresh::repo(&world.shared, &facts).await.unwrap();
+        git(&facts.root, &["remote", "remove", &facts.remote]);
+        assert_eq!(
+            known_forge(&world.shared, &facts).await.0,
+            Some(Forge::Github)
+        );
+        facts.layers.committed.git.forge = Some(ForgeSetting::None);
+        assert_eq!(known_forge(&world.shared, &facts).await, (None, None));
+        facts.layers.committed.git.forge = Some(ForgeSetting::Auto);
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "add",
+                &facts.remote,
+                "https://unknown.example.test/group/repo.git",
+            ],
+        );
+        assert_eq!(known_forge(&world.shared, &facts).await, (None, None));
+    }
 }

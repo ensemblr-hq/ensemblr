@@ -246,6 +246,13 @@ pub(crate) fn recheck(
     Ok(Response::Done)
 }
 
+/// Invalidates setup relevance after Projects or their forge settings change
+/// in `shared`, and rechecks GitLab sign-in against the new required hosts.
+pub(crate) fn projects_changed(shared: &Arc<Shared>) {
+    changed(shared, &mut shared.settings.setup.lock());
+    run(shared, Some(&[CheckId::GlabSignedIn]), false);
+}
+
 /// The forges the daemon's Projects resolve to, each once: what decides
 /// which forge's checks matter (U1).
 fn project_forges(shared: &Shared) -> Vec<Forge> {

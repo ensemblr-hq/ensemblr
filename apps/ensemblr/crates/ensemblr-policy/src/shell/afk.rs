@@ -250,16 +250,73 @@ fn glab_api(args: &[&str]) -> Option<&'static str> {
 /// (`…/pulls/<n>`, not a sub-path) in a way that can close it: a `state`
 /// field, or a body or field read from a file. A read such as `--jq
 /// .state` has no `state=`, so it passes. `operands` are the words
-/// after `api`.
+/// after `api`. Every supplied method must be GET to exempt query fields;
+/// mixed method options remain writes regardless of their order.
 fn changes_pull(operands: &[&str], args: &[&str]) -> bool {
-    let explicit_get = args.windows(2).any(
-        |pair| matches!(pair, ["-X" | "--method", method] if method.eq_ignore_ascii_case("GET")),
-    );
     operands.iter().any(|operand| pull_itself(operand))
-        && !explicit_get
+        && !gh_explicit_get(args)
         && args
             .iter()
             .any(|word| word.contains("state=") || word.contains("=@") || long(word, &["--input"]))
+}
+
+/// Whether `args` explicitly select GET with every method option. Values of
+/// other gh API flags are consumed so they cannot impersonate a method.
+/// Returns false when no method is supplied or any method is not GET.
+fn gh_explicit_get(args: &[&str]) -> bool {
+    let mut words = args.iter().copied();
+    let mut seen = false;
+    while let Some(word) = words.next() {
+        if word == "--" {
+            break;
+        }
+        let method = if let Some(long) = word.strip_prefix("--") {
+            let (name, value) = long
+                .split_once('=')
+                .map_or((long, None), |(name, value)| (name, Some(value)));
+            let flag = long_match(
+                &[
+                    "--cache",
+                    "--field",
+                    "--header",
+                    "--hostname",
+                    "--input",
+                    "--jq",
+                    "--method",
+                    "--preview",
+                    "--raw-field",
+                    "--template",
+                ],
+                name,
+            );
+            flag.and_then(|flag| {
+                let value = value.or_else(|| words.next()).unwrap_or_default();
+                (flag == "--method").then_some(value)
+            })
+        } else if let Some(letters) = word.strip_prefix('-') {
+            letters
+                .char_indices()
+                .find(|(_, letter)| "FHXfpqt".contains(*letter))
+                .and_then(|(at, letter)| {
+                    let attached = &letters[at + letter.len_utf8()..];
+                    let value = if attached.is_empty() {
+                        words.next().unwrap_or_default()
+                    } else {
+                        attached
+                    };
+                    (letter == 'X').then_some(value)
+                })
+        } else {
+            None
+        };
+        if let Some(method) = method {
+            if !method.eq_ignore_ascii_case("GET") {
+                return false;
+            }
+            seen = true;
+        }
+    }
+    seen
 }
 
 /// A REST endpoint of one pull request: `…/pulls/<n>`.

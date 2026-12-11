@@ -55,6 +55,8 @@ pub(in crate::review) enum Standing {
 pub(in crate::review) struct Probed {
     /// Its number.
     pub(in crate::review) number: u64,
+    /// Whether its head repository can match a Workspace in the probed repository.
+    pub(in crate::review) workspace_head: bool,
     /// Its head branch.
     pub(in crate::review) head_ref: String,
     /// Its head commit.
@@ -145,6 +147,7 @@ impl From<RawPull> for Probed {
             _ => Standing::Closed,
         };
         Self {
+            workspace_head: true,
             number: raw.number,
             head_ref: raw.head.name,
             head_sha: raw.head.sha,
@@ -156,19 +159,23 @@ impl From<RawPull> for Probed {
     }
 }
 
-/// The pull requests a repository probe's body lists; `None` when it isn't a
-/// list.
+/// Reads every pull request in `body` for base-move signals, marking heads
+/// from `repo` as eligible for Workspace matching; returns none for invalid JSON.
 pub(in crate::review) fn pulls(body: &[u8], repo: &ForgeRepo) -> Option<Vec<Probed>> {
     let raw: Vec<RawPull> = serde_json::from_slice(body).ok()?;
     Some(
         raw.into_iter()
-            .filter(|pull| {
-                pull.head
+            .map(|pull| {
+                let workspace_head = pull
+                    .head
                     .repo
                     .as_ref()
-                    .is_some_and(|head| head.full_name.eq_ignore_ascii_case(&repo.path))
+                    .is_some_and(|head| head.full_name.eq_ignore_ascii_case(&repo.path));
+                Probed {
+                    workspace_head,
+                    ..Probed::from(pull)
+                }
             })
-            .map(Probed::from)
             .collect(),
     )
 }
@@ -286,22 +293,25 @@ mod tests {
                 .pending
         );
     }
-    /// A fork's identical branch name cannot trigger a repository refresh for our branch.
+    /// Keeps fork and deleted-head PRs for base signals without matching Workspace branches.
     #[test]
-    fn repository_probes_discard_forks_and_deleted_head_repositories() {
+    fn repository_probes_keep_fork_merges_without_matching_workspace_heads() {
         let repo = ensemblr_core::forge::ForgeRepo::new(
             ensemblr_core::forge::Forge::Github,
             "github.com",
             "o/r",
         );
-        let body = br#"[{"number":1,"head":{"ref":"work","repo":{"full_name":"o/r"}}},{"number":2,"head":{"ref":"work","repo":{"full_name":"fork/r"}}},{"number":3,"head":{"ref":"work","repo":null}}]"#;
+        let body = br#"[{"number":1,"head":{"ref":"work","repo":{"full_name":"o/r"}}},{"number":2,"state":"closed","merged_at":"2026-12-11T00:00:00Z","base":{"ref":"main"},"head":{"ref":"work","repo":{"full_name":"fork/r"}}},{"number":3,"head":{"ref":"work","repo":null}}]"#;
+        let list = pulls(body, &repo).unwrap();
+        assert_eq!(list[1].standing, Standing::Merged);
+        assert_eq!(list[1].base_ref, "main");
         assert_eq!(
             pulls(body, &repo)
                 .unwrap()
                 .iter()
-                .map(|pull| pull.number)
+                .map(|pull| (pull.number, pull.workspace_head))
                 .collect::<Vec<_>>(),
-            [1]
+            [(1, true), (2, false), (3, false)]
         );
     }
 }

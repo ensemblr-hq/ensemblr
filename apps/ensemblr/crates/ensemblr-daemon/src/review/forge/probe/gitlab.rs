@@ -69,6 +69,7 @@ pub(super) fn pulls(body: &[u8], project: u64) -> Option<Vec<github::Probed>> {
                     _ => return None,
                 };
                 Some(github::Probed {
+                    workspace_head: true,
                     number: row.iid,
                     head_ref: row.source_branch,
                     head_sha: row.sha,

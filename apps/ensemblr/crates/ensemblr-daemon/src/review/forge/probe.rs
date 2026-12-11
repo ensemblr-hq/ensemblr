@@ -355,7 +355,7 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
         );
     }
     probe.merged = Some(merged);
-    for probed in &pulls {
+    for probed in pulls.iter().filter(|probed| probed.workspace_head) {
         let version = probed.version();
         for (workspace, watched) in watched.iter() {
             let ours = watched.scope.as_ref().is_some_and(|scope| {
@@ -588,6 +588,47 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    /// A fork merge moves our base but cannot match the Workspace's identically named branch.
+    #[tokio::test]
+    async fn github_fork_merges_move_the_base_without_poking_a_workspace() {
+        let world = World::new().await;
+        let snapshot = refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let inner = &world.shared.review.forge.inner;
+        inner.stop();
+        let project = world.shared.state.records().workspaces[&world.workspace]
+            .workspace
+            .project;
+        let forge = ForgeRepo::new(Forge::Github, "github.com", "octocat/demo");
+        inner.with(world.workspace, |watch| {
+            watch.scope = Some(Scope {
+                project,
+                branch: snapshot.pr.head.clone(),
+                forge: Some(forge.clone()),
+                upstream: true,
+                archived: false,
+            });
+        });
+        lock(&inner.state)
+            .projects
+            .entry(project)
+            .or_default()
+            .merged = Some(HashSet::new());
+        let path = world.gh.join("api/GET/repos_octocat_demo_pulls.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, json!([{
+            "number":99,"state":"closed","merged_at":"2026-12-11T00:00:00Z",
+            "head":{"ref":world.branch,"sha":snapshot.head.to_string(),"repo":{"full_name":"fork/demo"}},
+            "base":{"ref":"main"}
+        }]).to_string()).unwrap();
+        let effects = repo_probe(&world.shared, project, &forge).await;
+        assert!(
+            matches!(effects.as_slice(), [Effect::BaseMoved(id, base)] if *id == project && base == "main")
+        );
     }
 
     /// Adapts the shared review `world` to cached GitLab facts and returns its current and awaited heads.
