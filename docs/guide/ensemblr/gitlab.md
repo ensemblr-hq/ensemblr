@@ -6,7 +6,7 @@ Ensemblr reaches GitLab through `glab`, GitLab's command-line tool, the way it r
 
 ## Open a GitLab project
 
-Choose **Open GitLab project** from the command palette or the sidebar's Project menu. Type the project as `host/path`, as an `https` or `ssh` URL, or as a path alone for gitlab.com. Nested groups work: `gitlab.com/group/subgroup/project` is one project. If you have signed in to more than one host, Ensemblr offers them in a list.
+Choose **Open GitLab project** from the File menu, the command palette or the sidebar's New Project menu. Type the project as `host/path`, as an `https` or `ssh` URL, or as a path alone for gitlab.com. Nested groups work: `gitlab.com/group/subgroup/project` is one project. If you have signed in to more than one host, Ensemblr offers them in a list.
 
 Ensemblr clones the project into its Projects folder and adds it to the sidebar, the same as **Open GitHub project**.
 
@@ -49,14 +49,14 @@ The tab differs from GitHub's in these ways:
 - **Stages.** A pipeline's jobs are grouped by stage, in the order GitLab runs them.
 - **Warning.** A job that failed but is allowed to fail shows as a warning and doesn't block the merge request.
 - **Manual.** A job that waits for someone to start it shows as manual.
-- **Approvals.** The tab shows how many approvals the merge request has and how many it needs.
+- **Approvals.** The tab says Approved, or how many approvals are missing. On a server that doesn't report approvals it says Approvals: unknown.
 - **Previous run.** After you push, the checks of the previous run stay on screen, dimmed, until the new pipeline appears. This is the same on GitHub.
 
 ## Merge
 
 The **Merge** dialog names the project's merge method: merge commit, merge commit with semi-linear history, or fast-forward. GitLab sets the method per project, so the dialog doesn't offer a choice. **Rebase** isn't offered on GitLab.
 
-The **Squash** toggle follows the project's squash setting:
+The **Squash commits** toggle follows the project's squash setting:
 
 | Project setting | The toggle |
 | --- | --- |
@@ -65,7 +65,7 @@ The **Squash** toggle follows the project's squash setting:
 | Encourage | On; you can turn it off. |
 | Require | On and disabled. |
 
-The dialog never offers to merge past blocking checks on GitLab: if the pipeline must succeed and it hasn't, the merge button stays disabled. Ensemblr sends the merge with the head you previewed, so a push made while the dialog was open turns the merge down and asks you to look again.
+The dialog never offers to merge past blocking checks on GitLab: if the pipeline must succeed and it hasn't, the dialog lists what blocks the merge and the merge is refused until it clears. Ensemblr sends the merge with the head you previewed, so a push made while the dialog was open turns the merge down and asks you to look again.
 
 When the project uses merge trains, a successful merge request that is still open afterwards shows as **Queued**. Ensemblr never removes the source branch on the remote.
 

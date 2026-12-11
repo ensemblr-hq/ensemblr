@@ -3904,3 +3904,75 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** unverified against a real `glab`; phase 28's live test should pin the shape.
 - **How to undo:** `glab::parse_auth_status`.
 - **ADR:** 0240.
+
+### 2026-12-11 · The `$forge` select has three keys, and static labels stay neutral
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: Words that depend on a forge take `$forge` (`github`, `gitlab`, `other`, `other` the default). Menu and palette labels, the command-table reasons, control-call lines, failure codes that carry no forge and every message read through a `const Msg` (which takes no variables) say "pull or merge request" instead of selecting.
+- **Why:** A static menu bar and `Msg` consts can't read the Project's forge, and the control call and `Failure` codes carry none.
+- **Known limits:** Menus show the combined wording on both forges; a forge field on the control call (protocol) would let them select.
+- **How to undo:** the `strings` modules; the English ftl files.
+- **ADR:** 0242.
+
+### 2026-12-11 · The Open GitLab project dialog clones through `https://host/path`
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: The dialog passes `https://<host>/<path>` to the existing clone call, and lists repositories through `list_forge_repositories`.
+- **Why:** The daemon's clone routes by address (phase 28's daemon package), and the wire has no forge field on `CloneProject`.
+- **Known limits:** If the daemon still clones through `gh` only, GitLab clones fail until its package lands.
+- **How to undo:** `ui/projects/gitlab.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · GitLab owners show GitLab's mark, not an avatar
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: Quick start and the Open dialog draw GitLab's mark for GitLab owners.
+- **Why:** The avatar call is GitHub's (`ForgeAvatar` fetches by path without credentials, but the owner picker shows no GitLab picture yet).
+- **Known limits:** No picture for a group; the name carries it.
+- **How to undo:** `ui/projects/owners.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · The `git.forge` row is built and hidden
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: The repository settings' Git forge row exists, writes `PersonalSetting::Forge` and shows committed over personal, but is hidden in production.
+- **Why:** `RepoKey` (protocol) has no `Forge`, so the repository settings view never carries the setting's value, and phase 28 adds no protocol type.
+- **Known limits:** Users can't change the setting from the app until `RepoKey::Forge` and the daemon's key view exist; `.ensemblr/settings.toml` works.
+- **How to undo:** `ui/settings/repo/git.rs`, `model/settings/forge_row.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · The merge dialog's squash toggle sends `Squash` or `Merge`
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: On GitLab the toggle chooses `MergeMethod::Squash` or `MergeMethod::Merge`; the project's own method comes from the daemon.
+- **Why:** The wire's `MergeMethod` has no separate squash flag.
+- **Known limits:** The daemon maps the pair to GitLab's `squash` parameter.
+- **How to undo:** `model/review/merge.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · A Backlog with issues off shows no banner
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: A GitLab project with issues turned off shows an empty Backlog and nothing else.
+- **Why:** The protocol has no `SourceProblem` for it, and phase 28 says it isn't a failure.
+- **Known limits:** A distinct note needs a protocol field.
+- **How to undo:** `state/trackers.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Both forges at onboarding use the neutral words
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: When the user picks GitHub and GitLab together, the onboarding words use `other`, and the welcome card reads "Open a hosted Project".
+- **Why:** `$forge` has one value per message.
+- **Known limits:** None.
+- **How to undo:** `ui/onboarding/**`.
+- **ADR:** 0242.
+
+### 2026-12-11 · The GitLab sign-in terminal rechecks by polling
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: After "Run in a terminal" for `glab auth login`, the app polls `list_terminals` every 2 s (10 minutes at most) and asks Setup to check again when that terminal ended or closed.
+- **Why:** The protocol has no terminal-finished callback with the host (the orchestrator relayed this); gh's flow rechecks on window activation.
+- **Known limits:** Up to 2 s of polling per open sign-in terminal.
+- **How to undo:** `state/setup.rs`.
+- **ADR:** 0242.

@@ -214,3 +214,14 @@ Then:
 ## Test strategy
 
 The fake `glab` answers `glab api` from files named after the method and path, so each test writes the REST objects it needs. Its objects start from shapes captured once from gitlab.com with the live account and committed as fixtures; `GITLAB_TOKEN` and anything personal are stripped before committing. A self-managed and an old-server variant are hand-edited copies. The policy gets table tests. The app gets snapshot scenes for every GitLab state. Real timing and real GitLab behaviour are checked by the live test and the by-hand pass.
+
+## Deviations from this plan (package 5, the app)
+
+All logged in `ASSUMPTIONS.md` (2026-12-11, phase 28):
+
+- Menu and palette labels, command reasons, control-call lines and every message read through a `const Msg` say "pull or merge request" instead of selecting on `$forge`.
+- The Git forge row in the repository's settings is built but hidden: the protocol's `RepoKey` has no `Forge`, so the view can't read the setting.
+- The Open GitLab project dialog clones through `https://host/path`; the daemon package routes it to `glab`.
+- GitLab owners show GitLab's mark, not an avatar.
+- A GitLab sign-in terminal rechecks Setup by polling `list_terminals`, since the protocol has no terminal-finished callback with the host.
+- A Backlog with issues off shows no banner.
