@@ -257,3 +257,14 @@ The outside-review daemon and CLI paths now dispatch GitLab clone, issue sources
 macOS offers Homebrew or the installation page; no archive installer is enabled because a release binary’s signing Team ID was not independently verified. Real read-only token lookups were compared in memory. Live import was not attempted because the builder’s brief forbids sign-in changes. Explicit Check again handles git identity after a terminal sign-in; passive startup never writes identity.
 
 Avatar caching lacks single-flight and retry backoff, recorded at its `shortcut:` marker. Lists retain the existing dialog bounds (1000 repositories/namespaces, 200 merge requests, 100 issues). P3’s targeted daemon and CLI nextest/clippy jobs are recorded in its `.context/gitlab/reports/p3.md`; full gates and live flows remain the integration step’s responsibility.
+
+## P4 implementation notes (2026-12-11)
+
+Policy and agent text for `glab`, and the Continue and branch notes. The choices are logged in `ASSUMPTIONS.md` (2026-12-11, phase 28, P4).
+
+- **Deviations from the plan:**
+  - `mr update --auto-merge` doesn't exist in glab 1.133; the AFK rule stays as a guard for a later release.
+  - `glab api` on variables and token paths, and `glab ci get --with-variables`, are refused too; AFK also refuses `variable *`, `config get token` and `--show-token`.
+  - `mr unapprove` and `mr delete` join AFK's list.
+- **Added by the user (ADR 0243):** the per-turn brief tells a Session when Continue moved its Workspace onto a successor branch, and every turn the worktree's `HEAD` is on another branch than the Workspace's Owned branch. `BriefFacts` gains `continued` and `mismatch`; no core, protocol or event type changes.
+

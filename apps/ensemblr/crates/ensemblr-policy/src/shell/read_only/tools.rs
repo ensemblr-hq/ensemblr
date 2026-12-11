@@ -1,5 +1,6 @@
 //! The readers of commands whose reading forms a flag list can't describe:
-//! `gh`, `just`, `sed`, `find`, `xxd`, `test` and `printf`.
+//! `gh`, `just`, `sed`, `find`, `xxd`, `test` and `printf`; `glab`'s is in
+//! [`super::glab`].
 
 use super::super::Denial;
 use super::super::lex::Word;
@@ -17,8 +18,16 @@ const GH_READS: &[(&str, &[&str])] = &[
 ];
 
 /// The first operand of `args` and the words after it. Only the repo flag
-/// may come before it: gh reads any other flag there as taking the next word.
-fn first_operand(args: &[Word]) -> Result<Option<(&Word, &[Word])>, Denial> {
+/// may come before it: `program` (`gh` or `glab`) reads any other flag there
+/// as taking the next word.
+///
+/// # Errors
+///
+/// A [`Denial`] naming `program` when another flag comes before the operand.
+pub(super) fn first_operand<'a>(
+    program: &str,
+    args: &'a [Word],
+) -> Result<Option<(&'a Word, &'a [Word])>, Denial> {
     let mut rest = args;
     while let Some((word, after)) = rest.split_first() {
         let text = word.text.as_str();
@@ -30,7 +39,8 @@ fn first_operand(args: &[Word]) -> Result<Option<(&Word, &[Word])>, Denial> {
             // A bare `gh --version` has no operand after its flag.
             return if after.iter().any(|word| !word.text.starts_with('-')) {
                 Err(Denial::new(format!(
-                    "`gh {text}` before the subcommand: only `-R` and `--repo` may come there."
+                    "`{program} {text}` before the subcommand: only `-R` and `--repo` may come \
+                     there."
                 )))
             } else {
                 Ok(None)
@@ -47,7 +57,7 @@ fn first_operand(args: &[Word]) -> Result<Option<(&Word, &[Word])>, Denial> {
 /// status` (without its token) and `gh api` with GET.
 pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     opaque("gh", args)?;
-    let Some((group, rest)) = first_operand(args)? else {
+    let Some((group, rest)) = first_operand("gh", args)? else {
         return Ok(());
     };
     let group = group.text.as_str();
@@ -57,7 +67,7 @@ pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     if group == "version" {
         return Ok(());
     }
-    let sub = first_operand(rest)?.map_or("", |(sub, _)| sub.text.as_str());
+    let sub = first_operand("gh", rest)?.map_or("", |(sub, _)| sub.text.as_str());
     let reads = GH_READS
         .iter()
         .any(|(name, subs)| *name == group && subs.contains(&sub));

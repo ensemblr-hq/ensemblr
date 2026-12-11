@@ -41,7 +41,7 @@ pub const AFK_OUTSIDE: &str = "The user is away (AFK is on), and this writes out
      workspace, leave it for the user and say so in your report.";
 
 /// AFK's history deny list (ADR 0197).
-pub const AFK_HISTORY: &str = "AFK never merges a pull request, answers review threads, or \
+pub const AFK_HISTORY: &str = "AFK never merges a pull or merge request, answers review threads, or \
      rewrites history beyond rebasing its own branch and pushing it with `git push \
      --force-with-lease`; leave it for the user and say so in your report.";
 

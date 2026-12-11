@@ -644,26 +644,55 @@ fn afk(kind: ToolKind<'_>) -> Option<Refusal> {
         }),
         ToolKind::Mcp { name } if merge_named(name) => Some(Refusal::new(
             RefuseReason::AfkHistory,
-            format!("`{name}` merges a pull request. {}", reason::AFK_HISTORY),
+            format!(
+                "`{name}` merges a pull or merge request. {}",
+                reason::AFK_HISTORY
+            ),
         )),
         _ => None,
     }
 }
 
-/// A user MCP tool named for merging a pull request: a word holding
-/// `merge` beside `pull` or `pr` (best effort).
+/// A user MCP tool named for merging a pull or merge request (best
+/// effort): a word holding `merge` (or `accept`) beside `pull`, `pr` or
+/// `mr`, or beside a `merge request` that isn't the noun of another verb
+/// (`list_merge_requests` reads; `accept_merge_request` and
+/// `merge_merge_request` merge).
 fn merge_named(name: &str) -> bool {
     let has = |word: &str, part: &str| {
         word.as_bytes()
             .windows(part.len())
             .any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
     };
-    let pulls = |word: &str| {
-        ["pull", "pulls", "pr", "prs", "pullrequest", "pullrequests"]
-            .iter()
-            .any(|pull| word.eq_ignore_ascii_case(pull))
-    };
-    words(name).any(|word| has(word, "merge")) && words(name).any(pulls)
+    let is = |word: &str, names: &[&str]| names.iter().any(|name| word.eq_ignore_ascii_case(name));
+    let nouns = ["mergerequest", "mergerequests"];
+    let mut found: Vec<&str> = words(name).collect();
+    let pair = found
+        .windows(2)
+        .rposition(|pair| is(pair[0], &["merge"]) && is(pair[1], &["request", "requests"]));
+    if let Some(at) = pair {
+        found.drain(at..at + 2);
+    }
+    let named = pair.is_some()
+        || found.iter().any(|word| {
+            is(
+                word,
+                &[
+                    "pull",
+                    "pulls",
+                    "pr",
+                    "prs",
+                    "pullrequest",
+                    "pullrequests",
+                    "mr",
+                    "mrs",
+                ],
+            ) || is(word, &nouns)
+        });
+    let merging = found
+        .iter()
+        .any(|word| (has(word, "merge") && !is(word, &nouns)) || is(word, &["accept"]));
+    named && merging
 }
 
 /// `name`'s words, split at what isn't a letter or a digit and where a
