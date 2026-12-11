@@ -23,8 +23,8 @@ notices-forked-from-head = Il nuovo branch parte da questo e mantiene la base pr
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = impossibile recuperare il branch di base
-notices-forked-because-diverged = il branch contiene commit assenti dalla PR unita
-notices-forked-because-replay-conflicted = i commit successivi alla punta della PR sono in conflitto con la nuova base
+notices-forked-because-diverged = il branch contiene commit che mancano nella pull request o richiesta di merge già unita
+notices-forked-because-replay-conflicted = i commit successivi all’ultimo commit della richiesta sono in conflitto con la nuova base
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = sei offline

@@ -8,7 +8,7 @@ agent-modes-afk = AFK
 # What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
 agent-modes-plan-does = Lee y planifica. Solo escribe cuando apruebas el plan.
 # What AFK does.
-agent-modes-afk-does = Trabaja sin consultarte. Abre una pull request, pero nunca la fusiona.
+agent-modes-afk-does = Trabaja sin consultarte. Abre una pull request o una solicitud de fusión, pero nunca la fusiona.
 # The review bar while a plan waits.
 agent-modes-plan-ready-titled = Plan listo para revisión · { $title }
 # Why the draft can't be sent while a plan waits, and what happens to it.

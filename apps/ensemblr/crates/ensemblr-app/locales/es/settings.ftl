@@ -27,6 +27,8 @@ settings-command-open-in-target = Abrir en
 settings-command-copy-path = Copiar ruta
 # Menu and palette label: opens a GitHub Project.
 settings-command-open-github-project = Abrir proyecto de GitHub…
+# Menu and palette label: opens a GitLab Project.
+settings-command-open-gitlab-project = Abrir proyecto de GitLab…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Inicio rápido…
 
@@ -106,6 +108,9 @@ settings-root-forbidden = Esa carpeta pertenece a Ensemblr 0.2 o a Concierge. El
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = El proyecto se queda en este equipo por ahora porque gh no está instalado.
 settings-notice-publish-gh-signed-out = El proyecto se queda en este equipo por ahora porque gh no tiene una sesión iniciada.
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = El proyecto se queda en este ordenador por ahora: glab no está instalado.
+settings-notice-publish-glab-signed-out = El proyecto se queda en este ordenador por ahora: glab no tiene una sesión iniciada.
 settings-notice-publish-owner-refused = El proyecto se queda en este equipo por ahora porque ese propietario no admite repositorios nuevos.
 settings-notice-publish-failed = El proyecto se queda en este equipo por ahora porque GitHub rechazó su creación.
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
@@ -113,3 +118,36 @@ settings-notice-unregistered-clones = { $count ->
     [one] Hay un repositorio en la carpeta repos de la nueva raíz que aún no es un proyecto. Usa Abrir proyecto… para agregarlo.
    *[other] Hay { $count } repositorios en la carpeta repos de la nueva raíz que aún no son proyectos. Usa Abrir proyecto… para agregarlos.
 }
+# Open GitLab project's title.
+settings-gitlab-title = Clonar proyecto de GitLab
+# The label above its address field.
+settings-gitlab-address = Dirección del proyecto
+# Its address field's placeholder. Say that a host, a group path or a URL all work.
+settings-gitlab-filter = Busca proyectos o pega grupo/proyecto o una URL
+# The label above its host select. Shown when the user is signed in to more than one GitLab host.
+settings-gitlab-host = Host de GitLab
+# The label above its list.
+settings-gitlab-recent = Proyectos recientes
+# What the list says when nothing matches the address.
+settings-gitlab-no-projects = Ningún proyecto coincide. Pega host/grupo/proyecto o una URL para clonarlo.
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = Interno
+# What the list says when the user isn't signed in to any GitLab host.
+settings-gitlab-signed-out = Inicia sesión con glab para ver tus proyectos de GitLab. Aun así puedes pegar una dirección para clonarlo.
+# Quick start: the label above the forge choice.
+settings-quick-start-forge = Publicar en
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# Quick start's owner label when the forge is GitLab.
+settings-quick-start-gitlab-owner = Grupo de GitLab
+# The owner select while `glab` is asked for the groups.
+settings-quick-start-gitlab-loading = Consultando a GitLab tus grupos…
+# Quick start's note when GitLab has no namespace to publish under.
+settings-quick-start-gitlab-local-only = Se queda en este ordenador: GitLab no tiene una sesión iniciada.
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path } (tú)

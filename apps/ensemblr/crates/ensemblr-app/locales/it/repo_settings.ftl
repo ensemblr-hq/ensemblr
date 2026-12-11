@@ -74,7 +74,23 @@ repo-settings-git-remote-hint = Il repository remoto da cui gli spazi di lavoro 
 repo-settings-git-delete-branch = Elimina il branch all’archiviazione
 repo-settings-git-delete-branch-hint = L’archiviazione dello spazio di lavoro elimina il branch locale creato per esso. Il branch remoto rimane.
 repo-settings-git-archive-after-merge = Archivia dopo il merge
-repo-settings-git-archive-after-merge-hint = Lo spazio di lavoro viene archiviato dopo il merge della sua pull request.
+repo-settings-git-archive-after-merge-hint = Lo spazio di lavoro viene archiviato dopo il merge della sua pull request o richiesta di merge.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = Piattaforma
+repo-settings-git-forge-hint = La piattaforma su cui si trova questo repository, quando il suo host non lo indica. GitLab self-managed richiede qui GitLab oppure un accesso con glab.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Automatica
+repo-settings-git-forge-auto-line = Decisa in base all’host
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull request, tramite gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Richieste di merge, tramite glab
+repo-settings-git-forge-none = Nessuna
+repo-settings-git-forge-none-line = Nessuna pull request o richiesta di merge
+# The forge section's title in the Git pane.
+repo-settings-forge = Piattaforma
 repo-settings-git-update-base = Aggiorna il branch di base dopo il merge
 repo-settings-git-update-base-hint = Dopo il merge il branch di base locale avanza in fast-forward. Se ha commit propri rimane com’è.
 repo-settings-git-set-upstream = Imposta l’upstream durante il push
@@ -233,8 +249,8 @@ repo-settings-prompts = Prompt delle azioni
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Revisione del codice
 repo-settings-prompt-code-review-hint = Guida l’azione del pulsante Rivedi.
-repo-settings-prompt-create-pr = Crea pull request
-repo-settings-prompt-create-pr-hint = Guida l’azione Crea pull request.
+repo-settings-prompt-create-pr = Crea pull request o richiesta di merge
+repo-settings-prompt-create-pr-hint = Guida l’azione Crea pull request o richiesta di merge.
 repo-settings-prompt-fix-errors = Correggi errori
 repo-settings-prompt-fix-errors-hint = Guida l’azione Correggi errori.
 repo-settings-prompt-resolve-conflicts = Risolvi conflitti

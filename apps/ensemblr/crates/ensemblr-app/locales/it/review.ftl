@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = Pull request
+review-menu-pull-request = Pull request o richiesta di merge
 
 # File's submenu of Changes actions.
 review-menu-changes = Modifiche
@@ -16,6 +16,13 @@ review-keep-open = Tieni aperta
 # gh isn't signed in.
 # Same as English.
 review-gh-sign-in = gh auth login
+# The command that signs GitLab's CLI in to a host, shown in the command chip
+# wherever glab isn't signed in. $host is the GitLab host, such as gitlab.com.
+# Same as English.
+review-glab-sign-in = glab auth login --hostname { $host }
+# The command that signs GitLab's CLI in when the host isn't known.
+# Same as English.
+review-glab-sign-in-any = glab auth login
 
 # The menu item that runs the search files command.
 review-label-search-files = Vai al file…
@@ -30,13 +37,13 @@ review-label-push-branch = Push del branch
 review-label-commit-and-push = Commit e push
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = Crea o aggiorna pull request…
+review-label-create-or-update-pr = Crea o aggiorna pull request o richiesta di merge…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = Crea bozza di pull request…
+review-label-create-draft-pr = Crea bozza di pull request o richiesta di merge…
 
 # The menu item that runs the create pr manually command.
-review-label-create-pr-manually = Crea pull request su GitHub
+review-label-create-pr-manually = Crea pull request o richiesta di merge sulla piattaforma
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = Segna come pronta per la revisione
@@ -138,24 +145,25 @@ review-label-reply-to-comment = Rispondi
 
 # The menu item that runs the delete comment command.
 review-label-delete-comment = Elimina commento
+# The menu item that runs the open on forge command. It is in the app's menus,
+# where no Project is chosen, so it names no forge.
+review-label-open-on-forge = Apri sulla piattaforma
 
-# The menu item that runs the open on github command.
-review-label-open-on-github = Apri su GitHub
 
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = Questo branch non ha ancora una pull request.
+review-reason-no-pull-request = Questo branch non ha ancora una pull request né una richiesta di merge.
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = Il branch ha già una pull request aperta.
+review-reason-pull-request-open = Il branch ha già una pull request o richiesta di merge aperta.
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = La pull request non è una bozza.
+review-reason-not-draft = La pull request o richiesta di merge non è una bozza.
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = La pull request è una bozza. Prima segna che è pronta.
+review-reason-draft = La pull request o richiesta di merge è una bozza. Segnala prima come pronta.
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = La pull request è stata unita o chiusa.
+review-reason-not-open = La pull request o richiesta di merge è già unita o chiusa.
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = Nessun controllo fallito.
@@ -233,31 +241,52 @@ review-failure-line-out-of-range = Quella riga non è più nel file.
 review-failure-discard-stale = I file sono cambiati da quando li hai visti. Controlla di nuovo cosa verrà scartato.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Questo repository non è su GitHub.
+review-failure-not-github = Questo repository non è su GitHub né su GitLab.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
-review-failure-gh-not-authenticated = La CLI di GitHub non ha eseguito l’accesso. Esegui questo comando in un terminale, poi riprova.
+review-failure-gh-not-authenticated = { $forge ->
+    [gitlab] Non hai effettuato l’accesso alla CLI di GitLab su { $host }. Esegui questo in un terminale, poi riprova.
+   *[other] Non hai effettuato l’accesso alla CLI di GitHub. Esegui questo in un terminale, poi riprova.
+}
 
 # A toast: GitHub is limiting requests.
-review-failure-gh-rate-limited = GitHub sta limitando le richieste. Ensemblr riproverà a breve.
+review-failure-gh-rate-limited = { $forge ->
+    [gitlab] GitLab sta limitando le richieste. Ensemblr riproverà a breve.
+   *[other] GitHub sta limitando le richieste. Ensemblr riproverà a breve.
+}
 
 # A toast: the branch has no pull request.
-review-failure-no-pull-request = Questo branch non ha ancora una pull request.
+review-failure-no-pull-request = { $forge ->
+    [gitlab] Questo branch non ha ancora una richiesta di merge.
+   *[other] Questo branch non ha ancora una pull request.
+}
 
 # A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = La pull request è una bozza. Prima segna che è pronta.
+review-failure-pull-request-is-draft = { $forge ->
+    [gitlab] La richiesta di merge è una bozza. Segnala prima come pronta.
+   *[other] La pull request è una bozza. Segnala prima come pronta.
+}
 
 # A toast: the pull request isn't open.
-review-failure-pull-request-not-open = La pull request non è aperta.
+review-failure-pull-request-not-open = { $forge ->
+    [gitlab] La richiesta di merge non è aperta.
+   *[other] La pull request non è aperta.
+}
 
 # A toast: new commits arrived after the merge summary was made.
 review-failure-head-moved = Sono arrivati nuovi commit dopo il riepilogo e il merge non è stato eseguito. Controlla di nuovo.
 
 # A toast: checks are failing or still running.
-review-failure-checks-block-merge = Alcuni controlli non sono superati o sono ancora in corso. Esegui comunque il merge solo se sei sicuro.
+review-failure-checks-block-merge = { $forge ->
+    [gitlab] Alcuni controlli non sono superati o sono ancora in corso.
+   *[other] Alcuni controlli non sono superati o sono ancora in corso. Esegui comunque il merge solo se sei sicuro.
+}
 
 # A toast: the pull request conflicts with its base.
-review-failure-merge-conflicts = La pull request è in conflitto con la sua base. Risolvi prima i conflitti.
+review-failure-merge-conflicts = { $forge ->
+    [gitlab] La richiesta di merge è in conflitto con il branch di destinazione. Risolvi prima i conflitti.
+   *[other] La pull request è in conflitto con la sua base. Risolvi prima i conflitti.
+}
 
 # A toast: the branch has no upstream.
 review-failure-no-upstream = Il branch non ha un upstream. Attiva l’impostazione dell’upstream durante il push o impostane uno.
@@ -270,6 +299,10 @@ review-failure-git = Git ha restituito un errore. Il log di Ensemblr riporta il 
 
 # A toast: GitHub's CLI failed.
 review-failure-gh = La CLI di GitHub ha restituito un errore. Il log di Ensemblr riporta il motivo.
+# A toast: GitLab's CLI isn't installed or won't start.
+review-failure-glab-unavailable = La CLI di GitLab (glab) non è installata o non si avvia.
+# A toast: GitLab's CLI failed.
+review-failure-glab = Errore della CLI di GitLab. Il motivo è nel log di Ensemblr.
 
 # Why a path was refused, after "That path won't do:": it is empty.
 review-path-empty = è vuoto
@@ -293,16 +326,28 @@ review-path-character = contiene una barra rovesciata o un carattere NUL
 review-path-too-long = è troppo lungo
 
 # Why GitHub refused a merge: the branch rules.
-review-merge-refused-policy = Le regole del branch su GitHub impediscono il merge.
+review-merge-refused-policy = { $forge ->
+    [gitlab] Le regole di merge di GitLab hanno rifiutato il merge.
+   *[other] Le regole dei branch di GitHub hanno rifiutato il merge.
+}
 
 # Why GitHub refused a merge: the account's permissions.
-review-merge-refused-permissions = Il tuo account GitHub non può unire questa pull request.
+review-merge-refused-permissions = { $forge ->
+    [gitlab] Il tuo account GitLab non può unire questa richiesta di merge.
+   *[other] Il tuo account GitHub non può unire questa pull request.
+}
 
 # Why GitHub refused a merge: the merge queue.
-review-merge-refused-queue = La coda di merge ha rifiutato la pull request.
+review-merge-refused-queue = { $forge ->
+    [gitlab] Il merge train ha rifiutato la richiesta di merge.
+   *[other] La coda di merge ha rifiutato la pull request.
+}
 
 # Why GitHub refused a merge: no known reason.
-review-merge-refused-other = GitHub ha rifiutato il merge. Il log di Ensemblr riporta il motivo.
+review-merge-refused-other = { $forge ->
+    [gitlab] GitLab ha rifiutato il merge. Il motivo è nel log di Ensemblr.
+   *[other] GitHub ha rifiutato il merge. Il motivo è nel log di Ensemblr.
+}
 
 # Why the remote refused a push: it has commits this branch hasn't.
 review-push-rejected-non-fast-forward = Il repository remoto ha commit che questo branch non ha. Esegui prima un pull o un rebase.

@@ -95,9 +95,13 @@ review-surface-open-diff = Apri diff
 
 # Gone.
 review-surface-delete = Elimina
+# A thread's action: open it on its forge. $forge is github, gitlab or other.
+review-surface-on-forge = Apri su { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] la piattaforma
+}
 
-# On GitHub.
-review-surface-on-github = Apri su GitHub
 
 # The row menu's copy items.
 review-surface-copy-line = Copia riga

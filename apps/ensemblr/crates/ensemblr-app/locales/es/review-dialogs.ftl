@@ -23,6 +23,18 @@ review-dialogs-delete-comment-body = También se eliminarán las respuestas. Est
 
 # How.
 review-dialogs-method = Método
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] Commit de fusión
+    [semi-linear] Commit de fusión, con rebase previo
+   *[fast-forward] Avance rápido
+}
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = Combinar commits (squash)
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = Este proyecto siempre combina los commits.
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = Este proyecto no combina los commits.
 
 # The card's step.
 review-dialogs-card-done = La tarjeta pasa a Completado.
@@ -43,7 +55,11 @@ review-dialogs-merging = Fusionando…
 review-dialogs-discarding = Descartando…
 
 # The summary is on its way.
-review-dialogs-preparing = Consultando a GitHub qué implicaría la fusión…
+review-dialogs-preparing = Consultando a { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] la plataforma
+} qué implicaría la fusión…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = No se pudieron descartar los cambios
@@ -58,7 +74,10 @@ review-dialogs-merge-failed-line = No se pudo preparar la fusión.
 review-dialogs-stale = Los archivos cambiaron desde que abriste esta ventana. Estos son los cambios que se descartarán ahora.
 
 # The merge dialog's title. $number is the pull request's number.
-review-dialogs-merge-title = Fusionar pull request #{ $number }
+review-dialogs-merge-title = { $forge ->
+    [gitlab] Fusionar solicitud de fusión !{ $number }
+   *[other] Fusionar pull request #{ $number }
+}
 
 # A merge method in the dialog: squash the commits into one.
 # Same as English.
@@ -96,7 +115,11 @@ review-dialogs-blocker-checks-pending = { $count ->
 }
 
 # Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = Hay conflictos con la base y GitHub rechazará la fusión.
+review-dialogs-blocker-conflicts = { $forge ->
+    [gitlab] Hay conflictos con la rama de destino y GitLab rechazará la fusión.
+    [github] Hay conflictos con la base y GitHub rechazará la fusión.
+   *[other] Hay conflictos con la base y la plataforma rechazará la fusión.
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = La pull request no está abierta.
@@ -132,10 +155,16 @@ review-dialogs-archive-yes = Se archiva el espacio de trabajo.
 review-dialogs-archive-no = El espacio de trabajo queda abierto.
 
 # A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = La pull request #{ $number } entró en la cola de fusión. Los demás pasos se completarán cuando se fusione.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] La solicitud de fusión !{ $number } entró en el tren de fusión. Los demás pasos se completarán cuando se fusione.
+   *[other] La pull request #{ $number } entró en la cola de fusión. Los demás pasos se completarán cuando se fusione.
+}
 
 # The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = Se fusionó la PR #{ $number }.
+review-dialogs-merged = { $forge ->
+    [gitlab] Se fusionó la solicitud !{ $number }.
+   *[other] Se fusionó la PR #{ $number }.
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = Se cerró su incidencia.

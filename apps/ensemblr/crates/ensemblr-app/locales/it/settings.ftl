@@ -27,6 +27,7 @@ settings-command-open-in-target = Apri in
 settings-command-copy-path = Copia percorso
 # Menu and palette label: opens a GitHub Project.
 settings-command-open-github-project = Apri progetto GitHub…
+settings-command-open-gitlab-project = Apri progetto GitLab…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Avvio rapido…
 
@@ -102,6 +103,8 @@ settings-root-forbidden = Questa cartella appartiene a Ensemblr 0.2 o a Concierg
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Per ora il progetto resta su questo computer: gh non è installato.
 settings-notice-publish-gh-signed-out = Per ora il progetto resta su questo computer: non hai effettuato l’accesso a gh.
+settings-notice-publish-glab-missing = Per ora il progetto resta su questo computer: glab non è installato.
+settings-notice-publish-glab-signed-out = Per ora il progetto resta su questo computer: in glab non hai effettuato l’accesso.
 settings-notice-publish-owner-refused = Per ora il progetto resta su questo computer: quel proprietario non accetta nuovi repository.
 settings-notice-publish-failed = Per ora il progetto resta su questo computer: GitHub si è rifiutato di crearlo.
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
@@ -109,3 +112,22 @@ settings-notice-unregistered-clones = { $count ->
         [one] Un repository nella cartella repos della nuova radice non è ancora un progetto. Usa Apri progetto… per aggiungerlo.
        *[other] { $count } repository nella cartella repos della nuova radice non sono ancora progetti. Usa Apri progetto… per aggiungerli.
     }
+settings-gitlab-title = Clona progetto GitLab
+settings-gitlab-address = Indirizzo del progetto
+settings-gitlab-filter = Cerca progetti o incolla gruppo/progetto o un URL
+settings-gitlab-host = Host GitLab
+settings-gitlab-recent = Progetti recenti
+settings-gitlab-no-projects = Nessun progetto corrisponde. Incolla host/gruppo/progetto o un URL per clonarlo.
+settings-gitlab-internal = Interno
+settings-gitlab-signed-out = Accedi con glab per vedere i tuoi progetti GitLab. Puoi comunque incollare un indirizzo per clonarlo.
+settings-quick-start-forge = Pubblica su
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+settings-quick-start-gitlab-owner = Gruppo GitLab
+settings-quick-start-gitlab-loading = Richiesta dei tuoi gruppi a GitLab…
+settings-quick-start-gitlab-local-only = Resta su questo computer: non hai effettuato l’accesso a GitLab.
+settings-quick-start-gitlab-you = { $path } (tu)
