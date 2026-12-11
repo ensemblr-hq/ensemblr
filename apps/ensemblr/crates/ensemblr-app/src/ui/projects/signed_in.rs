@@ -1,15 +1,11 @@
 //! The GitLab hosts `glab` is signed in to, from the Setup report: what Open
 //! repository lists and what Quick start's owners come from.
 
-use std::time::Duration;
-
+use ensemblr_runtime::Io;
+use tokio::sync::mpsc;
 use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::setup::{CheckId, CheckState, Fact, SetupReport};
-
-/// How long a dialog follows a cold daemon's Setup checks before it settles
-/// for what it has.
-const SETTLE_LIMIT: Duration = Duration::from_secs(30);
 
 /// Whether the forge sign-in checks have run: a cold daemon reports them
 /// pending or running, with no hosts yet.
@@ -25,30 +21,61 @@ pub(super) fn settled(report: &SetupReport) -> bool {
         .all(|check| !matches!(check.state, CheckState::Pending | CheckState::Running))
 }
 
-/// The Setup report of the daemon `client` is connected to: which forge
-/// hosts that Environment, not this computer, is signed in to. Follows the
-/// subscription until the sign-in checks settle, so a cold daemon's pending
-/// checks never read as "no hosts"; after [`SETTLE_LIMIT`] it returns what it
-/// has.
+/// What of a Setup report the forge lists depend on: whether the sign-in
+/// checks have settled, whether `gh` passes and the `glab` hosts.
+fn forge_key(report: &SetupReport) -> (bool, bool, Vec<String>) {
+    let github = report
+        .checks
+        .iter()
+        .find(|check| check.id == CheckId::GhSignedIn)
+        .is_some_and(|check| check.state.passes());
+    (settled(report), github, signed_in_hosts(Some(report)))
+}
+
+/// Follows the Setup report of the daemon `client` is connected to, for as
+/// long as the receiver lives: which forge hosts that Environment, not this
+/// computer, is signed in to. A report arrives first, then one each time the
+/// sign-in checks settle or the hosts change, however late a slow `glab`
+/// answers; a failure arrives once and ends the feed.
 ///
 /// # Arguments
 ///
+/// * `io`: the runtime the subscription runs on.
 /// * `client`: the connection to the Environment's daemon.
-///
-/// # Errors
-///
-/// A [`ClientError`] when the daemon can't be reached or refuses.
-pub(super) async fn setup_report(client: Client) -> Result<SetupReport, ClientError> {
-    let mut subscription = client.subscribe_setup().await?;
-    let deadline = tokio::time::Instant::now() + SETTLE_LIMIT;
-    let mut latest = subscription.current().clone();
-    while !settled(&latest) {
-        match tokio::time::timeout_at(deadline, subscription.next()).await {
-            Ok(followed) => latest = absorb(latest, followed?),
-            Err(_elapsed) => break,
+pub(super) fn follow_setup(
+    io: &Io,
+    client: Client,
+) -> mpsc::UnboundedReceiver<Result<SetupReport, ClientError>> {
+    io.forward(move |sender| async move {
+        let mut subscription = match client.subscribe_setup().await {
+            Ok(subscription) => subscription,
+            Err(error) => {
+                let _gone = sender.send(Err(error));
+                return;
+            }
+        };
+        let mut latest = subscription.current().clone();
+        let mut sent = forge_key(&latest);
+        if sender.send(Ok(latest.clone())).is_err() {
+            return;
         }
-    }
-    Ok(latest)
+        loop {
+            match subscription.next().await {
+                Ok(followed) => latest = absorb(latest, followed),
+                Err(error) => {
+                    let _gone = sender.send(Err(error));
+                    return;
+                }
+            }
+            let key = forge_key(&latest);
+            if key != sent {
+                sent = key;
+                if sender.send(Ok(latest.clone())).is_err() {
+                    return;
+                }
+            }
+        }
+    })
 }
 
 /// The report after `followed`: a change replaces it, a dropped connection
@@ -137,6 +164,22 @@ mod tests {
         latest = absorb(latest, Followed::Resubscribed(passed));
         assert!(settled(&latest));
         assert_eq!(signed_in_hosts(Some(&latest)), ["gitlab.com"]);
+    }
+
+    #[test]
+    fn a_slow_sign_in_is_a_change_worth_sending_but_a_timestamp_is_not() {
+        let cold = glab_report(&[]);
+        let mut late = glab_report(&["gitlab.com"]);
+        assert_ne!(forge_key(&cold), forge_key(&late), "a late host is news");
+        let before = forge_key(&late);
+        for check in &mut late.checks {
+            check.checked_at_ms = Some(7);
+        }
+        assert_eq!(forge_key(&late), before, "a re-run with the same answer is not");
+        for check in &mut late.checks {
+            check.state = CheckState::Passed;
+        }
+        assert_ne!(forge_key(&late), before, "settling is news");
     }
 
     #[test]

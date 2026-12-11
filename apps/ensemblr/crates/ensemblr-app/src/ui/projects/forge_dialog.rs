@@ -153,7 +153,7 @@ pub(super) trait CloneDialog: Sized + 'static {
     fn run(&self) -> &CloneRun;
 
     /// What the selected row clones, when a row is selected that can be.
-    fn selected_target(&self) -> Option<String>;
+    fn selected_target(&self) -> Option<super::open_input::Operand>;
 
     /// Clones the selected row.
     fn start_clone(&mut self, window: &mut Window, cx: &mut Context<'_, Self>);

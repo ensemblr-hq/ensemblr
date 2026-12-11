@@ -33,8 +33,8 @@ use super::forge_dialog::{
     self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
     opened, status, step_row,
 };
-use super::open_input::{Source, Typed, parse, sources};
-use super::signed_in::setup_report;
+use super::open_input::{Operand, Source, Typed, parse, sources};
+use super::signed_in::follow_setup;
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -78,6 +78,8 @@ pub(crate) struct OpenProjectDialog {
     run: CloneRun,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
+    /// Follows the Environment's Setup while the dialog is open; dropped with it.
+    follow: Option<gpui::Task<()>>,
     _changed: Subscription,
 }
 
@@ -122,6 +124,7 @@ impl OpenProjectDialog {
             scroll: UniformListScrollHandle::new(),
             run: CloneRun::new(),
             scene_online: false,
+            follow: None,
             _changed: changed,
         };
         dialog.load(cx);
@@ -291,10 +294,10 @@ impl OpenProjectDialog {
     }
 
     /// What row `at` clones.
-    fn target(&self, at: usize) -> Option<String> {
+    fn target(&self, at: usize) -> Option<Operand> {
         match self.shown.get(at)? {
-            Entry::Address => self.typed().map(|typed| typed.target),
-            Entry::Listed { source, repository } => Some(source.clone_target(&repository.path)),
+            Entry::Address => self.typed().map(|typed| typed.operand()),
+            Entry::Listed { source, repository } => Some(source.clone_operand(&repository.path)),
         }
     }
 
@@ -391,11 +394,17 @@ impl OpenProjectDialog {
         cx.notify();
         let location = self.location.clone();
         let mut feed = io.forward(move |sender| async move {
-            let done = client
-                .clone_project_logged(repository, location, |line| {
-                    let _gone = sender.send(Cloned::Line(line));
-                })
-                .await;
+            let log = |line| {
+                let _gone = sender.send(Cloned::Line(line));
+            };
+            let done = match repository {
+                Operand::Typed(text) => client.clone_project_logged(text, location, log).await,
+                Operand::Hosted { host, path } => {
+                    client
+                        .clone_hosted_project_logged(host, path, location, log)
+                        .await
+                }
+            };
             let _gone = sender.send(Cloned::Done(done));
         });
         let (app, handle) = (self.app.clone(), window.window_handle());
@@ -453,17 +462,23 @@ impl OpenProjectDialog {
     /// signed in to, then lists them: this computer's sign-ins say nothing
     /// about another Environment's.
     fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        self.follow = None;
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             self.load(cx);
             return;
         };
         let env = self.env;
-        let asked = io.run(setup_report(client));
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| this.discovered(env, answer, cx));
-        })
-        .detach();
+        let mut feed = follow_setup(&io, client);
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(answer) = feed.recv().await {
+                if this
+                    .update(cx, |this, cx| this.discovered(env, answer, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Takes the sign-ins `env` reported and lists their repositories; an
@@ -650,7 +665,7 @@ impl CloneDialog for OpenProjectDialog {
         &self.run
     }
 
-    fn selected_target(&self) -> Option<String> {
+    fn selected_target(&self) -> Option<Operand> {
         self.target(self.selected)
     }
 
