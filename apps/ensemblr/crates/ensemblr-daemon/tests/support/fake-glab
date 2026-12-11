@@ -81,6 +81,24 @@ if [ "$1 $2" = "auth status" ]; then
     echo "You are not logged in to any GitLab host." >&2
     exit 1
 fi
+if [ "$1 $2" = "auth login" ]; then
+    cat > "$state/imported-token"
+    exit 0
+fi
+if [ "$1 $2 $3" = "config get token" ]; then
+    if [ -f "$state/token" ]; then exec cat "$state/token"; fi
+    exit 1
+fi
+if [ "$1 $2" = "repo clone" ]; then
+    repository=${3#https://}
+    repository=${repository#ssh://git@}
+    repository=${repository#git@}
+    repository=$(printf '%s' "$repository" | tr ':' '/')
+    repository=${repository#*/}
+    repository=${repository%.git}
+    git clone "$state/remotes/$repository.git" "$4" || exit $?
+    exec git -C "$4" remote set-url origin "$3"
+fi
 if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
 printf '%s\n' "$*" >> "$state/more"
 echo "fake glab: unknown command: $*" >&2

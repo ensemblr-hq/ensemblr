@@ -80,3 +80,70 @@ allow	git log --grep rebase	the word rebase isn't a rebase
 allow	echo 'git push --force'	text isn't run
 allow	git commit -m 'no amend here'	--amend only counts as a flag
 deny	echo $($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($(gh pr merge 1))))))))))))))))))))))))))))))))))))))))	nesting too deep to read hides what runs
+deny	glab mr merge 12	merges a merge request
+deny	glab mr merge 12 --squash --yes	merges with a squash
+deny	glab mr merge 12 --auto-merge=false	merges at once
+deny	glab mr accept 12	the alias of mr merge
+deny	glab mr merge	merges the current branch's merge request
+deny	glab mr -R g/s/p merge 1	a repo flag before the subcommand
+deny	glab -R g/s/p mr merge 1	a repo flag before the group
+deny	glab mr -m view merge 1	a flag value before the subcommand hides merge
+deny	glab mr approve 12	approves a merge request
+deny	glab mr unapprove 12	withdraws an approval
+deny	glab mr revoke 12	revokes an approval
+deny	glab mr note 12 -m done	comments on a merge request
+deny	glab mr comment 12 -m done	the alias of mr note
+deny	glab mr note create 12 -m done	creates a discussion
+deny	glab mr note resolve 12 abc123	resolves a discussion
+deny	glab mr note reopen 12 abc123	reopens a discussion
+deny	glab mr close 12	closes a merge request
+deny	glab mr reopen 12	reopens a merge request
+deny	glab mr delete 12	deletes a merge request
+deny	glab mr update 12 --auto-merge	turns on auto-merge
+deny	glab api -X PUT projects/1/merge_requests/7/merge	the REST merge
+deny	glab api projects/1/merge_requests/7/merge	the REST merge endpoint, whatever the method
+deny	glab api -XPUT projects/g%2Fs%2Fp/merge_requests/7/merge -F squash=true	the REST merge, method attached
+deny	glab api -X POST projects/1/merge_requests/7/approve	the REST approve
+deny	glab api -X POST projects/1/merge_requests/7/unapprove	the REST unapprove
+deny	glab api -X POST projects/1/merge_requests/7/cancel_merge_when_pipeline_succeeds	cancels auto-merge
+deny	glab api -X POST projects/1/merge_requests/7/notes -f body=x	a REST note
+deny	glab api projects/1/merge_requests/7/notes -f body=x	a REST note, a field makes it a POST
+deny	glab api --hostname h projects/1/merge_requests/7/discussions/abc/notes -F body=x	a reply in a discussion
+deny	glab api -X PUT projects/1/merge_requests/7/discussions/abc -F resolved=true	resolves a discussion
+deny	glab api -X PUT projects/1/merge_requests/7 -f state_event=close	closes through the REST update
+deny	glab api https://git.example.test/api/v4/projects/1/merge_requests/7/merge	a full URL
+deny	glab api graphql -f query='mutation { mergeRequestAccept(input: {}) { x } }'	the GraphQL merge
+deny	glab api graphql -f query='mutation { discussionToggleResolve(input: {}) { x } }'	resolves a discussion
+deny	glab api graphql -f query='mutation { createNote(input: {}) { x } }'	comments
+deny	glab variable list	prints variables
+deny	glab variable get API_KEY	prints a variable
+deny	glab variable export	prints all variables
+deny	glab config get token	prints the token
+deny	glab auth status --show-token	prints the token
+deny	glab auth status -t	prints the token
+deny	glab ci get --with-variables	prints the pipeline's variables
+deny	glab api projects/1/variables	REST on variables
+deny	glab api groups/9/access_tokens	REST on tokens
+deny	sh -c "glab mr merge 1"	inside sh -c
+deny	nix develop .#x --command glab mr merge 3	inside nix develop --command
+deny	timeout 60 glab mr merge 1	behind timeout
+deny	echo $(glab mr merge 1)	inside a command substitution
+allow	glab mr create --fill	opening the merge request
+allow	glab mr view 3	reading the merge request
+allow	glab mr view 3 --comments	reading its comments
+allow	glab mr list	listing merge requests
+allow	glab mr diff 3	reading the diff
+allow	glab mr note list 3	reading the discussions
+allow	glab mr update 3 --title x --ready	editing its own merge request
+allow	glab mr rebase 3	rebasing its own branch's merge request
+allow	glab ci status --live	watching the pipeline
+allow	glab ci status --wait	waiting for the pipeline
+allow	glab ci get --merge-request 3 --with-job-details	reading the jobs
+allow	glab ci trace 9	reading a job's log
+allow	glab ci retry 9	re-running a flake
+allow	glab auth status	reading who is signed in
+allow	glab api projects/1/merge_requests/7/notes --paginate	reading notes
+allow	glab api projects/1/merge_requests/7/discussions	reading discussions
+allow	glab api -X GET projects/1/merge_requests/7/discussions -F per_page=100	reading discussions with a query parameter
+allow	glab api projects/1/merge_requests/7	reading the merge request
+allow	glab api -X PUT projects/1/merge_requests/7 -f title=x	editing the title

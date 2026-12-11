@@ -215,6 +215,59 @@ Then:
 
 The fake `glab` answers `glab api` from files named after the method and path, so each test writes the REST objects it needs. Its objects start from shapes captured once from gitlab.com with the live account and committed as fixtures; `GITLAB_TOKEN` and anything personal are stripped before committing. A self-managed and an old-server variant are hand-edited copies. The policy gets table tests. The app gets snapshot scenes for every GitLab state. Real timing and real GitLab behaviour are checked by the live test and the by-hand pass.
 
+
+## P2 implementation notes (2026-12-11)
+
+The phase 27 `Repo` contract has no fields for `issues_enabled` or
+`only_allow_merge_if_pipeline_succeeds`. P2 preserves that contract and reads
+required-pipeline policy on demand rather than adding a core or protocol type.
+REST pagination fails explicitly on a repeated page or after 100 pages.
+The existing lane wrapper spans a fetch operation; several GitLab operations
+make multiple sequential REST calls within that lane.
+
+The ignored live test and its recipe are present; the P2 builder does not run
+live writes. Integration owns the live test, shared gates and by-hand pass.
+
+
+Public read-only fixtures cover draft status, jobs, bridges (empty), discussions
+(non-resolvable), approvals, deployments and an environment. Missing transitions,
+positional discussions and nonempty bridges are synthesized, with provenance in
+`apps/ensemblr/crates/ensemblr-daemon/tests/fixtures/gitlab/README.md`.
+P3's issue-source dispatch has now landed: `SourceRequest::Issue` produces
+`Tracker::Gitlab`, which the existing close-out selector routes to the GitLab
+closer. No additional Rust wiring is needed. P2 tests the closer's REST behavior
+directly; the combined issue-source scenario remains for integration testing.
+
+The shared GitLab review fixture is included locally by `tests/review_pr.rs`
+and `tests/review_closeout.rs`, reusing their existing review helper. It is not
+a global module in `tests/support/mod.rs`; that would load the same helper twice
+and fail Clippy's duplicate-module check.
+
+P2's core tests (522) and both crates' Clippy checks pass. The daemon's full
+run had 1,539 passes and five failures; both P2 fixture failures pass after
+correction. Two unrelated failures pass serially; Linear's existing
+`a_graphql_error_on_delta_page_two_preserves_the_cache_and_watermark` still
+fails at `integrations/linear/tests/audit.rs:304` and remains for integration.
+P2's report records every queue job and its result.
+
+## P3 implementation notes (2026-12-11)
+
+The outside-review daemon and CLI paths now dispatch GitLab clone, issue sources, Backlog, Quick start, avatars, branch usernames, Setup and Fleet credential transfer through glab. The minimum is 1.122.0, pinned from its release notes. The observed authentication JSON is a hosts array; failed accounts are excluded.
+
+macOS offers Homebrew or the installation page; no archive installer is enabled because a release binary’s signing Team ID was not independently verified. Real read-only token lookups were compared in memory. Live import was not attempted because the builder’s brief forbids sign-in changes. Explicit Check again handles git identity after a terminal sign-in; passive startup never writes identity.
+
+Avatar caching lacks single-flight and retry backoff, recorded at its `shortcut:` marker. Lists retain the existing dialog bounds (1000 repositories/namespaces, 200 merge requests, 100 issues). P3’s targeted daemon and CLI nextest/clippy jobs are recorded in its `.context/gitlab/reports/p3.md`; full gates and live flows remain the integration step’s responsibility.
+
+## P4 implementation notes (2026-12-11)
+
+Policy and agent text for `glab`, and the Continue and branch notes. The choices are logged in `ASSUMPTIONS.md` (2026-12-11, phase 28, P4).
+
+- **Deviations from the plan:**
+  - `mr update --auto-merge` doesn't exist in glab 1.133; the AFK rule stays as a guard for a later release.
+  - `glab api` on variables and token paths, and `glab ci get --with-variables`, are refused too; AFK also refuses `variable *`, `config get token` and `--show-token`.
+  - `mr unapprove` and `mr delete` join AFK's list.
+- **Added by the user (ADR 0243):** the per-turn brief tells a Session when Continue moved its Workspace onto a successor branch, and every turn the worktree's `HEAD` is on another branch than the Workspace's Owned branch. `BriefFacts` gains `continued` and `mismatch`; no core, protocol or event type changes.
+
 ## Deviations from this plan (package 5, the app)
 
 All logged in `ASSUMPTIONS.md` (2026-12-11, phase 28):

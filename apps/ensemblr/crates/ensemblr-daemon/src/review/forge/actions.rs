@@ -30,9 +30,12 @@ struct PromptRepository {
 }
 
 impl PromptRepository {
-    /// Its path, `owner/name`.
+    /// Returns the repository argument: a GitHub slug or a GitLab web URL.
     fn slug(&self) -> &str {
-        &self.forge.path
+        match self.forge.forge {
+            Forge::Github => &self.forge.path,
+            Forge::Gitlab => &self.forge.web_url,
+        }
     }
 }
 
@@ -110,9 +113,7 @@ pub(in crate::review) async fn send(
 /// Selects the pull request repository for `facts` using `shared`. A failed
 /// metadata lookup keeps the remote slug and its github.com URL.
 async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<PromptRepository> {
-    let asked = refresh::forge_of(shared, facts)
-        .await
-        .filter(|forge| forge.forge == Forge::Github)?;
+    let asked = refresh::forge_of(shared, facts).await?;
     Some(match refresh::repo_for(shared, facts, Some(&asked)).await {
         Ok(repo) => PromptRepository { forge: repo.forge },
         Err(_) => PromptRepository { forge: asked },
@@ -144,7 +145,13 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
         repository: repository.as_ref().map(PromptRepository::slug),
         pr: pr.as_ref(),
     };
-    prompts::compose(action, &context)
+    prompts::compose_for_forge(
+        action,
+        &context,
+        repository
+            .as_ref()
+            .map_or(Forge::Github, |repo| repo.forge.forge),
+    )
 }
 
 /// A new Session for `action`, as `id` when the app named one: the Review

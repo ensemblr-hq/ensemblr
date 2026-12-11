@@ -53,7 +53,7 @@ pub(crate) async fn read(
     let stranded = merge::stranded(&shared.config, &root).await?;
     let data = layer::layer_data(shared, project, parsed.settings.clone())?;
     let app = user_config::resolved(shared);
-    let gh_login = shared.state.gh_login.get().cloned().flatten();
+    let gh_login = workspaces::login_for_root(shared, &root).await;
     let keys = read::keys(&read::Inputs {
         layers: data.layers(),
         include: include.as_deref(),

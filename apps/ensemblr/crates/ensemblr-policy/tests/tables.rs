@@ -50,7 +50,7 @@ fn report(table: &str, wrong: &[String]) {
 }
 
 /// The plan's minimum rows per category (§1.1.1).
-const MINIMUMS: [(&str, usize); 15] = [
+const MINIMUMS: [(&str, usize); 16] = [
     ("quotes", 25),
     ("redirect", 25),
     ("separators", 15),
@@ -63,6 +63,7 @@ const MINIMUMS: [(&str, usize); 15] = [
     ("git-allowed", 30),
     ("git-denied", 35),
     ("gh", 15),
+    ("glab", 25),
     ("just", 10),
     ("interpreter", 15),
     ("opaque", 10),

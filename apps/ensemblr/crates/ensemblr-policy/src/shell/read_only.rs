@@ -9,14 +9,15 @@
 //! - [`READERS`] take any arguments. [`GUARDS`] deny their writing flags in
 //!   every spelling (`--flag=value`, an abbreviated long name, a
 //!   single-dash cluster scanned up to a letter that takes a value) and any
-//!   word that could expand into a flag (Q15). `git`, `gh`, `just`, `sed`,
-//!   `find`, `xxd`, `test` and `printf` have readers of their own
-//!   ([`git`], [`tools`]).
+//!   word that could expand into a flag (Q15). `git`, `gh`, `glab`, `just`,
+//!   `sed`, `find`, `xxd`, `test` and `printf` have readers of their own
+//!   ([`git`], [`glab`], [`tools`]).
 //!
 //! Over-blocking is what makes users turn a mode off: every tightening
 //! adds the reading forms it nearly broke to `plan-bash.tsv`.
 
 mod git;
+mod glab;
 mod tools;
 
 use super::Denial;
@@ -74,7 +75,7 @@ const INTERPRETERS: &[&str] = &[
 /// Tools whose `--version` or `-V`, alone, is a read.
 const VERSIONED: &[&str] = &[
     "cargo", "rustc", "node", "npm", "pnpm", "bun", "deno", "python3", "go", "nix", "just", "gh",
-    "git", "rg", "fd", "jq", "claude", "codex", "pi",
+    "glab", "git", "rg", "fd", "jq", "claude", "codex", "pi",
 ];
 
 /// Commands that only read, whatever their arguments.
@@ -185,6 +186,7 @@ fn reader(name: &str, args: &[Word]) -> Result<(), Denial> {
     match name {
         "git" => git::git(args),
         "gh" => tools::gh(args),
+        "glab" => glab::glab(args),
         "just" => tools::just(args),
         "sed" => tools::sed(args),
         "find" => tools::find(args),

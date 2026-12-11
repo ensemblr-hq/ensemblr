@@ -35,6 +35,15 @@ impl Hosts {
             .collect()
     }
 
+    /// Returns the last host/account read for diagnostics and per-host setup.
+    /// No credentials are kept in these entries.
+    pub(crate) fn accounts(&self) -> Vec<GlabHost> {
+        self.accounts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Replaces the accounts with `accounts`.
     pub(crate) fn set(&self, accounts: Vec<GlabHost>) {
         *self

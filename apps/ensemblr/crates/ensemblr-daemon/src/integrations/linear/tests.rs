@@ -664,6 +664,8 @@ fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
         restored: None,
         worktree: WorktreeBrief::default(),
         forge: None,
+        continued: None,
+        mismatch: None,
     }
 }
 

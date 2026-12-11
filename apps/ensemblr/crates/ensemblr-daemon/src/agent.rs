@@ -16,7 +16,7 @@ use ensemblr_protocol::{AgentRequest, AgentResponse, Failure, RequestId, Respons
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::sessions::modes::Modes;
 use crate::shared::Shared;
-use crate::{checkpoints, compute_queue, links, plans, power, sessions};
+use crate::{checkpoints, compute_queue, continued, links, plans, power, sessions};
 
 /// What phase 11's parts keep while the daemon runs, each its owner's.
 #[derive(Debug, Default)]
@@ -34,6 +34,8 @@ pub(crate) struct Agent {
     pub(crate) links: links::Links,
     /// What restores left for the next turns to say (C).
     pub(crate) checkpoints: checkpoints::Checkpoints,
+    /// What Continue left for the next turns to say (ADR 0243).
+    pub(crate) continued: continued::Continued,
 }
 
 /// The answer to `request`, but `subscribe_queue`, which the connection's

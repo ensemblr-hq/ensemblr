@@ -9,6 +9,13 @@
 )]
 #[path = "support/review.rs"]
 mod review_support;
+
+#[allow(
+    dead_code,
+    reason = "each review test binary uses different fixture operations"
+)]
+#[path = "support/gitlab_review.rs"]
+mod gitlab_review;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -499,4 +506,223 @@ async fn a_retarget_github_refuses_leaves_the_base_as_it_was() {
     );
     assert_eq!(summary(&daemon, workspace).await.base, before);
     assert_eq!(events(&fixture, "base_changed"), 0);
+}
+
+#[tokio::test]
+async fn both_forges_link_once_and_reject_a_stale_merge_head() {
+    use gitlab_review::CASES;
+    for case in CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+        let head = commit(&worktree, "login.rs");
+        review(
+            &daemon,
+            ReviewRequest::Push {
+                workspace: created.id,
+            },
+        )
+        .await
+        .unwrap();
+        case.request(&fixture, created.branch.as_str(), &head, false, false);
+        for _ in 0..2 {
+            ask(
+                &daemon,
+                ReviewRequest::RefreshPullRequest {
+                    workspace: created.id,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(
+            summary(&daemon, created.id).await.pr,
+            Some(PrPill::Ready),
+            "{case:?}"
+        );
+        assert_eq!(events(&fixture, "pull_request_linked"), 1, "{case:?}");
+        let stale = CommitId::from_bytes([9; 20]);
+        let answer = review(
+            &daemon,
+            ReviewRequest::MergePullRequest {
+                workspace: created.id,
+                method: MergeMethod::Squash,
+                override_checks: false,
+                expected_head: stale,
+            },
+        )
+        .await;
+        assert!(
+            matches!(answer, Err(Failure::Review(ReviewFailure::HeadMoved { expected, .. })) if expected == stale),
+            "{case:?}: {answer:?}"
+        );
+        assert!(!case.merge_called(&fixture), "{case:?}");
+    }
+}
+
+#[tokio::test]
+async fn both_forges_keep_drafts_unmergeable_and_retarget_by_bare_branch() {
+    use gitlab_review::CASES;
+    for case in CASES {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+        let head = commit(&worktree, "login.rs");
+        review(
+            &daemon,
+            ReviewRequest::Push {
+                workspace: created.id,
+            },
+        )
+        .await
+        .unwrap();
+        case.request(&fixture, created.branch.as_str(), &head, true, false);
+        let workspace = created.id;
+        let Ok(ReviewResponse::MergePreview { preview }) =
+            review(&daemon, ReviewRequest::PreviewMerge { workspace }).await
+        else {
+            panic!("{case:?}: no preview")
+        };
+        assert_eq!(preview.state, PrState::Draft, "{case:?}");
+        assert!(preview.blockers.contains(&Blocker::Draft), "{case:?}");
+        let refused = review(
+            &daemon,
+            ReviewRequest::MergePullRequest {
+                workspace,
+                method: MergeMethod::Squash,
+                override_checks: false,
+                expected_head: CommitId::from_str(&head).unwrap(),
+            },
+        )
+        .await;
+        assert_eq!(
+            refused,
+            Err(Failure::Review(ReviewFailure::PullRequestIsDraft)),
+            "{case:?}"
+        );
+        assert!(!case.merge_called(&fixture));
+        assert_eq!(
+            set_base(&daemon, workspace, "origin/feature").await,
+            Ok(Some("origin/feature".to_owned())),
+            "{case:?}"
+        );
+        let calls = case.log(&fixture);
+        if case == gitlab_review::Case::Github {
+            assert!(calls.contains("--base feature"), "{calls}");
+        } else {
+            assert!(!preview.override_available);
+            assert!(preview.merge_policy.is_some());
+            assert!(calls.contains("target_branch=feature"), "{calls}");
+            let (host, _) = case.address();
+            assert!(calls.contains(&format!("--hostname {host}")), "{calls}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn gitlab_jobs_and_unresolved_discussions_reach_the_review() {
+    use gitlab_review::Case;
+    use serde_json::json;
+    for case in [Case::Gitlab, Case::SelfManaged, Case::OldServer] {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+        let head = commit(&worktree, "login.rs");
+        review(
+            &daemon,
+            ReviewRequest::Push {
+                workspace: created.id,
+            },
+        )
+        .await
+        .unwrap();
+        case.request(&fixture, created.branch.as_str(), &head, false, false);
+        case.api(&fixture, "GET", "projects/42/merge_requests/7/discussions", &json!([
+            {"id":"unresolved","notes":[{"id":11,"system":false,"resolvable":true,"resolved":false,"body":"Rename this.","author":{"username":"reviewer"},"created_at":"2026-10-20T09:12:44Z","position":{"new_path":"login.rs","new_line":1,"head_sha":head}}]},
+            {"id":"resolved","notes":[{"id":12,"system":false,"resolvable":true,"resolved":true,"body":"Done.","author":{"username":"reviewer"},"created_at":"2026-10-20T09:12:44Z","position":{"old_path":"login.rs","old_line":1,"head_sha":head}}]},
+            {"id":"system","notes":[{"id":13,"system":true,"body":"changed title"}]}
+        ]));
+        let workspace = created.id;
+        for (status, allowed, expected) in [
+            ("failed", false, PrPill::Failing),
+            ("running", false, PrPill::Checking),
+            ("failed", true, PrPill::Ready),
+            ("manual", false, PrPill::Ready),
+        ] {
+            case.api(&fixture, "GET", "projects/42/pipelines/99/jobs", &json!([{"id":1,"name":"test","stage":"test","status":status,"allow_failure":allowed,"web_url":"https://ci/test"}]));
+            ask(&daemon, ReviewRequest::RefreshPullRequest { workspace })
+                .await
+                .unwrap();
+            assert_eq!(
+                summary(&daemon, workspace).await.pr,
+                Some(expected),
+                "{case:?}: {status}, allow_failure={allowed}"
+            );
+        }
+        let answer = review(
+            &daemon,
+            ReviewRequest::RenderDocuments {
+                workspace,
+                selection: DocumentSelection::AllUnresolved,
+            },
+        )
+        .await
+        .unwrap();
+        let ReviewResponse::Documents { documents, .. } = answer else {
+            panic!("{case:?}: no documents")
+        };
+        assert_eq!(documents.len(), 1, "{case:?}");
+        assert!(documents[0].markdown.contains("Rename this."));
+        assert!(!documents[0].markdown.contains("changed title"));
+    }
+}
+
+#[tokio::test]
+async fn gitlab_merge_trains_report_queued_and_pin_the_previewed_head() {
+    use gitlab_review::Case;
+    use serde_json::json;
+    let case = Case::SelfManaged;
+    let fixture = Fixture::new();
+    let daemon = case.open(&fixture);
+    let project = json!({"id":42,"path_with_namespace":"a/b/c","web_url":"https://git.example.test/a/b/c","merge_method":"merge","squash_option":"default_on","issues_enabled":true,"only_allow_merge_if_pipeline_succeeds":false,"merge_trains_enabled":true});
+    for path in ["projects/a%2Fb%2Fc", "projects/42"] {
+        case.api(&fixture, "GET", path, &project);
+    }
+    let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let head = commit(&worktree, "login.rs");
+    review(
+        &daemon,
+        ReviewRequest::Push {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    case.request(&fixture, created.branch.as_str(), &head, false, false);
+    case.api(
+        &fixture,
+        "PUT",
+        "projects/42/merge_requests/7/merge",
+        &case.snapshot(created.branch.as_str(), &head, false, false),
+    );
+    let merged = review(
+        &daemon,
+        ReviewRequest::MergePullRequest {
+            workspace: created.id,
+            method: MergeMethod::Squash,
+            override_checks: false,
+            expected_head: CommitId::from_str(&head).unwrap(),
+        },
+    )
+    .await;
+    assert_eq!(
+        merged,
+        Ok(ReviewResponse::Merged {
+            outcome: MergeOutcome::Queued { number: 7 }
+        })
+    );
+    let calls = case.log(&fixture);
+    assert!(calls.contains(&format!("sha={head}")), "{calls}");
+    assert!(calls.contains("auto_merge=false"), "{calls}");
+    assert!(!calls.contains("should_remove_source_branch"), "{calls}");
 }

@@ -546,3 +546,100 @@ deny	git stash show --output=src/main.rs	git-denied: stash show --output writes 
 deny	git stash list --ext-diff	git-denied: stash list --ext-diff runs a program
 deny	git --git-dir=vendor/x status	git-denied: --git-dir opens a repository whose configuration may run programs
 deny	git --work-tree x status	git-denied: --work-tree
+allow	glab mr view 12	glab: mr view
+allow	glab mr view 12 --comments	glab: mr view --comments
+allow	glab mr view 12 --output json	glab: mr view --output json
+allow	glab mr view --web 12	glab: mr view --web opens the page
+allow	glab mr show 12	glab: show is mr view
+allow	glab mr list --reviewer @me	glab: mr list
+allow	glab mr ls -R g/s/p	glab: ls is mr list, a nested group
+allow	glab mr diff 12	glab: mr diff
+allow	glab mr diff 12 --raw	glab: mr diff --raw
+allow	glab mr approvers 12	glab: mr approvers
+allow	glab issue view 5 --comments	glab: issue view
+allow	glab issue list -P 5	glab: issue list
+allow	glab issue show 4	glab: show is issue view
+allow	glab ci status	glab: ci status
+allow	glab ci status --live	glab: ci status --live
+allow	glab ci status --wait --branch main	glab: ci status --wait
+allow	glab ci get --merge-request 12 --output json --with-job-details	glab: ci get
+allow	glab ci list --status failed	glab: ci list
+allow	glab ci trace 123	glab: ci trace
+allow	glab pipeline status	glab: the deprecated pipeline name still reads
+allow	glab pipe get	glab: the deprecated pipe name still reads
+allow	glab repo view	glab: repo view
+allow	glab release list	glab: release list
+allow	glab release view v1.2.0	glab: release view
+allow	glab auth status	glab: auth status
+allow	glab auth status --hostname git.example.test --output json	glab: auth status for a host
+allow	glab version	glab: the version
+allow	glab --version	glab: the version flag
+allow	glab -R g/p mr view 3	glab: the repo flag before the group
+allow	glab mr view 3 --repo https://git.example.test/g/s/p	glab: a repo URL
+allow	glab api projects/:fullpath/merge_requests/1/discussions --paginate	glab: api GETs by default
+allow	glab api -X GET projects/:id/merge_requests -F state=opened -F per_page=100	glab: api -X GET takes fields as query parameters
+allow	glab api --method=get projects/g%2Fs%2Fp/issues	glab: GET in any case
+allow	glab api --hostname git.example.test projects/1/pipelines/5/jobs -H 'Accept: application/json' -i	glab: api flags with values
+allow	glab api projects/1 --output ndjson --silent	glab: api --output and --silent
+deny	glab mr merge 12	glab: mr merge
+deny	glab mr accept 12	glab: accept is mr merge
+deny	glab mr merge 12 --squash --yes	glab: mr merge --squash
+deny	glab mr approve 12	glab: mr approve
+deny	glab mr revoke 12	glab: mr revoke
+deny	glab mr note 12 -m done	glab: mr note comments
+deny	glab mr comment 12 -m done	glab: comment is mr note
+deny	glab mr note list 12	glab: mr note list is not on the reading list
+deny	glab mr close 12	glab: mr close
+deny	glab mr reopen 12	glab: mr reopen
+deny	glab mr delete 12	glab: mr delete
+deny	glab mr checkout 12	glab: mr checkout switches the worktree's branch
+deny	glab mr create --fill	glab: mr create
+deny	glab mr update 12 --title x	glab: mr update
+deny	glab mr rebase 12	glab: mr rebase rewrites the source branch
+deny	glab mr -m view merge 12	glab: a flag before the subcommand hides merge
+deny	glab -b mr view merge 12	glab: a flag before the group
+deny	glab issue create --title x	glab: issue create
+deny	glab issue note 5 -m x	glab: issue note
+deny	glab issue close 5	glab: issue close
+deny	glab ci view	glab: ci view runs, retries and cancels jobs
+deny	glab pipeline view	glab: the deprecated name of ci view
+deny	glab ci retry 123	glab: ci retry
+deny	glab ci run	glab: ci run
+deny	glab ci cancel pipeline 5	glab: ci cancel
+deny	glab ci delete 5	glab: ci delete
+deny	glab ci trigger 12	glab: ci trigger
+deny	glab ci get --with-variables	glab: ci get prints the pipeline's variables
+deny	glab ci get --with-variables=true	glab: ci get --with-variables with a value
+deny	glab variable list	glab: variable list prints values
+deny	glab variable get API_KEY	glab: variable get
+deny	glab variable export	glab: variable export
+deny	glab variable set A b	glab: variable set
+deny	glab config get token	glab: config get token
+deny	glab config get editor	glab: config get is not on the reading list
+deny	glab config set browser firefox	glab: config set
+deny	glab auth status --show-token	glab: prints the token
+deny	glab auth status -t	glab: -t prints the token
+deny	glab auth status -at	glab: -t in a cluster
+deny	glab auth status --show-token=true	glab: --show-token with a value
+deny	glab auth login --stdin	glab: auth login
+deny	glab repo clone g/p	glab: repo clone
+deny	glab repo delete g/p	glab: repo delete
+deny	glab release create v1	glab: release create
+deny	glab release download v1	glab: release download writes files
+deny	glab api -X POST projects/1/issues	glab: api -X POST
+deny	glab api -XPUT projects/1/merge_requests/7/merge	glab: api -X attached
+deny	glab api --method PATCH projects/1	glab: api --method PATCH
+deny	glab api --hostname h -X DELETE projects/1/merge_requests/7	glab: a method after a value flag
+deny	glab api -f title=x projects/1/issues	glab: api -f makes a POST
+deny	glab api -F title=x projects/1/issues	glab: api -F makes a POST
+deny	glab api --raw-field a=b projects/1	glab: api --raw-field makes a POST
+deny	glab api --field a=b projects/1	glab: api --field makes a POST
+deny	glab api --input body.json projects/1/issues	glab: api --input
+deny	glab api -X GET --input body.json projects/1	glab: api --input sends a body even with GET
+deny	glab api --form file=@x projects/1/wikis/attachments	glab: api --form
+deny	glab api graphql -f query='query { currentUser { id } }'	glab: api graphql with a field is a POST
+deny	glab api -X GET graphql -f query='mutation { x }'	glab: a GraphQL field even with GET
+deny	glab api projects/1/variables	glab: api on variables prints secrets
+deny	glab api groups/9/variables --paginate	glab: api on a group's variables
+deny	glab api projects/1/access_tokens	glab: api on access tokens
+deny	glab api projects/1/pipelines/5/variables	glab: api on a pipeline's variables

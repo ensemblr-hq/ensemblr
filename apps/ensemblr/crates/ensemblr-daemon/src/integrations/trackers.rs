@@ -22,6 +22,7 @@
 mod backlog;
 mod feed;
 mod github;
+mod gitlab;
 mod seed;
 mod store;
 
@@ -54,6 +55,16 @@ pub(crate) fn has_github_issue(
     store::has_github_issue(shared, project, repo, number)
 }
 
+/// Returns whether `project`'s cache authorized the GitLab issue at `repo` and `number`.
+pub(crate) fn has_gitlab_issue(
+    shared: &Shared,
+    project: ProjectId,
+    repo: &str,
+    number: u64,
+) -> bool {
+    store::has_gitlab_issue(shared, project, repo, number)
+}
+
 /// How old a source may be, in ms, before a subscription asks it again.
 const STALE_MS: i64 = 5 * 60 * 1000;
 
@@ -71,6 +82,8 @@ pub(crate) struct Trackers {
     /// The repository each Project's GitHub source asked last; `None`
     /// when it has none.
     repos: Mutex<HashMap<ProjectId, Option<String>>>,
+    /// The forge of the selected remote, keyed by Project.
+    forges: Mutex<HashMap<ProjectId, ensemblr_core::forge::Forge>>,
     /// The ambiguous team keys already said this run, per Project.
     said: Mutex<HashSet<(ProjectId, String)>>,
 }
