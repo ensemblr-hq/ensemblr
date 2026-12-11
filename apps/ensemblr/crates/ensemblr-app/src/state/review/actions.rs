@@ -186,7 +186,10 @@ impl ReviewState {
     ) {
         let (session, claimed) = self.action_target(cx);
         let new_id = claimed.map(|(_, _, id)| id);
-        let asked = said::asked(&action);
+        let asked = said::asked(
+            &action,
+            crate::model::review::checks::forge_of(self.shown.checks.as_deref()),
+        );
         self.run_settled(
             move |client, workspace| async move {
                 client.send_action(workspace, session, new_id, action).await

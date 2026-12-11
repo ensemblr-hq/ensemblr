@@ -118,8 +118,13 @@ pub(crate) const TO_CHAT: Msg = msg("review-surface-to-chat");
 pub(crate) const OPEN_DIFF: Msg = msg("review-surface-open-diff");
 /// Gone.
 pub(crate) const DELETE: Msg = msg("review-surface-delete");
-/// On GitHub.
-pub(crate) const ON_GITHUB: Msg = msg("review-surface-on-github");
+/// Open a thread on its forge.
+pub(crate) fn on_forge(forge: Option<ensemblr_core::forge::Forge>) -> String {
+    tr_with(
+        "review-surface-on-forge",
+        &[crate::strings::forge::forge_arg(forge)],
+    )
+}
 /// A resolved thread, collapsed.
 pub(crate) fn resolved(by: &str) -> String {
     tr_with("review-surface-resolved-by", &[("by", by.into())])

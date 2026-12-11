@@ -1,16 +1,40 @@
 //! The merge and discard dialogs, and what a merge did.
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::merge::{
     BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome,
+    ProjectMergeMethod,
 };
 use ensemblr_lang::Msg;
 
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
 /// The merge dialog's title.
-pub(crate) fn merge_title(number: u64) -> String {
-    tr_with("review-dialogs-merge-title", &[("number", number.into())])
+pub(crate) fn merge_title(number: u64, forge: Option<Forge>) -> String {
+    tr_with(
+        "review-dialogs-merge-title",
+        &[forge_arg(forge), ("number", number.into())],
+    )
 }
+
+/// The line that names a GitLab project's merge method, which no
+/// per-merge choice changes.
+pub(crate) fn gitlab_method(method: ProjectMergeMethod) -> String {
+    let key = match method {
+        ProjectMergeMethod::MergeCommit => "merge-commit",
+        ProjectMergeMethod::SemiLinear => "semi-linear",
+        ProjectMergeMethod::FastForward => "fast-forward",
+    };
+    tr_with("review-dialogs-gitlab-method", &[("method", key.into())])
+}
+
+/// The squash toggle's label.
+pub(crate) const SQUASH: Msg = msg("review-dialogs-squash");
+/// Beside the squash toggle when the project always squashes.
+pub(crate) const SQUASH_ALWAYS: Msg = msg("review-dialogs-squash-always");
+/// Beside the squash toggle when the project never squashes.
+pub(crate) const SQUASH_NEVER: Msg = msg("review-dialogs-squash-never");
 
 /// A merge method.
 pub(crate) fn method(method: MergeMethod) -> &'static str {
@@ -54,8 +78,8 @@ pub(crate) fn todos(count: u32) -> String {
     }
 }
 
-/// What stands in the way.
-pub(crate) fn blocker(blocker: &Blocker) -> String {
+/// What stands in the way, in the words of `forge`.
+pub(crate) fn blocker(blocker: &Blocker, forge: Option<Forge>) -> String {
     match blocker {
         Blocker::Draft => tr("review-dialogs-blocker-draft").to_owned(),
         Blocker::ChecksFailing { names } => tr_with(
@@ -66,7 +90,7 @@ pub(crate) fn blocker(blocker: &Blocker) -> String {
             "review-dialogs-blocker-checks-pending",
             &[("count", (*count).into())],
         ),
-        Blocker::Conflicts => tr("review-dialogs-blocker-conflicts").to_owned(),
+        Blocker::Conflicts => tr_with("review-dialogs-blocker-conflicts", &[forge_arg(forge)]),
         Blocker::NotOpen => tr("review-dialogs-blocker-not-open").to_owned(),
     }
 }
@@ -110,7 +134,7 @@ pub(crate) fn archive(archive: bool) -> &'static str {
     }
 }
 
-/// The override, with its warning.
+/// The override, with its warning: GitHub's.
 pub(crate) const OVERRIDE: Msg = msg("review-dialogs-override");
 /// The buttons.
 pub(crate) const CANCEL: Msg = msg("review-dialogs-cancel");
@@ -121,15 +145,24 @@ pub(crate) const MERGING: Msg = msg("review-dialogs-merging");
 
 /// The discard confirm while the discard runs.
 pub(crate) const DISCARDING: Msg = msg("review-dialogs-discarding");
-/// The summary is on its way.
-pub(crate) const PREPARING: Msg = msg("review-dialogs-preparing");
+/// The summary is on its way, asked of `forge`.
+pub(crate) fn preparing(forge: Option<Forge>) -> String {
+    tr_with("review-dialogs-preparing", &[forge_arg(forge)])
+}
 
-/// What a merge did, in its toast.
+/// What a merge did, in its toast, where the forge isn't known: the
+/// snapshots' and tests' way.
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn merged(outcome: &MergeOutcome) -> String {
+    merged_on(outcome, None)
+}
+
+/// What a merge did, in its toast, in the words of `forge`.
+pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String {
     match outcome {
         MergeOutcome::Queued { number } => tr_with(
             "review-dialogs-merged-queued",
-            &[("number", (*number).into())],
+            &[forge_arg(forge), ("number", (*number).into())],
         ),
         MergeOutcome::Merged {
             number,
@@ -139,7 +172,7 @@ pub(crate) fn merged(outcome: &MergeOutcome) -> String {
         } => {
             let mut said = vec![tr_with(
                 "review-dialogs-merged",
-                &[("number", (*number).into())],
+                &[forge_arg(forge), ("number", (*number).into())],
             )];
             said.extend(issue_said(*issue).map(str::to_owned));
             said.extend(base_said(base));

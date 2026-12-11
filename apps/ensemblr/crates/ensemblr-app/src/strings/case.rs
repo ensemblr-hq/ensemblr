@@ -100,7 +100,8 @@ fn menu_labels() -> Vec<String> {
             text(surface::COPY_LINE),
             text(surface::COPY_HUNK),
             text(trackers::OPEN_IN_LINEAR),
-            text(trackers::OPEN_IN_GITHUB),
+            text(trackers::open_in_forge(ensemblr_core::integrations::IssueSource::Github)),
+            text(trackers::open_in_forge(ensemblr_core::integrations::IssueSource::Gitlab)),
             text(trackers::CREATE_WORKSPACE),
             text(trackers::DISMISS),
             text(trackers::ANYONE),
@@ -109,11 +110,12 @@ fn menu_labels() -> Vec<String> {
             text(trackers::sort(Sort::Priority)),
             text(super::review::MENU_PULL_REQUEST),
             text(super::review::KEEP_OPEN),
-            text(super::review::checks::SHORT_UPDATE_PR),
+            text(super::review::checks::short_update_pr(None)),
             text(super::review::checks::menu_row(
                 crate::model::review::checks::Extra::Run(
                     crate::command::review::ReviewCommand::CreateDraftPr,
                 ),
+                None,
             )),
             // An Environment's ⋯ menu in Settings.
             text(super::environments::SHOW_LOG),

@@ -3,7 +3,9 @@
 //! draft, a closed pull request or a conflict can't be overridden; failing
 //! or running checks can, with `--admin`, where the repository lets it.
 
-use ensemblr_core::review::merge::{Blocker, MergeMethod, MergePreview};
+use ensemblr_core::review::merge::{
+    Blocker, GitlabMergePolicy, MergeMethod, MergePreview, SquashOption,
+};
 
 /// Whether Merge can be pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +39,7 @@ pub(crate) fn confirm(preview: &MergePreview, ticked: bool) -> Confirm {
     let refusal = preview
         .blockers
         .iter()
-        .find(|blocker| !overridable(blocker));
+        .find(|blocker| !overridable(blocker) || !preview.override_available);
     if let Some(blocker) = refusal {
         return Confirm::Refused(blocker.clone());
     }
@@ -57,13 +59,61 @@ const fn overridable(blocker: &Blocker) -> bool {
 }
 
 /// The methods the dialog offers, the repository's default first; squash
-/// when the repository said nothing.
+/// when the repository said nothing. A GitLab project's method is its
+/// settings', never picked per merge, and GitLab has no rebase merge: the
+/// list there holds squash or a merge commit, which the squash toggle picks
+/// between.
 pub(crate) fn methods(preview: &MergePreview) -> Vec<MergeMethod> {
-    if preview.methods.is_empty() {
+    let listed: Vec<MergeMethod> = preview
+        .methods
+        .iter()
+        .copied()
+        .filter(|method| preview.merge_policy.is_none() || *method != MergeMethod::Rebase)
+        .collect();
+    if listed.is_empty() {
         vec![MergeMethod::default()]
     } else {
-        preview.methods.clone()
+        listed
     }
+}
+
+/// The squash toggle a GitLab project's setting leaves the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Squash {
+    /// The toggle's initial position: on squashes the commits into one.
+    pub(crate) on: bool,
+    /// The project's setting fixes it: the toggle shows but can't move.
+    pub(crate) locked: bool,
+}
+
+/// The squash toggle `policy` allows: always squashes is on and locked,
+/// never squashes is off and locked, and the two defaults are free to move.
+pub(crate) const fn squash(policy: GitlabMergePolicy) -> Squash {
+    match policy.squash {
+        SquashOption::Always => Squash { on: true, locked: true },
+        SquashOption::Never => Squash { on: false, locked: true },
+        SquashOption::DefaultOn => Squash { on: true, locked: false },
+        SquashOption::DefaultOff => Squash { on: false, locked: false },
+    }
+}
+
+/// The method `squash` sends: squash when the toggle is on, a merge commit
+/// when it is off, the project's own method applying either way.
+pub(crate) const fn method_for(squash: bool) -> MergeMethod {
+    if squash {
+        MergeMethod::Squash
+    } else {
+        MergeMethod::Merge
+    }
+}
+
+/// The method the dialog starts on for `preview`: GitLab's follows the
+/// squash toggle's initial position, GitHub's is the repository's default.
+pub(crate) fn initial_method(preview: &MergePreview) -> MergeMethod {
+    preview.merge_policy.map_or_else(
+        || methods(preview).first().copied().unwrap_or_default(),
+        |policy| method_for(squash(policy).on),
+    )
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -130,8 +180,21 @@ pub(crate) mod testing {
             methods: vec![MergeMethod::Squash, MergeMethod::Merge, MergeMethod::Rebase],
             unmerged_worktrees: 0,
             merge_policy: None,
-            override_available: false,
+            override_available: true,
         }
+    }
+
+    /// The preview of merge request !482 on GitLab with `blockers`, under
+    /// `policy`: no override of blocking checks.
+    pub(crate) fn gitlab_preview(
+        blockers: Vec<Blocker>,
+        policy: ensemblr_core::review::merge::GitlabMergePolicy,
+    ) -> MergePreview {
+        let mut preview = preview(blockers);
+        preview.methods = vec![MergeMethod::Squash, MergeMethod::Merge];
+        preview.merge_policy = Some(policy);
+        preview.override_available = false;
+        preview
     }
 }
 
@@ -176,5 +239,68 @@ mod tests {
         let mut quiet = preview(Vec::new());
         quiet.methods.clear();
         assert_eq!(methods(&quiet), [MergeMethod::Squash]);
+    }
+
+    use ensemblr_core::review::merge::{GitlabMergePolicy, ProjectMergeMethod, SquashOption};
+
+    use super::testing::gitlab_preview;
+    use super::{initial_method, squash};
+
+    fn policy(squash: SquashOption) -> GitlabMergePolicy {
+        GitlabMergePolicy {
+            method: ProjectMergeMethod::FastForward,
+            squash,
+        }
+    }
+
+    #[test]
+    fn a_project_that_always_squashes_shows_the_toggle_on_and_locked() {
+        let toggle = squash(policy(SquashOption::Always));
+        assert!(toggle.on && toggle.locked);
+        assert_eq!(
+            initial_method(&gitlab_preview(Vec::new(), policy(SquashOption::Always))),
+            MergeMethod::Squash
+        );
+    }
+
+    #[test]
+    fn a_project_that_never_squashes_shows_the_toggle_off_and_locked() {
+        let toggle = squash(policy(SquashOption::Never));
+        assert!(!toggle.on && toggle.locked);
+        assert_eq!(
+            initial_method(&gitlab_preview(Vec::new(), policy(SquashOption::Never))),
+            MergeMethod::Merge
+        );
+    }
+
+    #[test]
+    fn the_default_squash_settings_start_where_they_say_and_move() {
+        let on = squash(policy(SquashOption::DefaultOn));
+        let off = squash(policy(SquashOption::DefaultOff));
+        assert!(on.on && !on.locked);
+        assert!(!off.on && !off.locked);
+    }
+
+    #[test]
+    fn gitlab_never_offers_a_rebase_merge() {
+        let mut preview = gitlab_preview(Vec::new(), policy(SquashOption::DefaultOn));
+        preview.methods = vec![MergeMethod::Squash, MergeMethod::Merge, MergeMethod::Rebase];
+        assert_eq!(methods(&preview), [MergeMethod::Squash, MergeMethod::Merge]);
+    }
+
+    #[test]
+    fn without_an_override_failing_checks_refuse_the_merge() {
+        let failing = vec![Blocker::ChecksFailing {
+            names: vec!["unit".to_owned()],
+        }];
+        let preview = gitlab_preview(failing.clone(), policy(SquashOption::DefaultOn));
+        let ticked = confirm(&preview, true);
+        assert_eq!(ticked, Confirm::Refused(failing[0].clone()));
+        assert!(!ticked.allowed());
+        let pending = gitlab_preview(
+            vec![Blocker::ChecksPending { count: 1 }],
+            policy(SquashOption::DefaultOn),
+        );
+        assert!(!confirm(&pending, true).allowed());
     }
 }

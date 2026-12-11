@@ -160,11 +160,12 @@ fn card(cx: &App) -> gpui::Div {
 /// An action on the thread.
 fn action(
     id: &str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     command: ReviewCommand,
     thread: &ThreadRef,
     review: &Entity<ReviewState>,
 ) -> Button {
+    let label: SharedString = label.into();
     let (review, thread) = (review.clone(), thread.clone());
     Button::new(SharedString::from(format!("{id}-{label}")))
         .ghost()
@@ -200,7 +201,9 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             .gap_1()
             .child(action(
                 &shown.id,
-                words::ON_GITHUB.get(),
+                words::on_forge(crate::model::review::checks::forge_of(
+                    review.read(cx).shown().checks.as_deref(),
+                )),
                 ReviewCommand::OpenOnGithub,
                 &shown.thread,
                 review,

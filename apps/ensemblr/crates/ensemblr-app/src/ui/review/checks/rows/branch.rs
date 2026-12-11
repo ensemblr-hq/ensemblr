@@ -139,7 +139,7 @@ pub(super) fn update_pr(
         parts::subtle(
             button(
                 "branch-update-pr",
-                words::UPDATE_PR.get(),
+                words::update_pr(crate::model::review::checks::forge_of(checks)),
                 ReviewCommand::CreateOrUpdatePr,
                 review,
                 cx,

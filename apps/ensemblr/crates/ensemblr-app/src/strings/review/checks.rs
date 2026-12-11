@@ -2,12 +2,14 @@
 //! the checks, the branch, a refresh that failed, and the actions.
 
 use ensemblr_client::{RefreshProblem, ReviewView};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::comment::CommentAuthor;
-use ensemblr_core::review::pr::{CheckState, PrPill};
+use ensemblr_core::review::pr::{CheckState, MergeDetail, PrPill};
 
 use ensemblr_lang::Msg;
 
-use crate::model::review::checks::{BandWords, Section, Tally};
+use crate::model::review::checks::{ApprovalStanding, BandWords, Section, Tally};
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
 /// A pull request's pill (DL §2.3).
@@ -46,14 +48,15 @@ pub(crate) fn section(section: Section) -> &'static str {
     }
 }
 
-/// What an empty section says.
-pub(crate) fn empty(section: Section) -> &'static str {
+/// What an empty section says: the Checks section names the forge that
+/// reported nothing.
+pub(crate) fn empty(section: Section, forge: Option<Forge>) -> String {
     match section {
-        Section::Checks => tr("review-checks-empty-checks"),
-        Section::Comments => tr("review-checks-empty-comments"),
-        Section::Todos => tr("review-checks-empty-todos"),
-        Section::Branch => "",
-        Section::Conflicts => tr("review-checks-empty-conflicts"),
+        Section::Checks => tr_with("review-checks-empty-checks", &[forge_arg(forge)]),
+        Section::Comments => tr("review-checks-empty-comments").to_owned(),
+        Section::Todos => tr("review-checks-empty-todos").to_owned(),
+        Section::Branch => String::new(),
+        Section::Conflicts => tr("review-checks-empty-conflicts").to_owned(),
     }
 }
 
@@ -78,6 +81,18 @@ pub(crate) fn tally(tally: Tally) -> String {
             &[("count", tally.passed.into())],
         ));
     }
+    if tally.warning > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-warning",
+            &[("count", tally.warning.into())],
+        ));
+    }
+    if tally.manual > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-manual",
+            &[("count", tally.manual.into())],
+        ));
+    }
     if tally.skipped > 0 {
         parts.push(tr_with(
             "review-checks-tally-skipped",
@@ -93,9 +108,9 @@ pub(crate) fn check(state: CheckState) -> &'static str {
         CheckState::Pass => tr("review-checks-state-pass"),
         CheckState::Fail => tr("review-checks-state-fail"),
         CheckState::Pending => tr("review-checks-state-pending"),
-        CheckState::Skipped | CheckState::Warning | CheckState::Manual => {
-            tr("review-checks-state-skipped") // shortcut: phase 28 words this
-        }
+        CheckState::Skipped => tr("review-checks-state-skipped"),
+        CheckState::Warning => tr("review-checks-state-warning"),
+        CheckState::Manual => tr("review-checks-state-manual"),
         CheckState::Cancelled => tr("review-checks-state-cancelled"),
     }
 }
@@ -108,11 +123,13 @@ pub(crate) fn check_label(name: &str, state: CheckState) -> String {
     )
 }
 
-/// The pull request's line under its title: `#482 · head → base`.
-pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
+/// The pull request's line under its title: `#482 · head → base`, or
+/// `!482 · head → base` on GitLab.
+pub(crate) fn branches(number: u64, head: &str, base: &str, forge: Option<Forge>) -> String {
     tr_with(
         "review-checks-branches",
         &[
+            forge_arg(forge),
             ("number", number.into()),
             ("head", head.into()),
             ("base", base.into()),
@@ -120,42 +137,97 @@ pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
     )
 }
 
-/// The repository isn't on GitHub: the Checks tab's first line.
-pub(crate) const NOT_GITHUB: Msg = msg("review-checks-not-github");
-/// The tab is on its way.
-pub(crate) const LOADING: Msg = msg("review-checks-loading");
+/// The repository is on no forge: the Checks tab's first line.
+pub(crate) const NO_FORGE: Msg = msg("review-checks-no-forge");
+
+/// The tab is on its way, asking `forge`.
+pub(crate) fn loading(forge: Option<Forge>) -> String {
+    tr_with("review-checks-loading", &[forge_arg(forge)])
+}
+
+/// The line under the Checks heading while the forge hasn't reported the
+/// pushed head: the checks on show are the previous run's.
+pub(crate) const PREVIOUS_RUN: Msg = msg("review-checks-previous-run");
+
+/// A merge request's approvals, the unknown said as unknown.
+pub(crate) fn approvals(standing: ApprovalStanding) -> String {
+    match standing {
+        ApprovalStanding::Approved => tr("review-checks-approvals-approved").to_owned(),
+        ApprovalStanding::Missing(count) => {
+            tr_with("review-checks-approvals-missing", &[("count", count.into())])
+        }
+        ApprovalStanding::Unknown => tr("review-checks-approvals-unknown").to_owned(),
+    }
+}
+
+/// What GitLab says of a merge request's merge (`detailed_merge_status`).
+pub(crate) fn merge_detail(detail: &MergeDetail) -> String {
+    match detail {
+        MergeDetail::NeedsRebase => tr("review-checks-detail-needs-rebase").to_owned(),
+        MergeDetail::Draft => tr("review-checks-detail-draft").to_owned(),
+        MergeDetail::ChecksRunning => tr("review-checks-detail-checks-running").to_owned(),
+        MergeDetail::ChecksMustPass => tr("review-checks-detail-checks-must-pass").to_owned(),
+        MergeDetail::NotApproved => tr("review-checks-detail-not-approved").to_owned(),
+        MergeDetail::ChangesRequested => tr("review-checks-detail-changes-requested").to_owned(),
+        MergeDetail::DiscussionsUnresolved => {
+            tr("review-checks-detail-discussions-unresolved").to_owned()
+        }
+        MergeDetail::Policy => tr("review-checks-detail-policy").to_owned(),
+        MergeDetail::Conflict => tr("review-checks-detail-conflict").to_owned(),
+        MergeDetail::Checking => tr("review-checks-detail-checking").to_owned(),
+        MergeDetail::Mergeable => tr("review-checks-detail-mergeable").to_owned(),
+        MergeDetail::Other(status) => tr_with(
+            "review-checks-detail-other",
+            &[("status", status.as_str().into())],
+        ),
+    }
+}
 
 /// The title field.
 pub(crate) const TITLE_PLACEHOLDER: Msg = msg("review-checks-title-placeholder");
 /// The description field.
 pub(crate) const BODY_PLACEHOLDER: Msg = msg("review-checks-body-placeholder");
 
-/// Why GitHub couldn't be asked, and since when the last good answer is
-/// all there is: the tab never shows stale green.
+/// Why the forge couldn't be asked, and since when the last good answer is
+/// all there is: the tab never shows stale green. The problem says which
+/// forge's CLI failed.
 pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
-    let since = &[("since", since.into())];
+    let forge = match problem {
+        RefreshProblem::GhUnavailable
+        | RefreshProblem::GhNotAuthenticated
+        | RefreshProblem::GhRateLimited { .. }
+        | RefreshProblem::GhFailed => Forge::Github,
+        RefreshProblem::GlabUnavailable
+        | RefreshProblem::GlabNotAuthenticated
+        | RefreshProblem::GlabRateLimited { .. }
+        | RefreshProblem::GlabFailed => Forge::Gitlab,
+    };
+    let args = &[forge_arg(Some(forge)), ("since", since.into())];
     match problem {
         RefreshProblem::GhUnavailable | RefreshProblem::GlabUnavailable => {
-            tr_with("review-checks-refresh-failed-unavailable", since) // shortcut: phase 28 words this
+            tr_with("review-checks-refresh-failed-unavailable", args)
         }
         RefreshProblem::GhNotAuthenticated | RefreshProblem::GlabNotAuthenticated => {
-            // shortcut: phase 28 words this
-            tr_with("review-checks-refresh-failed-not-authenticated", since)
+            tr_with("review-checks-refresh-failed-not-authenticated", args)
         }
         RefreshProblem::GhRateLimited { .. } | RefreshProblem::GlabRateLimited { .. } => {
-            // shortcut: phase 28 words this
-            tr_with("review-checks-refresh-failed-rate-limited", since)
+            tr_with("review-checks-refresh-failed-rate-limited", args)
         }
         RefreshProblem::GhFailed | RefreshProblem::GlabFailed => {
-            tr_with("review-checks-refresh-failed-failed", since) // shortcut: phase 28 words this
+            tr_with("review-checks-refresh-failed-failed", args)
         }
     }
 }
 
-/// The buttons.
-pub(crate) const CREATE_PR: Msg = msg("review-checks-create-pr");
+/// The button that makes a pull request, or a merge request on GitLab.
+pub(crate) fn create_pr(forge: Option<Forge>) -> String {
+    tr_with("review-checks-create-pr", &[forge_arg(forge)])
+}
+
 /// The open pull request, with the editor's words.
-pub(crate) const UPDATE_PR: Msg = msg("review-checks-update-pr");
+pub(crate) fn update_pr(forge: Option<Forge>) -> String {
+    tr_with("review-checks-update-pr", &[forge_arg(forge)])
+}
 /// Out of draft.
 pub(crate) const MARK_READY: Msg = msg("review-checks-mark-ready");
 /// The merge dialog.
@@ -164,23 +236,28 @@ pub(crate) const MERGE: Msg = msg("review-checks-merge");
 pub(crate) const FIX: Msg = msg("review-checks-fix");
 /// The conflicts, to the agent.
 pub(crate) const RESOLVE: Msg = msg("review-checks-resolve");
-/// Ask GitHub now.
+/// Ask the forge now.
 pub(crate) const REFRESH: Msg = msg("review-checks-refresh");
 pub(crate) const EDIT_PR: Msg = msg("review-checks-edit-pr");
-/// The pull request on GitHub, as a tooltip and as a menu row.
-pub(crate) const OPEN_ON_GITHUB: Msg = msg("review-checks-open-on-github");
+/// The pull request on its forge, as a tooltip and as a menu row.
+pub(crate) fn open_on_forge(forge: Option<Forge>) -> String {
+    tr_with("review-checks-open-on-forge", &[forge_arg(forge)])
+}
 
-/// The pull request's tooltip: its `state` in words, then the way to GitHub.
-pub(crate) fn state_open_on_github(state: &str) -> String {
+/// The pull request's tooltip: its `state` in words, then the way to its
+/// forge.
+pub(crate) fn state_open_on_forge(state: &str, forge: Option<Forge>) -> String {
     tr_with(
-        "review-checks-state-open-on-github",
-        &[("state", state.into())],
+        "review-checks-state-open-on-forge",
+        &[forge_arg(forge), ("state", state.into())],
     )
 }
 /// The status band's menu of the actions its button doesn't show.
 pub(crate) const MORE_ACTIONS: Msg = msg("review-checks-more-actions");
 /// The band's button and its menu's row for Update pull request.
-pub(crate) const SHORT_UPDATE_PR: Msg = msg("review-checks-short-update-pr");
+pub(crate) fn short_update_pr(forge: Option<Forge>) -> String {
+    tr_with("review-checks-short-update-pr", &[forge_arg(forge)])
+}
 /// The spinner in the action's place while the Workspace's agents work.
 pub(crate) const AGENTS_WORKING: Msg = msg("review-checks-agents-working");
 /// A merged PR's first action (ADR 0156).
@@ -200,16 +277,22 @@ pub(crate) fn open_preview(provider: crate::model::review::deployment::Provider)
 }
 
 /// A row of the band's ⋮ menu, in the menus' Title Case, short.
-pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static str {
+pub(crate) fn menu_row(extra: crate::model::review::checks::Extra, forge: Option<Forge>) -> String {
     use crate::command::CommandId;
     use crate::command::review::ReviewCommand;
     use crate::model::review::checks::Extra;
     match extra {
-        Extra::Update => SHORT_UPDATE_PR.get(),
-        Extra::Create => tr("review-checks-menu-create-pr"),
-        Extra::Run(ReviewCommand::CreateDraftPr) => tr("review-checks-menu-create-draft-pr"),
-        Extra::Run(ReviewCommand::CreatePrManually) => tr("review-checks-menu-create-pr-on-github"),
-        Extra::Run(command) => crate::strings::commands::label(CommandId::Review(command)),
+        Extra::Update => short_update_pr(forge),
+        Extra::Create => tr_with("review-checks-menu-create-pr", &[forge_arg(forge)]),
+        Extra::Run(ReviewCommand::CreateDraftPr) => {
+            tr_with("review-checks-menu-create-draft-pr", &[forge_arg(forge)])
+        }
+        Extra::Run(ReviewCommand::CreatePrManually) => {
+            tr_with("review-checks-menu-create-pr-on-forge", &[forge_arg(forge)])
+        }
+        Extra::Run(command) => {
+            crate::strings::commands::label(CommandId::Review(command)).to_owned()
+        }
     }
 }
 /// The comments, to the chat.
@@ -422,7 +505,57 @@ mod tests {
         );
     }
 
-    use super::{tally, unpushed};
+    use super::{approvals, branches, refresh_failed, tally, unpushed};
+    use crate::model::review::checks::ApprovalStanding;
+    use ensemblr_client::RefreshProblem;
+    use ensemblr_core::forge::Forge;
+
+    #[test]
+    fn warning_and_manual_checks_have_their_own_tally_parts() {
+        let some = Tally {
+            warning: 2,
+            manual: 1,
+            skipped: 3,
+            ..Tally::default()
+        };
+        assert_eq!(tally(some), "2 allowed to fail \u{b7} 1 manual \u{b7} 3 skipped");
+    }
+
+    #[test]
+    fn unknown_approvals_say_unknown() {
+        assert_eq!(approvals(ApprovalStanding::Unknown), "Approvals: unknown");
+        assert_eq!(approvals(ApprovalStanding::Missing(2)), "2 approvals missing");
+        assert_eq!(approvals(ApprovalStanding::Missing(0)), "Not approved yet");
+        assert_eq!(approvals(ApprovalStanding::Approved), "Approved");
+    }
+
+    #[test]
+    fn the_forge_picks_the_noun_and_the_number_mark() {
+        assert_eq!(
+            branches(482, "feat", "main", Some(Forge::Gitlab)),
+            "!482 \u{b7} feat \u{2192} main"
+        );
+        assert_eq!(
+            branches(482, "feat", "main", Some(Forge::Github)),
+            "#482 \u{b7} feat \u{2192} main"
+        );
+        assert_eq!(super::create_pr(Some(Forge::Gitlab)), "Create MR");
+        assert_eq!(super::create_pr(None), "Create PR");
+        assert_eq!(super::open_on_forge(Some(Forge::Gitlab)), "Open on GitLab");
+        assert_eq!(super::open_on_forge(None), "Open on the forge");
+    }
+
+    #[test]
+    fn a_glab_refresh_failure_names_gitlab_and_glab() {
+        assert!(
+            refresh_failed(RefreshProblem::GlabNotAuthenticated, "4 min ago")
+                .starts_with("Can't ask GitLab: glab isn't signed in")
+        );
+        assert!(
+            refresh_failed(RefreshProblem::GhNotAuthenticated, "4 min ago")
+                .starts_with("Can't ask GitHub: gh isn't signed in")
+        );
+    }
 
     #[test]
     fn a_tally_names_only_what_there_is() {
@@ -431,6 +564,8 @@ mod tests {
             running: 0,
             passed: 9,
             skipped: 0,
+            warning: 0,
+            manual: 0,
         };
         assert_eq!(tally(some), "2 failing \u{b7} 9 passed");
         assert_eq!(tally(Tally::default()), "");

@@ -6,7 +6,10 @@
 //! and its next action.
 
 use ensemblr_client::{ChecksView, ReviewView};
-use ensemblr_core::review::pr::{Check, CheckState, PrPill, PrState};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::review::pr::{
+    Approvals, Check, CheckState, PrPill, PrState, awaiting_push,
+};
 
 use crate::command::review::ReviewCommand;
 use crate::model::work_state::Busy;
@@ -90,6 +93,14 @@ pub(crate) enum ChecksRow {
     /// A count that stands for rows folded under it: passed checks, or
     /// resolved threads.
     Fold(Fold),
+    /// A GitLab stage's heading, over the checks of that stage.
+    Stage(String),
+    /// A check under a stage's heading, by its index in the snapshot's
+    /// checks: it doesn't name its stage again.
+    Staged(usize),
+    /// The line under the Checks heading that says these checks are the
+    /// previous run's, while the forge hasn't reported the pushed head.
+    Previous,
 }
 
 /// What a fold holds, and how many.
@@ -122,6 +133,10 @@ pub(crate) struct Tally {
     pub(crate) passed: u32,
     /// Skipped.
     pub(crate) skipped: u32,
+    /// Failed but allowed to (GitLab's `allow_failure`).
+    pub(crate) warning: u32,
+    /// Waiting for someone to start them (GitLab's manual jobs).
+    pub(crate) manual: u32,
 }
 
 /// `checks`, tallied.
@@ -131,20 +146,24 @@ pub(crate) fn tally(checks: &[Check]) -> Tally {
             CheckState::Fail | CheckState::Cancelled => tally.failing += 1,
             CheckState::Pending => tally.running += 1,
             CheckState::Pass => tally.passed += 1,
-            CheckState::Skipped | CheckState::Warning | CheckState::Manual => tally.skipped += 1, // shortcut: phase 28 words this
+            CheckState::Skipped => tally.skipped += 1,
+            CheckState::Warning => tally.warning += 1,
+            CheckState::Manual => tally.manual += 1,
         }
         tally
     })
 }
 
-/// The order checks show in: failing first, then running, passed,
-/// skipped; by name within each.
+/// The order checks show in: failing first, then running, warnings,
+/// manual, passed, skipped; by name within each.
 pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
     let rank = |state: CheckState| match state {
         CheckState::Fail | CheckState::Cancelled => 0,
         CheckState::Pending => 1,
-        CheckState::Pass => 2,
-        CheckState::Skipped | CheckState::Warning | CheckState::Manual => 3, // shortcut: phase 28 words this
+        CheckState::Warning => 2,
+        CheckState::Manual => 3,
+        CheckState::Pass => 4,
+        CheckState::Skipped => 5,
     };
     let mut order: Vec<(usize, &Check)> = checks.iter().enumerate().collect();
     order.sort_by(|(_, a), (_, b)| {
@@ -155,10 +174,53 @@ pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
     order.into_iter().map(|(index, _)| index).collect()
 }
 
+/// The forge `checks` are on: the Project's, or GitHub where only the older
+/// flag says so; `None` when the Project has none.
+pub(crate) fn forge_of(checks: Option<&ChecksView>) -> Option<Forge> {
+    checks.and_then(|checks| checks.forge.or(checks.github.then_some(Forge::Github)))
+}
+
+/// Whether `checks` are on a forge at all.
+pub(crate) fn on_forge(checks: &ChecksView) -> bool {
+    forge_of(Some(checks)).is_some()
+}
+
+/// Whether the forge still shows the head from before a push: the checks
+/// on show are the previous run's.
+pub(crate) fn awaiting(checks: &ChecksView) -> bool {
+    checks
+        .pr
+        .as_ref()
+        .is_some_and(|pr| awaiting_push(pr, checks.pushed_head))
+}
+
+/// Where a merge request's approvals stand, in the three things a reader
+/// needs told apart: done, a count still missing, and not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApprovalStanding {
+    /// It has every approval it needs.
+    Approved,
+    /// Approvals are missing; zero means the forge says it isn't approved
+    /// without counting.
+    Missing(u32),
+    /// The forge didn't say how many are missing: shown as unknown, never
+    /// as zero.
+    Unknown,
+}
+
+/// `approvals`' standing.
+pub(crate) const fn approval_standing(approvals: Approvals) -> ApprovalStanding {
+    match (approvals.approved, approvals.left) {
+        (true, _) => ApprovalStanding::Approved,
+        (false, Some(left)) => ApprovalStanding::Missing(left),
+        (false, None) => ApprovalStanding::Unknown,
+    }
+}
+
 /// What to do next with `checks`' pull request. Work it doesn't have yet
 /// comes first, then conflicts, as [`band_tone`] colours them.
 pub(crate) fn next(checks: &ChecksView) -> Next {
-    if !checks.github {
+    if !on_forge(checks) {
         return Next::NotGithub;
     }
     match (&checks.pr, checks.pill) {
@@ -307,7 +369,7 @@ pub(crate) fn band_tone(checks: &ChecksView) -> BandTone {
 /// on the base or not pushed). A Workspace level with its base shows none.
 pub(crate) fn band_shows(checks: &ChecksView) -> bool {
     let git = &checks.git;
-    checks.github
+    on_forge(checks)
         && (checks.pr.is_some() || git.uncommitted > 0 || git.ahead > 0 || git.unpushed > 0)
 }
 
@@ -410,7 +472,7 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
 /// The tab's rows, for `checks` and `review`, with the folds `open` opened.
 pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Vec<ChecksRow> {
     let mut rows = vec![ChecksRow::Pull];
-    if checks.github && editable(checks) {
+    if on_forge(checks) && editable(checks) {
         rows.push(ChecksRow::Editor);
     }
     rows.extend([ChecksRow::Heading(Section::Branch), ChecksRow::Branch]);
@@ -423,7 +485,7 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
         rows.extend((0..conflicts).map(ChecksRow::Conflict));
     }
     if let Some(pr) = &checks.pr {
-        pr_checks(&pr.checks, open, &mut rows);
+        pr_checks(&pr.checks, open, forge_of(Some(checks)), awaiting(checks), &mut rows);
     }
     comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
@@ -433,23 +495,66 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
 }
 
 /// The checks, failing and running first, the passed and skipped folded.
-fn pr_checks(listed: &[Check], open: Opened, rows: &mut Vec<ChecksRow>) {
+/// On GitLab the loud ones sit under their stage's heading; while the
+/// forge shows the head from before a push, a line says they are the
+/// previous run's.
+fn pr_checks(
+    listed: &[Check],
+    open: Opened,
+    forge: Option<Forge>,
+    awaiting: bool,
+    rows: &mut Vec<ChecksRow>,
+) {
     rows.push(ChecksRow::Heading(Section::Checks));
     if listed.is_empty() {
         rows.push(ChecksRow::Empty(Section::Checks));
+    }
+    if awaiting && !listed.is_empty() {
+        rows.push(ChecksRow::Previous);
     }
     let (quiet, loud): (Vec<usize>, Vec<usize>) = ordered(listed).into_iter().partition(|&index| {
         listed
             .get(index)
             .is_some_and(|check| matches!(check.state, CheckState::Pass | CheckState::Skipped))
     });
-    rows.extend(loud.into_iter().map(ChecksRow::Check));
+    if forge == Some(Forge::Gitlab) {
+        staged(listed, &loud, rows);
+    } else {
+        rows.extend(loud.into_iter().map(ChecksRow::Check));
+    }
     folded(
         rows,
         Fold::Passed(quiet.len()),
         open.passed,
         quiet,
         ChecksRow::Check,
+    );
+}
+
+/// `loud` checks under a heading for each stage, in the order the stages
+/// first appear in `listed` (the pipeline's); checks with no stage come
+/// last, under no heading.
+fn staged(listed: &[Check], loud: &[usize], rows: &mut Vec<ChecksRow>) {
+    let stage_of = |index: usize| listed.get(index).and_then(|check| check.workflow.as_deref());
+    let mut stages: Vec<&str> = Vec::new();
+    for stage in listed.iter().filter_map(|check| check.workflow.as_deref()) {
+        if !stages.contains(&stage) {
+            stages.push(stage);
+        }
+    }
+    for stage in stages {
+        let mut members = loud.iter().copied().filter(|&index| stage_of(index) == Some(stage));
+        if let Some(first) = members.next() {
+            rows.push(ChecksRow::Stage(stage.to_owned()));
+            rows.push(ChecksRow::Staged(first));
+            rows.extend(members.map(ChecksRow::Staged));
+        }
+    }
+    rows.extend(
+        loud.iter()
+            .copied()
+            .filter(|&index| stage_of(index).is_none())
+            .map(ChecksRow::Check),
     );
 }
 
@@ -594,6 +699,31 @@ pub(crate) mod testing {
         }
     }
 
+    /// A GitLab job called `name` in `state`, in `stage`.
+    pub(crate) fn job(name: &str, state: CheckState, stage: &str) -> Check {
+        Check {
+            name: name.to_owned(),
+            state,
+            required: None,
+            link: Some(format!(
+                "https://gitlab.com/ensemblr-hq/ensemblr/-/jobs/{}",
+                name.len()
+            )),
+            workflow: Some(stage.to_owned()),
+        }
+    }
+
+    /// A merge request in `state` with `checks`, its pill `pill`, on GitLab.
+    pub(crate) fn gitlab_view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksView {
+        let mut shown = view(state, pill, checks);
+        shown.github = false;
+        shown.forge = Some(ensemblr_core::forge::Forge::Gitlab);
+        if let Some(pr) = shown.pr.as_mut() {
+            pr.pr.url = "https://gitlab.com/ensemblr-hq/ensemblr/-/merge_requests/482".to_owned();
+        }
+        shown
+    }
+
     /// A pull request in `state` with `checks`, its pill `pill`.
     pub(crate) fn view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksView {
         ChecksView {
@@ -632,8 +762,11 @@ mod tests {
     use ensemblr_core::review::CommitId;
     use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
 
-    use super::testing::{check, view};
+    use ensemblr_core::forge::Forge;
+
+    use super::testing::{check, gitlab_view, job, view};
     use super::{
+        ApprovalStanding, awaiting, approval_standing, forge_of, on_forge,
         BandTone, BandWords, ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section,
         band_shows, band_tone, band_words, excerpt, extras, new_work, next, ordered, primary, rows,
         tally,
@@ -991,5 +1124,94 @@ mod tests {
             "Use the shared Lru here. And more."
         );
         assert_eq!(excerpt(""), "");
+    }
+
+    #[test]
+    fn warning_and_manual_checks_are_tallied_apart_from_skipped() {
+        let checks = vec![
+            check("lint", CheckState::Skipped),
+            check("flaky", CheckState::Warning),
+            check("deploy", CheckState::Manual),
+            check("test", CheckState::Fail),
+        ];
+        let tally = tally(&checks);
+        assert_eq!((tally.skipped, tally.warning, tally.manual), (1, 1, 1));
+        assert_eq!(ordered(&checks), [3, 1, 2, 0]);
+    }
+
+    #[test]
+    fn a_gitlab_pipeline_lists_its_loud_checks_under_their_stages() {
+        let mut review = gitlab_view(
+            PrState::Open,
+            PrPill::Failing,
+            vec![
+                job("compile", CheckState::Pass, "build"),
+                job("unit", CheckState::Fail, "test"),
+                job("lint", CheckState::Warning, "build"),
+                job("e2e", CheckState::Pending, "test"),
+            ],
+        );
+        review.pill = Some(PrPill::Failing);
+        let listed = rows(&review, &ReviewView::default(), Opened::default());
+        let stages: Vec<&ChecksRow> = listed
+            .iter()
+            .filter(|row| matches!(row, ChecksRow::Stage(_) | ChecksRow::Staged(_)))
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                &ChecksRow::Stage("build".to_owned()),
+                &ChecksRow::Staged(2),
+                &ChecksRow::Stage("test".to_owned()),
+                &ChecksRow::Staged(1),
+                &ChecksRow::Staged(3),
+            ]
+        );
+        assert!(listed.contains(&ChecksRow::Fold(Fold::Passed(1))));
+    }
+
+    #[test]
+    fn github_checks_stay_one_flat_list() {
+        let review = view(
+            PrState::Open,
+            PrPill::Failing,
+            vec![check("a", CheckState::Fail), check("b", CheckState::Pending)],
+        );
+        let listed = rows(&review, &ReviewView::default(), Opened::default());
+        assert!(listed.iter().all(|row| !matches!(row, ChecksRow::Stage(_) | ChecksRow::Staged(_))));
+    }
+
+    #[test]
+    fn a_gitlab_project_is_on_a_forge_even_without_the_github_flag() {
+        let review = gitlab_view(PrState::Open, PrPill::Ready, Vec::new());
+        assert!(!review.github);
+        assert!(on_forge(&review));
+        assert_eq!(forge_of(Some(&review)), Some(Forge::Gitlab));
+        assert!(band_shows(&review));
+        assert_ne!(next(&review), Next::NotGithub);
+        assert_eq!(forge_of(None), None);
+    }
+
+    #[test]
+    fn unknown_approvals_are_unknown_not_zero() {
+        use ensemblr_core::review::pr::Approvals;
+        let standing = |approved, left| approval_standing(Approvals { approved, left });
+        assert_eq!(standing(true, Some(0)), ApprovalStanding::Approved);
+        assert_eq!(standing(false, Some(2)), ApprovalStanding::Missing(2));
+        assert_eq!(standing(false, None), ApprovalStanding::Unknown);
+    }
+
+    #[test]
+    fn checks_wait_on_a_push_the_forge_hasnt_reported_yet() {
+        let mut review = view(PrState::Open, PrPill::Checking, vec![check("a", CheckState::Pass)]);
+        assert!(!awaiting(&review));
+        review.pushed_head = Some(CommitId::from_bytes([9; 20]));
+        assert!(awaiting(&review));
+        let listed = rows(&review, &ReviewView::default(), Opened::default());
+        assert!(listed.contains(&ChecksRow::Previous));
+        review.pushed_head = review.pr.as_ref().map(|pr| pr.head);
+        assert!(!awaiting(&review));
+        let settled = rows(&review, &ReviewView::default(), Opened::default());
+        assert!(!settled.contains(&ChecksRow::Previous));
     }
 }
