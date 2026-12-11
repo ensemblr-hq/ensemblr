@@ -76,7 +76,25 @@ repo-settings-git-remote-hint = Das Remote, von dem Workspaces abrufen und zu de
 repo-settings-git-delete-branch = Branch beim Archivieren löschen
 repo-settings-git-delete-branch-hint = Beim Archivieren eines Workspace wird der lokale Branch gelöscht, den er angelegt hat. Der Remote-Branch bleibt.
 repo-settings-git-archive-after-merge = Nach dem Merge archivieren
-repo-settings-git-archive-after-merge-hint = Ein Workspace, dessen Pull Request gemergt wird, wird archiviert.
+repo-settings-git-archive-after-merge-hint = Ein Workspace, dessen Pull- oder Merge-Request gemergt wird, wird archiviert.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+# Same as English.
+repo-settings-git-forge = Forge
+repo-settings-git-forge-hint = Auf welcher Forge dieses Repository liegt, wenn der Host es nicht verrät. Selbst gehostetes GitLab braucht hier GitLab oder eine glab-Anmeldung.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Automatisch
+repo-settings-git-forge-auto-line = Anhand des Hosts bestimmt
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull Requests über gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Merge-Requests über glab
+repo-settings-git-forge-none = Keine
+repo-settings-git-forge-none-line = Keine Pull- oder Merge-Requests
+# The forge section's title in the Git pane.
+# Same as English.
+repo-settings-forge = Forge
 repo-settings-git-update-base = Basis nach dem Merge aktualisieren
 repo-settings-git-update-base-hint = Ein Merge spult den lokalen Basis-Branch vor. Einer mit eigenen Commits bleibt unberührt.
 repo-settings-git-set-upstream = Upstream beim Push setzen
@@ -237,8 +255,8 @@ repo-settings-prompts = Aktions-Prompts
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Code-Review
 repo-settings-prompt-code-review-hint = Steuert die Review-Schaltfläche.
-repo-settings-prompt-create-pr = Pull Request erstellen
-repo-settings-prompt-create-pr-hint = Steuert „Pull Request erstellen“.
+repo-settings-prompt-create-pr = Pull- oder Merge-Request erstellen
+repo-settings-prompt-create-pr-hint = Steuert „Pull- oder Merge-Request erstellen“.
 repo-settings-prompt-fix-errors = Fehler beheben
 repo-settings-prompt-fix-errors-hint = Steuert „Fehler beheben“.
 repo-settings-prompt-resolve-conflicts = Konflikte lösen

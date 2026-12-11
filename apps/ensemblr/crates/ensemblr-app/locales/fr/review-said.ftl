@@ -19,13 +19,22 @@ review-said-pushed = Branche poussée.
 review-said-asked-commit-and-push = L'agent a reçu la demande de valider et de pousser les changements.
 
 # A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = L'agent a reçu la demande d'ouvrir une pull request brouillon.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] L'agent a reçu la demande d'ouvrir une demande de fusion brouillon.
+   *[other] L'agent a reçu la demande d'ouvrir une pull request brouillon.
+}
 
 # A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = L'agent a reçu la demande d'ouvrir la pull request.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] L'agent a reçu la demande d'ouvrir la demande de fusion.
+   *[other] L'agent a reçu la demande d'ouvrir la pull request.
+}
 
 # A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = L'agent a reçu la demande de mettre à jour la pull request.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] L'agent a reçu la demande de mettre à jour la demande de fusion.
+   *[other] L'agent a reçu la demande de mettre à jour la pull request.
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = L'agent a reçu la demande de résoudre les conflits.

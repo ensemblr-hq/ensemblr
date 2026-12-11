@@ -75,7 +75,25 @@ repo-settings-git-remote-hint = Le dépôt distant dont les espaces de travail r
 repo-settings-git-delete-branch = Supprimer la branche à l'archivage
 repo-settings-git-delete-branch-hint = Archiver un espace de travail supprime la branche locale qu'il a créée. La branche distante reste.
 repo-settings-git-archive-after-merge = Archiver après la fusion
-repo-settings-git-archive-after-merge-hint = Un espace de travail dont la pull request est fusionnée est archivé.
+repo-settings-git-archive-after-merge-hint = Un espace de travail dont la pull request ou la demande de fusion est fusionnée est archivé.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+# Same as English.
+repo-settings-git-forge = Forge
+repo-settings-git-forge-hint = La forge sur laquelle se trouve ce dépôt, quand son hôte ne le dit pas. Un GitLab auto-hébergé exige ici GitLab ou une connexion glab.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Automatique
+repo-settings-git-forge-auto-line = Déduite de l'hôte
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull request, via gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Demandes de fusion, via glab
+repo-settings-git-forge-none = Aucune
+repo-settings-git-forge-none-line = Ni pull request ni demande de fusion
+# The forge section's title in the Git pane.
+# Same as English.
+repo-settings-forge = Forge
 repo-settings-git-update-base = Mettre à jour la base après la fusion
 repo-settings-git-update-base-hint = La fusion met à jour la branche de base locale par avance rapide, sauf si elle a ses propres commits.
 repo-settings-git-set-upstream = Définir l'amont au push
@@ -234,8 +252,8 @@ repo-settings-prompts = Prompts des actions
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Revue de code
 repo-settings-prompt-code-review-hint = Oriente le bouton Relire.
-repo-settings-prompt-create-pr = Créer une pull request
-repo-settings-prompt-create-pr-hint = Oriente Créer une pull request.
+repo-settings-prompt-create-pr = Créer une pull request ou une demande de fusion
+repo-settings-prompt-create-pr-hint = Oriente Créer une pull request ou une demande de fusion.
 repo-settings-prompt-fix-errors = Corriger les erreurs
 repo-settings-prompt-fix-errors-hint = Oriente Corriger les erreurs.
 repo-settings-prompt-resolve-conflicts = Résoudre les conflits
