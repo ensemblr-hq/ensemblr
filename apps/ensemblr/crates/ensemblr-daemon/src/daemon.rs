@@ -102,9 +102,18 @@ impl Daemon {
             path: database,
             source: Box::new(error),
         })??;
-        if shared.config.harnesses {
-            let config = shared.config.clone();
-            tokio::spawn(async move { crate::spawn::adopt_login_environment(&config).await });
+        {
+            let weak = Arc::downgrade(&shared);
+            let task = tokio::spawn(async move {
+                let Some(shared) = weak.upgrade() else {
+                    return;
+                };
+                if shared.config.harnesses {
+                    crate::spawn::adopt_login_environment(&shared.config).await;
+                }
+                crate::forge::refresh_hosts(&shared).await;
+            });
+            shared.state.keep_task(task.abort_handle());
         }
         let (stopping, stopping_receiver) = watch::channel(false);
         let stop = Arc::new(watch::channel(false).0);

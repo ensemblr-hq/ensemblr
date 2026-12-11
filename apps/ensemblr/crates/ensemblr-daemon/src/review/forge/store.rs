@@ -60,6 +60,7 @@ impl Repo {
     }
 
     /// Its page.
+    #[cfg(test)]
     pub(in crate::review) fn url(&self) -> &str {
         &self.forge.web_url
     }

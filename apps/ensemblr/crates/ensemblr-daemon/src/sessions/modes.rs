@@ -193,6 +193,20 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     })
 }
 
+/// The forge `session`'s Workspace's Project is on, if it has one.
+fn forge_of(shared: &Shared, session: SessionId) -> Option<ensemblr_core::forge::Forge> {
+    let project = {
+        let records = shared.state.records();
+        records
+            .workspaces
+            .values()
+            .find(|entry| entry.workspace.sessions.contains_key(&session))?
+            .workspace
+            .project
+    };
+    crate::forge::resolve(shared, project).map(|repo| repo.forge)
+}
+
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,
 /// a manager at depth 1 with a proven root, a leaf otherwise, as
 /// `ensemblr_control::Origin::role` reads a caller.
@@ -223,6 +237,7 @@ pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
         linked: &facts.linked,
         restored: None,
         worktree: WorktreeBrief::default(),
+        forge: forge_of(shared, session),
     };
     let joined = |blocks: [Option<String>; 2]| {
         let said: Vec<String> = blocks.into_iter().flatten().collect();
@@ -350,6 +365,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
+        forge: forge_of(shared, session),
     };
     let Some(text) = switched_block(&brief) else {
         return;
@@ -463,6 +479,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
         worktree: gathered.brief(&merged),
+        forge: forge_of(shared, session),
     };
     let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
     let preamble = crate::integrations::linear::directive(

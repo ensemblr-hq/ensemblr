@@ -115,15 +115,39 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    gh_ran(config, dir, args).await.map_err(|error| {
-        tracing::warn!(%error, ?command, gh = %config.gh.display(), "couldn't start gh");
-        Failure::GhUnavailable
-    })
+    let patience = if reads(command) {
+        READ_PATIENCE
+    } else {
+        GH_PATIENCE
+    };
+    gh_ran_within(config, dir, args, patience)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, ?command, gh = %config.gh.display(), "couldn't start gh");
+            Failure::GhUnavailable
+        })
+}
+
+/// Whether `command` only reads: a stalled read is given up on sooner than a
+/// write, which may still be doing its work on GitHub.
+fn reads(command: ReviewGh) -> bool {
+    matches!(
+        command,
+        ReviewGh::PrView
+            | ReviewGh::PrChecks
+            | ReviewGh::ApiGraphql
+            | ReviewGh::ApiDeployments
+            | ReviewGh::RepoView
+    )
 }
 
 /// How long `gh` gets before it is killed: a stalled network would otherwise
 /// hold a shared `gh` permit, and with it every PR monitor, for good.
 const GH_PATIENCE: Duration = Duration::from_mins(2);
+
+/// How long a read of GitHub gets before it is killed (ADR 0241): a read
+/// that takes longer than this is stuck, and the next poll asks again.
+pub(crate) const READ_PATIENCE: Duration = Duration::from_secs(45);
 
 /// Runs `gh args`, in `dir` if given, giving up after [`GH_PATIENCE`].
 ///
@@ -139,12 +163,30 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    gh_ran_within(config, dir, args, GH_PATIENCE).await
+}
+
+/// Runs `gh args`, in `dir` if given, giving up after `patience`.
+///
+/// # Errors
+///
+/// The I/O error when `gh` can't be started.
+pub(crate) async fn gh_ran_within<I, S>(
+    config: &Config,
+    dir: Option<&Path>,
+    args: I,
+    patience: Duration,
+) -> std::io::Result<Ran>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let mut started = spawn::command(config, &config.gh);
     started.args(args);
     if let Some(dir) = dir {
         started.current_dir(dir);
     }
-    with_patience(GH_PATIENCE, started).await
+    with_patience(patience, started).await
 }
 
 /// Runs `command`; past `patience` it is dropped (which kills it) and answers

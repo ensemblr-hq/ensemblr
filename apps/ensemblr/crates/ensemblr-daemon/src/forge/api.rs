@@ -3,8 +3,6 @@
 //! output. Status codes are read from the answer, never from English
 //! stderr.
 
-use std::time::Duration;
-
 /// The rate-limit headers of an answer, as the forge sent them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct RateHeaders {
@@ -39,24 +37,12 @@ impl ApiAnswer {
         self.status >= 200 && self.status < 300
     }
 
-    /// Whether the server said nothing changed since the `ETag` sent.
-    pub(crate) const fn not_modified(&self) -> bool {
-        self.status == 304
-    }
-
     /// Whether the status says the forge limited the rate (403 or 429 with
     /// nothing left, or a `Retry-After`).
     pub(crate) const fn rate_limited(&self) -> bool {
         self.status == 429
             || (self.status == 403
                 && (self.rate.retry_after_s.is_some() || matches!(self.rate.remaining, Some(0))))
-    }
-
-    /// How long the server asked to wait, from `Retry-After`.
-    pub(crate) fn retry_after(&self) -> Option<Duration> {
-        self.rate
-            .retry_after_s
-            .map(|seconds| Duration::from_secs(u64::from(seconds)))
     }
 }
 
@@ -184,7 +170,7 @@ mod tests {
         let with = parse_include(b"HTTP/2.0 304 Not Modified\r\nEtag: \"x\"\r\n\r\n").unwrap();
         let without = parse_include(b"HTTP/2.0 304 Not Modified\r\nEtag: \"x\"").unwrap();
 
-        assert!(with.not_modified() && without.not_modified());
+        assert!(with.status == 304 && without.status == 304);
         assert_eq!(with, without);
         assert_eq!(with.etag.as_deref(), Some("\"x\""));
         assert!(with.body.is_empty());

@@ -194,6 +194,7 @@ async fn quick_start_makes_a_project_and_publishes_it() {
             name: "fresh-app".to_owned(),
             parent: Some(parent.clone()),
             owner: Some("Acme".to_owned()),
+            forge: None,
         },
     )
     .await
@@ -247,6 +248,7 @@ async fn a_failed_publish_keeps_the_local_project_with_a_notice() {
             name: "kept".to_owned(),
             parent: Some(parent.clone()),
             owner: Some("octocat".to_owned()),
+            forge: None,
         },
     )
     .await
@@ -257,6 +259,7 @@ async fn a_failed_publish_keeps_the_local_project_with_a_notice() {
             name: "taken".to_owned(),
             parent: Some(parent.clone()),
             owner: None,
+            forge: None,
         },
     )
     .await;
@@ -266,6 +269,7 @@ async fn a_failed_publish_keeps_the_local_project_with_a_notice() {
             name: "no/slashes".to_owned(),
             parent: None,
             owner: None,
+            forge: None,
         },
     )
     .await;

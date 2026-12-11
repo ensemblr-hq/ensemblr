@@ -262,6 +262,7 @@ fn projects_come_before_their_workspaces_and_unsubscribing_names_the_unfollowed(
         cloned: false,
         origin: None,
         origin_url: None,
+        forge: None,
     });
     hub.flush();
     let added = updates(&mut received);

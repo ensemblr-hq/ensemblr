@@ -119,6 +119,7 @@ impl Budget {
     }
 
     /// Whether probes are paused at `now`.
+    #[cfg(test)]
     pub(super) fn paused(&self, now: Instant) -> bool {
         self.paused_until.is_some_and(|until| now < until)
     }

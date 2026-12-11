@@ -267,9 +267,15 @@ pub(crate) fn client_connected(shared: &Arc<Shared>) {
     forge::connected(shared);
 }
 
-/// `project`'s `base` branch moved on the remote.
-pub(crate) fn base_moved(shared: &Shared, project: ensemblr_core::ProjectId, base: &str) {
-    forge::base_moved(shared, project, base);
+/// What `project`'s repository was found to support; all unknown until the
+/// daemon has asked its host.
+pub(crate) fn capabilities(
+    shared: &Shared,
+    project: ensemblr_core::ProjectId,
+) -> ensemblr_core::forge::ForgeCapabilities {
+    forge::store::repo(shared, project)
+        .map(|repo| repo.capabilities)
+        .unwrap_or_default()
 }
 
 /// The daemon's state is open: fold every Workspace's review from the log,

@@ -49,8 +49,19 @@ fn origin_url(repo: &gix::Repository) -> Option<String> {
 }
 
 /// `entry` as clients see it.
-fn info(entry: &ProjectEntry) -> ProjectInfo {
+fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
     let (origin, origin_url) = origin_of(&entry.place.path);
+    let forge = origin_url.as_deref().and_then(|url| {
+        let project = entry.project.id;
+        let repo = crate::forge::classify_url(shared, url, crate::forge::setting_of(shared, project))?;
+        Some(ensemblr_protocol::ForgeInfo {
+            forge: repo.forge,
+            host: repo.host,
+            path: repo.path,
+            web_url: repo.web_url,
+            capabilities: crate::review::capabilities(shared, project),
+        })
+    });
     ProjectInfo {
         id: entry.project.id,
         name: entry.project.name.clone(),
@@ -59,20 +70,26 @@ fn info(entry: &ProjectEntry) -> ProjectInfo {
         cloned: entry.place.cloned,
         origin,
         origin_url,
-        forge: None, // shortcut: ForgeInfo needs `Shared`; filled when `info` takes it (see handoff)
+        forge,
     }
 }
 
 /// `ListProjects`: by name.
 pub(crate) fn list(shared: &Shared) -> Response {
-    let mut projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    let mut projects: Vec<_> = shared.state.records().projects.values().map(|entry| info(shared, entry)).collect();
     projects.sort_by(|one, two| one.name.cmp(&two.name));
     Response::Projects { projects }
 }
 
 /// Tells the hub every Project, as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    let projects: Vec<_> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| info(shared, entry))
+        .collect();
     for project in projects {
         shared.live.hub.put_project(project);
     }
@@ -176,7 +193,7 @@ async fn add_inner(
         .find(|entry| entry.place.path == real)
     {
         return Ok(Response::Project {
-            project: info(existing),
+            project: info(shared, existing),
         });
     }
     let remote = if reviewed.is_some() {
@@ -423,7 +440,7 @@ fn register(
         place,
         personal: ensemblr_core::layers::PersonalSettings::default(),
     };
-    let project = info(&entry);
+    let project = info(shared, &entry);
     shared.state.records().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
     Ok(Response::Project { project })

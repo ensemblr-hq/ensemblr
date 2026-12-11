@@ -484,12 +484,7 @@ esac
             gh,
             ..Config::new(Places::under(&temp.path().join("dirs")))
         };
-        let repo = Repo {
-            owner: "octocat".to_owned(),
-            name: "demo".to_owned(),
-            url: "https://github.com/octocat/demo".to_owned(),
-            methods: Vec::new(),
-        };
+        let repo = Repo::github("octocat/demo", Vec::new());
 
         let threads = super::threads(&config, &repo, 7).await.unwrap();
 

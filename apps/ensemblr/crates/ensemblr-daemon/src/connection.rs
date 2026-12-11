@@ -562,7 +562,7 @@ async fn answer(
             request @ (ReviewRequest::SetChecksWant { .. }
             | ReviewRequest::AppVisibility { .. }
             | ReviewRequest::AppFocused { .. }),
-        ) => crate::review::connection_request(&shared, outbox.connection(), request),
+        ) => review::connection_request(&shared, outbox.connection(), request),
         request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;

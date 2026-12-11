@@ -38,6 +38,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 
@@ -80,6 +81,10 @@ pub struct BriefFacts<'a> {
     pub restored: Option<u32>,
     /// Where it works among the Workspace's worktrees.
     pub worktree: WorktreeBrief<'a>,
+    /// The forge its Workspace's Project is on, when it has one. The text
+    /// does not name it yet; phase 28 words change and review terms from
+    /// it.
+    pub forge: Option<Forge>,
 }
 
 /// The Child worktree a Session works in (ADR 0206).

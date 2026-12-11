@@ -146,6 +146,7 @@ fn facts(modes: SessionModes, role: Role, mechanism: Mechanism) -> BriefFacts<'s
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
+        forge: None,
     }
 }
 

@@ -23,7 +23,7 @@ pub(crate) type EnvChanges = Vec<(OsString, Option<OsString>)>;
 
 /// How long a read of the login shell's forge variables stays good before
 /// another may start (ADR 0240).
-pub const LOGIN_REREAD: Duration = Duration::from_secs(10);
+pub(crate) const LOGIN_REREAD: Duration = Duration::from_secs(10);
 
 /// The variables the forge CLIs take their token, host and configuration
 /// from (ADR 0240). Every value is a secret: none is logged, shown or

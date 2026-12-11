@@ -553,6 +553,8 @@ pub(in crate::review) fn threads(shared: &Shared, workspace: WorkspaceId) -> Git
 }
 
 #[cfg(test)]
+mod host_tests;
+#[cfg(test)]
 mod ownership_tests;
 #[cfg(test)]
 mod schedule_tests;

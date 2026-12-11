@@ -19,7 +19,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use crate::config::Config;
 use crate::forge::api::{ApiAnswer, parse_include};
-use crate::review::run::{Ran, gh_ran};
+use crate::review::run::{READ_PATIENCE, Ran, gh_ran, gh_ran_within};
 use crate::spawn;
 
 /// What `gh` printed on its error output when there is no such pull
@@ -157,7 +157,8 @@ where
     })
 }
 
-/// Calls GitHub's REST API through `gh api --include`, with `If-None-Match`
+/// Calls GitHub's REST API through `gh api --include` (giving up after
+/// [`READ_PATIENCE`]), with `If-None-Match`
 /// when `etag` is given (ADR 0241). The status is read from the answer
 /// whatever the exit code: `gh` may exit non-zero on a 304 or a 4xx, so the
 /// caller classifies by [`ApiAnswer::status`].
@@ -192,7 +193,12 @@ pub(crate) async fn api(
         args.extend(["-H", condition]);
     }
     args.push(path);
-    let ran = run(config, dir, args).await?;
+    let ran = gh_ran_within(config, dir, args, READ_PATIENCE)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
+            Failure::GhUnavailable
+        })?;
     parse_include(&ran.stdout).ok_or(Failure::GhFailed {
         command: GhCommand::ApiUser,
         status: ran.status,
@@ -826,7 +832,7 @@ printf '[]'
         assert_eq!(fresh.etag.as_deref(), Some("W/\"p1\""));
         assert_eq!(fresh.rate.remaining, Some(4000));
         assert_eq!(fresh.body, b"{\"number\":1}\n");
-        assert!(unchanged.unwrap().not_modified());
+        assert_eq!(unchanged.unwrap().status, 304);
         assert_eq!(missing.unwrap().status, 404);
     }
 

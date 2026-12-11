@@ -40,6 +40,8 @@ fn watched(state: PrState, check: CheckState) -> Watched {
         }],
         comments: 0,
         updated_at: 0,
+        merge_detail: None,
+        approvals: None,
     });
     watched
 }

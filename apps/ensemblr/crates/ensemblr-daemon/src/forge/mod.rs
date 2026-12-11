@@ -5,7 +5,6 @@
 //! to find out what it runs.
 
 pub(crate) mod api;
-pub(crate) mod cli;
 
 use std::path::Path;
 use std::sync::{PoisonError, RwLock};
@@ -34,14 +33,6 @@ impl Hosts {
             .collect()
     }
 
-    /// The accounts `glab` is signed in to.
-    pub(crate) fn accounts(&self) -> Vec<GlabHost> {
-        self.accounts
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
     /// Replaces the accounts with `accounts`.
     pub(crate) fn set(&self, accounts: Vec<GlabHost>) {
         *self
@@ -56,9 +47,22 @@ impl Hosts {
 /// Check again and after a sign-in ends; a `glab` that can't be started
 /// leaves GitLab as gitlab.com only.
 pub(crate) async fn refresh_hosts(shared: &Shared) {
+    let before = shared.review.hosts.gitlab();
     let accounts = crate::glab::auth_status_hosts(&shared.config).await;
     tracing::debug!(hosts = accounts.len(), "read glab's signed-in hosts");
     shared.review.hosts.set(accounts);
+    if shared.review.hosts.gitlab() != before {
+        crate::projects::publish_all(shared);
+    }
+}
+
+/// Reads the login shell's forge variables again (at most once in
+/// [`crate::config::LOGIN_REREAD`]) and then the signed-in hosts: what a
+/// Setup Check again or the end of a sign-in does, since either may have
+/// changed both.
+pub(crate) async fn refresh_environment(shared: &Shared) {
+    crate::spawn::refresh_login_environment(&shared.config).await;
+    refresh_hosts(shared).await;
 }
 
 /// The forge `url`, a remote's address, is on under `setting`: `None` for
@@ -103,49 +107,4 @@ pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> 
 fn resolve_at(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
     let url = crate::projects::origin_url_of(root)?;
     classify_url(shared, &url, setting_of(shared, project))
-}
-
-#[cfg(test)]
-mod tests {
-    use ensemblr_core::forge::{Forge, ForgeSetting};
-
-    use crate::glab::GlabHost;
-    use crate::review::testing_shared;
-
-    fn host(name: &str) -> GlabHost {
-        GlabHost {
-            host: name.to_owned(),
-            user: None,
-            source: ensemblr_core::setup::TokenSource::Stored,
-        }
-    }
-
-    #[test]
-    fn a_signed_in_host_makes_its_origin_gitlab_and_a_stranger_has_none() {
-        let shared = testing_shared();
-        let url = "git@git.example.test:team/app/api.git";
-        assert_eq!(
-            super::classify_url(&shared, url, ForgeSetting::Auto),
-            None
-        );
-
-        shared.review.hosts.set(vec![host("Git.Example.Test")]);
-        let repo = super::classify_url(&shared, url, ForgeSetting::Auto).unwrap();
-        assert_eq!(repo.forge, Forge::Gitlab);
-        assert_eq!(repo.path, "team/app/api");
-        assert_eq!(repo.web_url, "https://git.example.test/team/app/api");
-
-        assert_eq!(
-            super::classify_url(&shared, url, ForgeSetting::None),
-            None
-        );
-        assert_eq!(
-            super::classify_url(
-                &shared,
-                "https://github.com.evil.example/o/r.git",
-                ForgeSetting::Auto
-            ),
-            None
-        );
-    }
 }

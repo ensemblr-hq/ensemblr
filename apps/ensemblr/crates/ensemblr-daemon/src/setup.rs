@@ -284,6 +284,15 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
     let Ok(runtime) = Handle::try_current() else {
         return;
     };
+    if probe {
+        let weak = Arc::downgrade(shared);
+        let task = runtime.spawn(async move {
+            if let Some(shared) = weak.upgrade() {
+                crate::forge::refresh_environment(&shared).await;
+            }
+        });
+        shared.state.keep_task(task.abort_handle());
+    }
     let wanted = |id: &CheckId| only.is_none_or(|only| only.contains(id));
     for group in checks::Group::ALL {
         let ids: Vec<CheckId> = shared

@@ -127,6 +127,7 @@ exit 2
         .await;
         let Ok(Response::Integrations(IntegrationsResponse::SignInExported(SignInExport::Gh {
             token,
+            ..
         }))) = exported
         else {
             panic!("{exported:?}");

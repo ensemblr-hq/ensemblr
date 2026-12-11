@@ -9,12 +9,7 @@ use super::fixture::{NUMBER, World, git};
 use super::store::Repo;
 
 fn repo() -> Repo {
-    Repo {
-        owner: "octocat".to_owned(),
-        name: "demo".to_owned(),
-        url: "https://github.com/octocat/demo".to_owned(),
-        methods: Vec::new(),
-    }
+    Repo::github("octocat/demo", Vec::new())
 }
 
 async fn view(world: &World) -> Option<ensemblr_core::review::pr::PrSnapshot> {
