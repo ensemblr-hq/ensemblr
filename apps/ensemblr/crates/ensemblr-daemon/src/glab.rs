@@ -100,10 +100,6 @@ async fn run(config: &Config, args: &[String]) -> Result<Ran, Failure> {
 /// `GlabUnavailable` when `glab` can't be started; `GlabFailed` with
 /// `GlabCommand::Api` and the exit status when the output has no status
 /// line (a timeout, a signed-out `glab`, a network failure).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "phase 28 calls it from the GitLab lane")
-)]
 pub(crate) async fn api(
     config: &Config,
     host: &str,
@@ -128,10 +124,6 @@ pub(crate) async fn api(
 /// # Returns
 ///
 /// The arguments after the program's name, in the order `glab` reads them.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "phase 28 calls it from the GitLab lane")
-)]
 fn api_arguments(
     host: &str,
     method: &str,

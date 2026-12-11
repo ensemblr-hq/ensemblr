@@ -1,0 +1,130 @@
+[
+  {
+    "id": 1,
+    "name": "jobs-1",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/1"
+  },
+  {
+    "id": 2,
+    "name": "jobs-2",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/2"
+  },
+  {
+    "id": 3,
+    "name": "jobs-3",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/3"
+  },
+  {
+    "id": 4,
+    "name": "jobs-4",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/4"
+  },
+  {
+    "id": 5,
+    "name": "jobs-5",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/5"
+  },
+  {
+    "id": 6,
+    "name": "jobs-6",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/6"
+  },
+  {
+    "id": 7,
+    "name": "jobs-7",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/7"
+  },
+  {
+    "id": 8,
+    "name": "jobs-8",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/8"
+  },
+  {
+    "id": 9,
+    "name": "jobs-9",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/9"
+  },
+  {
+    "id": 10,
+    "name": "jobs-10",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/10"
+  },
+  {
+    "id": 11,
+    "name": "jobs-11",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/11"
+  },
+  {
+    "id": 12,
+    "name": "jobs-12",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/12"
+  },
+  {
+    "id": 13,
+    "name": "jobs-13",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": true,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/13"
+  },
+  {
+    "id": 14,
+    "name": "jobs-14",
+    "stage": "test",
+    "status": "manual",
+    "allow_failure": true,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/14"
+  },
+  {
+    "id": 15,
+    "name": "jobs-15",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": true,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/15"
+  },
+  {
+    "id": 16,
+    "name": "jobs-16",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": true,
+    "web_url": "https://gitlab.example.test/a/b/c/-/jobs/16"
+  }
+]

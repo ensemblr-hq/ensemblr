@@ -17,6 +17,9 @@ use ensemblr_core::review::pr::{self, PrState};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use tokio::time::Instant;
 
+#[path = "gitlab/probe.rs"]
+mod gitlab;
+
 use super::github::probe as github;
 use super::lanes::Lane;
 use super::monitor::{CHECKS_PROBE, Inner, PROBE_TICK, REPO_PROBE, SHOWN_PROBE, State};
@@ -146,7 +149,11 @@ pub(super) fn plan(inner: &Inner, now: Instant, now_ms: i64) -> Vec<Job> {
         {
             continue;
         }
-        let cost = u32::from(pull) + if checks { 2 } else { 0 };
+        let cost = if forge.forge == Forge::Gitlab {
+            1
+        } else {
+            u32::from(pull) + if checks { 2 } else { 0 }
+        };
         if admit(inner, &forge, now, cost) {
             watched.probe.at = Some(now);
             watched.probe.in_flight = true;
@@ -208,7 +215,9 @@ async fn call(
     let permit = inner.lanes.lane(forge.forge, &forge.host, lane).await;
     let answer = match forge.forge {
         Forge::Github => crate::gh::api(&shared.config, None, "GET", path, etag).await,
-        Forge::Gitlab => return None, // shortcut: GitLab's probes are phase 28's; the scheduler, budget and `ApiAnswer` are ready for them
+        Forge::Gitlab => {
+            crate::glab::api(&shared.config, &forge.host, "GET", path, &[], etag).await
+        }
     };
     drop(permit);
     let host = inner.lanes.of(forge.forge, &forge.host);
@@ -234,7 +243,20 @@ async fn call(
 /// one.
 async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> Vec<Effect> {
     let inner = &shared.review.forge.inner;
-    let path = github::pulls_path(forge);
+    let project_id = gitlab::project_id(shared, forge);
+    let path = match forge.forge {
+        Forge::Github => github::pulls_path(forge),
+        Forge::Gitlab => {
+            let Some(id) = project_id else {
+                return Vec::new();
+            };
+            let since = lock(&inner.state)
+                .projects
+                .get(&project)
+                .and_then(|probe| probe.last_successful);
+            gitlab::pulls_path(id, since)
+        }
+    };
     let etag = lock(&inner.state)
         .projects
         .get(&project)
@@ -242,10 +264,22 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
     let Some(answer) = call(shared, forge, Lane::Background, &path, etag.as_deref()).await else {
         return Vec::new();
     };
+    if answer.status == 304 {
+        lock(&inner.state)
+            .projects
+            .entry(project)
+            .or_default()
+            .last_successful = Some(chrono::Utc::now().timestamp());
+        return Vec::new();
+    }
     if !answer.ok() {
         return Vec::new();
     }
-    let Some(pulls) = github::pulls(&answer.body) else {
+    let pulls = match forge.forge {
+        Forge::Github => github::pulls(&answer.body),
+        Forge::Gitlab => gitlab::pulls(&answer.body, project_id.unwrap_or_default()),
+    };
+    let Some(pulls) = pulls else {
         return Vec::new();
     };
     let mut state = lock(&inner.state);
@@ -254,6 +288,7 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
     } = &mut *state;
     let probe = projects.entry(project).or_default();
     probe.etag = answer.etag;
+    probe.last_successful = Some(chrono::Utc::now().timestamp());
     let merged: HashSet<u64> = pulls
         .iter()
         .filter(|probed| probed.standing == github::Standing::Merged)
@@ -308,6 +343,15 @@ async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
     else {
         return Vec::new();
     };
+    if forge.forge == Forge::Gitlab {
+        return if gitlab::workspace_probe(shared, *workspace, forge, *number, sha, *awaiting, *pull)
+            .await
+        {
+            vec![Effect::Poke(*workspace)]
+        } else {
+            Vec::new()
+        };
+    }
     let mut poke = false;
     if *pull {
         poke |= pull_probe(shared, *workspace, forge, *number).await;

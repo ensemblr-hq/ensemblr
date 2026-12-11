@@ -214,3 +214,14 @@ Then:
 ## Test strategy
 
 The fake `glab` answers `glab api` from files named after the method and path, so each test writes the REST objects it needs. Its objects start from shapes captured once from gitlab.com with the live account and committed as fixtures; `GITLAB_TOKEN` and anything personal are stripped before committing. A self-managed and an old-server variant are hand-edited copies. The policy gets table tests. The app gets snapshot scenes for every GitLab state. Real timing and real GitLab behaviour are checked by the live test and the by-hand pass.
+
+
+## P2 implementation notes
+
+The phase 27 `Repo` contract has no fields for `issues_enabled` or
+`only_allow_merge_if_pipeline_succeeds`. P2 preserves that contract and reads
+required-pipeline policy on demand rather than adding a core or protocol type.
+REST pagination fails explicitly on a repeated page or after 100 pages.
+
+The ignored live test and its recipe are present; the P2 builder does not run
+live writes. Integration owns the live test, shared gates and by-hand pass.

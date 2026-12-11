@@ -3904,3 +3904,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** unverified against a real `glab`; phase 28's live test should pin the shape.
 - **How to undo:** `glab::parse_auth_status`.
 - **ADR:** 0240.
+
+
+### 2026-12-11 · Phase 28 review stays within the phase 27 contract
+
+- **Phase:** 28, package P2.
+- **Decision:** preserve the existing core and protocol types. `Repo` cannot cache `issues_enabled` or `only_allow_merge_if_pipeline_succeeds`; the former belongs to the Backlog path and the latter is read when determining required pipeline checks.
+- **Why:** phase 28 freezes those types. Adding a cache field would change the agreed package boundary.
+- **Known limits:** repository metadata may need an additional read for required checks. REST pagination stops with a typed failure after 100 pages or a repeated page; it never returns a truncated passing result.
+- **How to undo:** extend the repository contract in a later phase and adjust `review/forge/gitlab/fetch.rs`.
+- **ADR:** 0239, 0242.

@@ -308,3 +308,94 @@ fn targeted_commands_resolve_an_unlinked_numeric_branch_before_using_a_pr_number
     ));
     assert!(edit.contains("`gh pr edit PR_NUMBER --repo contributor/demo`"));
 }
+
+#[test]
+fn gitlab_actions_use_merge_request_commands_and_keep_steering() {
+    let (prompts, branch, base) = (
+        Prompts {
+            create_pr: Some("Link the issue.".to_owned()),
+            ..Prompts::default()
+        },
+        branch(),
+        base(),
+    );
+    let context = BriefContext {
+        repository: Some("https://git.example.test/a/b/c"),
+        ..context(&prompts, &branch, &base, false)
+    };
+    let create = super::compose_for_forge(
+        &PromptAction::CreatePr {
+            draft: true,
+            title: "Exact title".to_owned(),
+            body: String::new(),
+        },
+        &context,
+        crate::forge::Forge::Gitlab,
+    );
+    assert!(
+        create.contains("glab mr create --source-branch 'me/fix-login' --target-branch 'main'")
+    );
+    assert!(create.contains("--yes --draft -R 'https://git.example.test/a/b/c'"));
+    assert!(create.contains("Exact title"));
+    assert!(create.ends_with("Link the issue."));
+    let update = super::compose_for_forge(
+        &PromptAction::UpdatePr {
+            title: String::new(),
+            body: String::new(),
+            title_touched: false,
+            body_touched: false,
+            force_with_lease: true,
+        },
+        &context,
+        crate::forge::Forge::Gitlab,
+    );
+    assert!(update.contains("glab mr list --source-branch"));
+    assert!(update.contains("glab mr update MR_IID"));
+    assert!(update.contains("--force-with-lease"));
+    let fix = super::compose_for_forge(
+        &PromptAction::FixErrors {
+            failing: Vec::new(),
+        },
+        &context,
+        crate::forge::Forge::Gitlab,
+    );
+    assert!(fix.contains("glab ci get --merge-request MR_IID"));
+    assert!(fix.contains("glab ci trace JOB_ID"));
+}
+
+#[test]
+fn gitlab_commands_quote_branch_arguments_and_use_the_known_iid() {
+    let (prompts, base) = (Prompts::default(), base());
+    let branch = BranchName::new("topic/it's-safe").unwrap();
+    let pr = PrRef {
+        number: 42,
+        url: "https://git.example.test/a/b/c/-/merge_requests/42".to_owned(),
+        head: branch.clone(),
+        base: BranchName::new("main").unwrap(),
+    };
+    let context = BriefContext {
+        repository: Some("https://git.example.test/a/b/c"),
+        pr: Some(&pr),
+        ..context(&prompts, &branch, &base, false)
+    };
+    let prompt = super::compose_for_forge(
+        &PromptAction::FixErrors {
+            failing: Vec::new(),
+        },
+        &context,
+        crate::forge::Forge::Gitlab,
+    );
+    assert!(prompt.contains("glab ci get --merge-request 42"));
+    assert!(!prompt.contains("MR_IID"));
+    let create = super::compose_for_forge(
+        &PromptAction::CreatePr {
+            draft: false,
+            title: String::new(),
+            body: String::new(),
+        },
+        &context,
+        crate::forge::Forge::Gitlab,
+    );
+    assert!(create.contains(r"--source-branch 'topic/it'\''s-safe'"));
+    assert!(create.contains("--target-branch 'main'"));
+}

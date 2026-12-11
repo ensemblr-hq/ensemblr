@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::comment::fenced;
 use super::pr::{Check, PrRef};
+use crate::forge::Forge;
 use crate::settings::Prompts;
 use crate::{BaseBranch, BranchName, RepoPath};
 
@@ -86,10 +87,24 @@ pub struct BriefContext<'a> {
 /// commits.
 #[must_use]
 pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
+    compose_for_forge(action, context, Forge::Github)
+}
+
+/// Composes `action` for `context` on `forge`, retaining repository steering and attribution.
+#[must_use]
+pub fn compose_for_forge(
+    action: &PromptAction,
+    context: &BriefContext<'_>,
+    forge: Forge,
+) -> String {
     let (mut prompt, steer, commits) = match action {
         PromptAction::CommitAndPush => (commit_and_push(context), None, true),
         PromptAction::CreatePr { draft, title, body } => (
-            create_pr(context, *draft, title, body),
+            if forge == Forge::Gitlab {
+                gitlab_create(context, *draft, title, body)
+            } else {
+                create_pr(context, *draft, title, body)
+            },
             context.prompts.create_pr.as_deref(),
             true,
         ),
@@ -100,12 +115,21 @@ pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
             body_touched,
             force_with_lease,
         } => (
-            update_pr(
-                context,
-                (title, *title_touched),
-                (body, *body_touched),
-                *force_with_lease,
-            ),
+            if forge == Forge::Gitlab {
+                gitlab_update(
+                    context,
+                    (title, *title_touched),
+                    (body, *body_touched),
+                    *force_with_lease,
+                )
+            } else {
+                update_pr(
+                    context,
+                    (title, *title_touched),
+                    (body, *body_touched),
+                    *force_with_lease,
+                )
+            },
             context.prompts.create_pr.as_deref(),
             true,
         ),
@@ -115,7 +139,11 @@ pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
             true,
         ),
         PromptAction::FixErrors { failing } => (
-            fix_errors(context, failing),
+            if forge == Forge::Gitlab {
+                gitlab_errors(context, failing)
+            } else {
+                fix_errors(context, failing)
+            },
             context.prompts.fix_errors.as_deref(),
             true,
         ),
@@ -350,6 +378,109 @@ fn review(context: &BriefContext<'_>) -> String {
          repository already does things. Report what you find, the most important first, and \
          change nothing."
     )
+}
+
+/// Quotes `value` as one POSIX shell argument and returns the quoted text.
+fn shell_argument(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Returns the explicit repository argument from `context`, or an empty string.
+fn gitlab_repository(context: &BriefContext<'_>) -> String {
+    context
+        .repository
+        .map_or_else(String::new, |repo| format!(" -R {}", shell_argument(repo)))
+}
+
+/// Returns the merge request selector and branch lookup instructions for `context`.
+fn gitlab_target(context: &BriefContext<'_>) -> (String, String) {
+    context.pr.map_or_else(
+        || ("MR_IID".to_owned(), format!(
+            " Find the iid with `glab mr list --source-branch {}{} --output json`; select the request from this project's own source branch, excluding forks.",
+            shell_argument(context.branch.as_str()), gitlab_repository(context))),
+        |pr| (pr.number.to_string(), String::new()),
+    )
+}
+
+/// Writes the GitLab create prompt for `context`, `draft`, `title` and `body`.
+fn gitlab_create(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -> String {
+    let target = base(context).map_or_else(String::new, |base| {
+        format!(" --target-branch {}", shell_argument(&base))
+    });
+    let draft = if draft { " --draft" } else { "" };
+    let mut prompt = format!(
+        "{} Then open a merge request with `glab mr create --source-branch {}{target} --title TITLE --description DESCRIPTION --yes{draft}{}`. Supply the title and description as shell-quoted arguments.",
+        commit_and_push(context),
+        shell_argument(context.branch.as_str()),
+        gitlab_repository(context)
+    );
+    prompt.push_str(&authoritative(
+        "title",
+        title,
+        "Write a title that says what the change does.",
+    ));
+    prompt.push_str(&authoritative(
+        "description",
+        body,
+        "Write a description: what changed, why, and how you checked it.",
+    ));
+    prompt
+}
+
+/// Writes the GitLab update prompt from `context`, title/body edits and the force-push flag.
+fn gitlab_update(
+    context: &BriefContext<'_>,
+    title: (&str, bool),
+    body: (&str, bool),
+    force: bool,
+) -> String {
+    let (selector, lookup) = gitlab_target(context);
+    let push = if force {
+        " Commit outstanding changes and push with `git push --force-with-lease`, since the branch was rebased.".to_owned()
+    } else {
+        commit_and_push(context)
+    };
+    let mut prompt = format!(
+        "{push}{lookup} Update the merge request with `glab mr update {selector}{} --title TITLE --description DESCRIPTION --yes`. Supply shell-quoted title and description arguments.",
+        gitlab_repository(context)
+    );
+    for (field, (text, touched)) in [("title", title), ("description", body)] {
+        if touched || text.trim().is_empty() {
+            prompt.push_str(&authoritative(
+                field,
+                text,
+                &format!("Write a {field} that fits the change."),
+            ));
+        } else {
+            let _infallible = write!(
+                prompt,
+                "\n\nThe {field} is this now. Keep it, or rewrite it to fit the change:\n\n{}",
+                fenced(text)
+            );
+        }
+    }
+    prompt
+}
+
+/// Writes the GitLab diagnosis prompt for `failing` checks in `context`.
+fn gitlab_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
+    let (selector, lookup) = gitlab_target(context);
+    let mut prompt = format!(
+        "These checks failed on this branch's merge request.{lookup} Read `glab ci get --merge-request {selector}{} --with-job-details --output json`, then `glab ci trace JOB_ID` in the pipeline's project. Fix each cause, then commit and push.",
+        gitlab_repository(context)
+    );
+    for check in failing {
+        let _infallible = write!(
+            prompt,
+            "\n- {}{}",
+            check.name,
+            check
+                .link
+                .as_ref()
+                .map_or_else(String::new, |link| format!(": {link}"))
+        );
+    }
+    prompt
 }
 
 #[cfg(test)]

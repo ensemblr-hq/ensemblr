@@ -70,6 +70,10 @@ icon = "rocket"
 command = "nix develop -c just release-publish"
 icon = "send"
 
+[scripts.run.ensemblr-test-live-glab]
+command = "nix develop -c just ensemblr-test-live-glab"
+icon = "test-tube"
+
 [infisical]
 project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"
 environment = "dev"

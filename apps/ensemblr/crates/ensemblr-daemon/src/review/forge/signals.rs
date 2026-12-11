@@ -8,7 +8,7 @@ use ensemblr_policy::shell::lex::{LexMode, lex};
 use serde_json::Value;
 
 /// The `gh pr` and `glab mr` subcommands that change what the forge says.
-const CHANGING_VERBS: [&str; 12] = [
+const CHANGING_VERBS: [&str; 14] = [
     "create",
     "merge",
     "ready",
@@ -21,6 +21,8 @@ const CHANGING_VERBS: [&str; 12] = [
     "accept",
     "draft",
     "approve",
+    "note",
+    "revoke",
 ];
 
 /// The HTTP methods that write.
@@ -46,8 +48,9 @@ const REQUEST_WORDS: [&str; 4] = [
 ];
 
 /// Words in an MCP tool's name that make it a change.
-const CHANGE_WORDS: [&str; 7] = [
-    "create", "merge", "edit", "update", "ready", "close", "reopen",
+const CHANGE_WORDS: [&str; 12] = [
+    "create", "merge", "edit", "update", "ready", "close", "reopen", "approve", "revoke", "note",
+    "rebase", "resolve",
 ];
 
 /// Whether the command line `line` runs a forge command that changes a pull
@@ -208,9 +211,15 @@ fn api_writes(rest: &[&str], resource: &str) -> bool {
             "-X" | "--method" => method = words.next().copied(),
             "-f" | "-F" | "--field" | "--raw-field" | "--input" => fields = true,
             other => {
-                if let Some(value) = other.strip_prefix("--method=") {
+                if let Some(value) = other
+                    .strip_prefix("--method=")
+                    .or_else(|| other.strip_prefix("-X"))
+                {
                     method = Some(value);
                 }
+                fields |= ["-f", "-F", "--field=", "--raw-field=", "--input="]
+                    .iter()
+                    .any(|prefix| other.starts_with(prefix));
             }
         }
     }
@@ -226,6 +235,7 @@ mod tests {
 
     use super::{changes_pull_request, tool_changes_pull_request};
 
+    /// Checks argv recognition of forge writes through supported shell wrappers.
     #[test]
     fn a_command_that_changes_a_pull_request_is_found_behind_flags_wrappers_and_shells() {
         for line in [
@@ -242,6 +252,15 @@ mod tests {
             "gh api -X POST repos/o/r/pulls -f title=x",
             "gh api repos/o/r/pulls/7/merge --method PUT",
             "glab mr create --fill",
+            "glab mr accept 3",
+            "glab mr note 3 --message hi",
+            "glab mr approve 3",
+            "glab mr rebase 3",
+            "glab --hostname git.example.test mr update 3 --title x",
+            "glab api projects/42/merge_requests/3 -f title=x",
+            "glab api projects/42/merge_requests/3 -ftitle=x",
+            "glab api projects/42/merge_requests/3 --raw-field=title=x",
+            "glab api projects/42/merge_requests/3/merge -XPUT",
             "glab -R g/s/p mr merge 3",
             "glab api -X PUT projects/1/merge_requests/3/merge",
         ] {
