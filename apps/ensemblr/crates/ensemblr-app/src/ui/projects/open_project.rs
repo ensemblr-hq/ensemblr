@@ -33,7 +33,7 @@ use super::forge_dialog::{
     self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
     opened, status, step_row,
 };
-use super::open_input::{Source, Typed, parse, sources};
+use super::open_input::{Operand, Source, Typed, parse, sources};
 use super::signed_in::follow_setup;
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
@@ -294,10 +294,10 @@ impl OpenProjectDialog {
     }
 
     /// What row `at` clones.
-    fn target(&self, at: usize) -> Option<String> {
+    fn target(&self, at: usize) -> Option<Operand> {
         match self.shown.get(at)? {
-            Entry::Address => self.typed().map(|typed| typed.target),
-            Entry::Listed { source, repository } => Some(source.clone_target(&repository.path)),
+            Entry::Address => self.typed().map(|typed| typed.operand()),
+            Entry::Listed { source, repository } => Some(source.clone_operand(&repository.path)),
         }
     }
 
@@ -394,11 +394,17 @@ impl OpenProjectDialog {
         cx.notify();
         let location = self.location.clone();
         let mut feed = io.forward(move |sender| async move {
-            let done = client
-                .clone_project_logged(repository, location, |line| {
-                    let _gone = sender.send(Cloned::Line(line));
-                })
-                .await;
+            let log = |line| {
+                let _gone = sender.send(Cloned::Line(line));
+            };
+            let done = match repository {
+                Operand::Typed(text) => client.clone_project_logged(text, location, log).await,
+                Operand::Hosted { host, path } => {
+                    client
+                        .clone_hosted_project_logged(host, path, location, log)
+                        .await
+                }
+            };
             let _gone = sender.send(Cloned::Done(done));
         });
         let (app, handle) = (self.app.clone(), window.window_handle());
@@ -659,7 +665,7 @@ impl CloneDialog for OpenProjectDialog {
         &self.run
     }
 
-    fn selected_target(&self) -> Option<String> {
+    fn selected_target(&self) -> Option<Operand> {
         self.target(self.selected)
     }
 

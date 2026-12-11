@@ -75,11 +75,11 @@ fn daemon_answering(started: Sender<()>, release: Receiver<()>, fails: bool) -> 
                 "updated_at": null,
             }],
         }}),
-        Some("clone_project" | "create_project") if fails => {
+        Some("clone_project" | "clone_hosted_project" | "create_project") if fails => {
             hold();
             json!({"err": {"code": "unsupported"}})
         }
-        Some("clone_project") => {
+        Some("clone_project" | "clone_hosted_project") => {
             hold();
             json!({"ok": {"type": "project", "project": project()}})
         }
@@ -370,6 +370,18 @@ fn closed_clone_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
         assert_eq!(asked["project"], PROJECT);
     }
     cx.run_until_parked();
+    let hosted = fake.requests("clone_hosted_project");
+    assert_eq!(
+        hosted.len(),
+        1,
+        "a listed repository clones by its host and path"
+    );
+    assert!(
+        hosted[0]["host"].is_string() && hosted[0]["repository"].is_string(),
+        "the request carries the host and the path, not an address: {}",
+        hosted[0]
+    );
+    assert_eq!(fake.requests("clone_project"), Vec::<Value>::new());
     assert!(dialog_open(cx), "the dialog opened since stays");
 }
 

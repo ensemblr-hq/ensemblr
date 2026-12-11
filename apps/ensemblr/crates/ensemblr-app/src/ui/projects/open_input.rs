@@ -42,12 +42,12 @@ impl Source {
         }
     }
 
-    /// What cloning the repository at `path` on this host is given: GitHub's
-    /// `owner/name` as it is, a GitLab project's https address.
-    pub(super) fn clone_target(&self, path: &str) -> String {
-        match self.forge {
-            Forge::Github => path.to_owned(),
-            Forge::Gitlab => format!("https://{}/{path}", self.host),
+    /// What cloning the listed repository at `path` on this host asks the
+    /// daemon: its host and path, never a made-up address.
+    pub(super) fn clone_operand(&self, path: &str) -> Operand {
+        Operand::Hosted {
+            host: self.host.clone(),
+            path: path.to_owned(),
         }
     }
 }
@@ -74,10 +74,26 @@ pub(super) fn sources(report: Option<&SetupReport>) -> Vec<Source> {
         .collect()
 }
 
+/// What a clone is asked of the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Operand {
+    /// The text the user typed or pasted, exactly as written: the daemon reads
+    /// it as an explicit address.
+    Typed(String),
+    /// A repository found on a host, by that host and its path: the daemon
+    /// picks the CLI, the user's SSH preference and the clone address.
+    Hosted {
+        /// The forge host.
+        host: String,
+        /// The repository's path, every group segment included.
+        path: String,
+    },
+}
+
 /// A repository the address names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Typed {
-    /// What the clone call is given.
+    /// The text as the daemon is given it when `explicit`; the path otherwise.
     pub(super) target: String,
     /// The forge it is on, when the host says: `None` for a plain git host.
     pub(super) forge: Option<Forge>,
@@ -91,6 +107,19 @@ pub(super) struct Typed {
 }
 
 impl Typed {
+    /// What cloning this repository asks the daemon: the text as typed when it
+    /// names its own host, the host and path of a bare path.
+    pub(super) fn operand(&self) -> Operand {
+        if self.explicit {
+            Operand::Typed(self.target.clone())
+        } else {
+            Operand::Hosted {
+                host: self.host.clone(),
+                path: self.path.clone(),
+            }
+        }
+    }
+
     /// Whether the repository at `path` on `source` is this one.
     pub(super) fn is(&self, source: &Source, path: &str) -> bool {
         self.host == source.host && self.path.eq_ignore_ascii_case(path)
@@ -167,7 +196,7 @@ fn bare(text: &str, gitlab_hosts: &[String], github: bool) -> Option<Typed> {
             explicit: false,
         }),
         2.. => Some(Typed {
-            target: format!("https://{gitlab_host}/{path}"),
+            target: path.clone(),
             forge: Some(Forge::Gitlab),
             host: gitlab_host.to_owned(),
             path,
@@ -255,16 +284,24 @@ mod tests {
         let gitlab =
             typed("acme/api", &["git.corp.example", "gitlab.com"], false).expect("a repository");
         assert_eq!(gitlab.forge, Some(Forge::Gitlab));
-        assert_eq!(gitlab.target, "https://git.corp.example/acme/api");
+        assert_eq!(
+            gitlab.operand(),
+            Operand::Hosted {
+                host: "git.corp.example".to_owned(),
+                path: "acme/api".to_owned()
+            }
+        );
     }
 
     #[test]
     fn a_nested_group_path_goes_to_the_first_gitlab_host_or_gitlab_com() {
         let got = typed("acme/platform/api", &[], true).expect("a repository");
         assert_eq!(got.forge, Some(Forge::Gitlab));
-        assert_eq!(got.target, "https://gitlab.com/acme/platform/api");
+        assert_eq!(got.host, "gitlab.com");
+        assert!(!got.explicit, "a bare path is never an explicit address");
         let own = typed("acme/platform/api", &["git.corp.example"], true).expect("a repository");
-        assert_eq!(own.target, "https://git.corp.example/acme/platform/api");
+        assert_eq!(own.host, "git.corp.example");
+        assert!(!own.explicit);
     }
 
     #[test]

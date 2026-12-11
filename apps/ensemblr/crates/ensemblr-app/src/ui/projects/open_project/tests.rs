@@ -4,7 +4,7 @@
 use gpui::{AppContext as _, TestAppContext};
 use gpui_component::WindowExt as _;
 
-use super::{Entry, ForgeRepoInfo, ForgeVisibility, OpenProjectDialog, Source};
+use super::{Entry, ForgeRepoInfo, ForgeVisibility, OpenProjectDialog, Operand, Source};
 use crate::state::app::AppState;
 
 fn project(path: &str) -> ForgeRepoInfo {
@@ -86,13 +86,19 @@ fn the_rows_are_grouped_by_host_github_first(cx: &mut TestAppContext) {
             ["github.com", "github.com", "gitlab.com", "gitlab.com"]
         );
         assert_eq!(
-            dialog.read(cx).target(0).as_deref(),
-            Some("octocat/hello"),
+            dialog.read(cx).target(0),
+            Some(Operand::Hosted {
+                host: "github.com".to_owned(),
+                path: "octocat/hello".to_owned()
+            }),
             "a GitHub row clones by its owner/name"
         );
         assert_eq!(
-            dialog.read(cx).target(2).as_deref(),
-            Some("https://gitlab.com/acme/platform/api")
+            dialog.read(cx).target(2),
+            Some(Operand::Hosted {
+                host: "gitlab.com".to_owned(),
+                path: "acme/platform/api".to_owned()
+            })
         );
     });
 }
@@ -120,8 +126,11 @@ fn a_nested_group_path_offers_a_typed_row_first(cx: &mut TestAppContext) {
         let dialog = dialog.read(cx);
         assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
         assert_eq!(
-            dialog.target(0).as_deref(),
-            Some("https://gitlab.com/acme/platform/tools/lint"),
+            dialog.target(0),
+            Some(Operand::Hosted {
+                host: "gitlab.com".to_owned(),
+                path: "acme/platform/tools/lint".to_owned()
+            }),
             "the first signed-in GitLab host takes a bare group path"
         );
     });
@@ -137,8 +146,10 @@ fn a_self_managed_url_clones_from_its_own_host(cx: &mut TestAppContext) {
     });
     window.update(|_, cx| {
         assert_eq!(
-            dialog.read(cx).target(0).as_deref(),
-            Some("https://git.corp.example/team/app.git")
+            dialog.read(cx).target(0),
+            Some(Operand::Typed(
+                "https://git.corp.example/team/app.git".to_owned()
+            ))
         );
     });
 }
@@ -163,8 +174,11 @@ fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(cx: &mu
         );
         assert_eq!(dialog.shown.len(), 1);
         assert_eq!(
-            dialog.target(0).as_deref(),
-            Some("https://gitlab.com/acme/platform/api")
+            dialog.target(0),
+            Some(Operand::Hosted {
+                host: "gitlab.com".to_owned(),
+                path: "acme/platform/api".to_owned()
+            })
         );
     });
 }
@@ -180,7 +194,13 @@ fn a_typed_owner_and_name_clones_bare_when_github_is_signed_in(cx: &mut TestAppC
     window.update(|_, cx| {
         let dialog = dialog.read(cx);
         assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
-        assert_eq!(dialog.target(0).as_deref(), Some("octocat/new-thing"));
+        assert_eq!(
+            dialog.target(0),
+            Some(Operand::Hosted {
+                host: "github.com".to_owned(),
+                path: "octocat/new-thing".to_owned()
+            })
+        );
     });
 }
 
@@ -192,8 +212,11 @@ fn an_owner_and_name_goes_to_gitlab_when_only_gitlab_is_signed_in(cx: &mut TestA
     });
     window.update(|_, cx| {
         assert_eq!(
-            dialog.read(cx).target(0).as_deref(),
-            Some("https://gitlab.com/sam/tool")
+            dialog.read(cx).target(0),
+            Some(Operand::Hosted {
+                host: "gitlab.com".to_owned(),
+                path: "sam/tool".to_owned()
+            })
         );
     });
 }
@@ -256,7 +279,7 @@ fn a_pasted_address_stays_selectable_when_its_repository_is_listed(cx: &mut Test
                 matches!(dialog.shown.first(), Some(Entry::Address)),
                 "{pasted} offers its own row"
             );
-            assert_eq!(dialog.target(0).as_deref(), Some(sent));
+            assert_eq!(dialog.target(0), Some(Operand::Typed(sent.to_owned())));
         });
     }
 }
@@ -268,7 +291,12 @@ fn a_late_listing_keeps_the_pasted_address(cx: &mut TestAppContext) {
     window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| dialog.type_text(pasted, window, cx));
     });
-    window.update(|_, cx| assert_eq!(dialog.read(cx).target(0).as_deref(), Some(pasted)));
+    window.update(|_, cx| {
+        assert_eq!(
+            dialog.read(cx).target(0),
+            Some(Operand::Typed(pasted.to_owned()))
+        );
+    });
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.receive(
@@ -281,7 +309,7 @@ fn a_late_listing_keeps_the_pasted_address(cx: &mut TestAppContext) {
     window.update(|_, cx| {
         let dialog = dialog.read(cx);
         assert!(matches!(dialog.shown.first(), Some(Entry::Address)));
-        assert_eq!(dialog.target(0).as_deref(), Some(pasted));
+        assert_eq!(dialog.target(0), Some(Operand::Typed(pasted.to_owned())));
     });
 }
 
