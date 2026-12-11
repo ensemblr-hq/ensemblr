@@ -609,13 +609,18 @@ async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outco
 mod tests {
     use super::{trimmed, version};
 
-    /// Verifies setup's explicit GitHub probe cannot inherit an enterprise host's token.
+    /// Verifies setup preserves gh's public token routing while withholding an
+    /// enterprise token from an explicit github.com probe.
     #[tokio::test]
-    async fn setup_tokens_never_cross_authorities() {
+    async fn setup_preserves_public_tokens_independently_of_enterprise_host() {
         use std::os::unix::fs::PermissionsExt as _;
         let temp = tempfile::tempdir().unwrap();
         let gh = temp.path().join("gh");
-        std::fs::write(&gh, "#!/bin/sh\nprintf '%s' \"${GH_TOKEN-unset}\"\n").unwrap();
+        std::fs::write(
+            &gh,
+            "#!/bin/sh\nprintf '%s' \"${GH_TOKEN-unset}:${GH_ENTERPRISE_TOKEN-unset}\"\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let config = crate::config::Config {
             gh,
@@ -624,6 +629,7 @@ mod tests {
         .with_login_environment(vec![
             ("GH_HOST".into(), "enterprise.example".into()),
             ("GH_TOKEN".into(), "fake-token".into()),
+            ("GH_ENTERPRISE_TOKEN".into(), "fake-enterprise".into()),
         ]);
         let ran = super::command(
             &config,
@@ -631,7 +637,7 @@ mod tests {
             ["auth", "status", "--hostname", "github.com"],
         )
         .await;
-        assert_eq!(ran.ok().unwrap().text, "unset");
+        assert_eq!(ran.ok().unwrap().text, "fake-token:unset");
     }
 
     #[test]

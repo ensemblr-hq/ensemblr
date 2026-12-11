@@ -389,6 +389,7 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
     if !(batch.refs || batch.rescan) {
         return;
     }
+    refresh::forget_remote(shared, workspace);
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
         let Ok(facts) = facts::live(&shared, workspace) else {

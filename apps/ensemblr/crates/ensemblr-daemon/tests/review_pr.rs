@@ -182,11 +182,11 @@ async fn a_pull_request_found_is_linked_and_its_state_recorded_once() {
     let calls = log(&fixture);
     assert!(calls.contains("pr view "), "{calls}");
     assert!(
-        calls.contains("--repo octocat/demo --json number,url,state"),
+        calls.contains("--repo github.com/octocat/demo --json number,url,state"),
         "{calls}"
     );
     assert!(
-        calls.contains("pr checks 7 --repo octocat/demo --json name,state,bucket"),
+        calls.contains("pr checks 7 --repo github.com/octocat/demo --json name,state,bucket"),
         "{calls}"
     );
 }
@@ -277,7 +277,7 @@ async fn a_draft_is_marked_ready_first_and_failing_checks_need_the_override() {
     );
     let calls = log(&fixture);
     assert!(
-        calls.contains(&format!("pr ready {NUMBER} --repo octocat/demo")),
+        calls.contains(&format!("pr ready {NUMBER} --repo github.com/octocat/demo")),
         "{calls}"
     );
     assert!(
@@ -410,9 +410,10 @@ async fn githubs_threads_render_as_documents_and_add_all_takes_the_unresolved() 
     };
     assert_eq!(documents.len(), 1);
     assert!(documents[0].markdown.contains("Rename this."));
-    assert!(log(&fixture).contains("api graphql --paginate"));
+    assert!(log(&fixture).contains("api graphql --hostname github.com --paginate"));
 }
 
+/// An unchanged remote with no forge reuses its Workspace's negative lookup.
 #[tokio::test]
 async fn a_remote_off_github_says_so_and_fails_nothing() {
     let fixture = Fixture::new();
@@ -431,7 +432,6 @@ async fn a_remote_off_github_says_so_and_fails_nothing() {
 
     assert_eq!(refreshed, Err(Failure::Review(ReviewFailure::NotGithub)));
     assert_eq!(summary.pr, None);
-    // Once known, it isn't asked again.
     ask(
         &daemon,
         ReviewRequest::RefreshPullRequest {
@@ -475,7 +475,7 @@ async fn a_new_base_retargets_the_open_pull_request_by_its_bare_name() {
     let calls = log(&fixture);
     assert!(
         calls.contains(&format!(
-            "pr edit {NUMBER} --repo octocat/demo --base feature"
+            "pr edit {NUMBER} --repo github.com/octocat/demo --base feature"
         )),
         "{calls}"
     );

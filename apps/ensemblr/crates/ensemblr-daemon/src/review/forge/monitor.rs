@@ -203,9 +203,28 @@ pub(super) struct ProjectProbe {
     pub(super) poked: HashMap<(WorkspaceId, u64), String>,
 }
 
+/// A file's modification time and length, enough to see it was rewritten.
+pub(super) type ConfigStamp = (std::time::SystemTime, u64);
+
+/// A remote's raw address as last read from git, kept so building the Checks
+/// view needn't start git each time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RemoteCache {
+    /// The remote's name, which the cache is only good for.
+    pub(super) name: String,
+    /// The shared git `config` as it was when the address was read: a
+    /// changed stamp (the watcher doesn't see that file) drops the cache.
+    pub(super) config: Option<ConfigStamp>,
+    /// Its address; `None` when the checkout has no such remote.
+    pub(super) url: Option<String>,
+}
+
 /// One Workspace, as the monitor knows it.
 #[derive(Debug, Default)]
 pub(super) struct Watched {
+    /// Its selected remote's address as last read, until the watcher or a
+    /// setting change drops it.
+    pub(super) remote_cache: Option<RemoteCache>,
     /// Its stored row was read.
     pub(super) loaded: bool,
     /// Its pull request, as the last good refresh saw it.

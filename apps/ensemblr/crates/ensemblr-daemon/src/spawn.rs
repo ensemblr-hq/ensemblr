@@ -44,42 +44,104 @@ const EVAL: &str = "eval \"$1\"";
 /// first.
 const SSH_AGENT: [&str; 2] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"];
 
-/// A command for `program` with the daemon's environment: no inherited
-/// `ENSEMBLR_*` or AppImage runtime variables, `config`'s `PATH`, its SSH
-/// agent and the login shell's forge variables once known, [`QUIET`],
-/// nothing on standard input, and killed when dropped. For the daemon's own
-/// tools: git, `gh`, `glab` and the like (ADR 0240).
+/// Builds `program` with `config`'s process settings and one frozen forge
+/// environment. Each forge takes its entire family from the login shell when
+/// that shell names any of its variables, otherwise from the inherited snapshot.
+/// Returns the unstarted command; missing variables are explicitly removed.
 pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     let mut command = base_command(config, program);
-    config.login.for_each(|name, value| {
-        command.env(name, value);
-    });
+    let inherited = std::env::vars_os().collect::<Vec<_>>();
+    for (name, value) in forge_environment(config, &inherited) {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     command
 }
 
-/// Removes `tokens` from `command` unless `target` matches the login environment's
-/// `host_variable` (or `default_host`). Reads inherited values only when the login
-/// shell has no value; returns no value and never logs credentials.
+/// Resolves `config`'s forge families against `inherited` without mixing sources.
+/// Returns every tracked variable, with absence represented by `None`.
+fn forge_environment(config: &Config, inherited: &[(OsString, OsString)]) -> EnvChanges {
+    let mut login = Vec::new();
+    config
+        .login
+        .for_each(|name, value| login.push((OsString::from(name), OsString::from(value))));
+    FORGE_VARIABLES
+        .iter()
+        .map(|&name| {
+            let github = name.starts_with("GH_") || name.starts_with("GITHUB_");
+            let source = if login.iter().any(|(key, _)| {
+                let key = key.to_string_lossy();
+                (key.starts_with("GH_") || key.starts_with("GITHUB_")) == github
+            }) {
+                &login
+            } else {
+                inherited
+            };
+            let value = source
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+                .filter(|value| !value.is_empty());
+            (OsString::from(name), value)
+        })
+        .collect()
+}
+
+/// Reads `name` only from `command`'s frozen overrides, returning nonempty text.
+/// Never consults the live login store or inherited process environment.
+pub(crate) fn forge_value(command: &Command, name: &str) -> Option<String> {
+    command
+        .as_std()
+        .get_envs()
+        .find(|(key, _)| *key == name)
+        .and_then(|(_, value)| value)
+        .and_then(OsStr::to_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// Parses `value` as an HTTP authority, dropping its path, case and default port.
+/// Returns `None` for malformed hosts, credentials, query strings or fragments.
+pub(crate) fn forge_authority(value: &str) -> Option<String> {
+    let value = value.trim();
+    let address = if value.contains("://") {
+        value.to_owned()
+    } else {
+        format!("https://{value}")
+    };
+    let url = url::Url::parse(&address).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    Some(match url.port() {
+        Some(port) if port != 443 => format!("{host}:{port}"),
+        _ => host,
+    })
+}
+
+/// Removes `tokens` from `command` unless `target` matches the authority in its
+/// frozen `host_variable`, or `default_host`. `config` is retained for callers;
+/// it is never reread. Returns nothing and never logs credentials.
 pub(crate) fn scope_forge_tokens(
-    config: &Config,
+    _config: &Config,
     command: &mut Command,
     target: Option<&str>,
     host_variable: &str,
     default_host: &str,
     tokens: &[&str],
 ) {
-    let mut origin = std::env::var(host_variable).unwrap_or_else(|_| default_host.to_owned());
-    config.login.for_each(|name, value| {
-        if name == host_variable {
-            value.clone_into(&mut origin);
-        }
-    });
-    let origin = origin
-        .trim()
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_end_matches('/');
-    if !target.is_some_and(|target| target.eq_ignore_ascii_case(origin)) {
+    let origin = forge_value(command, host_variable).unwrap_or_else(|| default_host.to_owned());
+    let origin = forge_authority(&origin);
+    let target = target.and_then(forge_authority);
+    if origin.is_none() || target.is_none() || origin != target {
         for token in tokens {
             command.env_remove(token);
         }
@@ -268,6 +330,53 @@ mod tests {
         }
     }
 
+    /// Login host-only variables must not relabel an inherited token from another source.
+    #[test]
+    fn login_host_only_cannot_borrow_an_inherited_token() {
+        let config = login_config(&[("GITLAB_URI", "https://corp.example")]);
+        let environment = super::forge_environment(
+            &config,
+            &shell(&[
+                ("GITLAB_TOKEN", "fake-inherited"),
+                ("GITLAB_HOST", "gitlab.com"),
+            ]),
+        );
+        assert!(environment.contains(&(OsString::from("GITLAB_TOKEN"), None)));
+        assert!(environment.contains(&(OsString::from("GITLAB_HOST"), None)));
+        assert!(environment.contains(&(
+            OsString::from("GITLAB_URI"),
+            Some(OsString::from("https://corp.example"))
+        )));
+    }
+
+    /// A refresh after construction cannot lend an old token to the new authority.
+    #[test]
+    fn token_scoping_uses_the_commands_frozen_environment() {
+        let config = login_config(&[("GITLAB_HOST", "old.example"), ("GITLAB_TOKEN", "fake-old")]);
+        let mut child = command(&config, "glab");
+        config.login.adopt(&shell(&[
+            ("GITLAB_HOST", "new.example"),
+            ("GITLAB_TOKEN", "fake-new"),
+        ]));
+        crate::glab::scope_tokens(&config, &mut child, Some("new.example"));
+        assert!(
+            child
+                .as_std()
+                .get_envs()
+                .any(|(name, value)| name == "GITLAB_TOKEN" && value.is_none())
+        );
+        let mut original = command(
+            &login_config(&[("GITLAB_HOST", "old.example"), ("GITLAB_TOKEN", "fake-old")]),
+            "glab",
+        );
+        crate::glab::scope_tokens(&config, &mut original, Some("old.example"));
+        assert!(
+            original.as_std().get_envs().any(
+                |(name, value)| name == "GITLAB_TOKEN" && value == Some(OsStr::new("fake-old"))
+            )
+        );
+    }
+
     #[test]
     fn a_child_loses_every_inherited_ensemblr_variable() {
         let command = command(&config(), "true");
@@ -334,6 +443,7 @@ mod tests {
             .collect()
     }
 
+    /// A command freezes login forge families and explicitly removes absent variables.
     #[test]
     fn a_child_gets_the_forge_variables_the_login_shell_sets_and_no_others() {
         let config = login_config(&[
@@ -351,13 +461,10 @@ mod tests {
             Some(OsStr::new("glpat-secret-1"))
         )));
         assert!(envs.contains(&(OsStr::new("GH_TOKEN"), Some(OsStr::new("ghp-secret-2")))));
-        // Not set, or set empty: the inherited value stays alone.
-        for untouched in ["GITLAB_HOST", "GITHUB_TOKEN", "UNRELATED"] {
-            assert!(
-                !envs.iter().any(|(name, _)| *name == untouched),
-                "{untouched} is overridden"
-            );
+        for removed in ["GITLAB_HOST", "GITHUB_TOKEN"] {
+            assert!(envs.contains(&(OsStr::new(removed), None)));
         }
+        assert!(!envs.iter().any(|(name, _)| *name == "UNRELATED"));
     }
 
     #[test]
@@ -390,13 +497,14 @@ mod tests {
         }
     }
 
+    /// Diagnostics expose variable presence without exposing credential values.
     #[test]
     fn the_diagnostics_list_names_and_never_values() {
         let config = login_config(&[("GITLAB_TOKEN", "glpat-secret-1")]);
 
         let listed = forge_variable_names_set(&config);
 
-        assert_eq!(listed.len(), 15);
+        assert_eq!(listed.len(), 18);
         assert!(listed.contains(&("GITLAB_TOKEN", true)));
         assert!(!format!("{listed:?}").contains("glpat-secret-1"));
         assert!(!format!("{config:?}").contains("glpat-secret-1"));

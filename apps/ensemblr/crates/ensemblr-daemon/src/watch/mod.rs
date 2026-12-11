@@ -61,7 +61,8 @@ const MOST_PATHS: usize = 4096;
 pub(crate) struct Batch {
     /// Worktree paths that changed, relative to it, not ignored.
     pub(crate) paths: BTreeSet<PathBuf>,
-    /// `HEAD`, a branch, a remote-tracking ref or `packed-refs` changed.
+    /// `HEAD`, a branch, a remote-tracking ref, `packed-refs` or the shared
+    /// git `config` changed.
     pub(crate) refs: bool,
     /// Events were lost; work everything out again.
     pub(crate) rescan: bool,
@@ -204,6 +205,7 @@ impl Watch {
             worktree,
             head: git_dir.join("HEAD"),
             packed_refs: common.join("packed-refs"),
+            config: common.join("config"),
             refs: [heads, remotes],
             holds: HashSet::new(),
             sink,
@@ -356,6 +358,9 @@ struct Registration {
     head: PathBuf,
     /// `<common>/packed-refs`.
     packed_refs: PathBuf,
+    /// `<common>/config`, shared by every worktree: a remote's address lives
+    /// there.
+    config: PathBuf,
     /// `<common>/refs/heads` and `<common>/refs/remotes/<remote>`.
     refs: [PathBuf; 2],
     /// The paths it holds.
@@ -367,6 +372,7 @@ impl Registration {
     fn is_ref(&self, path: &Path) -> bool {
         path == self.head
             || path == self.packed_refs
+            || path == self.config
             || self.refs.iter().any(|refs| path.starts_with(refs))
     }
 }

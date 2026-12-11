@@ -2,7 +2,9 @@
 //! each Workspace's pull request, its GitHub threads, and each Project's
 //! repository facts. Never synced (ADR 0113); values are JSON.
 
-use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo, GITHUB_HOST};
+#[cfg(test)]
+use ensemblr_core::forge::GITHUB_HOST;
+use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo};
 use ensemblr_core::review::merge::GitlabMergePolicy;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{ForgeThread, PrSnapshot};
@@ -34,9 +36,16 @@ pub(in crate::review) struct Repo {
 impl Repo {
     /// A GitHub repository `owner/name`, with the merge `methods` it
     /// allows.
+    #[cfg(test)]
     pub(in crate::review) fn github(path: &str, methods: Vec<MergeMethod>) -> Self {
+        Self::github_on(GITHUB_HOST, path, methods)
+    }
+
+    /// A GitHub repository `owner/name` on `host` (an Enterprise server or
+    /// github.com), with the merge `methods` it allows.
+    pub(in crate::review) fn github_on(host: &str, path: &str, methods: Vec<MergeMethod>) -> Self {
         Self {
-            forge: ForgeRepo::new(Forge::Github, GITHUB_HOST, path),
+            forge: ForgeRepo::new(Forge::Github, host, path),
             project_id: None,
             methods,
             merge_policy: None,
@@ -45,8 +54,15 @@ impl Repo {
     }
 
     /// Its path, `owner/name` on GitHub, for `--repo`.
+    #[cfg(test)]
     pub(in crate::review) fn slug(&self) -> String {
         self.forge.path.clone()
+    }
+
+    /// What `gh --repo` is given: always `host/owner/name`, so a `GH_HOST`
+    /// pointing at a corporate server never redirects a github.com repository.
+    pub(in crate::review) fn target(&self) -> String {
+        self.forge.host_path()
     }
 
     /// Its owner on GitHub: the first segment of its path.

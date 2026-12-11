@@ -24,8 +24,9 @@ use crate::forge::api::{ApiAnswer, parse_include};
 use crate::review::run::{READ_PATIENCE, Ran, gh_ran, gh_ran_within};
 use crate::spawn;
 
-/// Scopes `command`'s GitHub environment tokens to `target` with `config`'s
-/// login host (default `github.com`); unknown targets lose all tokens. Returns nothing.
+/// Keeps gh's public-token routing for every `target`, independently of
+/// `GH_HOST`. Scopes enterprise tokens using `command`'s frozen environment and
+/// `config`'s shared helper; an unknown target removes enterprise tokens. Returns nothing.
 pub(crate) fn scope_tokens(
     config: &Config,
     command: &mut tokio::process::Command,
@@ -37,12 +38,7 @@ pub(crate) fn scope_tokens(
         target,
         "GH_HOST",
         "github.com",
-        &[
-            "GH_TOKEN",
-            "GITHUB_TOKEN",
-            "GH_ENTERPRISE_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN",
-        ],
+        &["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"],
     );
 }
 
@@ -380,7 +376,7 @@ fn resolve_program(config: &Config, program: &Path) -> Option<PathBuf> {
 }
 
 /// The git arguments that make `helper`'s CLI the only credential helper:
-/// an empty `credential.helper` clears the inherited ones, then the CLI's
+/// an empty URL-scoped helper clears inherited ones for that authority, then the CLI's
 /// own `auth git-credential` by absolute path.
 ///
 /// # Returns
@@ -394,10 +390,11 @@ fn helper_arguments(config: &Config, helper: &CredentialHelper) -> Option<Vec<St
     let absolute = std::fs::canonicalize(resolve_program(config, cli)?).ok()?;
     Some(vec![
         "-c".to_owned(),
-        "credential.helper=".to_owned(),
+        format!("credential.https://{}.helper=", helper.host),
         "-c".to_owned(),
         format!(
-            "credential.helper=!{} auth git-credential",
+            "credential.https://{}.helper=!{} auth git-credential",
+            helper.host,
             shell_quote(&absolute.to_string_lossy())
         ),
     ])
@@ -454,6 +451,7 @@ pub(crate) async fn git_clone_with(
         .env("GIT_TERMINAL_PROMPT", "0");
     if helper_args.is_none() {
         scope_tokens(config, &mut command, None);
+        command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
         crate::glab::scope_tokens(config, &mut command, None);
     }
     if let Some((helper, arguments)) = &helper_args {
@@ -462,7 +460,10 @@ pub(crate) async fn git_clone_with(
             Forge::Gitlab => (None, Some(helper.host.as_str())),
         };
         scope_tokens(config, &mut command, selected);
-        crate::glab::scope_tokens(config, &mut command, other);
+        crate::glab::scope_api_tokens(config, &mut command, other).await;
+        if selected.is_none() {
+            command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
+        }
         command
             .env(
                 match helper.forge {
@@ -757,6 +758,60 @@ mod tests {
 
     use super::{Listed, PullRequest, api, issue_list, parse, pr_list, repo_clone, search_words};
     use crate::config::Config;
+
+    /// Verifies git never asks the clone's helper for another HTTPS authority.
+    #[tokio::test]
+    async fn clone_helper_answers_only_for_its_https_authority() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("helper");
+        let marker = dir.path().join("called");
+        std::fs::write(
+            &cli,
+            format!(
+                "#!/bin/sh\nprintf called > '{}'\nprintf 'username=test\\npassword=synthetic\\n'\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path()));
+        config.glab = cli;
+        let arguments = super::helper_arguments(
+            &config,
+            &super::CredentialHelper {
+                forge: Forge::Gitlab,
+                host: "gitlab.corp".to_owned(),
+            },
+        )
+        .unwrap();
+        for (host, expected) in [("other.example", false), ("gitlab.corp", true)] {
+            let mut command = crate::spawn::command(&config, &config.git);
+            command
+                .args(&arguments)
+                .args(["credential", "fill"])
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            let mut child = command.spawn().unwrap();
+            tokio::io::AsyncWriteExt::write_all(
+                &mut child.stdin.take().unwrap(),
+                format!("protocol=https\nhost={host}\n\n").as_bytes(),
+            )
+            .await
+            .unwrap();
+            let output = child.wait_with_output().await.unwrap();
+            assert_eq!(output.status.success(), expected, "{host}");
+            assert_eq!(marker.exists(), expected, "{host}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).contains("synthetic"),
+                expected
+            );
+        }
+    }
 
     /// A `gh` that prints its arguments, then git's progress and a failure
     /// on its error output, and fails.

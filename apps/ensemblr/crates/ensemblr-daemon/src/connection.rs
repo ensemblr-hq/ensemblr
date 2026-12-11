@@ -523,7 +523,10 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
 /// Clone progress precedes its answer and may be dropped if the outbox fills.
-/// Update requests carry the local desktop identity, if known.
+/// Update requests carry the local desktop identity, if known. Uses `shared`
+/// for daemon state, routes `request` under `peer` and `desktop` permissions,
+/// sends the response under `id` through `outbox`, and signals `stop` after a
+/// stop reply. Returns nothing.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
@@ -557,6 +560,18 @@ async fn answer(
                     subscriber.send(Update::Settings(SettingsUpdate::CloneProgress { line }));
             };
             crate::projects::clone(&shared, repository, destination, &log).await
+        }
+        Request::CloneHostedProject {
+            host,
+            repository,
+            destination,
+        } => {
+            let subscriber = Subscriber::new(id, outbox.clone());
+            let log = |line| {
+                let _delivered =
+                    subscriber.send(Update::Settings(SettingsUpdate::CloneProgress { line }));
+            };
+            crate::projects::clone_hosted(&shared, host, repository, destination, &log).await
         }
         Request::Review(
             request @ (ReviewRequest::SetChecksWant { .. }

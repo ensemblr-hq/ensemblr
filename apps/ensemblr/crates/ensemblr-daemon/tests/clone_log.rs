@@ -148,7 +148,19 @@ async fn a_signed_in_https_address_runs_plain_git_with_the_cli_credential_helper
         );
         let args = std::fs::read_to_string(fixture.gh.join("git-args")).unwrap();
         assert!(
-            args.starts_with("-c credential.helper= -c credential.helper=!'/"),
+            args.starts_with(&format!(
+                "-c credential.https://{}.helper= -c credential.https://{}.helper=!'/",
+                if helper_cli == "gh" {
+                    "github.com"
+                } else {
+                    "gitlab.com"
+                },
+                if helper_cli == "gh" {
+                    "github.com"
+                } else {
+                    "gitlab.com"
+                }
+            )),
             "{args}"
         );
         assert!(
@@ -249,7 +261,7 @@ async fn plain_git_fallback_preserves_the_original_explicit_url() {
     }
 }
 
-/// Verifies shorthands keep the signed-in CLI's own clone by repository path.
+/// Verifies shorthands and explicit host/path requests use the signed-in CLI by path.
 #[tokio::test]
 async fn a_shorthand_uses_the_signed_in_cli_by_path() {
     let fixture = Fixture::new();
@@ -280,9 +292,14 @@ async fn a_shorthand_uses_the_signed_in_cli_by_path() {
     );
     lines.clear();
     client
-        .clone_project_logged("gitlab.com/team/gitlab-demo".into(), None, |line| {
-            lines.push(line);
-        })
+        .clone_hosted_project_logged(
+            "gitlab.com".into(),
+            "team/gitlab-demo".into(),
+            None,
+            |line| {
+                lines.push(line);
+            },
+        )
         .await
         .unwrap();
     assert!(

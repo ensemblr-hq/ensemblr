@@ -273,6 +273,43 @@ pub(crate) async fn clone(
         return add(shared, path).await;
     }
     let source = clone_source(shared, &repository).ok_or_else(invalid_repository)?;
+    clone_from_source(shared, source, destination, log).await
+}
+
+/// Clones the path `repository` on `host` into `destination`, passing progress
+/// to `log`. Uses `shared` for forge classification and registration.
+/// Returns the registered Project, or invalid-request, clone or registration failures.
+pub(crate) async fn clone_hosted(
+    shared: &Arc<Shared>,
+    host: String,
+    repository: String,
+    destination: Option<PathBuf>,
+    log: gh::CloneLog<'_>,
+) -> Result<Response, Failure> {
+    check_destination(shared, destination.as_deref())?;
+    if host.contains(['/', '@', '?', '#', '%', '\\'])
+        || host.starts_with('-')
+        || repository.split('/').count() < 2
+        || !repository.split('/').all(is_safe_segment)
+    {
+        return Err(invalid_repository());
+    }
+    let address = format!("https://{host}/{repository}");
+    let target =
+        crate::forge::classify_url(shared, &address, ensemblr_core::forge::ForgeSetting::Auto)
+            .ok_or_else(invalid_repository)?;
+    let source = shorthand_source(address, target).ok_or_else(invalid_repository)?;
+    clone_from_source(shared, source, destination, log).await
+}
+
+/// Clones validated `source` using `shared`, into `destination`, streaming to
+/// `log`. Returns the registered Project or destination, clone and store failures.
+async fn clone_from_source(
+    shared: &Arc<Shared>,
+    source: CloneSource,
+    destination: Option<PathBuf>,
+    log: gh::CloneLog<'_>,
+) -> Result<Response, Failure> {
     let repository = source.address.clone();
     let name = checkout_name(&repository).ok_or_else(invalid_repository)?;
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());

@@ -24,21 +24,133 @@ const GLAB_WRITE_PATIENCE: Duration = Duration::from_mins(2);
 /// them.
 const GITLAB_TOKEN_VARIABLES: [&str; 3] = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"];
 
-/// Scopes environment credentials on `command` to `target`, using `config`'s
-/// login host or `gitlab.com`. A missing target removes every token; returns nothing.
+/// The host aliases glab documents across versions, in precedence order.
+const GITLAB_HOST_VARIABLES: [&str; 4] = ["GITLAB_HOST", "GITLAB_URI", "GITLAB_URL", "GL_HOST"];
+
+/// Restricts `command`'s environment tokens to `target` using its frozen snapshot.
+/// `config` is retained for callers, never reread. Conflicting aliases, API
+/// authorities or insecure protocols remove tokens. Allowed tokens pin the API
+/// authority and HTTPS so stored `api_host` aliases cannot redirect them. No
+/// cross-authority API alias is implicitly trusted; stored credentials stay glab's.
 pub(crate) fn scope_tokens(
+    _config: &Config,
+    command: &mut tokio::process::Command,
+    target: Option<&str>,
+) {
+    let authority = environment_authority(command);
+    let target = target.and_then(spawn::forge_authority);
+    if authority.is_none() || target.is_none() || authority != target {
+        for token in GITLAB_TOKEN_VARIABLES {
+            command.env_remove(token);
+        }
+    } else if GITLAB_TOKEN_VARIABLES
+        .iter()
+        .any(|name| spawn::forge_value(command, name).is_some())
+    {
+        let api_host = spawn::forge_value(command, "GITLAB_API_HOST")
+            .unwrap_or_else(|| target.unwrap_or_default());
+        command
+            .env("GITLAB_API_HOST", api_host)
+            .env("GLAB_API_PROTOCOL", "https")
+            .env("API_PROTOCOL", "https")
+            .env("GITLAB_API_PROTOCOL", "https");
+    }
+}
+
+/// Resolves `command`'s token authority with glab's default and alias precedence.
+/// Returns no authority when aliases disagree, the API points elsewhere or any
+/// explicit API protocol permits plaintext. Reads only the frozen command.
+fn environment_authority(command: &tokio::process::Command) -> Option<String> {
+    let mut hosts = GITLAB_HOST_VARIABLES
+        .iter()
+        .filter_map(|name| spawn::forge_value(command, name));
+    let host = hosts.next().unwrap_or_else(|| "gitlab.com".into());
+    let authority = spawn::forge_authority(&host)?;
+    if hosts.any(|host| spawn::forge_authority(&host).as_ref() != Some(&authority)) {
+        return None;
+    }
+    if spawn::forge_value(command, "GITLAB_API_HOST")
+        .is_some_and(|host| spawn::forge_authority(&host).as_ref() != Some(&authority))
+    {
+        return None;
+    }
+    if ["GLAB_API_PROTOCOL", "API_PROTOCOL", "GITLAB_API_PROTOCOL"]
+        .iter()
+        .filter_map(|name| spawn::forge_value(command, name))
+        .any(|protocol| !protocol.eq_ignore_ascii_case("https"))
+    {
+        return None;
+    }
+    Some(authority)
+}
+
+/// Scopes `command` for `target` after resolving glab's effective per-host API
+/// configuration under that exact environment. With `config`'s executable, probes
+/// run without tokens. Failure withholds tokens; success pins the checked endpoint
+/// to prevent a config-file change between validation and the authenticated call.
+pub(crate) async fn scope_api_tokens(
     config: &Config,
     command: &mut tokio::process::Command,
     target: Option<&str>,
 ) {
-    spawn::scope_forge_tokens(
-        config,
-        command,
-        target,
-        "GITLAB_HOST",
-        "gitlab.com",
-        &GITLAB_TOKEN_VARIABLES,
-    );
+    if let Some(host) = target
+        && environment_authority(command) == spawn::forge_authority(host)
+        && GITLAB_TOKEN_VARIABLES
+            .iter()
+            .any(|name| spawn::forge_value(command, name).is_some())
+    {
+        let api_host = api_setting(config, command, host, "api_host").await;
+        let protocol = api_setting(config, command, host, "api_protocol").await;
+        match (api_host, protocol) {
+            (Some(api_host), Some(protocol)) => {
+                command
+                    .env("GITLAB_API_HOST", api_host)
+                    .env("GLAB_API_PROTOCOL", protocol);
+            }
+            _ => {
+                for token in GITLAB_TOKEN_VARIABLES {
+                    command.env_remove(token);
+                }
+            }
+        }
+    }
+    scope_tokens(config, command, target);
+}
+
+/// Reads per-`host` `key` with `config`'s glab, cloning only `snapshot`'s frozen
+/// overrides onto a fresh probe and withholding all forge credentials. Returns
+/// nonempty successful output, or no value on failure, malformed text or timeout.
+async fn api_setting(
+    config: &Config,
+    snapshot: &tokio::process::Command,
+    host: &str,
+    key: &str,
+) -> Option<String> {
+    let mut probe = spawn::base_command(config, &config.glab);
+    for (name, value) in snapshot.as_std().get_envs() {
+        match value {
+            Some(value) => probe.env(name, value),
+            None => probe.env_remove(name),
+        };
+    }
+    for token in GITLAB_TOKEN_VARIABLES.into_iter().chain([
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ]) {
+        probe.env_remove(token);
+    }
+    probe.args(["config", "get", key, "--host", host]);
+    let output = tokio::time::timeout(GLAB_PATIENCE, probe.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    (!value.is_empty()).then_some(value)
 }
 
 /// A GitLab host `glab` is signed in to.
@@ -76,13 +188,14 @@ struct Ran {
 /// `GlabUnavailable` when `glab` can't be started.
 async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran, Failure> {
     let mut command = spawn::command(config, &config.glab);
-    scope_tokens(
+    scope_api_tokens(
         config,
         &mut command,
         args.windows(2)
             .find(|pair| pair[0] == "--hostname")
             .map(|pair| pair[1].as_str()),
-    );
+    )
+    .await;
     command.args(args);
     match tokio::time::timeout(patience, command.output()).await {
         Ok(Ok(output)) => Ok(Ran {
@@ -205,7 +318,15 @@ pub(crate) async fn repo_clone(
         false,
     ));
     let mut command = spawn::command(config, &config.glab);
-    scope_tokens(config, &mut command, Some(&host));
+    scope_api_tokens(config, &mut command, Some(&host)).await;
+    for token in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ] {
+        command.env_remove(token);
+    }
     command
         .env("GIT_ALLOW_PROTOCOL", crate::gh::ALLOWED_PROTOCOLS)
         .env("GITLAB_HOST", host)
@@ -285,63 +406,37 @@ pub(crate) async fn auth_status_hosts(config: &Config) -> Vec<GlabHost> {
     hosts
 }
 
-/// The host `GITLAB_HOST` names in the login shell, if it does.
-///
-/// # Arguments
-///
-/// * `config` - The daemon's configuration, which holds the login shell's
-///   forge variables.
-///
-/// # Returns
-///
-/// At most one host, sourced from the first of [`GITLAB_TOKEN_VARIABLES`]
-/// the login shell sets, else stored.
+/// Discovers the environment account from `config` using the same snapshot and
+/// authority parser as command scoping. Returns at most one host, with the first
+/// glab token variable as its source; conflicting overrides produce no account.
 fn environment_hosts(config: &Config) -> Vec<GlabHost> {
-    let mut host = None;
-    let mut token = None;
-    config.login.for_each(|name, value| {
-        if name == "GITLAB_HOST" {
-            host = Some(value.to_owned());
-        }
-        if let Some(variable) = GITLAB_TOKEN_VARIABLES
-            .iter()
-            .position(|&candidate| candidate == name)
-            && token.is_none_or(|(rank, _)| variable < rank)
-        {
-            token = Some((variable, name));
-        }
-    });
-    let host = host.or_else(|| token.map(|_| "gitlab.com".into()));
-    host.and_then(|host| host_from_environment(&host, token.map(|(_, name)| name)))
+    let command = spawn::command(config, &config.glab);
+    let Some(host) = environment_authority(&command) else {
+        return Vec::new();
+    };
+    let token = GITLAB_TOKEN_VARIABLES
+        .iter()
+        .find(|name| spawn::forge_value(&command, name).is_some());
+    let explicit = GITLAB_HOST_VARIABLES
+        .iter()
+        .any(|name| spawn::forge_value(&command, name).is_some());
+    if token.is_none() && !explicit {
+        return Vec::new();
+    }
+    host_from_environment(&host, token.copied())
         .into_iter()
         .collect()
 }
 
-/// The host a `GITLAB_HOST` value names.
-///
-/// # Arguments
-///
-/// * `value` - `GITLAB_HOST`'s value, a host with or without a scheme.
-/// * `token_variable` - The variable that holds the token, if one is set.
-///
-/// # Returns
-///
-/// The host with no user; `None` when `value` names none.
+/// Parses `value` as a normalized host and labels it with `token_variable`, if
+/// present. Returns no account for malformed authorities; never returns a token.
 fn host_from_environment(value: &str, token_variable: Option<&str>) -> Option<GlabHost> {
-    let value = value.trim();
-    let without_scheme = value
-        .strip_prefix("https://")
-        .or_else(|| value.strip_prefix("http://"))
-        .unwrap_or(value);
-    let host = without_scheme.split('/').next().unwrap_or_default();
-    if host.is_empty() {
-        return None;
-    }
+    let host = spawn::forge_authority(value)?;
     let source = token_variable.map_or(TokenSource::Stored, |variable| TokenSource::Environment {
         variable: variable.to_owned(),
     });
     Some(GlabHost {
-        host: host.to_owned(),
+        host,
         user: None,
         source,
     })
@@ -483,7 +578,15 @@ mod tests {
     /// sets `login`.
     fn fake_config(temp: &Path, login: &[(&str, &str)]) -> Config {
         let glab = temp.join("bin/glab");
-        install(&glab, FAKE_GLAB);
+        install(
+            &glab,
+            &format!(
+                "{}\n{FAKE_GLAB}",
+                r#"#!/bin/sh
+if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' "${GITLAB_API_HOST:-$5}"; exit 0; fi
+if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PROTOCOL:-https}"; exit 0; fi"#
+            ),
+        );
         fs::create_dir_all(temp.join("glab/api/GET")).unwrap();
         let environment = login
             .iter()
@@ -521,6 +624,108 @@ mod tests {
         let _hosts = super::run(&config, &args, super::GLAB_PATIENCE).await;
         let names = fs::read_to_string(temp.path().join("glab/env")).unwrap();
         assert!(!names.lines().any(|line| line == "GITLAB_TOKEN"));
+    }
+
+    /// Alias hosts share normalization in discovery and execution; public calls lose private tokens.
+    #[tokio::test]
+    async fn uri_alias_tokens_follow_their_authority_and_discovery() {
+        for alias in ["GITLAB_URI", "GITLAB_URL", "GL_HOST"] {
+            let temp = tempfile::tempdir().unwrap();
+            let config = fake_config(
+                temp.path(),
+                &[
+                    (alias, "https://CORP.example:443/gitlab"),
+                    ("GITLAB_TOKEN", "fake-corp"),
+                ],
+            );
+            assert_eq!(super::environment_hosts(&config)[0].host, "corp.example");
+            let _answer = api(&config, "gitlab.com", "GET", "user", &[], None).await;
+            assert!(
+                !fs::read_to_string(temp.path().join("glab/env"))
+                    .unwrap()
+                    .lines()
+                    .any(|name| name == "GITLAB_TOKEN")
+            );
+            let _answer = api(&config, "corp.example", "GET", "user", &[], None).await;
+            assert!(
+                fs::read_to_string(temp.path().join("glab/env"))
+                    .unwrap()
+                    .lines()
+                    .any(|name| name == "GITLAB_TOKEN")
+            );
+        }
+    }
+
+    /// Disagreeing aliases and API endpoints cannot forward a token in either direction.
+    #[tokio::test]
+    async fn conflicting_host_and_api_overrides_withhold_tokens() {
+        for pairs in [
+            vec![
+                ("GITLAB_HOST", "corp.example"),
+                ("GITLAB_URI", "other.example"),
+            ],
+            vec![("GITLAB_HOST", "corp.example"), ("GL_HOST", "gitlab.com")],
+            vec![
+                ("GITLAB_HOST", "corp.example"),
+                ("GITLAB_API_HOST", "gitlab.com"),
+            ],
+            vec![
+                ("GITLAB_HOST", "gitlab.com"),
+                ("GITLAB_API_HOST", "corp.example"),
+            ],
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let mut login = pairs;
+            login.push(("GITLAB_TOKEN", "fake-token"));
+            let config = fake_config(temp.path(), &login);
+            assert_eq!(super::environment_hosts(&config), []);
+            for target in ["gitlab.com", "corp.example", "other.example"] {
+                let _answer = api(&config, target, "GET", "user", &[], None).await;
+                assert!(
+                    !fs::read_to_string(temp.path().join("glab/env"))
+                        .unwrap()
+                        .lines()
+                        .any(|name| name == "GITLAB_TOKEN")
+                );
+            }
+        }
+    }
+
+    /// Effective config aliases are checked before tokens are added, and accepted paths survive.
+    #[tokio::test]
+    async fn configured_api_authority_is_checked_and_subfolders_survive() {
+        for (api_host, allowed) in [("other.example", false), ("corp.example/gitlab", true)] {
+            let temp = tempfile::tempdir().unwrap();
+            let config = fake_config(
+                temp.path(),
+                &[
+                    ("GITLAB_HOST", "corp.example"),
+                    ("GITLAB_TOKEN", "fake-token"),
+                ],
+            );
+            install(
+                &config.glab,
+                &format!(
+                    r#"#!/bin/sh
+if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' '{api_host}'; exit 0; fi
+if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' https; exit 0; fi
+printf 'HTTP/2 200 OK\r\n\r\n%s|%s' "${{GITLAB_TOKEN-unset}}" "${{GITLAB_API_HOST-configured}}"
+"#
+                ),
+            );
+            let answer = api(&config, "corp.example", "GET", "user", &[], None)
+                .await
+                .unwrap();
+            let body = String::from_utf8(answer.body).unwrap();
+            assert_eq!(
+                body,
+                if allowed {
+                    "fake-token|corp.example/gitlab"
+                } else {
+                    "unset|other.example"
+                }
+            );
+        }
     }
 
     /// Clones a nested URL using the configured protocol on its explicit authority.
