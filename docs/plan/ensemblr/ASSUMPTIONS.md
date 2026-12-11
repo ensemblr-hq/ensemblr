@@ -3911,6 +3911,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Phase:** 28, package P2.
 - **Decision:** preserve the existing core and protocol types. `Repo` cannot cache `issues_enabled` or `only_allow_merge_if_pipeline_succeeds`; the former belongs to the Backlog path and the latter is read when determining required pipeline checks.
 - **Why:** phase 28 freezes those types. Adding a cache field would change the agreed package boundary.
-- **Known limits:** repository metadata may need an additional read for required checks. REST pagination stops with a typed failure after 100 pages or a repeated page; it never returns a truncated passing result.
+- **Known limits:** repository metadata may need an additional read for required checks. REST pagination stops with a typed failure after 100 pages or a repeated page; it never returns a truncated passing result. The existing refresh lane wrapper spans a fetch operation, which can include several sequential GitLab REST calls; P2 adds no nested semaphore acquisition.
 - **How to undo:** extend the repository contract in a later phase and adjust `review/forge/gitlab/fetch.rs`.
 - **ADR:** 0239, 0242.
+
+
+### 2026-12-11 · Phase 28 review fixture provenance
+
+- **Phase:** 28, package P2.
+- **Decision:** retain allowlisted public GitLab REST captures with synthetic identifiers and text. Use synthetic responses for merge-status transitions, positional resolvable discussions and nonempty bridges that the captured request did not contain.
+- **Why:** read-only calls can capture existing states without changing a real project. The public request supplied draft status, pipeline jobs, empty bridges, non-resolvable discussions, approvals, deployments and an environment.
+- **Known limits:** P3 owns issue-source creation, so the daemon-linked GitLab issue close-out scenario waits for its dispatch at integration; P2 tests the closer directly, including failed reads and already-closed issues.
+- **How to undo:** replace the synthetic responses with new sanitized captures when representative requests exist. The fixture module is local to the two review test binaries to reuse their existing review helper without duplicate module loading.
+- **ADR:** 0242.

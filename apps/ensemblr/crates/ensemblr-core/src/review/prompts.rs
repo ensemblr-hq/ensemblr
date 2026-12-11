@@ -76,7 +76,7 @@ pub struct BriefContext<'a> {
     pub base: Option<&'a BaseBranch>,
     /// The remote it pushes to.
     pub remote: &'a str,
-    /// The remote's GitHub repository as `owner/name`, if known.
+    /// The remote's repository, if known: GitHub `owner/name` or a GitLab web URL.
     pub repository: Option<&'a str>,
     /// Its pull request, if it has one.
     pub pr: Option<&'a PrRef>,

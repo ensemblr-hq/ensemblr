@@ -9,6 +9,13 @@
 )]
 #[path = "support/review.rs"]
 mod review_support;
+
+#[allow(
+    dead_code,
+    reason = "each review test binary uses different fixture operations"
+)]
+#[path = "support/gitlab_review.rs"]
+mod gitlab_review;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -503,7 +510,7 @@ async fn a_retarget_github_refuses_leaves_the_base_as_it_was() {
 
 #[tokio::test]
 async fn both_forges_link_once_and_reject_a_stale_merge_head() {
-    use support::gitlab_review::CASES;
+    use gitlab_review::CASES;
     for case in CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
@@ -555,7 +562,7 @@ async fn both_forges_link_once_and_reject_a_stale_merge_head() {
 
 #[tokio::test]
 async fn both_forges_keep_drafts_unmergeable_and_retarget_by_bare_branch() {
-    use support::gitlab_review::CASES;
+    use gitlab_review::CASES;
     for case in CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
@@ -600,7 +607,7 @@ async fn both_forges_keep_drafts_unmergeable_and_retarget_by_bare_branch() {
             "{case:?}"
         );
         let calls = case.log(&fixture);
-        if case == support::gitlab_review::Case::Github {
+        if case == gitlab_review::Case::Github {
             assert!(calls.contains("--base feature"), "{calls}");
         } else {
             assert!(!preview.override_available);
@@ -614,8 +621,8 @@ async fn both_forges_keep_drafts_unmergeable_and_retarget_by_bare_branch() {
 
 #[tokio::test]
 async fn gitlab_jobs_and_unresolved_discussions_reach_the_review() {
+    use gitlab_review::Case;
     use serde_json::json;
-    use support::gitlab_review::Case;
     for case in [Case::Gitlab, Case::SelfManaged, Case::OldServer] {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
@@ -672,12 +679,12 @@ async fn gitlab_jobs_and_unresolved_discussions_reach_the_review() {
 
 #[tokio::test]
 async fn gitlab_merge_trains_report_queued_and_pin_the_previewed_head() {
+    use gitlab_review::Case;
     use serde_json::json;
-    use support::gitlab_review::Case;
     let case = Case::SelfManaged;
     let fixture = Fixture::new();
     let daemon = case.open(&fixture);
-    let project = json!({"id":42,"path_with_namespace":"a/b/c","web_url":"https://git.example.test/a/b/c","merge_method":"merge","squash_option":"default_on","issues_enabled":true,"merge_trains_enabled":true});
+    let project = json!({"id":42,"path_with_namespace":"a/b/c","web_url":"https://git.example.test/a/b/c","merge_method":"merge","squash_option":"default_on","issues_enabled":true,"only_allow_merge_if_pipeline_succeeds":false,"merge_trains_enabled":true});
     for path in ["projects/a%2Fb%2Fc", "projects/42"] {
         case.api(&fixture, "GET", path, &project);
     }

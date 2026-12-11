@@ -176,7 +176,7 @@ async fn auto_merge_capability(config: &Config, host: &str) -> Capability {
     if let Some((at, capability)) = lock(cache)
         .get(&(config.glab.clone(), host.to_owned()))
         .copied()
-        && at.elapsed() < Duration::from_secs(86_400)
+        && at.elapsed() < Duration::from_hours(24)
     {
         return capability;
     }

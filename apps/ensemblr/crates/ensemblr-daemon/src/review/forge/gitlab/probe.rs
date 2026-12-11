@@ -1,5 +1,7 @@
 //! GitLab's cheap MR probes, dispatched by the shared probe scheduler.
 
+use std::fmt::Write as _;
+
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::forge::ForgeRepo;
 use serde::Deserialize;
@@ -22,7 +24,7 @@ pub(super) fn project_id(shared: &Shared, forge: &ForgeRepo) -> Option<u64> {
         })
 }
 
-/// Returns the recently updated MR list endpoint of numeric `project`.
+/// Returns numeric `project`'s MR list endpoint, overlapping `last_successful` by 60 seconds when present.
 pub(super) fn pulls_path(project: u64, last_successful: Option<i64>) -> String {
     let mut path = format!(
         "projects/{project}/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=50"
@@ -32,7 +34,7 @@ pub(super) fn pulls_path(project: u64, last_successful: Option<i64>) -> String {
     {
         let encoded: String =
             url::form_urlencoded::byte_serialize(since.to_rfc3339().as_bytes()).collect();
-        path.push_str(&format!("&updated_after={encoded}"));
+        let _ = write!(path, "&updated_after={encoded}");
     }
     path
 }

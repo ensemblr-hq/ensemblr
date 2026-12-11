@@ -159,7 +159,7 @@ async fn pipeline_ready(
     use std::time::{Duration, Instant};
     let (host, project) = repository.split_once('/').unwrap();
     let encoded: String = url::form_urlencoded::byte_serialize(project.as_bytes()).collect();
-    let deadline = Instant::now() + Duration::from_secs(600);
+    let deadline = Instant::now() + Duration::from_mins(10);
     let expects_ci = worktree.join(".gitlab-ci.yml").exists();
     let mut feed = daemon
         .subscribe_checks(

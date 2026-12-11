@@ -148,7 +148,7 @@ pub(crate) struct Merges {
 }
 
 impl Merges {
-    /// The production ports.
+    /// Returns the production linked-issue ports with empty close-out and merge state.
     pub(crate) fn new() -> Self {
         Self {
             github: Arc::new(GithubIssueCloser),
@@ -161,7 +161,7 @@ impl Merges {
         }
     }
 
-    /// The port for `issue`'s tracker.
+    /// Returns the close-out port selected by `issue`'s tracker from this registry.
     fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
         let github = matches!(issue.tracker, Tracker::Github { .. });
         #[cfg(test)]
@@ -279,8 +279,13 @@ fn refuse(
     Ok(checks_block)
 }
 
-/// Runs `gh pr merge` and reads the pull request again: merged, it is
-/// closed out; still open, a queue took it.
+/// Merges `snapshot` in `(facts, repo)` through `shared` with `method` and
+/// GitHub-only `admin`, attributing close-out to `origin`.
+/// Returns the merged close-out outcome or Queued when the forge keeps it open.
+///
+/// # Errors
+///
+/// Returns the forge's refusal, a stale head, or a failed follow-up read.
 async fn run_merge(
     shared: &Arc<Shared>,
     (facts, repo): (&facts::Facts, &forge::store::Repo),

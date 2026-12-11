@@ -1,14 +1,15 @@
 //! Review scenarios shared by GitHub and GitLab, using only local git and fake CLIs.
 #![expect(clippy::unwrap_used, reason = "broken fixtures fail their test")]
 
+use std::os::unix::fs::PermissionsExt as _;
+
 use ensemblr_core::forge::Forge;
 use ensemblr_daemon::testing::InProcess;
 use serde_json::{Value, json};
 
-use super::{Fixture, git};
+use crate::support::{Fixture, git};
 
-#[path = "review.rs"]
-mod review_support;
+use crate::review_support;
 
 /// The forge and host whose public review behavior a scenario exercises.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,10 @@ impl Case {
         let url = format!("https://{host}/{path}.git");
         fixture.write_settings("[git]\nforge = \"gitlab\"\n");
         fixture.push_main("GitLab review settings");
+        git(&fixture.seed, &["checkout", "--quiet", "feature"]);
+        git(&fixture.seed, &["merge", "--quiet", "--no-edit", "main"]);
+        git(&fixture.seed, &["push", "--quiet", "origin", "feature"]);
+        git(&fixture.seed, &["checkout", "--quiet", "main"]);
         git(&fixture.root, &["fetch", "--quiet", "origin"]);
         git(
             &fixture.root,
@@ -76,7 +81,6 @@ impl Case {
             real_git.trim()
         );
         std::fs::write(&wrapper, script).unwrap();
-        use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let config = ensemblr_daemon::Config {
             git: wrapper,
@@ -87,7 +91,12 @@ impl Case {
 
     /// Writes a successful REST `method` response at `path` with `body`.
     pub(crate) fn api(self, fixture: &Fixture, method: &str, path: &str, body: &Value) {
-        fixture.write_api(Forge::Gitlab, method, path, 200, None, &body.to_string());
+        let forge = if self == Self::Github {
+            Forge::Github
+        } else {
+            Forge::Gitlab
+        };
+        fixture.write_api(forge, method, path, 200, None, &body.to_string());
     }
 
     /// Returns the merge request fixture on `branch` at `head`, with the requested state.

@@ -18,8 +18,8 @@ fn mr(status: &str) -> Value {
 }
 
 /// Parses the supplied REST `value`, requiring a valid MR snapshot.
-fn snapshot(value: Value) -> ensemblr_core::review::pr::PrSnapshot {
-    pull_request(&serde_json::to_vec(&value).unwrap()).unwrap()
+fn snapshot(value: &Value) -> ensemblr_core::review::pr::PrSnapshot {
+    pull_request(&serde_json::to_vec(value).unwrap()).unwrap()
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn settled_statuses_preserve_reasons_and_unsettled_conflicts_are_unknown() {
             MergeDetail::Policy,
         ),
     ] {
-        let parsed = snapshot(mr(word));
+        let parsed = snapshot(&mr(word));
         assert_eq!(parsed.merge_state, state);
         assert_eq!(parsed.merge_detail, Some(detail));
     }
@@ -63,7 +63,7 @@ fn settled_statuses_preserve_reasons_and_unsettled_conflicts_are_unknown() {
         "approvals_syncing",
         "future_status",
     ] {
-        assert_eq!(snapshot(mr(word)).mergeable, Mergeable::Unknown);
+        assert_eq!(snapshot(&mr(word)).mergeable, Mergeable::Unknown);
     }
     assert_eq!(
         merge_state("future_status").1,
@@ -76,7 +76,7 @@ fn old_server_fallback_and_invalid_identity_do_not_invent_facts() {
     let mut raw = mr("checking");
     raw.as_object_mut().unwrap().remove("detailed_merge_status");
     raw["merge_status"] = json!("can_be_merged");
-    let parsed = snapshot(raw.clone());
+    let parsed = snapshot(&raw);
     assert_eq!(parsed.merge_detail, None);
     assert_eq!(parsed.approvals, None);
     assert_eq!(parsed.merge_state, MergeStateStatus::Clean);
@@ -94,11 +94,11 @@ fn old_server_fallback_and_invalid_identity_do_not_invent_facts() {
 fn draft_and_merged_state_override_mergeability_status() {
     let mut raw = mr("draft_status");
     raw["draft"] = json!(true);
-    assert_eq!(snapshot(raw.clone()).state, PrState::Draft);
+    assert_eq!(snapshot(&raw).state, PrState::Draft);
     raw["state"] = json!("merged");
     raw["merged_at"] = json!("2026-01-01T00:00:00Z");
     assert_eq!(
-        snapshot(raw).state,
+        snapshot(&raw).state,
         PrState::Merged {
             at: 1_767_225_600_000
         }

@@ -493,3 +493,202 @@ async fn checks_probe(
         wanted && fresh
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    use ensemblr_core::review::CommitId;
+    use ensemblr_core::review::pr::{CheckState, PrRef, PrSnapshot};
+    use serde_json::json;
+
+    use super::*;
+    use crate::review::forge::fixture::{NUMBER, World};
+    use crate::review::forge::monitor::{Awaiting, Known, Scope, WatchProbe};
+    use crate::review::forge::{queue::Queue, refresh};
+
+    /// Seeds `world`'s fake GitLab MR at `head`, with `status`, `etag`, and optional rate-floor headers.
+    fn timeline(world: &World, head: CommitId, status: &str, etag: &str, limited: bool) {
+        let base = world
+            .temp
+            .path()
+            .join("glab/api/GET/projects_42_merge_requests_7");
+        let mr = json!({
+            "iid": NUMBER, "source_project_id":42, "source_branch": world.branch,
+            "target_branch":"main", "sha":head.to_string(), "state":"opened",
+            "updated_at":"2026-12-11T00:00:00Z", "draft":false,
+            "head_pipeline":{"id":99,"sha":head.to_string(),"status":status},
+            "detailed_merge_status": if status == "running" {"ci_still_running"} else {"mergeable"}
+        });
+        fs::write(base.with_extension("json"), mr.to_string()).unwrap();
+        fs::write(base.with_extension("etag"), etag).unwrap();
+        fs::write(
+            base.with_extension("headers"),
+            if limited {
+                "RateLimit-Limit: 100\nRateLimit-Remaining: 9\n"
+            } else {
+                "RateLimit-Limit: 100\nRateLimit-Remaining: 90\n"
+            },
+        )
+        .unwrap();
+    }
+
+    /// Adapts the shared review `world` to cached GitLab facts and returns its current and awaited heads.
+    async fn prepare(world: &World) -> (CommitId, CommitId) {
+        let inner = &world.shared.review.forge.inner;
+        inner.stop();
+        tokio::task::yield_now().await;
+        let snapshot = refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let before = snapshot.head;
+        let pushed: CommitId = "2222222222222222222222222222222222222222".parse().unwrap();
+        assert_ne!(before, pushed);
+        let top = world.temp.path();
+        let program = top.join("bin/glab");
+        fs::write(&program, include_str!("../../../tests/support/fake-glab")).unwrap();
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(top.join("glab/api/GET")).unwrap();
+        fs::write(
+            top.join("glab/api/GET/projects_42_merge_requests.json"),
+            "[]",
+        )
+        .unwrap();
+        fs::write(
+            top.join("glab/api/GET/projects_42_merge_requests.etag"),
+            "repo",
+        )
+        .unwrap();
+        let forge = ForgeRepo::new(Forge::Gitlab, "git.example.test", "a/b/c");
+        let repo = crate::review::forge::gitlab::parse::repo(
+            br#"{"id":42,"path_with_namespace":"a/b/c","web_url":"https://git.example.test/a/b/c","merge_method":"merge","squash_option":"default_on"}"#,
+            &forge,
+        ).unwrap();
+        let project = world.shared.state.records().workspaces[&world.workspace]
+            .workspace
+            .project;
+        let checks = snapshot
+            .checks
+            .iter()
+            .map(|check| pr::Check {
+                state: CheckState::Pending,
+                ..check.clone()
+            })
+            .collect();
+        let snapshot = PrSnapshot {
+            pr: PrRef {
+                url: format!("{}/-/merge_requests/{NUMBER}", forge.web_url),
+                ..snapshot.pr
+            },
+            checks,
+            ..snapshot
+        };
+        let mut state = lock(&inner.state);
+        state.repos.insert(
+            project,
+            Known::Forge {
+                repo,
+                asked: Some(forge.clone()),
+            },
+        );
+        let project_probe = state.projects.entry(project).or_default();
+        project_probe.at = Some(Instant::now());
+        project_probe.last_successful = Some(chrono::Utc::now().timestamp());
+        let watched = state.watched.get_mut(&world.workspace).unwrap();
+        watched.scope = Some(Scope {
+            project,
+            branch: snapshot.pr.head.clone(),
+            forge: Some(forge),
+            upstream: true,
+            archived: false,
+        });
+        watched.stored.snapshot = Some(snapshot);
+        watched.awaiting = Some(Awaiting {
+            pushed,
+            at: chrono::Utc::now().timestamp_millis(),
+        });
+        watched.last_started = None;
+        watched.probe = WatchProbe::default();
+        state.queue = Queue::new();
+        (before, pushed)
+    }
+
+    /// Runs every probe admitted for `world` now, returning the Workspaces their effects scheduled.
+    async fn tick(world: &World) -> Vec<WorkspaceId> {
+        let inner = &world.shared.review.forge.inner;
+        let jobs = plan(inner, Instant::now(), chrono::Utc::now().timestamp_millis());
+        assert!(!jobs.is_empty(), "the scheduled GitLab probe is admitted");
+        for job in jobs {
+            execute(&world.shared, job).await;
+        }
+        lock(&inner.state).queue.pop_due(Instant::now())
+    }
+
+    /// Exercises GitLab's scheduler, conditional REST timeline, awaited head and shared host rate floor.
+    #[tokio::test]
+    async fn gitlab_probes_follow_a_pipeline_and_pushed_head_then_pause_for_the_host_budget() {
+        let world = World::new().await;
+        let (before, pushed) = prepare(&world).await;
+        timeline(&world, before, "running", "running", false);
+        tokio::time::pause();
+        let runnable = tokio::spawn(async {
+            loop {
+                tokio::task::yield_now().await;
+            }
+        });
+        assert!(
+            tick(&world).await.is_empty(),
+            "the old head cannot satisfy the awaited push"
+        );
+        tokio::time::advance(Duration::from_secs(9)).await;
+        let inner = &world.shared.review.forge.inner;
+        assert_eq!(
+            plan(inner, Instant::now(), chrono::Utc::now().timestamp_millis()).len(),
+            0
+        );
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(
+            tick(&world).await.is_empty(),
+            "an unchanged MR answers 304 without a poke"
+        );
+        timeline(&world, pushed, "success", "success", true);
+        tokio::time::advance(Duration::from_secs(10)).await;
+        assert_eq!(tick(&world).await, [world.workspace]);
+        inner.with(world.workspace, |watched| {
+            assert!(!watched.probe.in_flight);
+            assert_eq!(
+                watched.stored.snapshot.as_ref().unwrap().head,
+                before,
+                "only the scheduled full refresh changes the snapshot"
+            );
+        });
+        for seconds in [10, 49] {
+            tokio::time::advance(Duration::from_secs(seconds)).await;
+            assert!(
+                plan(inner, Instant::now(), chrono::Utc::now().timestamp_millis()).is_empty(),
+                "the GitLab rate floor pauses every due probe"
+            );
+        }
+        timeline(&world, pushed, "success", "success", false);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(
+            tick(&world).await.is_empty(),
+            "after the 60-second pause, a conditional 304 does not duplicate the poke"
+        );
+        let log = fs::read_to_string(world.temp.path().join("glab/log")).unwrap();
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.ends_with("projects/42/merge_requests/7"))
+                .count(),
+            4
+        );
+        assert!(log.contains("If-None-Match: running"));
+        assert!(log.contains("If-None-Match: success"));
+        assert!(log.contains("updated_after="));
+        runnable.abort();
+        tokio::time::resume();
+    }
+}

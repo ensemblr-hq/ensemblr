@@ -15,6 +15,13 @@
 )]
 #[path = "support/review.rs"]
 mod review_support;
+
+#[allow(
+    dead_code,
+    reason = "each review test binary uses different fixture operations"
+)]
+#[path = "support/gitlab_review.rs"]
+mod gitlab_review;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -179,7 +186,7 @@ async fn an_issue_done_already_is_left_alone() {
 
 #[tokio::test]
 async fn a_dirty_root_on_the_base_blocks_the_fast_forward() {
-    for case in support::gitlab_review::CASES {
+    for case in gitlab_review::CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
         let (workspace, head) =
@@ -200,7 +207,7 @@ async fn a_dirty_root_on_the_base_blocks_the_fast_forward() {
 
 #[tokio::test]
 async fn a_clean_root_on_the_base_fast_forwards_with_merge_ff_only() {
-    for case in support::gitlab_review::CASES {
+    for case in gitlab_review::CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
         let (workspace, head) =
@@ -219,7 +226,7 @@ async fn a_clean_root_on_the_base_fast_forwards_with_merge_ff_only() {
 
 #[tokio::test]
 async fn a_base_checked_out_in_another_worktree_is_left_alone() {
-    for case in support::gitlab_review::CASES {
+    for case in gitlab_review::CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
         let (workspace, head) =
@@ -246,7 +253,7 @@ async fn a_base_checked_out_in_another_worktree_is_left_alone() {
 
 #[tokio::test]
 async fn a_base_with_commits_of_its_own_is_never_touched() {
-    for case in support::gitlab_review::CASES {
+    for case in gitlab_review::CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
         let (workspace, head) =
@@ -265,7 +272,7 @@ async fn a_base_with_commits_of_its_own_is_never_touched() {
 
 #[tokio::test]
 async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
-    for case in support::gitlab_review::CASES {
+    for case in gitlab_review::CASES {
         let fixture = Fixture::new();
         config_json(
             &fixture,
@@ -304,7 +311,7 @@ async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
 
 /// Opens and records the request on `case`, pushes a remote base update, and returns its Workspace and head.
 async fn merged_on_forge(
-    case: support::gitlab_review::Case,
+    case: gitlab_review::Case,
     fixture: &Fixture,
     daemon: &InProcess,
     source: SourceRequest,
@@ -329,8 +336,5 @@ async fn merged_on_forge(
     .await
     .unwrap();
     merge_on_github(fixture);
-    if case != support::gitlab_review::Case::Github {
-        case.request(fixture, created.branch.as_str(), &head, false, true);
-    }
     (created.id, CommitId::from_str(&head).unwrap())
 }

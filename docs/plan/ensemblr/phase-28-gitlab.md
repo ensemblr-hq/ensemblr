@@ -222,6 +222,28 @@ The phase 27 `Repo` contract has no fields for `issues_enabled` or
 `only_allow_merge_if_pipeline_succeeds`. P2 preserves that contract and reads
 required-pipeline policy on demand rather than adding a core or protocol type.
 REST pagination fails explicitly on a repeated page or after 100 pages.
+The existing lane wrapper spans a fetch operation; several GitLab operations
+make multiple sequential REST calls within that lane.
 
 The ignored live test and its recipe are present; the P2 builder does not run
 live writes. Integration owns the live test, shared gates and by-hand pass.
+
+
+Public read-only fixtures cover draft status, jobs, bridges (empty), discussions
+(non-resolvable), approvals, deployments and an environment. Missing transitions,
+positional discussions and nonempty bridges are synthesized, with provenance in
+`apps/ensemblr/crates/ensemblr-daemon/tests/fixtures/gitlab/README.md`.
+The issue-source-to-GitLab-close-out integration depends on P3's issue-source
+dispatch; P2 tests the closer's REST behavior directly.
+
+The shared GitLab review fixture is included locally by `tests/review_pr.rs`
+and `tests/review_closeout.rs`, reusing their existing review helper. It is not
+a global module in `tests/support/mod.rs`; that would load the same helper twice
+and fail Clippy's duplicate-module check.
+
+P2's core tests (522) and both crates' Clippy checks pass. The daemon's full
+run had 1,539 passes and five failures; both P2 fixture failures pass after
+correction. Two unrelated failures pass serially; Linear's existing
+`a_graphql_error_on_delta_page_two_preserves_the_cache_and_watermark` still
+fails at `integrations/linear/tests/audit.rs:304` and remains for integration.
+P2's report records every queue job and its result.
