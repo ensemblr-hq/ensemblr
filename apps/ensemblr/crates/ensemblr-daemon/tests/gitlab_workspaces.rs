@@ -81,6 +81,7 @@ async fn gitlab_issue_lists_use_iid_instead_of_global_id() {
 async fn clone_accepts_nested_gitlab_paths_and_reports_missing_remote() {
     let fixture = Fixture::new();
     let remote = fixture.glab.join("remotes/group/nested/repo.git");
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
     std::fs::create_dir_all(remote.parent().unwrap()).unwrap();
     git(
         fixture.temp.path(),
