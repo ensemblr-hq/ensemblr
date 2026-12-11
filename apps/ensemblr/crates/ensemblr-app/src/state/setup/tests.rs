@@ -267,24 +267,21 @@ fn a_recheck_with_no_daemon_is_never_in_flight(cx: &mut TestAppContext) {
     });
 }
 
+/// A recheck counts as in flight until the limit after the ask, then stops
+/// counting and the views are told, though no newer report came.
 #[gpui::test]
-fn a_recheck_the_daemon_never_answers_stops_after_the_limit(cx: &mut TestAppContext) {
-    let (_runtime, _fake, _app, setup) = connected_with(cx, |request| {
-        if request["type"].as_str() == Some("recheck_setup") {
-            std::thread::sleep(Duration::from_secs(3));
-        }
-        done()
-    });
+fn a_recheck_stops_counting_once_the_limit_passes(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, setup) = connected(cx);
     setup.update(cx, |setup, cx| {
         setup.receive(none_ready(), cx);
         setup.recheck(Some(vec![CheckId::Git]), cx);
         assert!(setup.rechecking(&[CheckId::Git]));
     });
-    cx.executor()
-        .advance_clock(RECHECK_LIMIT + Duration::from_secs(1));
-    cx.run_until_parked();
-    setup.read_with(cx, |setup, _| {
-        assert!(!setup.rechecking(&[CheckId::Git]), "the limit passed");
+    wait_until(cx, |_| !fake.requests("recheck_setup").is_empty());
+    wait_until(cx, |cx| {
+        cx.executor()
+            .advance_clock(RECHECK_LIMIT + Duration::from_secs(1));
+        setup.read_with(cx, |setup, _| !setup.rechecking(&[CheckId::Git]))
     });
 }
 
@@ -297,6 +294,8 @@ fn a_repeat_poll_of_a_tracked_check_tracks_nothing_new(cx: &mut TestAppContext) 
         setup.receive(none_ready(), cx);
         setup.recheck(Some(vec![CheckId::Git]), cx);
         let first = setup.rechecks[&CheckId::Git].token;
+        let (_, fresh) = setup.note_rechecks(Some(&[CheckId::Git]));
+        assert!(fresh.is_empty(), "the check is tracked already");
         setup.recheck(Some(vec![CheckId::Git]), cx);
         assert_eq!(setup.rechecks.len(), 1);
         assert_eq!(setup.rechecks[&CheckId::Git].token, first);

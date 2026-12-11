@@ -24,7 +24,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::setup::{CheckId, CheckState, FixKind, Program, SetupReport, Way};
-use gpui::{App, Context, Entity, FutureExt as _, Subscription, Task};
+use gpui::{App, Context, Entity, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
@@ -343,10 +343,7 @@ impl Setup {
         let started = Instant::now();
         cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();
-            let answered = matches!(
-                asked.with_timeout(RECHECK_LIMIT, &executor).await,
-                Ok(Some(true))
-            );
+            let answered = matches!(asked.await, Some(true));
             if answered {
                 executor
                     .timer(RECHECK_LIMIT.saturating_sub(started.elapsed()))
