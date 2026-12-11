@@ -278,6 +278,20 @@ pub(crate) async fn clone(
     let invalid = || Failure::InvalidRequest {
         field: "repository".to_owned(),
     };
+    let target = clone_target(shared, &repository).ok_or_else(invalid)?;
+    if target.path.split('/').any(|part| {
+        part.starts_with('.')
+            || !part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    }) {
+        return Err(invalid());
+    }
+    let repository = if target.forge == ensemblr_core::forge::Forge::Gitlab {
+        target.web_url.clone()
+    } else {
+        repository
+    };
     let name = repository
         .trim_end_matches('/')
         .rsplit(['/', ':'])
@@ -311,15 +325,54 @@ pub(crate) async fn clone(
             .ok_or(Failure::CloneDestinationExists { path: destination })?;
         return add(shared, path).await;
     }
-    gh::repo_clone(&shared.config, &repository, &destination, log).await?;
+    match target.forge {
+        ensemblr_core::forge::Forge::Github => {
+            gh::repo_clone(&shared.config, &repository, &destination, log).await?;
+        }
+        ensemblr_core::forge::Forge::Gitlab => {
+            crate::glab::repo_clone(&shared.config, &repository, &destination, log).await?;
+        }
+    }
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
     })?;
-    let remote = github_repository(&repository).or_else(|| {
-        let parts: Vec<_> = repository.split('/').collect();
-        (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
-    });
+    let remote = (target.forge == ensemblr_core::forge::Forge::Gitlab)
+        .then(|| format!("{}/{}", target.host, target.path))
+        .or_else(|| github_repository(&repository))
+        .or_else(|| {
+            let parts: Vec<_> = repository.split('/').collect();
+            (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
+        });
     register(shared, real, true, remote)
+}
+
+/// Resolves `input` as a safe typed clone target using `shared`'s known hosts;
+/// returns no target for credentials, query strings, unknown hosts or malformed paths.
+fn clone_target(shared: &Shared, input: &str) -> Option<ensemblr_core::forge::ForgeRepo> {
+    use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
+    if input.starts_with('-') || input.contains(['?', '#', '%', '\\']) {
+        return None;
+    }
+    if input.contains("://") {
+        let parsed = url::Url::parse(input).ok()?;
+        if !matches!(parsed.scheme(), "https" | "ssh")
+            || parsed.password().is_some()
+            || (parsed.scheme() == "https" && !parsed.username().is_empty())
+            || (parsed.scheme() == "ssh" && !matches!(parsed.username(), "" | "git"))
+        {
+            return None;
+        }
+        return crate::forge::classify_url(shared, input, ForgeSetting::Auto);
+    }
+    if input.starts_with("git@") {
+        return crate::forge::classify_url(shared, input, ForgeSetting::Auto);
+    }
+    let parts: Vec<_> = input.trim_end_matches('/').split('/').collect();
+    if parts.len() == 2 && !parts[0].contains('.') {
+        let path = github_repository_path(input)?;
+        return Some(ForgeRepo::new(Forge::Github, "github.com", &path));
+    }
+    crate::forge::classify_url(shared, &format!("https://{input}"), ForgeSetting::Auto)
 }
 
 /// Returns the canonical path of the checkout at a real directory

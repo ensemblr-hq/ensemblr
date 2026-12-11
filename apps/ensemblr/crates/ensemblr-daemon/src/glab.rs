@@ -144,6 +144,56 @@ fn api_arguments(
     args
 }
 
+/// Clones the validated GitLab `repository` into `destination`, streaming
+/// progress to `log`. Uses `config`'s glab and the repository's explicit host.
+/// Returns when git finishes; refuses option-like or malformed operands and
+/// returns typed startup or clone failures without logging CLI output.
+pub(crate) async fn repo_clone(
+    config: &Config,
+    repository: &str,
+    destination: &std::path::Path,
+    log: crate::gh::CloneLog<'_>,
+) -> Result<(), Failure> {
+    let (host, _) = ensemblr_core::project_key::host_and_path(repository)
+        .filter(|_| !repository.starts_with('-'))
+        .ok_or_else(|| Failure::InvalidRequest {
+            field: "repository".into(),
+        })?;
+    log(crate::gh::progress::line(
+        &format!(
+            "glab repo clone {repository} {} -- --progress",
+            destination.display()
+        ),
+        false,
+    ));
+    let mut command = spawn::command(config, &config.glab);
+    command
+        .env("GITLAB_HOST", host)
+        .args(["repo", "clone", repository]);
+    command
+        .arg(destination)
+        .args(["--", "--progress"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().map_err(|_| Failure::GlabUnavailable)?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (status, (), ()) = tokio::join!(
+        child.wait(),
+        crate::gh::pump(stdout, log),
+        crate::gh::pump(stderr, log)
+    );
+    let status = status.map_err(|_| Failure::Internal)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Failure::GlabFailed {
+            command: GlabCommand::RepoClone,
+            status: status.code(),
+        })
+    }
+}
+
 /// The hosts `glab` is signed in to: those `glab auth status --all` lists,
 /// and the one `GITLAB_HOST` names in the login shell. A failure of `glab`
 /// or output that isn't understood gives the hosts the login shell names,
@@ -172,7 +222,11 @@ pub(crate) async fn auth_status_hosts(config: &Config) -> Vec<GlabHost> {
         Err(_) => Vec::new(),
     };
     for host in environment_hosts(config) {
-        if !hosts.iter().any(|known| known.host == host.host) {
+        if let Some(known) = hosts.iter_mut().find(|known| known.host == host.host) {
+            if matches!(host.source, TokenSource::Environment { .. }) {
+                known.source = host.source;
+            }
+        } else {
             hosts.push(host);
         }
     }
@@ -205,6 +259,7 @@ fn environment_hosts(config: &Config) -> Vec<GlabHost> {
             token = Some((variable, name));
         }
     });
+    let host = host.or_else(|| token.map(|_| "gitlab.com".into()));
     host.and_then(|host| host_from_environment(&host, token.map(|(_, name)| name)))
         .into_iter()
         .collect()
@@ -285,6 +340,10 @@ fn collect_hosts(value: &Value, hint: Option<&str>, found: &mut Vec<GlabHost>) {
                 found.push(entry);
                 return;
             }
+            if map.contains_key("host") || map.contains_key("hostname") || map.contains_key("state")
+            {
+                return;
+            }
             for (key, child) in map {
                 let named = !matches!(key.as_str(), "hosts" | "accounts");
                 collect_hosts(child, named.then_some(key.as_str()), found);
@@ -311,6 +370,9 @@ fn host_entry(map: &serde_json::Map<String, Value>, hint: Option<&str>) -> Optio
             .find_map(|name| map.get(*name).and_then(Value::as_str))
             .filter(|text| !text.is_empty())
     };
+    if text(&["state"]).is_some_and(|state| state != "success") {
+        return None;
+    }
     let host = text(&["host", "hostname"]).or_else(|| {
         hint.filter(|_| {
             ["user", "username", "token_source", "state", "active"]
@@ -410,6 +472,33 @@ mod tests {
                     },
                 },
             ]
+        );
+    }
+
+    /// Verifies the observed host array excludes failed accounts.
+    #[test]
+    fn the_real_glab_shape_excludes_failed_accounts() {
+        let json = br#"{"hosts":[{"host":"gitlab.com","state":"success","user":"ann","token_source":"environment","git_protocol":"ssh"},{"host":"git.corp","state":"error","error":"401"}]}"#;
+        assert_eq!(parse_auth_status(json), vec![stored("gitlab.com", "ann")]);
+    }
+
+    /// Verifies a successful default host reports the adopted token source.
+    #[tokio::test]
+    async fn an_environment_token_defaults_to_gitlab_com_and_names_its_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = fake_config(temp.path(), &[("GITLAB_TOKEN", "glpat-secret")]);
+        fs::write(
+            temp.path().join("glab/auth-status.json"),
+            r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"ann","token_source":"environment"}]}"#,
+        ).unwrap();
+        let hosts = auth_status_hosts(&config).await;
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].user.as_deref(), Some("ann"));
+        assert_eq!(
+            hosts[0].source,
+            TokenSource::Environment {
+                variable: "GITLAB_TOKEN".into()
+            }
         );
     }
 

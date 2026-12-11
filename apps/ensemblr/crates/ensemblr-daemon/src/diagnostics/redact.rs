@@ -68,6 +68,14 @@ impl Redaction {
         let mut names: Vec<(String, &'static str)> = Vec::new();
         names.extend(user.map(|user| (user, "<user>")));
         names.extend(login.map(|login| (login, "<github-login>")));
+        names.extend(
+            shared
+                .review
+                .hosts
+                .accounts()
+                .into_iter()
+                .filter_map(|account| account.user.map(|user| (user, "<gitlab-login>"))),
+        );
         Self {
             values: crate::integrations::secrets::pairs(shared, None),
             secrets: secret_strings(shared),

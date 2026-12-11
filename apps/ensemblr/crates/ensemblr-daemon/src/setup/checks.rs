@@ -99,6 +99,7 @@ pub(super) enum Group {
     Root,
     Git,
     Gh,
+    Glab,
     Harnesses,
     Linear,
 }
@@ -106,12 +107,13 @@ pub(super) enum Group {
 impl Group {
     /// Every group that runs something: the shell, the keyring and Linear
     /// wait for their phases.
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Config,
         Self::Store,
         Self::Root,
         Self::Git,
         Self::Gh,
+        Self::Glab,
         Self::Harnesses,
         Self::Linear,
     ];
@@ -125,6 +127,7 @@ impl Group {
                 | (Self::Root, CheckId::Root)
                 | (Self::Git, CheckId::Git)
                 | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
+                | (Self::Glab, CheckId::GlabInstalled | CheckId::GlabSignedIn)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
         )
@@ -153,6 +156,7 @@ impl Group {
             Self::Root => vec![(CheckId::Root, root(shared).await)],
             Self::Git => vec![(CheckId::Git, git(config).await)],
             Self::Gh => gh(config, offer(config).await).await,
+            Self::Glab => glab(shared, offer(config).await, probe).await,
             Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
         }
@@ -493,6 +497,97 @@ fn version(text: &str) -> Option<String> {
         .split_whitespace()
         .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
         .map(str::to_owned)
+}
+
+/// Checks `shared`'s glab version and hosts with installation `offer`, returning both outcomes.
+/// With `probe`, an explicit recheck also fills a missing global identity from a successful account.
+async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outcome)> {
+    let config = &shared.config;
+    let installed = match command(config, &config.glab, ["version"]).await {
+        Ok(ran) if ran.status == Some(0) => {
+            let found = version(&ran.text);
+            let supported = found
+                .as_deref()
+                .and_then(|v| {
+                    let mut parts = v.split('.');
+                    Some((
+                        parts.next()?.parse::<u64>().ok()?,
+                        parts.next()?.parse::<u64>().ok()?,
+                    ))
+                })
+                .is_some_and(|v| v >= (1, 122));
+            if supported {
+                Outcome::passed(found.map(Fact::Version).into_iter().collect())
+            } else {
+                Outcome::failed(
+                    CheckProblem::GlabOld {
+                        minimum: "1.122.0".into(),
+                    },
+                    fixes::glab(offer),
+                )
+            }
+        }
+        Ok(ran) => Outcome::failed(
+            CheckProblem::Exited { status: ran.status },
+            fixes::glab(offer),
+        ),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GlabMissing, fixes::glab(offer)),
+        Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
+    };
+    let signed_in = if installed.state == CheckState::Passed {
+        let accounts = crate::glab::auth_status_hosts(config).await;
+        if probe {
+            for account in accounts.iter().filter(|account| account.user.is_some()) {
+                if super::git_identity::after_glab_sign_in(config, &account.host)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(
+                        "Signed in to GitLab, but couldn't fill the missing global git identity"
+                    );
+                }
+            }
+        }
+        let mut required = Vec::new();
+        let projects: Vec<_> = shared.state.records().projects.keys().copied().collect();
+        required.extend(projects.into_iter().filter_map(|project| {
+            crate::forge::resolve(shared, project)
+                .filter(|repo| repo.forge == ensemblr_core::forge::Forge::Gitlab)
+                .map(|repo| repo.host)
+        }));
+        if required.is_empty() {
+            required.push("gitlab.com".to_owned());
+        }
+        required.sort();
+        required.dedup();
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter(|host| {
+                !accounts
+                    .iter()
+                    .any(|account| account.host == *host && account.user.is_some())
+            })
+            .collect();
+        let facts = vec![accounts::glab_accounts(&accounts)];
+        if missing.is_empty() {
+            Outcome::passed(facts)
+        } else {
+            let fixes = missing
+                .iter()
+                .flat_map(|host| fixes::glab_sign_in(host))
+                .collect();
+            Outcome {
+                facts,
+                ..Outcome::failed(CheckProblem::GlabSignedOut { hosts: missing }, fixes)
+            }
+        }
+    } else {
+        installed.clone()
+    };
+    vec![
+        (CheckId::GlabInstalled, installed),
+        (CheckId::GlabSignedIn, signed_in),
+    ]
 }
 
 #[cfg(test)]

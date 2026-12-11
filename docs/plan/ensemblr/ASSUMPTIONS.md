@@ -3921,6 +3921,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Phase:** 28, package P2.
 - **Decision:** retain allowlisted public GitLab REST captures with synthetic identifiers and text. Use synthetic responses for merge-status transitions, positional resolvable discussions and nonempty bridges that the captured request did not contain.
 - **Why:** read-only calls can capture existing states without changing a real project. The public request supplied draft status, pipeline jobs, empty bridges, non-resolvable discussions, approvals, deployments and an environment.
-- **Known limits:** P3 owns issue-source creation, so the daemon-linked GitLab issue close-out scenario waits for its dispatch at integration; P2 tests the closer directly, including failed reads and already-closed issues.
+- **Known limits:** P2 initially tested the closer directly, including failed reads and already-closed issues, while issue-source creation awaited P3. P3's dispatch has now landed: `SourceRequest::Issue` produces `Tracker::Gitlab`, which the existing close-out selector routes to the GitLab closer. No additional Rust wiring is needed; the integrated scenario remains for integration testing.
 - **How to undo:** replace the synthetic responses with new sanitized captures when representative requests exist. The fixture module is local to the two review test binaries to reuse their existing review helper without duplicate module loading.
 - **ADR:** 0242.
+
+### 2026-12-11 · GitLab outside review (phase 28, P3)
+
+- **Decision:** require glab 1.122.0, whose release notes name `b479524a: feat(auth): add JSON output to auth status` (https://gitlab.com/gitlab-org/cli/-/releases/v1.122.0). The installed 1.133.0 returns a `hosts` array; only successful accounts with usernames count as signed in.
+- **Decision:** macOS installs through Homebrew when available, otherwise offers GitLab’s installation page. No release binary’s Developer ID was independently verified, so no archive installer or Team ID is pinned.
+- **Decision:** Fleet export prefers the effective environment token, then `config get token --host`, then the case-insensitive token field from `auth status --show-token`. Both real read-only lookups succeeded and matched, with output captured only in memory. Status prints on stderr. `auth login --help` confirms stdin import; live import was not run because the brief forbids sign-ins.
+- **Decision:** explicit Check again may fill a wholly absent global git identity from a successful GitLab account. Passive startup never writes git config. Existing identity and include directives are preserved; use commit_email, then public_email, otherwise report that identity cannot be filled.
+- **Known limits:** GitLab avatar fetching reuses the bounded image downloader and stale cache, without GitHub’s single-flight and retry backoff. Add these when repeated avatar requests become material. Repository and namespace lists cap at 1000, matching the existing dialog.
+- **How to undo:** daemon setup, integrations/export, workspaces, quick_start and avatars modules. No core, protocol or event contract changed.
+- **ADRs:** 0239, 0240, 0242.

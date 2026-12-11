@@ -119,10 +119,7 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        // shortcut: Copy sign-in for glab is phase 28 (P3)
-        R::Subscribe | R::SubscribeTrackers | R::ImportGlabToken { .. } => {
-            Err(Failure::Unsupported)
-        }
+        R::Subscribe | R::SubscribeTrackers => Err(Failure::Unsupported),
         R::Overview => Ok(feed::overview(shared)),
         request @ (R::AcceptWeakSecretStore
         | R::ListSecretRows { .. }
@@ -135,7 +132,8 @@ pub(crate) async fn handle(
         | R::InfisicalLinkStatus { .. }
         | R::ChooseInfisicalAccount { .. }
         | R::DismissDetectedInfisical { .. }) => infisical::handle(shared, request).await,
-        request @ (R::ExportSignIn { .. } | R::ImportGhToken { .. }) => {
+        request
+        @ (R::ExportSignIn { .. } | R::ImportGhToken { .. } | R::ImportGlabToken { .. }) => {
             export::handle(shared, request).await
         }
         request @ (R::LinearScript
