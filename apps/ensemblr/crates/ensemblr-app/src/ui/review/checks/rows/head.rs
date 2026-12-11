@@ -71,7 +71,7 @@ fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
                     review_words::dialogs::MERGE_FAILED_LINE,
                     failure.why
                 ))
-                .children(failure.command.map(|command| {
+                .children(failure.command.clone().map(|command| {
                     ensemblr_ui::parts::command_chip("merge-failed-command", command, cx)
                 })),
         )

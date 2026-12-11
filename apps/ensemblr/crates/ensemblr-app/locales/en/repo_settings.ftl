@@ -243,8 +243,8 @@ repo-settings-prompts = Action prompts
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Code review
 repo-settings-prompt-code-review-hint = Steers the Review button.
-repo-settings-prompt-create-pr = Create pull request
-repo-settings-prompt-create-pr-hint = Steers Create pull request.
+repo-settings-prompt-create-pr = Create pull or merge request
+repo-settings-prompt-create-pr-hint = Steers Create pull or merge request.
 repo-settings-prompt-fix-errors = Fix errors
 repo-settings-prompt-fix-errors-hint = Steers Fix errors.
 repo-settings-prompt-resolve-conflicts = Resolve conflicts

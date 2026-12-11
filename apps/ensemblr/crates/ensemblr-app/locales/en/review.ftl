@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = Pull Request
+review-menu-pull-request = Pull or Merge Request
 
 # File's submenu of Changes actions.
 review-menu-changes = Changes
@@ -36,14 +36,14 @@ review-label-push-branch = Push Branch
 review-label-commit-and-push = Commit and Push
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = Create or Update Pull Request…
+review-label-create-or-update-pr = Create or Update Pull or Merge Request…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = Create Draft Pull Request…
+review-label-create-draft-pr = Create Draft Pull or Merge Request…
 
 # The menu item that runs the create pr manually command. It is in the app's
 # menus, where no Project is chosen, so it names no forge.
-review-label-create-pr-manually = Create Pull Request on Forge
+review-label-create-pr-manually = Create Pull or Merge Request on Forge
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = Mark Ready for Review
@@ -151,19 +151,19 @@ review-label-delete-comment = Delete Comment
 review-label-open-on-forge = Open on Forge
 
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = This branch has no pull request yet.
+review-reason-no-pull-request = This branch has no pull or merge request yet.
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = The branch has an open pull request already.
+review-reason-pull-request-open = The branch has an open pull or merge request already.
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = The pull request isn't a draft.
+review-reason-not-draft = The pull or merge request isn't a draft.
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = The pull request is a draft. Mark it ready first.
+review-reason-draft = The pull or merge request is a draft. Mark it ready first.
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = The pull request is merged or closed.
+review-reason-not-open = The pull or merge request is merged or closed.
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = No check is failing.

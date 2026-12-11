@@ -47,12 +47,15 @@ pub(crate) fn of(error: &ClientError) -> String {
 }
 
 /// The command a refusal asks the user to run, for the command chip under
-/// its words: today only gh's sign-in.
-pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
+/// its words: gh's sign-in, or glab's for the host the refusal names.
+pub(crate) fn command(error: &ClientError) -> Option<gpui::SharedString> {
     match error {
         ClientError::Daemon(Failure::Review(
             ensemblr_client::ReviewFailure::GhNotAuthenticated,
-        )) => Some(super::review::GH_SIGN_IN.get()),
+        )) => Some(super::review::GH_SIGN_IN.get().into()),
+        ClientError::Daemon(Failure::Review(
+            ensemblr_client::ReviewFailure::GlabNotAuthenticated { host },
+        )) => Some(super::review::glab_sign_in(Some(host)).into()),
         _ => None,
     }
 }

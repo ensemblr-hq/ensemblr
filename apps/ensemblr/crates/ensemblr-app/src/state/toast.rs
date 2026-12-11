@@ -33,7 +33,7 @@ pub(crate) fn refusal(error: &ensemblr_client::ClientError) -> Notification {
     let note = Notification::error(crate::strings::failures::of(error));
     match crate::strings::failures::command(error) {
         Some(command) => note.content(move |_, _, cx| {
-            ensemblr_ui::parts::command_chip("toast-command", command, cx)
+            ensemblr_ui::parts::command_chip("toast-command", command.clone(), cx)
         }),
         None => note,
     }

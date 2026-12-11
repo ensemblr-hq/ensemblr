@@ -572,7 +572,6 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             .text_color(warning),
                     )
                     .child(div().min_w_0().truncate().child(said::banner(banner)))
-                    // gh's sign-in, ready to copy, at the banner's end.
                     .when(banner.problem == SourceProblem::GhNotAuthenticated, |row| {
                         row.child(ensemblr_ui::parts::command_chip(
                             ("board-banner-command", at),
@@ -580,6 +579,16 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             cx,
                         ))
                     })
+                    .when(
+                        banner.problem == SourceProblem::GlabNotAuthenticated,
+                        |row| {
+                            row.child(ensemblr_ui::parts::command_chip(
+                                ("board-banner-command", at),
+                                crate::strings::review::glab_sign_in(None),
+                                cx,
+                            ))
+                        },
+                    )
             }))
             .into_any_element(),
     )
