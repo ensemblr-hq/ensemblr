@@ -354,3 +354,28 @@ fn the_sign_ins_of_the_environment_picked_replace_the_hosts_listed(cx: &mut Test
         "an Environment with only glab lists only its GitLab host"
     );
 }
+
+#[gpui::test]
+fn an_unsettled_report_keeps_open_loading_not_signed_out(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    let env = window.update(|_, cx| dialog.read(cx).env);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.discovered(
+                env,
+                Ok(super::super::signed_in::pending_glab_report(&[])),
+                cx,
+            );
+        });
+    });
+    assert!(
+        window.update(|_, cx| dialog.read(cx).discovering),
+        "the dialog keeps loading until the checks settle"
+    );
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.discovered(env, Ok(super::super::signed_in::glab_report(&[])), cx);
+        });
+    });
+    assert!(!window.update(|_, cx| dialog.read(cx).discovering));
+}

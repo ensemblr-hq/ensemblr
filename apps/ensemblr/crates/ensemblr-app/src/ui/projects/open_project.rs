@@ -34,7 +34,7 @@ use super::forge_dialog::{
     opened, status, step_row,
 };
 use super::open_input::{Operand, Source, Typed, parse, sources};
-use super::signed_in::follow_setup;
+use super::signed_in::{follow_setup, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -80,6 +80,9 @@ pub(crate) struct OpenProjectDialog {
     scene_online: bool,
     /// Follows the Environment's Setup while the dialog is open; dropped with it.
     follow: Option<gpui::Task<()>>,
+    /// The sign-in checks of the Environment haven't settled: no host is
+    /// known to be signed out yet.
+    discovering: bool,
     _changed: Subscription,
 }
 
@@ -107,11 +110,10 @@ impl OpenProjectDialog {
             }
         });
         let env = crate::state::folders::own(&app, cx);
-        let found = sources(
-            crate::state::prefs::Prefs::get(cx)
-                .and_then(|prefs| prefs.setup.read(cx).report().cloned())
-                .as_ref(),
-        );
+        let report = crate::state::prefs::Prefs::get(cx)
+            .and_then(|prefs| prefs.setup.read(cx).report().cloned());
+        let cold = report.as_ref().is_some_and(|report| !settled(report));
+        let found = sources(report.as_ref());
         let mut dialog = Self {
             app,
             env,
@@ -125,9 +127,13 @@ impl OpenProjectDialog {
             run: CloneRun::new(),
             scene_online: false,
             follow: None,
+            discovering: false,
             _changed: changed,
         };
         dialog.load(cx);
+        if cold {
+            dialog.discover(cx);
+        }
         dialog
     }
 
@@ -468,6 +474,7 @@ impl OpenProjectDialog {
             return;
         };
         let env = self.env;
+        self.discovering = true;
         let mut feed = follow_setup(&io, client);
         self.follow = Some(cx.spawn(async move |this, cx| {
             while let Some(answer) = feed.recv().await {
@@ -493,12 +500,18 @@ impl OpenProjectDialog {
             return;
         }
         match answer {
+            Ok(report) if !settled(&report) => {
+                self.discovering = true;
+                cx.notify();
+            }
             Ok(report) => {
+                self.discovering = false;
                 self.listings = loading(sources(Some(&report)));
                 self.refilter(cx);
                 self.load(cx);
             }
             Err(error) => {
+                self.discovering = false;
                 let why = failures::of(&error);
                 for listing in &mut self.listings {
                     listing.repositories = Loaded::Failed(why.clone());
@@ -525,6 +538,9 @@ impl OpenProjectDialog {
     /// What the list says when it has no row: why, in one calm line.
     fn nothing(&self, cx: &App) -> AnyElement {
         let listings = &self.listings;
+        if listings.is_empty() && self.discovering {
+            return status(open_words::OPEN_LOADING.get(), cx);
+        }
         if listings.is_empty() {
             return empty_state(open_words::OPEN_SIGNED_OUT.get(), cx);
         }
