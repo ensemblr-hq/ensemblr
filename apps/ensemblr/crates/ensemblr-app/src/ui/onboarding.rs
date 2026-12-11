@@ -111,7 +111,7 @@ impl OnboardingView {
                         div()
                             .text_body()
                             .text_color(cx.theme().muted_foreground)
-                            .child(words::line(step)),
+                            .child(words::line(step, wizard.forges)),
                     ),
             )
             .into_any_element()
@@ -125,7 +125,7 @@ impl OnboardingView {
         match onboarding.wizard().step {
             Step::Welcome => welcome::body(&entity, onboarding, cx),
             Step::Harness => harness::body(onboarding, cx),
-            Step::Github => github::body(onboarding, cx),
+            Step::Github => github::body(&entity, onboarding, cx),
             Step::Linear => linear::body(onboarding, cx),
             Step::Ready => ready::body(onboarding, cx),
         }
@@ -133,11 +133,11 @@ impl OnboardingView {
 }
 
 /// A step's title: Ready says "Almost ready" while no agent can start.
-fn title(step: Step, onboarding: &Onboarding) -> &'static str {
+fn title(step: Step, onboarding: &Onboarding) -> String {
     if step == Step::Ready && !gate(Step::Harness, onboarding.report()) {
-        words::ALMOST_READY.get()
+        words::ALMOST_READY.get().to_owned()
     } else {
-        words::title(step)
+        words::title(step, onboarding.wizard().forges)
     }
 }
 

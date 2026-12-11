@@ -19,6 +19,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
+use ensemblr_core::integrations::IssueState;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
@@ -28,7 +29,7 @@ use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::super::{Chromes, Scene, fixtures};
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::{ChatRef, Sigil, Trigger};
+use crate::model::chat::composer::{ChatRef, PullState, Reference, ReferenceKind, Sigil, Trigger};
 use crate::model::chat::draft::Draft;
 use crate::model::chat::sub_agent::Kind;
 use crate::model::workspaces::testing::workspace_id;
@@ -50,6 +51,8 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("composer-attachments", attachments),
+        scene("composer-gitlab-attachments", gitlab_attachments),
+        scene("composer-gitlab-references", gitlab_references),
         scene("composer-at-files", at_files),
         scene("composer-at-chats", at_chats),
         scene("composer-slash", slash),
@@ -366,6 +369,133 @@ fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                     let end = input.value().len();
                     let _ = input.replace_range_with_token(end..end, token, window, cx);
                 });
+            });
+        },
+    )
+}
+
+/// A GitLab issue and a merge request as chips inside the message: their
+/// marks are the issue's and the pull-request's, their names `#iid` and
+/// `MR !iid`.
+fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "Fix #12 the way MR !7 does, and see MR !9 for what was merged. Also ";
+    let message = Message {
+        text: text.to_owned(),
+        tokens: vec![
+            token(
+                text,
+                "#12",
+                file(
+                    "#12",
+                    "https://gitlab.com/acme/app/-/issues/12",
+                    AttachmentKind::GitlabIssue,
+                ),
+            ),
+            token(
+                text,
+                "MR !7",
+                file(
+                    "MR !7",
+                    "https://gitlab.com/acme/app/-/merge_requests/7",
+                    AttachmentKind::MergeRequest,
+                ),
+            ),
+            token(
+                text,
+                "MR !9",
+                file(
+                    "MR !9",
+                    "https://gitlab.com/acme/app/-/merge_requests/9",
+                    AttachmentKind::MergeRequest,
+                ),
+            ),
+        ],
+        tray: Vec::new(),
+    };
+    let draft = Draft {
+        cursor: text.len(),
+        message,
+        ..Draft::default()
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), Some(draft));
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
+}
+
+/// The `#` popup on a GitLab Project: merge requests open, draft, merged and
+/// closed, then an open and a closed issue, each tagged in words.
+fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let merge = |iid: u64, title: &str, state: PullState| Reference {
+        kind: ReferenceKind::MergeRequest(state),
+        identifier: format!("!{iid}"),
+        title: title.to_owned(),
+        url: format!("https://gitlab.com/acme/app/-/merge_requests/{iid}"),
+        organization: None,
+        state: None,
+        state_name: String::new(),
+    };
+    let issue = |iid: u64, title: &str, state: IssueState| Reference {
+        kind: ReferenceKind::GitlabIssue,
+        identifier: format!("#{iid}"),
+        title: title.to_owned(),
+        url: format!("https://gitlab.com/acme/app/-/issues/{iid}"),
+        organization: None,
+        state: Some(state),
+        state_name: String::new(),
+    };
+    let rows = vec![
+        merge(
+            7,
+            "Keep the sidebar's order across restarts",
+            PullState::Open,
+        ),
+        merge(
+            9,
+            "Drop the Account file before a sign-out",
+            PullState::Draft,
+        ),
+        merge(5, "Fix a typo in the README", PullState::Merged),
+        merge(3, "Try a second sidebar", PullState::Closed),
+        issue(
+            12,
+            "The strip overflows on narrow windows",
+            IssueState::Open,
+        ),
+        issue(8, "Crash on an empty Backlog", IssueState::Completed),
+    ];
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        move |_, composer, window, cx| {
+            let Some(composer) = composer else {
+                return;
+            };
+            let rows = rows.clone();
+            composer.update(cx, |composer, cx| {
+                composer.fill("Look at #", window, cx);
+                let popup = Popup {
+                    trigger: Trigger {
+                        sigil: Sigil::Issues,
+                        at: 8,
+                        query: String::new(),
+                    },
+                    items: rows.into_iter().map(PopupItem::Reference).collect(),
+                    selected: 0,
+                    index: None,
+                };
+                composer
+                    .state()
+                    .update(cx, |state, cx| state.show_popup(popup, cx));
             });
         },
     )

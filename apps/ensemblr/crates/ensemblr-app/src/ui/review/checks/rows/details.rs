@@ -16,9 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::super::ChecksTab;
-use crate::model::review::checks::{
-    approval_standing, excerpt, forge_of, tally, unresolved,
-};
+use crate::model::review::checks::{approval_standing, excerpt, forge_of, tally, unresolved};
 use crate::state::review::ReviewState;
 use crate::strings::review::checks as words;
 

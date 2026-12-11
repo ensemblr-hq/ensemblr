@@ -15,8 +15,9 @@ use gpui_component::notification::Notification;
 use gpui_component::{Sizable as _, WindowExt as _};
 
 use super::{
-    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenGithubProject, OpenGitlabProject, OpenInMenu,
-    OpenInPrimary, OpenInTarget, QuickStartProject, RecheckSetup, SettingsCommand, ShowPalette, id,
+    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenGithubProject, OpenGitlabProject,
+    OpenInMenu, OpenInPrimary, OpenInTarget, QuickStartProject, RecheckSetup, SettingsCommand,
+    ShowPalette, id,
 };
 use crate::command::handlers::on;
 use crate::command::{Ctx, ShowMainWindow};

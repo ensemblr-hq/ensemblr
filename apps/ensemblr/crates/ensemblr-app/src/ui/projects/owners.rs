@@ -54,12 +54,14 @@ pub(crate) fn targets(report: Option<&SetupReport>) -> Vec<Target> {
         })
         .into_iter()
         .collect();
-    targets.extend(super::gitlab_input::signed_in_hosts(report).into_iter().map(
-        |host| Target {
-            forge: Forge::Gitlab,
-            host,
-        },
-    ));
+    targets.extend(
+        super::gitlab_input::signed_in_hosts(report)
+            .into_iter()
+            .map(|host| Target {
+                forge: Forge::Gitlab,
+                host,
+            }),
+    );
     if targets.is_empty() {
         targets.push(Target {
             forge: Forge::Github,
@@ -163,7 +165,11 @@ pub(crate) mod testing {
             owners: vec![
                 owner("sam", ForgeOwnerKind::User, None),
                 owner("acme/platform", ForgeOwnerKind::Group, None),
-                owner("acme/legal", ForgeOwnerKind::Group, Some(OwnerBlock::NoAccess)),
+                owner(
+                    "acme/legal",
+                    ForgeOwnerKind::Group,
+                    Some(OwnerBlock::NoAccess),
+                ),
             ],
             last: last.map(str::to_owned),
         }

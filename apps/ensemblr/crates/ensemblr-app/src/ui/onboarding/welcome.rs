@@ -12,9 +12,10 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::parts::card;
-use crate::model::onboarding::Start;
+use crate::model::onboarding::{Forges, Start};
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
+use crate::ui::forge_mark::forge_icon;
 
 /// A start card's icon side.
 const ICON: f32 = 20.;
@@ -27,6 +28,7 @@ const ICON: f32 = 20.;
 /// do, which shows in Dark where the border alone doesn't.
 pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &App) -> AnyElement {
     let picked = onboarding.wizard().start;
+    let forges = onboarding.wizard().forges;
     v_flex()
         .gap_2()
         .arrow_keys()
@@ -53,7 +55,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                 h_flex()
                     .gap_3()
                     .child(
-                        icon(start)
+                        icon(start, forges)
                             .size(px(ICON))
                             .text_color(cx.theme().muted_foreground),
                     )
@@ -66,7 +68,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                                 div()
                                     .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(words::start(start)),
+                                    .child(words::start_for(start, forges)),
                             )
                             .child(
                                 div()
@@ -88,11 +90,17 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
         .into_any_element()
 }
 
-/// A start's icon.
-fn icon(start: Start) -> Icon {
-    Icon::new(match start {
-        Start::Github => IconName::Github,
-        Start::Folder => IconName::FolderOpen,
-        Start::New => IconName::Plus,
-    })
+/// A start's icon: the forge's mark on the forge start, the neutral one
+/// when both forges are picked.
+///
+/// # Arguments
+///
+/// * `start`: the start the card is for.
+/// * `forges`: the forge or forges the forge step sets up.
+fn icon(start: Start, forges: Forges) -> Icon {
+    match start {
+        Start::Github => forge_icon(forges.forge()),
+        Start::Folder => Icon::new(IconName::FolderOpen),
+        Start::New => Icon::new(IconName::Plus),
+    }
 }

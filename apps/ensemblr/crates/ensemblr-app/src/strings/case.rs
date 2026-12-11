@@ -100,8 +100,12 @@ fn menu_labels() -> Vec<String> {
             text(surface::COPY_LINE),
             text(surface::COPY_HUNK),
             text(trackers::OPEN_IN_LINEAR),
-            text(trackers::open_in_forge(ensemblr_core::integrations::IssueSource::Github)),
-            text(trackers::open_in_forge(ensemblr_core::integrations::IssueSource::Gitlab)),
+            text(trackers::open_in_forge(
+                ensemblr_core::integrations::IssueSource::Github,
+            )),
+            text(trackers::open_in_forge(
+                ensemblr_core::integrations::IssueSource::Gitlab,
+            )),
             text(trackers::CREATE_WORKSPACE),
             text(trackers::DISMISS),
             text(trackers::ANYONE),

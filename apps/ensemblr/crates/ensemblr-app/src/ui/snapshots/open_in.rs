@@ -365,7 +365,11 @@ fn gitlab_projects() -> Vec<ForgeRepoInfo> {
             Some("The public API"),
             ForgeVisibility::Private,
         ),
-        project("acme/platform/tools/deploy", None, ForgeVisibility::Internal),
+        project(
+            "acme/platform/tools/deploy",
+            None,
+            ForgeVisibility::Internal,
+        ),
         project(
             "sam/dotfiles",
             Some("Shell and editor settings"),
@@ -379,7 +383,11 @@ fn gitlab_with(
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
-    build: impl FnOnce(&mut projects::GitlabDialog, &mut Window, &mut gpui::Context<'_, projects::GitlabDialog>) + 'static,
+    build: impl FnOnce(
+        &mut projects::GitlabDialog,
+        &mut Window,
+        &mut gpui::Context<'_, projects::GitlabDialog>,
+    ) + 'static,
 ) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
     window.defer(cx, move |window, cx| {
@@ -440,11 +448,17 @@ fn gitlab_log(failed: bool) -> Vec<CloneLine> {
         problem,
     };
     let mut log = vec![
-        line("glab repo clone acme/platform/api /home/you/code/api", false),
+        line(
+            "glab repo clone acme/platform/api /home/you/code/api",
+            false,
+        ),
         line("Cloning into '/home/you/code/api'...", false),
     ];
     if failed {
-        log.push(line("glab can't reach gitlab.com. Check the connection.", true));
+        log.push(line(
+            "glab can't reach gitlab.com. Check the connection.",
+            true,
+        ));
     }
     log
 }
@@ -457,7 +471,13 @@ fn gitlab_quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.as_gitlab(&GITLAB_HOSTS, projects::testing_gitlab_owners(), cx);
-            dialog.fill("billing-dashboard", PathBuf::from("/home/you/code"), true, window, cx);
+            dialog.fill(
+                "billing-dashboard",
+                PathBuf::from("/home/you/code"),
+                true,
+                window,
+                cx,
+            );
         });
     });
     main.into()

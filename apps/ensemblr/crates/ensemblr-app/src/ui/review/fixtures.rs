@@ -12,10 +12,10 @@ use ensemblr_client::{
     DirEntryKind, DirListing, FileDiff, GitOperation, GitStatusView, GithubThreads, HunkWords,
     LineWords, RefreshFailure, RefreshProblem, ReviewView, TextAnswer, TextMeta,
 };
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::{Anchor, Placement, Side};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, Reply, Resolution};
 use ensemblr_core::review::hunks::HunkSpan;
-use ensemblr_core::forge::Forge;
 use ensemblr_core::review::pr::{
     Approvals, CheckState, ForgeComment, ForgeThread, MergeDetail, PrPill, PrState,
 };
@@ -384,7 +384,11 @@ pub(crate) fn gitlab_checks(pill: PrPill) -> ChecksView {
         }
         _ => MergeDetail::Mergeable,
     };
-    let state = if pill == PrPill::Draft { PrState::Draft } else { PrState::Open };
+    let state = if pill == PrPill::Draft {
+        PrState::Draft
+    } else {
+        PrState::Open
+    };
     let mut checks = gitlab_view(state, pill, jobs);
     checks.git = GitStatusView {
         uncommitted: 0,
@@ -407,8 +411,10 @@ pub(crate) fn gitlab_checks(pill: PrPill) -> ChecksView {
 pub(crate) fn gitlab_warning_and_manual() -> ChecksView {
     let mut checks = gitlab_checks(PrPill::Ready);
     if let Some(pr) = checks.pr.as_mut() {
-        pr.checks.push(job("flaky-integration", CheckState::Warning, "test"));
-        pr.checks.push(job("deploy-production", CheckState::Manual, "deploy"));
+        pr.checks
+            .push(job("flaky-integration", CheckState::Warning, "test"));
+        pr.checks
+            .push(job("deploy-production", CheckState::Manual, "deploy"));
     }
     checks
 }

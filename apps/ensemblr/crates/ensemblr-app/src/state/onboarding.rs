@@ -10,7 +10,7 @@ use ensemblr_core::setup::SetupReport;
 use gpui::{Context, Entity, Subscription};
 
 use crate::model::View;
-use crate::model::onboarding::{Start, Step, Wizard};
+use crate::model::onboarding::{Forges, Start, Step, Wizard};
 use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::setup::Setup;
@@ -194,6 +194,12 @@ impl Onboarding {
     /// Picks how to start, on Welcome; `None` decides later.
     pub(crate) fn pick(&mut self, start: Option<Start>, cx: &mut Context<'_, Self>) {
         self.wizard.pick(start);
+        cx.notify();
+    }
+
+    /// Picks the forge the forge step sets up: GitHub, GitLab or both.
+    pub(crate) fn pick_forges(&mut self, forges: Forges, cx: &mut Context<'_, Self>) {
+        self.wizard.pick_forges(forges);
         cx.notify();
     }
 

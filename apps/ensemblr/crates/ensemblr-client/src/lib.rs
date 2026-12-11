@@ -88,7 +88,7 @@ pub use ensemblr_protocol::{
 pub use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ContextUsage,
     ContinueAt, DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus,
-    ForkedBecause, GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause,
+    ForgeInfo, ForkedBecause, GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause,
     LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace,
     Notice, PROTOCOL_VERSION, PendingApproval, PendingQuestion, ProblemKind, ProjectInfo,
     PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,

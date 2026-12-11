@@ -474,7 +474,11 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.answered(left, Ok(super::owners::from_gh(&super::testing_owners())), cx);
+        dialog.answered(
+            left,
+            Ok(super::owners::from_gh(&super::testing_owners())),
+            cx,
+        );
     });
 
     assert_eq!(

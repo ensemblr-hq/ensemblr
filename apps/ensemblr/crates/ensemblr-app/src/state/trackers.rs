@@ -236,7 +236,6 @@ pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
     match &issue.key {
         TrackerKey::Github { repo, number } | TrackerKey::Gitlab { repo, iid: number } => {
             Some(SourceRequest::Issue {
-                // shortcut: phase 28 words this
                 repo: Some(repo.clone()),
                 number: *number,
             })

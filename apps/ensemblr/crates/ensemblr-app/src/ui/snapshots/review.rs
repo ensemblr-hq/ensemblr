@@ -21,15 +21,13 @@ use ensemblr_client::{
     ContextUsage, DiscardPreview, DiscardScope, DiscardToken, FileMatch, FileRef, IndexState,
     SessionState, SessionSummary, WorkspacesEvent,
 };
-use gpui_component::WindowExt as _;
-use ensemblr_core::review::merge::{
-    Blocker, GitlabMergePolicy, ProjectMergeMethod, SquashOption,
-};
+use ensemblr_core::review::merge::{Blocker, GitlabMergePolicy, ProjectMergeMethod, SquashOption};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
+use gpui_component::WindowExt as _;
 
 pub(super) mod activity;
 
@@ -740,7 +738,11 @@ fn merge_gitlab(
     blockers: Vec<Blocker>,
 ) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
-    let pill = if blockers.is_empty() { PrPill::Ready } else { PrPill::Failing };
+    let pill = if blockers.is_empty() {
+        PrPill::Ready
+    } else {
+        PrPill::Failing
+    };
     let checks = data::gitlab_checks(pill);
     let policy = GitlabMergePolicy {
         method: ProjectMergeMethod::FastForward,

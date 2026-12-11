@@ -29,8 +29,8 @@ use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
 use crate::ui::forge_mark::forge_icon;
-use ensemblr_core::forge::Forge;
 use crate::ui::status_mark::status_mark;
+use ensemblr_core::forge::Forge;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
 pub(crate) const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;

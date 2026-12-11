@@ -7,9 +7,7 @@
 
 use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::review::pr::{
-    Approvals, Check, CheckState, PrPill, PrState, awaiting_push,
-};
+use ensemblr_core::review::pr::{Approvals, Check, CheckState, PrPill, PrState, awaiting_push};
 
 use crate::command::review::ReviewCommand;
 use crate::model::work_state::Busy;
@@ -485,7 +483,13 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
         rows.extend((0..conflicts).map(ChecksRow::Conflict));
     }
     if let Some(pr) = &checks.pr {
-        pr_checks(&pr.checks, open, forge_of(Some(checks)), awaiting(checks), &mut rows);
+        pr_checks(
+            &pr.checks,
+            open,
+            forge_of(Some(checks)),
+            awaiting(checks),
+            &mut rows,
+        );
     }
     comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
@@ -535,7 +539,11 @@ fn pr_checks(
 /// first appear in `listed` (the pipeline's); checks with no stage come
 /// last, under no heading.
 fn staged(listed: &[Check], loud: &[usize], rows: &mut Vec<ChecksRow>) {
-    let stage_of = |index: usize| listed.get(index).and_then(|check| check.workflow.as_deref());
+    let stage_of = |index: usize| {
+        listed
+            .get(index)
+            .and_then(|check| check.workflow.as_deref())
+    };
     let mut stages: Vec<&str> = Vec::new();
     for stage in listed.iter().filter_map(|check| check.workflow.as_deref()) {
         if !stages.contains(&stage) {
@@ -543,7 +551,10 @@ fn staged(listed: &[Check], loud: &[usize], rows: &mut Vec<ChecksRow>) {
         }
     }
     for stage in stages {
-        let mut members = loud.iter().copied().filter(|&index| stage_of(index) == Some(stage));
+        let mut members = loud
+            .iter()
+            .copied()
+            .filter(|&index| stage_of(index) == Some(stage));
         if let Some(first) = members.next() {
             rows.push(ChecksRow::Stage(stage.to_owned()));
             rows.push(ChecksRow::Staged(first));
@@ -766,10 +777,9 @@ mod tests {
 
     use super::testing::{check, gitlab_view, job, view};
     use super::{
-        ApprovalStanding, awaiting, approval_standing, forge_of, on_forge,
-        BandTone, BandWords, ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section,
-        band_shows, band_tone, band_words, excerpt, extras, new_work, next, ordered, primary, rows,
-        tally,
+        ApprovalStanding, BandTone, BandWords, ChecksRow, Expanded, Extra, Fold, Next, Opened,
+        Primary, Section, approval_standing, awaiting, band_shows, band_tone, band_words, excerpt,
+        extras, forge_of, new_work, next, on_forge, ordered, primary, rows, tally,
     };
     use crate::command::review::ReviewCommand;
     use crate::model::work_state::Busy;
@@ -1175,10 +1185,17 @@ mod tests {
         let review = view(
             PrState::Open,
             PrPill::Failing,
-            vec![check("a", CheckState::Fail), check("b", CheckState::Pending)],
+            vec![
+                check("a", CheckState::Fail),
+                check("b", CheckState::Pending),
+            ],
         );
         let listed = rows(&review, &ReviewView::default(), Opened::default());
-        assert!(listed.iter().all(|row| !matches!(row, ChecksRow::Stage(_) | ChecksRow::Staged(_))));
+        assert!(
+            listed
+                .iter()
+                .all(|row| !matches!(row, ChecksRow::Stage(_) | ChecksRow::Staged(_)))
+        );
     }
 
     #[test]
@@ -1203,7 +1220,11 @@ mod tests {
 
     #[test]
     fn checks_wait_on_a_push_the_forge_hasnt_reported_yet() {
-        let mut review = view(PrState::Open, PrPill::Checking, vec![check("a", CheckState::Pass)]);
+        let mut review = view(
+            PrState::Open,
+            PrPill::Checking,
+            vec![check("a", CheckState::Pass)],
+        );
         assert!(!awaiting(&review));
         review.pushed_head = Some(CommitId::from_bytes([9; 20]));
         assert!(awaiting(&review));

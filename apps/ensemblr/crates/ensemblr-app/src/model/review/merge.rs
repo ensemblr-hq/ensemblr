@@ -90,10 +90,22 @@ pub(crate) struct Squash {
 /// never squashes is off and locked, and the two defaults are free to move.
 pub(crate) const fn squash(policy: GitlabMergePolicy) -> Squash {
     match policy.squash {
-        SquashOption::Always => Squash { on: true, locked: true },
-        SquashOption::Never => Squash { on: false, locked: true },
-        SquashOption::DefaultOn => Squash { on: true, locked: false },
-        SquashOption::DefaultOff => Squash { on: false, locked: false },
+        SquashOption::Always => Squash {
+            on: true,
+            locked: true,
+        },
+        SquashOption::Never => Squash {
+            on: false,
+            locked: true,
+        },
+        SquashOption::DefaultOn => Squash {
+            on: true,
+            locked: false,
+        },
+        SquashOption::DefaultOff => Squash {
+            on: false,
+            locked: false,
+        },
     }
 }
 

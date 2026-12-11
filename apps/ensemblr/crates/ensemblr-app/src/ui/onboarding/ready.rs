@@ -24,7 +24,8 @@ const TEXT_COLUMN: f32 = 40.;
 /// The summary, one row a gated step.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
-    let missing = Wizard::consequences(report);
+    let forges = onboarding.wizard().forges;
+    let missing = Wizard::consequences(report, forges);
     let agent = harness_checks(report)
         .into_iter()
         .find(|(_, check)| check.state.passes())
@@ -36,7 +37,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             let consequence = missing
                 .iter()
                 .find(|(missing, _)| *missing == step)
-                .map(|(_, consequence)| words::consequence(*consequence));
+                .map(|(_, consequence)| words::consequence(*consequence, forges));
             let icon = if resolved {
                 Icon::new(IconName::Check).text_color(ensemblr_ui::theme::hues(cx).finished)
             } else {
@@ -57,16 +58,13 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                             div()
                                 .text_body()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(words::summary(step)),
+                                .child(words::summary(step, forges)),
                         )
                         .child(
                             div()
                                 .text_body()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(
-                                    consequence
-                                        .map_or_else(|| words::done(step, agent), str::to_owned),
-                                ),
+                                .child(consequence.unwrap_or_else(|| words::done(step, agent))),
                         ),
                 )
                 .into_any_element()

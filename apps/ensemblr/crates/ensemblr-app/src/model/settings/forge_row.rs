@@ -72,7 +72,10 @@ mod tests {
             committed: Some(ForgeSetting::Gitlab),
             personal: Some(ForgeSetting::Github),
         };
-        assert_eq!(row.effective(), (ForgeSetting::Gitlab, Provenance::Committed));
+        assert_eq!(
+            row.effective(),
+            (ForgeSetting::Gitlab, Provenance::Committed)
+        );
         assert!(row.shadowed());
     }
 
@@ -82,12 +85,18 @@ mod tests {
             committed: None,
             personal: Some(ForgeSetting::None),
         };
-        assert_eq!(personal.effective(), (ForgeSetting::None, Provenance::Personal));
+        assert_eq!(
+            personal.effective(),
+            (ForgeSetting::None, Provenance::Personal)
+        );
         assert!(!personal.shadowed());
         let neither = ForgeRow {
             committed: None,
             personal: None,
         };
-        assert_eq!(neither.effective(), (ForgeSetting::Auto, Provenance::BuiltIn));
+        assert_eq!(
+            neither.effective(),
+            (ForgeSetting::Auto, Provenance::BuiltIn)
+        );
     }
 }

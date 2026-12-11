@@ -55,7 +55,7 @@ fn table(issues: &[TrackerIssue]) -> String {
     issues.iter().fold(String::new(), |mut text, issue| {
         let from = issue.team.as_ref().map_or_else(
             || match &issue.key {
-                TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(), // shortcut: phase 28 words this
+                TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(),
                 TrackerKey::Linear { .. } => String::new(),
             },
             |team| team.key.clone(),
@@ -80,7 +80,6 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
             let what = match &source.source {
                 TrackerSource::Github { repo, project }
                 | TrackerSource::Gitlab { repo, project } => {
-                    // shortcut: phase 28 words this
                     repo.clone().unwrap_or_else(|| format!("Project {project}"))
                 }
                 TrackerSource::Linear { account } => format!("Linear account {account}"),
@@ -93,14 +92,14 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
 /// A source's problem, in English.
 const fn said(problem: SourceProblem) -> &'static str {
     match problem {
-        SourceProblem::GhMissing | SourceProblem::GlabMissing => "gh isn't installed", // shortcut: phase 28 words this
-        SourceProblem::GhNotAuthenticated | SourceProblem::GlabNotAuthenticated => {
-            "gh isn't signed in (run `gh auth login`)" // shortcut: phase 28 words this
-        }
-        SourceProblem::GhRateLimited | SourceProblem::GlabRateLimited => {
-            "GitHub is limiting requests" // shortcut: phase 28 words this
-        }
-        SourceProblem::GhFailed | SourceProblem::GlabFailed => "gh failed", // shortcut: phase 28 words this
+        SourceProblem::GhMissing => "gh isn't installed",
+        SourceProblem::GlabMissing => "glab isn't installed",
+        SourceProblem::GhNotAuthenticated => "gh isn't signed in (run `gh auth login`)",
+        SourceProblem::GlabNotAuthenticated => "glab isn't signed in (run `glab auth login`)",
+        SourceProblem::GhRateLimited => "GitHub is limiting requests",
+        SourceProblem::GlabRateLimited => "GitLab is limiting requests",
+        SourceProblem::GhFailed => "gh failed",
+        SourceProblem::GlabFailed => "glab failed",
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
 }
@@ -148,6 +147,24 @@ mod tests {
         assert_eq!(
             failures(&[failed]),
             ["o/r couldn't be read: gh isn't signed in (run `gh auth login`)"]
+        );
+    }
+
+    #[test]
+    fn a_gitlab_source_names_glab() {
+        let failed = SourceFreshness {
+            source: TrackerSource::Gitlab {
+                project: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+                repo: Some("gitlab.com/g/p".to_owned()),
+            },
+            fetched_at: None,
+            refreshing: false,
+            failure: Some(SourceProblem::GlabNotAuthenticated),
+            failure_since: None,
+        };
+        assert_eq!(
+            failures(&[failed]),
+            ["gitlab.com/g/p couldn't be read: glab isn't signed in (run `glab auth login`)"]
         );
     }
 }

@@ -368,7 +368,12 @@ fn issue_view_rows(
         next
     };
     let mut rows = rows.heading(said::SOURCE);
-    for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
+    for facet in [
+        SourceFacet::All,
+        SourceFacet::Linear,
+        SourceFacet::Github,
+        SourceFacet::Gitlab,
+    ] {
         rows = rows.row(row(
             said::source(facet).into(),
             filters.source == facet,
@@ -525,7 +530,6 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
     trackers::banners(app.trackers.backlog.freshness(), |source| match source {
         TrackerSource::Github { repo, project } | TrackerSource::Gitlab { repo, project } => {
             repo.clone().unwrap_or_else(|| {
-                // shortcut: phase 28 words this
                 store
                     .project(*project)
                     .map(|project| project.name.as_str().to_owned())

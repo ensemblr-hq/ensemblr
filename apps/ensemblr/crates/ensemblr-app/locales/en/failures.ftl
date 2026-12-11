@@ -86,8 +86,16 @@ failures-settings-unparseable = { $path } doesn't parse.
 failures-forbidden-place = { $path } belongs to Ensemblr 0.2 or Concierge.
 
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = The GitHub CLI, gh, isn't installed or isn't signed in.
-failures-gh-failed = The GitHub CLI failed. Run gh auth status to see why.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] The GitLab CLI, glab, isn't installed or isn't signed in.
+   *[other] The GitHub CLI, gh, isn't installed or isn't signed in.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] The GitLab CLI failed. Run glab auth status to see why.
+   *[other] The GitHub CLI failed. Run gh auth status to see why.
+}
 failures-git-failed = git failed. The daemon's log has its output.
 failures-branch-not-found = There's no branch { $branch }.
 failures-branch-checked-out-workspace = { $branch } is checked out in another Workspace.

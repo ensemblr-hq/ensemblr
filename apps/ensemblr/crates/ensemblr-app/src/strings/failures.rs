@@ -9,8 +9,10 @@ use ensemblr_client::{
 };
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
+use ensemblr_core::forge::Forge;
 
 use crate::strings::chat::problems::start_sentence;
+use crate::strings::forge::forge_arg;
 use crate::strings::sidebar::harness;
 use crate::strings::{tr, tr_with};
 
@@ -313,12 +315,22 @@ fn place(failure: &Failure) -> String {
 /// git, GitHub, branches and names.
 fn git(failure: &Failure) -> String {
     match failure {
-        Failure::GhUnavailable | Failure::GlabUnavailable => {
-            tr("failures-gh-unavailable").to_owned() // shortcut: phase 28 words this
-        }
-        Failure::GhFailed { .. } | Failure::GlabFailed { .. } => {
-            tr("failures-gh-failed").to_owned() // shortcut: phase 28 words this
-        }
+        Failure::GhUnavailable => tr_with(
+            "failures-forge-cli-unavailable",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        Failure::GlabUnavailable => tr_with(
+            "failures-forge-cli-unavailable",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        Failure::GhFailed { .. } => tr_with(
+            "failures-forge-cli-failed",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        Failure::GlabFailed { .. } => tr_with(
+            "failures-forge-cli-failed",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
         Failure::GitFailed { .. } => tr("failures-git-failed").to_owned(),
         Failure::BranchNotFound { branch } => tr_with(
             "failures-branch-not-found",

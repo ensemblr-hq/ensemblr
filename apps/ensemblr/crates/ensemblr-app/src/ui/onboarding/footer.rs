@@ -4,7 +4,7 @@
 //! Welcome the one way out is Skip for now, opposite Continue.
 
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, App, Entity, IntoElement as _, ParentElement as _, Styled as _, div,
@@ -46,8 +46,9 @@ pub(super) fn footer(
         Step::Welcome => right.push(proceed(entity, true, "", cx)),
         Step::Harness | Step::Github | Step::Linear => {
             let live = wizard.can_continue(onboarding.report());
+            let blocked = words::blocked(step, wizard.forges);
             if !live {
-                right.push(reason(words::blocked(step), cx));
+                right.push(reason(&blocked, cx));
             }
             right.push(ghost(
                 "do-later",
@@ -64,7 +65,7 @@ pub(super) fn footer(
                     })
                     .into_any_element(),
             );
-            right.push(proceed(entity, live, words::blocked(step), cx));
+            right.push(proceed(entity, live, &blocked, cx));
         }
         Step::Ready => {
             if wizard.start.is_some() {
@@ -81,7 +82,7 @@ pub(super) fn footer(
             right.push(
                 Button::new("perform-start")
                     .primary()
-                    .label(words::perform(wizard.start))
+                    .label(words::perform(wizard.start, wizard.forges))
                     .on_click(move |_, window, cx| {
                         let start = entity.update(cx, |onboarding, cx| onboarding.finish(true, cx));
                         if let Some(start) = start {
@@ -127,7 +128,7 @@ fn ghost(
 
 /// Continue: on when `live`, else off with `why` in its tooltip; the
 /// footer also says `why` beside the buttons.
-fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str, cx: &App) -> AnyElement {
+fn proceed(entity: &Entity<Onboarding>, live: bool, why: &str, cx: &App) -> AnyElement {
     let entity = entity.clone();
     let button = Button::new("wizard-continue")
         .primary_action(live, cx)
@@ -136,18 +137,20 @@ fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str, cx: &App)
     if live {
         button.into_any_element()
     } else {
-        div().child(button.tip(why)).into_any_element()
+        div()
+            .child(button.tip(Tip::new(why.to_owned())))
+            .into_any_element()
     }
 }
 
 /// Why Continue is off, in quiet text at the head of the footer's buttons.
-fn reason(why: &'static str, cx: &App) -> AnyElement {
+fn reason(why: &str, cx: &App) -> AnyElement {
     // It wraps before it pushes a button out at the minimum window.
     div()
         .min_w_0()
         .text_right()
         .text_small()
         .text_color(ensemblr_ui::ink::meta(cx))
-        .child(why)
+        .child(why.to_owned())
         .into_any_element()
 }

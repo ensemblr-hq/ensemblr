@@ -193,7 +193,9 @@ impl GitPane {
                 Pick {
                     label: label.into(),
                     detail: line.into(),
-                    checked: row.personal.unwrap_or(ensemblr_core::forge::ForgeSetting::Auto)
+                    checked: row
+                        .personal
+                        .unwrap_or(ensemblr_core::forge::ForgeSetting::Auto)
                         == *choice,
                 }
             })
@@ -230,7 +232,14 @@ impl GitPane {
             .child(ensemblr_ui::settings_parts::note_with_code(&summary, cx))
             .child(control)
             .into_any_element();
-        key_row(label, description, control, &summarised_state(pending), None, cx)
+        key_row(
+            label,
+            description,
+            control,
+            &summarised_state(pending),
+            None,
+            cx,
+        )
     }
 
     /// The control of `key`'s row.
@@ -373,7 +382,8 @@ impl Render for GitPane {
         }));
         if let Some(forge) = self.forge {
             let rows = vec![self.forge_row(forge, cx)];
-            sections.push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
+            sections
+                .push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
         }
         column(sections)
     }

@@ -99,13 +99,16 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
             failure.problem,
             &review_words::ago(failure.since, now),
         ))
-        .when(failure.problem == RefreshProblem::GhNotAuthenticated, |line| {
-            line.child(ensemblr_ui::parts::command_chip(
-                "refresh-failed-command",
-                review_words::GH_SIGN_IN,
-                cx,
-            ))
-        })
+        .when(
+            failure.problem == RefreshProblem::GhNotAuthenticated,
+            |line| {
+                line.child(ensemblr_ui::parts::command_chip(
+                    "refresh-failed-command",
+                    review_words::GH_SIGN_IN,
+                    cx,
+                ))
+            },
+        )
         .when(
             failure.problem == RefreshProblem::GlabNotAuthenticated,
             |line| {

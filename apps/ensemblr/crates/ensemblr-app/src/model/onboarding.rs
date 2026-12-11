@@ -4,6 +4,7 @@
 //! Welcome, and what Ready says of each deferred step.
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{Check, CheckId, CheckState, SetupReport};
 
 /// A step of the wizard, in order.
@@ -55,6 +56,50 @@ impl Step {
     }
 }
 
+/// The forge the user sets up on the forge step: GitHub, GitLab or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Forges {
+    /// `gh`, signed in to GitHub.
+    #[default]
+    Github,
+    /// `glab`, signed in to GitLab.
+    Gitlab,
+    /// Both of them.
+    Both,
+}
+
+impl Forges {
+    /// Every choice, in the order the step offers them.
+    pub(crate) const ALL: [Self; 3] = [Self::Github, Self::Gitlab, Self::Both];
+
+    /// The one forge a message names, or `None` when both are set up, which
+    /// words read as the neutral "other".
+    pub(crate) const fn forge(self) -> Option<Forge> {
+        match self {
+            Self::Github => Some(Forge::Github),
+            Self::Gitlab => Some(Forge::Gitlab),
+            Self::Both => None,
+        }
+    }
+
+    /// The checks the forge step shows for this choice: git first, then
+    /// `glab`'s rows ahead of `gh`'s whenever GitLab is chosen.
+    pub(crate) fn checks(self) -> Vec<CheckId> {
+        let github = [CheckId::GhInstalled, CheckId::GhSignedIn];
+        let gitlab = [CheckId::GlabInstalled, CheckId::GlabSignedIn];
+        let mut ids = vec![CheckId::Git];
+        match self {
+            Self::Github => ids.extend(github),
+            Self::Gitlab => ids.extend(gitlab),
+            Self::Both => {
+                ids.extend(gitlab);
+                ids.extend(github);
+            }
+        }
+        ids
+    }
+}
+
 /// How the user wants to start, picked on Welcome and done on Ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Start {
@@ -88,7 +133,7 @@ pub(crate) enum Outcome {
 pub(crate) enum Consequence {
     /// No Harness is ready: no agent can start.
     Agents,
-    /// `gh` isn't signed in: no clones of private repositories, no pull
+    /// A chosen forge's CLI isn't signed in: no clones of private repositories, no pull
     /// requests.
     PullRequests,
     /// Linear isn't connected: no issues.
@@ -119,20 +164,21 @@ fn passes(report: &SetupReport, id: CheckId) -> bool {
     check(report, id).is_some_and(|check| check.state.passes())
 }
 
-/// Whether `step`'s gate passes: any Harness for Harness, git and both
-/// `gh` checks for GitHub, an outright pass for Linear (a warning there
-/// doesn't count).
+/// Whether `step`'s gate passes with GitHub as the forge: see [`gate_for`].
 pub(crate) fn gate(step: Step, report: &SetupReport) -> bool {
+    gate_for(step, report, Forges::Github)
+}
+
+/// Whether `step`'s gate passes: any Harness for Harness, git and the
+/// installed and signed-in checks of every chosen forge for the forge step,
+/// an outright pass for Linear (a warning there doesn't count).
+pub(crate) fn gate_for(step: Step, report: &SetupReport, forges: Forges) -> bool {
     match step {
         Step::Welcome | Step::Ready => true,
         Step::Harness => harness_checks(report)
             .iter()
             .any(|(_, check)| check.state.passes()),
-        Step::Github => {
-            passes(report, CheckId::Git)
-                && passes(report, CheckId::GhInstalled)
-                && passes(report, CheckId::GhSignedIn)
-        }
+        Step::Github => forges.checks().into_iter().all(|id| passes(report, id)),
         Step::Linear => {
             check(report, CheckId::Linear).is_some_and(|check| check.state == CheckState::Passed)
         }
@@ -155,6 +201,8 @@ pub(crate) struct Wizard {
     pub(crate) step: Step,
     /// The start picked on Welcome; `None` to decide later.
     pub(crate) start: Option<Start>,
+    /// The forge the forge step sets up.
+    pub(crate) forges: Forges,
     /// The gated steps left for later.
     deferred: Vec<Step>,
     /// Shown again from Settings or Help: it undoes nothing.
@@ -175,7 +223,7 @@ impl Wizard {
     pub(crate) fn can_continue(&self, report: &SetupReport) -> bool {
         match self.step {
             Step::Linear | Step::Welcome | Step::Ready => true,
-            step => gate(step, report) || self.deferred.contains(&step),
+            step => gate_for(step, report, self.forges) || self.deferred.contains(&step),
         }
     }
 
@@ -204,9 +252,14 @@ impl Wizard {
         self.start = start;
     }
 
+    /// Picks the forge the forge step sets up.
+    pub(crate) fn pick_forges(&mut self, forges: Forges) {
+        self.forges = forges;
+    }
+
     /// Where `step` stands.
     pub(crate) fn outcome(&self, step: Step, report: &SetupReport) -> Outcome {
-        if gate(step, report) {
+        if gate_for(step, report, self.forges) {
             Outcome::Resolved
         } else if self.deferred.contains(&step) || step < self.step {
             Outcome::Deferred
@@ -216,10 +269,10 @@ impl Wizard {
     }
 
     /// What Ready says the user still lacks, step by step.
-    pub(crate) fn consequences(report: &SetupReport) -> Vec<(Step, Consequence)> {
+    pub(crate) fn consequences(report: &SetupReport, forges: Forges) -> Vec<(Step, Consequence)> {
         Step::GATED
             .into_iter()
-            .filter(|step| !gate(*step, report))
+            .filter(|step| !gate_for(*step, report, forges))
             .map(|step| {
                 let consequence = match step {
                     Step::Harness => Consequence::Agents,
@@ -388,10 +441,11 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use ensemblr_core::HarnessId;
+    use ensemblr_core::forge::Forge;
     use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
 
-    use super::testing::{all_but_linear, codex_only, none_ready};
-    use super::{Consequence, Outcome, Start, Step, Wizard, gate, optional};
+    use super::testing::{self, all_but_linear, codex_only, none_ready};
+    use super::{Consequence, Forges, Outcome, Start, Step, Wizard, gate, gate_for, optional};
 
     #[test]
     fn only_codex_ready_passes_the_harness_gate_and_dims_the_others() {
@@ -444,13 +498,13 @@ mod tests {
     #[test]
     fn ready_names_what_each_missing_step_costs() {
         assert_eq!(
-            Wizard::consequences(&codex_only()),
+            Wizard::consequences(&codex_only(), Forges::Github),
             [
                 (Step::Github, Consequence::PullRequests),
                 (Step::Linear, Consequence::Issues)
             ]
         );
-        assert_eq!(Wizard::consequences(&none_ready()).len(), 3);
+        assert_eq!(Wizard::consequences(&none_ready(), Forges::Github).len(), 3);
     }
 
     #[test]
@@ -467,5 +521,45 @@ mod tests {
         wizard.pick(Some(Start::New));
         wizard.proceed(&codex_only());
         assert_eq!(wizard.start, Some(Start::New));
+    }
+
+    #[test]
+    fn the_forge_step_gates_on_the_chosen_forges_checks() {
+        let mut report = all_but_linear();
+        assert!(gate_for(Step::Github, &report, Forges::Github));
+        assert!(!gate_for(Step::Github, &report, Forges::Gitlab));
+        report.checks.extend(testing_glab(CheckState::Passed));
+        assert!(gate_for(Step::Github, &report, Forges::Gitlab));
+        assert!(gate_for(Step::Github, &report, Forges::Both));
+    }
+
+    #[test]
+    fn gitlab_alone_leaves_gh_out_and_both_lists_every_check() {
+        assert_eq!(
+            Forges::Gitlab.checks(),
+            [CheckId::Git, CheckId::GlabInstalled, CheckId::GlabSignedIn]
+        );
+        assert_eq!(Forges::Both.checks().len(), 5);
+        assert_eq!(Forges::Both.forge(), None);
+        assert_eq!(Forges::Gitlab.forge(), Some(Forge::Gitlab));
+    }
+
+    #[test]
+    fn a_picked_forge_decides_whether_continue_is_on() {
+        let report = all_but_linear();
+        let mut wizard = Wizard::new(false);
+        wizard.step = Step::Github;
+        assert!(wizard.can_continue(&report));
+        wizard.pick_forges(Forges::Gitlab);
+        assert!(!wizard.can_continue(&report));
+        assert_eq!(wizard.outcome(Step::Github, &report), Outcome::Open);
+    }
+
+    /// The two `glab` checks, both in `state`.
+    fn testing_glab(state: CheckState) -> Vec<ensemblr_core::setup::Check> {
+        [CheckId::GlabInstalled, CheckId::GlabSignedIn]
+            .into_iter()
+            .map(|id| testing::check(id, state.clone()))
+            .collect()
     }
 }

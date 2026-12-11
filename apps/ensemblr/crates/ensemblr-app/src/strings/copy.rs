@@ -82,6 +82,22 @@ pub(crate) const WHAT: Msg = msg("copy-what");
 pub(crate) const GITHUB: &str = "GitHub";
 /// Its note.
 pub(crate) const GITHUB_NOTE: Msg = msg("copy-github-note");
+/// Its note.
+pub(crate) const GITLAB_NOTE: Msg = msg("copy-gitlab-note");
+/// Its second note: a browser sign-in's token expires on the target.
+pub(crate) const GITLAB_OAUTH_NOTE: Msg = msg("copy-gitlab-oauth-note");
+/// Its third note: the target's environment token wins.
+pub(crate) const GITLAB_ENVIRONMENT_NOTE: Msg = msg("copy-gitlab-environment-note");
+/// The host field's label.
+pub(crate) const GITLAB_HOST: Msg = msg("copy-gitlab-host");
+/// Under the host field while it holds no host.
+pub(crate) const GITLAB_HOST_MISSING: Msg = msg("copy-gitlab-host-missing");
+
+/// The GitLab sign-in's name in the toast, with its `host`.
+pub(crate) fn gitlab_named(host: &str) -> String {
+    tr_with("copy-gitlab-named", &[("host", host.into())])
+}
+
 /// Linear's row.
 pub(crate) const LINEAR: &str = "Linear";
 /// Its note.

@@ -3,9 +3,11 @@
 //! Workspace dialog's Issues tab.
 
 use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice, SourceProblem};
-use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 
 use crate::model::trackers::{Banner, Sort, SourceFacet};
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 
@@ -50,6 +52,7 @@ pub(crate) fn source(facet: SourceFacet) -> &'static str {
         SourceFacet::All => tr("integrations-trackers-source-all"),
         SourceFacet::Linear => tr("integrations-trackers-source-linear"),
         SourceFacet::Github => tr("integrations-trackers-source-github"),
+        SourceFacet::Gitlab => tr("integrations-trackers-source-gitlab"),
     }
 }
 
@@ -113,23 +116,44 @@ pub(crate) fn banner(banner: &Banner) -> String {
             &[("count", many.len().into())],
         ),
     };
-    let args = [("what", what.into())];
+    let with = |forge| [("what", what.clone().into()), forge_arg(Some(forge))];
     match banner.problem {
-        SourceProblem::GhMissing | SourceProblem::GlabMissing => {
-            tr_with("integrations-trackers-banner-gh-missing", &args) // shortcut: phase 28 words this
-        }
-        SourceProblem::GhNotAuthenticated | SourceProblem::GlabNotAuthenticated => {
-            // shortcut: phase 28 words this
-            tr_with("integrations-trackers-banner-gh-not-authenticated", &args)
-        }
-        SourceProblem::GhRateLimited | SourceProblem::GlabRateLimited => {
-            // shortcut: phase 28 words this
-            tr_with("integrations-trackers-banner-gh-rate-limited", &args)
-        }
-        SourceProblem::GhFailed | SourceProblem::GlabFailed => {
-            tr_with("integrations-trackers-banner-gh-failed", &args) // shortcut: phase 28 words this
-        }
-        SourceProblem::Linear { .. } => tr_with("integrations-trackers-banner-linear", &args),
+        SourceProblem::GhMissing => tr_with(
+            "integrations-trackers-banner-forge-missing",
+            &with(Forge::Github),
+        ),
+        SourceProblem::GlabMissing => tr_with(
+            "integrations-trackers-banner-forge-missing",
+            &with(Forge::Gitlab),
+        ),
+        SourceProblem::GhNotAuthenticated => tr_with(
+            "integrations-trackers-banner-forge-not-authenticated",
+            &with(Forge::Github),
+        ),
+        SourceProblem::GlabNotAuthenticated => tr_with(
+            "integrations-trackers-banner-forge-not-authenticated",
+            &with(Forge::Gitlab),
+        ),
+        SourceProblem::GhRateLimited => tr_with(
+            "integrations-trackers-banner-forge-rate-limited",
+            &with(Forge::Github),
+        ),
+        SourceProblem::GlabRateLimited => tr_with(
+            "integrations-trackers-banner-forge-rate-limited",
+            &with(Forge::Gitlab),
+        ),
+        SourceProblem::GhFailed => tr_with(
+            "integrations-trackers-banner-forge-failed",
+            &with(Forge::Github),
+        ),
+        SourceProblem::GlabFailed => tr_with(
+            "integrations-trackers-banner-forge-failed",
+            &with(Forge::Gitlab),
+        ),
+        SourceProblem::Linear { .. } => tr_with(
+            "integrations-trackers-banner-linear",
+            &[("what", what.into())],
+        ),
     }
 }
 
@@ -164,9 +188,15 @@ pub(crate) fn origin(issue: &TrackerIssue) -> String {
                 .as_deref()
                 .or_else(|| issue.team.as_ref().map(|team| team.key.as_str())),
         ),
-        TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => (
-            // shortcut: phase 28 words this
+        TrackerKey::Github { repo, .. } => (
             source(SourceFacet::Github),
+            Some(
+                repo.rsplit_once('/')
+                    .map_or(repo.as_str(), |(_, name)| name),
+            ),
+        ),
+        TrackerKey::Gitlab { repo, .. } => (
+            source(SourceFacet::Gitlab),
             Some(
                 repo.rsplit_once('/')
                     .map_or(repo.as_str(), |(_, name)| name),
@@ -186,8 +216,19 @@ pub(crate) fn origin(issue: &TrackerIssue) -> String {
 
 /// The card menu's.
 pub(crate) const OPEN_IN_LINEAR: Msg = msg("integrations-trackers-open-in-linear");
-/// The card menu's.
-pub(crate) const OPEN_IN_GITHUB: Msg = msg("integrations-trackers-open-in-github");
+/// The card menu's Open in GitHub or GitLab, by the issue's `source`;
+/// Linear's issues have their own ([`OPEN_IN_LINEAR`]) and read GitHub's
+/// here only because nothing asks.
+pub(crate) fn open_in_forge(source: IssueSource) -> String {
+    let forge = match source {
+        IssueSource::Gitlab => Forge::Gitlab,
+        IssueSource::Github | IssueSource::Linear => Forge::Github,
+    };
+    tr_with(
+        "integrations-trackers-open-in-forge",
+        &[forge_arg(Some(forge))],
+    )
+}
 /// The card menu's.
 pub(crate) const CREATE_WORKSPACE: Msg = msg("integrations-trackers-create-workspace");
 /// The card menu's.

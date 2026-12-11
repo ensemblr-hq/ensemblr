@@ -389,10 +389,10 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText.into(),
             AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
             AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
-                Glyph::Svg(composer::ISSUE_MARK) // shortcut: phase 28 words this
+                Glyph::Svg(composer::ISSUE_MARK)
             }
             AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
-                Glyph::Svg(composer::PULL_MARK) // shortcut: phase 28 words this
+                Glyph::Svg(composer::PULL_MARK)
             }
             AttachmentKind::Session => Glyph::Svg(composer::CHAT_MARK),
         },

@@ -23,17 +23,21 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, px, uniform_list,
 };
-use gpui_component::button::Button;
 use gpui_component::Selectable as _;
+use gpui_component::button::Button;
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
+};
 
-use super::github::{AVATAR, Cloned, LOG_HEIGHT, LOG_MAX, ROW, VISIBLE, empty_state, log_box, opened, status};
+use super::github::{
+    AVATAR, Cloned, LOG_HEIGHT, LOG_MAX, ROW, VISIBLE, empty_state, log_box, opened, status,
+};
 use super::gitlab_input::{DEFAULT_HOST, Typed, parse, signed_in_hosts};
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
-use crate::strings::{failures, setup as words, settings as gitlab_words};
+use crate::strings::{failures, settings as gitlab_words, setup as words};
 use crate::ui::forge_mark::forge_icon;
 use crate::ui::setup::{PillTone, pill};
 
@@ -89,7 +93,10 @@ impl GitlabDialog {
                 .and_then(|prefs| prefs.setup.read(cx).report().cloned())
                 .as_ref(),
         );
-        let host = hosts.first().cloned().unwrap_or_else(|| DEFAULT_HOST.to_owned());
+        let host = hosts
+            .first()
+            .cloned()
+            .unwrap_or_else(|| DEFAULT_HOST.to_owned());
         let mut dialog = Self {
             app,
             env,
@@ -143,7 +150,11 @@ impl GitlabDialog {
         let (env, host) = (self.env, self.host.clone());
         let asked = {
             let host = host.clone();
-            io.run(async move { client.list_forge_repositories(Forge::Gitlab, host, None).await })
+            io.run(async move {
+                client
+                    .list_forge_repositories(Forge::Gitlab, host, None)
+                    .await
+            })
         };
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -191,7 +202,12 @@ impl GitlabDialog {
 
     /// Types `text` into the field, as the scenes and tests do.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(crate) fn type_text(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.filter
             .update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
         text.trim().clone_into(&mut self.text);
@@ -470,8 +486,11 @@ impl GitlabDialog {
                         this.choose_host(chosen.clone(), cx);
                     }))
             });
-            field(gitlab_words::GITLAB_HOST.get(), h_flex().gap_2().flex_wrap().children(buttons))
-                .into_any_element()
+            field(
+                gitlab_words::GITLAB_HOST.get(),
+                h_flex().gap_2().flex_wrap().children(buttons),
+            )
+            .into_any_element()
         })
     }
 
@@ -653,7 +672,9 @@ fn repository_row(repository: &ForgeRepoInfo, cx: &mut App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let pill_for = |visibility: ForgeVisibility, cx: &App| match visibility {
         ForgeVisibility::Private => Some(pill(PillTone::Neutral, words::PRIVATE, cx)),
-        ForgeVisibility::Internal => Some(pill(PillTone::Neutral, gitlab_words::GITLAB_INTERNAL, cx)),
+        ForgeVisibility::Internal => {
+            Some(pill(PillTone::Neutral, gitlab_words::GITLAB_INTERNAL, cx))
+        }
         ForgeVisibility::Public => None,
     };
     h_flex()
@@ -664,7 +685,11 @@ fn repository_row(repository: &ForgeRepoInfo, cx: &mut App) -> AnyElement {
                 .flex_none()
                 .size(px(AVATAR))
                 .justify_center()
-                .child(forge_icon(Some(Forge::Gitlab)).size(px(16.)).text_color(muted)),
+                .child(
+                    forge_icon(Some(Forge::Gitlab))
+                        .size(px(16.))
+                        .text_color(muted),
+                ),
         )
         .child(
             v_flex()
@@ -716,7 +741,9 @@ mod tests {
         }
     }
 
-    fn open(cx: &mut TestAppContext) -> (gpui::VisualTestContext, gpui::Entity<super::GitlabDialog>) {
+    fn open(
+        cx: &mut TestAppContext,
+    ) -> (gpui::VisualTestContext, gpui::Entity<super::GitlabDialog>) {
         cx.update(gpui_component::init);
         cx.update(ensemblr_ui::theme::init);
         let (_, window) = cx.add_window_view(|window, cx| {
@@ -728,8 +755,14 @@ mod tests {
         let dialog = window.update(|window, cx| {
             let dialog = super::super::show_gitlab(&app, window, cx);
             dialog.update(cx, |dialog, cx| {
-                dialog.as_online(vec!["gitlab.com".to_owned(), "git.corp.example".to_owned()], cx);
-                dialog.receive(vec![project("acme/platform/api"), project("sam/dotfiles")], cx);
+                dialog.as_online(
+                    vec!["gitlab.com".to_owned(), "git.corp.example".to_owned()],
+                    cx,
+                );
+                dialog.receive(
+                    vec![project("acme/platform/api"), project("sam/dotfiles")],
+                    cx,
+                );
             });
             dialog
         });
@@ -741,7 +774,9 @@ mod tests {
     fn a_nested_group_path_offers_a_typed_row_first(cx: &mut TestAppContext) {
         let (mut window, dialog) = open(cx);
         window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| dialog.type_text("acme/platform/tools/lint", window, cx));
+            dialog.update(cx, |dialog, cx| {
+                dialog.type_text("acme/platform/tools/lint", window, cx)
+            });
         });
         window.update(|_, cx| {
             let dialog = dialog.read(cx);
@@ -770,19 +805,26 @@ mod tests {
     }
 
     #[gpui::test]
-    fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(cx: &mut TestAppContext) {
+    fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(
+        cx: &mut TestAppContext,
+    ) {
         let (mut window, dialog) = open(cx);
         window.update(|window, cx| {
             dialog.update(cx, |dialog, cx| dialog.type_text("has space/x", window, cx));
         });
         window.update(|_, cx| assert!(dialog.read(cx).shown.is_empty()));
         window.update(|window, cx| {
-            dialog.update(cx, |dialog, cx| dialog.type_text("acme/platform/api", window, cx));
+            dialog.update(cx, |dialog, cx| {
+                dialog.type_text("acme/platform/api", window, cx)
+            });
         });
         window.update(|_, cx| {
             let dialog = dialog.read(cx);
             assert_eq!(dialog.shown.as_ref(), [Some(0)]);
-            assert_eq!(dialog.target(0).as_deref(), Some("https://gitlab.com/acme/platform/api"));
+            assert_eq!(
+                dialog.target(0).as_deref(),
+                Some("https://gitlab.com/acme/platform/api")
+            );
         });
     }
 

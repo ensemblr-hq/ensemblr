@@ -721,11 +721,16 @@ pub(crate) const FORGE: Msg = msg("repo-settings-forge");
 
 /// The forge row's label and the line under it.
 pub(crate) fn forge_row() -> (&'static str, &'static str) {
-    (tr("repo-settings-git-forge"), tr("repo-settings-git-forge-hint"))
+    (
+        tr("repo-settings-git-forge"),
+        tr("repo-settings-git-forge-hint"),
+    )
 }
 
 /// A forge setting's name and the line under it, in the row's picker.
-pub(crate) fn forge_choice(setting: ensemblr_core::forge::ForgeSetting) -> (&'static str, &'static str) {
+pub(crate) fn forge_choice(
+    setting: ensemblr_core::forge::ForgeSetting,
+) -> (&'static str, &'static str) {
     use ensemblr_core::forge::ForgeSetting;
     match setting {
         ForgeSetting::Auto => (

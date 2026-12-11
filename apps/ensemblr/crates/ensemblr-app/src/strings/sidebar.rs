@@ -264,13 +264,22 @@ mod forge_tests {
 
     #[test]
     fn a_gitlab_workspace_names_its_merge_request() {
-        assert_eq!(git_name(Git::Open, Some(4), Some(Forge::Gitlab)), "Merge request !4 open");
-        assert_eq!(git_name(Git::Branch, None, Some(Forge::Gitlab)), "No merge request yet");
+        assert_eq!(
+            git_name(Git::Open, Some(4), Some(Forge::Gitlab)),
+            "Merge request !4 open"
+        );
+        assert_eq!(
+            git_name(Git::Branch, None, Some(Forge::Gitlab)),
+            "No merge request yet"
+        );
     }
 
     #[test]
     fn github_and_an_unknown_forge_say_pull_request() {
-        assert_eq!(git_name(Git::Open, Some(4), Some(Forge::Github)), "Pull request #4 open");
+        assert_eq!(
+            git_name(Git::Open, Some(4), Some(Forge::Github)),
+            "Pull request #4 open"
+        );
         assert_eq!(git_name(Git::Draft, None, None), "Pull request · draft");
         assert_eq!(git_name(Git::Branch, None, None), "No pull request yet");
     }

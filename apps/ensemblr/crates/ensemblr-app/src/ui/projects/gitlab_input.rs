@@ -76,7 +76,10 @@ pub(super) fn parse(text: &str, hosts: &[String], chosen: &str) -> Option<Typed>
             || first == "localhost"
             || hosts.iter().any(|host| host.eq_ignore_ascii_case(&first));
         if is_host {
-            (first, rest.trim_matches('/').trim_end_matches(".git").to_owned())
+            (
+                first,
+                rest.trim_matches('/').trim_end_matches(".git").to_owned(),
+            )
         } else {
             (
                 chosen.to_ascii_lowercase(),
@@ -89,7 +92,9 @@ pub(super) fn parse(text: &str, hosts: &[String], chosen: &str) -> Option<Typed>
         return None;
     }
     classify(&format!("{host}/{path}"), ForgeSetting::Gitlab, &[])?;
-    path.split('/').all(fine_segment).then_some(Typed { host, path })
+    path.split('/')
+        .all(fine_segment)
+        .then_some(Typed { host, path })
 }
 
 /// Whether `host` is a host name, with an optional port.
@@ -124,7 +129,10 @@ mod tests {
 
     #[test]
     fn a_group_and_project_goes_to_the_chosen_host() {
-        assert_eq!(parse("acme/api", &[], "gitlab.com"), typed("gitlab.com", "acme/api"));
+        assert_eq!(
+            parse("acme/api", &[], "gitlab.com"),
+            typed("gitlab.com", "acme/api")
+        );
         assert_eq!(
             parse("acme/api", &[], "git.corp.example"),
             typed("git.corp.example", "acme/api")
@@ -150,18 +158,37 @@ mod tests {
             typed("git.corp.example", "team/app")
         );
         let known = vec!["code".to_owned()];
-        assert_eq!(parse("code/team/app", &known, "gitlab.com"), typed("code", "team/app"));
-        assert_eq!(parse("code/team/app", &[], "gitlab.com"), typed("gitlab.com", "code/team/app"));
+        assert_eq!(
+            parse("code/team/app", &known, "gitlab.com"),
+            typed("code", "team/app")
+        );
+        assert_eq!(
+            parse("code/team/app", &[], "gitlab.com"),
+            typed("gitlab.com", "code/team/app")
+        );
     }
 
     #[test]
     fn https_and_ssh_addresses_lose_their_git_suffix_and_page_part() {
         let want = typed("gitlab.com", "acme/platform/api");
-        assert_eq!(parse("https://gitlab.com/acme/platform/api.git", &[], "x.y"), want);
-        assert_eq!(parse("git@gitlab.com:acme/platform/api.git", &[], "x.y"), want);
-        assert_eq!(parse("ssh://git@gitlab.com/acme/platform/api", &[], "x.y"), want);
         assert_eq!(
-            parse("https://gitlab.com/acme/platform/api/-/merge_requests/4", &[], "x.y"),
+            parse("https://gitlab.com/acme/platform/api.git", &[], "x.y"),
+            want
+        );
+        assert_eq!(
+            parse("git@gitlab.com:acme/platform/api.git", &[], "x.y"),
+            want
+        );
+        assert_eq!(
+            parse("ssh://git@gitlab.com/acme/platform/api", &[], "x.y"),
+            want
+        );
+        assert_eq!(
+            parse(
+                "https://gitlab.com/acme/platform/api/-/merge_requests/4",
+                &[],
+                "x.y"
+            ),
             want
         );
     }
@@ -219,10 +246,13 @@ mod tests {
             ["gitlab.com", "git.corp.example"]
         );
         check.facts.clear();
-        assert!(signed_in_hosts(Some(&SetupReport {
+        assert!(
+            signed_in_hosts(Some(&SetupReport {
                 checks: vec![check],
                 ..SetupReport::default()
-            })).is_empty());
+            }))
+            .is_empty()
+        );
         assert!(signed_in_hosts(None).is_empty());
     }
 }

@@ -94,11 +94,9 @@ pub(super) fn row(
         ChecksRow::Branch => branch(&review, checks, cx),
         ChecksRow::Conflict(index) => conflict(&review, checks, *index, cx),
         ChecksRow::Preview => preview(checks, cx),
-        ChecksRow::Empty(section) => {
-            parts::quiet(words::empty(*section, forge_of(checks)), cx)
-                .text_small()
-                .into_any_element()
-        }
+        ChecksRow::Empty(section) => parts::quiet(words::empty(*section, forge_of(checks)), cx)
+            .text_small()
+            .into_any_element(),
     }
 }
 
@@ -345,14 +343,20 @@ fn check_row(check: &Check, look: CheckLook, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::MEDIUM)
                 .child(check.name.clone()),
         )
-        .children(check.workflow.clone().filter(|_| !look.staged).map(|workflow| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(muted)
-                .child(workflow)
-        }))
+        .children(
+            check
+                .workflow
+                .clone()
+                .filter(|_| !look.staged)
+                .map(|workflow| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(muted)
+                        .child(workflow)
+                }),
+        )
         .child(div().flex_1())
         .when_some(check.link.clone(), |row, link| {
             row.cursor_pointer()

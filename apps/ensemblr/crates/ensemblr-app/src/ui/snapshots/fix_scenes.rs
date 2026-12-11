@@ -15,10 +15,11 @@ use super::settings::on_settings;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
     claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_missing,
-    gh_signed_out, github, harness, missing, not_installed, run, signed_out, with,
+    gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, not_installed,
+    run, signed_out, with,
 };
-use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
+use crate::model::onboarding::{Forges, Start};
 use crate::model::settings::Pane;
 use crate::state::prefs::Prefs;
 use crate::ui::settings::row::scenes as row_scenes;
@@ -41,6 +42,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-github-three-rows", github_three_rows),
         scene("wizard-github-git-installing", github_git_installing),
         scene("wizard-github-code", github_code),
+        scene("setup-gitlab-install", gitlab_install),
+        scene("setup-gitlab-sign-in-hosts", gitlab_sign_in_hosts),
+        scene("setup-gitlab-sign-in-both-forges", gitlab_both_forges),
         scene("settings-diagnostics-fixes", diagnostics_fixes),
         scene("settings-harnesses-sign-in-again", harnesses_sign_in_again),
         scene("settings-harnesses-signing-in", harnesses_signing_in),
@@ -198,6 +202,93 @@ fn github_three_rows(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
 fn github_git_installing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let runs = vec![run(Program::Git, FixKind::Install, RunState::Running)];
     nothing_on_github(false, runs, chrome, window, cx)
+}
+
+/// The wizard on its forge step with `forges` picked and `report`.
+fn forge_step(
+    report: SetupReport,
+    forges: Forges,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let runs = report.runs.clone();
+    let report = with(
+        report,
+        vec![ready(CLAUDE, "2.4.1", "/Users/you/.local/bin/claude")],
+        runs,
+    );
+    wizard(
+        report,
+        move |onboarding, cx| {
+            onboarding.pick(Some(Start::Github), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+            onboarding.pick_forges(forges, cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// GitLab chosen with `glab` missing: Install through Homebrew and the link.
+fn gitlab_install(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let rows = gitlab(
+        CheckState::Passed,
+        glab_missing(),
+        glab_signed_out(&[]),
+        (true, &[]),
+    );
+    forge_step(
+        with(none_ready(), rows, Vec::new()),
+        Forges::Gitlab,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// GitLab chosen, `glab` installed and signed in to neither of two hosts:
+/// a Run in a terminal and a command to copy for each.
+fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let hosts = ["gitlab.com", "git.acme.dev"];
+    let rows = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        glab_signed_out(&hosts),
+        (false, &hosts),
+    );
+    forge_step(
+        with(none_ready(), rows, Vec::new()),
+        Forges::Gitlab,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// Both forges chosen: git, then `glab`'s rows ahead of `gh`'s.
+fn gitlab_both_forges(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut rows = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        glab_signed_out(&["gitlab.com"]),
+        (false, &["gitlab.com"]),
+    );
+    rows.extend(github(
+        CheckState::Passed,
+        CheckState::Passed,
+        gh_signed_out(),
+        false,
+    ));
+    forge_step(
+        with(none_ready(), rows, Vec::new()),
+        Forges::Both,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// The GitHub step with git and `gh` missing and GitHub signed out.

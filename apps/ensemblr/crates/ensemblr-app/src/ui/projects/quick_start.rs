@@ -11,11 +11,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
-use ensemblr_client::settings::{ForgeOwnerKind, ForgeOwners, ForgeTarget};
 #[cfg(any(test, feature = "ui-snapshots"))]
 use ensemblr_client::settings::GhOwners;
-use ensemblr_core::forge::Forge;
+use ensemblr_client::settings::{ForgeOwnerKind, ForgeOwners, ForgeTarget};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::forge::Forge;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
@@ -25,8 +25,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
     px,
 };
-use gpui_component::button::Button;
 use gpui_component::Selectable as _;
+use gpui_component::button::Button;
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
@@ -521,7 +521,10 @@ impl QuickStartDialog {
                     .h(px(CONTROL))
                     .px_3()
                     .icon(crate::ui::forge_mark::forge_icon(Some(target.forge)))
-                    .label(crate::strings::settings::forge_choice(Some(target.forge), &target.host))
+                    .label(crate::strings::settings::forge_choice(
+                        Some(target.forge),
+                        &target.host,
+                    ))
                     .selected(at == self.target)
                     .disabled(self.creating)
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_target(at, cx)))
@@ -598,11 +601,12 @@ impl Render for QuickStartDialog {
         let owner = match self.choice() {
             _ if !online => None,
             _ if self.loading() => Some(
-                field(self.owner_label(), owners_loading(self.target().forge, cx)).into_any_element(),
+                field(self.owner_label(), owners_loading(self.target().forge, cx))
+                    .into_any_element(),
             ),
-            OwnerChoice::Picker { selected, .. } => Some(
-                field(self.owner_label(), self.owner_select(selected, cx)).into_any_element(),
-            ),
+            OwnerChoice::Picker { selected, .. } => {
+                Some(field(self.owner_label(), self.owner_select(selected, cx)).into_any_element())
+            }
             OwnerChoice::Hidden { owner: None } => Some(
                 div()
                     .text_body()

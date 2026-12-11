@@ -33,7 +33,8 @@ use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::command::{CommandId, handlers};
 use crate::model::review::checks::{
-    BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, forge_of, next, primary,
+    BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, forge_of, next,
+    primary,
 };
 use crate::model::review::deployment::Provider;
 use crate::state::app::AppState;
@@ -346,21 +347,36 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
             ReviewCommand::CommitAndPush,
             None,
         ),
-        Next::Push => ("pr-push", words::PUSH.get().into(), ReviewCommand::PushBranch, None),
+        Next::Push => (
+            "pr-push",
+            words::PUSH.get().into(),
+            ReviewCommand::PushBranch,
+            None,
+        ),
         Next::MarkReady => (
             "pr-ready",
             words::MARK_READY.get().into(),
             ReviewCommand::MarkPrReady,
             Some(PR_ICON),
         ),
-        Next::Fix => ("pr-fix", words::FIX.get().into(), ReviewCommand::FixErrors, None),
+        Next::Fix => (
+            "pr-fix",
+            words::FIX.get().into(),
+            ReviewCommand::FixErrors,
+            None,
+        ),
         Next::Resolve => (
             "pr-resolve",
             words::RESOLVE.get().into(),
             ReviewCommand::ResolveConflicts,
             None,
         ),
-        Next::Merge | Next::Wait => ("pr-merge", words::MERGE.get().into(), ReviewCommand::MergePr, None),
+        Next::Merge | Next::Wait => (
+            "pr-merge",
+            words::MERGE.get().into(),
+            ReviewCommand::MergePr,
+            None,
+        ),
     };
     let on = !to.review.read(cx).busy();
     let review = to.review.clone();

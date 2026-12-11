@@ -153,9 +153,10 @@ pub(crate) const PREVIOUS_RUN: Msg = msg("review-checks-previous-run");
 pub(crate) fn approvals(standing: ApprovalStanding) -> String {
     match standing {
         ApprovalStanding::Approved => tr("review-checks-approvals-approved").to_owned(),
-        ApprovalStanding::Missing(count) => {
-            tr_with("review-checks-approvals-missing", &[("count", count.into())])
-        }
+        ApprovalStanding::Missing(count) => tr_with(
+            "review-checks-approvals-missing",
+            &[("count", count.into())],
+        ),
         ApprovalStanding::Unknown => tr("review-checks-approvals-unknown").to_owned(),
     }
 }
@@ -518,13 +519,19 @@ mod tests {
             skipped: 3,
             ..Tally::default()
         };
-        assert_eq!(tally(some), "2 allowed to fail \u{b7} 1 manual \u{b7} 3 skipped");
+        assert_eq!(
+            tally(some),
+            "2 allowed to fail \u{b7} 1 manual \u{b7} 3 skipped"
+        );
     }
 
     #[test]
     fn unknown_approvals_say_unknown() {
         assert_eq!(approvals(ApprovalStanding::Unknown), "Approvals: unknown");
-        assert_eq!(approvals(ApprovalStanding::Missing(2)), "2 approvals missing");
+        assert_eq!(
+            approvals(ApprovalStanding::Missing(2)),
+            "2 approvals missing"
+        );
         assert_eq!(approvals(ApprovalStanding::Missing(0)), "Not approved yet");
         assert_eq!(approvals(ApprovalStanding::Approved), "Approved");
     }

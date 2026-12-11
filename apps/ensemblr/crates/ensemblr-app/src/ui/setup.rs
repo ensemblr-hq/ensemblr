@@ -115,7 +115,7 @@ fn line(check: &Check, cx: &App) -> String {
             .map(words::fact)
             .collect::<Vec<_>>()
             .join(" · "),
-        CheckState::Passed => words::passed(check.id).to_owned(),
+        CheckState::Passed => words::passed(check.id),
     }
 }
 
