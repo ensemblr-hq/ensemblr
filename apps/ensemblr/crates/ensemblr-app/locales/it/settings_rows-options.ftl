@@ -40,7 +40,7 @@ settings-rows-options-claude-subagent-mode-ensemblr = Come schede della chat di 
 settings-rows-options-claude-subagent-mode-native = Come sottoagenti di Claude Code
 
 # The name of the "github-username" choice of the branch prefix source setting.
-settings-rows-options-branch-prefix-source-github-username = Il tuo nome utente GitHub
+settings-rows-options-branch-prefix-source-github-username = Il tuo nome utente GitHub o GitLab
 
 # The name of the "custom" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-custom = Personalizzato

@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Branch di base. Serve per il confronto nel diff ed è la destinazione delle nuove pull request. Puoi cambiarlo senza modificare il worktree.
+base-picker-tip = Il branch base è il riferimento per il confronto dei cambiamenti e la destinazione di una nuova pull request o richiesta di merge. Cambiarlo lascia il worktree com’è.
 
 # What the search field searches.
 base-picker-search = Cerca branch di destinazione

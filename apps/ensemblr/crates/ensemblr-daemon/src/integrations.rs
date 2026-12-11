@@ -132,7 +132,8 @@ pub(crate) async fn handle(
         | R::InfisicalLinkStatus { .. }
         | R::ChooseInfisicalAccount { .. }
         | R::DismissDetectedInfisical { .. }) => infisical::handle(shared, request).await,
-        request @ (R::ExportSignIn { .. } | R::ImportGhToken { .. }) => {
+        request
+        @ (R::ExportSignIn { .. } | R::ImportGhToken { .. } | R::ImportGlabToken { .. }) => {
             export::handle(shared, request).await
         }
         request @ (R::LinearScript

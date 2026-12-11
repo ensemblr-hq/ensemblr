@@ -1,10 +1,14 @@
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-# The repository isn't on GitHub: the Checks tab's first line.
-review-checks-not-github = Όχι στο GitHub: δεν υπάρχει PR προς παρακολούθηση
+# The Project's remote is on neither GitHub nor GitLab: the Checks tab's first line.
+review-checks-no-forge = Δεν υπάρχει απομακρυσμένο αποθετήριο GitHub ή GitLab: τίποτα για παρακολούθηση
 
 # The tab is on its way.
-review-checks-loading = Ρωτάμε το GitHub…
+review-checks-loading = Ρωτάμε { $forge ->
+    [github] το GitHub
+    [gitlab] το GitLab
+   *[other] την πλατφόρμα
+}…
 
 # The title field.
 review-checks-title-placeholder = Τίτλος
@@ -13,10 +17,16 @@ review-checks-title-placeholder = Τίτλος
 review-checks-body-placeholder = Περιγραφή
 
 # The buttons.
-review-checks-create-pr = Δημιουργία PR
+review-checks-create-pr = { $forge ->
+    [gitlab] Δημιουργία MR
+   *[other] Δημιουργία PR
+}
 
 # The open pull request, with the editor's words.
-review-checks-update-pr = Ενημέρωση pull request
+review-checks-update-pr = { $forge ->
+    [gitlab] Ενημέρωση αιτήματος συγχώνευσης
+   *[other] Ενημέρωση pull request
+}
 
 # Out of draft.
 review-checks-mark-ready = Σήμανση ως έτοιμο
@@ -36,16 +46,28 @@ review-checks-refresh = Ανανέωση
 
 review-checks-edit-pr = Επεξεργασία τίτλου και περιγραφής
 
-# The pull request on GitHub, as a tooltip and as a menu row.
-review-checks-open-on-github = Άνοιγμα στο GitHub
-# The pull request's tooltip: its state, then the way to GitHub. $state is the state in words.
-review-checks-state-open-on-github = { $state } · Άνοιγμα στο GitHub
+# The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.
+review-checks-open-on-forge = Άνοιγμα { $forge ->
+    [github] στο GitHub
+    [gitlab] στο GitLab
+   *[other] στην πλατφόρμα
+}
+
+# The pull request's tooltip: its state, then the way to its forge. $state is the state in words, $forge is github, gitlab or other.
+review-checks-state-open-on-forge = { $state } · Άνοιγμα { $forge ->
+    [github] στο GitHub
+    [gitlab] στο GitLab
+   *[other] στην πλατφόρμα
+}
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = Περισσότερα
 
 # The band's button and its menu's row for Update pull request.
-review-checks-short-update-pr = Ενημέρωση PR
+review-checks-short-update-pr = { $forge ->
+    [gitlab] Ενημέρωση MR
+   *[other] Ενημέρωση PR
+}
 
 # The spinner in the action's place while the Workspace's agents work.
 review-checks-agents-working = Οι πράκτορες δουλεύουν: το merge περιμένει
@@ -139,7 +161,11 @@ review-checks-section-branch = Κατάσταση git
 review-checks-section-conflicts = Συγκρούσεις
 
 # What an empty Checks section says: checks.
-review-checks-empty-checks = Το GitHub δεν αναφέρει ελέγχους για αυτό το pull request.
+review-checks-empty-checks = { $forge ->
+    [github] Το GitHub δεν αναφέρει ελέγχους για αυτό το pull request.
+    [gitlab] Το GitLab δεν αναφέρει εργασίες pipeline για αυτό το αίτημα συγχώνευσης.
+   *[other] Η πλατφόρμα δεν αναφέρει ελέγχους για αυτό το pull request.
+}
 
 # What an empty Checks section says: comments.
 review-checks-empty-comments = Κανένα σχόλιο ακόμη. Κάντε κλικ στον αριθμό μιας γραμμής σε ένα diff για να αφήσετε ένα.
@@ -162,6 +188,12 @@ review-checks-state-pending = Σε εξέλιξη
 # A check's state in words: skipped.
 review-checks-state-skipped = Παραλείφθηκε
 
+# A check's state in words: it failed but is allowed to fail (a GitLab job with allow_failure).
+review-checks-state-warning = Απέτυχε, επιτρέπεται η αποτυχία
+
+# A check's state in words: it waits for someone to start it (a GitLab manual job).
+review-checks-state-manual = Αναμονή εκκίνησης
+
 # A check's state in words: cancelled.
 review-checks-state-cancelled = Ακυρώθηκε
 
@@ -177,23 +209,45 @@ review-checks-tally-passed = { $count } πέτυχαν
 # The Checks tally, one part: how many checks were skipped.
 review-checks-tally-skipped = { $count } παραλείφθηκαν
 
+# The Checks tally, one part: how many checks failed but are allowed to (GitLab).
+review-checks-tally-warning = { $count } με επιτρεπτή αποτυχία
+
+# The Checks tally, one part: how many checks wait for someone to start them (GitLab manual jobs).
+review-checks-tally-manual = { $count } χειροκίνητοι
+
 # A check row's accessible name. $name is the check, $state its state in words.
 review-checks-check-label = { $name }: { $state }
 
 # The pull request's branches line. $number is the pull request number, $head and $base are branch names.
-review-checks-branches = #{ $number } · { $head } → { $base }
+# Same as English.
+review-checks-branches = { $forge ->
+    [gitlab] !{ $number } · { $head } → { $base }
+   *[other] #{ $number } · { $head } → { $base }
+}
 
 # The Checks tab when GitHub couldn't be asked: gh isn't installed. $since says since when, such as '4 min ago'.
-review-checks-refresh-failed-unavailable = Δεν μπορεί να ερωτηθεί το GitHub: το CLI του GitHub, gh, δεν είναι εγκατεστημένο ή δεν ξεκινά. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+review-checks-refresh-failed-unavailable = { $forge ->
+    [gitlab] Δεν μπορεί να ερωτηθεί το GitLab: το CLI του GitLab, glab, δεν είναι εγκατεστημένο ή δεν ξεκινά. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+   *[other] Δεν μπορεί να ερωτηθεί το GitHub: το CLI του GitHub, gh, δεν είναι εγκατεστημένο ή δεν ξεκινά. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+}
 
 # The Checks tab when GitHub couldn't be asked: gh isn't signed in. $since says since when.
-review-checks-refresh-failed-not-authenticated = Δεν μπορεί να ερωτηθεί το GitHub: το gh δεν είναι συνδεδεμένο· εκτελέστε την παρακάτω εντολή. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+review-checks-refresh-failed-not-authenticated = { $forge ->
+    [gitlab] Δεν μπορεί να ερωτηθεί το GitLab: το glab δεν είναι συνδεδεμένο· εκτελέστε την παρακάτω εντολή. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+   *[other] Δεν μπορεί να ερωτηθεί το GitHub: το gh δεν είναι συνδεδεμένο· εκτελέστε την παρακάτω εντολή. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+}
 
 # The Checks tab when GitHub couldn't be asked: rate limited. $since says since when.
-review-checks-refresh-failed-rate-limited = Δεν μπορεί να ερωτηθεί το GitHub: το GitHub περιορίζει τα αιτήματα. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+review-checks-refresh-failed-rate-limited = { $forge ->
+    [gitlab] Δεν μπορεί να ερωτηθεί το GitLab: το GitLab περιορίζει τα αιτήματα. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+   *[other] Δεν μπορεί να ερωτηθεί το GitHub: το GitHub περιορίζει τα αιτήματα. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+}
 
 # The Checks tab when GitHub couldn't be asked: gh failed. $since says since when.
-review-checks-refresh-failed-failed = Δεν μπορεί να ερωτηθεί το GitHub: το gh απέτυχε και το αρχείο καταγραφής του Ensemblr λέει γιατί. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+review-checks-refresh-failed-failed = { $forge ->
+    [gitlab] Δεν μπορεί να ερωτηθεί το GitLab: το glab απέτυχε και το αρχείο καταγραφής του Ensemblr λέει γιατί. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+   *[other] Δεν μπορεί να ερωτηθεί το GitHub: το gh απέτυχε και το αρχείο καταγραφής του Ensemblr λέει γιατί. Η πρώτη αποτυχία έγινε { $since }· όσα εμφανίζονται μπορεί να είναι παλιά.
+}
 
 # The preview chip's tooltip when the link is Vercel's.
 review-checks-open-vercel-preview = Άνοιγμα προεπισκόπησης Vercel
@@ -202,13 +256,23 @@ review-checks-open-vercel-preview = Άνοιγμα προεπισκόπησης 
 review-checks-open-netlify-preview = Άνοιγμα προεπισκόπησης Netlify
 
 # A row of the band's overflow menu: create a pull request. Keep it short.
-review-checks-menu-create-pr = Δημιουργία PR
+review-checks-menu-create-pr = { $forge ->
+    [gitlab] Δημιουργία MR
+   *[other] Δημιουργία PR
+}
 
 # A row of the band's overflow menu: create a draft pull request. Keep it short.
-review-checks-menu-create-draft-pr = Δημιουργία πρόχειρου PR…
+review-checks-menu-create-draft-pr = { $forge ->
+    [gitlab] Δημιουργία πρόχειρου MR…
+   *[other] Δημιουργία πρόχειρου PR…
+}
 
-# A row of the band's overflow menu: create the pull request on GitHub's site. Keep it short.
-review-checks-menu-create-pr-on-github = Δημιουργία PR στο GitHub
+# A row of the band's overflow menu: create the pull request on its forge's site. Keep it short. $forge is github, gitlab or other.
+review-checks-menu-create-pr-on-forge = { $forge ->
+    [github] Δημιουργία PR στο GitHub
+    [gitlab] Δημιουργία MR στο GitLab
+   *[other] Δημιουργία PR στην πλατφόρμα
+}
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = Τίποτα χωρίς commit
@@ -293,3 +357,55 @@ review-checks-fold-resolved = { $count ->
     [one] { $count } επιλυμένο νήμα
    *[other] { $count } επιλυμένα νήματα
 }
+
+# A line under the Checks heading: the forge still shows the head from before a push, so these checks are the previous run's.
+review-checks-previous-run = Από την προηγούμενη εκτέλεση. Η νέα εκτέλεση δεν έχει αναφερθεί ακόμη.
+
+# The merge request's approvals: it has all it needs (GitLab).
+review-checks-approvals-approved = Εγκρίθηκε
+
+# The merge request's approvals: how many are missing (GitLab). $count is zero when GitLab says it isn't approved without counting.
+review-checks-approvals-missing = { $count ->
+    [0] Δεν έχει εγκριθεί ακόμη
+    [one] Λείπει 1 έγκριση
+   *[other] Λείπουν { $count } εγκρίσεις
+}
+
+# The merge request's approvals: GitLab didn't say how many are missing, so it is not known.
+review-checks-approvals-unknown = Εγκρίσεις: άγνωστες
+
+# What GitLab says of a merge request's merge: the source branch has to be rebased.
+review-checks-detail-needs-rebase = GitLab: ο κλάδος χρειάζεται rebase
+
+# What GitLab says of a merge request's merge: it is a draft.
+review-checks-detail-draft = GitLab: είναι πρόχειρο
+
+# What GitLab says of a merge request's merge: its pipeline runs.
+review-checks-detail-checks-running = GitLab: το pipeline εκτελείται
+
+# What GitLab says of a merge request's merge: the pipeline has to pass first.
+review-checks-detail-checks-must-pass = GitLab: το pipeline πρέπει πρώτα να περάσει
+
+# What GitLab says of a merge request's merge: it needs approvals.
+review-checks-detail-not-approved = GitLab: απαιτούνται εγκρίσεις
+
+# What GitLab says of a merge request's merge: a reviewer asked for changes.
+review-checks-detail-changes-requested = GitLab: ένας αξιολογητής ζήτησε αλλαγές
+
+# What GitLab says of a merge request's merge: discussions are unresolved.
+review-checks-detail-discussions-unresolved = GitLab: υπάρχουν ανοιχτές συζητήσεις
+
+# What GitLab says of a merge request's merge: a merge policy or an external check blocks it.
+review-checks-detail-policy = GitLab: το μπλοκάρει ένας κανόνας merge ή ένας εξωτερικός έλεγχος
+
+# What GitLab says of a merge request's merge: it conflicts with its target.
+review-checks-detail-conflict = GitLab: συγκρούεται με τον κλάδο-στόχο του
+
+# What GitLab says of a merge request's merge: it is still working it out.
+review-checks-detail-checking = GitLab: ελέγχει ακόμη αν μπορεί να γίνει merge
+
+# What GitLab says of a merge request's merge: it can merge.
+review-checks-detail-mergeable = GitLab: μπορεί να γίνει merge
+
+# What GitLab says of a merge request's merge, in a status this version doesn't know. $status is GitLab's own spelling.
+review-checks-detail-other = Το GitLab λέει: { $status }

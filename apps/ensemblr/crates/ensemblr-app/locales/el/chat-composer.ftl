@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή pull request, / εντολές, ! κέλυφος
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή pull request, / εντολές, ! κέλυφος
+    [gitlab] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος ή αιτήματος συγχώνευσης, / εντολές, ! κέλυφος
+   *[other] Μήνυμα στον πράκτορα. @ αρχείο ή συνομιλία, # για επισύναψη ζητήματος, pull request ή αιτήματος συγχώνευσης, / εντολές, ! κέλυφος
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Εκτελείται σε νέο τερματικό στο Dock. Ο πράκτορας το παρακολουθεί.
@@ -46,10 +51,10 @@ chat-composer-storing = Επισύναψη…
 chat-composer-no-tracker = Δεν είναι συνδεδεμένο σύστημα παρακολούθησης ζητημάτων
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = Κανένα ζήτημα ή pull request δεν ταιριάζει
+chat-composer-no-issues = Κανένα ζήτημα, pull request ή αίτημα συγχώνευσης δεν ταιριάζει
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = Αναζήτηση ζητημάτων και pull requests…
+chat-composer-listing-issues = Αναζήτηση ζητημάτων, pull requests και αιτημάτων συγχώνευσης…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = Καμία εντολή με / δεν ταιριάζει
@@ -147,11 +152,18 @@ chat-composer-show-terminal = Εμφάνιση του { $name } στο Dock
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = +{ $count } ακόμη
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = Κλειστό ζήτημα GitHub
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] Κλειστό ζήτημα GitHub
+    [gitlab] Κλειστό ζήτημα GitLab
+   *[other] Κλειστό ζήτημα
+}
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] Ζήτημα
+}
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
@@ -159,10 +171,22 @@ chat-composer-linear = Linear
 chat-composer-linear-tag = { $organization } · { $state }
 # A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
 # Same as English.
-chat-composer-pull-request = Pull request
-chat-composer-pull-request-draft = Πρόχειρο pull request
-chat-composer-pull-request-merged = Pull request με merge
-chat-composer-pull-request-closed = Κλειστό pull request
+chat-composer-pull-request = { $forge ->
+    [gitlab] Αίτημα συγχώνευσης
+   *[other] Pull request
+}
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] Πρόχειρο αίτημα συγχώνευσης
+   *[other] Πρόχειρο pull request
+}
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] Αίτημα συγχώνευσης με merge
+   *[other] Pull request με merge
+}
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] Κλειστό αίτημα συγχώνευσης
+   *[other] Κλειστό pull request
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 chat-composer-tag-chat = Συνομιλία
 chat-composer-tag-chat-closed = Κλειστή συνομιλία

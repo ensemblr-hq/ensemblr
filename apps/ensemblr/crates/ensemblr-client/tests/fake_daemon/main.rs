@@ -126,6 +126,7 @@ fn project(name: &str) -> ProjectInfo {
         cloned: false,
         origin: None,
         origin_url: None,
+        forge: None,
     }
 }
 

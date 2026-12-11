@@ -99,6 +99,7 @@ pub(super) enum Group {
     Root,
     Git,
     Gh,
+    Glab,
     Harnesses,
     Linear,
 }
@@ -106,12 +107,13 @@ pub(super) enum Group {
 impl Group {
     /// Every group that runs something: the shell, the keyring and Linear
     /// wait for their phases.
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Config,
         Self::Store,
         Self::Root,
         Self::Git,
         Self::Gh,
+        Self::Glab,
         Self::Harnesses,
         Self::Linear,
     ];
@@ -125,6 +127,7 @@ impl Group {
                 | (Self::Root, CheckId::Root)
                 | (Self::Git, CheckId::Git)
                 | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
+                | (Self::Glab, CheckId::GlabInstalled | CheckId::GlabSignedIn)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
         )
@@ -153,6 +156,7 @@ impl Group {
             Self::Root => vec![(CheckId::Root, root(shared).await)],
             Self::Git => vec![(CheckId::Git, git(config).await)],
             Self::Gh => gh(config, offer(config).await).await,
+            Self::Glab => glab(shared, offer(config).await, probe).await,
             Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
         }
@@ -451,13 +455,25 @@ enum NotRun {
     Problem(CheckProblem),
 }
 
-/// Runs `program` with `args` for at most [`TIMEOUT`].
+/// Runs `config`'s `program` with `args` for at most [`TIMEOUT`], scoping forge
+/// credentials to an explicit hostname. Returns captured output or a check failure.
 async fn command<I, S>(config: &Config, program: &Path, args: I) -> Result<Ran, NotRun>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    let args: Vec<std::ffi::OsString> = args
+        .into_iter()
+        .map(|arg| arg.as_ref().to_owned())
+        .collect();
+    let target = args.windows(2).find_map(|pair| match pair {
+        [flag, host] if flag == "--hostname" => host.to_str(),
+        _ => None,
+    });
     let mut command = spawn::command(config, program);
+    if program == config.glab {
+        crate::glab::scope_api_tokens(config, &mut command, target).await;
+    }
     command.args(args);
     let output = match tokio::time::timeout(TIMEOUT, command.output()).await {
         Err(_) => return Err(NotRun::Problem(CheckProblem::TimedOut)),
@@ -495,9 +511,147 @@ fn version(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Checks `shared`'s glab version and hosts with installation `offer`, returning both outcomes.
+/// With `probe`, an explicit recheck also fills a missing global identity from a successful account.
+async fn glab(shared: &Shared, offer: Offer, probe: bool) -> Vec<(CheckId, Outcome)> {
+    let config = &shared.config;
+    let installed = glab_installed(config, offer).await;
+    let signed_in = if installed.state == CheckState::Passed {
+        glab_signed_in(shared, probe).await
+    } else {
+        installed.clone()
+    };
+    vec![
+        (CheckId::GlabInstalled, installed),
+        (CheckId::GlabSignedIn, signed_in),
+    ]
+}
+
+/// Whether a `glab` version is at least 1.122: its first two numbers.
+fn glab_supported(found: Option<&str>) -> bool {
+    found
+        .and_then(|v| {
+            let mut parts = v.split('.');
+            Some((
+                parts.next()?.parse::<u64>().ok()?,
+                parts.next()?.parse::<u64>().ok()?,
+            ))
+        })
+        .is_some_and(|v| v >= (1, 122))
+}
+
+/// Runs `glab version` and judges it, with installation `offer` as the fix.
+async fn glab_installed(config: &Config, offer: Offer) -> Outcome {
+    match command(config, &config.glab, ["version"]).await {
+        Ok(ran) if ran.status == Some(0) => {
+            let found = version(&ran.text);
+            if glab_supported(found.as_deref()) {
+                Outcome::passed(found.map(Fact::Version).into_iter().collect())
+            } else {
+                Outcome::failed(
+                    CheckProblem::GlabOld {
+                        minimum: "1.122.0".into(),
+                    },
+                    fixes::glab(offer),
+                )
+            }
+        }
+        Ok(ran) => Outcome::failed(
+            CheckProblem::Exited { status: ran.status },
+            fixes::glab(offer),
+        ),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GlabMissing, fixes::glab(offer)),
+        Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
+    }
+}
+
+/// Judges the hosts `glab` is signed in to against the required ones. With
+/// `probe`, fills a missing global git identity from a successful account.
+async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
+    let config = &shared.config;
+    {
+        let accounts = crate::glab::auth_status_hosts(config).await;
+        if probe {
+            for account in accounts.iter().filter(|account| account.user.is_some()) {
+                if super::git_identity::after_glab_sign_in(config, &account.host)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(
+                        "Signed in to GitLab, but couldn't fill the missing global git identity"
+                    );
+                }
+            }
+        }
+        let required = super::required_gitlab_hosts(shared);
+        let signed_in_host = |host: &str| {
+            accounts
+                .iter()
+                .any(|account| account.host == host && account.user.is_some())
+        };
+        let any_signed_in = accounts.iter().any(|account| account.user.is_some());
+        let passes = if required.is_empty() {
+            any_signed_in
+        } else {
+            required.iter().all(|host| signed_in_host(host))
+        };
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter(|host| !signed_in_host(host))
+            .collect();
+        let facts = vec![accounts::glab_accounts(&accounts)];
+        if passes {
+            Outcome::passed(facts)
+        } else {
+            let fixes = if missing.is_empty() {
+                fixes::glab_sign_in_any_host()
+            } else {
+                missing
+                    .iter()
+                    .flat_map(|host| fixes::glab_sign_in(host))
+                    .collect()
+            };
+            Outcome {
+                facts,
+                ..Outcome::failed(CheckProblem::GlabSignedOut { hosts: missing }, fixes)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{trimmed, version};
+
+    /// Verifies setup leaves public and Enterprise token selection to gh.
+    #[tokio::test]
+    async fn setup_preserves_public_tokens_independently_of_enterprise_host() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().unwrap();
+        let gh = temp.path().join("gh");
+        std::fs::write(
+            &gh,
+            "#!/bin/sh\nprintf '%s' \"${GH_TOKEN-unset}:${GH_ENTERPRISE_TOKEN-unset}\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = crate::config::Config {
+            gh,
+            ..crate::config::Config::new(ensemblr_core::paths::Places::under(temp.path()))
+        }
+        .with_login_environment(vec![
+            ("GH_HOST".into(), "enterprise.example".into()),
+            ("GH_TOKEN".into(), "fake-token".into()),
+            ("GH_ENTERPRISE_TOKEN".into(), "fake-enterprise".into()),
+        ]);
+        let ran = super::command(
+            &config,
+            &config.gh,
+            ["auth", "status", "--hostname", "github.com"],
+        )
+        .await;
+        assert_eq!(ran.ok().unwrap().text, "fake-token:fake-enterprise");
+    }
 
     #[test]
     fn a_version_line_gives_its_version() {

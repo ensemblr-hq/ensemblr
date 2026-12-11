@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Basis-Branch: Womit der Diff vergleicht und wohin ein neuer Pull Request geht. Eine Änderung lässt den Worktree unberührt.
+base-picker-tip = Basis-Branch: Womit der Diff vergleicht und wohin ein neuer Pull- oder Merge-Request geht. Eine Änderung lässt den Worktree unberührt.
 
 # What the search field searches.
 base-picker-search = Ziel-Branches suchen

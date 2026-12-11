@@ -13,6 +13,7 @@
 
 use ensemblr_client::ChecksView;
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::pr::{PrPill, PrSnapshot};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
@@ -32,7 +33,8 @@ use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::command::{CommandId, handlers};
 use crate::model::review::checks::{
-    BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, next, primary,
+    BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, forge_of, next,
+    primary,
 };
 use crate::model::review::deployment::Provider;
 use crate::state::app::AppState;
@@ -89,6 +91,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
     let app = state.app().read(cx);
     let working = app.store().turns_running(workspace);
     let busy = app.standing(workspace).busy();
+    let forge = forge_of(Some(checks));
     let tone = ui_tone(band_tone(checks));
     let standing = band_words(checks);
     let state_words = standing.map(words::band_words);
@@ -98,6 +101,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
         review,
         app: state.app(),
         workspace,
+        forge,
     };
     Some(
         h_flex()
@@ -115,7 +119,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
             .bg(fill)
             .children(checks.pr.as_ref().map(|pr| {
                 let tip = if shows_words { None } else { state_words };
-                chip(pr, tone, tip, cx)
+                chip(pr, forge, tone, tip, cx)
             }))
             .children(
                 checks
@@ -147,6 +151,7 @@ struct Target<'a> {
     review: &'a Entity<ReviewState>,
     app: &'a Entity<AppState>,
     workspace: WorkspaceId,
+    forge: Option<Forge>,
 }
 
 /// The capsule's fill and edge for `tone`: the tone's tint and a strong
@@ -202,6 +207,7 @@ fn state_ink(said: Option<BandWords>, tone: parts::Tone, cx: &App) -> Hsla {
 /// `state`: the state's words, for the tooltip, while the band hides them.
 fn chip(
     pr: &PrSnapshot,
+    forge: Option<Forge>,
     tone: parts::Tone,
     state: Option<&'static str>,
     cx: &App,
@@ -212,8 +218,8 @@ fn chip(
         _ => ensemblr_ui::state::tint(ink).hover,
     };
     let tip: SharedString = match state {
-        Some(state) => words::state_open_on_github(state).into(),
-        None => words::OPEN_ON_GITHUB.into(),
+        Some(state) => words::state_open_on_forge(state, forge).into(),
+        None => words::open_on_forge(forge).into(),
     };
     let url = pr.pr.url.clone();
     h_flex()
@@ -237,7 +243,15 @@ fn chip(
                 .font_weight(FontWeight::SEMIBOLD)
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_features(parts::tnum())
-                .child(format!("#{}", pr.pr.number)),
+                .child(format!(
+                    "{}{}",
+                    if forge == Some(Forge::Gitlab) {
+                        '!'
+                    } else {
+                        '#'
+                    },
+                    pr.pr.number
+                )),
         )
         .child(Icon::new(IconName::ExternalLink).size_3())
         .tip(tip)
@@ -320,7 +334,7 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
         }
         Some(Primary::Act(next)) => next,
     };
-    let (id, label, command, icon) = match next {
+    let (id, label, command, icon): (_, SharedString, _, _) = match next {
         Next::NotGithub => return Vec::new(),
         Next::Archive => {
             return vec![
@@ -331,31 +345,46 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
         Next::Closed => return vec![archive_button(to, cx).into_any_element()],
         Next::Create => (
             "pr-create",
-            words::CREATE_PR,
+            words::create_pr(to.forge).into(),
             ReviewCommand::CreateOrUpdatePr,
             Some(PR_ICON),
         ),
         Next::CommitPush => (
             "pr-commit-push",
-            words::COMMIT_PUSH,
+            words::COMMIT_PUSH.get().into(),
             ReviewCommand::CommitAndPush,
             None,
         ),
-        Next::Push => ("pr-push", words::PUSH, ReviewCommand::PushBranch, None),
+        Next::Push => (
+            "pr-push",
+            words::PUSH.get().into(),
+            ReviewCommand::PushBranch,
+            None,
+        ),
         Next::MarkReady => (
             "pr-ready",
-            words::MARK_READY,
+            words::MARK_READY.get().into(),
             ReviewCommand::MarkPrReady,
             Some(PR_ICON),
         ),
-        Next::Fix => ("pr-fix", words::FIX, ReviewCommand::FixErrors, None),
+        Next::Fix => (
+            "pr-fix",
+            words::FIX.get().into(),
+            ReviewCommand::FixErrors,
+            None,
+        ),
         Next::Resolve => (
             "pr-resolve",
-            words::RESOLVE,
+            words::RESOLVE.get().into(),
             ReviewCommand::ResolveConflicts,
             None,
         ),
-        Next::Merge | Next::Wait => ("pr-merge", words::MERGE, ReviewCommand::MergePr, None),
+        Next::Merge | Next::Wait => (
+            "pr-merge",
+            words::MERGE.get().into(),
+            ReviewCommand::MergePr,
+            None,
+        ),
     };
     let on = !to.review.read(cx).busy();
     let review = to.review.clone();
@@ -453,6 +482,7 @@ fn more(
     working: bool,
 ) -> Option<impl IntoElement> {
     let extras = extras(checks);
+    let forge = forge_of(Some(checks));
     if extras.is_empty() {
         return None;
     }
@@ -472,7 +502,7 @@ fn more(
                 let rows = extras.iter().map(|&extra| {
                     let review = review.clone();
                     let command = extra.command();
-                    Row::new(words::menu_row(extra))
+                    Row::new(words::menu_row(extra, forge))
                         .disabled(busy || extra.waits(working))
                         .on_click(move |_, window, cx| {
                             commands::run(command, &review, window, cx);

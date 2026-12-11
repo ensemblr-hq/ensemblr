@@ -107,7 +107,20 @@ async fn sign_in(shared: &Arc<Shared>, fake: &FakeLinear, organization: &str) ->
     else {
         panic!("{signed:?}");
     };
+    warm_up_synced(shared, account.id).await;
     account.id
+}
+
+/// Waits, for up to two seconds, until a new account's background warm-up
+/// has synced the Unstarted scope. A warm-up that runs late would otherwise
+/// read the fake's issues after the test has changed them.
+async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId) {
+    for _ in 0..200 {
+        if sync::fresh(shared, account, LinearScope::Unstarted) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 /// Follows the Integrations feed as an app would.
@@ -663,6 +676,9 @@ fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
+        forge: None,
+        continued: None,
+        mismatch: None,
     }
 }
 

@@ -1,31 +1,33 @@
 //! The wizard's words (phase 15, Builder C), from the catalogue's
 //! `onboarding.ftl`.
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{CheckState, Fix};
 use ensemblr_lang::Msg;
 
 use crate::model::onboarding::{Consequence, Start, Step};
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
 /// A step's title.
-pub(crate) fn title(step: Step) -> &'static str {
+pub(crate) fn title(step: Step) -> String {
     match step {
-        Step::Welcome => tr("onboarding-title-welcome"),
-        Step::Harness => tr("onboarding-title-harness"),
-        Step::Github => tr("onboarding-title-github"),
-        Step::Linear => tr("onboarding-title-linear"),
-        Step::Ready => tr("onboarding-title-ready"),
+        Step::Welcome => tr("onboarding-title-welcome").to_owned(),
+        Step::Harness => tr("onboarding-title-harness").to_owned(),
+        Step::Forge => tr("onboarding-title-forge").to_owned(),
+        Step::Linear => tr("onboarding-title-linear").to_owned(),
+        Step::Ready => tr("onboarding-title-ready").to_owned(),
     }
 }
 
 /// The sentence under a step's title.
-pub(crate) fn line(step: Step) -> &'static str {
+pub(crate) fn line(step: Step) -> String {
     match step {
-        Step::Welcome => tr("onboarding-line-welcome"),
-        Step::Harness => tr("onboarding-line-harness"),
-        Step::Github => tr("onboarding-line-github"),
-        Step::Linear => tr("onboarding-line-linear"),
-        Step::Ready => tr("onboarding-line-ready"),
+        Step::Welcome => tr("onboarding-line-welcome").to_owned(),
+        Step::Harness => tr("onboarding-line-harness").to_owned(),
+        Step::Forge => tr("onboarding-line-forge").to_owned(),
+        Step::Linear => tr("onboarding-line-linear").to_owned(),
+        Step::Ready => tr("onboarding-line-ready").to_owned(),
     }
 }
 
@@ -46,30 +48,30 @@ pub(crate) fn ready_tally(resolved: usize, of: usize) -> String {
 }
 
 /// A start card's title.
-pub(crate) fn start(start: Start) -> &'static str {
+pub(crate) fn start(start: Start) -> String {
     match start {
-        Start::Github => tr("onboarding-start-github"),
-        Start::Folder => tr("onboarding-start-folder"),
-        Start::New => tr("onboarding-start-new"),
+        Start::Remote => tr("onboarding-start-remote").to_owned(),
+        Start::Folder => tr("onboarding-start-folder").to_owned(),
+        Start::New => tr("onboarding-start-new").to_owned(),
     }
 }
 
 /// The line under a start card's title.
 pub(crate) fn start_line(start: Start) -> &'static str {
     match start {
-        Start::Github => tr("onboarding-start-line-github"),
+        Start::Remote => tr("onboarding-start-line-remote"),
         Start::Folder => tr("onboarding-start-line-folder"),
         Start::New => tr("onboarding-start-line-new"),
     }
 }
 
 /// Ready's primary for the start picked; `None` finishes without one.
-pub(crate) fn perform(start: Option<Start>) -> &'static str {
+pub(crate) fn perform(start: Option<Start>) -> String {
     match start {
-        Some(Start::Github) => tr("onboarding-perform-github"),
-        Some(Start::Folder) => tr("onboarding-perform-folder"),
-        Some(Start::New) => tr("onboarding-perform-new"),
-        None => OPEN_ENSEMBLR.get(),
+        Some(Start::Remote) => tr("onboarding-perform-remote").to_owned(),
+        Some(Start::Folder) => tr("onboarding-perform-folder").to_owned(),
+        Some(Start::New) => tr("onboarding-perform-new").to_owned(),
+        None => OPEN_ENSEMBLR.get().to_owned(),
     }
 }
 
@@ -89,11 +91,11 @@ pub(crate) const CONTINUE: Msg = msg("onboarding-continue");
 pub(crate) const SKIP: Msg = msg("onboarding-skip");
 
 /// Why Continue is off on a gated step; empty where the step is not gated.
-pub(crate) fn blocked(step: Step) -> &'static str {
+pub(crate) fn blocked(step: Step) -> String {
     match step {
-        Step::Harness => tr("onboarding-blocked-harness"),
-        Step::Github => tr("onboarding-blocked-github"),
-        Step::Welcome | Step::Linear | Step::Ready => "",
+        Step::Harness => tr("onboarding-blocked-harness").to_owned(),
+        Step::Forge => tr("onboarding-blocked-forge").to_owned(),
+        Step::Welcome | Step::Linear | Step::Ready => String::new(),
     }
 }
 
@@ -134,37 +136,42 @@ pub(crate) const CONNECTED: Msg = msg("onboarding-connected");
 pub(crate) const NOT_CONNECTED: Msg = msg("onboarding-not-connected");
 
 /// A gated step's name in Ready's summary; empty where the step is not gated.
-pub(crate) fn summary(step: Step) -> &'static str {
+pub(crate) fn summary(step: Step) -> String {
     match step {
-        Step::Harness => tr("onboarding-summary-harness"),
-        Step::Github => tr("onboarding-summary-github"),
-        Step::Linear => tr("onboarding-summary-linear"),
-        Step::Welcome | Step::Ready => "",
+        Step::Harness => tr("onboarding-summary-harness").to_owned(),
+        Step::Forge => tr("onboarding-summary-forge").to_owned(),
+        Step::Linear => tr("onboarding-summary-linear").to_owned(),
+        Step::Welcome | Step::Ready => String::new(),
     }
 }
 
 /// A resolved step, in Ready's summary: `harness` names the agent that is
-/// ready.
-pub(crate) fn done(step: Step, harness: Option<&str>) -> String {
+/// ready, `forge` the one forge that is, `None` for both.
+pub(crate) fn done(step: Step, harness: Option<&str>, forge: Option<Forge>) -> String {
     match (step, harness) {
         (Step::Harness, Some(harness)) => {
             tr_with("onboarding-done-harness", &[("harness", harness.into())])
         }
-        (Step::Github, _) => tr("onboarding-done-github").to_owned(),
+        (Step::Forge, _) => tr_with("onboarding-done-forge", &[forge_arg(forge)]),
         (Step::Linear, _) => tr("onboarding-done-linear").to_owned(),
         _ => tr("onboarding-done-other").to_owned(),
     }
+}
+
+/// The button that opens a quiet forge's rows on the forge step.
+pub(crate) fn set_up_forge_too(forge: Forge) -> String {
+    tr_with("onboarding-forge-set-up-too", &[forge_arg(Some(forge))])
 }
 
 /// Ready's title while no agent can start yet.
 pub(crate) const ALMOST_READY: Msg = msg("onboarding-almost-ready");
 
 /// What a missing step costs.
-pub(crate) fn consequence(consequence: Consequence) -> &'static str {
+pub(crate) fn consequence(consequence: Consequence) -> String {
     match consequence {
-        Consequence::Agents => tr("onboarding-consequence-agents"),
-        Consequence::PullRequests => tr("onboarding-consequence-pull-requests"),
-        Consequence::Issues => tr("onboarding-consequence-issues"),
+        Consequence::Agents => tr("onboarding-consequence-agents").to_owned(),
+        Consequence::PullRequests => tr("onboarding-consequence-pull-requests").to_owned(),
+        Consequence::Issues => tr("onboarding-consequence-issues").to_owned(),
     }
 }
 
@@ -181,5 +188,40 @@ mod tests {
     #[test]
     fn the_progress_line_reads_as_words() {
         assert_eq!(progress(2, 3), "Step 2 of 3");
+    }
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use super::{blocked, consequence, done, perform, title};
+    use crate::model::onboarding::{Consequence, Start, Step};
+    use ensemblr_core::forge::Forge;
+
+    #[test]
+    fn the_forge_step_is_one_neutral_step_and_either_forge_is_enough() {
+        assert_eq!(title(Step::Forge), "Connect a forge");
+        assert!(blocked(Step::Forge).contains("gh or glab"));
+        assert_eq!(blocked(Step::Linear), "");
+    }
+
+    #[test]
+    fn ready_names_the_forge_that_is_ready_and_never_the_one_that_is_not() {
+        assert_eq!(
+            done(Step::Forge, None, Some(Forge::Gitlab)),
+            "GitLab is ready."
+        );
+        assert_eq!(
+            done(Step::Forge, None, Some(Forge::Github)),
+            "GitHub is ready."
+        );
+        assert_eq!(
+            done(Step::Forge, None, None),
+            "GitHub and GitLab are ready."
+        );
+        assert_eq!(
+            consequence(Consequence::PullRequests),
+            "Pull and merge requests won't work until gh or glab is installed and signed in."
+        );
+        assert_eq!(perform(Some(Start::Remote)), "Clone a Project");
     }
 }

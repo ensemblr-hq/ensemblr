@@ -105,10 +105,15 @@ pub(crate) struct Create {
     /// instead of adopting it.
     #[arg(long, requires = "branch")]
     pub(crate) duplicate: bool,
-    /// Adopt this pull request's head branch.
-    #[arg(long, value_name = "NUMBER", conflicts_with = "issue")]
+    /// Adopt this pull request or merge request's head branch.
+    #[arg(
+        long,
+        visible_alias = "mr",
+        value_name = "NUMBER",
+        conflicts_with = "issue"
+    )]
     pub(crate) pr: Option<u64>,
-    /// Cut a branch for this GitHub issue, named after its title.
+    /// Cut a branch for this forge issue, named after its title.
     #[arg(long, value_name = "NUMBER")]
     pub(crate) issue: Option<u64>,
     /// Its Base branch, instead of the source's or the Project's.

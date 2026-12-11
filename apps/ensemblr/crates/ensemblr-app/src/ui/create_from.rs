@@ -8,6 +8,7 @@
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
@@ -123,7 +124,7 @@ pub(crate) struct CreateFrom {
 }
 
 /// Opens Create from… for `project` in `app`'s last-used tab, or on Branches
-/// if the last tab was Pull requests and the Project has no GitHub remote.
+/// if the last tab was Pull requests and the Project has no known forge.
 /// Returns the view in `window`. Defers refreshing cached issues through `cx`
 /// until the caller has released the app entity.
 pub(crate) fn open(
@@ -200,8 +201,8 @@ pub(crate) fn step_through(
 
 impl CreateFrom {
     /// Builds the dialog for `project` in `app`, preparing the search in `window`
-    /// and subscribing to changes in `cx`. Off GitHub, Pull requests falls
-    /// back to Branches.
+    /// and subscribing to changes in `cx`. Off GitHub and GitLab, the pull
+    /// request tab falls back to Branches.
     fn new(
         app: Entity<AppState>,
         project: ProjectId,
@@ -209,7 +210,7 @@ impl CreateFrom {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let tab = match app.read(cx).create_from.tab {
-            Tab::PullRequests if !on_github(&app, project, cx) => Tab::Branches,
+            Tab::PullRequests if forge_of(&app, project, cx).is_none() => Tab::Branches,
             tab => tab,
         };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(words::search(tab)));
@@ -268,15 +269,15 @@ impl CreateFrom {
             return;
         };
         let project = self.project;
-        let github = on_github(&self.app, project, cx);
+        let on_forge = forge_of(&self.app, project, cx).is_some();
         let branches = io.run({
             let client = client.clone();
             async move { client.list_branches(project).await }
         });
-        if github {
+        if on_forge {
             self.load_pulls(&io, client, cx);
         } else {
-            self.pulls = Loaded::Failed(words::NOT_ON_GITHUB.to_string());
+            self.pulls = Loaded::Failed(words::NOT_ON_FORGE.to_string());
         }
         cx.spawn(async move |this, cx| {
             let answer = branches.await.unwrap_or(Err(ClientError::Disconnected));
@@ -290,7 +291,8 @@ impl CreateFrom {
         .detach();
     }
 
-    /// Asks the daemon for the Project's open pull requests, through `gh`.
+    /// Asks the daemon for the Project's open pull or merge requests,
+    /// through `gh` or `glab`.
     fn load_pulls(
         &self,
         io: &crate::runtime::Io,
@@ -561,16 +563,14 @@ impl CreateFrom {
 impl CreateFrom {
     /// Builds the source tabs and destination Project picker in `cx`.
     fn bar(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let forge = forge_of(&self.app, self.project, cx);
         let tabs = Tab::ALL.map(|tab| {
-            Button::new(SharedString::from(format!(
-                "create-from-{}",
-                words::tab(tab)
-            )))
-            .ghost()
-            .dense()
-            .label(words::tab(tab))
-            .selected(self.tab == tab)
-            .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
+            Button::new(SharedString::from(format!("create-from-{tab:?}")))
+                .ghost()
+                .dense()
+                .label(words::tab(tab, forge))
+                .selected(self.tab == tab)
+                .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
         });
         h_flex()
             .w_full()
@@ -648,7 +648,8 @@ impl CreateFrom {
             return waiting.unwrap_or_else(|| words::NOTHING_FILTERED.to_string());
         }
         let narrowed = !self.text.is_empty() || filtered;
-        waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed).to_owned())
+        let forge = forge_of(&self.app, self.project, cx);
+        waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed, forge))
     }
 }
 
@@ -696,12 +697,12 @@ fn revisions(app: &Entity<AppState>, cx: &App) -> Revisions {
     )
 }
 
-/// Whether `project` has a GitHub remote, which pull requests need.
-fn on_github(app: &Entity<AppState>, project: ProjectId, cx: &App) -> bool {
-    app.read(cx)
-        .store()
-        .project(project)
-        .is_some_and(|project| project.remote.is_some())
+/// The forge `project` is on, which pull and merge requests need: the one
+/// the daemon decided; `None` when it has not decided (a remote alone does
+/// not make a Project GitHub's).
+fn forge_of(app: &Entity<AppState>, project: ProjectId, cx: &App) -> Option<Forge> {
+    let project = app.read(cx).store().project(project)?;
+    project.forge.as_ref().map(|info| info.forge)
 }
 
 /// A list's answer, as the dialog keeps it.

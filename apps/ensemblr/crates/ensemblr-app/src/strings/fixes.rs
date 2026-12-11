@@ -2,9 +2,11 @@
 //! under them, what a run in progress says and how a failure reads.
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
 use ensemblr_lang::Msg;
 
+use crate::strings::forge::forge_arg;
 use crate::strings::sidebar::harness as harness_name;
 use crate::strings::{msg, tr, tr_with};
 
@@ -71,6 +73,10 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
                 "fixes-working-finish-signing-in-to",
                 &[("name", "GitHub".into())],
             ),
+            Program::Glab => tr_with(
+                "fixes-working-finish-signing-in-to",
+                &[("name", "GitLab".into())],
+            ),
             Program::Git => tr("fixes-working-finish-signing-in").to_owned(),
         },
         (FixKind::SignIn, RunState::Code { .. }) => CODE_HEAD.get().to_owned(),
@@ -83,10 +89,13 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
 pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
     match (kind, program, way) {
         (FixKind::Install, Program::Git, _) => tr("fixes-says-install-git").to_owned(),
-        (FixKind::Install, Program::Gh, Way::Homebrew) => {
-            tr("fixes-says-install-gh-homebrew").to_owned()
+        (FixKind::Install, Program::Gh | Program::Glab, Way::Homebrew) => tr_with(
+            "fixes-says-install-forge-homebrew",
+            &[forge_arg(cli_forge(program))],
+        ),
+        (FixKind::Install, Program::Gh | Program::Glab, _) => {
+            tr_with("fixes-says-install-forge", &[forge_arg(cli_forge(program))])
         }
-        (FixKind::Install, Program::Gh, _) => tr("fixes-says-install-gh").to_owned(),
         (FixKind::Install, Program::Harness(harness), Way::Homebrew) => tr_with(
             "fixes-says-install-harness-homebrew",
             &[("cask", cask(harness).into())],
@@ -101,7 +110,10 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
             "fixes-says-install-harness",
             &[("harness", harness_name(harness).into())],
         ),
-        (FixKind::SignIn, Program::Gh, _) => tr("fixes-says-sign-in-gh").to_owned(),
+        (FixKind::SignIn, Program::Glab, Way::Terminal) => SAYS_SIGN_IN_TERMINAL.get().to_owned(),
+        (FixKind::SignIn, Program::Gh | Program::Glab, _) => {
+            tr_with("fixes-says-sign-in-forge", &[forge_arg(cli_forge(program))])
+        }
         (FixKind::SignIn, Program::Harness(HarnessId::ClaudeCode), Way::Console) => {
             tr("fixes-says-sign-in-console").to_owned()
         }
@@ -113,6 +125,29 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
     }
 }
 
+/// The tooltip of Run in a terminal on a GitLab host's sign-in.
+pub(crate) const SAYS_SIGN_IN_TERMINAL: Msg = msg("fixes-says-sign-in-terminal");
+/// Under a GitLab sign-in command while no Workspace is open to run it in.
+pub(crate) const TERMINAL_NEEDS_WORKSPACE: Msg = msg("fixes-terminal-needs-workspace");
+
+/// The line over one GitLab host's sign-in command.
+///
+/// # Arguments
+///
+/// * `host`: the host glab signs in to, such as `gitlab.com`.
+pub(crate) fn sign_in_host(host: &str) -> String {
+    tr_with("fixes-sign-in-host", &[("host", host.into())])
+}
+
+/// The forge whose CLI `program` is: `None` for any other program.
+pub(crate) const fn cli_forge(program: Program) -> Option<Forge> {
+    match program {
+        Program::Gh => Some(Forge::Github),
+        Program::Glab => Some(Forge::Gitlab),
+        Program::Git | Program::Harness(_) => None,
+    }
+}
+
 /// The name of a Harness's Homebrew cask.
 const fn cask(harness: HarnessId) -> &'static str {
     match harness {
@@ -120,5 +155,26 @@ const fn cask(harness: HarnessId) -> &'static str {
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
         HarnessId::Fake => "fake",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::setup::{FixKind, Program, Way};
+
+    use super::says;
+
+    #[test]
+    fn glab_installs_and_signs_in_in_its_own_words() {
+        assert_eq!(
+            says(Program::Glab, FixKind::Install, Way::Homebrew),
+            "Runs Homebrew's glab formula"
+        );
+        assert_eq!(
+            says(Program::Gh, FixKind::Install, Way::Homebrew),
+            "Runs Homebrew's gh formula"
+        );
+        assert!(says(Program::Glab, FixKind::SignIn, Way::Terminal).contains("terminal"));
+        assert!(says(Program::Glab, FixKind::SignIn, Way::Vendor).contains("GitLab"));
     }
 }

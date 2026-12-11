@@ -64,6 +64,7 @@ async fn every_settings_request_is_answered() {
             name: "notes".to_owned(),
             parent: Some(path),
             owner: None,
+            forge: None,
         },
         // Refused before it could reach the network.
         SettingsRequest::GhAvatar {

@@ -1,7 +1,10 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 
-# A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = Pull requests
+# A tab's name. Case: pull-requests. $forge is github, gitlab or other; GitLab calls them merge requests.
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] Merge requests
+   *[other] Pull requests
+}
 # A tab's name. Case: branches.
 create_from-tab-branches = Branches
 # A tab's name. Case: issues.
@@ -15,9 +18,15 @@ create_from-search-issues = Search by issue ID or title
 # The list while the daemon is asked.
 create_from-loading = Loading…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = No pull requests match your search.
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] No merge requests match your search.
+   *[other] No pull requests match your search.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = No open pull requests.
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] No open merge requests.
+   *[other] No open pull requests.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = No branches match your search.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -28,8 +37,8 @@ create_from-nothing-issues = No matching issues are waiting to start for this re
 create_from-nothing-issues-2 = No issues are waiting to start for this repository. Open started issues in the Linear view.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = No issues match the filters.
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = This Project has no GitHub remote, so it has no pull requests here.
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = This Project has no GitHub or GitLab remote, so it has no pull or merge requests here.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = All Linear projects
 # The destination Project button's tooltip.
@@ -39,14 +48,14 @@ create_from-create = Create
 # The button that takes a branch over, its pull request with it.
 create_from-continue = Continue
 # See [`CONTINUE`].
-create_from-continue-tip = Work on this branch itself. Its pull request stays with the Workspace.
+create_from-continue-tip = Work on this branch itself. Its pull or merge request stays with the Workspace.
 # The button that opens the Workspace that has the branch.
 create_from-open = Open
 # The button that cuts a new branch from the row's tip.
 create_from-new-branch = New branch
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Start a new branch from this one's latest commit. It merges back into this branch.
-# Why a fork's pull request has no button.
+# Why a fork's pull or merge request has no button.
 create_from-from-a-fork = From a fork
 # The chosen row's button while its Workspace is made.
 create_from-creating = Creating…
@@ -54,7 +63,7 @@ create_from-creating = Creating…
 create_from-try-again = Try again
 # Why nothing was made: the Project makes one Workspace at a time.
 create_from-one-at-a-time = Another Workspace is being made in this Project. Try again in a moment.
-# A draft pull request's tag: its author and that it is a draft. $author is the author's login.
+# A draft pull or merge request's tag: its author and that it is a draft. $author is the author's login.
 create_from-author-draft = { $author } · Draft
 # A branch only the remote has.
 create_from-remote = Remote

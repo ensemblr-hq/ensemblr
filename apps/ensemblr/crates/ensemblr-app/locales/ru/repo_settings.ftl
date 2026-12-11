@@ -78,7 +78,23 @@ repo-settings-git-remote-hint = Удалённый репозиторий, из 
 repo-settings-git-delete-branch = Удалять ветку при архивации
 repo-settings-git-delete-branch-hint = Архивация рабочего пространства удаляет созданную им локальную ветку. Ветка в remote остаётся.
 repo-settings-git-archive-after-merge = Архивировать после merge
-repo-settings-git-archive-after-merge-hint = Рабочее пространство, чей pull request смержен, архивируется.
+repo-settings-git-archive-after-merge-hint = Рабочее пространство, чей pull request или запрос на слияние смержен, архивируется.
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = Платформа
+repo-settings-git-forge-hint = На какой платформе находится этот репозиторий, когда это не видно по хосту. Для GitLab Self-Managed здесь нужен GitLab или вход через glab.
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = Автоматически
+repo-settings-git-forge-auto-line = Определяется по хосту
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = Pull request, через gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = Запросы на слияние, через glab
+repo-settings-git-forge-none = Нет
+repo-settings-git-forge-none-line = Без pull request и запросов на слияние
+# The forge section's title in the Git pane.
+repo-settings-forge = Платформа
 repo-settings-git-update-base = Обновлять базу после merge
 repo-settings-git-update-base-hint = После merge локальная базовая ветка перематывается вперёд. Ветка со своими коммитами остаётся нетронутой.
 repo-settings-git-set-upstream = Задавать upstream при push
@@ -239,8 +255,8 @@ repo-settings-prompts = Промпты действий
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = Ревью кода
 repo-settings-prompt-code-review-hint = Направляет кнопку ревью.
-repo-settings-prompt-create-pr = Создание pull request
-repo-settings-prompt-create-pr-hint = Направляет создание pull request.
+repo-settings-prompt-create-pr = Создание pull request или запроса на слияние
+repo-settings-prompt-create-pr-hint = Направляет создание pull request или запроса на слияние.
 repo-settings-prompt-fix-errors = Исправление ошибок
 repo-settings-prompt-fix-errors-hint = Направляет исправление ошибок.
 repo-settings-prompt-resolve-conflicts = Разрешение конфликтов

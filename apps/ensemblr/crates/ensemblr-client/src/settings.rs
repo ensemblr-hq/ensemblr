@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootVerdict};
 use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
@@ -46,6 +47,16 @@ pub struct OpenTargets {
 pub struct GhOwners {
     /// The user, then their organizations.
     pub owners: Vec<GhOwner>,
+    /// The owner used last.
+    pub last: Option<String>,
+}
+
+/// The owners a project can be created under on a forge, and the last one
+/// used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeOwners {
+    /// The user, then their groups.
+    pub owners: Vec<ForgeOwner>,
     /// The owner used last.
     pub last: Option<String>,
 }
@@ -282,6 +293,57 @@ impl Client {
         expect_settings!(response, SettingsResponse::GhOwners { owners, last } => GhOwners { owners, last })
     }
 
+    /// The namespaces a project can be created under on `host`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_forge_owners(
+        &self,
+        forge: Forge,
+        host: String,
+    ) -> Result<ForgeOwners, ClientError> {
+        let response = self
+            .settings(SettingsRequest::ListForgeOwners { forge, host })
+            .await?;
+        expect_settings!(response, SettingsResponse::ForgeOwners { owners, last } => ForgeOwners { owners, last })
+    }
+
+    /// Projects to open on `host`, the user's or `owner`'s.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_forge_repositories(
+        &self,
+        forge: Forge,
+        host: String,
+        owner: Option<String>,
+    ) -> Result<Vec<ForgeRepoInfo>, ClientError> {
+        let response = self
+            .settings(SettingsRequest::ListForgeRepositories { forge, host, owner })
+            .await?;
+        expect_settings!(response, SettingsResponse::ForgeRepositories { repositories } => repositories)
+    }
+
+    /// `owner`'s avatar on a forge as a file on this computer; `None` when
+    /// the daemon has none and could not fetch one.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn forge_avatar(
+        &self,
+        forge: Forge,
+        host: String,
+        owner: String,
+    ) -> Result<Option<PathBuf>, ClientError> {
+        let response = self
+            .settings(SettingsRequest::ForgeAvatar { forge, host, owner })
+            .await?;
+        expect_settings!(response, SettingsResponse::GhAvatar { path } => path)
+    }
+
     /// Repositories to open, the user's or `owner`'s.
     ///
     /// # Errors
@@ -297,8 +359,8 @@ impl Client {
         expect_settings!(response, SettingsResponse::GhRepositories { repositories } => repositories)
     }
 
-    /// Quick start: a new Project, published privately under `owner` when
-    /// `gh` can.
+    /// Quick start: a new Project, published privately under `owner` on
+    /// `forge` (GitHub when `None`) when its CLI can.
     ///
     /// # Errors
     ///
@@ -308,11 +370,13 @@ impl Client {
         name: String,
         parent: Option<PathBuf>,
         owner: Option<String>,
+        forge: Option<ForgeTarget>,
     ) -> Result<Created, ClientError> {
         let request = SettingsRequest::CreateProject {
             name,
             parent,
             owner,
+            forge,
         };
         let response = self.settings(request).await?;
         expect_settings!(response, SettingsResponse::ProjectCreated { project, notices } => {
@@ -345,6 +409,42 @@ impl Client {
                     log(line);
                 }
             })
+            .await?;
+        match response {
+            Response::Project { project } => Ok(project),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Clones `repository` on `host` through its forge CLI into `destination`,
+    /// or the root's repos folder, with plain git fallback when the CLI is unavailable
+    /// or signed out. Sends progress to `log` and returns the Project.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error if the daemon cannot be reached or refuses.
+    pub async fn clone_hosted_project_logged(
+        &self,
+        host: String,
+        repository: String,
+        destination: Option<PathBuf>,
+        mut log: impl FnMut(CloneLine),
+    ) -> Result<ProjectInfo, ClientError> {
+        let response = self
+            .connection()
+            .await?
+            .request_with_updates(
+                Request::CloneHostedProject {
+                    host,
+                    repository,
+                    destination,
+                },
+                |update| {
+                    if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                        log(line);
+                    }
+                },
+            )
             .await?;
         match response {
             Response::Project { project } => Ok(project),

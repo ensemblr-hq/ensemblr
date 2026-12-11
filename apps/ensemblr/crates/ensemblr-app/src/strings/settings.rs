@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use ensemblr_client::settings::{IoKind, PublishProblem, SettingsFailure, SettingsNotice};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::product::Product;
 use ensemblr_core::root::RootProblem;
 use ensemblr_core::setup::SettingsPane;
@@ -13,6 +14,7 @@ use crate::command::settings::{SettingsCommand, ThemeChoice};
 
 use ensemblr_lang::Msg;
 
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
 /// What each phase 15 command is called in the menus and the palette.
@@ -32,7 +34,7 @@ pub(crate) fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::OpenInMenu => tr("settings-command-open-in-menu"),
         SettingsCommand::OpenInTarget(_) => tr("settings-command-open-in-target"),
         SettingsCommand::CopyWorkspacePath => tr("settings-command-copy-path"),
-        SettingsCommand::OpenGithubProject => tr("settings-command-open-github-project"),
+        SettingsCommand::OpenHostedProject => tr("settings-command-open-hosted-project"),
         SettingsCommand::QuickStartProject => tr("settings-command-quick-start"),
     }
 }
@@ -114,7 +116,10 @@ pub(crate) fn failure(failure: &SettingsFailure) -> String {
         SettingsFailure::RootSettingsStagedOrConflicted => {
             tr("settings-failure-root-settings-staged").to_owned()
         }
-        SettingsFailure::PublishFailed { .. } => tr("settings-failure-publish-failed").to_owned(),
+        SettingsFailure::PublishFailed { forge, .. } => tr_with(
+            "settings-failure-publish-failed",
+            &[forge_arg(Some(*forge))],
+        ),
     }
 }
 
@@ -148,15 +153,87 @@ pub(crate) fn root_problem(problem: RootProblem) -> String {
 pub(crate) fn notice(notice: &SettingsNotice) -> String {
     match notice {
         SettingsNotice::PublishSkipped { reason } => match reason {
-            PublishProblem::GhMissing => tr("settings-notice-publish-gh-missing"),
-            PublishProblem::GhSignedOut => tr("settings-notice-publish-gh-signed-out"),
-            PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused"),
-            PublishProblem::Failed => tr("settings-notice-publish-failed"),
-        }
-        .to_owned(),
+            PublishProblem::GhMissing => tr("settings-notice-publish-gh-missing").to_owned(),
+            PublishProblem::GlabMissing => tr("settings-notice-publish-glab-missing").to_owned(),
+            PublishProblem::GhSignedOut => tr("settings-notice-publish-gh-signed-out").to_owned(),
+            PublishProblem::GlabSignedOut => {
+                tr("settings-notice-publish-glab-signed-out").to_owned()
+            }
+            PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused").to_owned(),
+            PublishProblem::Failed => tr_with(
+                "settings-notice-publish-failed",
+                &[forge_arg(Some(Forge::Github))],
+            ),
+            PublishProblem::GlabFailed => tr_with(
+                "settings-notice-publish-failed",
+                &[forge_arg(Some(Forge::Gitlab))],
+            ),
+        },
         SettingsNotice::UnregisteredClonesFound { count } => tr_with(
             "settings-notice-unregistered-clones",
             &[("count", (*count).into())],
         ),
+    }
+}
+
+/// Open repository's title.
+pub(crate) const OPEN_TITLE: Msg = msg("settings-open-title");
+/// The label above its address field.
+pub(crate) const OPEN_ADDRESS: Msg = msg("settings-open-address");
+/// Its address field's placeholder.
+pub(crate) const OPEN_FILTER: Msg = msg("settings-open-filter");
+/// The label above its list.
+pub(crate) const OPEN_RECENT: Msg = msg("settings-open-recent");
+/// What its list says while the forges answer.
+pub(crate) const OPEN_LOADING: Msg = msg("settings-open-loading");
+/// What its list says when nothing matches.
+pub(crate) const OPEN_NO_RESULTS: Msg = msg("settings-open-no-results");
+/// The pill of an internal project.
+pub(crate) const GITLAB_INTERNAL: Msg = msg("settings-gitlab-internal");
+/// What its list says when no forge is signed in.
+pub(crate) const OPEN_SIGNED_OUT: Msg = msg("settings-open-signed-out");
+/// Quick start: the label above the owner select.
+pub(crate) const QUICK_START_OWNER: Msg = msg("settings-quick-start-owner");
+/// Quick start's only owner choice when no forge is signed in.
+pub(crate) const QUICK_START_THIS_COMPUTER: Msg = msg("settings-quick-start-this-computer");
+/// Quick start's note under it.
+pub(crate) const QUICK_START_LOCAL_ONLY: Msg = msg("settings-quick-start-local-only");
+
+/// Quick start's owner select while `forge` is asked for its owners.
+pub(crate) fn quick_start_loading(forge: Option<Forge>) -> String {
+    tr_with("settings-quick-start-loading", &[forge_arg(forge)])
+}
+
+/// One entry of Quick start's forge menu: `forge` on `host`.
+pub(crate) fn forge_choice(forge: Option<Forge>, host: &str) -> String {
+    tr_with(
+        "settings-forge-choice",
+        &[forge_arg(forge), ("host", host.into())],
+    )
+}
+
+/// A GitLab namespace the user owns, in the owner menu.
+pub(crate) fn gitlab_you(path: &str) -> String {
+    tr_with("settings-quick-start-gitlab-you", &[("path", path.into())])
+}
+
+#[cfg(test)]
+mod publish_failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_publish_failure_names_the_forge_of_the_owner() {
+        let skipped = |reason| notice(&SettingsNotice::PublishSkipped { reason });
+        assert!(skipped(PublishProblem::Failed).contains("GitHub"));
+        assert!(skipped(PublishProblem::GlabFailed).contains("GitLab"));
+        let failed = |forge| {
+            failure(&SettingsFailure::PublishFailed {
+                status: None,
+                forge,
+            })
+        };
+        assert!(failed(Forge::Github).contains("GitHub"));
+        let gitlab = failed(Forge::Gitlab);
+        assert!(gitlab.contains("GitLab") && !gitlab.contains("GitHub"));
     }
 }

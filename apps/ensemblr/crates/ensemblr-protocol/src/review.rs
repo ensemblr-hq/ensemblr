@@ -29,9 +29,10 @@ pub use changes::{
     FileRef, GitOperation, HunkWords, LineWords, SideText, TextAnswer, TextMeta, TextRef,
 };
 pub use checks::{
-    ChecksView, CommentView, DocumentSelection, GitStatusView, GithubThreads, NewComment,
-    RefreshFailure, RefreshProblem, ReviewView,
+    ChecksView, ChecksWant, CommentView, DocumentSelection, GitStatusView, GithubThreads,
+    NewComment, RefreshFailure, RefreshProblem, ReviewView,
 };
-pub use failure::{MergeRefusal, PushRejection, ReviewFailure, ReviewGh, ReviewGit};
+pub use ensemblr_core::review::merge::GitlabMergePolicy;
+pub use failure::{MergeRefusal, PushRejection, ReviewFailure, ReviewGh, ReviewGit, ReviewGlab};
 pub use request::ReviewRequest;
 pub use response::{ReviewResponse, ReviewUpdate};

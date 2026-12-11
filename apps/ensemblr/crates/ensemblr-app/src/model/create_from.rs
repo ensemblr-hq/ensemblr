@@ -10,6 +10,7 @@
 //! fetches it first as New workspace does.
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 
@@ -171,11 +172,22 @@ pub(crate) fn branches(branches: &[BranchInfo], text: &str) -> Vec<usize> {
         .collect()
 }
 
+/// How a row names `pull`: `!12` for a GitLab merge request, `#12` for
+/// a GitHub pull request or when the forge isn't known.
+pub(crate) fn pull_label(pull: &PullRequestInfo) -> String {
+    let mark = if pull.forge == Some(Forge::Gitlab) {
+        '!'
+    } else {
+        '#'
+    };
+    format!("{mark}{}", pull.number)
+}
+
 /// Indexes into `pulls` whose title or author holds `text`, or whose
-/// number it is (`12` or `#12`), in the daemon's order.
+/// number it is (`12`, `#12` or `!12`), in the daemon's order.
 pub(crate) fn pulls(pulls: &[PullRequestInfo], text: &str) -> Vec<usize> {
     let needle = text.trim().to_lowercase();
-    let number: Option<u64> = needle.trim_start_matches('#').parse().ok();
+    let number: Option<u64> = needle.trim_start_matches(['#', '!']).parse().ok();
     pulls
         .iter()
         .enumerate()
@@ -220,6 +232,7 @@ mod tests {
             state: ensemblr_client::PullRequestState::Open,
             cross_repository: false,
             updated_at: "2026-10-28T00:00:00Z".to_owned(),
+            forge: None,
         }
     }
 
@@ -358,5 +371,19 @@ mod tests {
         assert_eq!(pulls(&listed, "120"), [1]);
         assert_eq!(pulls(&listed, "redirect"), [0]);
         assert_eq!(pulls(&listed, "BOB"), [1]);
+    }
+
+    #[test]
+    fn a_gitlab_merge_request_is_named_by_bang_iid_and_found_by_it() {
+        let mr = PullRequestInfo {
+            forge: Some(ensemblr_core::forge::Forge::Gitlab),
+            ..pull(12, "Redirect", "alice", "feature")
+        };
+        assert_eq!(super::pull_label(&mr), "!12");
+        assert_eq!(
+            super::pull_label(&pull(12, "Redirect", "alice", "f")),
+            "#12"
+        );
+        assert_eq!(pulls(&[mr], "!12"), [0]);
     }
 }

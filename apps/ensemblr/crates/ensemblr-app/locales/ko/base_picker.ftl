@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = 기준 브랜치는 변경 내용을 비교하고 새 풀 리퀘스트를 여는 대상이에요. 바꿔도 워크트리는 그대로 유지돼요.
+base-picker-tip = 기준 브랜치는 변경 내용을 비교하고 새 풀 리퀘스트나 병합 요청을 여는 대상이에요. 바꿔도 워크트리는 그대로 유지돼요.
 
 # What the search field searches.
 base-picker-search = 병합 대상 브랜치 검색

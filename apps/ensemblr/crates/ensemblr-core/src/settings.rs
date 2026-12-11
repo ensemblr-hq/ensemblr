@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::Diagnostic;
+use crate::forge::ForgeSetting;
 
 mod edit;
 mod parse;
@@ -68,6 +69,9 @@ pub struct GitSettings {
     pub set_upstream_on_push: Option<bool>,
     /// `show_upstream_issues` (phase 14).
     pub show_upstream_issues: Option<bool>,
+    /// `forge` (phase 27): which forge the repository is on, when its host
+    /// doesn't say.
+    pub forge: Option<ForgeSetting>,
 }
 
 /// `[scripts]`.

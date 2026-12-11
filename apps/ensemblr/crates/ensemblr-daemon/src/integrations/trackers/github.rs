@@ -120,7 +120,8 @@ pub(super) enum Fetched {
 }
 
 /// Refreshes `project`'s GitHub source, one run at a time (a second joins
-/// the one running), and tells the Backlog.
+/// the one running), and tells the Backlog. Uses `shared`'s state and the checkout
+/// at `root`; returns after publishing the refresh result.
 pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathBuf) {
     let trackers = &shared.integrations.trackers;
     let flight = trackers.flight(project);
@@ -139,7 +140,7 @@ pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathB
                 Some(repo)
             }
             Fetched::Failed { repo, problem } => {
-                store::put_failure(&shared, project, problem, now);
+                store::put_failure(&shared, project, &problem, now);
                 Some(repo)
             }
         };
@@ -149,8 +150,35 @@ pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathB
     .await;
 }
 
-/// Asks `gh` for `project`'s issues.
+/// Asks `gh` through `shared` for `project`'s issues at `root`, returning fetched rows or a failure.
 async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
+    let data = settings::layer_data(shared, project, settings::read(root).settings).ok();
+    let remote = data.as_ref().map_or_else(
+        || "origin".to_owned(),
+        |data| layers::remote(&data.layers()),
+    );
+    let output = crate::git::cli::git(&shared.config, root, &[])
+        .args(["remote", "get-url", "--", &remote])
+        .output()
+        .await
+        .ok();
+    let target = output
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            crate::forge::classify_url(
+                shared,
+                String::from_utf8_lossy(&output.stdout).trim(),
+                crate::forge::setting_of(shared, project),
+            )
+        });
+    if let Some(target) = &target {
+        lock(&shared.integrations.trackers.forges).insert(project, target.forge);
+    }
+    if let Some(target) = target
+        && target.forge == ensemblr_core::forge::Forge::Gitlab
+    {
+        return super::gitlab::fetch(shared, project, target).await;
+    }
     let Some(repo) = repository(shared, project, root).await else {
         return Fetched::NoSource;
     };
@@ -158,8 +186,7 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
         "issue", "list", "--repo", &repo, "--state", "open", "--search", SEARCH, "--limit", LIMIT,
         "--json", FIELDS,
     ];
-    // Bounded: a stalled `gh` must not keep the shared permit.
-    let permit = shared.review.github.gh_permit().await;
+    let permit = shared.review.forge.gh_permit().await;
     let output = gh_ran(&shared.config, Some(root), args).await;
     drop(permit);
     let output = match output {
@@ -240,7 +267,7 @@ async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<
 
 /// `show_upstream_issues` through every layer: committed, personal, then
 /// `config.json`'s rules and defaults; off unless one says.
-fn show_upstream(layers: &Layers<'_>) -> bool {
+pub(super) fn show_upstream(layers: &Layers<'_>) -> bool {
     let user = || {
         layers
             .config

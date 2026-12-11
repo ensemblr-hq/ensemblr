@@ -2,18 +2,21 @@
 //! health phrases, and the dialogs its rows open (phase 7, Builder B).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::timeline::TurnFailure;
 
 use crate::model::health::{Line, Phrase, Problem};
 use crate::model::status::{self, MarkName};
 use crate::model::workspace_mark::{Git, WorkspaceMark};
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
 pub(crate) const NEW_PROJECT: Msg = msg("sidebar-new-project");
-pub(crate) const OPEN_GITHUB_PROJECT: Msg = msg("sidebar-open-github-project");
+/// The menu row that opens a repository from any forge or git address.
+pub(crate) const OPEN_HOSTED_PROJECT: Msg = msg("sidebar-open-hosted-project");
 pub(crate) const QUICK_START: Msg = msg("sidebar-quick-start");
 /// The search button's tooltip.
 pub(crate) const SEARCH: Msg = msg("sidebar-search");
@@ -116,21 +119,31 @@ pub(crate) fn session_failed(session: &str, said: &str) -> String {
 
 /// What a Workspace's mark says in its tooltip and to a screen reader:
 /// its agents' state, or where its pull request stands.
-pub(crate) fn workspace_mark_name(mark: WorkspaceMark, number: Option<u64>) -> String {
+pub(crate) fn workspace_mark_name(
+    mark: WorkspaceMark,
+    number: Option<u64>,
+    forge: Option<Forge>,
+) -> String {
     match mark {
         WorkspaceMark::Agent(mark) => mark_name(status::name(&mark)).to_owned(),
-        WorkspaceMark::Git(git) => git_name(git, number),
+        WorkspaceMark::Git(git) => git_name(git, number, forge),
     }
 }
 
-/// Where a Workspace's branch and pull request stand, in words.
-fn git_name(git: Git, number: Option<u64>) -> String {
+/// Where a Workspace's branch and its pull request or merge request stand,
+/// in words.
+fn git_name(git: Git, number: Option<u64>, forge: Option<Forge>) -> String {
     let pr = number.map_or_else(
-        || tr("sidebar-git-name-pull-request").to_owned(),
-        |number| tr_with("sidebar-git-name-number", &[("number", number.into())]),
+        || tr_with("sidebar-git-name-pull-request", &[forge_arg(forge)]),
+        |number| {
+            tr_with(
+                "sidebar-git-name-number",
+                &[forge_arg(forge), ("number", number.into())],
+            )
+        },
     );
     match git {
-        Git::Branch => tr("sidebar-git-name-branch").to_owned(),
+        Git::Branch => tr_with("sidebar-git-name-branch", &[forge_arg(forge)]),
         Git::Draft => tr_with("sidebar-git-name-draft", &[("pr", pr.into())]),
         Git::Open => tr_with("sidebar-git-name-open", &[("pr", pr.into())]),
         Git::Checking => tr_with("sidebar-git-name-checking", &[("pr", pr.into())]),
@@ -239,4 +252,34 @@ pub(crate) fn running(running: &[ensemblr_client::Running]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use ensemblr_core::forge::Forge;
+
+    use super::git_name;
+    use crate::model::workspace_mark::Git;
+
+    #[test]
+    fn a_gitlab_workspace_names_its_merge_request() {
+        assert_eq!(
+            git_name(Git::Open, Some(4), Some(Forge::Gitlab)),
+            "Merge request !4 open"
+        );
+        assert_eq!(
+            git_name(Git::Branch, None, Some(Forge::Gitlab)),
+            "No merge request yet"
+        );
+    }
+
+    #[test]
+    fn github_and_an_unknown_forge_say_pull_request() {
+        assert_eq!(
+            git_name(Git::Open, Some(4), Some(Forge::Github)),
+            "Pull request #4 open"
+        );
+        assert_eq!(git_name(Git::Draft, None, None), "Pull request · draft");
+        assert_eq!(git_name(Git::Branch, None, None), "No pull request yet");
+    }
 }

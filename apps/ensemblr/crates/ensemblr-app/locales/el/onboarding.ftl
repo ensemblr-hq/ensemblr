@@ -3,14 +3,15 @@
 # A step's title.
 onboarding-title-welcome = Καλώς ήρθατε στο Ensemblr
 onboarding-title-harness = Επιλέξτε πράκτορα
-onboarding-title-github = Ρύθμιση του GitHub
+onboarding-title-forge = Σύνδεση πλατφόρμας Git
 onboarding-title-linear = Σύνδεση του Linear
 onboarding-title-ready = Έτοιμοι για εκκίνηση
 
 # The sentence under a step's title.
 onboarding-line-welcome = Κάθε πράκτορας δουλεύει στον δικό του χώρο εργασίας. Πώς θέλετε να ξεκινήσετε;
 onboarding-line-harness = Το Ensemblr οδηγεί τα προγράμματα πρακτόρων που ήδη χρησιμοποιείτε. Αρκεί ένα εγκατεστημένο και συνδεδεμένο.
-onboarding-line-github = Το Ensemblr χρησιμοποιεί git και gh για να κλωνοποιεί τα αποθετήριά σας και να ανοίγει pull request από έναν χώρο εργασίας. Πρέπει να είναι εγκατεστημένα και το gh συνδεδεμένο.
+onboarding-line-forge = Το Ensemblr χρησιμοποιεί το git, μαζί με το gh για το GitHub ή το glab για το GitLab, για να κλωνοποιεί τα αποθετήριά σας και να ανοίγει pull request ή αιτήματα συγχώνευσης από έναν χώρο εργασίας. Αρκεί μία πλατφόρμα εγκατεστημένη και συνδεδεμένη.
+
 onboarding-line-linear = Προαιρετικό. Οι πράκτορες μπορούν να διαβάζουν το ζήτημα στο οποίο δουλεύουν και να το προωθούν.
 onboarding-line-ready = Δείτε τι έχει ρυθμιστεί. Μπορείτε να αλλάξετε οτιδήποτε αργότερα στις Ρυθμίσεις.
 
@@ -19,19 +20,19 @@ onboarding-progress = Βήμα { $number } από { $of }
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = { $resolved } από { $of } έτοιμα
-
 # A start card's title.
-onboarding-start-github = Άνοιγμα έργου GitHub
+onboarding-start-remote = Κλωνοποίηση έργου
+
 onboarding-start-folder = Άνοιγμα έργου
 onboarding-start-new = Γρήγορη εκκίνηση
-
 # The line under a start card's title.
-onboarding-start-line-github = Κλωνοποιήστε ένα από τα αποθετήριά σας ή οποιοδήποτε με το URL του.
+onboarding-start-line-remote = Από το GitHub, το GitLab ή οποιοδήποτε URL git.
+
 onboarding-start-line-folder = Ένα checkout που υπάρχει ήδη σε αυτόν τον υπολογιστή, όπως βρίσκεται.
 onboarding-start-line-new = Ένα νέο ιδιωτικό αποθετήριο, που δημιουργείται για εσάς.
-
 # Ready's primary button for the start picked.
-onboarding-perform-github = Άνοιγμα έργου GitHub
+onboarding-perform-remote = Κλωνοποίηση έργου
+
 onboarding-perform-folder = Άνοιγμα φακέλου
 onboarding-perform-new = Δημιουργία έργου
 
@@ -51,8 +52,8 @@ onboarding-skip = Παράλειψη προς το παρόν
 
 # Why Continue is off on the agent step. Sits beside "Do this later".
 onboarding-blocked-harness = Ετοιμάστε πρώτα έναν πράκτορα.
-# Why Continue is off on the GitHub step.
-onboarding-blocked-github = Εγκαταστήστε πρώτα git και gh και συνδεθείτε στο GitHub.
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = Εγκαταστήστε πρώτα το git, μετά το gh ή το glab, και συνδεθείτε.
 
 # An agent card's pill: what its check says; keep it short.
 onboarding-state-pending = Δεν ελέγχθηκε
@@ -80,15 +81,18 @@ onboarding-not-connected = Μη συνδεδεμένο
 
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = Ένας πράκτορας
-# Same as English.
-onboarding-summary-github = GitHub
+onboarding-summary-forge = Μια πλατφόρμα Git
 # Same as English.
 onboarding-summary-linear = Linear
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = Το { $harness } είναι έτοιμο.
-# GitHub step resolved, in Ready's summary.
-onboarding-done-github = Συνδεδεμένο.
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] Το GitHub είναι έτοιμο.
+    [gitlab] Το GitLab είναι έτοιμο.
+   *[other] Τα GitHub και GitLab είναι έτοιμα.
+}
 # Linear step resolved, in Ready's summary.
 onboarding-done-linear = Συνδεδεμένο.
 # Any other step resolved, in Ready's summary.
@@ -99,7 +103,7 @@ onboarding-almost-ready = Σχεδόν έτοιμο
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Κανένας πράκτορας δεν μπορεί να ξεκινήσει μέχρι να εγκατασταθεί και να συνδεθεί ένας.
-onboarding-consequence-pull-requests = Τα pull request δεν θα λειτουργούν μέχρι να συνδεθείτε στο GitHub.
+onboarding-consequence-pull-requests = Τα pull request και τα αιτήματα συγχώνευσης δεν θα λειτουργούν μέχρι να εγκατασταθεί και να συνδεθεί το gh ή το glab.
 onboarding-consequence-issues = Οι χώροι εργασίας δεν θα συνδέονται με ζητήματα του Linear.
 
 # The folder prompt's button for "Open a folder".
@@ -107,3 +111,10 @@ onboarding-open-folder-prompt = Άνοιγμα
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Επιλέξτε αποθήκη μυστικών στις Ρυθμίσεις πριν συνδέσετε το Linear.
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] Ρύθμιση και του GitHub
+    [gitlab] Ρύθμιση και του GitLab
+   *[other] Ρύθμιση και άλλου παρόχου
+}

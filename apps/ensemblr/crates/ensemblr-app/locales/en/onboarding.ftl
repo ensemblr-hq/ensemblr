@@ -3,14 +3,14 @@
 # A step's title.
 onboarding-title-welcome = Welcome to Ensemblr
 onboarding-title-harness = Choose an agent
-onboarding-title-github = Set up GitHub
+onboarding-title-forge = Connect a forge
 onboarding-title-linear = Connect Linear
 onboarding-title-ready = Ready to start
 
 # The sentence under a step's title.
 onboarding-line-welcome = Each agent works in a Workspace of its own. How do you want to start?
 onboarding-line-harness = Ensemblr drives the agent programs you already use. One installed and signed in is enough.
-onboarding-line-github = Ensemblr uses git and gh to clone your repositories and open pull requests from a Workspace. Both need to be installed, and gh signed in.
+onboarding-line-forge = Ensemblr uses git, plus gh for GitHub or glab for GitLab, to clone your repositories and open pull or merge requests from a Workspace. One forge installed and signed in is enough.
 onboarding-line-linear = Optional. Agents can read the issue they work on and move it along.
 onboarding-line-ready = Here is what is set up. You can change any of it later in Settings.
 
@@ -21,17 +21,17 @@ onboarding-progress = Step { $number } of { $of }
 onboarding-ready-tally = { $resolved } of { $of } ready
 
 # A start card's title.
-onboarding-start-github = Open a GitHub Project
+onboarding-start-remote = Clone a Project
 onboarding-start-folder = Open a Project
 onboarding-start-new = Quick start
 
 # The line under a start card's title.
-onboarding-start-line-github = Clone one of your repositories, or any by its URL.
+onboarding-start-line-remote = From GitHub, GitLab or any git URL.
 onboarding-start-line-folder = A checkout already on this computer, used where it is.
 onboarding-start-line-new = A new private repository, created for you.
 
 # Ready's primary button for the start picked.
-onboarding-perform-github = Open a GitHub Project
+onboarding-perform-remote = Clone a Project
 onboarding-perform-folder = Open a folder
 onboarding-perform-new = Create a Project
 
@@ -51,8 +51,8 @@ onboarding-skip = Skip for now
 
 # Why Continue is off on the agent step. Sits beside "Do this later".
 onboarding-blocked-harness = Get one agent ready first.
-# Why Continue is off on the GitHub step.
-onboarding-blocked-github = Install git and gh, and sign in to GitHub, first.
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = Install git, then install gh or glab and sign in, first.
 
 # An agent card's pill: what its check says; keep it short.
 onboarding-state-pending = Not checked yet
@@ -79,13 +79,17 @@ onboarding-not-connected = Not connected
 
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = An agent
-onboarding-summary-github = GitHub
+onboarding-summary-forge = A forge
 onboarding-summary-linear = Linear
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } is ready.
-# GitHub step resolved, in Ready's summary.
-onboarding-done-github = Signed in.
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub is ready.
+    [gitlab] GitLab is ready.
+   *[other] GitHub and GitLab are ready.
+}
 # Linear step resolved, in Ready's summary.
 onboarding-done-linear = Connected.
 # Any other step resolved, in Ready's summary.
@@ -96,7 +100,7 @@ onboarding-almost-ready = Almost ready
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = No agent can start until one is installed and signed in.
-onboarding-consequence-pull-requests = Pull requests won't work until GitHub is signed in.
+onboarding-consequence-pull-requests = Pull and merge requests won't work until gh or glab is installed and signed in.
 onboarding-consequence-issues = Workspaces won't link to Linear issues.
 
 # The folder prompt's button for "Open a folder".
@@ -104,3 +108,10 @@ onboarding-open-folder-prompt = Open
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Choose a secret store in Settings before connecting Linear.
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] Set up GitHub too
+    [gitlab] Set up GitLab too
+   *[other] Set up another forge too
+}

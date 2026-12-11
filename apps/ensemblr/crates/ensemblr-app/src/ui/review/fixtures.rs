@@ -12,10 +12,13 @@ use ensemblr_client::{
     DirEntryKind, DirListing, FileDiff, GitOperation, GitStatusView, GithubThreads, HunkWords,
     LineWords, RefreshFailure, RefreshProblem, ReviewView, TextAnswer, TextMeta,
 };
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::{Anchor, Placement, Side};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, Reply, Resolution};
 use ensemblr_core::review::hunks::HunkSpan;
-use ensemblr_core::review::pr::{CheckState, GithubComment, GithubThread, PrPill, PrState};
+use ensemblr_core::review::pr::{
+    Approvals, CheckState, ForgeComment, ForgeThread, MergeDetail, PrPill, PrState,
+};
 use ensemblr_core::review::todo::Todo;
 use ensemblr_core::review::{
     ChangeStatus, CommentId, CommitId, ContentHash, DiffSource, Lines as Counts, ReplyId, TodoId,
@@ -23,7 +26,7 @@ use ensemblr_core::review::{
 use ensemblr_core::{RepoPath, SessionId};
 
 use crate::model::review::changes::testing::file;
-use crate::model::review::checks::testing::{check, view};
+use crate::model::review::checks::testing::{check, gitlab_view, job, view};
 use crate::model::review::text::Lines;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::review::code_doc::{Content, SideDoc};
@@ -212,14 +215,14 @@ pub(crate) fn review() -> ReviewView {
     ReviewView {
         comments: views,
         github: GithubThreads {
-            threads: vec![GithubThread {
+            threads: vec![ForgeThread {
                 path: Some(path(DIFF_PATH)),
                 line: Some(35),
                 original_line: Some(35),
                 side: Side::New,
                 resolved: false,
                 outdated: false,
-                comments: vec![GithubComment {
+                comments: vec![ForgeComment {
                     login: "mkovacs".to_owned(),
                     body: "Does this keep the scroll position when a comment lands above the viewport?".to_owned(),
                     url: "https://github.com/ensemblr-hq/ensemblr/pull/482#discussion_r1849302".to_owned(),
@@ -356,6 +359,112 @@ pub(crate) fn gh_missing() -> ChecksView {
         }),
         ..ChecksView::default()
     }
+}
+
+/// A merge request on GitLab in `pill`'s state: jobs in three stages, the
+/// branch pushed, GitLab's own words on the merge and its approvals.
+pub(crate) fn gitlab_checks(pill: PrPill) -> ChecksView {
+    let mut jobs = vec![
+        job("compile", CheckState::Pass, "build"),
+        job("lint", CheckState::Pass, "build"),
+        job("unit", CheckState::Pass, "test"),
+        job("e2e", CheckState::Pass, "test"),
+        job("deploy-review", CheckState::Pass, "deploy"),
+    ];
+    let detail = match pill {
+        PrPill::Checking => {
+            jobs[2].state = CheckState::Pending;
+            jobs[3].state = CheckState::Pending;
+            MergeDetail::ChecksRunning
+        }
+        PrPill::Failing => {
+            jobs[2].state = CheckState::Fail;
+            jobs[3].state = CheckState::Cancelled;
+            MergeDetail::ChecksMustPass
+        }
+        _ => MergeDetail::Mergeable,
+    };
+    let state = if pill == PrPill::Draft {
+        PrState::Draft
+    } else {
+        PrState::Open
+    };
+    let mut checks = gitlab_view(state, pill, jobs);
+    checks.git = GitStatusView {
+        uncommitted: 0,
+        unpushed: 0,
+        ..git()
+    };
+    checks.fetched_at = Some(NOW - MINUTE);
+    if let Some(pr) = checks.pr.as_mut() {
+        pr.merge_detail = Some(detail);
+        pr.approvals = Some(Approvals {
+            approved: pill == PrPill::Ready,
+            left: Some(u32::from(pill != PrPill::Ready)),
+        });
+    }
+    checks
+}
+
+/// A GitLab pipeline with a job that failed and may, and one that waits to
+/// be started, beside the passed ones.
+pub(crate) fn gitlab_warning_and_manual() -> ChecksView {
+    let mut checks = gitlab_checks(PrPill::Ready);
+    if let Some(pr) = checks.pr.as_mut() {
+        pr.checks
+            .push(job("flaky-integration", CheckState::Warning, "test"));
+        pr.checks
+            .push(job("deploy-production", CheckState::Manual, "deploy"));
+    }
+    checks
+}
+
+/// GitLab didn't say how many approvals are missing.
+pub(crate) fn gitlab_unknown_approvals() -> ChecksView {
+    let mut checks = gitlab_checks(PrPill::Open);
+    if let Some(pr) = checks.pr.as_mut() {
+        pr.approvals = Some(Approvals {
+            approved: false,
+            left: None,
+        });
+        pr.merge_detail = Some(MergeDetail::NotApproved);
+    }
+    checks
+}
+
+/// The branch was pushed and GitLab still shows the head from before: the
+/// checks on show are the previous run's.
+pub(crate) fn gitlab_awaiting_head() -> ChecksView {
+    let mut checks = gitlab_checks(PrPill::Checking);
+    checks.pushed_head = Some(CommitId::from_bytes([9; 20]));
+    checks
+}
+
+/// glab isn't installed: no merge request can be followed.
+pub(crate) fn glab_missing() -> ChecksView {
+    ChecksView {
+        github: false,
+        forge: Some(Forge::Gitlab),
+        git: git(),
+        failure: Some(RefreshFailure {
+            problem: RefreshProblem::GlabUnavailable,
+            since: NOW - 3 * MINUTE,
+        }),
+        ..ChecksView::default()
+    }
+}
+
+/// glab isn't signed in to the host: the last good merge request shows,
+/// with the command that signs in.
+pub(crate) fn glab_signed_out() -> ChecksView {
+    let mut checks = gitlab_checks(PrPill::Open);
+    checks.failure = Some(RefreshFailure {
+        problem: RefreshProblem::GlabNotAuthenticated {
+            host: "gitlab.com".to_owned(),
+        },
+        since: NOW - 14 * MINUTE,
+    });
+    checks
 }
 
 fn entry(text: &str, kind: DirEntryKind, ignored: bool) -> DirEntry {

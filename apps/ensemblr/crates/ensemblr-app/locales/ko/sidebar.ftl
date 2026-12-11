@@ -2,8 +2,8 @@
 
 # The raised button at the top, and its menu's other two ways to add a Project (Open project… is [`OPEN_PROJECT`]).
 sidebar-new-project = 새 프로젝트
-# Open github project.
-sidebar-open-github-project = GitHub 프로젝트 열기…
+# Open repository: clones from GitHub, GitLab or any git address.
+sidebar-open-hosted-project = 저장소 열기…
 # Quick start.
 sidebar-quick-start = 빠른 시작…
 # The search button's tooltip.
@@ -87,12 +87,21 @@ sidebar-mark-name-finished = 완료 · 읽지 않음
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.
 # Same as English.
 sidebar-session-failed = { $session }: { $said }
-# Where a Workspace's branch and pull request stand, in words.
-sidebar-git-name-number = 풀 리퀘스트 #{ $number }
-# What a Workspace's pull request is called before its number is known.
-sidebar-git-name-pull-request = 풀 리퀘스트
-# Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = 아직 풀 리퀘스트 없음
+# Where a Workspace's branch and pull request stand, in words. $forge is `github`, `gitlab` or `other`: a merge request on GitLab, a pull request elsewhere. $number is its number.
+sidebar-git-name-number = { $forge ->
+    [gitlab] 병합 요청 !{ $number }
+   *[other] 풀 리퀘스트 #{ $number }
+}
+# What a Workspace's pull request is called before its number is known. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] 병합 요청
+   *[other] 풀 리퀘스트
+}
+# Where a Workspace's branch and pull request stand, in words. Case: branch. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-branch = { $forge ->
+    [gitlab] 아직 병합 요청 없음
+   *[other] 아직 풀 리퀘스트 없음
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · 초안
 # Where a Workspace's branch and pull request stand, in words.
@@ -175,3 +184,4 @@ sidebar-running-script-port = { $script } 실행 중(:{ $port })
 sidebar-running-script = { $script } 실행 중
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $shell }에서 { $command } 실행 중
+

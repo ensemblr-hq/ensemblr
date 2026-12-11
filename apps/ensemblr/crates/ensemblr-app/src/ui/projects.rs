@@ -1,15 +1,18 @@
 //! The two dialogs behind the wizard's Welcome and Ready, and File's Open
-//! GitHub Project… and Quick Start… (phase 15 §1.6, Builder B): a filtered,
-//! virtualized list of `gh` repositories with a Location and the clone's
-//! log, and a new private repository with its GitHub owner and Parent
-//! folder. Each ends with the Project's first Workspace open. Labels sit
+//! Repository… and Quick Start… (phase 15 §1.6, Builder B; phase 28): a
+//! filtered, virtualized list of the repositories of every forge signed in
+//! (`gh`, `glab`) with an address field, a Location and the clone's log, and
+//! a new private repository with its owner and Parent folder. Each ends with the Project's first Workspace open. Labels sit
 //! above their controls, every control is one height, and a rule crosses
 //! the dialog above the confirm button. Their bodies go in `projects/`,
 //! declared here.
 
-mod github;
+mod forge_dialog;
+mod open_input;
+mod open_project;
 mod owners;
 mod quick_start;
+mod signed_in;
 #[cfg(test)]
 mod tests;
 
@@ -25,7 +28,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
-pub(crate) use github::GithubDialog;
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) use open_input::Source;
+pub(crate) use open_project::OpenProjectDialog;
 pub(crate) use quick_start::QuickStartDialog;
 
 use crate::state::app::AppState;
@@ -33,7 +38,7 @@ use crate::state::prefs::Prefs;
 use crate::strings::commands::chord;
 use crate::strings::setup as words;
 
-/// Both dialogs' width: the shell's medium.
+/// Every dialog's width: the shell's medium.
 const WIDTH: f32 = ensemblr_ui::dialog::Size::Medium.pixels();
 
 /// The dialog's padding, which the rule above the foot crosses: the
@@ -45,8 +50,20 @@ const CONTROL: f32 = 32.;
 
 /// The owners Quick start's scenes and tests pick from.
 #[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn testing_owners() -> ensemblr_client::settings::GhOwners {
+pub(crate) fn testing_owners() -> ensemblr_client::settings::ForgeOwners {
     owners::testing::owners(Some("ensemblr-hq"))
+}
+
+/// A self-managed GitLab host's owners, for the scene with every forge in.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn testing_self_managed_owners() -> ensemblr_client::settings::ForgeOwners {
+    owners::testing::self_managed_owners()
+}
+
+/// The GitLab groups Quick start's scenes and tests pick from.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn testing_gitlab_owners() -> ensemblr_client::settings::ForgeOwners {
+    owners::testing::gitlab_owners(Some("acme/platform"))
 }
 
 /// What a dialog asked the daemon for, as it stands.
@@ -60,26 +77,26 @@ pub(crate) enum Loaded<T> {
     Failed(String),
 }
 
-/// Opens the GitHub repositories dialog.
-pub(crate) fn open_github(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    show_github(app, window, cx);
+/// Opens the Open repository dialog.
+pub(crate) fn open_project(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    show_open_project(app, window, cx);
 }
 
 /// Opens it and answers its view, for the scenes to feed.
-pub(crate) fn show_github(
+pub(crate) fn show_open_project(
     app: &Entity<AppState>,
     window: &mut Window,
     cx: &mut App,
-) -> Entity<GithubDialog> {
+) -> Entity<OpenProjectDialog> {
     show(
         app,
         (
-            GithubDialog::new,
-            GithubDialog::foot,
-            GithubDialog::closed,
-            GithubDialog::field,
+            OpenProjectDialog::new,
+            OpenProjectDialog::foot,
+            OpenProjectDialog::closed,
+            OpenProjectDialog::field,
         ),
-        words::GITHUB_TITLE.get(),
+        crate::strings::settings::OPEN_TITLE.get(),
         window,
         cx,
     )

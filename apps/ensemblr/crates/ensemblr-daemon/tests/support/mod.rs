@@ -29,11 +29,15 @@ use tempfile::TempDir;
 // Phase 6: each part's own helpers, so their patches don't touch the same
 // lines. B the Sessions' (a daemon on the fake, its journal), C the
 // timeline's and the feeds'.
+pub(crate) mod gitlab;
 pub(crate) mod sessions;
 pub(crate) mod timeline;
 
 /// The fake `gh`.
 const FAKE_GH: &str = include_str!("fake-gh");
+
+/// The fake `glab`.
+const FAKE_GLAB: &str = include_str!("fake-glab");
 
 /// The login the fake `gh` is signed in as.
 pub(crate) const LOGIN: &str = "octocat";
@@ -66,6 +70,8 @@ pub(crate) struct Fixture {
     pub(crate) root: PathBuf,
     /// The fake `gh`'s state.
     pub(crate) gh: PathBuf,
+    /// The fake `glab`'s state.
+    pub(crate) glab: PathBuf,
     /// One line per setup run.
     pub(crate) setup_log: PathBuf,
     /// The environment of the last setup run.
@@ -87,11 +93,13 @@ impl Fixture {
             seed: top.join("seed"),
             root: top.join("src/demo"),
             gh: top.join("gh"),
+            glab: top.join("glab"),
             setup_log: top.join("setup.log"),
             env_dump: top.join("setup.env"),
             temp,
         };
         fixture.write_gh();
+        fixture.write_glab();
         fs::create_dir_all(&fixture.origin).unwrap();
         git(
             &fixture.origin,
@@ -160,6 +168,64 @@ impl Fixture {
         fs::write(self.gh.join("login"), format!("{LOGIN}\n")).unwrap();
     }
 
+    /// Puts the fake `glab` first on the `PATH` beside the fake `gh`, with a
+    /// state folder of its own. `new` calls it; calling it again resets
+    /// nothing but the program.
+    pub(crate) fn write_glab(&self) {
+        let bin = self.temp.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&self.glab).unwrap();
+        let glab = bin.join("glab");
+        fs::write(&glab, FAKE_GLAB).unwrap();
+        fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The files that make the fake `gh` or `glab` answer `method` `path`
+    /// with `status`, an optional `ETag` and `body` (`api/<METHOD>/<path>`
+    /// with `/` as `_`, and without a query string).
+    pub(crate) fn api_files(
+        &self,
+        forge: ensemblr_core::forge::Forge,
+        method: &str,
+        path: &str,
+        status: u16,
+        etag: Option<&str>,
+        body: &str,
+    ) -> Vec<(PathBuf, String)> {
+        let state = match forge {
+            ensemblr_core::forge::Forge::Github => &self.gh,
+            ensemblr_core::forge::Forge::Gitlab => &self.glab,
+        };
+        let name = path.split('?').next().unwrap_or_default().replace('/', "_");
+        let directory = state.join("api").join(method);
+        let file = |extension: &str| {
+            directory.join(format!("{}.{extension}", name.trim_start_matches('_')))
+        };
+        let mut files = vec![
+            (file("json"), body.to_owned()),
+            (file("status"), status.to_string()),
+        ];
+        files.extend(etag.map(|etag| (file("etag"), etag.to_owned())));
+        files
+    }
+
+    /// Makes the fake `gh` or `glab` answer `method` `path` as
+    /// [`Self::api_files`] says.
+    pub(crate) fn write_api(
+        &self,
+        forge: ensemblr_core::forge::Forge,
+        method: &str,
+        path: &str,
+        status: u16,
+        etag: Option<&str>,
+        body: &str,
+    ) {
+        for (file, contents) in self.api_files(forge, method, path, status, etag, body) {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, contents).unwrap();
+        }
+    }
+
     /// Writes the seed's `.ensemblr/settings.toml`: the setup script, then
     /// `more`.
     pub(crate) fn write_settings(&self, more: &str) {
@@ -191,6 +257,7 @@ impl Fixture {
         Config {
             path,
             gh: bin.join("gh"),
+            glab: bin.join("glab"),
             git_env: GIT_ENV
                 .iter()
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
@@ -422,5 +489,17 @@ pub(crate) async fn setup_done(daemon: &InProcess, workspace: WorkspaceId) -> Se
             Some(setup) => return setup,
             None => panic!("no Workspace {workspace}"),
         }
+    }
+}
+
+/// A scripted change for tests on tokio's paused clock: sleeps `after` on it,
+/// then writes each of `edits`' files (their folders must exist). Run it with
+/// `tokio::spawn` and move the clock with `tokio::time::advance`; the fake
+/// CLIs read their state files whenever they are called, so the change is
+/// what the next call sees.
+pub(crate) async fn swap_at(after: Duration, edits: Vec<(PathBuf, String)>) {
+    tokio::time::sleep(after).await;
+    for (file, contents) in edits {
+        fs::write(file, contents).unwrap();
     }
 }

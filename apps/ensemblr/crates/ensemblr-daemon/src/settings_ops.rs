@@ -182,6 +182,17 @@ async fn tool_requests(
             remote,
             launch,
         } => open_in::open_remote(shared, target, remote, launch).await,
+        _ => project_requests(shared, request).await,
+    }
+}
+
+/// The new-Project requests: the owners and repositories each forge lists, their avatars and creating a Project.
+async fn project_requests(
+    shared: &Arc<Shared>,
+    request: SettingsRequest,
+) -> Result<Response, Failure> {
+    match request {
+        // shortcut: ListGhOwners, ListGhRepositories and GhAvatar stay until the app opens projects through ListForge*, then delete them with their responses and client methods
         SettingsRequest::ListGhOwners => quick_start::owners(shared).await,
         SettingsRequest::ListGhRepositories { owner } => {
             quick_start::repositories(shared, owner).await
@@ -190,7 +201,29 @@ async fn tool_requests(
             name,
             parent,
             owner,
-        } => quick_start::create(shared, name, parent, owner).await,
+            forge,
+        } => quick_start::create(shared, name, parent, owner, forge).await,
+        SettingsRequest::ListForgeOwners {
+            forge: ensemblr_core::forge::Forge::Gitlab,
+            host,
+        } => quick_start::forge_owners(shared, host).await,
+        SettingsRequest::ListForgeOwners {
+            forge: ensemblr_core::forge::Forge::Github,
+            ..
+        } => quick_start::github_forge_owners(shared).await,
+        SettingsRequest::ListForgeRepositories {
+            forge: ensemblr_core::forge::Forge::Gitlab,
+            host,
+            owner,
+        } => quick_start::forge_repositories(shared, host, owner).await,
+        SettingsRequest::ListForgeRepositories {
+            forge: ensemblr_core::forge::Forge::Github,
+            owner,
+            ..
+        } => quick_start::github_forge_repositories(shared, owner).await,
+        SettingsRequest::ForgeAvatar { forge, host, owner } => {
+            avatars::forge_avatar(shared, forge, host, owner).await
+        }
         SettingsRequest::GhAvatar { owner } => avatars::avatar(shared, owner).await,
         _ => Err(Failure::Unsupported),
     }

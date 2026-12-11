@@ -7,13 +7,13 @@
 use std::future::Future;
 use std::time::Duration;
 
-use ensemblr_client::{Client, ClientError, Feed, FeedEvent};
+use ensemblr_client::{ChecksWant, Client, ClientError, Feed, FeedEvent};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::{Follows, ReviewState};
+use super::{ChecksFollow, Follows, ReviewState, current_want};
 use crate::model::review::files::PAGE;
 use crate::runtime::Io;
 
@@ -115,22 +115,47 @@ impl ReviewState {
         ));
     }
 
-    /// Follows `workspace`'s Checks tab while `shows`, and stops otherwise:
-    /// GitHub is asked only while someone looks.
+    /// Follows `workspace`'s Checks feed, carrying `want`. A feed followed
+    /// already is told of a changed want instead of being opened again.
     pub(super) fn follow_checks(
         &mut self,
         workspace: WorkspaceId,
-        shows: bool,
+        want: ChecksWant,
         cx: &mut Context<'_, Self>,
     ) {
-        self.follow_while(
-            workspace,
-            shows,
-            |follows| &mut follows.checks,
-            move |client| async move { client.subscribe_checks(workspace).await },
+        let Some((client, io)) = self.wire(workspace, cx) else {
+            return;
+        };
+        if let Some(follow) = &self.follows.checks {
+            if follow.current() == want {
+                return;
+            }
+            if let Ok(mut shared) = follow.want.lock() {
+                *shared = want;
+            }
+            drop(io.run(async move {
+                if let Err(error) = client.set_checks_want(workspace, want).await {
+                    tracing::debug!(%error, "the daemon didn't take the Checks want");
+                }
+            }));
+            return;
+        }
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(want));
+        let opening = shared.clone();
+        let task = follow(
+            &io,
+            client,
+            move |client| {
+                let want = current_want(&opening);
+                async move { client.subscribe_checks(workspace, want).await }
+            },
             ReviewState::receive_checks,
             cx,
         );
+        self.follows.checks = Some(ChecksFollow {
+            want: shared,
+            _task: task,
+        });
     }
 
     /// Follows `workspace`'s files while All files `shows`, and stops

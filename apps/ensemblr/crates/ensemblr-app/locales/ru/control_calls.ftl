@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = Пространство переме�
 control-calls-set-workspace-status-attempt = переместить пространство на доске
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = Выполняется merge pull request
+control-calls-merge-pull-request-pending = Выполняется merge pull request или запроса на слияние
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = Merge pull request выполнен
+control-calls-merge-pull-request-done = Merge pull request или запроса на слияние выполнен
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = выполнить merge pull request
+control-calls-merge-pull-request-attempt = выполнить merge pull request или запроса на слияние
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = Чтение статуса пространства
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = Статус отмены неизв
 control-calls-cancellation-requested = Отмена задания запрошена
 
 # A pull request merge that was queued.
-control-calls-merge-queued = Merge pull request поставлен в очередь
+control-calls-merge-queued = Merge pull request или запроса на слияние поставлен в очередь
 
 # A job that failed.
 control-calls-job-failed = Задание завершилось сбоем

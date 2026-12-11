@@ -1,5 +1,6 @@
-//! What the wizard's GitHub dialogs list (phase 15 §1.6).
+//! What the wizard's forge dialogs list (phase 15 §1.6; GitLab's, phase 27).
 
+use ensemblr_core::forge::Forge;
 use serde::{Deserialize, Serialize};
 
 /// Whose an owner is.
@@ -43,6 +44,63 @@ pub struct GhRepo {
     /// It is private.
     pub private: bool,
     /// When it was last updated, as GitHub writes it.
+    pub updated_at: Option<String>,
+}
+
+/// Where a new Project is published, or which forge a list is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeTarget {
+    /// Which forge.
+    pub forge: Forge,
+    /// Its host: `github.com`, `gitlab.com` or a self-managed host.
+    pub host: String,
+}
+
+/// Whose a forge owner is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForgeOwnerKind {
+    /// The signed-in user's own namespace.
+    User,
+    /// A group (GitLab) the user belongs to.
+    Group,
+}
+
+/// A namespace a project can be created under on a forge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeOwner {
+    /// Its full path: the username, or a group's `group/sub`.
+    pub path: String,
+    /// The name it shows.
+    pub name: String,
+    /// Whose.
+    pub kind: ForgeOwnerKind,
+    /// Why it can't take a project, when it can't.
+    pub blocked: Option<OwnerBlock>,
+}
+
+/// How visible a project is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForgeVisibility {
+    /// Members only.
+    Private,
+    /// Everyone signed in to the host (GitLab).
+    Internal,
+    /// Everyone.
+    Public,
+}
+
+/// A project to open, on any forge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeRepoInfo {
+    /// Its full path, `group/sub/project`.
+    pub path: String,
+    /// Its description.
+    pub description: Option<String>,
+    /// How visible it is.
+    pub visibility: ForgeVisibility,
+    /// When it was last updated, as the forge writes it.
     pub updated_at: Option<String>,
 }
 

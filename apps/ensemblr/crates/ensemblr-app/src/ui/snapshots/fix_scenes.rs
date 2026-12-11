@@ -15,7 +15,8 @@ use super::settings::on_settings;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
     claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_missing,
-    gh_signed_out, github, harness, missing, not_installed, run, signed_out, with,
+    gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, not_installed,
+    run, signed_out, with,
 };
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
@@ -41,6 +42,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-github-three-rows", github_three_rows),
         scene("wizard-github-git-installing", github_git_installing),
         scene("wizard-github-code", github_code),
+        scene("setup-gitlab-install", gitlab_install),
+        scene("setup-gitlab-sign-in-hosts", gitlab_sign_in_hosts),
         scene("settings-diagnostics-fixes", diagnostics_fixes),
         scene("settings-harnesses-sign-in-again", harnesses_sign_in_again),
         scene("settings-harnesses-signing-in", harnesses_signing_in),
@@ -167,9 +170,9 @@ fn harness_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     harness_step(report, &[], chrome, window, cx)
 }
 
-/// The wizard on its GitHub step with `report`.
+/// The wizard on its forge step with `report`.
 fn github_step(report: SetupReport, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    // A Harness is ready, so the wizard's second step is GitHub's alone.
+    // A Harness is ready, so the wizard's second step is the forge step.
     let runs = report.runs.clone();
     let report = with(
         report,
@@ -198,6 +201,30 @@ fn github_three_rows(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
 fn github_git_installing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let runs = vec![run(Program::Git, FixKind::Install, RunState::Running)];
     nothing_on_github(false, runs, chrome, window, cx)
+}
+
+/// `glab` missing and no forge ready: Install through Homebrew and the link.
+fn gitlab_install(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let rows = gitlab(
+        CheckState::Passed,
+        glab_missing(),
+        glab_signed_out(&[]),
+        (true, &[]),
+    );
+    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
+}
+
+/// GitLab chosen, `glab` installed and signed in to neither of two hosts:
+/// a Run in a terminal and a command to copy for each.
+fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let hosts = ["gitlab.com", "git.acme.dev"];
+    let rows = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        glab_signed_out(&hosts),
+        (false, &hosts),
+    );
+    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
 }
 
 /// The GitHub step with git and `gh` missing and GitHub signed out.

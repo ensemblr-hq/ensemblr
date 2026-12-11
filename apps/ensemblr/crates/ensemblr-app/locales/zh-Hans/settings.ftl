@@ -25,8 +25,8 @@ settings-command-open-in-menu = 打开方式…
 settings-command-open-in-target = 打开方式
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = 复制路径
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = 打开 GitHub 项目…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = 打开仓库…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = 快速开始…
 
@@ -77,7 +77,12 @@ settings-failure-preview-stale = 设置在预览后发生变化。请重新预�
 # $count is the number of conflicts.
 settings-failure-merge-conflicted = 合并有 { $count } 处冲突，两个文件都未修改。请手动解决。
 settings-failure-root-settings-staged = 项目的 settings.toml 包含已暂存或冲突的变更，未执行恢复。
-settings-failure-publish-failed = GitHub 未能创建仓库，因此未创建任何内容。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub 未能创建仓库，因此未创建任何内容。
+    [gitlab] GitLab 未能创建仓库，因此未创建任何内容。
+   *[other] 托管服务未能创建仓库，因此未创建任何内容。
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr 无权写入 { $path }。
@@ -96,7 +101,51 @@ settings-root-forbidden = 该文件夹属于 Ensemblr 0.2 或 Concierge。请选
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = 项目暂时保留在本机：尚未安装 gh。
 settings-notice-publish-gh-signed-out = 项目暂时保留在本机：gh 尚未登录。
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = 项目暂时保留在本机：尚未安装 glab。
+settings-notice-publish-glab-signed-out = 项目暂时保留在本机：glab 尚未登录。
 settings-notice-publish-owner-refused = 项目暂时保留在本机：该所有者不接受新仓库。
-settings-notice-publish-failed = 项目暂时保留在本机：GitHub 拒绝创建仓库。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] 项目暂时保留在本机：GitHub 拒绝创建仓库。
+    [gitlab] 项目暂时保留在本机：未能完成向 GitLab 的发布。仓库可能已在那里创建，请先检查再重试。
+   *[other] 项目暂时保留在本机：托管服务拒绝创建仓库。
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = 新根目录的 repos 文件夹中有 { $count } 个仓库尚未添加为项目。请使用「打开项目…」添加。
+# Open repository's title.
+settings-open-title = 打开仓库
+# The label above its address field.
+settings-open-address = 仓库地址
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = 搜索仓库，或粘贴地址
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = 你的仓库
+# What the list says while the forges answer.
+settings-open-loading = 正在加载你的仓库…
+# What the list says when nothing matches the address.
+settings-open-no-results = 没有匹配的仓库。粘贴地址即可克隆。
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = 内部
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = 请用 gh 或 glab 登录以列出你的仓库。你仍可粘贴地址来克隆。
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = 所有者
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] 正在向 GitLab 查询你的群组…
+   *[github] 正在向 GitHub 查询你的账户…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = 仅限这台电脑
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = 用 gh 或 glab 登录后，快速开始也能发布该项目。
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path }（你）

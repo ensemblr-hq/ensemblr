@@ -104,8 +104,34 @@ const UNVOUCHED: RefuseReason = RefuseReason::Unvouched;
 /// of [`moments`] answers.
 type Row = (&'static str, Value, bool, [Expect; 5]);
 
-#[expect(clippy::too_many_lines, reason = "the table is data, a row per call")]
+/// All rows of the gate table.
+///
+/// # Returns
+///
+/// The first half followed by the second.
 fn rows() -> Vec<Row> {
+    let mut rows = rows_first_half();
+    rows.extend(rows_second_half());
+    rows
+}
+
+/// The first half of the gate table.
+///
+/// # Returns
+///
+/// The rows from the reads up to the split.
+fn rows_first_half() -> Vec<Row> {
+    let mut rows = rows_first_half_head();
+    rows.extend(rows_first_half_tail());
+    rows
+}
+
+/// The first part of `rows_first_half`.
+///
+/// # Returns
+///
+/// Its leading rows.
+fn rows_first_half_head() -> Vec<Row> {
     vec![
         ("Read", json!({"file_path": "a.rs"}), false, [Pass; 5]),
         ("Grep", json!({"pattern": "x"}), false, [Pass; 5]),
@@ -150,9 +176,49 @@ fn rows() -> Vec<Row> {
             false,
             [Pass, Refuse(PLAN), Refuse(READ), Pass, Refuse(PLAN)],
         ),
+    ]
+}
+
+/// The last part of `rows_first_half`.
+///
+/// # Returns
+///
+/// Its trailing rows.
+fn rows_first_half_tail() -> Vec<Row> {
+    vec![
         (
             "Bash",
             json!({"command": "git push --force"}),
+            false,
+            [
+                Pass,
+                Refuse(PLAN),
+                Refuse(READ),
+                Refuse(RefuseReason::AfkHistory),
+                Refuse(PLAN),
+            ],
+        ),
+        (
+            "Bash",
+            json!({"command": "glab mr view 12 --comments"}),
+            false,
+            [Pass; 5],
+        ),
+        (
+            "Bash",
+            json!({"command": "glab variable list"}),
+            false,
+            [
+                Pass,
+                Refuse(PLAN),
+                Refuse(READ),
+                Refuse(RefuseReason::AfkHistory),
+                Refuse(PLAN),
+            ],
+        ),
+        (
+            "Bash",
+            json!({"command": "glab mr merge 12 --squash"}),
             false,
             [
                 Pass,
@@ -206,6 +272,27 @@ fn rows() -> Vec<Row> {
                 Refuse(RefuseReason::Descendant),
             ],
         ),
+    ]
+}
+
+/// The second half of the gate table.
+///
+/// # Returns
+///
+/// The rows after the split.
+fn rows_second_half() -> Vec<Row> {
+    let mut rows = rows_second_half_head();
+    rows.extend(rows_second_half_tail());
+    rows
+}
+
+/// The first part of `rows_second_half`.
+///
+/// # Returns
+///
+/// Its leading rows.
+fn rows_second_half_head() -> Vec<Row> {
+    vec![
         (
             "ExitPlanMode",
             json!({"plan": "# Parser\n\n1. Lex."}),
@@ -266,6 +353,16 @@ fn rows() -> Vec<Row> {
                 Refuse(UNVOUCHED),
             ],
         ),
+    ]
+}
+
+/// The last part of `rows_second_half`.
+///
+/// # Returns
+///
+/// Its trailing rows.
+fn rows_second_half_tail() -> Vec<Row> {
+    vec![
         (
             "mcp__docs__search",
             json!({}),
@@ -287,6 +384,30 @@ fn rows() -> Vec<Row> {
                 Refuse(UNVOUCHED),
                 Refuse(UNVOUCHED),
                 Refuse(RefuseReason::AfkHistory),
+                Refuse(UNVOUCHED),
+            ],
+        ),
+        (
+            "mcp__gitlab__accept_merge_request",
+            json!({}),
+            false,
+            [
+                Pass,
+                Refuse(UNVOUCHED),
+                Refuse(UNVOUCHED),
+                Refuse(RefuseReason::AfkHistory),
+                Refuse(UNVOUCHED),
+            ],
+        ),
+        (
+            "mcp__gitlab__list_merge_requests",
+            json!({}),
+            false,
+            [
+                Pass,
+                Refuse(UNVOUCHED),
+                Refuse(UNVOUCHED),
+                Pass,
                 Refuse(UNVOUCHED),
             ],
         ),

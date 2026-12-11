@@ -28,6 +28,7 @@ pub(crate) mod failures;
 pub(crate) mod fixes;
 pub(crate) mod fleet;
 pub(crate) mod folders;
+pub(crate) mod forge;
 pub(crate) mod integrations;
 pub(crate) mod moving;
 pub(crate) mod notices;

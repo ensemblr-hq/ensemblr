@@ -25,6 +25,22 @@ review-dialogs-delete-comment-body = Οι απαντήσεις του διαγρ
 # How.
 review-dialogs-method = Μέθοδος
 
+# The merge dialog's Method row on GitLab: the project's merge method, which no per-merge choice changes. $method is merge-commit, semi-linear (a merge commit, only after a rebase) or fast-forward.
+review-dialogs-gitlab-method = { $method ->
+    [merge-commit] Merge commit
+    [semi-linear] Merge commit, με rebase πρώτα
+   *[fast-forward] Fast-forward
+}
+
+# The merge dialog's squash toggle (GitLab): squash the commits into one.
+review-dialogs-squash = Squash των commits
+
+# Beside the squash toggle when the project's settings make it always squash.
+review-dialogs-squash-always = Αυτό το αποθετήριο κάνει πάντα squash.
+
+# Beside the squash toggle when the project's settings never allow a squash.
+review-dialogs-squash-never = Αυτό το αποθετήριο δεν κάνει squash.
+
 # The card's step.
 review-dialogs-card-done = Η κάρτα μετακινείται στο Done.
 
@@ -45,7 +61,11 @@ review-dialogs-merging = Merge σε εξέλιξη…
 review-dialogs-discarding = Απόρριψη…
 
 # The summary is on its way.
-review-dialogs-preparing = Ρωτάμε το GitHub τι θα κάνει ένα merge…
+review-dialogs-preparing = Ρωτάμε { $forge ->
+    [github] το GitHub
+    [gitlab] το GitLab
+   *[other] την πλατφόρμα
+} τι θα κάνει ένα merge…
 
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = Δεν ήταν δυνατή η απόρριψη των αλλαγών
@@ -60,7 +80,10 @@ review-dialogs-merge-failed-line = Δεν ήταν δυνατή η προετο�
 review-dialogs-stale = Τα αρχεία άλλαξαν από τότε που άνοιξε αυτό. Δείτε τι κάνει τώρα η απόρριψη.
 
 # The merge dialog's title. $number is the pull request's number.
-review-dialogs-merge-title = Merge του pull request #{ $number }
+review-dialogs-merge-title = { $forge ->
+    [gitlab] Merge του MR !{ $number }
+   *[other] Merge του pull request #{ $number }
+}
 
 # A merge method in the dialog: squash the commits into one.
 # Same as English.
@@ -99,7 +122,11 @@ review-dialogs-blocker-checks-pending = { $count ->
 }
 
 # Why a pull request can't merge: it conflicts with its base.
-review-dialogs-blocker-conflicts = Συγκρούεται με τη βάση του· το GitHub δεν θα κάνει merge.
+review-dialogs-blocker-conflicts = Συγκρούεται με { $forge ->
+    [gitlab] τον κλάδο-στόχο του· το GitLab δεν θα κάνει merge.
+    [github] τη βάση του· το GitHub δεν θα κάνει merge.
+   *[other] τη βάση του· η πλατφόρμα δεν θα κάνει merge.
+}
 
 # Why a pull request can't merge: it isn't open.
 review-dialogs-blocker-not-open = Δεν είναι ανοιχτό.
@@ -135,10 +162,16 @@ review-dialogs-archive-yes = Ο χώρος εργασίας αρχειοθετε
 review-dialogs-archive-no = Ο χώρος εργασίας μένει ανοιχτός.
 
 # A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = Το pull request #{ $number } μπήκε στην ουρά merge. Τα υπόλοιπα ακολουθούν μόλις γίνει το merge.
+review-dialogs-merged-queued = { $forge ->
+    [gitlab] Το αίτημα συγχώνευσης !{ $number } μπήκε στο merge train. Τα υπόλοιπα ακολουθούν μόλις γίνει το merge.
+   *[other] Το pull request #{ $number } μπήκε στην ουρά merge. Τα υπόλοιπα ακολουθούν μόλις γίνει το merge.
+}
 
 # The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
-review-dialogs-merged = Έγινε merge του #{ $number }.
+review-dialogs-merged = { $forge ->
+    [gitlab] Έγινε merge του !{ $number }.
+   *[other] Έγινε merge του #{ $number }.
+}
 
 # A sentence in the post-merge toast: the linked issue was closed.
 review-dialogs-issue-closed = Το ζήτημά του έκλεισε.

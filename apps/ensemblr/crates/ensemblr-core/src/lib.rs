@@ -62,6 +62,7 @@ pub mod failure;
 pub mod fingerprint;
 pub mod fleet;
 pub mod followup;
+pub mod forge;
 mod id;
 pub mod integrations;
 pub mod layers;

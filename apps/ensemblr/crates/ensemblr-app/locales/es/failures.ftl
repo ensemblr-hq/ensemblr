@@ -57,7 +57,7 @@ failures-workspace-busy = Ese espacio de trabajo está ocupado con otra operaci�
 failures-no-live-workspace = Ese espacio de trabajo no tiene árbol de trabajo.
 failures-already-archived = Ese espacio de trabajo ya está archivado.
 failures-not-archived = Ese espacio de trabajo no está archivado.
-failures-not-merged = La PR de ese espacio de trabajo aún no se ha fusionado. No se puede continuar a partir de ella.
+failures-not-merged = La pull request o solicitud de fusión de ese espacio de trabajo aún no se ha fusionado. No se puede continuar a partir de ella.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Si continúas, se sobrescribirán cambios sin commit en { $files }. Crea un commit con ellos o descártalos y continúa de nuevo.
 failures-capture-failed = No se pudieron conservar los cambios del espacio de trabajo. No se eliminó nada.
@@ -81,10 +81,15 @@ failures-not-repository-root = Abre la raíz de la copia de trabajo: { $root }.
 failures-path-exists = { $path } ya existe.
 failures-settings-unparseable = No se pudo interpretar { $path }.
 failures-forbidden-place = { $path } pertenece a Ensemblr 0.2 o a Concierge.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] glab, la CLI de GitLab, no está instalada o falta iniciar sesión.
+   *[other] gh, la CLI de GitHub, no está instalada o falta iniciar sesión.
+}
+failures-forge-cli-failed = { $forge ->
+    [gitlab] La CLI de GitLab falló. Ejecuta glab auth status para ver el motivo.
+   *[other] La CLI de GitHub falló. Ejecuta gh auth status para ver el motivo.
+}
 
-# Toast: git, GitHub, branches and names.
-failures-gh-unavailable = gh, la CLI de GitHub, no está instalada o falta iniciar sesión.
-failures-gh-failed = La CLI de GitHub falló. Ejecuta gh auth status para ver el motivo.
 failures-git-failed = git falló. Consulta su salida en el registro del servicio en segundo plano.
 failures-branch-not-found = La rama { $branch } no existe.
 failures-branch-checked-out-workspace = { $branch } está activa en otro espacio de trabajo.
@@ -94,8 +99,8 @@ failures-branch-exists = Ya existe una rama llamada { $branch }.
 failures-branch-pinned = { $branch } se creó fuera de este espacio de trabajo y conserva su nombre.
 failures-invalid-branch-name = { $branch } no es un nombre de rama válido.
 failures-base-branch-missing = El proyecto no tiene una rama base desde la que empezar.
-failures-pull-request-not-found = La pull request n.º { $number } no existe.
-failures-pull-request-from-fork = La pull request n.º { $number } proviene de un fork y un espacio de trabajo no puede adoptarla.
+failures-pull-request-not-found = La pull request o solicitud de fusión n.º { $number } no existe.
+failures-pull-request-from-fork = La pull request o solicitud de fusión n.º { $number } proviene de un fork y un espacio de trabajo no puede adoptarla.
 failures-issue-not-found = La incidencia n.º { $number } no existe.
 failures-not-nameable = Como le pusiste nombre a ese espacio de trabajo, los agentes no lo cambian.
 

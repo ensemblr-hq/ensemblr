@@ -397,6 +397,13 @@ pub enum TrackerSource {
         /// The repository asked, `owner/name`, once known.
         repo: Option<String>,
     },
+    /// A Project's GitLab project's open issues without an assignee.
+    Gitlab {
+        /// The Project.
+        project: ProjectId,
+        /// The project asked, `host/path`, once known.
+        repo: Option<String>,
+    },
 }
 
 /// Where a source stands.
@@ -416,7 +423,7 @@ pub struct SourceFreshness {
 
 /// Why a source couldn't be read. Sources that fail alike fold into one
 /// banner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum SourceProblem {
     /// `gh` isn't installed.
@@ -427,6 +434,18 @@ pub enum SourceProblem {
     GhRateLimited,
     /// `gh` failed otherwise.
     GhFailed,
+    /// `glab` isn't installed.
+    GlabMissing,
+    /// `glab` isn't signed in to the repository's host.
+    GlabNotAuthenticated {
+        /// The GitLab host that needs a sign-in.
+        #[serde(default)]
+        host: String,
+    },
+    /// The GitLab host limits the requests.
+    GlabRateLimited,
+    /// `glab` failed otherwise.
+    GlabFailed,
     /// A Linear account's problem.
     Linear {
         /// It.

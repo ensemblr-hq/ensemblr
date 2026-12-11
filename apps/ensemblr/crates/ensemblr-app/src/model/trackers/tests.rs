@@ -291,8 +291,8 @@ fn source(
         },
         fetched_at,
         refreshing: false,
+        failure_since: failure.as_ref().map(|_| 5),
         failure,
-        failure_since: failure.map(|_| 5),
     }
 }
 
@@ -305,7 +305,9 @@ fn sources_failing_alike_fold_into_one_banner_and_the_stamp_is_the_oldest_answer
         source(4, Some(40), Some(SourceProblem::GhRateLimited)),
     ];
     let name = |source: &TrackerSource| match source {
-        TrackerSource::Github { repo, .. } => repo.clone().unwrap_or_default(),
+        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
+            repo.clone().unwrap_or_default()
+        }
         TrackerSource::Linear { account } => account.to_string(),
     };
     let folded = banners(&freshness, name);
@@ -446,4 +448,34 @@ fn dropping_an_issue_creates_directly_only_with_a_matching_facet_or_a_sole_taker
         Some(first)
     );
     assert_eq!(super::drop_repository(&[], Some(facet)), None);
+}
+
+#[test]
+fn a_gitlab_source_that_answered_shows_no_banner_and_its_failures_fold_by_glab_problem() {
+    let gitlab = |project: u128, failure: Option<SourceProblem>| SourceFreshness {
+        source: TrackerSource::Gitlab {
+            project: project_id(project),
+            repo: Some(format!("gitlab.com/g/p{project}")),
+        },
+        fetched_at: Some(1),
+        refreshing: false,
+        failure_since: failure.as_ref().map(|_| 5),
+        failure,
+    };
+    let name = |source: &TrackerSource| match source {
+        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
+            repo.clone().unwrap_or_default()
+        }
+        TrackerSource::Linear { account } => account.to_string(),
+    };
+    assert_eq!(banners(&[gitlab(1, None)], name), Vec::new());
+    let folded = banners(
+        &[
+            gitlab(1, Some(SourceProblem::GlabMissing)),
+            gitlab(2, Some(SourceProblem::GlabMissing)),
+        ],
+        name,
+    );
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0].sources.len(), 2);
 }

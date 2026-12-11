@@ -115,7 +115,7 @@ fn line(check: &Check, cx: &App) -> String {
             .map(words::fact)
             .collect::<Vec<_>>()
             .join(" · "),
-        CheckState::Passed => words::passed(check.id).to_owned(),
+        CheckState::Passed => words::passed(check.id),
     }
 }
 
@@ -155,8 +155,8 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, own: bool, cx: &App) -> Any
 
 /// [`check_row`] without its own Check again: for a page whose footer
 /// checks every row at once, as the wizard's does.
-pub(crate) fn check_row_in_step(check: &Check, own: bool, cx: &App) -> AnyElement {
-    row(check, false, false, own, cx)
+pub(crate) fn check_row_in_step(check: &Check, dimmed: bool, own: bool, cx: &App) -> AnyElement {
+    row(check, dimmed, false, own, cx)
 }
 
 /// One check's row: its mark, name, state pill, Check again and what to do

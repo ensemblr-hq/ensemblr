@@ -18,14 +18,23 @@ review-said-pushed = 브랜치를 푸시했어요.
 # A toast: the agent was asked to commit and push.
 review-said-asked-commit-and-push = 에이전트에게 커밋하고 푸시하도록 요청했어요.
 
-# A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = 에이전트에게 풀 리퀘스트 초안을 만들도록 요청했어요.
+# A toast: the agent was asked to open a draft pull request. $forge is github, gitlab or other.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] 에이전트에게 병합 요청 초안을 만들도록 요청했어요.
+   *[other] 에이전트에게 풀 리퀘스트 초안을 만들도록 요청했어요.
+}
 
-# A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = 에이전트에게 풀 리퀘스트를 열도록 요청했어요.
+# A toast: the agent was asked to open the pull request. $forge is github, gitlab or other.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] 에이전트에게 병합 요청을 열도록 요청했어요.
+   *[other] 에이전트에게 풀 리퀘스트를 열도록 요청했어요.
+}
 
-# A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = 에이전트에게 풀 리퀘스트를 업데이트하도록 요청했어요.
+# A toast: the agent was asked to update the pull request. $forge is github, gitlab or other.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] 에이전트에게 병합 요청을 업데이트하도록 요청했어요.
+   *[other] 에이전트에게 풀 리퀘스트를 업데이트하도록 요청했어요.
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = 에이전트에게 충돌을 해결하도록 요청했어요.

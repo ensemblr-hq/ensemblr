@@ -14,7 +14,7 @@ use ensemblr_core::review::pr::github_thread_document;
 use ensemblr_protocol::{DocumentSelection, Failure, ReviewFailure};
 
 use super::positions;
-use crate::review::{changes, github};
+use crate::review::{changes, forge};
 use crate::shared::Shared;
 
 /// The documents `selection` makes, and how many there were when more
@@ -43,7 +43,7 @@ pub(super) async fn render(
             Ok((documents, None))
         }
         DocumentSelection::Github { urls } => {
-            let threads = github::threads(shared, workspace).threads;
+            let threads = forge::threads(shared, workspace).threads;
             let documents = urls
                 .iter()
                 .filter_map(|url| {
@@ -89,7 +89,7 @@ fn unresolved(shared: &Shared, workspace: WorkspaceId) -> (Vec<Document>, Option
             })
             .collect()
     });
-    let theirs = github::threads(shared, workspace)
+    let theirs = forge::threads(shared, workspace)
         .threads
         .into_iter()
         .filter(|thread| !thread.resolved)

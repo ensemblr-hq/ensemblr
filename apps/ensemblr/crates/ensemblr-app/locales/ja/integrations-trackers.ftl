@@ -45,14 +45,6 @@ integrations-trackers-updated-stale = 最終取得：{ $ago }
 integrations-trackers-updated-fresh = 更新：{ $ago }
 # One banner: the sources folded, and why they couldn't be read.
 integrations-trackers-banner-sources = { $count }個のソース
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = { $what }を読み取れませんでした。gh がインストールされていません。最後に取得した課題を表示しています。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = { $what }を読み取れませんでした。gh にサインインしていません。最後に取得した課題を表示しています。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = { $what }を読み取れませんでした。GitHub がリクエストを制限しています。しばらくしてからもう一度お試しください。最後に取得した課題を表示しています。
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = { $what }を読み取れませんでした。gh が失敗しました。理由はログに記録されています。最後に取得した課題を表示しています。
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = { $what }を読み取れませんでした。Linear が応答しませんでした。最後に取得した課題を表示しています。
 # A priority's name, Linear's scale.
@@ -66,13 +58,11 @@ integrations-trackers-priority-low = 低
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 優先度なし
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 課題はまだありません。設定で Linear を接続するか、GitHub リポジトリを追加してください。
+integrations-trackers-no-trackers = 課題はまだありません。設定で Linear を接続するか、GitHub または GitLab のリポジトリを追加してください。
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = Linear で開く
-# The card menu's.
-integrations-trackers-open-in-github = GitHub で開く
 # The card menu's.
 integrations-trackers-create-workspace = 課題からワークスペースを作成…
 # The card menu's.
@@ -106,3 +96,37 @@ integrations-trackers-picker-count = { $count ->
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = 課題
+
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] { $what }を読み取れませんでした。glab がインストールされていません。最後に取得した課題を表示しています。
+   *[other] { $what }を読み取れませんでした。gh がインストールされていません。最後に取得した課題を表示しています。
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] { $what }を読み取れませんでした。glab にサインインしていません。最後に取得した課題を表示しています。
+   *[other] { $what }を読み取れませんでした。gh にサインインしていません。最後に取得した課題を表示しています。
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] { $what }を読み取れませんでした。GitLab がリクエストを制限しています。しばらくしてからもう一度お試しください。最後に取得した課題を表示しています。
+   *[other] { $what }を読み取れませんでした。GitHub がリクエストを制限しています。しばらくしてからもう一度お試しください。最後に取得した課題を表示しています。
+}
+
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] { $what }を読み取れませんでした。glab が失敗しました。理由はログに記録されています。最後に取得した課題を表示しています。
+   *[other] { $what }を読み取れませんでした。gh が失敗しました。理由はログに記録されています。最後に取得した課題を表示しています。
+}
+
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] GitLab で開く
+   *[other] GitHub で開く
+}

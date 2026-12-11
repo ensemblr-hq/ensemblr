@@ -80,7 +80,7 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
             Some(copied),
         )
     };
-    let mut command = crate::spawn::command(config, "nice");
+    let mut command = crate::spawn::base_command(config, "nice");
     command
         .arg("-n")
         .arg(run.niceness.to_string())

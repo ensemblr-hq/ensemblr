@@ -23,8 +23,8 @@ notices-forked-from-head = Новая ветка начинается от эт�
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = не удалось получить базовую ветку
-notices-forked-because-diverged = в ветке есть коммиты, которых нет в смерженном PR
-notices-forked-because-replay-conflicted = коммиты после head PR конфликтуют с новой базой
+notices-forked-because-diverged = в ветке есть коммиты, которых нет в смерженном pull request или запросе на слияние
+notices-forked-because-replay-conflicted = коммиты после head запроса конфликтуют с новой базой
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = вы не в сети

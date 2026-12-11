@@ -1,4 +1,4 @@
-//! The Open GitHub Project and Quick start dialogs closed by the user while
+//! The Open repository and Quick start dialogs closed by the user while
 //! their Project is still being made: the Project still gets its first
 //! Workspace, and the dialog that finished doesn't close one opened since.
 //!
@@ -21,7 +21,7 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 
-use super::{GithubDialog, QuickStartDialog, show_github, show_quick_start};
+use super::{OpenProjectDialog, QuickStartDialog, Source, show_open_project, show_quick_start};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
@@ -75,11 +75,11 @@ fn daemon_answering(started: Sender<()>, release: Receiver<()>, fails: bool) -> 
                 "updated_at": null,
             }],
         }}),
-        Some("clone_project" | "create_project") if fails => {
+        Some("clone_project" | "clone_hosted_project" | "create_project") if fails => {
             hold();
             json!({"err": {"code": "unsupported"}})
         }
-        Some("clone_project") => {
+        Some("clone_project" | "clone_hosted_project") => {
             hold();
             json!({"ok": {"type": "project", "project": project()}})
         }
@@ -165,18 +165,21 @@ fn wait_until_window(
     }
 }
 
-/// Opens the GitHub dialog with its one repository selected and clones it.
-fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<GithubDialog> {
-    let view: Rc<RefCell<Option<Entity<GithubDialog>>>> = Rc::default();
+/// Opens the Open repository dialog with its one repository selected and
+/// clones it.
+fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<OpenProjectDialog> {
+    let view: Rc<RefCell<Option<Entity<OpenProjectDialog>>>> = Rc::default();
     let kept = Rc::clone(&view);
     cx.update(|window, cx| {
-        let dialog = show_github(app, window, cx);
+        let dialog = show_open_project(app, window, cx);
         dialog.update(cx, |dialog, cx| {
+            dialog.as_online(vec![Source::github()], cx);
             dialog.receive(
-                vec![ensemblr_client::settings::GhRepo {
-                    name_with_owner: "octocat/hello-world".to_owned(),
+                &Source::github(),
+                vec![ensemblr_client::settings::ForgeRepoInfo {
+                    path: "octocat/hello-world".to_owned(),
                     description: None,
-                    private: false,
+                    visibility: ensemblr_client::settings::ForgeVisibility::Public,
                     updated_at: None,
                 }],
                 cx,
@@ -196,7 +199,7 @@ fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Quick
         let dialog = show_quick_start(app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
         *kept.borrow_mut() = Some(dialog);
@@ -234,7 +237,9 @@ fn a_clone_finishing_after_the_user_closed_its_dialog_still_opens_the_workspace(
 
     let dialog = clone_it(&app, cx);
     held(&seen);
-    user_closes(cx, |window, cx| GithubDialog::closed(&dialog, window, cx));
+    user_closes(cx, |window, cx| {
+        OpenProjectDialog::closed(&dialog, window, cx);
+    });
     // Something else is on top by the time the clone ends.
     cx.update(|window, cx| {
         show_quick_start(&app, window, cx);
@@ -266,7 +271,7 @@ fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
         QuickStartDialog::closed(&dialog, window, cx);
     });
     cx.update(|window, cx| {
-        show_github(&app, window, cx);
+        show_open_project(&app, window, cx);
     });
     assert!(dialog_open(cx));
     release.send(()).expect("the daemon waits");
@@ -301,7 +306,7 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
     );
     cx.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
-            dialog.receive(super::testing_owners(), cx);
+            dialog.receive(&super::testing_owners(), cx);
             dialog.create(window, cx);
         });
     });
@@ -365,6 +370,18 @@ fn closed_clone_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
         assert_eq!(asked["project"], PROJECT);
     }
     cx.run_until_parked();
+    let hosted = fake.requests("clone_hosted_project");
+    assert_eq!(
+        hosted.len(),
+        1,
+        "a listed repository clones by its host and path"
+    );
+    assert!(
+        hosted[0]["host"].is_string() && hosted[0]["repository"].is_string(),
+        "the request carries the host and the path, not an address: {}",
+        hosted[0]
+    );
+    assert_eq!(fake.requests("clone_project"), Vec::<Value>::new());
     assert!(dialog_open(cx), "the dialog opened since stays");
 }
 
@@ -383,7 +400,7 @@ fn closed_create_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
     assert!(!dialog_open(cx), "the user's close closed the dialog");
     assert_eq!(notices(cx), 1, "the user hears the create goes on, once");
     cx.update(|window, cx| {
-        show_github(&app, window, cx);
+        show_open_project(&app, window, cx);
     });
     release.send(()).expect("the daemon waits");
 
@@ -445,7 +462,7 @@ fn escape_on_an_idle_dialog_closes_it_and_says_nothing(cx: &mut TestAppContext) 
 
     for open in [
         |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
-            show_github(app, window, cx);
+            show_open_project(app, window, cx);
         },
         |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
             show_quick_start(app, window, cx);
@@ -474,7 +491,11 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.answered(left, Ok(super::testing_owners()), cx);
+        let github = super::owners::Target {
+            forge: ensemblr_core::forge::Forge::Github,
+            host: "github.com".to_owned(),
+        };
+        dialog.answered(left, 0, &github, Ok(super::testing_owners()), cx);
     });
 
     assert_eq!(
@@ -482,4 +503,122 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
         before,
         "another Environment's owners would pick where the Project is published"
     );
+}
+
+#[gpui::test]
+fn switching_environment_asks_that_environment_for_its_sign_ins(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            left,
+            Ok(super::signed_in::glab_report(&["elsewhere.example"])),
+            cx,
+        );
+    });
+    assert_ne!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["elsewhere.example"],
+        "a report of an Environment no longer picked is dropped"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["git.corp.example"],
+        "the origin machine's GitHub is gone: the Environment only has glab"
+    );
+}
+
+#[gpui::test]
+fn an_owner_list_asked_before_the_groups_were_reordered_is_dropped(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+    let gitlab = super::owners::Target {
+        forge: ensemblr_core::forge::Forge::Gitlab,
+        host: "git.corp.example".to_owned(),
+    };
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
+    });
+    let asked = dialog.read_with(cx, |dialog, _| dialog.generation());
+    let mut both = super::signed_in::glab_report(&["git.corp.example"]);
+    for check in &mut both.checks {
+        check.state = ensemblr_core::setup::CheckState::Passed;
+    }
+    dialog.update(cx, |dialog, cx| dialog.discovered(env, Ok(both), cx));
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["github.com", "git.corp.example"],
+        "GitHub now comes first"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, asked, &gitlab, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.owners_ready()),
+        Vec::<String>::new(),
+        "an answer of an earlier discovery lands under no group"
+    );
+
+    let now = dialog.read_with(cx, |dialog, _| dialog.generation());
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, now, &gitlab, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.owners_ready()),
+        ["git.corp.example"],
+        "a current answer lands under its own host, whatever its index"
+    );
+}
+
+#[gpui::test]
+fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+    });
+    assert!(
+        dialog.read_with(cx, |dialog, _| dialog.is_loading()),
+        "no host is known to be signed out before the checks settle"
+    );
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
+    });
+    assert!(dialog.read_with(cx, |dialog, _| dialog.hosts() == ["git.corp.example"]));
 }

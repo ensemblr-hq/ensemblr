@@ -1,0 +1,137 @@
+//! Which forge a Project is on and how the daemon reaches it (phase 27; ADR
+//! 0239): the forge CLIs' calls and their answers, and the decision itself,
+//! made from the Project's `origin`, the hosts `glab` is signed in to and
+//! the `git.forge` setting. The daemon sends no request to an unknown host
+//! to find out what it runs.
+
+pub(crate) mod api;
+
+use std::path::Path;
+use std::sync::{PoisonError, RwLock};
+
+use ensemblr_core::forge::{self, ForgeRepo, ForgeSetting};
+use ensemblr_core::{ProjectId, layers, project_key};
+
+use crate::glab::GlabHost;
+use crate::settings::LayerData;
+use crate::shared::Shared;
+use crate::state::ProjectEntry;
+
+/// The accounts `glab` is signed in to, as of the last read: which hosts are
+/// GitLab besides gitlab.com.
+#[derive(Debug, Default)]
+pub(crate) struct Hosts {
+    accounts: RwLock<Vec<GlabHost>>,
+    /// Serializes environment adoption so concurrent rechecks await completion.
+    environment_refresh: tokio::sync::Mutex<()>,
+}
+
+impl Hosts {
+    /// The hosts `glab` is signed in to, lowercased.
+    pub(crate) fn gitlab(&self) -> Vec<String> {
+        self.accounts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|account| account.host.to_ascii_lowercase())
+            .collect()
+    }
+
+    /// Returns the last host/account read for diagnostics and per-host setup.
+    /// No credentials are kept in these entries.
+    pub(crate) fn accounts(&self) -> Vec<GlabHost> {
+        self.accounts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replaces the accounts with `accounts`.
+    pub(crate) fn set(&self, accounts: Vec<GlabHost>) {
+        *self
+            .accounts
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = accounts;
+    }
+}
+
+/// Reads the hosts `glab` is signed in to (`glab auth status --all --output
+/// json`, and `GITLAB_HOST`) and keeps them. Called at start, after Setup's
+/// Check again and after a sign-in ends; a `glab` that can't be started
+/// leaves GitLab as gitlab.com only.
+pub(crate) async fn refresh_hosts(shared: &Shared) {
+    let before = shared.review.hosts.gitlab();
+    let accounts = crate::glab::auth_status_hosts(&shared.config).await;
+    tracing::debug!(hosts = accounts.len(), "read glab's signed-in hosts");
+    shared.review.hosts.set(accounts);
+    if shared.review.hosts.gitlab() != before {
+        crate::projects::publish_all(shared);
+    }
+}
+
+/// Reads the login shell's forge variables again (at most once in
+/// [`crate::config::LOGIN_REREAD`]) and then the signed-in hosts: what a
+/// Setup Check again or the end of a sign-in does, since either may have
+/// changed both.
+pub(crate) async fn refresh_environment(shared: &Shared) {
+    let _refresh = shared.review.hosts.environment_refresh.lock().await;
+    crate::spawn::refresh_login_environment(&shared.config).await;
+    refresh_hosts(shared).await;
+}
+
+/// The forge `url`, a remote's address, is on under `setting`: `None` for
+/// a local path, an address with a query, a host that has no forge, and a
+/// path that isn't a repository's. The host of an `https://` address keeps
+/// its port, since that is where a self-managed forge's API answers and how
+/// `glab` names the host.
+pub(crate) fn classify_url(shared: &Shared, url: &str, setting: ForgeSetting) -> Option<ForgeRepo> {
+    let (host, path) = project_key::authority_and_path(url)?;
+    let (forge, host, path) = forge::classify(
+        &format!("{host}/{path}"),
+        setting,
+        &shared.review.hosts.gitlab(),
+    )?;
+    Some(ForgeRepo::new(forge, &host, &path))
+}
+
+/// `project`'s `git.forge` setting: the checkout's committed
+/// `.ensemblr/settings.toml`, the user's personal override, else `auto`.
+pub(crate) fn setting_of(shared: &Shared, project: ProjectId) -> ForgeSetting {
+    let entry = shared.state.records().projects.get(&project).cloned();
+    entry.map_or(ForgeSetting::Auto, |entry| setting_of_entry(shared, &entry))
+}
+
+/// The `git.forge` setting of the Project `entry` holds, which the caller
+/// has already taken out of the records: reading it needs no lock.
+pub(crate) fn setting_of_entry(shared: &Shared, entry: &ProjectEntry) -> ForgeSetting {
+    let data = LayerData {
+        committed: crate::settings::read(&entry.place.path).settings,
+        personal: entry.personal.clone(),
+        config: shared.state.user_config(),
+        project_path: entry.place.path.clone(),
+    };
+    layers::forge(&data.layers()).0
+}
+
+/// `project`'s checkout.
+fn project_root(shared: &Shared, project: ProjectId) -> Option<std::path::PathBuf> {
+    shared
+        .state
+        .records()
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone())
+}
+
+/// `project`'s forge, decided from the checkout's `origin`; `None` when it
+/// has no `origin` or the host has no forge.
+pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
+    let root = project_root(shared, project)?;
+    resolve_at(shared, project, &root)
+}
+
+/// `project`'s forge, from the `origin` of the checkout at `root`.
+fn resolve_at(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
+    let url = crate::projects::origin_url_of(root)?;
+    classify_url(shared, &url, setting_of(shared, project))
+}

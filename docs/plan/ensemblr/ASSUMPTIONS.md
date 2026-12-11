@@ -3688,3 +3688,395 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** A bulk edit can make the next read run a full sync. Once a follower's write list reaches its cap, further writes still invalidate the list, and the next visible refresh fetches the open detail.
 - **How to undo:** Change the thresholds in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/sync.rs` and the feed cap in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/feed.rs`.
 - **ADR:** 0238.
+
+### 2026-12-11 · GitLab at parity with GitHub, on gitlab.com and self-managed hosts
+
+- **Phase:** 28, GitLab.
+- **Decision:** the user chose full parity with GitHub, for gitlab.com and for self-managed GitLab hosts, through `glab`.
+- **Why:** they work in GitLab projects too, and a partial port would leave the Board, Checks or merge missing for them.
+- **How to undo:** set `git.forge = "none"` on a Project; removing GitLab takes out phase 28's `gitlab` modules and the `Glab*` variants.
+- **ADR:** 0242.
+
+### 2026-12-11 · Pull request latency is fixed in the seam phase
+
+- **Phase:** 27.
+- **Decision:** the user chose to fix the status delays inside the forge seam's phase, so both forges inherit them. They named four: checks and merge state lagging on an idle pull request, a stale status after an app or daemon restart, conflicts showing late when the base moves, and a push after failed CI taking a while to show checks running.
+- **Why:** the monitor is rewritten for the seam anyway, and GitLab's tighter rate limits need the same probes.
+- **How to undo:** the probes, signals and lanes are in `ensemblr-daemon`'s `review/forge/monitor.rs`; setting the probe intervals to the tier intervals turns them off.
+- **ADR:** 0241.
+
+### 2026-12-11 · The probe and lane values
+
+- **Phase:** 27.
+- **Decision:** chosen without the user:
+  - the repository probe every 15 s, the checks probe every 10 s, and the shown Workspace every 5 s;
+  - budgets of 300 GitHub probes a minute and 120 requests a minute per GitLab host, with a pause under 10% of the remaining limit;
+  - a 400 ms stagger at start, and a refresh on reconnect of snapshots older than 60 s;
+  - extras at 3, 8, 15 and 30 s after a push to an open pull request, at 5, 15 and 30 s after a base move, and at 2, 10 and 30 s after a pull request command ends;
+  - four background and two interactive lanes per host, and 45 s for a read call;
+  - ETags kept in memory only.
+- **Why:** they meet ADR 0241's target table while a GitHub user with fifty Workspaces stays inside the hourly limit, because unchanged conditional answers are free. GitLab's budget is a guess at a safe share of gitlab.com's limits.
+- **Known limits:** the first probes after a restart count against the limit. GitHub's secondary limits count 304s.
+- **How to undo:** the constants in `review/forge/monitor.rs` and `review/run.rs`. Minutes.
+- **ADR:** 0241.
+
+### 2026-12-11 · The forge CLIs get the login shell's forge variables
+
+- **Phase:** 27.
+- **Decision:** the user's `glab` is signed in to gitlab.com through `GITLAB_TOKEN` in their shell, and they asked that the daemon see the same environment and count an environment token as signed in. Chosen without them:
+  - the list of variables;
+  - the shell's value wins over the daemon's inherited one;
+  - a re-read on Check again and after a sign-in, at most every 10 s;
+  - names only in diagnostics.
+- **Why:** a daemon started by launchd or the desktop session never sees a shell profile's exports, which is why an earlier explorer's `glab` got a 401.
+- **Known limits:** a variable set only in an interactive shell's startup file that the `-l -i` read doesn't run is missed.
+- **How to undo:** `ensemblr-daemon`'s `spawn::adopt_login_environment` back to `adopt_login_agent`.
+- **ADR:** 0240.
+
+### 2026-12-11 · glab signs in through a terminal, for each host
+
+- **Phase:** 28.
+- **Decision:** the user chose `glab auth login --hostname <host>` run in a Dock terminal or copied, per host. Ensemblr never handles a GitLab token apart from the Fleet copy. The daemon does not run `glab`'s browser sign-in itself, unlike `gh`'s.
+- **Why:** `glab`'s browser sign-in waits for a localhost callback and needs an OAuth application on a self-managed host, and its device flow needs GitLab 17.9. The terminal works for every host and method.
+- **How to undo:** add a `SignIn` job for `Program::Glab` in `setup/fix_jobs.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · A host is GitLab when glab is signed in to it, or a setting says so
+
+- **Phase:** 27.
+- **Decision:** the user chose classification from `glab`'s signed-in hosts with a per-Project override, and no network probe. The setting is `git.forge` (`auto`, `github`, `gitlab`, `none`), in settings.toml with a personal-layer override; the name was chosen without them. `github.com` stays GitHub's only host, so GitHub Enterprise Server is unchanged.
+- **Why:** a probe would send requests to hosts the user never named.
+- **How to undo:** core's `forge::classify`.
+- **ADR:** 0239.
+
+### 2026-12-11 · GitLab's words through a Fluent forge select
+
+- **Phase:** 28.
+- **Decision:** the user chose a `$forge` select in each message, so GitLab Projects show "merge request" and "MR". Code and docs keep "pull request" as the generic term (glossary).
+- **Why:** a sentence glued from parts breaks in other languages (ADR 0212).
+- **How to undo:** the catalogues' selects.
+- **ADR:** 0239.
+
+### 2026-12-11 · Additions on the wire, cheap renames in local tables
+
+- **Phase:** 27.
+- **Decision:** the user chose additive changes to synced events and the wire, and table renames only where a migration is cheap. Chosen without them:
+  - `repo_github` becomes `forge_repo`;
+  - `github_issues` gains a `forge` column instead of a new name;
+  - `github_threads` and `pr_snapshots` keep their names because Moves carry them;
+  - the Rust types `GithubThread` and `GithubComment` become `ForgeThread` and `ForgeComment` without changing their serialized form;
+  - links gain two kinds of their own, `gitlab_issue` and `merge_request`.
+- **Why:** Fleet peers and Move targets may run an older daemon.
+- **Known limits:** the migration still moves the store's version, so the daemon can't roll back past phase 27.
+- **How to undo:** a reverse migration.
+- **ADR:** 0239.
+
+### 2026-12-11 · GitLab merges use the project's method plus a squash toggle
+
+- **Phase:** 28.
+- **Decision:** the user chose the project's merge method, named in the dialog, plus a squash toggle that follows the project's `squash_option`. Chosen without them: `MergeMethod::Rebase` is refused on GitLab, and the override for failing checks is hidden because GitLab has no administrator bypass.
+- **Why:** GitLab fixes the method per project, so offering three methods would offer ones that fail.
+- **How to undo:** the GitLab arm of the merge preview.
+- **ADR:** 0242.
+
+### 2026-12-11 · GitLab merges never auto-merge
+
+- **Phase:** 28.
+- **Decision:** the user chose to always send `auto_merge=false` (`merge_when_pipeline_succeeds=false` on older servers), the same as GitHub today, where Ensemblr never passes `--auto`.
+- **Why:** `glab mr merge` turns auto-merge on by default when a pipeline runs, so a Merge button would schedule a merge instead.
+- **How to undo:** a second button that sends `auto_merge=true`.
+- **ADR:** 0242.
+
+### 2026-12-11 · glab installs through Homebrew first
+
+- **Phase:** 28.
+- **Decision:** the user chose Homebrew first. GitLab's release archive is offered on macOS only with a signing Team ID the builder verified from a real downloaded release and pinned, as `gh`'s is. Otherwise the row offers a link. Explorers saw `W6RC2CZR58` on glab v1.138.0, which needs checking again.
+- **Why:** `checksums.txt` is unsigned and comes from the same place as the archive, so the code signature is the only independent check.
+- **How to undo:** `setup/glab_archive.rs` and its fix.
+- **ADR:** 0242.
+
+### 2026-12-11 · Copy sign-in includes glab
+
+- **Phase:** 28.
+- **Decision:** the user chose to include `glab` in the Fleet's Copy sign-in, with the token in memory only and never logged or stored, and the environment-token case handled. Chosen without them:
+  - export tries the adopted variable, then `glab config get token`, then the token line of `glab auth status --show-token`;
+  - the dialog warns that a browser sign-in's token expires on the target, and that a `GITLAB_TOKEN` on the target takes precedence.
+- **Why:** parity with `gh`'s copy (ADR 0191).
+- **Known limits:** if the real `glab` gives no way to read a keyring-stored token, only environment and plaintext tokens copy; the builder records what it found here.
+- **How to undo:** remove `SignInRef::Glab` handling in `integrations/export.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · The Backlog's rule for GitLab
+
+- **Phase:** 28.
+- **Decision:** the user chose GitHub's rule: each Project's 100 most recently updated open, unassigned issues.
+- **Why:** one rule across forges.
+- **How to undo:** the query in `integrations/trackers/gitlab.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · GitLab capabilities can be unknown
+
+- **Phase:** 27 (types), 28 (detection).
+- **Decision:** the user chose capability detection with an explicit unknown state for what a self-managed tier or version lacks. Chosen without them: `GET /version` once a day per host, and an endpoint answering 403 or 404 marks its capability unsupported.
+- **Why:** free tiers lack approval rules and merge trains, and older servers lack `detailed_merge_status` and `auto_merge`.
+- **How to undo:** core's `Capability` and the daemon's detection.
+- **ADR:** 0239, 0242.
+
+### 2026-12-11 · The live GitLab test
+
+- **Phase:** 28.
+- **Decision:** the user asked for `just ensemblr-test-live-glab`, mirroring `just ensemblr-test-live-gh`, against a scratch project named by `ENSEMBLR_LIVE_GLAB_REPO`. Chosen without them: the variable takes `host/path`, gitlab.com when no host is given.
+- **Why:** self-managed hosts need the same test.
+- **How to undo:** the recipe and `tests/review_live_glab.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · How the daemon reads GitLab
+
+- **Phase:** 28.
+- **Decision:** chosen without the user:
+  - the daemon uses `glab api` REST for every read and write;
+  - the glab Setup rows show only when `glab` is installed or a Project is on GitLab;
+  - review threads are resolvable discussions only, and a diff note is outdated when its position's head isn't the merge request's;
+  - avatars are fetched without credentials;
+  - the GitLab logo is Simple Icons' (CC0 1.0) with a trademark note.
+- **Why:** REST objects are GitLab's documented contract, while `glab`'s JSON per subcommand changes between its frequent releases. GitHub-only users shouldn't see GitLab rows. Discussions that can't be resolved are general comments, which GitHub's threads leave out too.
+- **Known limits:** the outdated rule can call a note outdated whose line didn't change.
+- **How to undo:** the `gitlab` fetch and parse modules; the icon file and its licence note.
+- **ADR:** 0242.
+
+### 2026-12-11 · The forge setting is a personal setting, and the committed one wins
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `git.forge` is read as `PersonalSetting::Forge(Option<ForgeSetting>)` (not a `RepoSetting::Forge`), `RepoKey` has no Forge key yet, and the committed `.ensemblr/settings.toml` layer wins over the personal one, as for every other repository setting. `ForgeSetting::Github` accepts github.com only; `Gitlab` accepts any host.
+- **Why:** one layering rule for every repository setting; ADR 0239's "personal overrides" wording would make this the only exception. A GitHub Enterprise host isn't supported, so `github` on another host would only hide a mistake.
+- **Known limits:** a user can't override a committed `git.forge` from their own machine. ADR 0239 now says the committed layer wins (ADR 0244).
+- **How to undo:** `layers::forge` in core and the `PersonalSetting::Forge` arm.
+- **ADR:** 0239.
+
+### 2026-12-11 · Failure variants that carry no host
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `RefreshProblem::GlabNotAuthenticated` has no host (it stays `Copy`), while `ReviewFailure::GlabNotAuthenticated { host }` has one. `ReviewFailure::GlabFailed { command: ReviewGlab, status }` and `Failure::GlabUnavailable` sit beside the `gh` ones. `GitlabMergePolicy` lives in core's `review::merge` and protocol re-exports it. `SettingsResponse::ForgeOwners` carries `last`; `ForgeAvatar` answers `GhAvatar { path }`; `PublishProblem::GlabMissing` exists; `SignInExport::Gh` and `Glab` carry `from_environment`, skipped on the wire when false.
+- **Why:** the least change to wire types that older clients already read: additions only.
+- **How to undo:** the variants, one by one; none is read by an old client.
+- **ADR:** 0239, 0240.
+
+### 2026-12-11 · The `gh repo view` fallback stays
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: a checkout whose `origin` gives no forge URL, with `git.forge = auto`, still asks `gh repo view`, as before.
+- **Why:** existing review tests use a local-path origin and depend on it; it is the only way a fork-by-remote-name checkout resolves.
+- **Known limits:** it asks `gh` about a host the classifier didn't recognise; only for a checkout with no usable remote address.
+- **How to undo:** `refresh::view_repo`.
+- **ADR:** 0239.
+
+### 2026-12-11 · The probes cover GitHub only, and how they decide to poke
+
+- **Phase:** 27 (GitHub), 28 (GitLab).
+- **Decision:** chosen without the user: `probe::call` answers `None` for GitLab (a `shortcut:` marker). The repository probe compares each listed pull request with the stored snapshot (no `seen` map) and remembers what it poked for, so the same answer doesn't poke twice; the first checks probe pokes only when the snapshot says pending and the probe says done. `AFTER_COMMAND` fires at +2, +10 and +30 s after a pull request command's tool result (for terminals, after the line is sent). Reads give up after `READ_PATIENCE`, 45 s; writes keep `GH_PATIENCE`, 2 minutes.
+- **Why:** the stored snapshot is already the truth to compare with; a second map would drift from it. A stuck read must not hold a lane for 2 minutes now that probes run every few seconds.
+- **Known limits:** a probe that sees the same difference after a failed refresh doesn't poke again until something else changes.
+- **How to undo:** `review/forge/probe.rs` and `signals.rs`; the constant in `review/run.rs`.
+- **ADR:** 0241.
+
+### 2026-12-11 · Unused forge scaffolding was dropped, and the stubs are marked
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: the `ForgeCli` dispatch enum, `ApiAnswer::not_modified` and `retry_after`, and `Hosts::accounts` were deleted (nothing reads them; the lanes read the headers themselves). `glab::api` stays, marked `expect(dead_code)` outside tests until phase 28 calls it. The `Tracker::Gitlab`, `TrackerKey::Gitlab` and `Program::Glab` arms in the daemon are minimal placeholders marked `shortcut:` for phases 28 and 29's work.
+- **Why:** clippy runs with `-D warnings`; a type no code reads is a lie about the design.
+- **How to undo:** restore `forge/cli.rs` from the phase 27 commits if phase 28 wants a dispatch table.
+- **ADR:** 0239.
+
+### 2026-12-11 · Project info reads the forge on each call
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `ProjectInfo.forge` is classified each time a Project's info is built, from its `origin` and `git.forge`, and the capabilities come from the stored `forge_repo` row. The daemon republishes every Project when the signed-in `glab` hosts change.
+- **Why:** the answer depends on the signed-in hosts and the setting, which change without a Project changing.
+- **Known limits:** each `ListProjects` reads the committed settings file of every Project; cheap for dozens of Projects, worth caching at hundreds.
+- **How to undo:** `projects::info`.
+- **ADR:** 0239.
+
+### 2026-12-11 · `glab auth status --all --output json` is parsed defensively
+
+- **Phase:** 27, 28.
+- **Decision:** chosen without the user: the daemon accepts a hosts map of entry lists, a list of entries with `host` or `hostname`, and entries under a host-named key, reading stdout first and stderr as a fallback; `GITLAB_HOST` of the login shell counts too.
+- **Why:** the JSON's shape isn't documented in the planning notes.
+- **Known limits:** unverified against a real `glab`; phase 28's live test should pin the shape.
+- **How to undo:** `glab::parse_auth_status`.
+- **ADR:** 0240.
+
+
+### 2026-12-11 · Phase 28 review stays within the phase 27 contract
+
+- **Phase:** 28, package P2.
+- **Decision:** preserve the existing core and protocol types. `Repo` cannot cache `issues_enabled` or `only_allow_merge_if_pipeline_succeeds`; the former belongs to the Backlog path and the latter is read when determining required pipeline checks.
+- **Why:** phase 28 freezes those types. Adding a cache field would change the agreed package boundary.
+- **Known limits:** repository metadata may need an additional read for required checks. REST pagination stops with a typed failure after 100 pages or a repeated page; it never returns a truncated passing result. The existing refresh lane wrapper spans a fetch operation, which can include several sequential GitLab REST calls; P2 adds no nested semaphore acquisition.
+- **How to undo:** extend the repository contract in a later phase and adjust `review/forge/gitlab/fetch.rs`.
+- **ADR:** 0239, 0242.
+
+
+### 2026-12-11 · Phase 28 review fixture provenance
+
+- **Phase:** 28, package P2.
+- **Decision:** retain allowlisted public GitLab REST captures with synthetic identifiers and text. Use synthetic responses for merge-status transitions, positional resolvable discussions and nonempty bridges that the captured request did not contain.
+- **Why:** read-only calls can capture existing states without changing a real project. The public request supplied draft status, pipeline jobs, empty bridges, non-resolvable discussions, approvals, deployments and an environment.
+- **Known limits:** P2 initially tested the closer directly, including failed reads and already-closed issues, while issue-source creation awaited P3. P3's dispatch has now landed: `SourceRequest::Issue` produces `Tracker::Gitlab`, which the existing close-out selector routes to the GitLab closer. No additional Rust wiring is needed; the integrated scenario remains for integration testing.
+- **How to undo:** replace the synthetic responses with new sanitized captures when representative requests exist. The fixture module is local to the two review test binaries to reuse their existing review helper without duplicate module loading.
+- **ADR:** 0242.
+
+### 2026-12-11 · GitLab outside review (phase 28, P3)
+
+- **Decision:** require glab 1.122.0, whose release notes name `b479524a: feat(auth): add JSON output to auth status` (https://gitlab.com/gitlab-org/cli/-/releases/v1.122.0). The installed 1.133.0 returns a `hosts` array; only successful accounts with usernames count as signed in.
+- **Decision:** macOS installs through Homebrew when available, otherwise offers GitLab’s installation page. No release binary’s Developer ID was independently verified, so no archive installer or Team ID is pinned.
+- **Decision:** Fleet export prefers the effective environment token, then `config get token --host`, then the case-insensitive token field from `auth status --show-token`. Both real read-only lookups succeeded and matched, with output captured only in memory. Status prints on stderr. `auth login --help` confirms stdin import; live import was not run because the brief forbids sign-ins.
+- **Decision:** explicit Check again may fill a wholly absent global git identity from a successful GitLab account. Passive startup never writes git config. Existing identity and include directives are preserved; use commit_email, then public_email, otherwise report that identity cannot be filled.
+- **Known limits:** GitLab avatar fetching reuses the bounded image downloader and stale cache, without GitHub’s single-flight and retry backoff. Add these when repeated avatar requests become material. Repository and namespace lists cap at 1000, matching the existing dialog.
+- **How to undo:** daemon setup, integrations/export, workspaces, quick_start and avatars modules. No core, protocol or event contract changed.
+- **ADRs:** 0239, 0240, 0242.
+
+### 2026-12-11 · Policy and agent text for glab (phase 28, P4)
+
+- **Decision:** chosen without the user: read-only `glab` reads are `mr view|show|list|ls|diff|approvers`, `issue view|show|list|ls`, `ci|pipe|pipeline list|status|get|trace`, `repo view`, `release view|show|list|ls`, `auth status` and `version`, checked against glab 1.133 (`show` and `ls` are aliases, `pipe` and `pipeline` are deprecated names of `ci`). Everything else is refused by default, including `mr note list`.
+- **Decision:** `glab api` reads with GET. Fields are allowed only with an explicit `--method GET` (they become query parameters) and never on `graphql`; `--input` and `--form` are always refused. glab has no `-p`, `-q` or `-t`, so its value-taking flags are exactly `-F -H -X -f` and their long names, `--form`, `--hostname`, `--input`, `--output` and `--placeholder`.
+- **Decision:** beyond the plan, `glab api` on a path with a `variables`, `access_tokens`, `personal_access_tokens`, `impersonation_tokens`, `deploy_tokens`, `triggers` or `secure_files` segment is refused in Read only, Plan Mode and AFK, and `glab ci get --with-variables` is refused in all three: both print secrets the way `glab variable list` does.
+- **Decision:** AFK also refuses `glab variable *`, `glab config get token` and `glab auth status -t|--show-token`, so the Done-when test (`glab variable list` refused in Read only, Plan Mode and AFK) holds. `mr unapprove` and `mr delete` are refused with the plan's list. `mr update --auto-merge` doesn't exist in glab 1.133; the rule stays for a later release. `mr rebase` and `mr note list` pass.
+- **Decision:** `merge_named` now reads `merge`/`accept` beside `pull`, `pr`, `mr` or a `merge request` pair, and ignores the pair when it is only the noun (`list_merge_requests`, `get_merge_request`).
+- **Decision:** the delivery loop's GitLab step 6 says `glab ci status --live` or `--wait`, `glab ci get --with-job-details`, `glab ci trace <job-id>`, `glab mr view --comments` and `glab ci retry <job-id>`. It states no exit-code behaviour, which glab 1.133's help doesn't document. A Workspace on no forge keeps GitHub's text; AFK's directive says "pull request or merge request" for it.
+- **Known limits:** the GraphQL approve mutation's name (`mergeRequestApprove`) is unverified; the deny list holds it as a guess. The GitLab MCP server's tool names are matched by words, best effort.
+- **How to undo:** `ensemblr-policy`'s `shell/read_only/glab.rs`, `shell/glab_words.rs`, and the `glab` arms of `shell/afk.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Agents are told when a Workspace continues and when the worktree leaves its branch (phase 28, P4)
+
+- **Decision:** chosen without the user: the Continue note is kept in memory (`Agent.continued`), told once to each root Session of the Workspace, and dropped when the Owned branch no longer matches. Nothing is persisted. The mismatch note reads `<git_dir>/HEAD` every turn, says nothing for a detached `HEAD`, and skips Sessions in a Child worktree.
+- **Why:** the incident (a user's "fresh branch" request made the agent cut a branch Ensemblr didn't follow) needed both facts in the agent's context. An event for it would break Machines on older builds, and the mismatch note covers a restart.
+- **Known limits:** a restarted daemon forgets the Continue note. A detached `HEAD` isn't reported. The GLOSSARY's Owned branch entry now says "the branch the record names, normally the one checked out".
+- **How to undo:** `continued.rs`, `workspaces/head.rs`, `brief/branch.rs`, and the two fields of `BriefFacts`.
+- **ADR:** 0243.
+
+### 2026-12-11 · The `$forge` select has three keys, and static labels stay neutral
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: Words that depend on a forge take `$forge` (`github`, `gitlab`, `other`, `other` the default). Menu and palette labels, the command-table reasons, control-call lines, failure codes that carry no forge and every message read through a `const Msg` (which takes no variables) say "pull or merge request" instead of selecting.
+- **Why:** A static menu bar and `Msg` consts can't read the Project's forge, and the control call and `Failure` codes carry none.
+- **Known limits:** Menus show the combined wording on both forges; a forge field on the control call (protocol) would let them select.
+- **How to undo:** the `strings` modules; the English ftl files.
+- **ADR:** 0242.
+
+### 2026-12-11 · The Open GitLab project dialog clones through `https://host/path`
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: The dialog passes `https://<host>/<path>` to the existing clone call, and lists repositories through `list_forge_repositories`.
+- **Why:** The daemon's clone routes by address (phase 28's daemon package), and the wire has no forge field on `CloneProject`.
+- **Known limits:** Confirmed against P3's `projects::clone_target`: a `https://host/path` address on a host `glab` is signed in to goes to `glab repo clone`; an address on an unknown host is refused.
+- **How to undo:** `ui/projects/gitlab.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · GitLab owners show GitLab's mark, not an avatar
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: Quick start and the Open dialog draw GitLab's mark for GitLab owners.
+- **Why:** The avatar call is GitHub's (`ForgeAvatar` fetches by path without credentials, but the owner picker shows no GitLab picture yet).
+- **Known limits:** No picture for a group; the name carries it.
+- **How to undo:** `ui/projects/owners.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · The `git.forge` row is built and hidden
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: The repository settings' Git forge row exists, writes `PersonalSetting::Forge` and shows committed over personal, but is hidden in production.
+- **Why:** `RepoKey` (protocol) has no `Forge`, so the repository settings view never carries the setting's value, and phase 28 adds no protocol type.
+- **Known limits:** Users can't change the setting from the app until `RepoKey::Forge` and the daemon's key view exist; `.ensemblr/settings.toml` works.
+- **How to undo:** `ui/settings/repo/git.rs`, `model/settings/forge_row.rs`.
+- **Superseded** by the 2026-12-11 entry "Either forge CLI is enough, and Open Project is one flow": the row is always shown and reads both layers from the repository settings answer.
+- **ADR:** 0242.
+
+### 2026-12-11 · The merge dialog's squash toggle sends `Squash` or `Merge`
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: On GitLab the toggle chooses `MergeMethod::Squash` or `MergeMethod::Merge`; the project's own method comes from the daemon.
+- **Why:** The wire's `MergeMethod` has no separate squash flag.
+- **Known limits:** The daemon maps the pair to GitLab's `squash` parameter.
+- **How to undo:** `model/review/merge.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · A Backlog with issues off shows no banner
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: A GitLab project with issues turned off shows an empty Backlog and nothing else.
+- **Why:** The protocol has no `SourceProblem` for it, and phase 28 says it isn't a failure.
+- **Known limits:** A distinct note needs a protocol field.
+- **How to undo:** `state/trackers.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Both forges at onboarding use the neutral words
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: When the user picks GitHub and GitLab together, the onboarding words use `other`, and the welcome card reads "Open a hosted Project".
+- **Why:** `$forge` has one value per message.
+- **Known limits:** None.
+- **How to undo:** `ui/onboarding/**`.
+- **Superseded** by the 2026-12-11 entry "Either forge CLI is enough, and Open Project is one flow": onboarding has one forge step and no choice between forges.
+- **ADR:** 0242.
+
+### 2026-12-11 · The GitLab sign-in terminal rechecks by polling
+
+- **Phase:** 28.
+- **Decision:** chosen without the user: After "Run in a terminal" for `glab auth login`, the app polls `list_terminals` every 2 s (10 minutes at most) and asks Setup to check again when that terminal ended or closed.
+- **Why:** The protocol has no terminal-finished callback with the host (the orchestrator relayed this); gh's flow rechecks on window activation.
+- **Known limits:** Up to 2 s of polling per open sign-in terminal. Confirmed against P3: any explicit `recheck_setup` probes, so the recheck also fills a missing global git identity (`setup::run` with `probe`).
+- **How to undo:** `state/setup.rs`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Either forge CLI is enough, and Open Project is one flow (phase 28, council round 1)
+
+- **Phase:** 28.
+- **Requirements (the user's):** either `gh` or `glab` alone is enough to use Ensemblr, and a forge CLI counts only when a Project uses that forge or neither is set up. There is one "Open Project" flow that detects the forge, with no per-forge split in onboarding, Quick start or Create from.
+- **Decision:** chosen without the user: the daemon decides which forge rows matter. `Check.relevant` and `SetupReport.forge_ready` are additive fields in `ensemblr-core` that `report_of` fills from the forges the Projects resolve to. A forge's pair is relevant when a Project resolves to it, when its pair passes and no Project resolves to the other forge, or when no pair passes. `ready` keeps meaning the Harness only.
+- **Why:** the CLI renders the same report, and a rule both UIs need goes in Rust.
+- **Decision:** chosen without the user: an address on a host no forge claims, or whose forge CLI is missing or signed out, clones with plain `git clone`, and the user sets `git.forge` afterwards in the repository Forge row. `CloneProject` stays as it is, so the protocol gains no request.
+- **Decision:** chosen without the user: forge classification keeps `host:port` for `https://` origins only (`project_key::authority_and_path`). An `scp` or `ssh://` port is an SSH port. The Project key keeps dropping the port.
+- **Decision:** chosen without the user: with no GitLab Project, the GitLab sign-in check passes when any account on any host is signed in. It no longer assumes gitlab.com.
+- **Known limits:** a Project whose host is unknown has no pull requests, Checks or Backlog until `git.forge` is set. The old `ListGhOwners`, `ListGhRepositories` and `GhAvatar` requests stay until the app stops calling them.
+- **How to undo:** `ensemblr-core`'s `setup.rs`, the daemon's `setup.rs`, `setup/checks.rs`, `projects.rs` and `forge/mod.rs`, and the app's onboarding and projects views.
+- **ADR:** 0244.
+
+### 2026-12-11 · Policy gate fixes from council round 1 (phase 28)
+
+- **Decision:** chosen without the user: `glab api` on a `pipeline_schedules` segment is refused in Read only, Plan Mode and AFK, because its GET returns variable values. A `runners_token` field in `projects/<id>` or `groups/<id>` is an accepted exposure: refusing those GETs would break ordinary reads of a project.
+- **Decision:** chosen without the user: AFK refuses a merge request write (`projects/<id>/merge_requests/<iid>`) whose body or fields come from a file (`--input`, `--form`, `-F name=@file`), since the line can't be checked for `state_event`. It refuses a `glab api graphql` call with a file body or query, and `mergeRequestUpdate`, which can close a merge request. The `gh api` twin refuses a write to `pulls/<n>` with a `state=` field, a file body or a file field. It passes with an explicit `GET`, and `--jq .state` is a read.
+- **Decision:** chosen without the user: AFK refuses `alias set` and `alias import` for both CLIs: an alias can hide a denied command from the line-based gate. `alias list` passes.
+- **Decision:** chosen without the user: `glab ci status` stays allowed in Read only, Plan Mode and AFK. Checked on glab 1.133.0 against a local fake server with no TTY and standard input closed: it prints the pipeline's jobs and exits, with no action prompt. The prompt needs a terminal, and an agent's shell has none. A test of glab's own TTY behaviour needs a PTY and a real glab, so the policy table pins only the allow rows.
+- **Known limits:** the AFK guard is still a guard against the model's habits, not a boundary (`python -c` can run `gh`). GraphQL's approve mutation name is still a guess (phase 28, P4 entry).
+- **How to undo:** `ensemblr-policy`'s `shell/afk.rs` and `shell/glab_words.rs`, and the rows added to `tests/fixtures/afk-bash.tsv` and `plan-bash.tsv`.
+- **ADR:** 0242.
+
+### 2026-12-11 · Login-shell forge variables stay out of scripts and queued jobs (phase 28, council round 1)
+
+- **Decision:** chosen without the user: `spawn::command` keeps adding the login shell's forge variables for the daemon's own tools. `spawn::base_command` is the same command without them, and `spawn::script` and the compute queue's runner start from it. A repository's archive script and a queued job get what the daemon inherited, as before ADR 0240.
+- **Why:** both run repository code. A token from the login shell in their environment can be printed to a log or sent away. ADR 0240 had listed the archive script among the children that get them.
+- **Known limits:** the other tools started through `spawn::command` (the editor opener, for one) still get the variables. Only the daemon's own git, `gh` and `glab` need them.
+- **How to undo:** `spawn.rs` and `compute_queue/runner.rs`.
+- **ADR:** 0240, 0244.
+
+### 2026-12-11 · A Workspace's forge comes from its review remote, and the Continue note waits for the send (phase 28, council round 1)
+
+- **Decision:** chosen without the user: the forge that the per-turn brief and the delivery loop speak for a Session's Workspace is the one its review remote's address names under the Workspace's `git.forge` layers, as review reads it. It used to be the Project's `origin`. A Workspace pushing to another remote on another forge gets that forge's words.
+- **Decision:** chosen without the user: a Session is marked told of the Continue note once its turn reaches the Harness (`Continued::told`), not when the preamble is composed. `Continued::peek` marks nothing, so a turn that fails to send tells the note again on the next one.
+- **Known limits:** the note is still in memory only. A Session that sends a turn and fails after the Harness took it is told twice at worst.
+- **How to undo:** `sessions/modes.rs`, `continued.rs` and `sessions/actor/prompts.rs`.
+- **ADR:** 0243.
+
+### 2026-12-11 · Two documented claims corrected (phase 27)
+
+- **Decision:** ADR 0239 now says the committed `git.forge` wins over the personal one, which is what `layers::forge` does and what phase 27 decided.
+- **Decision:** phase 27's plan said `just ensemblr-test-live-gh` asserts that a check finishing shows within 15 seconds. `tests/review_live_gh.rs` has no such assertion, and the plan lines now say so. A live deadline test is open work. The Linear issue's own claim is the orchestrator's to correct.
+- **How to undo:** `docs/adr/0239-*.md` and `docs/plan/ensemblr/phase-27-forge-seam-and-pr-latency.md`.
+- **ADR:** 0239.
+
+- Council round 3: explicit clone addresses keep the exact transport and port through git; HTTPS uses a signed-in forge CLI only as a per-command credential helper, while path forms use the host-selected CLI. All clones allow HTTPS and SSH only. Environment tokens are scoped to their login host (GitLab/GitHub defaults when unset); unknown checkout authorities use stored credentials. Workspace settings and remote govern review suppression and cached snapshot relevance (ADR 0244).
+
+### 2026-12-11 · Host/path clone contract and credential authority (phase 28, council round 4)
+
+- **Decision:** chosen without the user: listed repositories and typed paths use additive `CloneHostedProject { host, repository, destination }`; explicit URLs and scp addresses keep `CloneProject`. Each command resolves forge credentials from one environment snapshot. GitLab tokens require a matching effective API authority; gh retains its own public and Enterprise token rules. HTTPS clone helpers are URL-scoped. Review snapshots, deployments and checking state share one accepted repository/PR identity; watcher changes invalidate cached resolution (ADR 0244).

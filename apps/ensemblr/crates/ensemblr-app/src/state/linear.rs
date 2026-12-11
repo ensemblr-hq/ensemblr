@@ -184,11 +184,13 @@ impl AppState {
                     title: title.clone(),
                 })
             }
-            Tracker::Github { number } => Some(LinkedIssue::Web {
-                label: format!("#{number}"),
-                title: title.clone(),
-                url: url.clone(),
-            }),
+            Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
+                Some(LinkedIssue::Web {
+                    label: format!("#{number}"),
+                    title: title.clone(),
+                    url: url.clone(),
+                })
+            }
             Tracker::Other => Some(LinkedIssue::Web {
                 label: integrations::trackers::LINKED_ISSUE_LABEL.to_string(),
                 title: title.clone(),

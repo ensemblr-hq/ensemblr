@@ -2,7 +2,7 @@
 
 # The chip's tooltip: what the Base branch decides, and that picking one
 # leaves the worktree alone.
-base-picker-tip = Diff показывает изменения относительно базовой ветки. В неё открывается новый pull request. Смена ветки не меняет worktree.
+base-picker-tip = Diff показывает изменения относительно базовой ветки. В неё открывается новый pull request или запрос на слияние. Смена ветки не меняет worktree.
 
 # What the search field searches.
 base-picker-search = Поиск ветки для merge

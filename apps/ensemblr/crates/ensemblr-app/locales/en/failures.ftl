@@ -57,7 +57,7 @@ failures-workspace-busy = That Workspace is busy with something else. Try again 
 failures-no-live-workspace = That Workspace has no worktree.
 failures-already-archived = That Workspace is archived already.
 failures-not-archived = That Workspace isn't archived.
-failures-not-merged = That Workspace's PR hasn't merged, so there's nothing to continue from.
+failures-not-merged = That Workspace's pull or merge request hasn't merged, so there's nothing to continue from.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Continuing would overwrite uncommitted changes to { $files }. Commit or discard them, then continue again.
 failures-capture-failed = The Workspace's work couldn't be kept, so nothing was removed.
@@ -86,8 +86,16 @@ failures-settings-unparseable = { $path } doesn't parse.
 failures-forbidden-place = { $path } belongs to Ensemblr 0.2 or Concierge.
 
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = The GitHub CLI, gh, isn't installed or isn't signed in.
-failures-gh-failed = The GitHub CLI failed. Run gh auth status to see why.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] The GitLab CLI, glab, isn't installed or isn't signed in.
+   *[other] The GitHub CLI, gh, isn't installed or isn't signed in.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] The GitLab CLI failed. Run glab auth status to see why.
+   *[other] The GitHub CLI failed. Run gh auth status to see why.
+}
 failures-git-failed = git failed. The daemon's log has its output.
 failures-branch-not-found = There's no branch { $branch }.
 failures-branch-checked-out-workspace = { $branch } is checked out in another Workspace.
@@ -97,8 +105,8 @@ failures-branch-exists = A branch { $branch } exists already.
 failures-branch-pinned = { $branch } wasn't made by this Workspace, so it keeps its name.
 failures-invalid-branch-name = { $branch } isn't a valid branch name.
 failures-base-branch-missing = The Project has no base branch to start from.
-failures-pull-request-not-found = There's no pull request #{ $number }.
-failures-pull-request-from-fork = Pull request #{ $number } comes from a fork, which a Workspace can't adopt.
+failures-pull-request-not-found = There's no pull or merge request #{ $number }.
+failures-pull-request-from-fork = Pull or merge request #{ $number } comes from a fork, which a Workspace can't adopt.
 failures-issue-not-found = There's no issue #{ $number }.
 failures-not-nameable = You named that Workspace, so agents leave its name alone.
 

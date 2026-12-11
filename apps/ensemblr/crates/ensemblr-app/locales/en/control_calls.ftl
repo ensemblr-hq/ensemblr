@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = Moved Workspace on Board
 control-calls-set-workspace-status-attempt = move Workspace on Board
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = Merging pull request
+control-calls-merge-pull-request-pending = Merging pull or merge request
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = Merged pull request
+control-calls-merge-pull-request-done = Merged pull or merge request
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = merge pull request
+control-calls-merge-pull-request-attempt = merge pull or merge request
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = Reading Workspace status
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = Cancellation status unknown
 control-calls-cancellation-requested = Requested job cancellation
 
 # A pull request merge that was queued.
-control-calls-merge-queued = Queued pull request merge
+control-calls-merge-queued = Queued pull or merge request merge
 
 # A job that failed.
 control-calls-job-failed = Job failed

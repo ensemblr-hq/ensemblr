@@ -3,14 +3,14 @@
 # A step's title.
 onboarding-title-welcome = Bienvenue dans Ensemblr
 onboarding-title-harness = Choisir un agent
-onboarding-title-github = Configurer GitHub
+onboarding-title-forge = Connecter une forge
 onboarding-title-linear = Connecter Linear
 onboarding-title-ready = Prêt à démarrer
 
 # The sentence under a step's title.
 onboarding-line-welcome = Chaque agent travaille dans son propre espace de travail. Comment voulez-vous commencer ?
 onboarding-line-harness = Ensemblr pilote les agents que vous utilisez déjà. Un seul, installé et connecté, suffit.
-onboarding-line-github = Ensemblr utilise git et gh pour cloner vos dépôts et ouvrir des pull request depuis un espace de travail. Installez les deux outils et connectez-vous avec gh.
+onboarding-line-forge = Ensemblr utilise git, ainsi que gh pour GitHub ou glab pour GitLab, pour cloner vos dépôts et ouvrir des pull requests ou des demandes de fusion depuis un espace de travail. Une forge installée et connectée suffit.
 onboarding-line-linear = Facultatif. Les agents peuvent lire le ticket sur lequel ils travaillent et le faire avancer.
 onboarding-line-ready = Voici ce qui est configuré. Vous pourrez tout modifier plus tard dans les réglages.
 
@@ -19,19 +19,21 @@ onboarding-progress = Étape { $number } sur { $of }
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = { $resolved } sur { $of } prêtes
+# A start card's title.
+onboarding-start-remote = Cloner un projet
 
 # A start card's title.
-onboarding-start-github = Ouvrir un projet GitHub
 onboarding-start-folder = Ouvrir un projet
 onboarding-start-new = Démarrage rapide
-
 # The line under a start card's title.
-onboarding-start-line-github = Clonez l'un de vos dépôts, ou n'importe lequel avec son URL.
+onboarding-start-line-remote = Depuis GitHub, GitLab ou n'importe quelle URL git.
+
 onboarding-start-line-folder = Une copie déjà présente sur cet ordinateur, utilisée là où elle est.
 onboarding-start-line-new = Un nouveau dépôt privé, créé pour vous.
+# Ready's primary button for the start picked.
+onboarding-perform-remote = Cloner un projet
 
 # Ready's primary button for the start picked.
-onboarding-perform-github = Ouvrir un projet GitHub
 onboarding-perform-folder = Ouvrir un dossier
 onboarding-perform-new = Créer un projet
 
@@ -51,8 +53,8 @@ onboarding-skip = Passer pour l'instant
 
 # Why Continue is off on the agent step. Sits beside "Do this later".
 onboarding-blocked-harness = Préparez d'abord un agent.
-# Why Continue is off on the GitHub step.
-onboarding-blocked-github = Installez d'abord git et gh, et connectez-vous à GitHub.
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = Installez d'abord git, puis gh ou glab, et connectez-vous.
 
 # An agent card's pill: what its check says; keep it short.
 onboarding-state-pending = Pas encore vérifié
@@ -80,15 +82,18 @@ onboarding-not-connected = Non connecté
 
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = Un agent
-# Same as English.
-onboarding-summary-github = GitHub
+onboarding-summary-forge = Une forge
 # Same as English.
 onboarding-summary-linear = Linear
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } est prêt.
-# GitHub step resolved, in Ready's summary.
-onboarding-done-github = Connecté.
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub est prêt.
+    [gitlab] GitLab est prêt.
+   *[other] GitHub et GitLab sont prêts.
+}
 # Linear step resolved, in Ready's summary.
 onboarding-done-linear = Connecté.
 # Any other step resolved, in Ready's summary.
@@ -99,7 +104,7 @@ onboarding-almost-ready = Presque prêt
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Aucun agent ne peut démarrer tant qu'aucun n'est installé et connecté.
-onboarding-consequence-pull-requests = Les pull request ne fonctionneront pas tant que GitHub n'est pas connecté.
+onboarding-consequence-pull-requests = Les pull requests et les demandes de fusion ne fonctionneront pas tant que gh ou glab n'est pas installé et connecté.
 onboarding-consequence-issues = Les espaces de travail ne seront pas liés aux tickets Linear.
 
 # The folder prompt's button for "Open a folder".
@@ -107,3 +112,10 @@ onboarding-open-folder-prompt = Ouvrir
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = Choisissez un stockage des secrets dans les réglages avant de connecter Linear.
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] Configurer aussi GitHub
+    [gitlab] Configurer aussi GitLab
+   *[other] Configurer aussi un autre hébergeur
+}

@@ -4,11 +4,14 @@
 //! authorization on the target instead of copied tokens.
 
 use ensemblr_client::across::{self, AcrossError};
-use ensemblr_client::integrations::KeyringState;
+use ensemblr_client::integrations::{KeyringState, SignInExport, SignInRef};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::config::copy::copyable;
 use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::integrations::InfisicalAccountId;
+
+/// The host the GitLab row starts with.
+pub(crate) const DEFAULT_GITLAB_HOST: &str = "gitlab.com";
 
 /// What "Copy settings to…" would do: how many values it writes, and which
 /// it leaves because they belong to one computer.
@@ -51,6 +54,11 @@ pub(crate) async fn plan(from: &Client) -> Result<CopyPlan, ClientError> {
 pub(crate) enum What {
     /// `gh`'s token for github.com.
     Gh,
+    /// `glab`'s token for one GitLab host.
+    Glab {
+        /// The host the user typed, as `host_of` read it.
+        host: String,
+    },
     /// One Machine Identity.
     Infisical {
         /// Its id on the source.
@@ -62,6 +70,37 @@ pub(crate) enum What {
     Linear,
 }
 
+/// The host `typed` names: a bare host or a URL, without scheme, path or
+/// trailing slash, in lower case. `None` for nothing, or for what has a space
+/// in it.
+pub(crate) fn host_of(typed: &str) -> Option<String> {
+    let trimmed = typed.trim();
+    let without_scheme = trimmed.split_once("://").map_or(trimmed, |(_, rest)| rest);
+    let host = without_scheme.split('/').next().unwrap_or_default();
+    (!host.is_empty() && !host.contains(char::is_whitespace)).then(|| host.to_lowercase())
+}
+
+/// Copies `glab`'s token for `host` from `from` to `to`: `ExportSignIn { Glab }`
+/// on `from`, `ImportGlabToken` on `to`. The token is held in memory for this
+/// call and never logged or kept.
+///
+/// # Errors
+///
+/// [`AcrossError::Client`] when either Environment fails, or `from` answers
+/// with another sign-in.
+pub(crate) async fn copy_glab(from: &Client, host: &str, to: &Client) -> Result<(), AcrossError> {
+    let export = from
+        .export_sign_in(SignInRef::Glab {
+            host: host.to_owned(),
+        })
+        .await?;
+    let SignInExport::Glab { host, token, .. } = export else {
+        return Err(ClientError::Unexpected.into());
+    };
+    to.import_glab_token(host, token).await?;
+    Ok(())
+}
+
 /// What `from` has to copy, and how `to` keeps secrets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SignIns {
@@ -69,7 +108,7 @@ pub(crate) struct SignIns {
     pub(crate) what: Vec<What>,
 }
 
-/// The sign-ins `from` holds: `gh` and Linear always offer themselves, each
+/// The sign-ins `from` holds: `gh`, `glab` and Linear always offer themselves, each
 /// Machine Identity by its label.
 ///
 /// # Errors
@@ -77,7 +116,13 @@ pub(crate) struct SignIns {
 /// When `from` can't be reached or refuses.
 pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
     let info = from.integrations_overview().await?;
-    let mut what = vec![What::Gh, What::Linear];
+    let mut what = vec![
+        What::Gh,
+        What::Glab {
+            host: DEFAULT_GITLAB_HOST.to_owned(),
+        },
+        What::Linear,
+    ];
     what.extend(info.infisical.into_iter().map(|account| What::Infisical {
         account: account.id,
         label: account.label,
@@ -114,6 +159,7 @@ pub(crate) async fn copy_sign_in(
 ) -> Result<(), AcrossError> {
     match what {
         What::Gh => across::copy_gh(from, to).await,
+        What::Glab { host } => copy_glab(from, host, to).await,
         What::Infisical { account, .. } => across::copy_infisical(from, *account, to).await,
         What::Linear => across::linear_sign_in_for(own, to, open_url)
             .await
@@ -153,5 +199,24 @@ mod tests {
     #[test]
     fn nothing_set_is_an_empty_plan() {
         assert_eq!(CopyPlan::of(&[]), CopyPlan::default());
+    }
+
+    #[test]
+    fn a_pasted_url_or_bare_host_becomes_the_host() {
+        assert_eq!(host_of("gitlab.com"), Some("gitlab.com".to_owned()));
+        assert_eq!(
+            host_of(" https://Git.Acme.dev/group/repo "),
+            Some("git.acme.dev".to_owned())
+        );
+        assert_eq!(
+            host_of("git.acme.dev:8443"),
+            Some("git.acme.dev:8443".to_owned())
+        );
+    }
+
+    #[test]
+    fn nothing_or_a_phrase_is_no_host() {
+        assert_eq!(host_of("   "), None);
+        assert_eq!(host_of("my gitlab"), None);
     }
 }

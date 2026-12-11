@@ -2,6 +2,7 @@
 //! excerpt) that opens, one at a time, to its whole body and its actions.
 
 use ensemblr_client::ReviewView;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::Placement;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
@@ -20,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use super::super::ChecksTab;
 use super::provider_mark;
 use crate::command::review::ReviewCommand;
-use crate::model::review::checks::excerpt;
+use crate::model::review::checks::{excerpt, forge_of};
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::checks as words;
 use crate::strings::review::surface;
@@ -62,6 +63,7 @@ pub(super) fn comment(
         outdated: comment.placement == Placement::Outdated,
         thread: ThreadRef::Local(comment.comment.id),
         path: Some(comment.comment.path.clone()),
+        forge: shown_forge(review, cx),
     };
     note_row(tab, review, &note, cx)
 }
@@ -92,6 +94,7 @@ pub(super) fn github(
         outdated: thread.outdated,
         thread: ThreadRef::Github(first.url.clone()),
         path: thread.path.clone(),
+        forge: shown_forge(review, cx),
     };
     note_row(tab, review, &note, cx)
 }
@@ -106,6 +109,12 @@ struct Note {
     outdated: bool,
     thread: ThreadRef,
     path: Option<ensemblr_core::RepoPath>,
+    forge: Option<Forge>,
+}
+
+/// The forge of the Workspace `review` shows.
+fn shown_forge(review: &Entity<ReviewState>, cx: &App) -> Option<Forge> {
+    forge_of(review.read(cx).shown().checks.as_deref())
 }
 
 /// The widest an author's name grows before it is cut.
@@ -215,7 +224,7 @@ fn line(
 /// bubble.
 fn author_mark(note: &Note, cx: &App) -> AnyElement {
     if matches!(note.thread, ThreadRef::Github(_)) {
-        return provider_mark(cx).into_any_element();
+        return provider_mark(note.forge, cx);
     }
     Icon::default()
         .path("icons/message-square.svg")
@@ -255,14 +264,14 @@ fn hover_tools(review: &Entity<ReviewState>, note: &Note) -> impl IntoElement {
 
 /// A thread action's button label, in sentence case: the same words as
 /// its command, which menus and the palette show in Title Case.
-fn button_label(command: ReviewCommand, resolved: bool) -> &'static str {
+fn button_label(command: ReviewCommand, resolved: bool, forge: Option<Forge>) -> SharedString {
     match command {
-        ReviewCommand::ReplyToComment => surface::REPLY.get(),
-        ReviewCommand::AddCommentToChat => surface::TO_CHAT.get(),
-        ReviewCommand::ResolveComment if resolved => surface::REOPEN.get(),
-        ReviewCommand::ResolveComment => surface::RESOLVE.get(),
-        ReviewCommand::OpenOnGithub => surface::ON_GITHUB.get(),
-        _ => menus::item_label(command, resolved),
+        ReviewCommand::ReplyToComment => surface::REPLY.get().into(),
+        ReviewCommand::AddCommentToChat => surface::TO_CHAT.get().into(),
+        ReviewCommand::ResolveComment if resolved => surface::REOPEN.get().into(),
+        ReviewCommand::ResolveComment => surface::RESOLVE.get().into(),
+        ReviewCommand::OpenOnGithub => surface::on_forge(forge).into(),
+        _ => menus::item_label(command, resolved).into(),
     }
 }
 
@@ -287,7 +296,7 @@ fn actions(review: &Entity<ReviewState>, note: &Note, cx: &App) -> AnyElement {
             "thread-action-{command:?}"
         ))))
         .dense()
-        .label(button_label(command, note.resolved))
+        .label(button_label(command, note.resolved, note.forge))
         .disabled(busy)
         .on_click(move |_, window, cx| {
             // The click is the button's, not the row's: the row stays open.

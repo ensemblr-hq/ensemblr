@@ -15,7 +15,7 @@
 //! - `changes` and anything it declares: Builder A (change lists, diffs,
 //!   texts, words, the file tree, discard, conflicts, the patch text phase
 //!   12 reads);
-//! - `comments`, `github`, `merge` and anything they declare: Builder B.
+//! - `comments`, `forge`, `merge` and anything they declare: Builder B.
 //!
 //! [`ReviewState`]: ensemblr_core::review::ReviewState
 
@@ -23,7 +23,7 @@
 pub(crate) mod changes;
 pub(crate) mod comments;
 mod feeds;
-mod github;
+mod forge;
 pub(crate) mod merge;
 mod records;
 pub(crate) mod run;
@@ -44,7 +44,27 @@ use crate::watch::Batch;
 use crate::workspaces;
 
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
-pub(crate) use github::{last_pr, left_branch, retarget};
+pub(crate) use forge::{last_pr, left_branch, retarget};
+
+/// Invalidates the cached forge answer and review presentation, and schedules
+/// fresh forge reads, for every Workspace belonging to `project` in the daemon
+/// state `shared`.
+/// Returns immediately after notifying followed Checks feeds and queueing refreshes.
+pub(crate) fn project_forge_changed(shared: &Arc<Shared>, project: ensemblr_core::ProjectId) {
+    forge::forget_repo(shared, project);
+    let workspaces: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.project == project)
+        .map(|entry| entry.workspace.id)
+        .collect();
+    for workspace in workspaces {
+        forge::worktree_changed(shared, workspace);
+        forge::poke(shared, workspace);
+    }
+}
 
 /// Phase 10's local tables, never synced (ADR 0113): where each comment
 /// sits on this Machine, the last pull request snapshot and GitHub's
@@ -84,6 +104,36 @@ CREATE TABLE repo_github (
 ) STRICT;
 ";
 
+/// Phase 27 (ADR 0239): `repo_github` becomes `forge_repo`, which holds both
+/// forges' repositories: the forge, the host, the path, GitLab's numeric
+/// project id, the web page, the merge methods and a GitLab project's merge
+/// policy as JSON, the capabilities found as JSON, and when it was read.
+/// Rows carry over as GitHub's. After this the store can't go back to a
+/// daemon that reads `repo_github`.
+pub(crate) const LOCAL_FORGE: &str = r"
+CREATE TABLE forge_repo (
+    project TEXT PRIMARY KEY,
+    forge TEXT NOT NULL,
+    host TEXT NOT NULL,
+    path TEXT NOT NULL,
+    project_id INTEGER,
+    web_url TEXT NOT NULL,
+    merge_methods TEXT NOT NULL,
+    merge_policy TEXT,
+    capabilities TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO forge_repo
+    (project, forge, host, path, project_id, web_url, merge_methods, merge_policy, capabilities,
+     fetched_at)
+SELECT project, 'github', 'github.com', owner || '/' || name, NULL, url, merge_methods, NULL,
+       '{}', fetched_at
+FROM repo_github;
+
+DROP TABLE repo_github;
+";
+
 /// What review keeps while the daemon runs.
 #[derive(Debug)]
 pub(crate) struct Review {
@@ -96,7 +146,9 @@ pub(crate) struct Review {
     /// Builder B's: where comments sit.
     pub(crate) comments: comments::Comments,
     /// Builder B's: the PR monitor, its snapshots and its one timer.
-    pub(crate) github: github::Monitor,
+    pub(crate) forge: forge::Monitor,
+    /// The hosts `glab` is signed in to (ADR 0239).
+    pub(crate) hosts: crate::forge::Hosts,
     /// Builder B's: merges and close-outs in flight, and the issue ports.
     pub(crate) merge: merge::Merges,
 }
@@ -110,7 +162,8 @@ impl Review {
             records: records::Records::default(),
             changes: changes::Changes::new(config),
             comments: comments::Comments::default(),
-            github: github::Monitor::new(config),
+            forge: forge::Monitor::new(config),
+            hosts: crate::forge::Hosts::default(),
             merge: merge::Merges::new(),
         }
     }
@@ -153,12 +206,14 @@ pub(crate) async fn handle(
         | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
         request @ (ReviewRequest::RefreshPullRequest { .. }
         | ReviewRequest::AppFocused { .. }
+        | ReviewRequest::SetChecksWant { .. }
+        | ReviewRequest::AppVisibility { .. }
         | ReviewRequest::Push { .. }
         | ReviewRequest::SendAction { .. }
         | ReviewRequest::CompareUrl { .. }
         | ReviewRequest::MarkReady { .. }
         | ReviewRequest::PreviewMerge { .. }
-        | ReviewRequest::MergePullRequest { .. }) => github::handle(shared, request).await,
+        | ReviewRequest::MergePullRequest { .. }) => forge::handle(shared, request).await,
     }
 }
 
@@ -189,8 +244,8 @@ pub(crate) async fn subscribe(
         ReviewRequest::SubscribeReview { workspace } => {
             comments::subscribe(shared, workspace, subscriber).await?
         }
-        ReviewRequest::SubscribeChecks { workspace } => {
-            github::subscribe(shared, workspace, subscriber).await?
+        ReviewRequest::SubscribeChecks { workspace, want } => {
+            forge::subscribe(shared, workspace, subscriber, want).await?
         }
         _ => return Err(Failure::Unsupported),
     };
@@ -210,18 +265,49 @@ pub(crate) fn unsubscribe(
 /// Ends every review subscription of `connection`, which has gone.
 pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
     shared.review.feeds.disconnected(connection);
+    forge::disconnected(shared, connection);
+}
+
+/// Answers a request only one connection's window can make: the Checks feed's
+/// wants and the window's visibility.
+///
+/// # Errors
+///
+/// [`Failure::Unsupported`] for another request.
+pub(crate) fn connection_request(
+    shared: &Arc<Shared>,
+    connection: ConnectionId,
+    request: &ReviewRequest,
+) -> Result<Response, Failure> {
+    forge::connection_request(shared, connection, request)
+}
+
+/// An app connected: its stale pull requests are refreshed.
+pub(crate) fn client_connected(shared: &Arc<Shared>) {
+    forge::connected(shared);
+}
+
+/// What `project`'s repository was found to support; all unknown until the
+/// daemon has asked its host.
+pub(crate) fn capabilities(
+    shared: &Shared,
+    project: ensemblr_core::ProjectId,
+) -> ensemblr_core::forge::ForgeCapabilities {
+    forge::store::repo(shared, project)
+        .map(|repo| repo.capabilities)
+        .unwrap_or_default()
 }
 
 /// The daemon's state is open: fold every Workspace's review from the log,
 /// and start the GitHub monitor.
 pub(crate) fn started(shared: &Arc<Shared>) {
     shared.review.records.load(&shared.state.store());
-    github::started(shared);
+    forge::started(shared);
 }
 
 /// The daemon is stopping.
 pub(crate) fn stopping(shared: &Shared) {
-    github::stopping(shared);
+    forge::stopping(shared);
 }
 
 /// `workspace`'s worker saw `batch` and worked its changes out (`stats`,
@@ -241,8 +327,8 @@ pub(crate) fn worktree_changed(
     }
     changes::observe(shared, workspace, stats, batch);
     comments::observe(shared, workspace, batch);
-    github::observe(shared, workspace, batch);
-    github::worktree_changed(shared, workspace);
+    forge::observe(shared, workspace, batch);
+    forge::worktree_changed(shared, workspace);
     // The root's `HEAD` or a branch moved: each child is ahead and behind
     // it by another count.
     if batch.refs {
@@ -251,16 +337,20 @@ pub(crate) fn worktree_changed(
 }
 
 /// A Session of `workspace` recorded `entry`. A tool call that runs one
-/// of the pull request commands refreshes the pull request. It runs for
+/// of the pull request commands refreshes the pull request when its result
+/// arrives. It runs for
 /// every entry, so it allocates nothing for anything but a tool call.
 pub(crate) fn entry_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry: &EntryKind) {
-    if matches!(entry, EntryKind::ToolCall { .. }) {
-        github::tool_call_seen(shared, workspace, entry);
+    if matches!(
+        entry,
+        EntryKind::ToolCall { .. } | EntryKind::ToolResult { .. }
+    ) {
+        forge::tool_call_seen(shared, workspace, entry);
     }
 }
 
 /// A terminal of `workspace` sent a line (phase 9 calls this from its PTY
 /// input, on `\r`): the same trigger as a tool call.
 pub(crate) fn terminal_line(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
-    github::command_seen(shared, workspace, line);
+    forge::command_seen(shared, workspace, line);
 }

@@ -2,8 +2,8 @@
 
 # The raised button at the top, and its menu's other two ways to add a Project (Open project… is [`OPEN_PROJECT`]).
 sidebar-new-project = Νέο έργο
-# Open github project.
-sidebar-open-github-project = Άνοιγμα έργου GitHub…
+# Open repository: clones from GitHub, GitLab or any git address.
+sidebar-open-hosted-project = Άνοιγμα αποθετηρίου…
 # Quick start.
 sidebar-quick-start = Γρήγορη εκκίνηση…
 # The search button's tooltip.
@@ -88,12 +88,21 @@ sidebar-mark-name-finished = Ολοκληρώθηκε, μη αναγνωσμέν
 sidebar-session-failed = { $session }: { $said }
 # Where a Workspace's branch and pull request stand, in words.
 # Same as English.
-sidebar-git-name-number = Pull request #{ $number }
+sidebar-git-name-number = { $forge ->
+    [gitlab] Αίτημα συγχώνευσης !{ $number }
+   *[other] Pull request #{ $number }
+}
 # What a Workspace's pull request is called before its number is known.
 # Same as English.
-sidebar-git-name-pull-request = Pull request
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] Αίτημα συγχώνευσης
+   *[other] Pull request
+}
 # Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = Δεν υπάρχει ακόμη pull request
+sidebar-git-name-branch = { $forge ->
+    [gitlab] Δεν υπάρχει ακόμη αίτημα συγχώνευσης
+   *[other] Δεν υπάρχει ακόμη pull request
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · πρόχειρο
 # Where a Workspace's branch and pull request stand, in words.

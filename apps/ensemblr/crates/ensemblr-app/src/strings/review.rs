@@ -19,9 +19,11 @@ pub(crate) mod surface;
 
 use ensemblr_client::{MergeRefusal, PushRejection, ReviewFailure};
 use ensemblr_core::PathProblem;
+use ensemblr_core::forge::Forge;
 use ensemblr_lang::Msg;
 
 use crate::command::review::{ReviewCommand, ReviewReason};
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
 /// Why a review command is disabled.
@@ -201,7 +203,7 @@ const LABELS: [(ReviewCommand, Msg); 43] = [
     ),
     (
         ReviewCommand::OpenOnGithub,
-        msg("review-label-open-on-github"),
+        msg("review-label-open-on-forge"),
     ),
 ];
 
@@ -219,8 +221,15 @@ pub(crate) const MARK_NOT_VIEWED: Msg = msg("review-mark-not-viewed");
 /// Keep Preview Tab Open's item in a row's menu, which opens that row.
 pub(crate) const KEEP_OPEN: Msg = msg("review-keep-open");
 
-/// What a review failure says, in a toast.
+/// What a review failure says, in a toast, where the forge isn't known:
+/// a GitLab code still names GitLab, the rest say pull request.
 pub(crate) fn failure(failure: &ReviewFailure) -> String {
+    failure_on(failure, None)
+}
+
+/// What a review failure says, in a toast, in the words of `forge`, the
+/// Project's forge when the caller knows it.
+pub(crate) fn failure_on(failure: &ReviewFailure, forge: Option<Forge>) -> String {
     match failure {
         ReviewFailure::InvalidPath { problem } => tr_with(
             "review-failure-invalid-path",
@@ -255,6 +264,10 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
         ReviewFailure::NotGithub
         | ReviewFailure::GhNotAuthenticated
         | ReviewFailure::GhRateLimited { .. }
+        | ReviewFailure::GlabUnavailable
+        | ReviewFailure::GlabNotAuthenticated { .. }
+        | ReviewFailure::GlabRateLimited { .. }
+        | ReviewFailure::GlabFailed { .. }
         | ReviewFailure::NoPullRequest
         | ReviewFailure::PullRequestIsDraft
         | ReviewFailure::PullRequestNotOpen { .. }
@@ -266,7 +279,7 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
         | ReviewFailure::PushRejected { .. }
         | ReviewFailure::NothingToPush
         | ReviewFailure::Git { .. }
-        | ReviewFailure::Gh { .. } => remote(failure),
+        | ReviewFailure::Gh { .. } => remote(failure, forge),
     }
 }
 
@@ -274,43 +287,98 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
 /// wherever gh isn't signed in.
 pub(crate) const GH_SIGN_IN: Msg = msg("review-gh-sign-in");
 
-/// [`failure`]'s words for GitHub's, git's and the pull request's codes,
-/// split off so neither match grows past rust-doctor's complexity limit.
-fn remote(failure: &ReviewFailure) -> String {
+/// The command that signs GitLab's CLI in to `host`, shown in the command
+/// chip wherever glab isn't signed in; without a host, the plain one.
+pub(crate) fn glab_sign_in(host: Option<&str>) -> String {
+    match host {
+        Some(host) => tr_with("review-glab-sign-in", &[("host", host.into())]),
+        None => tr("review-glab-sign-in-any").to_owned(),
+    }
+}
+
+/// The forge a failure's own code names, else `forge`.
+const fn named_forge(failure: &ReviewFailure, forge: Option<Forge>) -> Option<Forge> {
     match failure {
+        ReviewFailure::GhNotAuthenticated
+        | ReviewFailure::GhRateLimited { .. }
+        | ReviewFailure::Gh { .. } => Some(Forge::Github),
+        ReviewFailure::GlabUnavailable
+        | ReviewFailure::GlabNotAuthenticated { .. }
+        | ReviewFailure::GlabRateLimited { .. }
+        | ReviewFailure::GlabFailed { .. } => Some(Forge::Gitlab),
+        _ => forge,
+    }
+}
+
+/// [`failure_on`]'s words for the forge's, git's and the pull request's
+/// codes, split off so neither match grows past rust-doctor's complexity
+/// limit.
+fn remote(failure: &ReviewFailure, forge: Option<Forge>) -> String {
+    let forge = named_forge(failure, forge);
+    sign_in(failure, forge)
+        .or_else(|| pull_request(failure, forge))
+        .or_else(|| push(failure))
+        .unwrap_or_else(|| failure_on(failure, forge))
+}
+
+/// Words for a forge's sign-in, rate limit and CLI failures.
+///
+/// `failure` is the failure to word; `forge` is the forge it happened on.
+/// Returns its sentence, or `None` when it is not one of these.
+fn sign_in(failure: &ReviewFailure, forge: Option<Forge>) -> Option<String> {
+    let on = &[forge_arg(forge)];
+    Some(match failure {
         ReviewFailure::NotGithub => tr("review-failure-not-github").to_owned(),
-        ReviewFailure::GhNotAuthenticated => tr("review-failure-gh-not-authenticated").to_owned(),
-        ReviewFailure::GhRateLimited { .. } => tr("review-failure-gh-rate-limited").to_owned(),
-        ReviewFailure::NoPullRequest => tr("review-failure-no-pull-request").to_owned(),
-        ReviewFailure::PullRequestIsDraft => tr("review-failure-pull-request-is-draft").to_owned(),
+        ReviewFailure::GhNotAuthenticated => tr_with(
+            "review-failure-gh-not-authenticated",
+            &[forge_arg(forge), ("host", "".into())],
+        ),
+        ReviewFailure::GlabNotAuthenticated { host } => tr_with(
+            "review-failure-gh-not-authenticated",
+            &[forge_arg(forge), ("host", host.as_str().into())],
+        ),
+        ReviewFailure::GhRateLimited { .. } | ReviewFailure::GlabRateLimited { .. } => {
+            tr_with("review-failure-gh-rate-limited", on)
+        }
+        ReviewFailure::GlabUnavailable => tr("review-failure-glab-unavailable").to_owned(),
+        ReviewFailure::GlabFailed { .. } => tr("review-failure-glab").to_owned(),
+        ReviewFailure::Git { .. } => tr("review-failure-git").to_owned(),
+        ReviewFailure::Gh { .. } => tr("review-failure-gh").to_owned(),
+        _ => return None,
+    })
+}
+
+/// Words for the pull request's state and its merge.
+///
+/// `failure` is the failure to word; `forge` is the forge it happened on.
+/// Returns its sentence, or `None` when it is not one of these.
+fn pull_request(failure: &ReviewFailure, forge: Option<Forge>) -> Option<String> {
+    let on = &[forge_arg(forge)];
+    Some(match failure {
+        ReviewFailure::NoPullRequest => tr_with("review-failure-no-pull-request", on),
+        ReviewFailure::PullRequestIsDraft => tr_with("review-failure-pull-request-is-draft", on),
         ReviewFailure::PullRequestNotOpen { .. } => {
-            tr("review-failure-pull-request-not-open").to_owned()
+            tr_with("review-failure-pull-request-not-open", on)
         }
         ReviewFailure::HeadMoved { .. } => tr("review-failure-head-moved").to_owned(),
-        ReviewFailure::ChecksBlockMerge { .. } => {
-            tr("review-failure-checks-block-merge").to_owned()
-        }
-        ReviewFailure::MergeConflicts => tr("review-failure-merge-conflicts").to_owned(),
-        ReviewFailure::MergeRefused { reason } => merge_refused(*reason).to_owned(),
+        ReviewFailure::ChecksBlockMerge { .. } => tr_with("review-failure-checks-block-merge", on),
+        ReviewFailure::MergeConflicts => tr_with("review-failure-merge-conflicts", on),
+        ReviewFailure::MergeRefused { reason } => merge_refused(*reason, forge),
+        _ => return None,
+    })
+}
+
+/// Words for a push that has nowhere to go or was refused.
+///
+/// `failure` is the failure to word. Returns its sentence, or `None` when it
+/// is not a push failure.
+fn push(failure: &ReviewFailure) -> Option<String> {
+    Some(match failure {
         ReviewFailure::NoUpstream => tr("review-failure-no-upstream").to_owned(),
         ReviewFailure::PushRejected { reason } => push_rejected(*reason).to_owned(),
         ReviewFailure::NothingToPush => tr("review-failure-nothing-to-push").to_owned(),
-        ReviewFailure::Git { .. } => tr("review-failure-git").to_owned(),
-        ReviewFailure::Gh { .. } => tr("review-failure-gh").to_owned(),
-        ReviewFailure::InvalidPath { .. }
-        | ReviewFailure::NotAFile { .. }
-        | ReviewFailure::NotADirectory { .. }
-        | ReviewFailure::FileUnreadable { .. }
-        | ReviewFailure::TextGone { .. }
-        | ReviewFailure::UnknownCommit { .. }
-        | ReviewFailure::UnknownComment { .. }
-        | ReviewFailure::UnknownTodo { .. }
-        | ReviewFailure::EmptyBody
-        | ReviewFailure::BodyTooLong { .. }
-        | ReviewFailure::TooManyComments { .. }
-        | ReviewFailure::LineOutOfRange { .. }
-        | ReviewFailure::DiscardStale => self::failure(failure),
-    }
+        _ => return None,
+    })
 }
 
 /// Why a path was refused.
@@ -326,13 +394,15 @@ fn path(problem: PathProblem) -> &'static str {
     }
 }
 
-/// Why GitHub refused a merge.
-fn merge_refused(reason: MergeRefusal) -> &'static str {
+/// Why the forge refused a merge.
+fn merge_refused(reason: MergeRefusal, forge: Option<Forge>) -> String {
     match reason {
-        MergeRefusal::Policy => tr("review-merge-refused-policy"),
-        MergeRefusal::Permissions => tr("review-merge-refused-permissions"),
-        MergeRefusal::Queue => tr("review-merge-refused-queue"),
-        MergeRefusal::Other => tr("review-merge-refused-other"),
+        MergeRefusal::Policy => tr_with("review-merge-refused-policy", &[forge_arg(forge)]),
+        MergeRefusal::Permissions => {
+            tr_with("review-merge-refused-permissions", &[forge_arg(forge)])
+        }
+        MergeRefusal::Queue => tr_with("review-merge-refused-queue", &[forge_arg(forge)]),
+        MergeRefusal::Other => tr_with("review-merge-refused-other", &[forge_arg(forge)]),
     }
 }
 

@@ -271,6 +271,44 @@ fn sign_in(harness: HarnessId, vendor: Option<&Vendor>) -> Vec<Fix> {
     }]
 }
 
+/// Offers Homebrew for glab when `offer` permits it, and its installation page.
+pub(super) fn glab(offer: Offer) -> Vec<Fix> {
+    let mut fixes = Vec::new();
+    if cfg!(target_os = "macos") && offer.brew {
+        fixes.push(Fix::Install {
+            program: Program::Glab,
+            ways: vec![step(Way::Homebrew, "brew install glab", "Homebrew")],
+            copy: "brew install glab".into(),
+        });
+    }
+    fixes.push(Fix::OpenUrl {
+        url: "https://docs.gitlab.com/cli/installation/".into(),
+    });
+    fixes
+}
+
+/// Offers a terminal sign-in that asks which host to use, for when no Project
+/// names one: GitLab.com is no more the answer than a self-managed server.
+pub(super) fn glab_sign_in_any_host() -> Vec<Fix> {
+    let copy = "glab auth login --web".to_owned();
+    vec![Fix::SignIn {
+        program: Program::Glab,
+        ways: vec![step(Way::Terminal, &copy, "GitLab CLI")],
+        copy,
+    }]
+}
+
+/// Offers a terminal sign-in for `host`, with a shell-quoted copy command.
+pub(super) fn glab_sign_in(host: &str) -> Vec<Fix> {
+    let host = host.replace('\'', "'\"'\"'");
+    let copy = format!("glab auth login --hostname '{host}' --web");
+    vec![Fix::SignIn {
+        program: Program::Glab,
+        ways: vec![step(Way::Terminal, &copy, "GitLab CLI")],
+        copy,
+    }]
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

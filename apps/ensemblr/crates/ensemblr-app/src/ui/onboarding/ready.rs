@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
-use crate::model::onboarding::{Outcome, Start, Step, Wizard, harness_checks};
+use crate::model::onboarding::{Outcome, Start, Step, Wizard, harness_checks, ready_forge};
 use crate::state::app::AppState;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
@@ -24,6 +24,7 @@ const TEXT_COLUMN: f32 = 40.;
 /// The summary, one row a gated step.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
+    let forge = ready_forge(report);
     let missing = Wizard::consequences(report);
     let agent = harness_checks(report)
         .into_iter()
@@ -64,8 +65,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                                 .text_body()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(
-                                    consequence
-                                        .map_or_else(|| words::done(step, agent), str::to_owned),
+                                    consequence.unwrap_or_else(|| words::done(step, agent, forge)),
                                 ),
                         ),
                 )
@@ -89,11 +89,11 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     group(std::iter::once(tally).chain(rows).collect(), cx).into_any_element()
 }
 
-/// Does `start` on the Main window: the GitHub dialog, a folder to open,
-/// or the Quick start dialog.
+/// Does `start` on the Main window: the Open Project dialog, a folder to
+/// open, or the Quick start dialog.
 pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window, cx: &mut App) {
     match start {
-        Start::Github => crate::ui::projects::open_github(app, window, cx),
+        Start::Remote => crate::ui::projects::open_project(app, window, cx),
         Start::New => crate::ui::projects::quick_start(app, window, cx),
         Start::Folder => {
             let own = crate::state::folders::own(app, cx);

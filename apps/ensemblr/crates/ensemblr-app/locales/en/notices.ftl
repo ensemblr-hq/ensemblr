@@ -23,8 +23,8 @@ notices-forked-from-head = The new branch starts from this one and keeps the pre
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = the base branch couldn't be fetched
-notices-forked-because-diverged = the branch holds commits the merged PR doesn't
-notices-forked-because-replay-conflicted = the commits made after the PR's head conflicted with the new base
+notices-forked-because-diverged = the branch holds commits the merged pull or merge request doesn't
+notices-forked-because-replay-conflicted = the commits made after the request's head conflicted with the new base
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = you're offline

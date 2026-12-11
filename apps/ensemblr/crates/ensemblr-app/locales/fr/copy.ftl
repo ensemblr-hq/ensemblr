@@ -46,6 +46,19 @@ copy-sign-in-body = Choisissez une connexion sur { $from } et l'ordinateur de de
 copy-what = Connexion
 # Note under the GitHub row.
 copy-github-note = Copie le jeton que gh affiche pour github.com, qui peut être un GH_TOKEN défini pour Ensemblr là-bas. Il n'est jamais enregistré sur cet ordinateur.
+# Note under the GitLab row.
+copy-gitlab-note = Copie le jeton que glab utilise pour l'hôte ci-dessous, qui peut être un GITLAB_TOKEN défini pour Ensemblr là-bas. Il n'est jamais enregistré sur cet ordinateur.
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = Si glab s'est connecté par le navigateur, ce jeton expire en quelques heures sur l'autre ordinateur, qui ne reçoit pas de jeton d'actualisation. Connectez-vous-y avec glab auth login pour le conserver.
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = Un GITLAB_TOKEN dans l'environnement de l'autre ordinateur l'emporte sur le jeton copié.
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = Hôte GitLab
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = Saisissez un hôte GitLab, par exemple gitlab.com.
+# The GitLab sign-in's name in the toast. $host is the host.
+# Same as English.
+copy-gitlab-named = GitLab ({ $host })
 # Note under the Linear row.
 copy-linear-note = Linear connecte chaque ordinateur séparément : votre navigateur s'ouvre ici et l'autre ordinateur obtient son propre accès. Les jetons ne sont jamais copiés.
 # An Infisical row. $label names the Infisical sign-in.

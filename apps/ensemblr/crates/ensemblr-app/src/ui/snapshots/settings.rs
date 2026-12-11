@@ -144,7 +144,7 @@ fn setup_report() -> ensemblr_core::setup::SetupReport {
         }
     }
     // The roles the daemon gives once Claude Code is ready.
-    ensemblr_core::setup::report(report.checks)
+    ensemblr_core::setup::report(report.checks, &[])
 }
 
 /// A Harness's models for the fixture catalogue.

@@ -39,6 +39,18 @@ copy-sign-in-body = 从 { $from } 选择一项登录信息，再选择目标计�
 copy-what = 登录信息
 # Note under the GitHub row.
 copy-github-note = 复制 gh 为 github.com 输出的令牌，也可能复制源计算机上为 Ensemblr 设置的 GH_TOKEN。此令牌不会保存在本机。
+# Note under the GitLab row.
+copy-gitlab-note = 复制 glab 为下方主机使用的令牌，也可能是在该主机上为 Ensemblr 设置的 GITLAB_TOKEN。此令牌不会保存在本机。
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = 如果 glab 是通过浏览器登录的，该令牌会在数小时内于另一台电脑上过期，且那台电脑不会获得刷新令牌。请在那台电脑上运行 glab auth login 登录，以保持有效。
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = 另一台电脑环境中的 GITLAB_TOKEN 优先于复制的令牌。
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = GitLab 主机
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = 请输入 GitLab 主机，例如 gitlab.com。
+# The GitLab sign-in's name in the toast. $host is the host.
+copy-gitlab-named = GitLab（{ $host }）
 # Note under the Linear row.
 copy-linear-note = Linear 需要在各台计算机上单独登录。浏览器会在本机打开，另一台计算机将单独取得访问权限。此操作不会复制令牌。
 # An Infisical row. $label names the Infisical sign-in.

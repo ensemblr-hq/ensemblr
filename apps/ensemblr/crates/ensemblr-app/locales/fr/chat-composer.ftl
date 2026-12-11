@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Écrivez à l'agent. @ fichier ou discussion, # pour joindre un ticket ou une pull request, / commandes, ! shell
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] Écrivez à l'agent. @ fichier ou discussion, # pour joindre un ticket ou une pull request, / commandes, ! shell
+    [gitlab] Écrivez à l'agent. @ fichier ou discussion, # pour joindre un ticket ou une demande de fusion, / commandes, ! shell
+   *[other] Écrivez à l'agent. @ fichier ou discussion, # pour joindre un ticket, une pull request ou une demande de fusion, / commandes, ! shell
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = S'exécute dans un nouveau terminal du dock. L'agent le surveille.
@@ -47,10 +52,10 @@ chat-composer-storing = Ajout en cours…
 chat-composer-no-tracker = Aucun tracker de tickets connecté
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = Aucun ticket ni pull request ne correspond
+chat-composer-no-issues = Aucun ticket, pull request ni demande de fusion ne correspond
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = Recherche de tickets et de pull request…
+chat-composer-listing-issues = Recherche de tickets, de pull request et de demandes de fusion…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = Aucune commande slash ne correspond
@@ -147,12 +152,19 @@ chat-composer-show-chat = Aller à { $name }
 chat-composer-show-terminal = Afficher { $name } dans le dock
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = +{ $count } de plus
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] Ticket GitHub fermé
+    [gitlab] Ticket GitLab fermé
+   *[other] Ticket fermé
+}
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] Ticket
+}
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = Ticket GitHub fermé
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
@@ -161,10 +173,22 @@ chat-composer-linear = Linear
 chat-composer-linear-tag = { $organization } · { $state }
 # A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
 # Same as English.
-chat-composer-pull-request = Pull request
-chat-composer-pull-request-draft = Pull request en brouillon
-chat-composer-pull-request-merged = Pull request fusionnée
-chat-composer-pull-request-closed = Pull request fermée
+chat-composer-pull-request = { $forge ->
+    [gitlab] Demande de fusion
+   *[other] Pull request
+}
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] Demande de fusion en brouillon
+   *[other] Pull request en brouillon
+}
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] Demande de fusion fusionnée
+   *[other] Pull request fusionnée
+}
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] Demande de fusion fermée
+   *[other] Pull request fermée
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 chat-composer-tag-chat = Discussion
 chat-composer-tag-chat-closed = Discussion fermée

@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = ワークスペースをボード上�
 control-calls-set-workspace-status-attempt = ワークスペースをボード上で移動する
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = プルリクエストをマージ中
+control-calls-merge-pull-request-pending = プルリクエストまたはマージリクエストをマージ中
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = プルリクエストをマージしました
+control-calls-merge-pull-request-done = プルリクエストまたはマージリクエストをマージしました
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = プルリクエストをマージする
+control-calls-merge-pull-request-attempt = プルリクエストまたはマージリクエストをマージする
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = ワークスペースの状態を読み取り中
@@ -446,7 +446,7 @@ control-calls-cancellation-status-unknown = キャンセルの状態は不明で
 control-calls-cancellation-requested = ジョブのキャンセルを要求しました
 
 # A pull request merge that was queued.
-control-calls-merge-queued = プルリクエストのマージをキューに追加しました
+control-calls-merge-queued = プルリクエストまたはマージリクエストのマージをキューに追加しました
 
 # A job that failed.
 control-calls-job-failed = ジョブが失敗しました

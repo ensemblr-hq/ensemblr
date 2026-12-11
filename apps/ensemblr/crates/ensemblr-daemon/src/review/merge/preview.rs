@@ -12,7 +12,7 @@ use ensemblr_protocol::{Failure, ReviewFailure};
 
 use super::base_sync;
 use crate::review::changes;
-use crate::review::github::{self, facts};
+use crate::review::forge::{self, facts};
 use crate::shared::Shared;
 
 /// Returns the merge preview for `workspace` from the daemon's `shared` state.
@@ -26,10 +26,10 @@ pub(super) async fn preview(
     workspace: WorkspaceId,
 ) -> Result<MergePreview, Failure> {
     let facts = facts::live(shared, workspace)?;
-    let repo = github::repo(shared, &facts).await?;
-    let snapshot = github::refresh(shared, workspace, true)
+    let repo = forge::repo(shared, &facts).await?;
+    let snapshot = forge::refresh(shared, workspace, true)
         .await?
-        .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
+        .filter(|snapshot| snapshot.pr.belongs_to(&repo.forge))
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     let conflicts = changes::conflicts(shared, workspace)
         .await
@@ -53,7 +53,7 @@ pub(super) async fn preview(
     });
     // As the Checks tab counts them: Ensemblr's comments and GitHub's threads.
     let unresolved_comments = unresolved_comments
-        + github::threads(shared, workspace)
+        + forge::threads(shared, workspace)
             .threads
             .iter()
             .filter(|thread| !thread.resolved)
@@ -86,5 +86,7 @@ pub(super) async fn preview(
         after,
         methods: repo.methods,
         unmerged_worktrees,
+        override_available: repo.forge.forge == ensemblr_core::forge::Forge::Github,
+        merge_policy: repo.merge_policy,
     })
 }

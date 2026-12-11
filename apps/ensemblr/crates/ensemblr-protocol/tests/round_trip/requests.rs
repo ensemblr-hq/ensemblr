@@ -9,6 +9,7 @@ tag_fn! {
         Request::ListProjects => "list_projects",
         Request::AddProject { .. } => "add_project",
         Request::CloneProject { .. } => "clone_project",
+        Request::CloneHostedProject { .. } => "clone_hosted_project",
         Request::RemoveProject { .. } => "remove_project",
         Request::ListBranches { .. } => "list_branches",
         Request::ListPullRequests { .. } => "list_pull_requests",
@@ -62,30 +63,22 @@ tag_fn! {
         Request::SetPermissionMode { .. } => "set_permission_mode",
         Request::SetBranchName { .. } => "set_branch_name",
         Request::Metrics => "metrics",
-        // Phase 9's, round-tripped in `tests/terminals.rs`.
         Request::Terminal(_) => "terminal",
         Request::SubscribeSession { .. } => "subscribe_session",
-        // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Request::Settings(_) => "settings",
         Request::ChatTab(_) => "chat_tab",
-        // Phase 11's, round-tripped in `tests/agent.rs`.
         Request::Agent(_) => "agent",
         Request::Control(_) => "control",
         Request::Integrations(_) => "integrations",
-        // Round-tripped in `src/media.rs`.
         Request::Media(_) => "media",
-        // Round-tripped in `src/dictation.rs`.
         Request::Dictation(_) => "dictation",
         Request::SetBase { .. } => "set_base",
         Request::CutWorktree { .. } => "cut_worktree",
         Request::MergeWorktree { .. } => "merge_worktree",
         Request::DiscardWorktree { .. } => "discard_worktree",
-        // Round-tripped in `tests/environments.rs`.
         Request::Blob(_) => "blob",
         Request::Upload(_) => "upload",
-        // Round-tripped in `tests/moves.rs`.
         Request::Move(_) => "move",
-        // Round-tripped in `tests/fleet.rs`.
         Request::Fleet(_) => "fleet",
         Request::ListFolder { .. } => "list_folder",
         Request::LogTail { .. } => "log_tail",
@@ -111,11 +104,6 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,
-            Request::AddProject { path: path() },
-            Request::CloneProject {
-                repository: "ensemblr-hq/ensemblr".to_owned(),
-                destination: Some(path()),
-            },
             Request::RemoveProject { project: project() },
             Request::ListBranches { project: project() },
             Request::ListWorkspaces {
@@ -190,6 +178,27 @@ fn every_request_reads_back_as_it_was_written() {
             Request::InterruptSession { session: session() },
             Request::Metrics,
             Request::SubscribeSession { session: session() },
+        ],
+        "type",
+        request_tag,
+    );
+}
+
+/// The requests that add or clone a project round-trip on the wire.
+#[test]
+fn every_add_and_clone_request_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Request::AddProject { path: path() },
+            Request::CloneProject {
+                repository: "ensemblr-hq/ensemblr".to_owned(),
+                destination: Some(path()),
+            },
+            Request::CloneHostedProject {
+                host: "gitlab.corp".to_owned(),
+                repository: "team/sub/repo".to_owned(),
+                destination: None,
+            },
         ],
         "type",
         request_tag,

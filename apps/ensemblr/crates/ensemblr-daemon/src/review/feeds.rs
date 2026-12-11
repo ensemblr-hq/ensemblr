@@ -99,6 +99,18 @@ impl Feeds {
             .any(|follower| follower.topic == *topic)
     }
 
+    /// The connections that follow `topic`, once each.
+    pub(crate) fn followers(&self, topic: &Topic) -> Vec<ConnectionId> {
+        let mut connections: Vec<ConnectionId> = Vec::new();
+        for follower in &lock(&self.state).followers {
+            let connection = follower.subscriber.connection();
+            if follower.topic == *topic && !connections.contains(&connection) {
+                connections.push(connection);
+            }
+        }
+        connections
+    }
+
     /// The topics of `workspace` someone follows, once each.
     pub(crate) fn topics(&self, workspace: WorkspaceId) -> Vec<Topic> {
         let state = lock(&self.state);

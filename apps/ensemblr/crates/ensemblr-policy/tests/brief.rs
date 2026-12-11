@@ -6,11 +6,13 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_policy::brief::{
-    BriefFacts, ChildBrief, Mechanism, MergedBrief, WorktreeBrief, compose_turn, delivery_block,
-    on_request_block, preamble, switched_block,
+    BranchMismatch, BriefFacts, ChildBrief, ContinuedBrief, Mechanism, MergedBrief, WorktreeBrief,
+    afk_block, branch_block, compose_turn, continued_block, delivery_block, on_request_block,
+    preamble, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 
@@ -146,6 +148,9 @@ fn facts(modes: SessionModes, role: Role, mechanism: Mechanism) -> BriefFacts<'s
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
+        forge: None,
+        continued: None,
+        mismatch: None,
     }
 }
 
@@ -521,4 +526,169 @@ fn a_sub_agent_outside_a_child_hears_nothing_about_children() {
 
         assert_eq!(said, "");
     }
+}
+
+/// A root's facts with `forge` and the branch notes given.
+fn on_forge<'a>(
+    forge: Option<Forge>,
+    continued: Option<ContinuedBrief<'a>>,
+    mismatch: Option<BranchMismatch<'a>>,
+) -> BriefFacts<'a> {
+    BriefFacts {
+        forge,
+        continued,
+        mismatch,
+        ..facts(SessionModes::OFF, Role::Root, Mechanism::Ensemblr)
+    }
+}
+
+const CONTINUED: ContinuedBrief<'static> = ContinuedBrief {
+    branch: "me/bach-v1",
+    base: Some("main"),
+    previous: Some(112),
+};
+
+#[test]
+fn a_continued_workspace_is_told_its_branch_in_the_words_of_its_forge() {
+    let github = continued_block(&on_forge(Some(Forge::Github), Some(CONTINUED), None)).unwrap();
+    assert!(github.contains("its pull request #112 merged"), "{github}");
+    assert!(github.contains("works on branch `me/bach-v1`"), "{github}");
+    assert!(
+        github.contains("cut from the base branch `main`"),
+        "{github}"
+    );
+    assert!(
+        github.contains("open the next pull request from it"),
+        "{github}"
+    );
+    assert!(github.contains("Don't cut another branch unless the user asks"));
+    assert!(
+        github.contains("Ensemblr follows only `me/bach-v1`"),
+        "{github}"
+    );
+
+    let gitlab = continued_block(&on_forge(Some(Forge::Gitlab), Some(CONTINUED), None)).unwrap();
+    assert!(gitlab.contains("its merge request !112 merged"), "{gitlab}");
+    assert!(
+        gitlab.contains("open the next merge request from it"),
+        "{gitlab}"
+    );
+    assert!(
+        !gitlab.contains("pull request") && !gitlab.contains('#'),
+        "{gitlab}"
+    );
+}
+
+#[test]
+fn a_continue_that_forked_from_head_or_lost_its_number_says_less() {
+    let brief = ContinuedBrief {
+        base: None,
+        previous: None,
+        ..CONTINUED
+    };
+    let said = continued_block(&on_forge(Some(Forge::Github), Some(brief), None)).unwrap();
+    assert!(said.contains("after its pull request merged"), "{said}");
+    assert!(
+        said.contains("cut from where the old branch ended"),
+        "{said}"
+    );
+    assert!(!said.contains("base branch"), "{said}");
+}
+
+#[test]
+fn only_a_root_hears_about_a_continue_and_only_when_there_is_one() {
+    assert_eq!(continued_block(&on_forge(None, None, None)), None);
+    for role in [Role::Manager, Role::Leaf] {
+        let facts = BriefFacts {
+            role,
+            ..on_forge(Some(Forge::Github), Some(CONTINUED), None)
+        };
+        assert_eq!(continued_block(&facts), None, "{role:?}");
+    }
+}
+
+const MISMATCH: BranchMismatch<'static> = BranchMismatch {
+    owned: "me/bach-v1",
+    checked_out: "me/fresh",
+};
+
+#[test]
+fn a_worktree_on_another_branch_is_told_what_ensemblr_follows() {
+    let github = branch_block(&on_forge(Some(Forge::Github), None, Some(MISMATCH))).unwrap();
+    assert!(github.contains("on `me/fresh`"), "{github}");
+    assert!(
+        github.contains("this Workspace's branch is `me/bach-v1`"),
+        "{github}"
+    );
+    assert!(github.contains("follows the pull request and the Checks of `me/bach-v1` only"));
+    assert!(github.contains("`git switch me/bach-v1`"), "{github}");
+    assert!(
+        github.contains("ask the user to adopt `me/fresh`"),
+        "{github}"
+    );
+
+    let gitlab = branch_block(&on_forge(Some(Forge::Gitlab), None, Some(MISMATCH))).unwrap();
+    assert!(
+        gitlab.contains("follows the merge request and the Checks"),
+        "{gitlab}"
+    );
+    assert!(!gitlab.contains("pull request"), "{gitlab}");
+    assert_eq!(branch_block(&on_forge(None, None, None)), None);
+}
+
+#[test]
+fn a_branch_name_cannot_break_out_of_its_quotes() {
+    let mismatch = BranchMismatch {
+        owned: "a`b",
+        checked_out: "c\nd",
+    };
+    let said = branch_block(&on_forge(None, None, Some(mismatch))).unwrap();
+    assert!(said.contains("`ab`") && said.contains("`cd`"), "{said}");
+}
+
+#[test]
+fn both_branch_notes_ride_in_the_preamble_after_the_worktree_and_before_a_restore() {
+    let facts = BriefFacts {
+        restored: Some(3),
+        ..on_forge(Some(Forge::Gitlab), Some(CONTINUED), Some(MISMATCH))
+    };
+    let said = preamble(&facts).unwrap();
+    let continued = said.find("Ensemblr continued this Workspace").unwrap();
+    let branch = said.find("This worktree is on").unwrap();
+    let restored = said.find("restored the workspace's files").unwrap();
+    assert!(continued < branch && branch < restored, "{said}");
+}
+
+#[test]
+fn the_delivery_loop_and_afk_speak_gitlab_when_the_workspace_is_on_it() {
+    let on = |forge| BriefFacts {
+        forge,
+        ..facts(AFK, Role::Root, Mechanism::Ensemblr)
+    };
+    let gitlab = delivery_block(&on(Some(Forge::Gitlab))).unwrap();
+    for command in [
+        "glab ci status --live",
+        "glab ci status --wait",
+        "glab ci get --with-job-details",
+        "glab ci trace <job-id>",
+        "glab mr view --comments",
+        "glab ci retry <job-id>",
+    ] {
+        assert!(gitlab.contains(command), "{command}");
+    }
+    assert!(
+        !gitlab.contains("`gh ") && !gitlab.contains("pull request"),
+        "{gitlab}"
+    );
+    assert!(gitlab.contains("open a merge request"), "{gitlab}");
+    assert!(!gitlab.contains("{change}") && !gitlab.contains("{checks}"));
+
+    let github = delivery_block(&on(Some(Forge::Github))).unwrap();
+    assert_eq!(delivery_block(&on(None)).unwrap(), github);
+    assert!(github.contains("gh pr checks --watch") && !github.contains("glab"));
+
+    let afk = |forge| afk_block(&on(forge)).unwrap();
+    assert!(afk(Some(Forge::Github)).contains("never merges a pull request or"));
+    assert!(afk(Some(Forge::Gitlab)).contains("never merges a merge request or"));
+    assert!(afk(None).contains("never merges a pull request or merge request or"));
 }

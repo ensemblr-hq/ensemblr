@@ -39,6 +39,11 @@ pub(crate) async fn pull_requests(
     every_state: bool,
     search: &str,
 ) -> Result<Response, Failure> {
+    if let Some(repo) = crate::forge::resolve(shared, project)
+        && repo.forge == ensemblr_core::forge::Forge::Gitlab
+    {
+        return gitlab_list(shared, &repo, every_state, search, true).await;
+    }
     let (root, _, repository) = create::project_place(shared, project)?;
     let list = |every_state| {
         gh::pr_list(
@@ -67,6 +72,11 @@ pub(crate) async fn issues(
     project: ProjectId,
     search: &str,
 ) -> Result<Response, Failure> {
+    if let Some(repo) = crate::forge::resolve(shared, project)
+        && repo.forge == ensemblr_core::forge::Forge::Gitlab
+    {
+        return gitlab_list(shared, &repo, true, search, false).await;
+    }
     let (root, _, repository) = create::project_place(shared, project)?;
     let list = |every_state| {
         gh::issue_list(
@@ -149,6 +159,150 @@ fn listed(tips: &[BranchTip], remote: &str, cuts_from: Option<&str>) -> Vec<Bran
     // Stable, so equal tips keep the map's name order.
     branches.sort_by_key(|branch| (!branch.default, Reverse(branch.updated)));
     branches
+}
+
+/// Reads GitLab REST rows from `repo` and `resource`, filtering by optional project-local `iid`
+/// and `search`; returns typed rows or a CLI/API failure.
+pub(super) async fn gitlab_rows(
+    shared: &Shared,
+    repo: &ensemblr_core::forge::ForgeRepo,
+    resource: &str,
+    iid: Option<u64>,
+    every: bool,
+    search: &str,
+) -> Result<Vec<GitlabRow>, Failure> {
+    let encoded: String = url::form_urlencoded::byte_serialize(repo.path.as_bytes()).collect();
+    let iid = iid.or_else(|| search.trim().trim_start_matches('#').parse::<u64>().ok());
+    let query = {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("state", if every { "all" } else { "opened" });
+        query
+            .append_pair("order_by", "updated_at")
+            .append_pair("sort", "desc")
+            .append_pair("per_page", "100");
+        if let Some(iid) = iid {
+            query.append_pair("iids[]", &iid.to_string());
+        }
+        if iid.is_none() && !search.trim().is_empty() {
+            query.append_pair("search", search.trim());
+        }
+        query.finish()
+    };
+    let mut rows = Vec::new();
+    let pages = if resource == "merge_requests" && iid.is_none() {
+        2
+    } else {
+        1
+    };
+    for page in 1..=pages {
+        let path = format!("projects/{encoded}/{resource}?{query}&page={page}");
+        let answer = crate::glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
+        if !answer.ok() {
+            return Err(Failure::GlabFailed {
+                command: ensemblr_protocol::GlabCommand::Api,
+                status: Some(i32::from(answer.status)),
+            });
+        }
+        let batch: Vec<GitlabRow> =
+            serde_json::from_slice(&answer.body).map_err(|_| Failure::GlabFailed {
+                command: ensemblr_protocol::GlabCommand::Api,
+                status: None,
+            })?;
+        let last = batch.len() < 100;
+        rows.extend(batch);
+        if last {
+            break;
+        }
+    }
+    Ok(rows)
+}
+
+/// One REST issue or merge request; `iid` is local to the project, never the global `id`.
+#[derive(serde::Deserialize)]
+pub(super) struct GitlabRow {
+    pub iid: u64,
+    pub title: String,
+    pub web_url: String,
+    #[serde(default)]
+    pub source_branch: String,
+    #[serde(default)]
+    pub target_branch: String,
+    pub source_project_id: Option<u64>,
+    pub target_project_id: Option<u64>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub updated_at: String,
+    pub author: Option<GitlabAuthor>,
+}
+
+/// The author of a REST merge request.
+#[derive(serde::Deserialize)]
+pub(super) struct GitlabAuthor {
+    pub username: String,
+}
+
+/// Lists `repo`'s merge requests when `pulls` is true, otherwise issues; applies `every`
+/// and `search` and returns the matching protocol response.
+async fn gitlab_list(
+    shared: &Shared,
+    repo: &ensemblr_core::forge::ForgeRepo,
+    every: bool,
+    search: &str,
+    pulls: bool,
+) -> Result<Response, Failure> {
+    use ensemblr_protocol::{IssueInfo, PullRequestInfo, PullRequestState};
+    let rows = gitlab_rows(
+        shared,
+        repo,
+        if pulls { "merge_requests" } else { "issues" },
+        None,
+        every,
+        search,
+    )
+    .await?;
+    let forge = Some(ensemblr_core::forge::Forge::Gitlab);
+    Ok(if pulls {
+        Response::PullRequests {
+            pull_requests: rows
+                .into_iter()
+                .map(|row| PullRequestInfo {
+                    number: row.iid,
+                    title: row.title,
+                    url: row.web_url,
+                    author: row.author.map(|author| author.username).unwrap_or_default(),
+                    head: row.source_branch,
+                    base: row.target_branch,
+                    draft: row.draft,
+                    state: match row.state.as_str() {
+                        "merged" => PullRequestState::Merged,
+                        "closed" => PullRequestState::Closed,
+                        _ => PullRequestState::Open,
+                    },
+                    cross_repository: row.source_project_id != row.target_project_id
+                        || row.source_project_id.is_none(),
+                    updated_at: row.updated_at,
+                    forge,
+                })
+                .collect(),
+        }
+    } else {
+        Response::Issues {
+            issues: rows
+                .into_iter()
+                .map(|row| IssueInfo {
+                    number: row.iid,
+                    title: row.title,
+                    url: row.web_url,
+                    closed: row.state == "closed",
+                    updated_at: row.updated_at,
+                    forge,
+                })
+                .collect(),
+        }
+    })
 }
 
 #[cfg(test)]

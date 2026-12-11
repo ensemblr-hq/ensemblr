@@ -106,12 +106,22 @@ pub(crate) fn of_workspace(
     summary: &WorkspaceSummary,
     failed: Option<(String, &'static str)>,
 ) -> (WorkspaceMark, SharedString) {
+    of_workspace_on(summary, failed, None)
+}
+
+/// [`of_workspace`] for a Workspace whose Project is on `forge`: a merge
+/// request on GitLab, a pull request elsewhere.
+pub(crate) fn of_workspace_on(
+    summary: &WorkspaceSummary,
+    failed: Option<(String, &'static str)>,
+    forge: Option<ensemblr_core::forge::Forge>,
+) -> (WorkspaceMark, SharedString) {
     let mark = workspace_mark(summary.activity.mark, summary.pr, summary.lifecycle);
     let said = match (&mark, failed) {
         (WorkspaceMark::Agent(Mark::Failed { .. }), Some((session, said))) => {
             words::session_failed(&session, said)
         }
-        _ => words::workspace_mark_name(mark, summary.pr_number),
+        _ => words::workspace_mark_name(mark, summary.pr_number, forge),
     };
     (mark, said.into())
 }

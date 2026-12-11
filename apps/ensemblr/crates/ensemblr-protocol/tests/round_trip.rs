@@ -18,6 +18,7 @@ use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
 use ensemblr_core::cutover::{ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan};
 use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::paths::Places;
@@ -39,15 +40,15 @@ use ensemblr_core::{
 use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ChatTabRequest,
     ChatTabResponse, ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse,
-    DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForkedBecause,
-    GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause, LineCounts, LiveBlock,
-    LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
-    PendingQuestion, ProjectInfo, PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply,
-    QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
-    ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary,
-    ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
-    SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForgeInfo,
+    ForkedBecause, GhCommand, GitCommand, GlabCommand, HarnessInfo, IndexState, IssueInfo,
+    KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice,
+    Outcome, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo, PullRequestState,
+    QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request,
+    RequestId, Response, ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate,
+    SavedSummary, ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -235,6 +236,13 @@ fn project_info() -> ProjectInfo {
         cloned: false,
         origin: Some("github.com/ensemblr-hq/ensemblr".to_owned()),
         origin_url: Some("git@github.com:ensemblr-hq/ensemblr.git".to_owned()),
+        forge: Some(ForgeInfo {
+            forge: Forge::Github,
+            host: "github.com".to_owned(),
+            path: "ensemblr-hq/ensemblr".to_owned(),
+            web_url: "https://github.com/ensemblr-hq/ensemblr".to_owned(),
+            capabilities: ForgeCapabilities::default(),
+        }),
     }
 }
 

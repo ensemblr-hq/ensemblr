@@ -233,6 +233,7 @@ Closing the window leaves Ensemblr running in the tray, and the first time it do
 | [Orchestration](orchestration.md) | Orchestrators, Managers and Leaves, the Agents panel, Promote, the control layer, Child worktrees and Merge back, the compute queue. |
 | [Terminals and scripts](terminals.md) | The Dock, terminals, shell commands, setup and run scripts, the full `.ensemblr/settings.toml` reference. |
 | [Review](review.md) | The Changes panel, diffs, review comments, review Sessions, pull requests, checks, merging and close-out. |
+| [GitLab](gitlab.md) | Opening a GitLab project, signing in with `glab`, self-managed hosts and the `git.forge` setting, merge requests, merge methods and what is unknown on older servers. |
 | [Integrations](integrations.md) | GitHub, Linear, Infisical, other trackers and the Ensemblr Bridge with Concierge. |
 | [Settings](settings.md) | Every Settings section, appearance, languages, keyboard shortcuts, the command palette, setup checks and fixes, the tray. |
 | [Environments](environments.md) | Machines, Environments, the Fleet, Channels, workspace sync and the cutover from Ensemblr 0.2. |

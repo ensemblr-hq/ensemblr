@@ -46,6 +46,24 @@ pub enum GhCommand {
     ApiUser,
 }
 
+/// The `glab` command that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlabCommand {
+    /// `glab repo clone`.
+    RepoClone,
+    /// `glab api`, reading a merge request or its list.
+    MergeRequests,
+    /// `glab api`, reading an issue.
+    IssueView,
+    /// `glab api`, listing issues.
+    IssueList,
+    /// `glab api user`.
+    ApiUser,
+    /// Any other `glab api` call.
+    Api,
+}
+
 /// The `git` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -233,6 +251,18 @@ pub enum Failure {
         /// Which.
         command: GhCommand,
         /// Its exit status, if it exited.
+        status: Option<i32>,
+    },
+    /// `glab` isn't installed or can't be started.
+    #[error("glab is not available")]
+    GlabUnavailable,
+    /// A `glab` command failed.
+    #[error("glab {command:?} failed with status {status:?}")]
+    GlabFailed {
+        /// Which.
+        command: GlabCommand,
+        /// Its exit status, if it exited; or the HTTP status of a `glab api`
+        /// call, when the server answered one.
         status: Option<i32>,
     },
     /// A `git` command failed.

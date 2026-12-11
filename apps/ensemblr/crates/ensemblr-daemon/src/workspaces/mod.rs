@@ -9,6 +9,7 @@ mod board;
 pub(crate) mod children;
 mod copy_files;
 mod create;
+mod head;
 mod names;
 mod restore;
 mod setup;
@@ -39,6 +40,7 @@ pub(crate) use board::set_column;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
+pub(crate) use head::checked_out_branch;
 pub(crate) use names::{
     propose_name, rename, repair_at_start, retitle, set_base, set_branch_name, set_pinned,
 };
@@ -434,15 +436,83 @@ fn taken(
     })
 }
 
-/// The prefix of a new branch under `layers`, asking `gh` for the login
-/// once per run.
+/// Returns a new branch's prefix under `layers`, using `shared`'s cached
+/// username for the Project's configured forge.
 async fn prefix(shared: &Shared, layers: &LayerData) -> String {
-    let login = shared
+    let login = login_for_root(shared, &layers.project_path).await;
+    layers::branch_prefix(&layers.layers(), login.as_deref())
+}
+
+/// Returns the forge username for the checkout at `root` using `shared`, or none
+/// when signed out or the Project disables forge integration. Reads the Project's
+/// layered forge setting and caches successful usernames per host.
+pub(crate) async fn login_for_root(shared: &Shared, root: &Path) -> Option<String> {
+    let entry = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .find(|entry| entry.place.path == root)
+        .cloned();
+    let setting = entry
+        .as_ref()
+        .map_or(ensemblr_core::forge::ForgeSetting::Auto, |entry| {
+            crate::forge::setting_of_entry(shared, entry)
+        });
+    if setting == ensemblr_core::forge::ForgeSetting::None {
+        return None;
+    }
+    if let Some(repo) = crate::projects::origin_url_of(root)
+        .and_then(|url| crate::forge::classify_url(shared, &url, setting))
+        && repo.forge == ensemblr_core::forge::Forge::Gitlab
+    {
+        if let Some(user) = shared
+            .review
+            .hosts
+            .accounts()
+            .into_iter()
+            .find(|account| account.host.eq_ignore_ascii_case(&repo.host))
+            .and_then(|account| account.user)
+        {
+            return Some(user);
+        }
+        let answer = crate::glab::api(&shared.config, &repo.host, "GET", "user", &[], None)
+            .await
+            .ok()?;
+        if !answer.ok() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_slice(&answer.body).ok()?;
+        let user = value
+            .get("username")?
+            .as_str()
+            .filter(|user| !user.trim().is_empty())?
+            .to_owned();
+        let accounts = shared.review.hosts.accounts();
+        let source = accounts
+            .iter()
+            .find(|account| account.host.eq_ignore_ascii_case(&repo.host))
+            .map_or(ensemblr_core::setup::TokenSource::Stored, |account| {
+                account.source.clone()
+            });
+        let updated = accounts
+            .into_iter()
+            .filter(|account| !account.host.eq_ignore_ascii_case(&repo.host))
+            .chain(std::iter::once(crate::glab::GlabHost {
+                host: repo.host.clone(),
+                user: Some(user.clone()),
+                source,
+            }))
+            .collect();
+        shared.review.hosts.set(updated);
+        return Some(user);
+    }
+    shared
         .state
         .gh_login
         .get_or_init(|| gh::login(&shared.config))
-        .await;
-    layers::branch_prefix(&layers.layers(), login.as_deref())
+        .await
+        .clone()
 }
 
 /// The reserved variables `workspace`'s processes get.

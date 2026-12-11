@@ -25,8 +25,8 @@ settings-command-open-in-menu = 別のアプリで開く…
 settings-command-open-in-target = 次で開く
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = パスをコピー
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = GitHub プロジェクトを開く…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = リポジトリを開く…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = クイックスタート…
 
@@ -79,7 +79,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] マージに { $count }件の競合があるため、どちらのファイルも変更されませんでした。手動で解消してください。
 }
 settings-failure-root-settings-staged = プロジェクトの settings.toml にステージ済みまたは競合中の変更があるため、復元しませんでした。
-settings-failure-publish-failed = GitHub がリポジトリを作成しなかったため、何も作成されませんでした。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub がリポジトリを作成しなかったため、何も作成されませんでした。
+    [gitlab] GitLab がリポジトリを作成しなかったため、何も作成されませんでした。
+   *[other] ホスティングサービスがリポジトリを作成しなかったため、何も作成されませんでした。
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr には { $path } への書き込み権限がありません。
@@ -101,8 +106,69 @@ settings-root-forbidden = そのフォルダは Ensemblr 0.2 または Concierge
 settings-notice-publish-gh-missing = プロジェクトは今のところこのコンピューターに残ります。gh がインストールされていません。
 settings-notice-publish-gh-signed-out = プロジェクトは今のところこのコンピューターに残ります。gh にサインインしていません。
 settings-notice-publish-owner-refused = プロジェクトは今のところこのコンピューターに残ります。そのオーナーは新しいリポジトリを受け付けていません。
-settings-notice-publish-failed = プロジェクトは今のところこのコンピューターに残ります。GitHub が作成を拒否しました。
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] プロジェクトは今のところこのコンピューターに残ります。GitHub が作成を拒否しました。
+    [gitlab] プロジェクトは今のところこのコンピューターに残ります。GitLab への公開を完了できませんでした。リポジトリがすでに存在する可能性があります。再試行する前に確認してください。
+   *[other] プロジェクトは今のところこのコンピューターに残ります。ホスティングサービスが作成を拒否しました。
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
    *[other] 新しいルートの repos フォルダにある { $count }個のリポジトリは、まだプロジェクトではありません。「プロジェクトを開く…」で追加してください。
 }
+# Open repository's title.
+settings-open-title = リポジトリを開く
+# The label above its address field.
+settings-open-address = リポジトリのアドレス
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = リポジトリを検索、またはアドレスを貼り付け
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = 自分のリポジトリ
+# What the list says while the forges answer.
+settings-open-loading = リポジトリを読み込んでいます…
+# What the list says when nothing matches the address.
+settings-open-no-results = 一致するリポジトリはありません。アドレスを貼り付けるとクローンできます。
+
+
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = glab がインストールされていないため、プロジェクトは当面このコンピューターに留まります。
+
+settings-notice-publish-glab-signed-out = glab にサインインしていないため、プロジェクトは当面このコンピューターに留まります。
+
+
+
+
+
+
+
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = 内部
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = gh または glab でサインインするとリポジトリを一覧できます。アドレスを貼り付けてクローンすることもできます。
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = オーナー
+
+
+
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+# Same as English.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] GitLab にグループを問い合わせています…
+   *[github] GitHub にアカウントを問い合わせています…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = このコンピューターのみ
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = gh または glab でサインインすると、クイックスタートでプロジェクトを公開することもできます。
+
+
+
+
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path }（自分）

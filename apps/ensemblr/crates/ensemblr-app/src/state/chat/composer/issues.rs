@@ -68,6 +68,17 @@ impl ComposerState {
             .map(|workspace| workspace.project)
     }
 
+    /// The forge of the composer's Workspace's Project, `None` while the
+    /// Project has none or isn't loaded.
+    pub(crate) fn project_forge(&self, cx: &App) -> Option<ensemblr_core::forge::Forge> {
+        let app = self.app.read(cx);
+        app.store()
+            .project(self.project(cx)?)?
+            .forge
+            .as_ref()
+            .map(|info| info.forge)
+    }
+
     /// The Workspace's own pull request, from its pill and number, and the
     /// issue it was made from, from its detail while it is loaded.
     fn own(&self, cx: &App) -> Own {
@@ -77,12 +88,17 @@ impl ComposerState {
             .get(&app.key(self.workspace))
             .and_then(|model| model.read(cx).detail())
             .map(|detail| &detail.source);
+        let forge = self
+            .project(cx)
+            .and_then(|project| app.store().project(project))
+            .and_then(|project| project.forge.as_ref())
+            .map(|info| info.forge);
         let pull = app
             .store()
             .workspace(self.workspace)
             .and_then(|workspace| Some((workspace.pr_number?, workspace.pr)))
             .and_then(|(number, pill)| {
-                composer::own_pull(number, pill, source, &self.lookup.found.pulls)
+                composer::own_pull(number, forge, pill, source, &self.lookup.found.pulls)
             });
         Own {
             pull,

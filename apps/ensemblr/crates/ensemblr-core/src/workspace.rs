@@ -134,6 +134,11 @@ pub enum Tracker {
         /// Its number.
         number: u64,
     },
+    /// A GitLab issue of the Project's repository.
+    Gitlab {
+        /// Its project-scoped number (`iid`).
+        iid: u64,
+    },
     /// A Linear issue (phase 14). It names the organization, never a
     /// Machine's account: each Machine finds its own (ADR 0113). Boxed, so
     /// every `Source` stays small.

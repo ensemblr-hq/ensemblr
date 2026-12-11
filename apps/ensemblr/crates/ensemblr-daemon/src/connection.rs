@@ -16,7 +16,6 @@ use std::time::Duration;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
@@ -26,6 +25,7 @@ use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
+use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_update::{
     App,
     daemon::{DesktopConnection, DesktopProcess},
@@ -523,7 +523,10 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
 /// Clone progress precedes its answer and may be dropped if the outbox fills.
-/// Update requests carry the local desktop identity, if known.
+/// Update requests carry the local desktop identity, if known. Uses `shared`
+/// for daemon state, routes `request` under `peer` and `desktop` permissions,
+/// sends the response under `id` through `outbox`, and signals `stop` after a
+/// stop reply. Returns nothing.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
@@ -558,6 +561,23 @@ async fn answer(
             };
             crate::projects::clone(&shared, repository, destination, &log).await
         }
+        Request::CloneHostedProject {
+            host,
+            repository,
+            destination,
+        } => {
+            let subscriber = Subscriber::new(id, outbox.clone());
+            let log = |line| {
+                let _delivered =
+                    subscriber.send(Update::Settings(SettingsUpdate::CloneProgress { line }));
+            };
+            crate::projects::clone_hosted(&shared, host, repository, destination, &log).await
+        }
+        Request::Review(
+            request @ (ReviewRequest::SetChecksWant { .. }
+            | ReviewRequest::AppVisibility { .. }
+            | ReviewRequest::AppFocused { .. }),
+        ) => review::connection_request(&shared, outbox.connection(), &request),
         request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;
@@ -598,7 +618,10 @@ async fn subscription(
 ) -> Result<Response, Failure> {
     let subscriber = Subscriber::new(id, outbox.clone());
     match request {
-        Request::SubscribeWorkspaces => Ok(live::subscribe_workspaces(shared, subscriber)),
+        Request::SubscribeWorkspaces => {
+            review::client_connected(shared);
+            Ok(live::subscribe_workspaces(shared, subscriber))
+        }
         Request::SubscribeWorkspace { workspace } => {
             let shared = Arc::clone(shared);
             tokio::task::spawn_blocking(move || {

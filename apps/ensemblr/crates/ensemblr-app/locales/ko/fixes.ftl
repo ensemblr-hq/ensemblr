@@ -41,10 +41,6 @@ fixes-working-finish-signing-in-to = 브라우저에서 { $name } 로그인을 �
 
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = Apple의 Command Line Tools 설치 프로그램을 열어요
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = Homebrew의 gh 포뮬러를 실행해요
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = GitHub 릴리스에서 gh를 다운로드하고 서명을 확인해요
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = Homebrew의 { $cask } 캐스크를 실행해요
 # The line under a way's buttons: Codex's own installer.
@@ -53,9 +49,34 @@ fixes-says-install-codex = chatgpt.com의 OpenAI 설치 프로그램을 실행�
 fixes-says-install-claude-code = claude.ai의 Anthropic 설치 프로그램을 실행해요
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = { $harness } 설치 프로그램을 실행해요
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = 브라우저에서 GitHub CLI 로그인 페이지를 열어요
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = Anthropic Console 계정으로 로그인해요. 구독은 사용하지 않아요
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = 브라우저에서 { $harness } 로그인 페이지를 열어요
+
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] Homebrew의 glab 포뮬러를 실행해요
+   *[other] Homebrew의 gh 포뮬러를 실행해요
+}
+
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] GitLab 릴리스에서 glab을 다운로드하고 서명을 확인해요
+   *[other] GitHub 릴리스에서 gh를 다운로드하고 서명을 확인해요
+}
+
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] 브라우저에서 GitLab CLI 로그인 페이지를 열어요
+   *[other] 브라우저에서 GitHub CLI 로그인 페이지를 열어요
+}
+
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = { $host }에 로그인
+
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = glab 로그인 명령이 입력된 터미널을 열어요. 브라우저, 코드, 토큰 중 무엇을 쓸지는 거기서 고르세요.
+
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = 명령을 복사해 직접 터미널에서 실행하거나, 워크스페이스를 열어 여기서 실행하세요.

@@ -7,7 +7,7 @@ agent-modes-afk = 離席モード
 # What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
 agent-modes-plan-does = 読み取りと計画だけを行います。承認するまで何も書き込みません。
 # What AFK does.
-agent-modes-afk-does = 確認なしで作業します。プルリクエストは開きますが、マージはしません。
+agent-modes-afk-does = 確認なしで作業します。プルリクエストまたはマージリクエストは開きますが、マージはしません。
 # The review bar while a plan waits.
 agent-modes-plan-ready-titled = プランのレビュー待ち · { $title }
 # Why the draft can't be sent while a plan waits, and what happens to it.

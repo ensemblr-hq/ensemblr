@@ -407,7 +407,10 @@ fn the_callback_and_the_finish_of_a_relayed_sign_in_read_back() {
 #[test]
 fn copying_a_sign_in_exports_it_then_imports_it() {
     let account: InfisicalAccountId = ID.parse().unwrap();
-    for what in [SignInRef::Infisical { account }, SignInRef::Gh] {
+    let glab = SignInRef::Glab {
+        host: "git.example.test".to_owned(),
+    };
+    for what in [SignInRef::Infisical { account }, SignInRef::Gh, glab] {
         let json = round_trip(&Request::Integrations(IntegrationsRequest::ExportSignIn {
             what,
         }));
@@ -416,6 +419,13 @@ fn copying_a_sign_in_exports_it_then_imports_it() {
     round_trip(&Request::Integrations(IntegrationsRequest::ImportGhToken {
         token: SecretValue::new("gho_x".to_owned()),
     }));
+    let json = round_trip(&Request::Integrations(
+        IntegrationsRequest::ImportGlabToken {
+            host: "gitlab.com".to_owned(),
+            token: SecretValue::new("glpat-x".to_owned()),
+        },
+    ));
+    assert_eq!(json["host"], "gitlab.com");
     let infisical = IntegrationsResponse::SignInExported(SignInExport::Infisical {
         label: "work".to_owned(),
         site_url: "https://app.infisical.com".to_owned(),
@@ -428,6 +438,20 @@ fn copying_a_sign_in_exports_it_then_imports_it() {
     assert_eq!(json["client_secret"], "secret");
     let gh = IntegrationsResponse::SignInExported(SignInExport::Gh {
         token: SecretValue::new("gho_x".to_owned()),
+        from_environment: false,
     });
-    assert_eq!(round_trip(&Response::Integrations(gh))["token"], "gho_x");
+    let json = round_trip(&Response::Integrations(gh));
+    assert_eq!(json["token"], "gho_x");
+    assert!(json.get("from_environment").is_none(), "{json}");
+    let glab = IntegrationsResponse::SignInExported(SignInExport::Glab {
+        host: "gitlab.com".to_owned(),
+        token: SecretValue::new("glpat-x".to_owned()),
+        from_environment: true,
+        oauth: true,
+    });
+    let json = round_trip(&Response::Integrations(glab));
+    assert_eq!(
+        (json["provider"].as_str(), json["oauth"].as_bool()),
+        (Some("glab"), Some(true))
+    );
 }

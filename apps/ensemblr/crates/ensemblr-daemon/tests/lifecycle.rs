@@ -695,6 +695,7 @@ async fn clone_cannot_adopt_an_incomplete_checkout_and_releases_a_failed_claim()
         &config.gh,
         r#"#!/bin/sh
 set -eu
+case "$1" in api) echo octocat; exit 0 ;; esac
 case "$4" in */Demo) exit 2 ;; esac
 git init -q "$4"
 git -C "$4" remote add origin https://github.com/octocat/demo

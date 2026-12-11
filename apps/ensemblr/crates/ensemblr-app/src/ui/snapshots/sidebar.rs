@@ -4,7 +4,8 @@
 //! branches and on a Backlog long enough to scroll, its search focused.
 
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_client::{BranchInfo, PullRequestInfo};
+use ensemblr_client::{BranchInfo, ForgeInfo, PullRequestInfo, WorkspacesEvent};
+use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window, point, px};
@@ -13,7 +14,7 @@ use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::create_from::Tab;
 use crate::model::workspaces::testing::{project_id, workspace_id};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
@@ -33,6 +34,17 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("create-from-pulls", |chrome, window, cx| {
             create_from(Tab::PullRequests, 1, false, chrome, window, cx)
         }),
+        scene("create-from-gitlab-merge-requests", |chrome, window, cx| {
+            create_from_on(
+                Some(Forge::Gitlab),
+                Tab::PullRequests,
+                1,
+                chrome,
+                window,
+                cx,
+            )
+        }),
+        scene("create-from-gitlab-merge-requests-empty", gitlab_empty),
         scene("create-from-branches", |chrome, window, cx| {
             create_from(Tab::Branches, 2, false, chrome, window, cx)
         }),
@@ -108,7 +120,72 @@ fn create_from(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    create_from_with(None, tab, selected, refreshing, chrome, window, cx)
+}
+
+/// [`create_from`] with the first Project on `forge`, its pull or merge
+/// requests listed as that forge names them.
+fn create_from_on(
+    forge: Option<Forge>,
+    tab: Tab,
+    selected: usize,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    create_from_with(forge, tab, selected, false, chrome, window, cx)
+}
+
+/// Create from… on the first Project, on a GitLab Project whose merge
+/// request list is empty.
+fn gitlab_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| crowded());
+    app.update(cx, |app, _| on_forge(app, Forge::Gitlab));
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::PullRequests, (Vec::new(), Vec::new()), 0, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// The first Project on `forge`, as the daemon would decide it.
+fn on_forge(app: &mut AppState, forge: Forge) {
+    let Some(mut project) = app.store().project(project_id(1)).cloned() else {
+        return;
+    };
+    let (host, path) = match forge {
+        Forge::Github => ("github.com", "you/ensemblr"),
+        Forge::Gitlab => ("gitlab.com", "you/ensemblr"),
+    };
+    project.forge = Some(ForgeInfo {
+        forge,
+        host: host.to_owned(),
+        path: path.to_owned(),
+        web_url: format!("https://{host}/{path}"),
+        capabilities: ForgeCapabilities::default(),
+    });
+    app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project)));
+}
+
+/// The shared body of the Create from… scenes: the first Project on
+/// `forge` when given.
+fn create_from_with(
+    forge: Option<Forge>,
+    tab: Tab,
+    selected: usize,
+    refreshing: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let app = cx.new(|_| crowded());
+    if let Some(forge) = forge {
+        app.update(cx, |app, _| on_forge(app, forge));
+    }
     app.update(cx, |app, cx| {
         app.set_linear_fixture(crate::ui::create_from::testing::two_organizations(), cx);
         crate::state::trackers::receive(
@@ -126,7 +203,7 @@ fn create_from(
     window.defer(cx, move |window, cx| {
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.receive(tab, sources(&held), selected, window, cx);
+            dialog.receive(tab, sources(&held, forge), selected, window, cx);
         });
     });
     main.into()
@@ -147,7 +224,7 @@ fn made(
     window.defer(cx, move |window, cx| {
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.receive(Tab::Branches, sources(&held), 1, window, cx);
+            dialog.receive(Tab::Branches, sources(&held, None), 1, window, cx);
             dialog.show_made(failed, cx);
         });
     });
@@ -163,8 +240,9 @@ fn held_branch(app: &Entity<AppState>, cx: &App) -> String {
         .unwrap_or_default()
 }
 
-/// The first Project's branches and pull requests, `held` among them.
-fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
+/// The first Project's branches and pull requests (merge requests on
+/// GitLab), `held` among them.
+fn sources(held: &str, forge: Option<Forge>) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
     let branch = |name: &str, local: bool, default: bool| BranchInfo {
         name: name.to_owned(),
         local,
@@ -179,11 +257,16 @@ fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
         author: author.to_owned(),
         head: head.to_owned(),
         base: "master".to_owned(),
-        url: format!("https://github.com/you/ensemblr/pull/{number}"),
+        url: if forge == Some(Forge::Gitlab) {
+            format!("https://gitlab.com/you/ensemblr/-/merge_requests/{number}")
+        } else {
+            format!("https://github.com/you/ensemblr/pull/{number}")
+        },
         draft: number == 96,
         state: ensemblr_client::PullRequestState::Open,
         cross_repository: number == 91,
         updated_at: "2026-10-28T12:00:00Z".to_owned(),
+        forge,
     };
     let branches = vec![
         branch("master", true, true),

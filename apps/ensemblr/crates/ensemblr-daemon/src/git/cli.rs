@@ -515,7 +515,7 @@ pub(crate) enum FetchFailed {
 /// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
 /// terminal keeps the user's own `GIT_ASKPASS`. An agent's own dialog,
 /// such as gpg-agent's pinentry, isn't ssh's to stop: what keeps git off
-/// that one is `spawn::adopt_login_agent`.
+/// that one is `spawn::adopt_login_environment`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
 /// The `git fetch` of `branch` from `remote` into its remote-tracking ref.
@@ -602,14 +602,32 @@ pub(crate) async fn rev_parse(
     .await
 }
 
-/// The URL of `remote`, if it has one.
+/// The URL of `remote`, if it has one: `None` only when git says the key is
+/// unset (exit 1); any other failure is an error, so a fatal read is never
+/// mistaken for a missing remote.
 pub(crate) async fn remote_url(
     config: &Config,
     repo: &Path,
     remote: &str,
 ) -> Result<Option<String>, Failure> {
     let key = format!("remote.{remote}.url");
-    read_line(config, repo, ["config", "--get", &key]).await
+    let mut command = git(config, repo, &[]);
+    command.args(["config", "--get", &key]);
+    let ran = output(command, GitCommand::Read).await?;
+    match ran.status {
+        Some(0) => Ok(Some(
+            String::from_utf8_lossy(&ran.stdout)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        Some(1) => Ok(None),
+        status => Err(Failure::GitFailed {
+            command: GitCommand::Read,
+            status,
+        }),
+    }
 }
 
 /// Whether `branch` tracks a branch on a remote, as a pushed one does.

@@ -8,7 +8,7 @@
 
 mod actions;
 mod environment;
-mod git;
+pub(crate) mod git;
 mod scripts;
 mod secrets;
 mod security;

@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或拉取請求、/ 選擇指令、! 執行 Shell 指令
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或拉取請求、/ 選擇指令、! 執行 Shell 指令
+    [gitlab] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題或合併請求、/ 選擇指令、! 執行 Shell 指令
+   *[other] 傳訊息給代理程式。輸入 @ 附加檔案或聊天、# 附加議題、拉取請求或合併請求、/ 選擇指令、! 執行 Shell 指令
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = 會在底部面板的新終端機執行，代理程式會監看。
@@ -46,10 +51,10 @@ chat-composer-storing = 正在附加…
 chat-composer-no-tracker = 尚未連線至議題追蹤工具
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = 找不到符合的議題或拉取請求
+chat-composer-no-issues = 沒有符合的議題、拉取請求或合併請求
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = 正在搜尋議題與拉取請求…
+chat-composer-listing-issues = 正在尋找議題、拉取請求和合併請求…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = 找不到符合的斜線指令
@@ -146,23 +151,45 @@ chat-composer-show-chat = 前往 { $name }
 chat-composer-show-terminal = 在底部面板顯示 { $name }
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = 另有 { $count } 項
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] 已關閉的 GitHub 議題
+    [gitlab] 已關閉的 GitLab 議題
+   *[other] 已關閉的議題
+}
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] 議題
+}
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = 已關閉的 GitHub 議題
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
 # A `#` row's tag for a Linear issue: its organization, a dot and its state as its team names it.
 # Same as English.
 chat-composer-linear-tag = { $organization } · { $state }
-# A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
-chat-composer-pull-request = 拉取請求
-chat-composer-pull-request-draft = 拉取請求草稿
-chat-composer-pull-request-merged = 已合併的拉取請求
-chat-composer-pull-request-closed = 已關閉的拉取請求
+# A `#` row's tag for a pull request (GitHub) or merge request (GitLab), which says its state in words as its mark does in shape. $forge is github, gitlab or other.
+chat-composer-pull-request = { $forge ->
+    [gitlab] 合併請求
+   *[other] 拉取請求
+}
+# A `#` row's tag for a draft pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] 合併請求草稿
+   *[other] 拉取請求草稿
+}
+# A `#` row's tag for a merged pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] 已合併的合併請求
+   *[other] 已合併的拉取請求
+}
+# A `#` row's tag for a closed pull or merge request. $forge is github, gitlab or other.
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] 已關閉的合併請求
+   *[other] 已關閉的拉取請求
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 chat-composer-tag-chat = 聊天
 chat-composer-tag-chat-closed = 已關閉的聊天

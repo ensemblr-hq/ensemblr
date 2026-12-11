@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = 拉取請求
+review-menu-pull-request = 拉取請求或合併請求
 
 # File's submenu of Changes actions.
 review-menu-changes = 變更
@@ -16,6 +16,13 @@ review-keep-open = 保持開啟
 # gh isn't signed in.
 # Same as English.
 review-gh-sign-in = gh auth login
+# The command that signs GitLab's CLI in to a host, shown in the command chip
+# wherever glab isn't signed in. $host is the GitLab host, such as gitlab.com.
+# Same as English.
+review-glab-sign-in = glab auth login --hostname { $host }
+# The command that signs GitLab's CLI in when the host isn't known.
+# Same as English.
+review-glab-sign-in-any = glab auth login
 
 # The menu item that runs the search files command.
 review-label-search-files = 前往檔案…
@@ -30,13 +37,14 @@ review-label-push-branch = 推送分支
 review-label-commit-and-push = 提交並推送
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = 建立或更新拉取請求…
+review-label-create-or-update-pr = 建立或更新拉取請求或合併請求…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = 建立草稿拉取請求…
+review-label-create-draft-pr = 建立拉取請求或合併請求草稿…
 
-# The menu item that runs the create pr manually command.
-review-label-create-pr-manually = 在 GitHub 建立拉取請求
+# The menu item that runs the create pr manually command. It is in the app's
+# menus, where no Project is chosen, so it names no forge.
+review-label-create-pr-manually = 在代管平台建立拉取請求或合併請求
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = 標記為可供審查
@@ -138,24 +146,25 @@ review-label-reply-to-comment = 回覆
 
 # The menu item that runs the delete comment command.
 review-label-delete-comment = 刪除留言
+# The menu item that runs the open on forge command. It is in the app's menus,
+# where no Project is chosen, so it names no forge.
+review-label-open-on-forge = 在代管平台開啟
 
-# The menu item that runs the open on github command.
-review-label-open-on-github = 在 GitHub 開啟
 
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = 此分支尚無拉取請求。
+review-reason-no-pull-request = 此分支尚無拉取請求或合併請求。
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = 此分支已有開啟的拉取請求。
+review-reason-pull-request-open = 此分支已有開啟中的拉取請求或合併請求。
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = 此拉取請求不是草稿。
+review-reason-not-draft = 此拉取請求或合併請求不是草稿。
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = 此拉取請求是草稿。請先標記為可供審查。
+review-reason-draft = 此拉取請求或合併請求是草稿。請先標記為可供審查。
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = 此拉取請求已合併或關閉。
+review-reason-not-open = 此拉取請求或合併請求已合併或關閉。
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = 沒有失敗的檢查。
@@ -229,32 +238,53 @@ review-failure-line-out-of-range = 檔案中已沒有該行。
 # A toast: the files changed between the preview and the discard.
 review-failure-discard-stale = 檔案在你檢視後有變動。請再次確認要捨棄的內容。
 
-# A toast: the remote isn't GitHub.
-review-failure-not-github = 此儲存庫不在 GitHub 上。
+# A toast: the remote is on neither GitHub nor GitLab.
+review-failure-not-github = 此儲存庫不在 GitHub 或 GitLab 上。
 
-# A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
-review-failure-gh-not-authenticated = GitHub CLI 尚未登入。請在終端機執行此指令後再試一次。
+# A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
+review-failure-gh-not-authenticated = { $forge ->
+    [gitlab] GitLab CLI 尚未登入 { $host }。請在終端機執行此指令後再試一次。
+   *[other] GitHub CLI 尚未登入。請在終端機執行此指令後再試一次。
+}
 
-# A toast: GitHub is limiting requests.
-review-failure-gh-rate-limited = GitHub 正在限制請求。Ensemblr 稍後會重試。
+# A toast: the forge is limiting requests. $forge is github or gitlab.
+review-failure-gh-rate-limited = { $forge ->
+    [gitlab] GitLab 正在限制請求。Ensemblr 稍後會重試。
+   *[other] GitHub 正在限制請求。Ensemblr 稍後會重試。
+}
 
-# A toast: the branch has no pull request.
-review-failure-no-pull-request = 此分支尚無拉取請求。
+# A toast: the branch has no pull request. $forge is github, gitlab or other.
+review-failure-no-pull-request = { $forge ->
+    [gitlab] 此分支尚無合併請求。
+   *[other] 此分支尚無拉取請求。
+}
 
-# A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = 此拉取請求是草稿。請先標記為可供審查。
+# A toast: the pull request is a draft. $forge is github, gitlab or other.
+review-failure-pull-request-is-draft = { $forge ->
+    [gitlab] 此合併請求是草稿。請先標記為可供審查。
+   *[other] 此拉取請求是草稿。請先標記為可供審查。
+}
 
-# A toast: the pull request isn't open.
-review-failure-pull-request-not-open = 此拉取請求未開啟。
+# A toast: the pull request isn't open. $forge is github, gitlab or other.
+review-failure-pull-request-not-open = { $forge ->
+    [gitlab] 此合併請求未處於開啟狀態。
+   *[other] 此拉取請求未處於開啟狀態。
+}
 
 # A toast: new commits arrived after the merge summary was made.
 review-failure-head-moved = 產生摘要後有新的提交，因此未合併。請重新檢查。
 
-# A toast: checks are failing or still running.
-review-failure-checks-block-merge = 有檢查失敗或仍在執行。請確認是否仍要合併。
+# A toast: checks are failing or still running. $forge is github, gitlab or other: GitLab has no way to merge anyway.
+review-failure-checks-block-merge = { $forge ->
+    [gitlab] 有檢查失敗或仍在執行。
+   *[other] 有檢查失敗或仍在執行。請確認是否仍要合併。
+}
 
-# A toast: the pull request conflicts with its base.
-review-failure-merge-conflicts = 拉取請求與基底分支衝突。請先解決衝突。
+# A toast: the pull request conflicts with its base. $forge is github, gitlab or other.
+review-failure-merge-conflicts = { $forge ->
+    [gitlab] 此合併請求與其目標分支衝突，請先解決衝突。
+   *[other] 此拉取請求與基底分支衝突，請先解決衝突。
+}
 
 # A toast: the branch has no upstream.
 review-failure-no-upstream = 此分支沒有上游。請設定上游，或開啟「推送時設定上游」。
@@ -267,6 +297,10 @@ review-failure-git = Git 執行失敗。請查看 Ensemblr 的記錄。
 
 # A toast: GitHub's CLI failed.
 review-failure-gh = GitHub CLI 執行失敗。請查看 Ensemblr 的記錄。
+# A toast: GitLab's CLI isn't installed or won't start.
+review-failure-glab-unavailable = GitLab CLI（glab）尚未安裝，或無法啟動。
+# A toast: GitLab's CLI failed.
+review-failure-glab = GitLab CLI 執行失敗，詳情請見 Ensemblr 記錄。
 
 # Why a path was refused, after "That path won't do:": it is empty.
 review-path-empty = 路徑為空白
@@ -289,17 +323,29 @@ review-path-character = 路徑包含反斜線或 NUL 字元
 # Why a path was refused: it is too long.
 review-path-too-long = 路徑太長
 
-# Why GitHub refused a merge: the branch rules.
-review-merge-refused-policy = GitHub 的分支規則拒絕合併。
+# Why the forge refused a merge: the branch rules. $forge is github or gitlab.
+review-merge-refused-policy = { $forge ->
+    [gitlab] GitLab 的合併規則拒絕合併。
+   *[other] GitHub 的分支規則拒絕合併。
+}
 
-# Why GitHub refused a merge: the account's permissions.
-review-merge-refused-permissions = 你的 GitHub 帳號無法合併此拉取請求。
+# Why the forge refused a merge: the account's permissions. $forge is github or gitlab.
+review-merge-refused-permissions = { $forge ->
+    [gitlab] 你的 GitLab 帳號無權合併此合併請求。
+   *[other] 你的 GitHub 帳號無權合併此拉取請求。
+}
 
-# Why GitHub refused a merge: the merge queue.
-review-merge-refused-queue = 合併佇列拒絕了此拉取請求。
+# Why the forge refused a merge: the merge queue or train. $forge is github or gitlab.
+review-merge-refused-queue = { $forge ->
+    [gitlab] 合併列車拒絕了此合併請求。
+   *[other] 合併佇列拒絕了此拉取請求。
+}
 
-# Why GitHub refused a merge: no known reason.
-review-merge-refused-other = GitHub 拒絕合併。請查看 Ensemblr 的記錄。
+# Why the forge refused a merge: no known reason. $forge is github or gitlab.
+review-merge-refused-other = { $forge ->
+    [gitlab] GitLab 拒絕了合併，詳情請見 Ensemblr 記錄。
+   *[other] GitHub 拒絕了合併，詳情請見 Ensemblr 記錄。
+}
 
 # Why the remote refused a push: it has commits this branch hasn't.
 review-push-rejected-non-fast-forward = 遠端有此分支尚未包含的提交。請先拉取或重定基底。

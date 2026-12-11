@@ -18,14 +18,23 @@ review-said-pushed = Pushed the branch.
 # A toast: the agent was asked to commit and push.
 review-said-asked-commit-and-push = Asked the agent to commit and push.
 
-# A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = Asked the agent to open a draft pull request.
+# A toast: the agent was asked to open a draft pull request. $forge is github, gitlab or other.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] Asked the agent to open a draft merge request.
+   *[other] Asked the agent to open a draft pull request.
+}
 
-# A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = Asked the agent to open the pull request.
+# A toast: the agent was asked to open the pull request. $forge is github, gitlab or other.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] Asked the agent to open the merge request.
+   *[other] Asked the agent to open the pull request.
+}
 
-# A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = Asked the agent to update the pull request.
+# A toast: the agent was asked to update the pull request. $forge is github, gitlab or other.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] Asked the agent to update the merge request.
+   *[other] Asked the agent to update the pull request.
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = Asked the agent to resolve the conflicts.

@@ -2,8 +2,8 @@
 
 # The raised button at the top, and its menu's other two ways to add a Project (Open project… is [`OPEN_PROJECT`]).
 sidebar-new-project = Nuovo progetto
-# Open github project.
-sidebar-open-github-project = Apri progetto GitHub…
+# Open repository: clones from GitHub, GitLab or any git address.
+sidebar-open-hosted-project = Apri repository…
 # Quick start.
 sidebar-quick-start = Avvio rapido…
 # The search button's tooltip.
@@ -88,12 +88,20 @@ sidebar-mark-name-finished = Terminato, da leggere
 # Same as English.
 sidebar-session-failed = { $session }: { $said }
 # Where a Workspace's branch and pull request stand, in words.
-sidebar-git-name-number = Pull request n. { $number }
+sidebar-git-name-number = { $forge ->
+    [gitlab] Richiesta di merge !{ $number }
+   *[other] Pull request n. { $number }
+}
 # What a Workspace's pull request is called before its number is known.
-# Same as English.
-sidebar-git-name-pull-request = Pull request
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] Richiesta di merge
+   *[other] Pull request
+}
 # Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = Ancora nessuna pull request
+sidebar-git-name-branch = { $forge ->
+    [gitlab] Ancora nessuna richiesta di merge
+   *[other] Ancora nessuna pull request
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · bozza
 # Where a Workspace's branch and pull request stand, in words.

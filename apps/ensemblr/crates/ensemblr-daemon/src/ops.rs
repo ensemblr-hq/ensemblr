@@ -14,7 +14,8 @@ use crate::{
 };
 
 /// The answer to `request`. The connection and [`answer`] route the
-/// subscriptions and later phases' requests first.
+/// subscriptions and later phases' requests first. Uses `shared` for daemon
+/// state and returns a response or the operation's failure.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -45,6 +46,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         request @ (Request::ListProjects
         | Request::AddProject { .. }
         | Request::CloneProject { .. }
+        | Request::CloneHostedProject { .. }
         | Request::RemoveProject { .. }
         | Request::SetPersonalSetting { .. }) => project(shared, request).await,
         Request::RestartHarness { session } => sessions::restart_harness(shared, session).await,
@@ -155,7 +157,8 @@ async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Re
 }
 
 /// The answer to a request about Projects: [`handle`] routes them here, so
-/// it stays within rust-doctor's complexity.
+/// it stays within rust-doctor's complexity. Uses `shared` to read or update
+/// daemon state, returning the response or the operation's failure.
 async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::ListProjects => Ok(projects::list(shared)),
@@ -164,6 +167,11 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
             repository,
             destination,
         } => projects::clone(shared, repository, destination, &|_| {}).await,
+        Request::CloneHostedProject {
+            host,
+            repository,
+            destination,
+        } => projects::clone_hosted(shared, host, repository, destination, &|_| {}).await,
         Request::RemoveProject { project } => projects::remove(shared, project),
         Request::SetPersonalSetting { project, setting } => {
             projects::set_personal(shared, project, setting)

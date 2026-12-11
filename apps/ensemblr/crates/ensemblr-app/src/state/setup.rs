@@ -16,15 +16,19 @@
 
 use std::collections::BTreeSet;
 
+use ensemblr_client::StartTerminal;
 use ensemblr_client::settings::Followed;
 use ensemblr_core::HarnessId;
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
-use gpui::{Context, Entity, Subscription, Task};
+use gpui::{App, Context, Entity, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
-use crate::model::setup::{GIT_POLL, git_poll_wanted};
+use crate::model::setup::{
+    GIT_POLL, TERMINAL_LOOKS, TERMINAL_POLL, git_poll_wanted, terminal_ended,
+};
 use crate::runtime::Io;
 use crate::state::app::AppState;
 
@@ -35,8 +39,8 @@ pub(crate) struct Setup {
     report: Option<SetupReport>,
     /// The subscription's pump, while it follows.
     pump: Option<Task<()>>,
-    /// The wizard is on its GitHub step.
-    wizard_on_github: bool,
+    /// The wizard is on its forge step.
+    wizard_on_forge: bool,
     /// The runs whose output shows.
     details: BTreeSet<Program>,
     /// The git poll's timer, while it runs.
@@ -68,7 +72,7 @@ impl Setup {
             io,
             report: None,
             pump: None,
-            wizard_on_github: false,
+            wizard_on_forge: false,
             details: BTreeSet::new(),
             poll: None,
             _connection: connection,
@@ -86,7 +90,7 @@ impl Setup {
     /// Whether the daemon found `harness` answering but its models
     /// unreadable. Its Setup check says only that the probe timed out, so
     /// the wording comes from the Harness's readiness.
-    pub(crate) fn models_unreadable(&self, harness: HarnessId, cx: &gpui::App) -> bool {
+    pub(crate) fn models_unreadable(&self, harness: HarnessId, cx: &App) -> bool {
         self.app.read(cx).store().harnesses().iter().any(|info| {
             info.harness == harness
                 && matches!(info.readiness, ensemblr_client::Readiness::ModelsUnreadable)
@@ -118,6 +122,55 @@ impl Setup {
             cx,
             move |client| async move { client.start_fix(program, kind, way).await },
         );
+    }
+
+    /// The Workspace a command typed into a Dock terminal runs in: the one
+    /// selected, if any. With none, only a command to copy is offered.
+    pub(crate) fn terminal_workspace(&self, cx: &App) -> Option<WorkspaceId> {
+        self.app.read(cx).selected()
+    }
+
+    /// Opens a Dock terminal in the selected Workspace with `command` typed
+    /// in and run, which is how a GitLab host's sign-in starts: the program
+    /// asks the user for the browser, a code or a token, so Ensemblr never
+    /// sees one. Nothing happens with no Workspace selected.
+    pub(crate) fn run_in_terminal(&self, command: String, cx: &mut Context<'_, Self>) {
+        let Some(workspace) = self.terminal_workspace(cx) else {
+            return;
+        };
+        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
+        else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let line = StartTerminal::Command { line: command };
+            let started = io.run({
+                let client = client.clone();
+                async move { client.start_terminal(workspace, line).await }
+            });
+            let Some(Ok(info)) = started.await else {
+                tracing::warn!("couldn't open a terminal for a sign-in");
+                return;
+            };
+            for _ in 0..TERMINAL_LOOKS {
+                cx.background_executor().timer(TERMINAL_POLL).await;
+                let listed = io.run({
+                    let client = client.clone();
+                    async move { client.list_terminals(workspace).await }
+                });
+                let ended = match listed.await {
+                    Some(Ok(terminals)) => terminal_ended(&terminals, info.id),
+                    _ => false,
+                };
+                if ended {
+                    let _gone = this.update(cx, |this, cx| {
+                        this.recheck(Some(vec![CheckId::GlabSignedIn]), cx);
+                    });
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Ends `program`'s run, or clears it once it failed.
@@ -183,19 +236,19 @@ impl Setup {
         cx.notify();
     }
 
-    /// The wizard is on its GitHub step, or left it.
-    pub(crate) fn set_wizard_on_github(&mut self, on: bool, cx: &mut Context<'_, Self>) {
-        if self.wizard_on_github != on {
-            self.wizard_on_github = on;
+    /// The wizard is on its forge step, or left it.
+    pub(crate) fn set_wizard_on_forge(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        if self.wizard_on_forge != on {
+            self.wizard_on_forge = on;
             self.ensure_poll(cx);
         }
     }
 
     /// Whether the git poll has a reason to run.
-    fn poll_wanted(&self, cx: &gpui::App) -> bool {
+    fn poll_wanted(&self, cx: &App) -> bool {
         git_poll_wanted(
             &self.app.read(cx).view(),
-            self.wizard_on_github,
+            self.wizard_on_forge,
             self.report.as_ref(),
         )
     }

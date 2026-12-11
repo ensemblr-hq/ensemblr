@@ -40,7 +40,7 @@ settings-rows-options-claude-subagent-mode-ensemblr = 在 Ensemblr 聊天分頁�
 settings-rows-options-claude-subagent-mode-native = 由 Claude Code 執行
 
 # The name of the "github-username" choice of the branch prefix source setting.
-settings-rows-options-branch-prefix-source-github-username = 你的 GitHub 使用者名稱
+settings-rows-options-branch-prefix-source-github-username = 你的 GitHub 或 GitLab 使用者名稱
 
 # The name of the "custom" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-custom = 自訂

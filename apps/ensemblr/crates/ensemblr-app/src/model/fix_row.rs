@@ -27,6 +27,16 @@ pub(crate) struct Choice {
     pub(crate) says: String,
 }
 
+/// A GitLab host's sign-in: `glab auth login --hostname <host>`, for the user
+/// to run in a terminal (ADR 0242).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HostSignIn {
+    /// The host, such as `gitlab.com`.
+    pub(crate) host: String,
+    /// The command that signs in to it, to type in a terminal or copy.
+    pub(crate) command: String,
+}
+
 /// What a row shows for its Install or Sign-in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Plan {
@@ -40,6 +50,11 @@ pub(crate) enum Plan {
         kind: FixKind,
         /// The ways; the first is the main button.
         choices: Vec<Choice>,
+    },
+    /// One GitLab host's sign-in a Dock terminal runs, a row per host.
+    Terminal {
+        /// The hosts that need a sign-in, in the daemon's order.
+        hosts: Vec<HostSignIn>,
     },
     /// One in progress, or failed.
     Run {
@@ -57,9 +72,40 @@ fn is_for(check: CheckId, run: &FixRun) -> bool {
         CheckId::Git => run.program == Program::Git,
         CheckId::GhInstalled => run.program == Program::Gh && run.kind == FixKind::Install,
         CheckId::GhSignedIn => run.program == Program::Gh && run.kind == FixKind::SignIn,
+        CheckId::GlabInstalled => run.program == Program::Glab && run.kind == FixKind::Install,
+        CheckId::GlabSignedIn => run.program == Program::Glab && run.kind == FixKind::SignIn,
         CheckId::Harness(harness) => run.program == Program::Harness(harness),
         _ => false,
     }
+}
+
+/// The host a `glab auth login --hostname <host>` command signs in to.
+fn host_of(command: &str) -> Option<&str> {
+    let mut words = command.split_whitespace();
+    words.find(|word| *word == "--hostname")?;
+    words.next()
+}
+
+/// The hosts `check` offers a terminal sign-in for, one per Sign-in whose
+/// way is a [`Way::Terminal`]: empty for any other check.
+pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
+    check
+        .fixes
+        .iter()
+        .filter_map(|fix| match fix {
+            Fix::SignIn {
+                program: Program::Glab,
+                ways,
+                copy,
+            } if ways.iter().any(|step| step.way == Way::Terminal) => {
+                host_of(copy).map(|host| HostSignIn {
+                    host: host.to_owned(),
+                    command: copy.clone(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The ways of the Install or the Sign-in `check` offers, if it does.
@@ -107,6 +153,10 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
             run: run.clone(),
             copy,
         };
+    }
+    let hosts = terminal_hosts(check);
+    if !hosts.is_empty() {
+        return Plan::Terminal { hosts };
     }
     match offered(check) {
         Some((program, kind, ways, _)) if !ways.is_empty() => Plan::Offer {
@@ -313,5 +363,85 @@ mod tests {
 
         assert!(matches!(run.state, RunState::Failed { .. }));
         assert_eq!(copy.as_deref(), Some("codex login"));
+    }
+
+    /// The signed-out `glab` check, one Sign-in per host of `hosts`.
+    fn glab_signed_out(hosts: &[&str]) -> Check {
+        use super::testing::{glab_sign_in, glab_signed_out as state};
+        check(
+            CheckId::GlabSignedIn,
+            state(hosts),
+            Role::Optional,
+            hosts.iter().map(|host| glab_sign_in(host)).collect(),
+        )
+    }
+
+    #[test]
+    fn glab_signed_out_offers_one_terminal_sign_in_per_host() {
+        let check = glab_signed_out(&["gitlab.com", "git.acme.dev"]);
+
+        let Plan::Terminal { hosts } = plan(&check, &[], true) else {
+            panic!("a signed-out glab offers terminal sign-ins");
+        };
+
+        assert_eq!(
+            hosts,
+            [
+                HostSignIn {
+                    host: "gitlab.com".to_owned(),
+                    command: "glab auth login --hostname gitlab.com".to_owned(),
+                },
+                HostSignIn {
+                    host: "git.acme.dev".to_owned(),
+                    command: "glab auth login --hostname git.acme.dev".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn glab_sign_in_stays_a_command_to_copy_on_another_environment() {
+        let check = glab_signed_out(&["gitlab.com"]);
+
+        assert_eq!(plan(&check, &[], false), Plan::Taken);
+    }
+
+    #[test]
+    fn a_sign_in_without_a_hostname_offers_no_terminal_row() {
+        let fix = Fix::SignIn {
+            program: Program::Glab,
+            ways: vec![step(Way::Terminal, "glab auth login", "glab")],
+            copy: "glab auth login".to_owned(),
+        };
+        let check = check(
+            CheckId::GlabSignedIn,
+            CheckState::Pending,
+            Role::Optional,
+            vec![fix],
+        );
+
+        assert_eq!(terminal_hosts(&check), Vec::new());
+    }
+
+    #[test]
+    fn glabs_install_runs_on_its_own_row_with_the_homebrew_line() {
+        let installed = install(
+            Program::Glab,
+            vec![step(Way::Homebrew, "brew install glab", "Homebrew")],
+        );
+        let check = check(
+            CheckId::GlabInstalled,
+            CheckState::Pending,
+            Role::Optional,
+            vec![installed],
+        );
+        let own_run = run(Program::Glab, FixKind::Install, RunState::Running);
+        let gh_run = run(Program::Gh, FixKind::Install, RunState::Running);
+
+        let Plan::Offer { choices, .. } = plan(&check, &[gh_run], true) else {
+            panic!("glab offers its install");
+        };
+        assert_eq!(choices[0].says, "Runs Homebrew's glab formula");
+        assert!(matches!(plan(&check, &[own_run], true), Plan::Run { .. }));
     }
 }

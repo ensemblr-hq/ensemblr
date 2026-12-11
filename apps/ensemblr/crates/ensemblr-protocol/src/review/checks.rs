@@ -2,11 +2,13 @@
 //! of the daemon answers them).
 
 use ensemblr_core::RepoPath;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::comment::Comment;
-use ensemblr_core::review::pr::{GithubThread, PrPill, PrSnapshot};
+use ensemblr_core::review::merge::GitlabMergePolicy;
+use ensemblr_core::review::pr::{ForgeThread, PrPill, PrSnapshot};
 use ensemblr_core::review::todo::Todo;
-use ensemblr_core::review::{CommentId, DiffSource};
+use ensemblr_core::review::{CommentId, CommitId, DiffSource};
 use serde::{Deserialize, Serialize};
 
 use super::changes::ConflictList;
@@ -34,9 +36,9 @@ pub struct CommentView {
     pub placement: Placement,
 }
 
-/// Why GitHub couldn't be asked: the panel says so with the time, and never
-/// shows stale green.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Why the forge couldn't be asked: the panel says so with the time, and
+/// never shows stale green.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum RefreshProblem {
     /// `gh` isn't installed or can't be started.
@@ -50,11 +52,28 @@ pub enum RefreshProblem {
     },
     /// A `gh` command failed otherwise; the daemon's log says why.
     GhFailed,
+    /// `glab` isn't installed or can't be started.
+    GlabUnavailable,
+    /// `glab` isn't signed in to the Project's host (`ProjectInfo::forge`
+    /// names it).
+    GlabNotAuthenticated {
+        /// The GitLab host that needs a sign-in.
+        #[serde(default)]
+        host: String,
+    },
+    /// The GitLab host limited the rate; it says when to come back, if it
+    /// did.
+    GlabRateLimited {
+        /// After how many seconds.
+        retry_after_s: Option<u32>,
+    },
+    /// A `glab` command failed otherwise; the daemon's log says why.
+    GlabFailed,
 }
 
 /// A refresh that failed, and since when the last good one is all there
 /// is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshFailure {
     /// Why.
     pub problem: RefreshProblem,
@@ -62,11 +81,12 @@ pub struct RefreshFailure {
     pub since: i64,
 }
 
-/// The pull request's GitHub threads, a cache of this Machine's.
+/// The pull request's threads on the forge, a cache of this Machine's. Named
+/// for GitHub, the wire's first forge; GitLab's discussions come in it too.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GithubThreads {
     /// The threads.
-    pub threads: Vec<GithubThread>,
+    pub threads: Vec<ForgeThread>,
     /// When they were read.
     pub fetched_at: Option<i64>,
     /// Why the last read failed, if it did.
@@ -125,14 +145,59 @@ pub struct GitStatusView {
     /// The worktree's `HEAD`, which says whether there is work past a
     /// merged pull request's head; `None` when it couldn't be read.
     #[serde(default)]
-    pub head: Option<ensemblr_core::review::CommitId>,
+    pub head: Option<CommitId>,
+}
+
+/// What a followed Checks feed carries beyond the snapshot and its checks.
+/// Both default to true, so a client that says nothing, such as an older
+/// Fleet peer, gets everything as before (ADR 0241).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChecksWant {
+    /// The review threads: the Checks tab and the review surface show them.
+    #[serde(default = "wanted")]
+    pub threads: bool,
+    /// The deployment preview: the Checks tab shows it.
+    #[serde(default = "wanted")]
+    pub deployment: bool,
+}
+
+/// The default of each [`ChecksWant`] field.
+const fn wanted() -> bool {
+    true
+}
+
+impl Default for ChecksWant {
+    fn default() -> Self {
+        Self {
+            threads: true,
+            deployment: true,
+        }
+    }
+}
+
+impl ChecksWant {
+    /// Neither: the band's need, the snapshot and its checks.
+    pub const BAND_ONLY: Self = Self {
+        threads: false,
+        deployment: false,
+    };
 }
 
 /// Everything the Checks tab shows but the comments and todos.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChecksView {
-    /// The Workspace's remote is GitHub.
+    /// The Workspace's remote is GitHub; equal to `forge == Some(Github)`.
     pub github: bool,
+    /// The Project's forge; `None` when it has none.
+    #[serde(default)]
+    pub forge: Option<Forge>,
+    /// The head that was pushed while the forge still shows an older one
+    /// (ADR 0241): the previous head's checks are the previous run's.
+    #[serde(default)]
+    pub pushed_head: Option<CommitId>,
+    /// What a GitLab project forces on its merges; `None` on GitHub.
+    #[serde(default)]
+    pub merge_policy: Option<GitlabMergePolicy>,
     /// Its pull request, as the last good refresh saw it.
     pub pr: Option<PrSnapshot>,
     /// Its pill; the Workspace's summary carries the same.

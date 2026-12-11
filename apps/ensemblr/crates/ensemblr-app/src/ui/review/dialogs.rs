@@ -7,7 +7,8 @@
 
 use ensemblr_client::{ClientError, Failure, ReviewFailure};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::review::merge::{GitlabMergePolicy, MergeMethod, MergePreview, SquashOption};
 use ensemblr_core::review::pr::{PrRef, PrSnapshot};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -26,8 +27,8 @@ use gpui_component::{
 };
 
 use super::parts;
-use crate::model::review::checks::tally;
-use crate::model::review::merge::{Confirm, confirm, methods};
+use crate::model::review::checks::{forge_of, tally};
+use crate::model::review::merge::{Confirm, confirm, initial_method, method_for, methods, squash};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
@@ -46,7 +47,7 @@ pub(crate) use discard::{DiscardDialog, show_discard};
 /// Where the merge dialog stands.
 #[derive(Debug)]
 pub(crate) enum MergeStep {
-    /// Asking GitHub what a merge would do.
+    /// Asking the forge what a merge would do.
     Preparing,
     /// The summary: the first step.
     Summary(Box<MergePreview>),
@@ -94,7 +95,10 @@ pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mu
             } else {
                 shown
                     .number(cx)
-                    .map_or_else(|| String::from(words::MERGE), words::merge_title)
+                    .map_or_else(
+                        || String::from(words::MERGE),
+                        |number| words::merge_title(number, shown.forge(cx)),
+                    )
                     .into()
             };
             let confirming = view.clone();
@@ -150,7 +154,7 @@ impl MergeDialog {
     /// The dialog showing `preview`: snapshots' and tests' way in.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(review: Entity<ReviewState>, preview: MergePreview) -> Self {
-        let method = methods(&preview)[0];
+        let method = initial_method(&preview);
         Self {
             review,
             window: None,
@@ -181,6 +185,19 @@ impl MergeDialog {
         &self.step
     }
 
+    /// The forge the dialog merges on: a GitLab project's policy in the
+    /// summary says so, else the panel's.
+    fn forge(&self, cx: &App) -> Option<Forge> {
+        match &self.step {
+            MergeStep::Summary(preview) | MergeStep::Merging(preview)
+                if preview.merge_policy.is_some() =>
+            {
+                Some(Forge::Gitlab)
+            }
+            _ => forge_of(self.review.read(cx).shown().checks.as_deref()),
+        }
+    }
+
     /// The pull request's number: the summary's, and the panel's while the
     /// summary is on its way, so the title never changes as it lands.
     fn number(&self, cx: &App) -> Option<u64> {
@@ -209,7 +226,7 @@ impl MergeDialog {
     ) {
         self.step = match answer {
             Ok(preview) => {
-                self.method = methods(&preview).first().copied().unwrap_or_default();
+                self.method = initial_method(&preview);
                 MergeStep::Summary(preview)
             }
             Err(error) => {
@@ -274,7 +291,8 @@ impl MergeDialog {
             let _gone = this.update_in(cx, |dialog, window, cx| match merged {
                 Ok(outcome) => {
                     window.close_dialog(cx);
-                    toast(handle, Notification::success(words::merged(&outcome)), cx);
+                    let said = words::merged_on(&outcome, dialog.forge(cx));
+                    toast(handle, Notification::success(said), cx);
                 }
                 Err(
                     error @ ClientError::Daemon(Failure::Review(ReviewFailure::HeadMoved {
@@ -301,11 +319,11 @@ impl MergeDialog {
     }
 
     /// The summary's rows.
-    fn summary(preview: &MergePreview, cx: &App) -> AnyElement {
+    fn summary(preview: &MergePreview, forge: Option<Forge>, cx: &App) -> AnyElement {
         let row = |label: &'static str, value: AnyElement| summary_row(label, value, cx);
         let tally = checks_words::tally(tally(&preview.checks));
         let checks = if tally.is_empty() {
-            checks_words::empty(crate::model::review::checks::Section::Checks).to_owned()
+            checks_words::empty(crate::model::review::checks::Section::Checks, forge)
         } else {
             tally
         };
@@ -331,7 +349,7 @@ impl MergeDialog {
         v_flex()
             .gap_1()
             .child(heading(preview.title.clone()))
-            .child(row(words::BRANCH.get(), branch(&preview.pr, cx)))
+            .child(row(words::BRANCH.get(), branch(&preview.pr, forge, cx)))
             .child(row(
                 words::CHECKS.get(),
                 div().child(checks).into_any_element(),
@@ -382,7 +400,7 @@ impl MergeDialog {
                 words::BRANCH.get(),
                 shown.as_ref().map_or_else(
                     || bar(type_ramp::SMALL.line, 260., cx),
-                    |(_, pr)| branch(pr, cx),
+                    |(_, pr)| branch(pr, self.forge(cx), cx),
                 ),
             ))
             .child(row(words::CHECKS.get(), bar(type_ramp::BODY.line, 72., cx)))
@@ -399,7 +417,7 @@ impl MergeDialog {
     }
 
     /// What stands in the way, each one line with the failed mark.
-    fn blockers(preview: &MergePreview, cx: &App) -> Option<AnyElement> {
+    fn blockers(preview: &MergePreview, forge: Option<Forge>, cx: &App) -> Option<AnyElement> {
         (!preview.blockers.is_empty()).then(|| {
             v_flex()
                 .mt_2()
@@ -418,14 +436,65 @@ impl MergeDialog {
                             },
                             cx,
                         )))
-                        .child(div().min_w_0().child(words::blocker(blocker)))
+                        .child(div().min_w_0().child(words::blocker(blocker, forge)))
                 }))
                 .into_any_element()
         })
     }
 
-    /// The method picker: the repository's methods, the default first.
-    fn method_picker(&self, preview: &MergePreview, cx: &mut Context<'_, Self>) -> AnyElement {
+    /// A GitLab project's method line and the squash toggle its setting
+    /// leaves: the toggle is on and locked when the project always
+    /// squashes, off and locked when it never does, and free otherwise.
+    fn gitlab_methods(
+        &self,
+        policy: GitlabMergePolicy,
+        merging: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let toggle = squash(policy);
+        let note = match policy.squash {
+            SquashOption::Always => Some(words::SQUASH_ALWAYS),
+            SquashOption::Never => Some(words::SQUASH_NEVER),
+            SquashOption::DefaultOn | SquashOption::DefaultOff => None,
+        };
+        v_flex()
+            .gap_1()
+            .child(div().text_body().child(words::gitlab_method(policy.method)))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Checkbox::new("merge-squash")
+                            .checked(self.method == MergeMethod::Squash)
+                            .disabled(toggle.locked || merging)
+                            .label(words::SQUASH.get())
+                            .on_click(cx.listener(|dialog, on: &bool, _, cx| {
+                                dialog.method = method_for(*on);
+                                cx.notify();
+                            })),
+                    )
+                    .children(note.map(|note| {
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(note)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The method picker: the repository's methods, the default first; a
+    /// GitLab project's own method and squash toggle instead.
+    fn method_picker(
+        &self,
+        preview: &MergePreview,
+        merging: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        if let Some(policy) = preview.merge_policy {
+            return self.gitlab_methods(policy, merging, cx);
+        }
         let mut row = h_flex().gap_1();
         for method in methods(preview) {
             let chosen = method == self.method;
@@ -476,13 +545,13 @@ impl MergeDialog {
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
         let ok = match &check {
             _ if working => ok.tip(crate::strings::review::checks::AGENTS_WORKING),
-            Some(Confirm::Refused(blocker)) => ok.tip(words::blocker(blocker)),
+            Some(Confirm::Refused(blocker)) => ok.tip(words::blocker(blocker, self.forge(cx))),
             _ => ok,
         };
         h_flex()
             .pt_3()
             .gap_2()
-            .when(check.is_none(), |row| row.child(asking(cx)))
+            .when(check.is_none(), |row| row.child(asking(self.forge(cx), cx)))
             .when(matches!(check, Some(Confirm::Override { .. })), |row| {
                 row.child(
                     div().flex_1().min_w_0().child(
@@ -533,10 +602,11 @@ impl Render for MergeDialog {
             MergeStep::Summary(preview) => (preview.clone(), false),
             MergeStep::Merging(preview) => (preview.clone(), true),
         };
+        let forge = self.forge(cx);
         body()
-            .child(Self::summary(&preview, cx))
-            .children(Self::blockers(&preview, cx))
-            .child(method_row(self.method_picker(&preview, cx), cx))
+            .child(Self::summary(&preview, forge, cx))
+            .children(Self::blockers(&preview, forge, cx))
+            .child(method_row(self.method_picker(&preview, merging, cx), cx))
             .child(self.footer(Some(&preview), merging, cx))
             .into_any_element()
     }
@@ -595,7 +665,7 @@ fn heading(title: impl Into<SharedString>) -> AnyElement {
 }
 
 /// The Branch row's value: the number and where it merges.
-fn branch(pr: &PrRef, cx: &App) -> AnyElement {
+fn branch(pr: &PrRef, forge: Option<Forge>, cx: &App) -> AnyElement {
     div()
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
@@ -603,6 +673,7 @@ fn branch(pr: &PrRef, cx: &App) -> AnyElement {
             pr.number,
             pr.head.as_str(),
             pr.base.as_str(),
+            forge,
         ))
         .into_any_element()
 }
@@ -641,7 +712,7 @@ const DENSE_LABEL: f32 = type_ramp::SMALL.line;
 
 /// What Merge waits for, where the override would sit: the spinner and
 /// the line saying GitHub is being asked.
-fn asking(cx: &App) -> AnyElement {
+fn asking(forge: Option<Forge>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     h_flex()
         .min_w_0()
@@ -653,7 +724,7 @@ fn asking(cx: &App) -> AnyElement {
                 .flex_none()
                 .child(ensemblr_ui::status_mark::spinner(12., muted)),
         )
-        .child(div().min_w_0().truncate().child(words::PREPARING))
+        .child(div().min_w_0().truncate().child(words::preparing(forge)))
         .into_any_element()
 }
 

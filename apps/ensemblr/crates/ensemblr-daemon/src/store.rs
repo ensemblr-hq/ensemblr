@@ -306,7 +306,7 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 20] = [
+const MIGRATIONS: [&str; 22] = [
     LOG_V1,
     LOCAL_V1,
     LOCAL_V2,
@@ -329,6 +329,9 @@ const MIGRATIONS: [&str; 20] = [
     // The process groups the daemon started (ADR 0203).
     crate::leftovers::MIGRATION,
     crate::compute_queue::history::MIGRATION,
+    // Phase 27: both forges' repositories and Backlog issues (ADR 0239).
+    crate::review::LOCAL_FORGE,
+    crate::integrations::local::LOCAL_FORGE,
 ];
 
 /// The schema written as SQLite's `user_version` after applying all migrations.

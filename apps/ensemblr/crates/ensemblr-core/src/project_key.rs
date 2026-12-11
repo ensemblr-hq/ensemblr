@@ -24,6 +24,57 @@ pub fn normalize(origin: &str) -> Option<String> {
     Some(format!("{host}/{path}").to_lowercase())
 }
 
+/// A Project's `origin` as its host and its path, the path keeping its case
+/// and nothing else of the address: no scheme, user, port, `.git` or
+/// trailing slash. The host is lowercased. `None` where [`normalize`] is, and
+/// for an address with a query or a fragment, which no forge remote has.
+#[must_use]
+pub fn host_and_path(origin: &str) -> Option<(String, String)> {
+    let origin = origin.trim();
+    if origin.contains(['?', '#']) {
+        return None;
+    }
+    let (host, path) = split(origin)?;
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    if path.is_empty() || path.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some((host.to_lowercase(), path.to_owned()))
+}
+
+/// Like [`host_and_path`], but an `https://` origin keeps its port
+/// (`git.example.test:8443`), because there the port is the web server's and a
+/// forge's API lives on it. A port on an `ssh://` URL or an scp-like address
+/// is an SSH port and is dropped, as is a default `:443`. The host is
+/// lowercased. `None` where [`host_and_path`] is.
+#[must_use]
+pub fn authority_and_path(origin: &str) -> Option<(String, String)> {
+    let (host, path) = host_and_path(origin)?;
+    let origin = origin.trim();
+    let Some((scheme, rest)) = origin.split_once("://") else {
+        return Some((host, path));
+    };
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Some((host, path));
+    }
+    let authority = rest
+        .split_once('/')
+        .map_or(rest, |(authority, _)| authority);
+    let port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+        .rsplit_once(':')
+        .map(|(_, port)| port)
+        .filter(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter(|port| *port != "443");
+    Some(port.map_or((host.clone(), path.clone()), |port| {
+        (format!("{host}:{port}"), path)
+    }))
+}
+
 /// The host and the path of a URL or an scp-like address.
 fn split(origin: &str) -> Option<(String, &str)> {
     if let Some((scheme, rest)) = origin.split_once("://") {
@@ -65,6 +116,50 @@ fn host_of(authority: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::normalize;
+
+    #[test]
+    fn the_host_and_path_keep_the_paths_case_and_refuse_a_query() {
+        assert_eq!(
+            super::host_and_path("git@GitLab.com:Group/Sub/Project.git"),
+            Some(("gitlab.com".to_owned(), "Group/Sub/Project".to_owned()))
+        );
+        assert_eq!(
+            super::host_and_path("https://user:t@git.example.test:8443/a/b/"),
+            Some(("git.example.test".to_owned(), "a/b".to_owned()))
+        );
+        assert_eq!(
+            super::host_and_path("https://github.com/o/r.git?token=x"),
+            None
+        );
+        assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
+    }
+
+    #[test]
+    fn only_an_https_port_reaches_the_authority() {
+        let pair = |host: &str| Some((host.to_owned(), "a/b".to_owned()));
+
+        assert_eq!(
+            super::authority_and_path("https://u:t@Git.Example.test:8443/a/b.git"),
+            pair("git.example.test:8443")
+        );
+        assert_eq!(
+            super::authority_and_path("https://git.test:443/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("https://git.test/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("ssh://git@git.test:2222/a/b"),
+            pair("git.test")
+        );
+        assert_eq!(
+            super::authority_and_path("git@git.test:a/b.git"),
+            pair("git.test")
+        );
+        assert_eq!(super::authority_and_path("/srv/git/hello.git"), None);
+    }
 
     #[test]
     fn the_same_repository_written_four_ways_is_one_key() {

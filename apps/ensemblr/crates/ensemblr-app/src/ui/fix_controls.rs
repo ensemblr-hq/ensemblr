@@ -22,8 +22,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use crate::command::fixes::{StartFix, StopFix};
-use crate::model::fix_row::{Choice, Plan};
+use crate::command::fixes::{RunInTerminal, StartFix, StopFix};
+use crate::model::fix_row::{Choice, HostSignIn, Plan};
 use crate::state::prefs::Prefs;
 use crate::strings::fixes as words;
 use crate::ui::status_mark::status_mark;
@@ -44,8 +44,64 @@ pub(crate) fn controls_for(plan: &Plan, key: &str, primary: bool, cx: &App) -> O
             kind,
             choices,
         } => Some(offer(*program, *kind, choices, (key, primary), cx)),
+        Plan::Terminal { hosts } => Some(terminal_hosts(hosts, key, cx)),
         Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
     }
+}
+
+/// One block a GitLab host: the line naming it, Run in a terminal when a
+/// Workspace is open to run it in, and the command in a command box with its
+/// own Copy. With no Workspace the line under the blocks says what to do.
+fn terminal_hosts(hosts: &[HostSignIn], key: &str, cx: &App) -> AnyElement {
+    let runnable =
+        Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).terminal_workspace(cx).is_some());
+    let blocks = hosts.iter().map(|sign_in| {
+        let command = sign_in.command.clone();
+        let head = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::sign_in_host(&sign_in.host)),
+            )
+            .when(runnable, |head| {
+                head.child(
+                    Button::new(SharedString::from(format!(
+                        "{key}-terminal-{}",
+                        sign_in.host
+                    )))
+                    .outline()
+                    .dense()
+                    .label(crate::strings::setup::RUN_IN_TERMINAL)
+                    .tip(Tip::new(words::SAYS_SIGN_IN_TERMINAL.get()))
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(
+                            Box::new(RunInTerminal {
+                                command: command.clone(),
+                            }),
+                            cx,
+                        );
+                    }),
+                )
+            });
+        v_flex().gap_1().child(head).child(command_chip(
+            SharedString::from(format!("{key}-sign-in-{}", sign_in.host)),
+            sign_in.command.clone(),
+            cx,
+        ))
+    });
+    v_flex()
+        .gap_2()
+        .pt_0p5()
+        .children(blocks)
+        .when(!runnable, |column| {
+            column.child(says(words::TERMINAL_NEEDS_WORKSPACE.get(), cx))
+        })
+        .into_any_element()
 }
 
 /// Whether `plan` replaces the row's own Install and Sign-in buttons.

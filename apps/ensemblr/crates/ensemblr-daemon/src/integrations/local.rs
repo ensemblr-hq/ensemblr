@@ -198,6 +198,12 @@ pub(crate) const LOCAL_STATE_NAME: &str = r"
 ALTER TABLE linear_issues ADD COLUMN state_name TEXT NOT NULL DEFAULT '';
 ";
 
+/// Phase 27 (ADR 0239): `github_issues` holds both forges' Backlog issues,
+/// each row's forge beside its repository. Rows written before are GitHub's.
+pub(crate) const LOCAL_FORGE: &str = r"
+ALTER TABLE github_issues ADD COLUMN forge TEXT NOT NULL DEFAULT 'github';
+";
+
 /// The store's `LOCAL_V14`: `infisical_approved`, each Infisical project a
 /// Project's Workspaces may link from their worktrees, by `project_id` and
 /// normalized `site_url`, because the user set it through Ensemblr

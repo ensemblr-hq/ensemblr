@@ -41,10 +41,16 @@ fixes-working-finish-signing-in-to = Ολοκληρώστε τη σύνδεση 
 
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = Ανοίγει το πρόγραμμα εγκατάστασης της Apple για τα Command Line Tools
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = Εκτελεί το formula gh του Homebrew
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = Κατεβάζει το gh από τις εκδόσεις του GitHub και ελέγχει την υπογραφή του
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] Εκτελεί τον τύπο glab του Homebrew
+   *[other] Εκτελεί τον τύπο gh του Homebrew
+}
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] Κατεβάζει το glab από τις εκδόσεις του GitLab και ελέγχει την υπογραφή του
+   *[other] Κατεβάζει το gh από τις εκδόσεις του GitHub και ελέγχει την υπογραφή του
+}
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = Εκτελεί το cask { $cask } του Homebrew
 # The line under a way's buttons: Codex's own installer.
@@ -53,9 +59,19 @@ fixes-says-install-codex = Εκτελεί το πρόγραμμα εγκατάσ
 fixes-says-install-claude-code = Εκτελεί το πρόγραμμα εγκατάστασης της Anthropic από το claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = Εκτελεί το πρόγραμμα εγκατάστασης του { $harness }
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = Ανοίγει τη σύνδεση του GitHub CLI στον browser σας
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] Ανοίγει τη σύνδεση του GitLab CLI στο πρόγραμμα περιήγησής σας
+   *[other] Ανοίγει τη σύνδεση του GitHub CLI στο πρόγραμμα περιήγησής σας
+}
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = Χρησιμοποιεί λογαριασμό Anthropic Console, όχι συνδρομή
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Ανοίγει τη σύνδεση του { $harness } στον browser σας
+
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = Σύνδεση στο { $host }
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = Ανοίγει ένα τερματικό με πληκτρολογημένη τη σύνδεση του glab. Εκεί επιλέγετε πρόγραμμα περιήγησης, κωδικό ή token.
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = Αντιγράψτε την εντολή και εκτελέστε την στο δικό σας τερματικό ή ανοίξτε έναν χώρο εργασίας για να την εκτελέσετε εδώ.

@@ -17,6 +17,8 @@ pub enum Program {
     Git,
     /// `gh`.
     Gh,
+    /// `glab`.
+    Glab,
     /// A Harness's program.
     Harness(HarnessId),
 }
@@ -42,6 +44,9 @@ pub enum Way {
     /// An Anthropic Console account instead of a subscription (Claude
     /// Code's Sign-in).
     Console,
+    /// A Dock terminal with the command typed in, which the user runs
+    /// themselves (`glab`'s Sign-in, one per host; ADR 0242).
+    Terminal,
 }
 
 /// One way of doing a Fix: what runs and where it comes from, as the line

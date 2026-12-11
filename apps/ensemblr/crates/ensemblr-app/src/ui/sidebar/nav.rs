@@ -22,12 +22,13 @@ use gpui_component::{
 
 use super::Sidebar;
 use crate::command::integrations::ShowLinear;
-use crate::command::settings::{OpenGithubProject, QuickStartProject};
+use crate::command::settings::{OpenHostedProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
+use crate::ui::forge_mark::forge_icon;
 use crate::ui::status_mark::status_mark;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
@@ -72,9 +73,9 @@ pub(super) fn top(
                             .shortcut(OpenProject.boxed_clone()),
                     )
                     .row(
-                        Row::new(words::OPEN_GITHUB_PROJECT)
-                            .icon(IconName::Github)
-                            .shortcut(OpenGithubProject.boxed_clone()),
+                        Row::new(words::OPEN_HOSTED_PROJECT)
+                            .icon(forge_icon(None))
+                            .shortcut(OpenHostedProject.boxed_clone()),
                     )
                     .row(
                         Row::new(words::QUICK_START)

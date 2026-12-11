@@ -71,7 +71,7 @@ repo-settings-git-remote-hint = ワークスペースがフェッチとプッシ
 repo-settings-git-delete-branch = アーカイブ時にブランチを削除
 repo-settings-git-delete-branch-hint = ワークスペースをアーカイブすると、作成したローカルブランチを削除します。リモートブランチは残ります。
 repo-settings-git-archive-after-merge = マージ後にアーカイブ
-repo-settings-git-archive-after-merge-hint = プルリクエストがマージされたワークスペースをアーカイブします。
+repo-settings-git-archive-after-merge-hint = プルリクエストまたはマージリクエストがマージされたワークスペースをアーカイブします。
 repo-settings-git-update-base = マージ後にベースを更新
 repo-settings-git-update-base-hint = マージ後に、ローカルのベースブランチを早送りします。独自のコミットがあるブランチはそのままにします。
 repo-settings-git-set-upstream = プッシュ時にアップストリームを設定
@@ -229,8 +229,8 @@ repo-settings-prompts = アクションのプロンプト
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = コードレビュー
 repo-settings-prompt-code-review-hint = 「レビュー」ボタンへの指示です。
-repo-settings-prompt-create-pr = プルリクエストを作成
-repo-settings-prompt-create-pr-hint = 「プルリクエストを作成」への指示です。
+repo-settings-prompt-create-pr = プルリクエストまたはマージリクエストを作成
+repo-settings-prompt-create-pr-hint = 「プルリクエストまたはマージリクエストを作成」への指示です。
 repo-settings-prompt-fix-errors = エラーを修正
 repo-settings-prompt-fix-errors-hint = 「エラーを修正」への指示です。
 repo-settings-prompt-resolve-conflicts = 競合を解消
@@ -290,3 +290,30 @@ repo-settings-yours = 自分
 repo-settings-yours-line = 1 行に 1 つの NAME=value を、このコンピューター上のこのプロジェクト用に指定します。名前ごとに settings.toml が優先され、これらは config.json より優先されます。
 # A line that isn't NAME=value. $line is its number. Keep NAME=value as it is.
 repo-settings-bad-variable = { $line }行目が、英字、数字、_ の名前による NAME=value の形式ではないため、何も保存されませんでした。
+
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = フォージ
+
+repo-settings-git-forge-hint = ホストから判別できない場合に、このリポジトリがどのフォージ上にあるかを指定します。セルフマネージドの GitLab では、ここで GitLab を選ぶか、glab にサインインしておく必要があります。
+
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = 自動
+
+repo-settings-git-forge-auto-line = ホストから判別します
+
+# Same as English.
+repo-settings-git-forge-github = GitHub
+
+repo-settings-git-forge-github-line = プルリクエスト（gh 経由）
+
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+
+repo-settings-git-forge-gitlab-line = マージリクエスト（glab 経由）
+
+repo-settings-git-forge-none = なし
+
+repo-settings-git-forge-none-line = プルリクエストもマージリクエストも使いません
+
+# The forge section's title in the Git pane.
+repo-settings-forge = フォージ

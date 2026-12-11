@@ -49,6 +49,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("repo-environment", environment),
         scene("repo-git", git),
+        scene("settings-gitlab-forge-row", forge_row),
         scene("repo-scripts", scripts),
         scene("repo-settings-file", settings_file),
         scene("repo-actions", actions),
@@ -70,7 +71,35 @@ fn environment(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The Git pane with the forge row: GitLab chosen by the user, GitHub
+/// committed, so the committed value wins and the user's own one is shadowed.
+fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut view = checkout();
+    view.keys.retain(|shown| shown.key != RepoKey::Forge);
+    view.keys.push(key(
+        RepoKey::Forge,
+        vec![
+            layer(Provenance::Committed, json!("gitlab")),
+            layer(Provenance::Personal, json!("github")),
+        ],
+        None,
+    ));
+    framed(
+        Pane::RepoGit,
+        crowded(),
+        view,
+        Merge::Idle,
+        chrome,
+        window,
+        cx,
+    )
+}
+
 fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    git_pane(chrome, window, cx)
+}
+
+fn git_pane(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     framed(
         Pane::RepoGit,
         crowded(),
@@ -236,6 +265,7 @@ fn checkout() -> RepoSettingsView {
             ],
             None,
         ),
+        key(RepoKey::Forge, Vec::new(), Some(json!("auto"))),
         key(RepoKey::BranchPrefix, Vec::new(), Some(json!("you/"))),
         key(
             RepoKey::RemoteOrigin,

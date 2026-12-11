@@ -182,9 +182,10 @@ impl ComposerView {
     ) -> Self {
         let tab = state.read(cx).tab();
         let grow = GrowCap::for_window(window, LINE);
+        let forge = state.read(cx).project_forge(cx);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder_following(window, cx, || words::PLACEHOLDER)
+                .placeholder_following(window, cx, move || words::placeholder(forge))
                 .submit_on_enter(false)
                 .auto_grow(1, grow.rows())
         });

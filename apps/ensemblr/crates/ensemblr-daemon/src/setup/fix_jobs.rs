@@ -58,6 +58,8 @@ pub(super) enum Job {
     GitInstall,
     /// `brew install gh`.
     GhBrew,
+    /// Installs GitLab CLI through Homebrew.
+    GlabBrew,
     /// GitHub's release archive, checked.
     GhArchive,
     /// A Harness's script or cask.
@@ -82,6 +84,9 @@ impl Job {
         match (kind, program, way) {
             (FixKind::Install, Program::Git, Way::Vendor) if installs_here => {
                 Some(Self::GitInstall)
+            }
+            (FixKind::Install, Program::Glab, Way::Homebrew) if installs_here => {
+                Some(Self::GlabBrew)
             }
             (FixKind::Install, Program::Gh, Way::Homebrew) if installs_here => Some(Self::GhBrew),
             (FixKind::Install, Program::Gh, Way::Vendor) if installs_here => Some(Self::GhArchive),
@@ -131,6 +136,7 @@ impl Job {
         match self {
             Self::GitInstall => git_install(shared, sink, stop).await,
             Self::GhBrew => gh_brew(shared, sink, stop).await,
+            Self::GlabBrew => glab_brew(shared, sink, stop).await,
             Self::GhArchive => gh_archive(shared, sink, stop).await,
             Self::HarnessInstall(harness, way) => {
                 harness_install(shared, harness, way, sink, stop).await
@@ -270,14 +276,22 @@ async fn wait_for_git(shared: &Shared, stop: &mut oneshot::Receiver<()>) -> Ende
     }
 }
 
-async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiver<()>) -> Ended {
+/// Installs `formula` with Homebrew for `shared`.
+///
+/// `sink` receives the output lines and `stop` cancels the run. Returns how it ended.
+async fn brew_install(
+    shared: &Arc<Shared>,
+    formula: &str,
+    sink: LineSink,
+    mut stop: oneshot::Receiver<()>,
+) -> Ended {
     let Some(brew) = brew_of(shared).await else {
         return Ended::failed("Homebrew isn't installed.");
     };
     let context = context(shared);
     let mut command = Command::new(brew);
     command
-        .args(["install", "gh"])
+        .args(["install", formula])
         .env("HOME", &context.home)
         .env("PATH", &context.path);
     without_inherited_ensemblr(&mut command);
@@ -285,6 +299,16 @@ async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, mut stop: oneshot::Receiv
         Ok(run) => outcome(wait(run, &mut stop).await, "Homebrew"),
         Err(error) => Ended::failed(format!("Couldn't start Homebrew: {error}")),
     }
+}
+
+/// Installs gh for `shared`, sends output to `sink`, and returns its end or `stop`.
+async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
+    brew_install(shared, "gh", sink, stop).await
+}
+
+/// Installs glab for `shared`, sends output to `sink`, and returns its end or `stop`.
+async fn glab_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
+    brew_install(shared, "glab", sink, stop).await
 }
 
 async fn gh_archive(
@@ -347,6 +371,10 @@ async fn harness_install(
     }
 }
 
+/// Runs GitHub's web sign-in for `shared`, streaming output to `sink` until
+/// completion or `stop`, and returns the sign-in and Git identity setup outcome.
+/// Identity setup failures remain visible as failures because completed slots
+/// disappear immediately, including their explanation of password prompts.
 async fn gh_sign_in(
     shared: &Arc<Shared>,
     sink: LineSink,
@@ -375,8 +403,6 @@ async fn gh_sign_in(
         && let Err(problem) = git_identity::after_sign_in(config).await
     {
         tracing::warn!(%problem, "signed in to GitHub, but git isn't set up to use it");
-        // Failed, not Done: a finished run's slot is removed at once, and with
-        // it the only line that says why pushes will ask for a password.
         return Ended::Failed {
             message: format!(
                 "Signed in, but git isn't set up to use it: {problem}. Run `gh auth setup-git` yourself."

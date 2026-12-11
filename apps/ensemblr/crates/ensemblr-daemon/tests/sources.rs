@@ -11,6 +11,7 @@ mod support;
 
 use std::fs;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::{Ownership, ProjectId};
 use ensemblr_daemon::testing::InProcess;
@@ -159,6 +160,7 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
             state: PullRequestState::Open,
             cross_repository: true,
             updated_at: "2026-10-28T12:00:00Z".to_owned(),
+            forge: Some(Forge::Github),
         }
     );
     assert_eq!(listed[1].number, 7);

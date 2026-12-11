@@ -3,6 +3,8 @@
 //! stale files in the background. A failed fetch leaves the old file in
 //! place and waits for [`RETRY_AFTER`] before trying again.
 
+use sha2::{Digest, Sha256};
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -215,6 +217,80 @@ fn fetch(url: &str, dir: &Path, path: &Path) -> Result<(), &'static str> {
     file.write_all(&bytes).map_err(|_| "write")?;
     file.persist(path).map_err(|_| "rename")?;
     Ok(())
+}
+
+/// Returns the public avatar for `owner` on `host` and `forge`, cached without image credentials.
+pub(crate) async fn forge_avatar(
+    shared: &Arc<Shared>,
+    forge: ensemblr_core::forge::Forge,
+    host: String,
+    owner: String,
+) -> Result<Response, Failure> {
+    if forge == ensemblr_core::forge::Forge::Github {
+        return avatar(shared, owner).await;
+    }
+    let encoded = url::form_urlencoded::byte_serialize(owner.as_bytes()).collect::<String>();
+    let group: Result<serde_json::Value, _> =
+        crate::quick_start::gitlab_json(shared, &host, &format!("groups/{encoded}")).await;
+    let metadata = match group {
+        Ok(group) => Some(group),
+        Err(Failure::GlabFailed {
+            status: Some(404), ..
+        }) => {
+            let users: Vec<serde_json::Value> = crate::quick_start::gitlab_json(
+                shared,
+                &host,
+                &format!("users?username={encoded}"),
+            )
+            .await
+            .unwrap_or_default();
+            users
+                .into_iter()
+                .find(|user| user["username"].as_str() == Some(&owner))
+        }
+        Err(_) => None,
+    };
+    let Some(address) = metadata
+        .as_ref()
+        .and_then(|value| value["avatar_url"].as_str())
+    else {
+        return Ok(Response::Settings(SettingsResponse::GhAvatar {
+            path: None,
+        }));
+    };
+    let base =
+        url::Url::parse(&format!("https://{host}/")).map_err(|_| Failure::InvalidRequest {
+            field: "host".to_owned(),
+        })?;
+    let address = base.join(address).map_err(|_| Failure::Internal)?;
+    if address.scheme() != "https" || !address.username().is_empty() || address.password().is_some()
+    {
+        return Err(Failure::InvalidRequest {
+            field: "avatar_url".to_owned(),
+        });
+    }
+    let key = format!("{:x}", Sha256::digest(format!("{host}/{owner}").as_bytes()));
+    let dir = shared.config.places.data_dir.join("cache/avatars/gitlab");
+    let path = dir.join(key);
+    let saved = path.clone();
+    let address = address.to_string();
+    let path = tokio::task::spawn_blocking(move || {
+        let fresh = saved
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age < FRESH_FOR);
+        // shortcut: GitLab avatars lack single-flight and retry backoff; share the GitHub fetch scheduler when concurrent or repeated failures need suppression.
+        if fresh || fetch(&address, &dir, &saved).is_ok() || saved.is_file() {
+            Some(saved)
+        } else {
+            None
+        }
+    })
+    .await
+    .map_err(|_| Failure::Internal)?;
+    Ok(Response::Settings(SettingsResponse::GhAvatar { path }))
 }
 
 #[cfg(test)]

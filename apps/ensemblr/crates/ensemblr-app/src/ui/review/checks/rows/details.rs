@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::super::ChecksTab;
-use crate::model::review::checks::{excerpt, tally, unresolved};
+use crate::model::review::checks::{approval_standing, excerpt, forge_of, tally, unresolved};
 use crate::state::review::ReviewState;
 use crate::strings::review::checks as words;
 
@@ -63,9 +63,11 @@ pub(super) fn details(
                     pr.pr.number,
                     pr.pr.head.as_str(),
                     pr.pr.base.as_str(),
+                    forge_of(Some(checks)),
                 )),
         )
         .children(merge_summary(review, checks, pr, cx))
+        .children(forge_notes(pr, cx))
         .into_any_element()
 }
 
@@ -99,6 +101,27 @@ fn title(tab: &Entity<ChecksTab>, pr: &PrSnapshot) -> impl IntoElement {
                     .on_click(move |_, _, cx| edit.update(cx, ChecksTab::toggle_editing)),
             )
         })
+}
+
+/// What GitLab adds under the merge summary: where the approvals stand,
+/// the unknown said as unknown, and its own word on the merge. GitHub's
+/// snapshots carry neither.
+fn forge_notes(pr: &PrSnapshot, cx: &App) -> Option<AnyElement> {
+    let approvals = pr
+        .approvals
+        .map(|approvals| words::approvals(approval_standing(approvals)));
+    let detail = pr.merge_detail.as_ref().map(words::merge_detail);
+    if approvals.is_none() && detail.is_none() {
+        return None;
+    }
+    Some(
+        v_flex()
+            .text_small()
+            .text_color(ensemblr_ui::ink::meta(cx))
+            .children(approvals.map(|approvals| div().child(approvals)))
+            .children(detail.map(|detail| div().child(detail)))
+            .into_any_element(),
+    )
 }
 
 /// What blocks the merge or what it merges, then what it leaves open, in

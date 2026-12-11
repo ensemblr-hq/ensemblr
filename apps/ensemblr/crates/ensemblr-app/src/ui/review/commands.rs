@@ -4,7 +4,7 @@
 //! file acts on the document in front, else the Changes row the keyboard
 //! is on; one that acts on a thread, on the thread last pointed at.
 
-use ensemblr_client::{DiscardScope, DocumentSelection, FileRef};
+use ensemblr_client::{ChecksWant, DiscardScope, DocumentSelection, FileRef};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
@@ -261,7 +261,9 @@ fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
         review.call_in(
             asked,
             |client, workspace| async move {
-                let feed = client.subscribe_checks(workspace).await?;
+                let feed = client
+                    .subscribe_checks(workspace, ChecksWant::BAND_ONLY)
+                    .await?;
                 Ok(feed.start().clone())
             },
             cx,

@@ -18,14 +18,23 @@ review-said-pushed = ブランチをプッシュしました。
 # A toast: the agent was asked to commit and push.
 review-said-asked-commit-and-push = エージェントにコミットとプッシュを依頼しました。
 
-# A toast: the agent was asked to open a draft pull request.
-review-said-asked-create-draft-pr = エージェントにドラフトのプルリクエストの作成を依頼しました。
+# A toast: the agent was asked to open a draft pull request. $forge is github, gitlab or other.
+review-said-asked-create-draft-pr = { $forge ->
+    [gitlab] エージェントにドラフトのマージリクエストの作成を依頼しました。
+   *[other] エージェントにドラフトのプルリクエストの作成を依頼しました。
+}
 
-# A toast: the agent was asked to open the pull request.
-review-said-asked-create-pr = エージェントにプルリクエストの作成を依頼しました。
+# A toast: the agent was asked to open the pull request. $forge is github, gitlab or other.
+review-said-asked-create-pr = { $forge ->
+    [gitlab] エージェントにマージリクエストの作成を依頼しました。
+   *[other] エージェントにプルリクエストの作成を依頼しました。
+}
 
-# A toast: the agent was asked to update the pull request.
-review-said-asked-update-pr = エージェントにプルリクエストの更新を依頼しました。
+# A toast: the agent was asked to update the pull request. $forge is github, gitlab or other.
+review-said-asked-update-pr = { $forge ->
+    [gitlab] エージェントにマージリクエストの更新を依頼しました。
+   *[other] エージェントにプルリクエストの更新を依頼しました。
+}
 
 # A toast: the agent was asked to resolve the conflicts.
 review-said-asked-resolve-conflicts = エージェントに競合の解消を依頼しました。

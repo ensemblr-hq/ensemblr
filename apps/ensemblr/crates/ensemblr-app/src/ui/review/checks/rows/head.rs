@@ -10,11 +10,12 @@ use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
+use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, v_flex};
 
 use crate::command::review::ReviewCommand;
+use crate::model::review::checks::on_forge;
 use crate::state::review::ReviewState;
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
@@ -22,9 +23,9 @@ use crate::ui::review::{commands, parts};
 /// The tab's top for `review`, or nothing with nothing to say.
 pub(crate) fn head(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone();
-    let quiet = match checks.as_deref() {
-        None => Some(words::LOADING),
-        Some(checks) if !checks.github => Some(words::NOT_GITHUB),
+    let quiet: Option<SharedString> = match checks.as_deref() {
+        None => Some(words::loading(None).into()),
+        Some(checks) if !on_forge(checks) => Some(words::NO_FORGE.get().into()),
         Some(_) => None,
     };
     let banners: Vec<AnyElement> = merge_failed(review, cx)
@@ -70,7 +71,7 @@ fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
                     review_words::dialogs::MERGE_FAILED_LINE,
                     failure.why
                 ))
-                .children(failure.command.map(|command| {
+                .children(failure.command.clone().map(|command| {
                     ensemblr_ui::parts::command_chip("merge-failed-command", command, cx)
                 })),
         )
@@ -90,21 +91,33 @@ fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
 /// A refresh that failed, with since when: the tab never shows stale
 /// green.
 fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
-    let failure = checks.failure?;
+    let failure = checks.failure.clone()?;
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     let body = v_flex()
         .gap_1()
         .child(words::refresh_failed(
-            failure.problem,
+            &failure.problem,
             &review_words::ago(failure.since, now),
         ))
-        // gh's sign-in, ready to copy.
         .when(
             failure.problem == RefreshProblem::GhNotAuthenticated,
             |line| {
                 line.child(ensemblr_ui::parts::command_chip(
                     "refresh-failed-command",
                     review_words::GH_SIGN_IN,
+                    cx,
+                ))
+            },
+        )
+        .when_some(
+            match &failure.problem {
+                RefreshProblem::GlabNotAuthenticated { host } => Some(host.clone()),
+                _ => None,
+            },
+            |line, host| {
+                line.child(ensemblr_ui::parts::command_chip(
+                    "refresh-failed-command",
+                    review_words::glab_sign_in((!host.is_empty()).then_some(host.as_str())),
                     cx,
                 ))
             },
@@ -116,13 +129,12 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
 /// the pull request on GitHub.
 pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone()?;
-    if !checks.github {
+    if !on_forge(&checks) {
         return None;
     }
     let refreshing = review.read(cx).refreshing();
     let review = review.clone();
     Some(
-        // The arrows turn until GitHub answers.
         Refresh::new("pr-refresh", refreshing)
             .map(|button| {
                 button

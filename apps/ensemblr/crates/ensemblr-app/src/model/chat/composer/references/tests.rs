@@ -46,6 +46,7 @@ fn listed(number: u64, title: &str) -> IssueInfo {
         url: format!("https://github.com/acme/app/issues/{number}"),
         closed: false,
         updated_at: String::new(),
+        forge: None,
     }
 }
 
@@ -61,6 +62,7 @@ fn pull(number: u64, title: &str) -> PullRequestInfo {
         state: PullRequestState::Open,
         cross_repository: false,
         updated_at: String::new(),
+        forge: None,
     }
 }
 
@@ -86,7 +88,7 @@ fn the_workspaces_own_rows_come_first_then_issues_then_pull_requests() {
         pulls: vec![pull(9, "A fix"), pull(10, "This branch's")],
     };
     let own = Own {
-        pull: own_pull(10, Some(PrPill::Draft), None, &found.pulls),
+        pull: own_pull(10, None, Some(PrPill::Draft), None, &found.pulls),
         issue: own_issue(&Source::Issue {
             title: "Make it".to_owned(),
             url: "https://github.com/acme/app/issues/4".to_owned(),
@@ -351,10 +353,10 @@ fn the_workspaces_pull_request_comes_from_its_source_when_not_listed() {
         title: "Adopted".to_owned(),
         head: ensemblr_core::BranchName::new("adopted").expect("a branch name"),
     };
-    let merged = own_pull(5, Some(PrPill::Merged), Some(&source), &[]).unwrap();
+    let merged = own_pull(5, None, Some(PrPill::Merged), Some(&source), &[]).unwrap();
     assert_eq!(merged.kind, ReferenceKind::PullRequest(PullState::Merged));
     assert_eq!(merged.title, "Adopted");
-    assert_eq!(own_pull(6, None, Some(&source), &[]), None);
+    assert_eq!(own_pull(6, None, None, Some(&source), &[]), None);
 }
 
 #[test]
@@ -398,4 +400,48 @@ fn a_pick_attaches_a_link_to_its_page_named_as_its_chip_reads() {
         (issue.kind, issue.name.as_str()),
         (AttachmentKind::GithubIssue, "#8")
     );
+}
+
+#[test]
+fn a_gitlab_merge_request_reads_bang_iid_and_attaches_as_a_merge_request() {
+    let found = Found {
+        pulls: vec![PullRequestInfo {
+            forge: Some(Forge::Gitlab),
+            url: "https://gitlab.com/acme/app/-/merge_requests/3".to_owned(),
+            ..pull(3, "Tidy")
+        }],
+        ..Found::default()
+    };
+    let rows = references(&Own::default(), &[], &found, None, "");
+    assert_eq!(rows[0].kind, ReferenceKind::MergeRequest(PullState::Open));
+    assert_eq!(rows[0].identifier, "!3");
+    assert_eq!(rows[0].number(), Some("3"));
+    let attached = rows[0].attachment();
+    assert_eq!(
+        (attached.kind, attached.name.as_str()),
+        (AttachmentKind::MergeRequest, "MR !3")
+    );
+}
+
+#[test]
+fn a_gitlab_issue_reads_hash_iid_and_attaches_as_a_gitlab_issue() {
+    let issue = IssueInfo {
+        forge: Some(Forge::Gitlab),
+        ..listed(8, "Crash")
+    };
+    let row = Reference::of_github(&issue);
+    assert_eq!(row.kind, ReferenceKind::GitlabIssue);
+    assert_eq!(row.identifier, "#8");
+    assert_eq!(row.attachment().kind, AttachmentKind::GitlabIssue);
+}
+
+#[test]
+fn the_workspaces_own_merge_request_on_gitlab_reads_bang_iid() {
+    let pulls = [PullRequestInfo {
+        forge: Some(Forge::Gitlab),
+        ..pull(5, "Tidy")
+    }];
+    let own = own_pull(5, Some(Forge::Gitlab), Some(PrPill::Merged), None, &pulls).unwrap();
+    assert_eq!(own.kind, ReferenceKind::MergeRequest(PullState::Merged));
+    assert_eq!(own.identifier, "!5");
 }

@@ -11,6 +11,8 @@
 //! refused naming the files the move would rewrite, and nothing changed.
 
 mod git;
+#[cfg(test)]
+mod note_tests;
 
 use std::sync::Arc;
 
@@ -21,6 +23,8 @@ use ensemblr_core::{BoardColumn, BranchName, NameState, WorkspaceId};
 use ensemblr_protocol::{Failure, Response};
 
 use super::names;
+use crate::continued::Note;
+use crate::git::WorkspaceGit;
 use crate::shared::Shared;
 use crate::{review, workspaces};
 
@@ -39,10 +43,10 @@ pub(crate) async fn continue_on(
 ) -> Result<Response, Failure> {
     let held = shared.state.workspace_lock(workspace)?;
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let merged = merged_head(shared, workspace)?;
+    let merged = merged_pr(shared, workspace)?;
     let (current, root) = names::current(shared, workspace)?;
     let repo = workspaces::git(shared, workspace)?;
-    let (start, notice) = git::start(&shared.config, &repo, &root, merged).await?;
+    let (start, notice) = git::start(&shared.config, &repo, &root, merged.head).await?;
     let branch = {
         let git_lock = shared.state.project_lock(current.project);
         let _git = git_lock.lock().await;
@@ -56,10 +60,11 @@ pub(crate) async fn continue_on(
     };
     let event = WorkspaceEvent::Named {
         name: None,
-        branch: Some(branch),
+        branch: Some(branch.clone()),
         by: keeping(current.naming),
     };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    tell_sessions(shared, workspace, &repo, &branch, &merged, notice.is_none());
     review::left_branch(shared, workspace).await;
     names::branch_moved(shared, workspace);
     // The work goes on: a Done card goes back to In progress, last in it.
@@ -74,12 +79,50 @@ pub(crate) async fn continue_on(
     workspaces::answer(shared, workspace, notice.into_iter().collect())
 }
 
-/// The head `workspace`'s pull request merged at.
-fn merged_head(shared: &Shared, workspace: WorkspaceId) -> Result<CommitId, Failure> {
+/// What `workspace`'s merged request left to continue from.
+struct Merged {
+    /// The head it merged at.
+    head: CommitId,
+    /// Its number.
+    number: u64,
+}
+
+/// The pull or merge request `workspace` merged, as [`Merged`].
+fn merged_pr(shared: &Shared, workspace: WorkspaceId) -> Result<Merged, Failure> {
     review::last_pr(shared, workspace)
         .filter(|pr| matches!(pr.state, PrState::Merged { .. }))
-        .map(|pr| pr.head)
+        .map(|pr| Merged {
+            head: pr.head,
+            number: pr.pr.number,
+        })
         .ok_or(Failure::NotMerged)
+}
+
+/// Leaves the Sessions of `workspace` the note their next turn's brief
+/// carries (ADR 0243): the request that merged, the successor `branch`, and
+/// the Base branch it was cut from when `from_base` (it wasn't when it
+/// forked from `HEAD`).
+fn tell_sessions(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    repo: &WorkspaceGit,
+    branch: &BranchName,
+    merged: &Merged,
+    from_base: bool,
+) {
+    let base = repo
+        .base
+        .as_ref()
+        .filter(|_| from_base)
+        .map(|base| base.bare(&repo.remote).to_owned());
+    shared.agent.continued.record(
+        workspace,
+        Note {
+            branch: branch.as_str().to_owned(),
+            base,
+            previous: Some(merged.number),
+        },
+    );
 }
 
 /// Who `Named` says named the Workspace so its [`NameState`] stays: only

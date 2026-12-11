@@ -1,13 +1,14 @@
 //! Builder C's scenes: the wizard's steps (plan §3.6 #27–32).
 
 use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
-use ensemblr_core::setup::SetupReport;
+use ensemblr_core::setup::{CheckState, SetupReport};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Context, Window};
 
 use super::fixtures::empty;
 use super::{Chromes, Scene};
+use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with};
 use crate::model::linear::LinearModel;
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
@@ -30,6 +31,13 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-harness-none", harness_none),
         scene("wizard-harness-codex-only", harness_codex_only),
         scene("wizard-github-signed-out", github_signed_out),
+        scene("onboarding-forge-gitlab-only", forge_gitlab_only),
+        scene("onboarding-forge-github-only", forge_github_only),
+        scene(
+            "onboarding-forge-gitlab-only-opened",
+            forge_gitlab_only_opened,
+        ),
+        scene("onboarding-gitlab-ready", gitlab_ready),
         scene("wizard-linear", linear),
         scene("wizard-ready", ready),
     ]
@@ -110,6 +118,95 @@ fn github_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
         codex_only(),
         |onboarding, cx| {
             onboarding.pick(Some(Start::New), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// codex ready, `glab` installed and signed in, `gh` installed and signed
+/// out: GitLab alone is enough.
+fn with_glab() -> SetupReport {
+    let rows = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        CheckState::Passed,
+        (false, &["gitlab.com"]),
+    );
+    with(codex_only(), rows, Vec::new())
+}
+
+/// codex ready and `gh` signed in, `glab` not installed: GitHub alone is
+/// enough.
+fn with_gh_only() -> SetupReport {
+    let rows = gitlab(
+        CheckState::Passed,
+        glab_missing(),
+        glab_signed_out(&["gitlab.com"]),
+        (false, &["gitlab.com"]),
+    );
+    with(all_but_linear(), rows, Vec::new())
+}
+
+/// The forge step with only `glab` ready: its rows lead, `gh`'s are optional
+/// and quiet, and Continue is on.
+fn forge_gitlab_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        with_glab(),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The forge step as [`forge_gitlab_only`], after the user opened GitHub's
+/// folded rows to set it up on purpose.
+fn forge_gitlab_only_opened(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        with_glab(),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+            onboarding.open_forge(ensemblr_core::forge::Forge::Github, cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The GitHub twin: only `gh` ready, `glab`'s rows optional and quiet.
+fn forge_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        with_gh_only(),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// Ready with GitLab alone set up: "GitLab is ready." and Clone a Project.
+fn gitlab_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        with_glab(),
+        |onboarding, cx| {
+            onboarding.pick(Some(Start::Remote), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);
         },

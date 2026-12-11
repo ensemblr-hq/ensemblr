@@ -57,7 +57,7 @@ failures-workspace-busy = Αυτός ο χώρος εργασίας είναι �
 failures-no-live-workspace = Αυτός ο χώρος εργασίας δεν έχει worktree.
 failures-already-archived = Αυτός ο χώρος εργασίας είναι ήδη αρχειοθετημένος.
 failures-not-archived = Αυτός ο χώρος εργασίας δεν είναι αρχειοθετημένος.
-failures-not-merged = Το PR αυτού του χώρου εργασίας δεν έχει γίνει merge, γι' αυτό δεν υπάρχει από πού να συνεχίσετε.
+failures-not-merged = Το pull request ή το αίτημα συγχώνευσης αυτού του χώρου εργασίας δεν έχει γίνει merge, γι' αυτό δεν υπάρχει από πού να συνεχίσετε.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Αν συνεχίσετε, θα αντικατασταθούν αλλαγές χωρίς commit σε αρχεία: { $files }. Κάντε commit ή απορρίψτε τις αλλαγές και δοκιμάστε ξανά.
 failures-capture-failed = Η εργασία του χώρου εργασίας δεν μπόρεσε να διατηρηθεί, γι' αυτό δεν αφαιρέθηκε τίποτα.
@@ -83,8 +83,16 @@ failures-settings-unparseable = Το { $path } δεν αναλύεται.
 failures-forbidden-place = Το { $path } ανήκει στο Ensemblr 0.2 ή στο Concierge.
 
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = Το GitHub CLI, gh, δεν είναι εγκατεστημένο ή δεν έχει γίνει σύνδεση.
-failures-gh-failed = Το GitHub CLI απέτυχε. Εκτελέστε gh auth status για να δείτε γιατί.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] Το GitLab CLI, glab, δεν είναι εγκατεστημένο ή δεν είναι συνδεδεμένο.
+   *[other] Το GitHub CLI, gh, δεν είναι εγκατεστημένο ή δεν είναι συνδεδεμένο.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] Το GitLab CLI απέτυχε. Εκτελέστε glab auth status για να δείτε γιατί.
+   *[other] Το GitHub CLI απέτυχε. Εκτελέστε gh auth status για να δείτε γιατί.
+}
 failures-git-failed = Το git απέτυχε. Η καταγραφή του daemon έχει την έξοδό του.
 failures-branch-not-found = Δεν υπάρχει κλάδος { $branch }.
 failures-branch-checked-out-workspace = Το { $branch } έχει γίνει checkout σε άλλον χώρο εργασίας.
@@ -94,8 +102,8 @@ failures-branch-exists = Ο κλάδος { $branch } υπάρχει ήδη.
 failures-branch-pinned = Το { $branch } δεν δημιουργήθηκε από αυτόν τον χώρο εργασίας, γι' αυτό κρατά το όνομά του.
 failures-invalid-branch-name = Το { $branch } δεν είναι έγκυρο όνομα κλάδου.
 failures-base-branch-missing = Το έργο δεν έχει βασικό κλάδο από τον οποίο να ξεκινήσει.
-failures-pull-request-not-found = Δεν υπάρχει pull request #{ $number }.
-failures-pull-request-from-fork = Το pull request #{ $number } προέρχεται από fork, το οποίο ένας χώρος εργασίας δεν μπορεί να υιοθετήσει.
+failures-pull-request-not-found = Δεν υπάρχει pull request ή αίτημα συγχώνευσης #{ $number }.
+failures-pull-request-from-fork = Το pull request ή αίτημα συγχώνευσης #{ $number } προέρχεται από fork, το οποίο ένας χώρος εργασίας δεν μπορεί να υιοθετήσει.
 failures-issue-not-found = Δεν υπάρχει ζήτημα #{ $number }.
 failures-not-nameable = Δώσατε εσείς το όνομα σε αυτόν τον χώρο εργασίας, γι' αυτό οι πράκτορες δεν το αλλάζουν.
 

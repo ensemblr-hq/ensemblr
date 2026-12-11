@@ -263,6 +263,11 @@ fn a_visible_linear_view_reads_quietly_at_once_then_every_minute_until_hidden(
     let first = harness.asked("linear_issues");
     assert_eq!(first[0]["quiet"], true, "no narrowed notice, no spinner");
     assert_eq!(first[0]["force"], false);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| app.linear.issues.len() == 1)
+    });
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.linear.issues.len(), 1);
         assert!(!app.linear.loading && !app.linear.refreshing);
@@ -355,9 +360,13 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
         .update(cx, |app, cx| app.linear_cache_changed(&written, cx));
     harness.wait_for("linear_issues_cached", 2, cx);
     harness.wait_for("linear_issue", 1, cx);
-    harness.app.read_with(cx, |app, _| {
-        let shown = app.linear.detail.as_ref().expect("the open issue");
-        assert_eq!(shown.issue.title, "Fresh title");
+    wait_until(cx, |cx| {
+        harness.app.read_with(cx, |app, _| {
+            app.linear
+                .detail
+                .as_ref()
+                .is_some_and(|shown| shown.issue.title == "Fresh title")
+        })
     });
 
     harness.app.update(cx, |app, cx| app.show(View::Board, cx));
@@ -386,6 +395,14 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     });
 
     harness.wait_for("linear_issue", 1, cx);
+    wait_until(cx, |cx| {
+        harness.app.read_with(cx, |app, _| {
+            app.linear
+                .detail
+                .as_ref()
+                .is_some_and(|shown| shown.issue.title == "Fresh title")
+        })
+    });
     harness.app.read_with(cx, |app, _| {
         assert_eq!(
             app.linear.detail.as_ref().unwrap().issue.title,
@@ -424,6 +441,7 @@ fn an_answer_that_comes_after_the_editor_opened_never_replaces_the_detail(cx: &m
     harness.app.update(cx, |app, cx| app.edit_linear(true, cx));
 
     harness.wait_for("linear_issue", 1, cx);
+    settle(cx);
     harness.app.read_with(cx, |app, _| {
         let held = app.linear.detail.as_ref().expect("the open issue");
         assert_eq!(held.issue.title, "Old title", "Save compares with this");
@@ -438,6 +456,7 @@ fn an_answer_that_comes_after_another_edit_or_issue_is_dropped(cx: &mut TestAppC
     harness.app.update(cx, AppState::refresh_open_linear_issue);
     harness.app.update(cx, |app, _| app.linear.edit_request = 9);
     harness.wait_for("linear_issue", 1, cx);
+    settle(cx);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.linear.detail.as_ref().unwrap().issue.title, "Old title");
     });
@@ -445,6 +464,7 @@ fn an_answer_that_comes_after_another_edit_or_issue_is_dropped(cx: &mut TestAppC
     harness.app.update(cx, AppState::refresh_open_linear_issue);
     harness.app.update(cx, AppState::close_linear_issue);
     harness.wait_for("linear_issue", 2, cx);
+    settle(cx);
     harness
         .app
         .read_with(cx, |app, _| assert!(app.linear.detail.is_none()));
@@ -481,6 +501,7 @@ fn a_late_list_answer_does_not_end_a_read_the_user_started_since(cx: &mut TestAp
     });
 
     harness.wait_for("linear_issues", 1, cx);
+    settle(cx);
     harness.app.read_with(cx, |app, _| {
         assert!(app.linear.issues.is_empty(), "the newer read decides");
         assert!(app.linear.refreshing && app.linear.loading);
@@ -637,6 +658,7 @@ fn a_quiet_answer_older_than_the_newest_quiet_read_of_the_issue_is_dropped(
     });
 
     harness.wait_for("linear_issue", 1, cx);
+    settle(cx);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.linear.detail.as_ref().unwrap().issue.title, "Old title");
     });

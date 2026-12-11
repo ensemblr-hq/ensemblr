@@ -486,6 +486,10 @@ ensemblr-test-live-pi:
 ensemblr-test-live-gh:
     cargo nextest run -p ensemblr-daemon --locked --test review_live_gh --run-ignored only --no-capture
 
+# Push, open, check and squash-merge in ENSEMBLR_LIVE_GLAB_REPO (host/path).
+ensemblr-test-live-glab:
+    cargo nextest run -p ensemblr-daemon --locked --test review_live_glab --run-ignored only --no-capture
+
 # --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
 
 # ADR 0108's 50-agent scenario against a release build of the daemon, on the

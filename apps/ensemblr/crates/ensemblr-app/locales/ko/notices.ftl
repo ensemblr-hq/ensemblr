@@ -23,8 +23,8 @@ notices-forked-from-head = 새 브랜치를 현재 브랜치에서 시작하고 
 
 # Why Continue kept the previous base; reads after a colon, lowercase.
 notices-forked-because-base-unresolved = 기준 브랜치를 가져오지 못함
-notices-forked-because-diverged = 병합된 풀 리퀘스트에 없는 커밋이 브랜치에 있음
-notices-forked-because-replay-conflicted = 풀 리퀘스트의 HEAD 이후에 만든 커밋이 새 기준과 충돌함
+notices-forked-because-diverged = 병합된 풀 리퀘스트나 병합 요청에 없는 커밋이 브랜치에 있음
+notices-forked-because-replay-conflicted = 요청의 HEAD 이후에 만든 커밋이 새 기준과 충돌함
 
 # Why the base branch wasn't refreshed; reads after a colon, lowercase.
 notices-refresh-skip-offline = 오프라인 상태

@@ -67,7 +67,23 @@ repo-settings-git-remote-hint = 工作區擷取和推送的遠端儲存庫。
 repo-settings-git-delete-branch = 封存時刪除分支
 repo-settings-git-delete-branch-hint = 封存工作區時，會刪除該工作區建立的本機分支。遠端分支會保留。
 repo-settings-git-archive-after-merge = 合併後封存
-repo-settings-git-archive-after-merge-hint = 工作區的拉取請求合併後，會封存該工作區。
+repo-settings-git-archive-after-merge-hint = 工作區的拉取請求或合併請求合併後，會封存該工作區。
+# The Git pane's forge row: its label, then the line under it. Say that the host decides when it is left on automatic.
+repo-settings-git-forge = 程式碼代管平台
+repo-settings-git-forge-hint = 當主機位址無法判斷時，此儲存庫所在的程式碼代管平台。自行代管的 GitLab 需要在此選擇 GitLab，或已用 glab 登入。
+# The forge row's choices: the name, then the line under it. Keep each short.
+repo-settings-git-forge-auto = 自動
+repo-settings-git-forge-auto-line = 依主機判斷
+# Same as English.
+repo-settings-git-forge-github = GitHub
+repo-settings-git-forge-github-line = 拉取請求，透過 gh
+# Same as English.
+repo-settings-git-forge-gitlab = GitLab
+repo-settings-git-forge-gitlab-line = 合併請求，透過 glab
+repo-settings-git-forge-none = 無
+repo-settings-git-forge-none-line = 沒有拉取請求或合併請求
+# The forge section's title in the Git pane.
+repo-settings-forge = 程式碼代管平台
 repo-settings-git-update-base = 合併後更新基底
 repo-settings-git-update-base-hint = 合併後會快轉本機基底分支。有獨立提交的分支會維持原狀。
 repo-settings-git-set-upstream = 推送時設定上游
@@ -223,8 +239,8 @@ repo-settings-prompts = 動作提示詞
 # A prompt's label, then the line under it.
 repo-settings-prompt-code-review = 程式碼審查
 repo-settings-prompt-code-review-hint = 用於「審查」按鈕。
-repo-settings-prompt-create-pr = 建立拉取請求
-repo-settings-prompt-create-pr-hint = 用於「建立拉取請求」。
+repo-settings-prompt-create-pr = 建立拉取請求或合併請求
+repo-settings-prompt-create-pr-hint = 用於「建立拉取請求或合併請求」。
 repo-settings-prompt-fix-errors = 修正錯誤
 repo-settings-prompt-fix-errors-hint = 用於「修正錯誤」。
 repo-settings-prompt-resolve-conflicts = 解決衝突

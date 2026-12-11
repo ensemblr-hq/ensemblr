@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = 풀 리퀘스트
+review-menu-pull-request = 풀 리퀘스트 / 병합 요청
 
 # File's submenu of Changes actions.
 review-menu-changes = 변경 사항
@@ -30,13 +30,14 @@ review-label-push-branch = 브랜치 푸시
 review-label-commit-and-push = 커밋 후 푸시
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = 풀 리퀘스트 만들기 또는 업데이트…
+review-label-create-or-update-pr = 풀 리퀘스트 또는 병합 요청 만들기 또는 업데이트…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = 풀 리퀘스트 초안 만들기…
+review-label-create-draft-pr = 풀 리퀘스트 또는 병합 요청 초안 만들기…
 
-# The menu item that runs the create pr manually command.
-review-label-create-pr-manually = GitHub에서 풀 리퀘스트 만들기
+# The menu item that runs the create pr manually command. It is in the app's
+# menus, where no Project is chosen, so it names no forge.
+review-label-create-pr-manually = 포지에서 풀 리퀘스트 또는 병합 요청 만들기
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = 검토 준비 완료로 표시
@@ -139,23 +140,20 @@ review-label-reply-to-comment = 답글
 # The menu item that runs the delete comment command.
 review-label-delete-comment = 댓글 삭제
 
-# The menu item that runs the open on github command.
-review-label-open-on-github = GitHub에서 열기
-
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = 이 브랜치에 아직 풀 리퀘스트가 없어요.
+review-reason-no-pull-request = 이 브랜치에 아직 풀 리퀘스트나 병합 요청이 없어요.
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = 이 브랜치에 열린 풀 리퀘스트가 이미 있어요.
+review-reason-pull-request-open = 이 브랜치에 열린 풀 리퀘스트나 병합 요청이 이미 있어요.
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = 이 풀 리퀘스트는 초안 상태가 아니에요.
+review-reason-not-draft = 이 풀 리퀘스트나 병합 요청은 초안 상태가 아니에요.
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = 풀 리퀘스트가 초안 상태예요. 먼저 검토 준비 완료로 표시하세요.
+review-reason-draft = 풀 리퀘스트나 병합 요청이 초안 상태예요. 먼저 검토 준비 완료로 표시하세요.
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = 이미 병합했거나 닫은 풀 리퀘스트예요.
+review-reason-not-open = 이미 병합했거나 닫은 풀 리퀘스트나 병합 요청이에요.
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = 실패한 검사가 없어요.
@@ -229,32 +227,53 @@ review-failure-line-out-of-range = 파일에 해당 줄이 더 이상 없어요.
 # A toast: the files changed between the preview and the discard.
 review-failure-discard-stale = 확인한 뒤 파일이 바뀌었어요. 폐기할 항목을 다시 확인하세요.
 
-# A toast: the remote isn't GitHub.
-review-failure-not-github = 이 저장소는 GitHub에 없어요.
+# A toast: the remote is on neither GitHub nor GitLab.
+review-failure-not-github = 이 저장소는 GitHub나 GitLab에 없어요.
 
-# A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
-review-failure-gh-not-authenticated = GitHub CLI에 로그인하지 않았어요. 터미널에서 이 명령을 실행한 뒤 다시 시도하세요.
+# A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
+review-failure-gh-not-authenticated = { $forge ->
+    [gitlab] GitLab CLI가 { $host }에 로그인하지 않았어요. 터미널에서 이 명령을 실행한 뒤 다시 시도하세요.
+   *[other] GitHub CLI에 로그인하지 않았어요. 터미널에서 이 명령을 실행한 뒤 다시 시도하세요.
+}
 
-# A toast: GitHub is limiting requests.
-review-failure-gh-rate-limited = GitHub가 요청을 제한하고 있어요. Ensemblr가 잠시 후 다시 시도해요.
+# A toast: the forge is limiting requests. $forge is github or gitlab.
+review-failure-gh-rate-limited = { $forge ->
+    [gitlab] GitLab에서 요청을 제한하고 있어요. Ensemblr가 잠시 후 다시 시도해요.
+   *[other] GitHub가 요청을 제한하고 있어요. Ensemblr가 잠시 후 다시 시도해요.
+}
 
-# A toast: the branch has no pull request.
-review-failure-no-pull-request = 이 브랜치에 아직 풀 리퀘스트가 없어요.
+# A toast: the branch has no pull request. $forge is github, gitlab or other.
+review-failure-no-pull-request = { $forge ->
+    [gitlab] 이 브랜치에 아직 병합 요청이 없어요.
+   *[other] 이 브랜치에 아직 풀 리퀘스트가 없어요.
+}
 
-# A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = 풀 리퀘스트가 초안 상태예요. 먼저 검토 준비 완료로 표시하세요.
+# A toast: the pull request is a draft. $forge is github, gitlab or other.
+review-failure-pull-request-is-draft = { $forge ->
+    [gitlab] 병합 요청이 초안 상태예요. 먼저 검토 준비 완료로 표시하세요.
+   *[other] 풀 리퀘스트가 초안 상태예요. 먼저 검토 준비 완료로 표시하세요.
+}
 
-# A toast: the pull request isn't open.
-review-failure-pull-request-not-open = 열린 풀 리퀘스트가 아니에요.
+# A toast: the pull request isn't open. $forge is github, gitlab or other.
+review-failure-pull-request-not-open = { $forge ->
+    [gitlab] 열린 병합 요청이 아니에요.
+   *[other] 열린 풀 리퀘스트가 아니에요.
+}
 
 # A toast: new commits arrived after the merge summary was made.
 review-failure-head-moved = 요약을 만든 뒤 새 커밋이 생겨 병합하지 않았어요. 다시 확인하세요.
 
-# A toast: checks are failing or still running.
-review-failure-checks-block-merge = 실패했거나 아직 실행 중인 검사가 있어요. 의도한 경우에만 그대로 병합하세요.
+# A toast: checks are failing or still running. $forge is github, gitlab or other: GitLab has no way to merge anyway.
+review-failure-checks-block-merge = { $forge ->
+    [gitlab] 실패했거나 아직 실행 중인 검사가 있어요.
+   *[other] 실패했거나 아직 실행 중인 검사가 있어요. 의도한 경우에만 그대로 병합하세요.
+}
 
-# A toast: the pull request conflicts with its base.
-review-failure-merge-conflicts = 풀 리퀘스트가 기준 브랜치와 충돌해요. 먼저 충돌을 해결하세요.
+# A toast: the pull request conflicts with its base. $forge is github, gitlab or other.
+review-failure-merge-conflicts = { $forge ->
+    [gitlab] 병합 요청이 대상 브랜치와 충돌해요. 먼저 충돌을 해결하세요.
+   *[other] 풀 리퀘스트가 기준 브랜치와 충돌해요. 먼저 충돌을 해결하세요.
+}
 
 # A toast: the branch has no upstream.
 review-failure-no-upstream = 브랜치에 업스트림이 없어요. '푸시 시 업스트림 설정'을 켜거나 직접 설정하세요.
@@ -289,17 +308,29 @@ review-path-character = 경로에 역슬래시 또는 NUL이 있음
 # Why a path was refused: it is too long.
 review-path-too-long = 경로가 너무 김
 
-# Why GitHub refused a merge: the branch rules.
-review-merge-refused-policy = GitHub 브랜치 규칙에 따라 병합이 거부됐어요.
+# Why the forge refused a merge: the branch rules. $forge is github or gitlab.
+review-merge-refused-policy = { $forge ->
+    [gitlab] GitLab 병합 규칙에 따라 병합이 거부됐어요.
+   *[other] GitHub 브랜치 규칙에 따라 병합이 거부됐어요.
+}
 
-# Why GitHub refused a merge: the account's permissions.
-review-merge-refused-permissions = 이 GitHub 계정에는 풀 리퀘스트를 병합할 권한이 없어요.
+# Why the forge refused a merge: the account's permissions. $forge is github or gitlab.
+review-merge-refused-permissions = { $forge ->
+    [gitlab] 이 GitLab 계정에는 병합 요청을 병합할 권한이 없어요.
+   *[other] 이 GitHub 계정에는 풀 리퀘스트를 병합할 권한이 없어요.
+}
 
-# Why GitHub refused a merge: the merge queue.
-review-merge-refused-queue = 병합 대기열에서 풀 리퀘스트를 거부했어요.
+# Why the forge refused a merge: the merge queue or train. $forge is github or gitlab.
+review-merge-refused-queue = { $forge ->
+    [gitlab] 병합 트레인에서 병합 요청을 거부했어요.
+   *[other] 병합 대기열에서 풀 리퀘스트를 거부했어요.
+}
 
-# Why GitHub refused a merge: no known reason.
-review-merge-refused-other = GitHub가 병합을 거부했어요. Ensemblr 로그에서 원인을 확인하세요.
+# Why the forge refused a merge: no known reason. $forge is github or gitlab.
+review-merge-refused-other = { $forge ->
+    [gitlab] GitLab이 병합을 거부했어요. Ensemblr 로그에서 원인을 확인하세요.
+   *[other] GitHub가 병합을 거부했어요. Ensemblr 로그에서 원인을 확인하세요.
+}
 
 # Why the remote refused a push: it has commits this branch hasn't.
 review-push-rejected-non-fast-forward = 원격 저장소에 이 브랜치에 없는 커밋이 있어요. 먼저 풀하거나 리베이스하세요.
@@ -315,3 +346,22 @@ review-push-rejected-protected = 원격 저장소에서 이 브랜치를 보호�
 
 # Why the remote refused a push: no known reason.
 review-push-rejected-other = 원격 저장소가 푸시를 거부했어요. Ensemblr 로그에서 원인을 확인하세요.
+
+# The command that signs GitLab's CLI in to a host, shown in the command chip
+# wherever glab isn't signed in. $host is the GitLab host, such as gitlab.com.
+# Same as English.
+review-glab-sign-in = glab auth login --hostname { $host }
+
+# The command that signs GitLab's CLI in when the host isn't known.
+# Same as English.
+review-glab-sign-in-any = glab auth login
+
+# The menu item that runs the open on forge command. It is in the app's menus,
+# where no Project is chosen, so it names no forge.
+review-label-open-on-forge = 포지에서 열기
+
+# A toast: GitLab's CLI isn't installed or won't start.
+review-failure-glab-unavailable = GitLab CLI인 glab이 설치되어 있지 않거나 시작할 수 없어요.
+
+# A toast: GitLab's CLI failed.
+review-failure-glab = GitLab CLI가 실패했어요. 원인은 Ensemblr 로그에서 확인하세요.

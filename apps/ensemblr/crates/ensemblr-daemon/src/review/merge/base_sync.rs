@@ -17,7 +17,7 @@ use ensemblr_protocol::ReviewGit;
 
 use crate::config::Config;
 use crate::git::{cli, read};
-use crate::review::github::facts::Facts;
+use crate::review::forge::facts::Facts;
 use crate::review::run;
 use crate::shared::Shared;
 

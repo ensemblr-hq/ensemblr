@@ -53,8 +53,8 @@ actions!(
         OpenInMenu,
         /// Copies the target Workspace's folder.
         CopyWorkspacePath,
-        /// Clones a GitHub repository as a Project.
-        OpenGithubProject,
+        /// Clones a repository from GitHub, GitLab or any git address as a Project.
+        OpenHostedProject,
         /// Creates a new private repository as a Project.
         QuickStartProject,
     ]
@@ -128,7 +128,7 @@ pub(crate) enum SettingsCommand {
     OpenInMenu,
     OpenInTarget(u8),
     CopyWorkspacePath,
-    OpenGithubProject,
+    OpenHostedProject,
     QuickStartProject,
 }
 
@@ -174,7 +174,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         Scope::Window,
     ),
     command(
-        id(SettingsCommand::OpenGithubProject),
+        id(SettingsCommand::OpenHostedProject),
         &[(MenuPlace::File, 0)],
         Keys::None,
         Scope::App,
@@ -272,7 +272,7 @@ pub(crate) fn every_id() -> Vec<CommandId> {
         SettingsCommand::OpenInPrimary,
         SettingsCommand::OpenInMenu,
         SettingsCommand::CopyWorkspacePath,
-        SettingsCommand::OpenGithubProject,
+        SettingsCommand::OpenHostedProject,
         SettingsCommand::QuickStartProject,
     ]
     .map(id)
@@ -326,7 +326,7 @@ pub(crate) fn availability(command: SettingsCommand, ctx: &Ctx) -> Availability 
     match command {
         SettingsCommand::OpenSettings
         | SettingsCommand::OpenSettingsPane(_)
-        | SettingsCommand::OpenGithubProject
+        | SettingsCommand::OpenHostedProject
         | SettingsCommand::QuickStartProject => Live,
         SettingsCommand::CloseSettings
         | SettingsCommand::ShowPalette
@@ -361,7 +361,7 @@ pub(crate) fn action(command: SettingsCommand) -> Box<dyn Action> {
         SettingsCommand::OpenInMenu => Box::new(OpenInMenu),
         SettingsCommand::OpenInTarget(index) => Box::new(OpenInTarget { index }),
         SettingsCommand::CopyWorkspacePath => Box::new(CopyWorkspacePath),
-        SettingsCommand::OpenGithubProject => Box::new(OpenGithubProject),
+        SettingsCommand::OpenHostedProject => Box::new(OpenHostedProject),
         SettingsCommand::QuickStartProject => Box::new(QuickStartProject),
     }
 }

@@ -1,16 +1,19 @@
 //! Create from…'s words, and the Project header menu's that open it and
 //! its neighbours.
 
+use ensemblr_core::forge::Forge;
+
 use crate::model::create_from::Tab;
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 
-/// A tab's name.
-pub(crate) fn tab(tab: Tab) -> &'static str {
+/// A tab's name: Pull requests on GitHub, Merge requests on GitLab.
+pub(crate) fn tab(tab: Tab, forge: Option<Forge>) -> String {
     match tab {
-        Tab::PullRequests => tr("create_from-tab-pull-requests"),
-        Tab::Branches => tr("create_from-tab-branches"),
-        Tab::Issues => tr("create_from-tab-issues"),
+        Tab::PullRequests => tr_with("create_from-tab-pull-requests", &[forge_arg(forge)]),
+        Tab::Branches => tr("create_from-tab-branches").to_owned(),
+        Tab::Issues => tr("create_from-tab-issues").to_owned(),
     }
 }
 
@@ -26,15 +29,20 @@ pub(crate) fn search(tab: Tab) -> &'static str {
 /// The list while the daemon is asked.
 pub(crate) const LOADING: Msg = msg("create_from-loading");
 
-/// The list with nothing in it, on `tab`, with `typed` or not.
-pub(crate) fn nothing(tab: Tab, typed: bool) -> &'static str {
+/// The list with nothing in it, on `tab`, with `typed` or not; the
+/// pull-request tab names the Project's `forge`.
+pub(crate) fn nothing(tab: Tab, typed: bool, forge: Option<Forge>) -> String {
     match (tab, typed) {
-        (Tab::PullRequests, true) => tr("create_from-nothing-pull-requests"),
-        (Tab::PullRequests, false) => tr("create_from-nothing-pull-requests-2"),
-        (Tab::Branches, true) => tr("create_from-nothing-branches"),
-        (Tab::Branches, false) => tr("create_from-nothing-branches-2"),
-        (Tab::Issues, true) => tr("create_from-nothing-issues"),
-        (Tab::Issues, false) => tr("create_from-nothing-issues-2"),
+        (Tab::PullRequests, true) => {
+            tr_with("create_from-nothing-pull-requests", &[forge_arg(forge)])
+        }
+        (Tab::PullRequests, false) => {
+            tr_with("create_from-nothing-pull-requests-2", &[forge_arg(forge)])
+        }
+        (Tab::Branches, true) => tr("create_from-nothing-branches").to_owned(),
+        (Tab::Branches, false) => tr("create_from-nothing-branches-2").to_owned(),
+        (Tab::Issues, true) => tr("create_from-nothing-issues").to_owned(),
+        (Tab::Issues, false) => tr("create_from-nothing-issues-2").to_owned(),
     }
 }
 
@@ -42,8 +50,8 @@ pub(crate) fn nothing(tab: Tab, typed: bool) -> &'static str {
 /// project filter is set and the search is empty.
 pub(crate) const NOTHING_FILTERED: Msg = msg("create_from-nothing-issues-filtered");
 
-/// The Pull requests tab of a Project with no GitHub remote.
-pub(crate) const NOT_ON_GITHUB: Msg = msg("create_from-not-on-github");
+/// The Pull requests tab of a Project with no GitHub or GitLab remote.
+pub(crate) const NOT_ON_FORGE: Msg = msg("create_from-not-on-forge");
 
 /// The default choice in the Issues tab's Linear project filter.
 pub(crate) const ALL_LINEAR_PROJECTS: Msg = msg("create_from-all-linear-projects");
@@ -130,3 +138,31 @@ pub(crate) const DELETE: Msg = msg("create_from-delete");
 
 /// The delete dialog's button when nothing can be done yet.
 pub(crate) const CLOSE: Msg = msg("create_from-close");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pull_request_tab_follows_the_projects_forge() {
+        assert_eq!(tab(Tab::PullRequests, Some(Forge::Github)), "Pull requests");
+        assert_eq!(
+            tab(Tab::PullRequests, Some(Forge::Gitlab)),
+            "Merge requests"
+        );
+        assert_eq!(tab(Tab::PullRequests, None), "Pull requests");
+        assert_eq!(tab(Tab::Branches, Some(Forge::Gitlab)), "Branches");
+    }
+
+    #[test]
+    fn the_empty_pull_request_list_names_the_forges_requests() {
+        assert_eq!(
+            nothing(Tab::PullRequests, false, Some(Forge::Gitlab)),
+            "No open merge requests."
+        );
+        assert_eq!(
+            nothing(Tab::PullRequests, true, Some(Forge::Github)),
+            "No pull requests match your search."
+        );
+    }
+}

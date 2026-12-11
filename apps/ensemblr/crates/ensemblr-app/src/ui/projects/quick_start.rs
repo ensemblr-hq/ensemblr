@@ -1,18 +1,21 @@
-//! Quick start (phase 15 §1.6): a name, a GitHub owner select with the
-//! owner's avatar, and a Parent folder (the root's `repos/` unless
-//! changed). The owner menu lists the user then the
-//! organizations, one that can't take a repository disabled and saying
-//! why; the one used last is chosen. The picker hides itself when `gh`
-//! can't say or the user has no organization. Publishing is best effort:
-//! the daemon keeps the local Project with a notice when it fails. It ends
-//! with the Project's first Workspace open.
+//! Quick start (phase 15 §1.6): a name, one Owner select and a Parent
+//! folder (the root's `repos/` unless changed). The select lists the owners
+//! of every forge the user is signed in to, grouped by host: the user, then
+//! the organizations or groups, one that can't take a repository disabled and
+//! saying why; the row picked says which forge and host the Project goes to.
+//! With no forge signed in the Project stays on this computer, and the dialog
+//! says so. Publishing is best effort: the daemon keeps the local Project
+//! with a notice when it fails. It ends with the Project's first Workspace
+//! open.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
-use ensemblr_client::settings::{GhOwners, OwnerKind};
+use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners, ForgeTarget};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::forge::Forge;
+use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
@@ -25,34 +28,46 @@ use gpui::{
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use super::owners::{OwnerChoice, choice};
+mod parts;
+
+use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
+use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
+use super::signed_in::{follow_setup, settled};
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
-use crate::strings::{failures, notices, setup as words};
-use crate::ui::avatar::owner_avatar;
+use crate::strings::{failures, notices, settings as forge_words, setup as words};
 
 /// The owner menu's width: the select's.
 const MENU_WIDTH: f32 = super::WIDTH - 2. * super::PADDING;
 
-/// The avatar in the owner select.
-const OWNER_AVATAR: f32 = 20.;
+/// One forge host the user is signed in to, and what it said about owners.
+struct Group {
+    target: Target,
+    owners: Loaded<ForgeOwners>,
+}
 
 /// What the dialog keeps.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent dialog flags: owner picked, creating, dismissed, scene daemon"
+)]
 pub(crate) struct QuickStartDialog {
     app: Entity<AppState>,
     /// The Environment the Project is made on.
     env: EnvironmentId,
     name: Entity<InputState>,
     parent: Option<PathBuf>,
-    owners: Loaded<GhOwners>,
-    /// The owner chosen in the picker.
-    owner: Option<String>,
+    /// The forge hosts the user is signed in to, GitHub first, each with
+    /// its owners.
+    groups: Vec<Group>,
+    /// The owner chosen: an index into `groups` and the owner's path.
+    chosen: Option<(usize, String)>,
+    /// The user picked the owner: a later answer doesn't change it.
+    manual: bool,
     menu: Option<(Entity<PopupMenu>, Subscription)>,
     /// The owner select's, so Tab reaches it and Space opens it.
     owner_focus: FocusHandle,
@@ -61,6 +76,14 @@ pub(crate) struct QuickStartDialog {
     dismissed: bool,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
+    /// Follows the Environment's Setup while the dialog is open; dropped with it.
+    follow: Option<gpui::Task<()>>,
+    /// The sign-in checks of the Environment haven't settled: the owners
+    /// can't be asked for yet, and Create waits.
+    discovering: bool,
+    /// Counts each replacement of `groups`; an owner answer carries the one
+    /// it was asked under and is dropped when it is older.
+    generation: u64,
     _changed: Subscription,
 }
 
@@ -85,84 +108,199 @@ impl QuickStartDialog {
             }
         });
         let env = crate::state::folders::own(&app, cx);
+        let report = crate::state::prefs::Prefs::get(cx)
+            .and_then(|prefs| prefs.setup.read(cx).report().cloned());
         let mut dialog = Self {
             app,
             env,
             name,
             parent: None,
-            owners: Loaded::Loading,
-            owner: None,
+            groups: targets(report.as_ref())
+                .into_iter()
+                .map(|target| Group {
+                    target,
+                    owners: Loaded::Loading,
+                })
+                .collect(),
+            chosen: None,
+            manual: false,
             menu: None,
             owner_focus: cx.focus_handle(),
             creating: false,
             dismissed: false,
             scene_online: false,
+            follow: None,
+            discovering: false,
+            generation: 0,
             _changed: changed,
         };
         dialog.load(cx);
+        if report.as_ref().is_some_and(|report| !settled(report)) {
+            dialog.discover(cx);
+        }
         dialog
     }
 
-    /// Asks `gh` for the owners, through the daemon.
+    /// Asks each signed-in forge host for the owners, through the daemon.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
-            // Nothing to ask: say so instead of loading for ever.
-            self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
+            let why = failures::of(&ClientError::Disconnected);
+            for group in &mut self.groups {
+                group.owners = Loaded::Failed(why.clone());
+            }
             return;
         };
-        let (asked, env) = (
-            io.run(async move { client.list_gh_owners().await }),
-            self.env,
-        );
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| this.answered(env, answer, cx));
-        })
-        .detach();
+        let env = self.env;
+        let generation = self.generation;
+        for group in &self.groups {
+            let (forge, host) = (group.target.forge, group.target.host.clone());
+            let client = client.clone();
+            let target = Target {
+                forge,
+                host: host.clone(),
+            };
+            let asked = io.run(async move { client.list_forge_owners(forge, host).await });
+            cx.spawn(async move |this, cx| {
+                let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+                let _gone = this.update(cx, |this, cx| {
+                    this.answered(env, generation, &target, answer, cx);
+                });
+            })
+            .detach();
+        }
     }
 
-    /// Takes `env`'s owners, or why `gh` gave none; dropped once another
-    /// Environment is picked, whose own lookup answers for it.
+    /// Takes the owners `target` gave in `env`, asked under `generation`, or
+    /// why it gave none; dropped once another Environment is picked, whose
+    /// own lookup answers for it, or once the Setup feed has replaced the
+    /// groups, and when no group is for `target` any more.
     pub(super) fn answered(
         &mut self,
         env: EnvironmentId,
-        answer: Result<GhOwners, ClientError>,
+        generation: u64,
+        target: &Target,
+        answer: Result<ForgeOwners, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
-        if env != self.env {
+        if env != self.env || generation != self.generation {
             return;
         }
+        let Some(index) = self.groups.iter().position(|group| group.target == *target) else {
+            return;
+        };
         match answer {
-            Ok(owners) => self.receive(owners, cx),
+            Ok(owners) => self.take(index, owners, cx),
             Err(error) => {
-                self.owners = Loaded::Failed(failures::of(&error));
+                if let Some(group) = self.groups.get_mut(index) {
+                    group.owners = Loaded::Failed(failures::of(&error));
+                }
                 cx.notify();
             }
         }
     }
 
-    /// Takes the owners, as the daemon or a scene gives them.
-    pub(crate) fn receive(&mut self, owners: GhOwners, cx: &mut Context<'_, Self>) {
-        self.owner = match choice(Some(&owners)) {
-            OwnerChoice::Picker { selected, .. } => Some(selected),
-            OwnerChoice::Hidden { owner } => owner,
-        };
-        self.owners = Loaded::Ready(owners);
+    /// Keeps the owners of the group at `index` and, unless the user has
+    /// picked, chooses its default owner when no earlier group has one.
+    fn take(&mut self, index: usize, owners: ForgeOwners, cx: &mut Context<'_, Self>) {
+        let pick = default_pick(&owners);
+        if let Some(group) = self.groups.get_mut(index) {
+            group.owners = Loaded::Ready(owners);
+        }
+        let earlier = self.chosen.as_ref().is_some_and(|(at, _)| *at < index);
+        if let Some(path) = pick
+            && !self.manual
+            && !earlier
+        {
+            self.chosen = Some((index, path));
+        }
         cx.notify();
+    }
+
+    /// For a scene: signed in to GitHub with `github`'s owners, when it has
+    /// any, and to each GitLab host of `gitlab` with its own.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_signed_in(
+        &mut self,
+        github: Option<ForgeOwners>,
+        gitlab: Vec<(&str, ForgeOwners)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.scene_online = true;
+        let hosts = github
+            .map(|owners| (Forge::Github, "github.com", owners))
+            .into_iter()
+            .chain(
+                gitlab
+                    .into_iter()
+                    .map(|(host, owners)| (Forge::Gitlab, host, owners)),
+            )
+            .collect::<Vec<_>>();
+        self.groups = hosts
+            .iter()
+            .map(|(forge, host, _)| Group {
+                target: Target {
+                    forge: *forge,
+                    host: (*host).to_owned(),
+                },
+                owners: Loaded::Loading,
+            })
+            .collect();
+        self.chosen = None;
+        self.manual = false;
+        for (index, (_, _, owners)) in hosts.into_iter().enumerate() {
+            self.take(index, owners, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes GitHub's owners, as a scene or a test gives them.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn receive(&mut self, owners: &ForgeOwners, cx: &mut Context<'_, Self>) {
+        let index = self
+            .groups
+            .iter()
+            .position(|group| group.target.forge == Forge::Github)
+            .unwrap_or_else(|| {
+                self.groups.insert(
+                    0,
+                    Group {
+                        target: Target {
+                            forge: Forge::Github,
+                            host: "github.com".to_owned(),
+                        },
+                        owners: Loaded::Loading,
+                    },
+                );
+                self.chosen = None;
+                0
+            });
+        self.take(index, owners.clone(), cx);
+    }
+
+    /// The rows of the owner list, every group's that is in.
+    fn entries(&self) -> Vec<Entry> {
+        entries(self.groups.iter().map(|group| match &group.owners {
+            Loaded::Ready(owners) => Some(owners),
+            Loaded::Loading | Loaded::Failed(_) => None,
+        }))
     }
 
     /// What the owner part shows.
     pub(super) fn choice(&self) -> OwnerChoice {
-        match &self.owners {
-            Loaded::Ready(owners) => match choice(Some(owners)) {
-                OwnerChoice::Picker { owners, .. } => OwnerChoice::Picker {
-                    owners,
-                    selected: self.owner.clone().unwrap_or_default(),
-                },
-                hidden @ OwnerChoice::Hidden { .. } => hidden,
-            },
-            Loaded::Loading | Loaded::Failed(_) => OwnerChoice::Hidden { owner: None },
+        let entries = self.entries();
+        if entries.len() > 1 {
+            OwnerChoice::Picker { entries }
+        } else {
+            OwnerChoice::Hidden
         }
+    }
+
+    /// The owner and the forge host the Project is published to; `None`
+    /// when it stays on this computer.
+    fn publish_to(&self) -> Option<(String, Target)> {
+        let (index, path) = self.chosen.as_ref()?;
+        let group = self.groups.get(*index)?;
+        Some((path.clone(), group.target.clone()))
     }
 
     /// Types `name`, sets the Parent folder and, with `menu`, opens the
@@ -184,31 +322,58 @@ impl QuickStartDialog {
         }
     }
 
-    /// Opens the owner picker, the blocked ones disabled with their reason.
+    /// Opens the owner picker: a heading for each host when there are
+    /// several, the blocked owners disabled with their reason.
     fn open_owners(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let OwnerChoice::Picker { owners, selected } = self.choice() else {
+        let OwnerChoice::Picker { entries } = self.choice() else {
             return;
         };
+        let sections: Vec<(usize, Forge, String, Vec<ForgeOwner>)> = self
+            .groups
+            .iter()
+            .enumerate()
+            .filter_map(|(index, group)| {
+                let owners: Vec<ForgeOwner> = entries
+                    .iter()
+                    .filter(|entry| entry.group == index)
+                    .map(|entry| entry.owner.clone())
+                    .collect();
+                (!owners.is_empty()).then(|| {
+                    let heading =
+                        forge_words::forge_choice(Some(group.target.forge), &group.target.host);
+                    (index, group.target.forge, heading, owners)
+                })
+            })
+            .collect();
+        let titled = sections.len() > 1;
+        let chosen = self.chosen.clone();
         let this = cx.entity().downgrade();
         let app = self.app.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            owners
-                .iter()
-                .fold(Menu::new(), |rows, owner| {
-                    let login = owner.login.clone();
-                    let label = match owner.kind {
-                        OwnerKind::User => words::owner_you(&owner.login),
-                        OwnerKind::Organization => owner.login.clone(),
+            let mut rows = Menu::new();
+            for (group, forge, heading, owners) in sections {
+                if titled {
+                    rows = rows.heading(heading);
+                }
+                for owner in owners {
+                    let login = owner.path.clone();
+                    let label = match (owner.kind, forge) {
+                        (ForgeOwnerKind::User, Forge::Github) => words::owner_you(&owner.path),
+                        (ForgeOwnerKind::User, Forge::Gitlab) => {
+                            forge_words::gitlab_you(&owner.path)
+                        }
+                        (ForgeOwnerKind::Group, _) => owner.path.clone(),
                     };
-                    // A blocked owner's reason, beside its name in the muted ink.
                     let reason = owner.blocked.map(words::blocked);
+                    let checked = chosen
+                        .as_ref()
+                        .is_some_and(|(at, path)| *at == group && *path == owner.path);
                     let (this, app, shown) = (this.clone(), app.clone(), login.clone());
-                    rows.item_with_icon(
-                        // Each owner with its avatar, as the select shows it.
+                    rows = rows.item_with_icon(
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
-                                .child(owner_avatar(&app, &shown, px(OWNER_AVATAR), cx))
+                                .child(owner_mark(&app, forge, &shown, cx))
                                 .child(label.clone())
                                 .when_some(reason, |row, reason| {
                                     row.child(
@@ -219,18 +384,20 @@ impl QuickStartDialog {
                                     )
                                 })
                         })
-                        .checked(owner.login == selected)
+                        .checked(checked)
                         .disabled(owner.blocked.is_some())
                         .on_click(move |_, _, cx| {
                             let _gone = this.update(cx, |this, cx| {
-                                this.owner = Some(login.clone());
+                                this.chosen = Some((group, login.clone()));
+                                this.manual = true;
                                 this.menu = None;
                                 cx.notify();
                             });
                         }),
-                    )
-                })
-                .build(menu.min_w(px(MENU_WIDTH)), window, cx)
+                    );
+                }
+            }
+            rows.build(menu.min_w(px(MENU_WIDTH)), window, cx)
         });
         menu.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
@@ -273,8 +440,6 @@ impl QuickStartDialog {
     /// Workspace and closes.
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
-        // Not before the owners are in: the Project would stay local
-        // without the user having seen where it could go.
         if name.is_empty() || self.creating || self.loading() {
             return;
         }
@@ -282,16 +447,24 @@ impl QuickStartDialog {
         let Some((client, io)) = crate::state::folders::link(&self.app, env, cx) else {
             return;
         };
-        let (parent, owner) = (self.parent.clone(), self.owner.clone());
+        let parent = self.parent.clone();
+        let (owner, forge) = match self.publish_to() {
+            Some((owner, target)) => (
+                Some(owner),
+                (target.forge == Forge::Gitlab).then_some(ForgeTarget {
+                    forge: target.forge,
+                    host: target.host,
+                }),
+            ),
+            None => (None, None),
+        };
         self.creating = true;
         cx.notify();
-        let asked = io.run(async move { client.create_project(name, parent, owner).await });
+        let asked = io.run(async move { client.create_project(name, parent, owner, forge).await });
         let handle = window.window_handle();
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            // Closed meanwhile, the dialog isn't the one on top to close;
-            // its Project still gets its first Workspace.
             let shown = this
                 .update(cx, |this, cx| {
                     this.creating = false;
@@ -325,11 +498,18 @@ impl QuickStartDialog {
 }
 
 impl QuickStartDialog {
-    /// The owner select: the chosen owner's avatar and login, and a
-    /// chevron, with the menu under it while open.
-    fn owner_select(&self, selected: String, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let avatar = owner_avatar(&self.app, &selected, px(OWNER_AVATAR), cx);
+    /// The owner select: the chosen owner's avatar and login, the host when
+    /// there are several, and a chevron, with the menu under it while open.
+    fn owner_select(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let (forge, host) = self
+            .publish_to()
+            .map_or((Forge::Github, String::new()), |(_, target)| {
+                (target.forge, target.host)
+            });
+        let selected = self.chosen.as_ref().map(|(_, path)| path.clone());
+        let avatar = owner_mark(&self.app, forge, selected.as_deref().unwrap_or(""), cx);
         let (ring, muted) = (cx.theme().ring, cx.theme().muted_foreground);
+        let several = self.groups.len() > 1;
         let trigger = select_frame(cx)
             .id("owner")
             .track_focus(&self.owner_focus)
@@ -345,8 +525,16 @@ impl QuickStartDialog {
                     .min_w_0()
                     .truncate()
                     .text_body()
-                    .child(selected),
+                    .child(selected.unwrap_or_default()),
             )
+            .when(several, |trigger| {
+                trigger.child(
+                    div()
+                        .text_small()
+                        .text_color(muted)
+                        .child(forge_words::forge_choice(Some(forge), &host)),
+                )
+            })
             .child(
                 Icon::new(IconName::ChevronDown)
                     .size(px(16.))
@@ -381,30 +569,24 @@ impl QuickStartDialog {
     }
 }
 
-/// The owner select's frame: an input's height, border and corners.
-fn select_frame(cx: &App) -> gpui::Div {
-    let theme = cx.theme();
-    h_flex()
-        .w_full()
-        .h(px(CONTROL))
-        .px_3()
-        .gap_2()
-        .border_1()
-        .border_color(theme.input)
-        .rounded(theme.radius)
-}
-
-/// The owner select while `gh` is asked: the select's frame with a spinner
-/// in it, so the dialog keeps its height when the owners come.
-fn owners_loading(cx: &App) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
-    select_frame(cx)
-        .text_color(muted)
-        .child(Spinner::new().small().color(muted))
-        .child(div().text_body().child(words::OWNERS_LOADING))
-}
-
 impl QuickStartDialog {
+    /// The forge asked first among those still loading, whose owners the
+    /// select waits for.
+    fn loading_forge(&self) -> Option<Forge> {
+        self.groups
+            .iter()
+            .find(|group| matches!(group.owners, Loaded::Loading))
+            .map(|group| group.target.forge)
+    }
+
+    /// Why no owner came, when every group failed to give one.
+    fn failure(&self) -> Option<&str> {
+        self.groups.iter().find_map(|group| match &group.owners {
+            Loaded::Failed(why) => Some(why.as_str()),
+            Loaded::Loading | Loaded::Ready(_) => None,
+        })
+    }
+
     /// The choice of Environment to make the Project on, when there is one.
     fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let this = cx.entity().downgrade();
@@ -419,22 +601,125 @@ impl QuickStartDialog {
         )
     }
 
-    /// Makes the Project on `env` instead: its `gh` names the owners, and
-    /// the Parent folder is one there.
+    /// Makes the Project on `env` instead: its `gh` and `glab` name the
+    /// owners, and the Parent folder is one there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
         if !crate::ui::folder_browser::move_to(&mut self.env, env, self.creating) {
             return;
         }
         self.parent = None;
-        self.owner = None;
-        self.owners = Loaded::Loading;
-        self.load(cx);
+        self.chosen = None;
+        self.manual = false;
+        for group in &mut self.groups {
+            group.owners = Loaded::Loading;
+        }
+        self.generation += 1;
+        self.discover(cx);
         cx.notify();
     }
 
-    /// Whether `gh` is still being asked for the owners: Create waits.
+    /// Asks the daemon of the Environment picked which forge hosts it is
+    /// signed in to, then asks each for its owners: this computer's sign-ins
+    /// say nothing about another Environment's.
+    fn discover(&mut self, cx: &mut Context<'_, Self>) {
+        self.follow = None;
+        let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
+            self.load(cx);
+            return;
+        };
+        let env = self.env;
+        self.discovering = true;
+        let mut feed = follow_setup(&io, client);
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(answer) = feed.recv().await {
+                if this
+                    .update(cx, |this, cx| this.discovered(env, answer, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Takes the sign-ins `env` reported and asks each host for its owners;
+    /// an answer for an Environment no longer picked is dropped.
+    pub(super) fn discovered(
+        &mut self,
+        env: EnvironmentId,
+        answer: Result<SetupReport, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if env != self.env {
+            return;
+        }
+        match answer {
+            Ok(report) if !settled(&report) => {
+                self.discovering = true;
+                self.generation += 1;
+                self.groups.clear();
+                self.chosen = None;
+                self.manual = false;
+            }
+            Ok(report) => {
+                self.discovering = false;
+                self.generation += 1;
+                self.groups = targets(Some(&report))
+                    .into_iter()
+                    .map(|target| Group {
+                        target,
+                        owners: Loaded::Loading,
+                    })
+                    .collect();
+                self.chosen = None;
+                self.manual = false;
+                self.load(cx);
+            }
+            Err(error) => {
+                self.discovering = false;
+                let why = failures::of(&error);
+                for group in &mut self.groups {
+                    group.owners = Loaded::Failed(why.clone());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The generation the groups are asked under, for the tests.
+    #[cfg(test)]
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether the dialog still waits for sign-ins or owners, for the tests.
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading()
+    }
+
+    /// The hosts whose owners are in, for the tests.
+    #[cfg(test)]
+    pub(super) fn owners_ready(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .filter(|group| matches!(group.owners, Loaded::Ready(_)))
+            .map(|group| group.target.host.clone())
+            .collect()
+    }
+
+    /// The forge hosts asked for owners, in order, for the tests.
+    #[cfg(test)]
+    pub(super) fn hosts(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .map(|group| group.target.host.clone())
+            .collect()
+    }
+
+    /// Whether a forge is still being asked for its owners: Create waits.
     fn loading(&self) -> bool {
-        matches!(self.owners, Loaded::Loading)
+        self.discovering || self.loading_forge().is_some()
     }
 
     /// Whether the daemon is there to make the Project: Create waits for it.
@@ -446,9 +731,43 @@ impl QuickStartDialog {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
         self.scene_online = true;
-        // Its `gh` hasn't answered yet: a scene feeds the owners itself.
-        self.owners = Loaded::Loading;
+        for group in &mut self.groups {
+            group.owners = Loaded::Loading;
+        }
         cx.notify();
+    }
+
+    /// The owner part of the form: the select, a spinner while it loads,
+    /// the way the Project stays here, or nothing when there is one owner.
+    fn owner_part(&self, online: bool, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let label = forge_words::QUICK_START_OWNER.get();
+        if !online {
+            return None;
+        }
+        if let Some(forge) = self
+            .loading_forge()
+            .or_else(|| self.discovering.then_some(Forge::Github))
+        {
+            return Some(field(label, owners_loading(forge, cx)).into_any_element());
+        }
+        if self.groups.is_empty() {
+            return Some(this_computer_only(cx));
+        }
+        match self.choice() {
+            OwnerChoice::Picker { .. } => {
+                Some(field(label, self.owner_select(cx)).into_any_element())
+            }
+            OwnerChoice::Hidden => self.entries().is_empty().then(|| {
+                div()
+                    .text_body()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(match self.failure() {
+                        Some(why) => gpui::SharedString::from(words::kept_local(why)),
+                        None => forge_words::QUICK_START_LOCAL_ONLY.get().into(),
+                    })
+                    .into_any_element()
+            }),
+        }
     }
 }
 
@@ -456,8 +775,6 @@ impl Render for QuickStartDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let online = self.online(cx);
-        // Without the daemon nothing can be made, local or not: a warning
-        // banner over the form says why, and Create waits.
         let offline = (!online).then(|| {
             ensemblr_ui::settings_parts::alert(
                 IconName::CircleAlert,
@@ -466,26 +783,6 @@ impl Render for QuickStartDialog {
                 cx,
             )
         });
-        let owner = match self.choice() {
-            _ if !online => None,
-            _ if self.loading() => {
-                Some(field(words::OWNER.get(), owners_loading(cx)).into_any_element())
-            }
-            OwnerChoice::Picker { selected, .. } => {
-                Some(field(words::OWNER.get(), self.owner_select(selected, cx)).into_any_element())
-            }
-            OwnerChoice::Hidden { owner: None } => Some(
-                div()
-                    .text_body()
-                    .text_color(muted)
-                    .child(match &self.owners {
-                        Loaded::Failed(why) => gpui::SharedString::from(words::kept_local(why)),
-                        _ => gpui::SharedString::from(words::LOCAL_ONLY),
-                    })
-                    .into_any_element(),
-            ),
-            OwnerChoice::Hidden { .. } => None,
-        };
         v_flex()
             .w_full()
             .gap_4()
@@ -504,7 +801,7 @@ impl Render for QuickStartDialog {
                     .h(px(CONTROL))
                     .disabled(self.creating),
             ))
-            .children(owner)
+            .children(self.owner_part(online, cx))
             .child(field(
                 words::PARENT.get(),
                 location_row(
@@ -548,5 +845,81 @@ impl QuickStartDialog {
             }),
             cx,
         )
+    }
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::state::app::AppState;
+    use crate::ui::projects::owners::OwnerChoice;
+    use crate::ui::projects::{
+        show_quick_start, testing_gitlab_owners, testing_owners, testing_self_managed_owners,
+    };
+
+    #[gpui::test]
+    fn one_list_holds_every_hosts_owners_and_the_row_picked_names_the_forge(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+        let dialog = window.update(|window, cx| show_quick_start(&app, window, cx));
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, cx| {
+                dialog.as_signed_in(
+                    Some(testing_owners()),
+                    vec![
+                        ("gitlab.com", testing_gitlab_owners()),
+                        ("git.corp.example", testing_self_managed_owners()),
+                    ],
+                    cx,
+                );
+            });
+            let dialog = dialog.read(cx);
+            assert!(matches!(
+                dialog.choice(),
+                OwnerChoice::Picker { entries } if entries.len() == 8
+            ));
+            let (owner, target) = dialog.publish_to().expect("GitHub's last owner is chosen");
+            assert_eq!(
+                (owner.as_str(), target.host.as_str()),
+                ("ensemblr-hq", "github.com")
+            );
+        });
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, _| {
+                dialog.chosen = Some((2, "corp/tools".to_owned()));
+            });
+            let (owner, target) = dialog.read(cx).publish_to().expect("a row is picked");
+            assert_eq!(
+                (owner.as_str(), target.host.as_str()),
+                ("corp/tools", "git.corp.example")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn with_no_forge_signed_in_the_project_stays_on_this_computer(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+        let dialog = window.update(|window, cx| show_quick_start(&app, window, cx));
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, cx| dialog.as_signed_in(None, Vec::new(), cx));
+            let dialog = dialog.read(cx);
+            assert!(!dialog.loading());
+            assert_eq!(dialog.choice(), OwnerChoice::Hidden);
+            assert!(dialog.publish_to().is_none());
+        });
     }
 }

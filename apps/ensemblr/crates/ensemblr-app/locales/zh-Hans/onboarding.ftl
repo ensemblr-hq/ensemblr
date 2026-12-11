@@ -3,14 +3,14 @@
 # A step's title.
 onboarding-title-welcome = 欢迎使用 Ensemblr
 onboarding-title-harness = 选择智能体
-onboarding-title-github = 设置 GitHub
+onboarding-title-forge = 连接 Git 托管平台
 onboarding-title-linear = 连接 Linear
 onboarding-title-ready = 准备就绪
 
 # The sentence under a step's title.
 onboarding-line-welcome = 每个智能体都在自己的工作区中运行。你想如何开始？
 onboarding-line-harness = Ensemblr 使用你已有的智能体程序。安装并登录其中一个即可。
-onboarding-line-github = Ensemblr 使用 git 和 gh 克隆仓库，并在工作区中创建拉取请求。请安装两者，并登录 gh。
+onboarding-line-forge = Ensemblr 使用 git，并配合 GitHub 的 gh 或 GitLab 的 glab，来克隆你的仓库，并从工作区创建拉取请求或合并请求。安装并登录其中一个平台即可。
 onboarding-line-linear = 这一步可跳过。连接后，智能体可以读取并更新自己负责的事项。
 onboarding-line-ready = 以下是当前设置。稍后可在设置中更改。
 
@@ -19,19 +19,19 @@ onboarding-progress = 第 { $number } 步，共 { $of } 步
 
 # Ready's tally, over its summary: how many gated steps are ready, for example "2 of 3 ready".
 onboarding-ready-tally = 已就绪 { $resolved } 项，共 { $of } 项
-
 # A start card's title.
-onboarding-start-github = 打开 GitHub 项目
+onboarding-start-remote = 克隆项目
+
 onboarding-start-folder = 打开项目
 onboarding-start-new = 快速开始
-
 # The line under a start card's title.
-onboarding-start-line-github = 克隆你自己的仓库，也可通过 URL 克隆其他仓库。
+onboarding-start-line-remote = 来自 GitHub、GitLab 或任意 git URL。
+
 onboarding-start-line-folder = 直接使用本机已检出的仓库。
 onboarding-start-line-new = 为你创建一个新的私有仓库。
-
 # Ready's primary button for the start picked.
-onboarding-perform-github = 打开 GitHub 项目
+onboarding-perform-remote = 克隆项目
+
 onboarding-perform-folder = 打开文件夹
 onboarding-perform-new = 创建项目
 
@@ -51,8 +51,8 @@ onboarding-skip = 暂时跳过
 
 # Why Continue is off on the agent step. Sits beside "Do this later".
 onboarding-blocked-harness = 请先设置一个智能体。
-# Why Continue is off on the GitHub step.
-onboarding-blocked-github = 请先安装 git 和 gh，并登录 GitHub。
+# Why Continue is off on the forge step.
+onboarding-blocked-forge = 请先安装 git，再安装 gh 或 glab 并登录。
 
 # An agent card's pill: what its check says; keep it short.
 onboarding-state-pending = 尚未检查
@@ -80,15 +80,18 @@ onboarding-not-connected = 未连接
 
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = 智能体
-# Same as English.
-onboarding-summary-github = GitHub
+onboarding-summary-forge = Git 托管平台
 # Same as English.
 onboarding-summary-linear = Linear
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } 已就绪。
-# GitHub step resolved, in Ready's summary.
-onboarding-done-github = 已登录。
+# Forge step resolved, in Ready's summary. $forge is the forge that is ready: github, gitlab, or other when both.
+onboarding-done-forge = { $forge ->
+    [github] GitHub 已就绪。
+    [gitlab] GitLab 已就绪。
+   *[other] GitHub 和 GitLab 已就绪。
+}
 # Linear step resolved, in Ready's summary.
 onboarding-done-linear = 已连接。
 # Any other step resolved, in Ready's summary.
@@ -99,7 +102,7 @@ onboarding-almost-ready = 即将就绪
 
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = 请先安装并登录至少一个智能体程序，才能启动智能体。
-onboarding-consequence-pull-requests = 登录 GitHub 后才能使用拉取请求功能。
+onboarding-consequence-pull-requests = 安装并登录 gh 或 glab 后，才能使用拉取请求和合并请求。
 onboarding-consequence-issues = 工作区将无法关联 Linear 事项。
 
 # The folder prompt's button for "Open a folder".
@@ -107,3 +110,10 @@ onboarding-open-folder-prompt = 打开
 
 # Why onboarding can't connect Linear yet.
 onboarding-linear-store-first = 连接 Linear 前，请先在设置中选择机密存储方式。
+
+# The forge step's button that opens a forge the user doesn't use, to set it up on purpose. $forge is github, gitlab or other.
+onboarding-forge-set-up-too = { $forge ->
+    [github] 也设置 GitHub
+    [gitlab] 也设置 GitLab
+   *[other] 也设置其他托管服务
+}

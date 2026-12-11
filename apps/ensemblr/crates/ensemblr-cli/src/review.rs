@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::str::FromStr as _;
 
 use clap::{Args, Subcommand, ValueEnum};
-use ensemblr_client::{ChecksView, Client, NewComment, ReviewView};
+use ensemblr_client::{ChecksView, ChecksWant, Client, NewComment, ReviewView};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::comment::CommentAuthor;
@@ -376,7 +376,9 @@ async fn pr(client: &Client, command: PrCommand) -> Result<ExitCode, CliError> {
             let workspace = workspace.resolve(client).await?;
             // The view says why a refresh failed; it is the answer either way.
             let _refreshed = client.refresh_pull_request(workspace).await;
-            let feed = client.subscribe_checks(workspace).await?;
+            let feed = client
+                .subscribe_checks(workspace, ChecksWant::default())
+                .await?;
             let checks: &ChecksView = feed.start();
             if json {
                 out(&json::pretty(checks)?)?;
@@ -403,10 +405,11 @@ async fn pr(client: &Client, command: PrCommand) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Formats `checks` as a readable forge status and returns the terminal text.
 fn status_lines(checks: &ChecksView) -> String {
     let mut text = String::new();
     if !checks.github {
-        text.push_str("The remote isn't GitHub.\n");
+        text.push_str("The remote has no supported forge.\n");
     }
     match &checks.pr {
         Some(pr) => {
@@ -430,7 +433,7 @@ fn status_lines(checks: &ChecksView) -> String {
                 );
             }
         }
-        None => text.push_str("No pull request.\n"),
+        None => text.push_str("No pull request or merge request.\n"),
     }
     let git = &checks.git;
     let _infallible = writeln!(
@@ -442,8 +445,12 @@ fn status_lines(checks: &ChecksView) -> String {
         git.behind,
         git.upstream.as_deref().unwrap_or("none")
     );
-    if let Some(failure) = checks.failure {
-        let _infallible = writeln!(text, "couldn't refresh from GitHub: {:?}", failure.problem);
+    if let Some(failure) = &checks.failure {
+        let _infallible = writeln!(
+            text,
+            "couldn't refresh from the forge: {:?}",
+            failure.problem
+        );
     }
     text
 }

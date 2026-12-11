@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::forge::Forge;
 use crate::root::{ManagedDir, RootProblem};
 use crate::session::HarnessId;
 
@@ -41,6 +42,10 @@ pub enum CheckId {
     GhInstalled,
     /// `gh` is signed in to github.com.
     GhSignedIn,
+    /// `glab` runs.
+    GlabInstalled,
+    /// `glab` is signed in to a GitLab host (ADR 0242).
+    GlabSignedIn,
     /// A Harness is ready.
     Harness(HarnessId),
     /// A Linear account is connected.
@@ -155,6 +160,20 @@ pub enum CheckProblem {
     GhMissing,
     /// `gh` isn't signed in to github.com.
     GhSignedOut,
+    /// `glab` isn't installed.
+    GlabMissing,
+    /// `glab` is older than `minimum`, the first release whose `auth status
+    /// --output json` the daemon reads.
+    GlabOld {
+        /// The oldest version that works.
+        minimum: String,
+    },
+    /// `glab` is signed in to none of the hosts a Project needs, or to no
+    /// host at all.
+    GlabSignedOut {
+        /// The hosts that need a sign-in; empty when `glab` knows none.
+        hosts: Vec<String>,
+    },
     /// A Harness isn't ready.
     Harness {
         /// What its readiness says.
@@ -358,6 +377,35 @@ pub enum Fact {
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),
+    /// The accounts `glab` is signed in to, one per host (ADR 0240, 0242).
+    /// The diagnostics bundle leaves the users out, as for
+    /// [`Fact::Account`].
+    Accounts(Vec<HostAccount>),
+}
+
+/// Where a forge CLI got the token it uses for a host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum TokenSource {
+    /// The CLI's own store: its config file or the keyring.
+    Stored,
+    /// A variable of the login shell, such as `GITLAB_TOKEN`; signing out in
+    /// the CLI doesn't change what Ensemblr uses (ADR 0240).
+    Environment {
+        /// The variable's name.
+        variable: String,
+    },
+}
+
+/// One account a forge CLI is signed in to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostAccount {
+    /// The host, `gitlab.com`.
+    pub host: String,
+    /// The user's login on it; `None` when the CLI didn't say.
+    pub user: Option<String>,
+    /// Where the token comes from.
+    pub source: TokenSource,
 }
 
 /// One check as it is now.
@@ -369,6 +417,9 @@ pub struct Check {
     pub state: CheckState,
     /// How much it matters, after [`report`].
     pub role: Role,
+    /// Whether this check applies to the Projects and available forges.
+    #[serde(default = "relevant_by_default")]
+    pub relevant: bool,
     /// What the user can do, when it didn't pass.
     pub fixes: Vec<Fix>,
     /// What it found.
@@ -382,6 +433,9 @@ pub struct Check {
 pub struct SetupReport {
     /// At least one Harness check passes (ADR 0110).
     pub ready: bool,
+    /// At least one forge has both its CLI and sign-in checks passing.
+    #[serde(default)]
+    pub forge_ready: bool,
     /// The checks, in the order the app shows them.
     pub checks: Vec<Check>,
     /// The Installs and Sign-ins the daemon is running, and the ones that
@@ -391,11 +445,21 @@ pub struct SetupReport {
     pub runs: Vec<FixRun>,
 }
 
-/// `checks` with their roles given and the verdict: with a Harness ready,
+/// Returns `checks` with roles, relevance for the resolved Project `forges`,
+/// and readiness verdicts: with a Harness ready,
 /// the others are [`Role::Optional`]; with none, every Harness check is
 /// [`Role::OneOf`]. Nothing but the Harnesses decides `ready`.
 #[must_use]
-pub fn report(checks: Vec<Check>) -> SetupReport {
+pub fn report(checks: Vec<Check>, forges: &[Forge]) -> SetupReport {
+    let github_ready = forge_passes(&checks, CheckId::GhInstalled, CheckId::GhSignedIn);
+    let gitlab_ready = forge_passes(&checks, CheckId::GlabInstalled, CheckId::GlabSignedIn);
+    let forge_ready = github_ready || gitlab_ready;
+    let github_relevant = forges.contains(&Forge::Github)
+        || (github_ready && !forges.contains(&Forge::Gitlab))
+        || !forge_ready;
+    let gitlab_relevant = forges.contains(&Forge::Gitlab)
+        || (gitlab_ready && !forges.contains(&Forge::Github))
+        || !forge_ready;
     let ready = checks
         .iter()
         .any(|check| matches!(check.id, CheckId::Harness(_)) && check.state.passes());
@@ -403,14 +467,34 @@ pub fn report(checks: Vec<Check>) -> SetupReport {
         .into_iter()
         .map(|check| Check {
             role: role(&check, ready),
+            relevant: match check.id {
+                CheckId::GhInstalled | CheckId::GhSignedIn => github_relevant,
+                CheckId::GlabInstalled | CheckId::GlabSignedIn => gitlab_relevant,
+                _ => true,
+            },
             ..check
         })
         .collect();
     SetupReport {
         ready,
+        forge_ready,
         checks,
         runs: Vec::new(),
     }
+}
+
+/// Returns whether both `installed` and `signed_in` pass in `checks`.
+fn forge_passes(checks: &[Check], installed: CheckId, signed_in: CheckId) -> bool {
+    [installed, signed_in].iter().all(|id| {
+        checks
+            .iter()
+            .any(|check| check.id == *id && check.state.passes())
+    })
+}
+
+/// Returns the relevance of checks received before relevance was on the wire.
+const fn relevant_by_default() -> bool {
+    true
 }
 
 /// How much `check` matters, once it is known whether a Harness is ready.
@@ -421,9 +505,12 @@ const fn role(check: &Check, ready: bool) -> Role {
         CheckId::Config | CheckId::Store | CheckId::Root | CheckId::Shell | CheckId::Git => {
             Role::Needed
         }
-        CheckId::Keyring | CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::Linear => {
-            Role::Optional
-        }
+        CheckId::Keyring
+        | CheckId::GhInstalled
+        | CheckId::GhSignedIn
+        | CheckId::GlabInstalled
+        | CheckId::GlabSignedIn
+        | CheckId::Linear => Role::Optional,
     }
 }
 
@@ -440,6 +527,7 @@ mod tests {
             id,
             state,
             role: Role::Needed,
+            relevant: true,
             fixes: Vec::new(),
             facts: Vec::new(),
             checked_at_ms: None,
@@ -470,8 +558,68 @@ mod tests {
     }
 
     #[test]
+    fn forge_relevance_follows_ready_pairs_and_project_forges() {
+        use crate::forge::Forge::{Github, Gitlab};
+
+        for (github, gitlab, forges, expected) in [
+            (true, false, vec![], [true, false]),
+            (false, true, vec![], [false, true]),
+            (true, true, vec![], [true, true]),
+            (false, false, vec![], [true, true]),
+            (true, false, vec![Gitlab], [false, true]),
+            (false, true, vec![Github], [true, false]),
+            (true, true, vec![Github], [true, false]),
+            (true, true, vec![Gitlab], [false, true]),
+            (true, true, vec![Github, Gitlab], [true, true]),
+        ] {
+            let checks = [
+                (CheckId::GhInstalled, github),
+                (CheckId::GhSignedIn, github),
+                (CheckId::GlabInstalled, gitlab),
+                (CheckId::GlabSignedIn, gitlab),
+                (CheckId::Git, true),
+            ]
+            .map(|(id, passes)| {
+                check(
+                    id,
+                    if passes {
+                        CheckState::Passed
+                    } else {
+                        CheckState::Pending
+                    },
+                )
+            });
+            let report = report(checks.to_vec(), &forges);
+            assert_eq!(report.forge_ready, github || gitlab);
+            assert!(!report.ready);
+            assert_eq!(
+                report
+                    .checks
+                    .iter()
+                    .map(|check| check.relevant)
+                    .collect::<Vec<_>>(),
+                [expected[0], expected[0], expected[1], expected[1], true]
+            );
+        }
+        let partial = report(vec![check(CheckId::GhSignedIn, CheckState::Passed)], &[]);
+        assert!(!partial.forge_ready);
+    }
+
+    #[test]
+    fn old_setup_wire_defaults_keep_checks_relevant_and_forge_unready() {
+        let json = r#"{"ready":true,"checks":[{"id":{"check":"git"},"state":{"state":"passed"},"role":"needed","fixes":[],"facts":[],"checked_at_ms":null}]}"#;
+        let old: SetupReport = serde_json::from_str(json).unwrap();
+        assert!(old.checks[0].relevant);
+        assert!(!old.forge_ready);
+        assert_eq!(
+            serde_json::from_str::<SetupReport>(&serde_json::to_string(&old).unwrap()).unwrap(),
+            old
+        );
+    }
+
+    #[test]
     fn one_ready_harness_makes_the_others_optional() {
-        let report = report(harnesses(CheckState::Passed));
+        let report = report(harnesses(CheckState::Passed), &[]);
 
         assert!(report.ready);
         assert_eq!(
@@ -488,7 +636,7 @@ mod tests {
 
     #[test]
     fn no_harness_promotes_every_harness_check() {
-        let report = report(harnesses(missing()));
+        let report = report(harnesses(missing()), &[]);
 
         assert!(!report.ready);
         assert_eq!(&roles(&report)[2..], [Role::OneOf; 3]);
@@ -503,7 +651,7 @@ mod tests {
         });
 
         assert!(untested.passes());
-        assert!(report(harnesses(untested)).ready);
+        assert!(report(harnesses(untested), &[]).ready);
     }
 
     #[test]
@@ -534,7 +682,7 @@ mod tests {
         let mut checks = harnesses(missing());
         checks.push(check(CheckId::Linear, CheckState::Passed));
 
-        assert!(!report(checks).ready);
-        assert!(!report(Vec::new()).ready);
+        assert!(!report(checks, &[]).ready);
+        assert!(!report(Vec::new(), &[]).ready);
     }
 }

@@ -2,7 +2,8 @@ use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
 use super::{
-    LOCAL_V10, LOCAL_V15, Store, TimelineRow, drop_workspace, local_setting, put_local_setting,
+    LOCAL_V10, LOCAL_V15, MIGRATIONS, Store, TimelineRow, drop_workspace, local_setting,
+    put_local_setting,
 };
 
 #[test]
@@ -186,4 +187,65 @@ fn a_batch_of_timeline_entries_reads_back_in_order() {
             ("text".to_owned(), entries[1].clone())
         ]
     );
+}
+
+#[test]
+fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let before = MIGRATIONS.len() - 2;
+    for migration in &MIGRATIONS[..before] {
+        connection.execute_batch(migration).unwrap();
+    }
+    connection
+        .execute(
+            "INSERT INTO repo_github (project, owner, name, url, merge_methods, fetched_at) \
+             VALUES ('p1', 'octocat', 'demo', 'https://github.com/octocat/demo', '[]', 5)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO github_issues \
+             (project, repo, number, title, url, labels_json, author, updated_at) \
+             VALUES ('p1', 'octocat/demo', 3, 't', 'u', '[]', NULL, 'x')",
+            [],
+        )
+        .unwrap();
+
+    for migration in &MIGRATIONS[before..] {
+        connection.execute_batch(migration).unwrap();
+    }
+
+    let row: (String, String, String, String) = connection
+        .query_row(
+            "SELECT forge, host, path, web_url FROM forge_repo WHERE project = 'p1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            "github".to_owned(),
+            "github.com".to_owned(),
+            "octocat/demo".to_owned(),
+            "https://github.com/octocat/demo".to_owned()
+        )
+    );
+    let forge: String = connection
+        .query_row(
+            "SELECT forge FROM github_issues WHERE number = 3",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(forge, "github");
+    let old: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'repo_github'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(old, 0);
 }

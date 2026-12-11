@@ -9,8 +9,15 @@ setup-name-shell = Shell σύνδεσης
 setup-name-keyring = Θησαυροφυλάκιο κλειδιών
 # Same as English.
 setup-name-git = Git
-setup-name-gh-installed = CLI του GitHub
-setup-name-gh-signed-in = Σύνδεση στο GitHub
+# Same as English.
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] Σύνδεση στο GitLab
+   *[other] Σύνδεση στο GitHub
+}
 # Same as English.
 setup-name-linear = Linear
 
@@ -33,6 +40,7 @@ setup-word-keyring-unavailable = Δεν απαντά
 setup-word-keyring-fallback = Σε αρχείο
 setup-word-not-installed = Δεν είναι εγκατεστημένο
 setup-word-git-old = Πολύ παλιό για worktree
+setup-word-too-old = Πολύ παλιά
 setup-word-not-signed-in = Δεν είναι συνδεδεμένο
 setup-word-not-connected = Δεν είναι συνδεδεμένο
 setup-word-linear-reconnect = Νέα σύνδεση
@@ -67,7 +75,11 @@ setup-passed-root = Το Ensemblr μπορεί να κρατά εδώ τους �
 setup-passed-shell = Το PATH του shell σύνδεσής σας φτάνει σε κάθε πράκτορα.
 setup-passed-keyring = Τα μυστικά φυλάσσονται στο θησαυροφυλάκιο κλειδιών του συστήματος.
 setup-passed-installed = Εγκατεστημένο.
-setup-passed-gh-signed-in = Συνδεδεμένο στο github.com.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] Συνδεδεμένο στο GitLab.
+   *[other] Συνδεδεμένο στο github.com.
+}
 setup-passed-harness = Εγκατεστημένο και συνδεδεμένο.
 setup-passed-linear = Συνδεδεμένο.
 
@@ -90,8 +102,20 @@ setup-problem-keyring-fallback = Τα μυστικά φυλάσσονται στ
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Το Git { $version } είναι παλαιότερο από το { $major }.{ $minor }, οπότε ένα θυγατρικό worktree δεν μπορεί να γίνει merge πίσω.
 setup-problem-git-missing = Το Git δεν είναι εγκατεστημένο. Το Ensemblr το χρειάζεται για τους χώρους εργασίας.
-setup-problem-gh-missing = Το CLI του GitHub δεν είναι εγκατεστημένο. Χωρίς αυτό τα pull request δεν θα λειτουργούν.
-setup-problem-gh-signed-out = Το CLI του GitHub δεν είναι συνδεδεμένο. Τα pull request δεν θα λειτουργούν μέχρι να συνδεθεί.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] Το GitLab CLI, glab, δεν είναι εγκατεστημένο. Τα αιτήματα συγχώνευσης δεν θα λειτουργούν χωρίς αυτό.
+   *[other] Το GitHub CLI δεν είναι εγκατεστημένο. Τα pull request δεν θα λειτουργούν χωρίς αυτό.
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] Το GitLab CLI δεν είναι συνδεδεμένο. Τα αιτήματα συγχώνευσης δεν θα λειτουργούν μέχρι να συνδεθεί.
+   *[other] Το GitHub CLI δεν είναι συνδεδεμένο. Τα pull request δεν θα λειτουργούν μέχρι να συνδεθεί.
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = Το GitLab CLI δεν είναι συνδεδεμένο στο { $hosts }. Τα αιτήματα συγχώνευσης εκεί δεν θα λειτουργούν μέχρι να συνδεθεί.
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = Το glab είναι παλαιότερο από την έκδοση { $minimum }, την πρώτη από την οποία το Ensemblr μπορεί να διαβάσει με ποιον λογαριασμό είστε συνδεδεμένοι. Ενημερώστε το με το Homebrew ή από τη σελίδα εγκατάστασης του GitLab.
 setup-problem-linear-not-connected = Δεν έχει συνδεθεί λογαριασμός Linear.
 setup-problem-linear-reconnect = { $count ->
     [one] { $count } λογαριασμός Linear χρειάζεται νέα σύνδεση.
@@ -143,6 +167,15 @@ setup-run-then-check = Εκτελέστε αυτό σε τερματικό κα�
 setup-fact-version = Έκδοση { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = Συνδεδεμένο ως { $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $user } στο { $host }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+# Same as English.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, από { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $user } στο { $host }, από { $variable }
 
 # A size in bytes; $value is a whole number.
 setup-bytes-plain = { $value } byte
@@ -175,14 +208,6 @@ setup-show-in-folder = Εμφάνιση στον φάκελο
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Κλωνοποίηση αποθετηρίου GitHub
-# The label above its filter.
-setup-repository-url = URL αποθετηρίου
-# Its filter's placeholder.
-setup-github-filter = Αναζήτηση αποθετηρίων ή επικόλληση URL
-# The label above its list.
-setup-recent = Πρόσφατα αποθετήρια
 # Its Location row.
 setup-location = Τοποθεσία
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -197,12 +222,8 @@ setup-cloning = Κλωνοποίηση…
 setup-clone-goes-on = Η κλωνοποίηση συνεχίζεται. Ο πρώτος χώρος εργασίας του ανοίγει όταν τελειώσει.
 # Create project closed while the Project is made.
 setup-create-goes-on = Το έργο εξακολουθεί να δημιουργείται. Ο πρώτος χώρος εργασίας του ανοίγει όταν είναι έτοιμο.
-# While the repository list loads.
-setup-loading = Ζητούνται από το GitHub τα αποθετήριά σας…
 # Recent repos while the daemon is away.
 setup-recent-offline = Τα αποθετήριά σας εμφανίζονται εδώ μόλις επανασυνδεθεί το Ensemblr.
-# When the filter leaves nothing.
-setup-no-repositories = Κανένα αποθετήριο δεν ταιριάζει. Επικολλήστε owner/name ή ένα URL για να το κλωνοποιήσετε.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Κλωνοποίηση του { $repository }
 # The pill of a private repository. Keep it short.
@@ -218,14 +239,8 @@ setup-name = Όνομα έργου
 setup-name-placeholder = το-νέο-μου-έργο
 # Its parent folder row.
 setup-parent = Γονικός φάκελος
-# Its owner picker's label.
-setup-owner = Κάτοχος στο GitHub
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Ζητούνται από το GitHub οι λογαριασμοί σας…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Επιλέξτε τον υπολογιστή όπου θα μπει το έργο
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Μένει σε αυτόν τον υπολογιστή: το GitHub δεν είναι συνδεδεμένο.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Μένει σε αυτόν τον υπολογιστή: { $why }
 # Its confirm button. Keep it short.

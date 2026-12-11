@@ -22,6 +22,12 @@ use crate::{gh, workspaces};
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
 
+/// What `git remote get-url origin` prints in the checkout at `path`;
+/// `None` when it has no `origin` or isn't readable.
+pub(crate) fn origin_url_of(path: &Path) -> Option<String> {
+    origin_of(path).1
+}
+
 /// What `git remote get-url origin` prints in the checkout at `path`, and
 /// that address normalised (`ensemblr_core::project_key::normalize`); both
 /// `None` when it has no `origin` or isn't readable.
@@ -42,9 +48,27 @@ fn origin_url(repo: &gix::Repository) -> Option<String> {
     Some(url.to_bstring().to_string())
 }
 
+/// Every Project's entry, taken out of the records so that building its
+/// info (which reads files and the store) holds no lock.
+fn entries(shared: &Shared) -> Vec<ProjectEntry> {
+    shared.state.records().projects.values().cloned().collect()
+}
+
 /// `entry` as clients see it.
-fn info(entry: &ProjectEntry) -> ProjectInfo {
+fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
     let (origin, origin_url) = origin_of(&entry.place.path);
+    let forge = origin_url.as_deref().and_then(|url| {
+        let project = entry.project.id;
+        let repo =
+            crate::forge::classify_url(shared, url, crate::forge::setting_of_entry(shared, entry))?;
+        Some(ensemblr_protocol::ForgeInfo {
+            forge: repo.forge,
+            host: repo.host,
+            path: repo.path,
+            web_url: repo.web_url,
+            capabilities: crate::review::capabilities(shared, project),
+        })
+    });
     ProjectInfo {
         id: entry.project.id,
         name: entry.project.name.clone(),
@@ -53,19 +77,24 @@ fn info(entry: &ProjectEntry) -> ProjectInfo {
         cloned: entry.place.cloned,
         origin,
         origin_url,
+        forge,
     }
 }
 
 /// `ListProjects`: by name.
 pub(crate) fn list(shared: &Shared) -> Response {
-    let mut projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    let entries = entries(shared);
+    let mut projects: Vec<_> = entries.iter().map(|entry| info(shared, entry)).collect();
     projects.sort_by(|one, two| one.name.cmp(&two.name));
     Response::Projects { projects }
 }
 
 /// Tells the hub every Project, as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    let projects: Vec<_> = entries(shared)
+        .iter()
+        .map(|entry| info(shared, entry))
+        .collect();
     for project in projects {
         shared.live.hub.put_project(project);
     }
@@ -161,15 +190,12 @@ async fn add_inner(
             root: toplevel,
         });
     }
-    if let Some(existing) = shared
-        .state
-        .records()
-        .projects
-        .values()
-        .find(|entry| entry.place.path == real)
-    {
+    let existing = entries(shared)
+        .into_iter()
+        .find(|entry| entry.place.path == real);
+    if let Some(existing) = existing {
         return Ok(Response::Project {
-            project: info(existing),
+            project: info(shared, &existing),
         });
     }
     let remote = if reviewed.is_some() {
@@ -221,9 +247,12 @@ impl Drop for CloneClaim<'_> {
 }
 
 /// Opens `repository` as a Project at `destination/<repo>` or under the
-/// root's `repos/`. A matching checkout is opened in place. Otherwise
-/// `gh repo clone` runs and streams its progress to `log`. Returns the Project
-/// opened or registered in `shared`.
+/// root's `repos/`. An absolute path or `file://` URL opens that checkout in
+/// place, as does a matching checkout already at the destination. Otherwise a
+/// known forge address or shorthand uses its signed-in CLI; other addresses
+/// use `git clone` exactly as supplied, each
+/// streaming its progress to `log`. Returns the Project opened or registered
+/// in `shared`.
 ///
 /// The claim folds ASCII case to protect one destination on case-insensitive
 /// disks. On case-sensitive disks, case variants can still be cloned sequentially.
@@ -239,33 +268,50 @@ pub(crate) async fn clone(
     destination: Option<PathBuf>,
     log: gh::CloneLog<'_>,
 ) -> Result<Response, Failure> {
-    if let Some(destination) = &destination {
-        if !destination.is_absolute() {
-            return Err(Failure::InvalidRequest {
-                field: "destination".to_owned(),
-            });
-        }
-        if let Some(path) = forbidden(destination, &shared.config.isolation) {
-            return Err(Failure::ForbiddenPlace { path });
-        }
+    check_destination(shared, destination.as_deref())?;
+    if let Some(path) = local_source(&repository)? {
+        return add(shared, path).await;
     }
-    let invalid = || Failure::InvalidRequest {
-        field: "repository".to_owned(),
-    };
-    let name = repository
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .map(|name| name.strip_suffix(".git").unwrap_or(name))
-        .filter(|name| {
-            !name.is_empty()
-                && !name.starts_with('.')
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        })
-        .ok_or_else(invalid)?
-        .to_owned();
+    let source = clone_source(shared, &repository).ok_or_else(invalid_repository)?;
+    clone_from_source(shared, source, destination, log).await
+}
+
+/// Clones the path `repository` on `host` into `destination`, passing progress
+/// to `log`. Uses `shared` for forge classification and registration.
+/// Returns the registered Project, or invalid-request, clone or registration failures.
+pub(crate) async fn clone_hosted(
+    shared: &Arc<Shared>,
+    host: String,
+    repository: String,
+    destination: Option<PathBuf>,
+    log: gh::CloneLog<'_>,
+) -> Result<Response, Failure> {
+    check_destination(shared, destination.as_deref())?;
+    if host.contains(['/', '@', '?', '#', '%', '\\'])
+        || host.starts_with('-')
+        || repository.split('/').count() < 2
+        || !repository.split('/').all(is_safe_segment)
+    {
+        return Err(invalid_repository());
+    }
+    let address = format!("https://{host}/{repository}");
+    let target =
+        crate::forge::classify_url(shared, &address, ensemblr_core::forge::ForgeSetting::Auto)
+            .ok_or_else(invalid_repository)?;
+    let source = shorthand_source(address, target).ok_or_else(invalid_repository)?;
+    clone_from_source(shared, source, destination, log).await
+}
+
+/// Clones validated `source` using `shared`, into `destination`, streaming to
+/// `log`. Returns the registered Project or destination, clone and store failures.
+async fn clone_from_source(
+    shared: &Arc<Shared>,
+    source: CloneSource,
+    destination: Option<PathBuf>,
+    log: gh::CloneLog<'_>,
+) -> Result<Response, Failure> {
+    let repository = source.address.clone();
+    let name = checkout_name(&repository).ok_or_else(invalid_repository)?;
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
     let canonical_parent = std::fs::create_dir_all(&repos)
@@ -285,15 +331,273 @@ pub(crate) async fn clone(
             .ok_or(Failure::CloneDestinationExists { path: destination })?;
         return add(shared, path).await;
     }
-    gh::repo_clone(&shared.config, &repository, &destination, log).await?;
+    run_clone(shared, &source, &destination, log).await?;
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
     })?;
-    let remote = github_repository(&repository).or_else(|| {
-        let parts: Vec<_> = repository.split('/').collect();
-        (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
-    });
+    let remote = source
+        .target
+        .as_ref()
+        .and_then(|target| clone_remote(target, &repository));
     register(shared, real, true, remote)
+}
+
+/// Clones `source` into `destination`, streaming progress to `log`. An
+/// explicit address always runs through plain git exactly as written, SSH
+/// ports and users included; an explicit HTTPS address on a forge whose CLI
+/// is signed in gets that CLI as git's only credential helper. A forge
+/// shorthand uses the signed-in CLI by repository path, else git on its
+/// web address. Every git child is limited to HTTPS and SSH.
+/// Returns clone startup and process failures.
+async fn run_clone(
+    shared: &Shared,
+    source: &CloneSource,
+    destination: &Path,
+    log: gh::CloneLog<'_>,
+) -> Result<(), Failure> {
+    use ensemblr_core::forge::Forge;
+
+    let config = &shared.config;
+    let Some(target) = source.target.as_ref() else {
+        return gh::git_clone(config, &source.address, destination, log).await;
+    };
+    if source.explicit && !is_https(&source.address) {
+        return gh::git_clone(config, &source.address, destination, log).await;
+    }
+    let signed_in = forge_signed_in(config, target).await;
+    if source.explicit {
+        let helper = signed_in.then(|| gh::CredentialHelper {
+            forge: target.forge,
+            host: target.host.clone(),
+        });
+        return gh::git_clone_with(config, &source.address, destination, helper.as_ref(), log)
+            .await;
+    }
+    if !signed_in {
+        return gh::git_clone(config, &target.web_url, destination, log).await;
+    }
+    let tried = match target.forge {
+        Forge::Github => gh::repo_clone(config, &target.web_url, destination, log).await,
+        Forge::Gitlab => crate::glab::repo_clone(config, &target.web_url, destination, log).await,
+    };
+    match tried {
+        Err(Failure::GhUnavailable | Failure::GlabUnavailable) => {
+            gh::git_clone(config, &target.web_url, destination, log).await
+        }
+        tried => tried,
+    }
+}
+
+/// Whether `address` is an `https://` URL.
+fn is_https(address: &str) -> bool {
+    address
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+/// Whether the forge CLI is signed in on `target`'s host. GitHub asks
+/// `gh api user` for that host; GitLab asks `glab api user` for that
+/// authority alone, never the other configured instances.
+async fn forge_signed_in(
+    config: &crate::config::Config,
+    target: &ensemblr_core::forge::ForgeRepo,
+) -> bool {
+    use ensemblr_core::forge::Forge;
+    match target.forge {
+        Forge::Github => crate::review::run::gh_ran(
+            config,
+            None,
+            ["api", "user", "--hostname", &target.host, "--jq", ".login"],
+        )
+        .await
+        .is_ok_and(|ran| ran.succeeded() && !ran.stdout.is_empty()),
+        Forge::Gitlab => crate::glab::api(config, &target.host, "GET", "user", &[], None)
+            .await
+            .is_ok_and(|answer| answer.status == 200),
+    }
+}
+
+/// What a clone request names and how to reach it.
+struct CloneSource {
+    /// What the clone is handed: the address as written, or a forge
+    /// shorthand's repository.
+    address: String,
+    /// The forge repository the address names, when its host has a forge.
+    target: Option<ensemblr_core::forge::ForgeRepo>,
+    /// Whether the user wrote a whole address (`https://…`, `ssh://…`,
+    /// `git@host:…`), which is preserved for plain-git fallback.
+    explicit: bool,
+}
+
+/// The checkout `input` names when it is a local path (absolute, or a
+/// `file://` URL): such a request opens that checkout in place.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a `file://` URL that isn't a plain local path.
+fn local_source(input: &str) -> Result<Option<PathBuf>, Failure> {
+    if input.starts_with('/') {
+        return Ok(Some(PathBuf::from(input)));
+    }
+    if !input
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file://"))
+    {
+        return Ok(None);
+    }
+    url::Url::parse(input)
+        .ok()
+        .filter(|url| url.query().is_none() && url.fragment().is_none())
+        .and_then(|url| url.to_file_path().ok())
+        .map(Some)
+        .ok_or_else(invalid_repository)
+}
+
+/// The error for a repository argument that cannot be cloned.
+fn invalid_repository() -> Failure {
+    Failure::InvalidRequest {
+        field: "repository".to_owned(),
+    }
+}
+
+/// Checks a requested clone destination.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state, for its isolation rules.
+/// * `destination` - The requested parent folder, if any.
+///
+/// # Errors
+///
+/// Fails when the path is relative or lies in a forbidden place.
+fn check_destination(shared: &Shared, destination: Option<&Path>) -> Result<(), Failure> {
+    let Some(destination) = destination else {
+        return Ok(());
+    };
+    if !destination.is_absolute() {
+        return Err(Failure::InvalidRequest {
+            field: "destination".to_owned(),
+        });
+    }
+    match forbidden(destination, &shared.config.isolation) {
+        Some(path) => Err(Failure::ForbiddenPlace { path }),
+        None => Ok(()),
+    }
+}
+
+/// Tells whether `part` is a plain path segment: no leading dot, only ASCII
+/// letters, digits, `.`, `_` and `-`.
+fn is_safe_segment(part: &str) -> bool {
+    !part.starts_with('.')
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Derives the checkout folder name from a repository URL or path.
+///
+/// # Returns
+///
+/// The last segment without `.git`, or `None` when it is empty or unsafe.
+fn checkout_name(repository: &str) -> Option<String> {
+    repository
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|name| name.strip_suffix(".git").unwrap_or(name))
+        .filter(|name| !name.is_empty() && is_safe_segment(name))
+        .map(str::to_owned)
+}
+
+/// Works out the remote slug a cloned Project is registered under.
+///
+/// # Arguments
+///
+/// * `target` - The classified clone target.
+/// * `repository` - The repository argument as cloned.
+///
+/// # Returns
+///
+/// `host/path` for GitLab, the GitHub slug otherwise, or the bare `owner/repo`.
+fn clone_remote(target: &ensemblr_core::forge::ForgeRepo, repository: &str) -> Option<String> {
+    (target.forge == ensemblr_core::forge::Forge::Gitlab)
+        .then(|| format!("{}/{}", target.host, target.path))
+        .or_else(|| github_repository(repository))
+        .or_else(|| {
+            let parts: Vec<_> = repository.split('/').collect();
+            (parts.len() == 2 && !repository.contains(':')).then(|| repository.to_owned())
+        })
+}
+
+/// Works out how to clone `input`, a whole address or a forge shorthand, using
+/// `shared`'s known hosts. Refuses an option-like value, credentials, a query
+/// or fragment, a scheme other than `https` and `ssh`, an SSH user other than
+/// `git`, an empty or dash-led host and a path with an unsafe segment. A host
+/// no forge owns is allowed.
+fn clone_source(shared: &Shared, input: &str) -> Option<CloneSource> {
+    use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
+    if input.starts_with('-') || input.contains(['?', '#', '%', '\\']) {
+        return None;
+    }
+    if input.contains("://") || input.starts_with("git@") {
+        return explicit_source(shared, input);
+    }
+    let parts: Vec<_> = input.trim_end_matches('/').split('/').collect();
+    if let [owner, _] = parts.as_slice()
+        && !owner.contains('.')
+    {
+        let path = github_repository_path(input)?;
+        let target = ForgeRepo::new(Forge::Github, "github.com", &path);
+        return shorthand_source(input.to_owned(), target);
+    }
+    let https = format!("https://{input}");
+    match crate::forge::classify_url(shared, &https, ForgeSetting::Auto) {
+        Some(target) if target.forge == Forge::Gitlab => {
+            shorthand_source(target.web_url.clone(), target)
+        }
+        Some(target) => shorthand_source(input.to_owned(), target),
+        None => explicit_source(shared, &https),
+    }
+}
+
+/// A forge shorthand's source: `address` is what its CLI gets, provided
+/// every segment of the repository's path is plain.
+fn shorthand_source(
+    address: String,
+    target: ensemblr_core::forge::ForgeRepo,
+) -> Option<CloneSource> {
+    target
+        .path
+        .split('/')
+        .all(is_safe_segment)
+        .then_some(CloneSource {
+            address,
+            target: Some(target),
+            explicit: false,
+        })
+}
+
+/// Classifies a whole `input` address using `shared`, preserving it for fallback.
+/// Returns its source, or `None` for an unsafe address.
+fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
+    if input.contains("://") {
+        let parsed = url::Url::parse(input).ok()?;
+        if !matches!(parsed.scheme(), "https" | "ssh")
+            || parsed.password().is_some()
+            || parsed.host_str().is_none_or(|host| host.starts_with('-'))
+            || (parsed.scheme() == "https" && !parsed.username().is_empty())
+            || (parsed.scheme() == "ssh" && !matches!(parsed.username(), "" | "git"))
+        {
+            return None;
+        }
+    }
+    let (_, path) = ensemblr_core::project_key::host_and_path(input)?;
+    path.split('/').all(is_safe_segment).then_some(())?;
+    Some(CloneSource {
+        address: input.to_owned(),
+        target: crate::forge::classify_url(shared, input, ensemblr_core::forge::ForgeSetting::Auto),
+        explicit: true,
+    })
 }
 
 /// Returns the canonical path of the checkout at a real directory
@@ -368,9 +672,10 @@ fn github_repository_path(path: &str) -> Option<String> {
         .then(|| format!("{owner}/{repo}"))
 }
 
-/// Records a new Project at `path`.
+/// Records a new Project at `path` in `shared`, with `cloned` provenance and
+/// optional `remote`, and returns its response or a naming/storage failure.
 fn register(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     path: PathBuf,
     cloned: bool,
     remote: Option<String>,
@@ -416,9 +721,10 @@ fn register(
         place,
         personal: ensemblr_core::layers::PersonalSettings::default(),
     };
-    let project = info(&entry);
+    let project = info(shared, &entry);
     shared.state.records().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
+    crate::setup::projects_changed(shared);
     Ok(Response::Project { project })
 }
 
@@ -429,7 +735,7 @@ fn register(
 ///
 /// Refuses a Project with live or locked Workspaces or an incoming Move.
 /// Also returns busy and storage failures.
-pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
+pub(crate) fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
     let (archived, _held) = {
         let records = shared.state.records();
@@ -492,12 +798,14 @@ pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Fa
         .map_err(|error| workspaces::internal(&error))?;
     shared.state.records().projects.remove(&project);
     shared.live.hub.remove_project(project);
+    crate::setup::projects_changed(shared);
     Ok(Response::Done)
 }
 
-/// `SetPersonalSetting`.
+/// Persists `setting` for `project` in `shared` and republishes affected views.
+/// Returns Done, or an unknown-project or storage failure.
 pub(crate) fn set_personal(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     project: ProjectId,
     setting: PersonalSetting,
 ) -> Result<Response, Failure> {
@@ -510,11 +818,19 @@ pub(crate) fn set_personal(
         .local(|sql| store::put_personal(sql, project, &setting))
         .map_err(|error| workspaces::internal(&error))?;
     let mode = matches!(setting, PersonalSetting::PermissionMode(_));
+    let forge = matches!(setting, PersonalSetting::Forge(_));
     if let Some(entry) = shared.state.records().projects.get_mut(&project) {
         entry.personal = entry.personal.with(setting);
     }
+    if forge {
+        let entry = shared.state.records().projects.get(&project).cloned();
+        if let Some(entry) = entry {
+            shared.live.hub.put_project(info(shared, &entry));
+        }
+        crate::setup::projects_changed(shared);
+        crate::review::project_forge_changed(shared, project);
+    }
     if mode {
-        // Its Workspaces' summaries carry the mode they run in.
         let workspaces: Vec<_> = shared
             .state
             .records()

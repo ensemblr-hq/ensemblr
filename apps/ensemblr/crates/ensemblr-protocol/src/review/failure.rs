@@ -48,7 +48,34 @@ pub enum ReviewGh {
     RepoView,
 }
 
-/// Why GitHub refused a merge.
+/// The `glab` call that failed, of those phase 28 runs. Every one is a
+/// `glab api` request; the name says what it was for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewGlab {
+    /// Reading the merge request, by branch or by number.
+    MergeRequest,
+    /// Reading its pipeline, jobs, bridges and statuses.
+    Pipeline,
+    /// Merging it.
+    Merge,
+    /// Taking it out of draft.
+    Ready,
+    /// Retargeting it.
+    Edit,
+    /// Closing an issue.
+    IssueClose,
+    /// Reading its discussions.
+    Discussions,
+    /// Reading its deployments.
+    Deployments,
+    /// Reading the project and its merge settings.
+    Project,
+    /// A cheap change probe.
+    Probe,
+}
+
+/// Why the forge refused a merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeRefusal {
@@ -157,7 +184,8 @@ pub enum ReviewFailure {
     /// The files changed since the discard was previewed: preview again.
     #[error("the files changed since the preview")]
     DiscardStale,
-    /// The Workspace's remote isn't GitHub.
+    /// The Workspace's Project has no forge. Named for GitHub, the wire's
+    /// first forge.
     #[error("the remote isn't GitHub")]
     NotGithub,
     /// `gh` isn't signed in.
@@ -168,6 +196,30 @@ pub enum ReviewFailure {
     GhRateLimited {
         /// When to come back, if GitHub said.
         retry_after_s: Option<u32>,
+    },
+    /// `glab` isn't installed or can't be started.
+    #[error("glab is not available")]
+    GlabUnavailable,
+    /// `glab` isn't signed in to `host`.
+    #[error("glab isn't signed in to {host}")]
+    GlabNotAuthenticated {
+        /// The GitLab host.
+        #[serde(default)]
+        host: String,
+    },
+    /// The GitLab host limited the rate.
+    #[error("GitLab limited the rate")]
+    GlabRateLimited {
+        /// When to come back, if the host said.
+        retry_after_s: Option<u32>,
+    },
+    /// A `glab` call failed.
+    #[error("glab {command:?} failed with status {status:?}")]
+    GlabFailed {
+        /// Which.
+        command: ReviewGlab,
+        /// The HTTP status the server answered, or the exit status.
+        status: Option<i32>,
     },
     /// The branch has no pull request.
     #[error("there is no pull request")]

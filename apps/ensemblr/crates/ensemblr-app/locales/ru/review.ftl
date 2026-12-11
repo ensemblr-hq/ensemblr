@@ -1,7 +1,7 @@
 ## Phase 10's words (Builder C): its commands' labels, its submenus, why a.
 
 # File's submenu of pull request actions.
-review-menu-pull-request = Pull request
+review-menu-pull-request = Pull request или запрос на слияние
 
 # File's submenu of Changes actions.
 review-menu-changes = Изменения
@@ -17,6 +17,15 @@ review-keep-open = Оставить открытым
 # Same as English.
 review-gh-sign-in = gh auth login
 
+# The command that signs GitLab's CLI in to a host, shown in the command chip
+# wherever glab isn't signed in. $host is the GitLab host, such as gitlab.com.
+# Same as English.
+review-glab-sign-in = glab auth login --hostname { $host }
+
+# The command that signs GitLab's CLI in when the host isn't known.
+# Same as English.
+review-glab-sign-in-any = glab auth login
+
 # The menu item that runs the search files command.
 review-label-search-files = Перейти к файлу…
 
@@ -30,13 +39,13 @@ review-label-push-branch = Push ветки
 review-label-commit-and-push = Коммит и push
 
 # The menu item that runs the create or update pr command.
-review-label-create-or-update-pr = Создать или обновить pull request…
+review-label-create-or-update-pr = Создать или обновить pull request или запрос на слияние…
 
 # The menu item that runs the create draft pr command.
-review-label-create-draft-pr = Создать черновик pull request…
+review-label-create-draft-pr = Создать черновик pull request или запроса на слияние…
 
 # The menu item that runs the create pr manually command.
-review-label-create-pr-manually = Создать pull request на GitHub
+review-label-create-pr-manually = Создать pull request или запрос на слияние на платформе
 
 # The menu item that runs the mark pr ready command.
 review-label-mark-pr-ready = Отметить готовым к ревью
@@ -140,23 +149,24 @@ review-label-reply-to-comment = Ответить
 # The menu item that runs the delete comment command.
 review-label-delete-comment = Удалить комментарий
 
-# The menu item that runs the open on github command.
-review-label-open-on-github = Открыть на GitHub
+# The menu item that runs the open on forge command. It is in the app's menus,
+# where no Project is chosen, so it names no forge.
+review-label-open-on-forge = Открыть на платформе
 
 # Why a review command is disabled: the branch has no pull request.
-review-reason-no-pull-request = У этой ветки ещё нет pull request.
+review-reason-no-pull-request = У этой ветки ещё нет pull request или запроса на слияние.
 
 # Why a review command is disabled: the branch already has an open pull request.
-review-reason-pull-request-open = У ветки уже есть открытый pull request.
+review-reason-pull-request-open = У ветки уже есть открытый pull request или запрос на слияние.
 
 # Why a review command is disabled: the pull request isn't a draft.
-review-reason-not-draft = Pull request не является черновиком.
+review-reason-not-draft = Pull request или запрос на слияние не является черновиком.
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = Pull request — черновик. Сначала отметьте его готовым.
+review-reason-draft = Pull request или запрос на слияние — черновик. Сначала отметьте его готовым.
 
 # Why a review command is disabled: the pull request is merged or closed.
-review-reason-not-open = Pull request смержен или закрыт.
+review-reason-not-open = Pull request или запрос на слияние смержен или закрыт.
 
 # Why a review command is disabled: no check is failing.
 review-reason-no-failing-checks = Непройденных проверок нет.
@@ -233,31 +243,52 @@ review-failure-line-out-of-range = Этой строки в файле боль�
 review-failure-discard-stale = Файлы изменились с момента просмотра. Проверьте ещё раз, что будет отменено.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Этот репозиторий не на GitHub.
+review-failure-not-github = Этот репозиторий не на GitHub и не на GitLab.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
-review-failure-gh-not-authenticated = В GitHub CLI не выполнен вход. Выполните это в терминале и повторите.
+review-failure-gh-not-authenticated = { $forge ->
+    [gitlab] В GitLab CLI не выполнен вход в { $host }. Выполните это в терминале и повторите.
+   *[other] В GitHub CLI не выполнен вход. Выполните это в терминале и повторите.
+}
 
 # A toast: GitHub is limiting requests.
-review-failure-gh-rate-limited = GitHub ограничивает запросы. Ensemblr скоро попробует снова.
+review-failure-gh-rate-limited = { $forge ->
+    [gitlab] GitLab ограничивает запросы. Ensemblr скоро попробует снова.
+   *[other] GitHub ограничивает запросы. Ensemblr скоро попробует снова.
+}
 
 # A toast: the branch has no pull request.
-review-failure-no-pull-request = У этой ветки ещё нет pull request.
+review-failure-no-pull-request = { $forge ->
+    [gitlab] У этой ветки ещё нет запроса на слияние.
+   *[other] У этой ветки ещё нет pull request.
+}
 
 # A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = Pull request — черновик. Сначала отметьте его готовым.
+review-failure-pull-request-is-draft = { $forge ->
+    [gitlab] Запрос на слияние — черновик. Сначала отметьте его готовым.
+   *[other] Pull request — черновик. Сначала отметьте его готовым.
+}
 
 # A toast: the pull request isn't open.
-review-failure-pull-request-not-open = Pull request не открыт.
+review-failure-pull-request-not-open = { $forge ->
+    [gitlab] Запрос на слияние не открыт.
+   *[other] Pull request не открыт.
+}
 
 # A toast: new commits arrived after the merge summary was made.
 review-failure-head-moved = После составления сводки появились новые коммиты, поэтому merge не выполнен. Посмотрите снова.
 
 # A toast: checks are failing or still running.
-review-failure-checks-block-merge = Проверки не проходят или ещё выполняются. Делайте merge всё равно, только если это намеренно.
+review-failure-checks-block-merge = { $forge ->
+    [gitlab] Проверки не проходят или ещё выполняются.
+   *[other] Проверки не проходят или ещё выполняются. Делайте merge всё равно, только если это намеренно.
+}
 
 # A toast: the pull request conflicts with its base.
-review-failure-merge-conflicts = Pull request конфликтует с базой. Сначала разрешите конфликты.
+review-failure-merge-conflicts = { $forge ->
+    [gitlab] Запрос на слияние конфликтует с целевой веткой. Сначала разрешите конфликты.
+   *[other] Pull request конфликтует с базой. Сначала разрешите конфликты.
+}
 
 # A toast: the branch has no upstream.
 review-failure-no-upstream = У ветки нет upstream. Включите его установку при push или задайте вручную.
@@ -270,6 +301,12 @@ review-failure-git = Git завершился с ошибкой. Причина 
 
 # A toast: GitHub's CLI failed.
 review-failure-gh = GitHub CLI завершился с ошибкой. Причина в логе Ensemblr.
+
+# A toast: GitLab's CLI isn't installed or won't start.
+review-failure-glab-unavailable = GitLab CLI, glab, не установлен или не запускается.
+
+# A toast: GitLab's CLI failed.
+review-failure-glab = GitLab CLI завершился с ошибкой. Причина в логе Ensemblr.
 
 # Why a path was refused, after "That path won't do:": it is empty.
 review-path-empty = он пуст
@@ -293,16 +330,28 @@ review-path-character = в нём есть обратная косая черт�
 review-path-too-long = он слишком длинный
 
 # Why GitHub refused a merge: the branch rules.
-review-merge-refused-policy = Правила веток GitHub отклонили merge.
+review-merge-refused-policy = { $forge ->
+    [gitlab] Правила merge GitLab отклонили merge.
+   *[other] Правила веток GitHub отклонили merge.
+}
 
 # Why GitHub refused a merge: the account's permissions.
-review-merge-refused-permissions = Ваш аккаунт GitHub не может выполнить merge этого pull request.
+review-merge-refused-permissions = { $forge ->
+    [gitlab] Ваш аккаунт GitLab не может выполнить merge этого запроса на слияние.
+   *[other] Ваш аккаунт GitHub не может выполнить merge этого pull request.
+}
 
 # Why GitHub refused a merge: the merge queue.
-review-merge-refused-queue = Очередь merge отклонила pull request.
+review-merge-refused-queue = { $forge ->
+    [gitlab] Merge train отклонил запрос на слияние.
+   *[other] Очередь merge отклонила pull request.
+}
 
 # Why GitHub refused a merge: no known reason.
-review-merge-refused-other = GitHub отклонил merge. Причина в логе Ensemblr.
+review-merge-refused-other = { $forge ->
+    [gitlab] GitLab отклонил merge. Причина в логе Ensemblr.
+   *[other] GitHub отклонил merge. Причина в логе Ensemblr.
+}
 
 # Why the remote refused a push: it has commits this branch hasn't.
 review-push-rejected-non-fast-forward = В remote есть коммиты, которых нет в этой ветке. Сначала сделайте pull или rebase.

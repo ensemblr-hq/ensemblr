@@ -178,7 +178,7 @@ fn git_is_checked_again_only_while_the_github_step_shows_and_git_fails(cx: &mut 
 
     // The wizard reaches its GitHub step.
     app.update(cx, |app, cx| app.show(View::Onboarding, cx));
-    setup.update(cx, |setup, cx| setup.set_wizard_on_github(true, cx));
+    setup.update(cx, |setup, cx| setup.set_wizard_on_forge(true, cx));
     // The timer starts once the poll's task has run.
     cx.run_until_parked();
     cx.executor()

@@ -13,9 +13,9 @@ use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, ReplyId, TodoId};
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview, DiscardScope,
-    DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request, Response,
-    ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef,
+    ChecksWant, CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview,
+    DiscardScope, DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request,
+    Response, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef,
 };
 
 pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, FilesFeed, ReviewFeed};
@@ -113,7 +113,8 @@ impl Client {
         .await
     }
 
-    /// Follows `workspace`'s Checks tab; hold it only while the tab shows.
+    /// Follows `workspace`'s Checks feed, carrying what `want` asks for;
+    /// hold it only while the band or the Checks tab shows.
     ///
     /// # Errors
     ///
@@ -121,10 +122,11 @@ impl Client {
     pub async fn subscribe_checks(
         &self,
         workspace: WorkspaceId,
+        want: ChecksWant,
     ) -> Result<ChecksFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeChecks { workspace },
+            ReviewRequest::SubscribeChecks { workspace, want },
             |response| match response {
                 ReviewResponse::ChecksSubscribed { checks } => Some(checks),
                 _ => None,
@@ -561,6 +563,35 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn app_focused(&self, workspace: Option<WorkspaceId>) -> Result<(), ClientError> {
         self.review_done(ReviewRequest::AppFocused { workspace })
+            .await
+    }
+
+    /// Changes what `workspace`'s followed Checks feed carries.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_checks_want(
+        &self,
+        workspace: WorkspaceId,
+        want: ChecksWant,
+    ) -> Result<(), ClientError> {
+        self.review_done(ReviewRequest::SetChecksWant { workspace, want })
+            .await
+    }
+
+    /// Tells the daemon which Workspace this window shows and whether the
+    /// window is active.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn app_visibility(
+        &self,
+        workspace: Option<WorkspaceId>,
+        active: bool,
+    ) -> Result<(), ClientError> {
+        self.review_done(ReviewRequest::AppVisibility { workspace, active })
             .await
     }
 

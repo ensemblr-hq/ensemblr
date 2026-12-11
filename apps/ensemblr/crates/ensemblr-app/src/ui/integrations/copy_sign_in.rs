@@ -1,5 +1,5 @@
-//! "Copy sign-in to…" (phase 19 §7.3, §7.4): pick `gh`, an Infisical Machine
-//! Identity or Linear, and the Environment that gets it. Linear signs the
+//! "Copy sign-in to…" (phase 19 §7.3, §7.4): pick `gh`, `glab` for a GitLab
+//! host, an Infisical Machine Identity or Linear, and the Environment that gets it. Linear signs the
 //! target in itself through the browser here, so no token is copied; the
 //! others pass a secret through the app once. A target that keeps secrets in
 //! a file says so before the copy.
@@ -17,6 +17,7 @@ use gpui::{
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputState};
 use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
@@ -24,7 +25,7 @@ use gpui_component::{
 
 use crate::state::app::AppState;
 use crate::state::environments::Slot;
-use crate::state::environments::copy::{self, What};
+use crate::state::environments::copy::{self, DEFAULT_GITLAB_HOST, What, host_of};
 use crate::state::environments::list::Choice;
 use crate::strings::copy as words;
 use crate::ui::environments::targets::{self, Route};
@@ -44,7 +45,7 @@ pub(crate) fn open(
     if targets.is_empty() {
         return None;
     }
-    let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), cx));
+    let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), window, cx));
     let shown = view.clone();
     dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
         (words::SIGN_IN_TITLE.into(), dialog.child(shown.clone()))
@@ -62,13 +63,25 @@ pub(crate) struct SignInView {
     file_store: Option<bool>,
     what_focus: RadioFocus,
     to_focus: RadioFocus,
+    /// The GitLab host field, which shows while the GitLab row is chosen.
+    host: Entity<InputState>,
 }
 
 impl SignInView {
-    pub(crate) fn new(route: Route, cx: &mut Context<'_, Self>) -> Self {
+    /// The dialog for `route`; `window` builds the GitLab host field, which
+    /// starts as gitlab.com.
+    pub(crate) fn new(route: Route, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+        let host = cx.new(|cx| InputState::new(window, cx).default_value(DEFAULT_GITLAB_HOST));
         let view = Self {
             route,
-            what: vec![What::Gh, What::Linear],
+            host,
+            what: vec![
+                What::Gh,
+                What::Glab {
+                    host: DEFAULT_GITLAB_HOST.to_owned(),
+                },
+                What::Linear,
+            ],
             chosen: 0,
             file_store: None,
             what_focus: RadioFocus::new(cx),
@@ -148,23 +161,53 @@ impl SignInView {
     fn what_name(what: &What) -> String {
         match what {
             What::Gh => words::GITHUB.to_string(),
+            What::Glab { host } => words::gitlab_named(host),
             What::Linear => words::LINEAR.to_string(),
             What::Infisical { label, .. } => words::infisical(label),
         }
     }
 
-    fn note_of(what: &What) -> &'static str {
+    /// What the dialog says under the chosen sign-in: GitLab's has three
+    /// notes, the others one.
+    fn notes_of(what: &What) -> Vec<&'static str> {
         match what {
-            What::Gh => words::GITHUB_NOTE.get(),
-            What::Linear => words::LINEAR_NOTE.get(),
-            What::Infisical { .. } => words::INFISICAL_NOTE.get(),
+            What::Gh => vec![words::GITHUB_NOTE.get()],
+            What::Glab { .. } => vec![
+                words::GITLAB_NOTE.get(),
+                words::GITLAB_OAUTH_NOTE.get(),
+                words::GITLAB_ENVIRONMENT_NOTE.get(),
+            ],
+            What::Linear => vec![words::LINEAR_NOTE.get()],
+            What::Infisical { .. } => vec![words::INFISICAL_NOTE.get()],
         }
     }
 
+    /// The sign-in the dialog would copy: the chosen row, with the host
+    /// typed in the field when it is GitLab's. `Err` carries what to tell
+    /// the user when the field holds no host.
+    fn chosen_what(&self, cx: &App) -> Result<Option<What>, &'static str> {
+        Ok(match self.what.get(self.chosen) {
+            Some(What::Glab { .. }) => {
+                let typed = self.host.read(cx).value();
+                let host = host_of(&typed).ok_or(words::GITLAB_HOST_MISSING.get())?;
+                Some(What::Glab { host })
+            }
+            other => other.cloned(),
+        })
+    }
+
     fn copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let what = match self.chosen_what(cx) {
+            Ok(what) => what,
+            Err(missing) => {
+                self.route.error = Some(missing.to_owned());
+                cx.notify();
+                return;
+            }
+        };
         let (Some(target), Some(what), false) = (
             self.target().cloned(),
-            self.what.get(self.chosen).cloned(),
+            what,
             self.route.busy || self.file_store.is_none(),
         ) else {
             return;
@@ -263,6 +306,42 @@ impl SignInView {
     }
 }
 
+impl SignInView {
+    /// The dialog's button row: Cancel and the confirm button.
+    ///
+    /// `cx` styles and listens; the result is the footer element.
+    fn footer(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .justify_end()
+            .gap_2()
+            .child(
+                Button::new("copy-sign-in-cancel")
+                    .dense()
+                    .outline()
+                    .label(words::CANCEL)
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(
+                Button::new("copy-sign-in-ok")
+                    .dense()
+                    .primary()
+                    .label(if self.route.busy {
+                        words::COPYING
+                    } else {
+                        words::SIGN_IN_OK
+                    })
+                    .disabled(
+                        self.route.busy
+                            || self.route.selected.is_none()
+                            || self.file_store.is_none(),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
+            )
+            .children(dialog::footer_mark())
+    }
+}
+
 impl Render for SignInView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
@@ -274,7 +353,12 @@ impl Render for SignInView {
                 cx.notify();
             });
         });
-        let chosen_note = self.what.get(self.chosen).map(Self::note_of);
+        let notes = self
+            .what
+            .get(self.chosen)
+            .map(Self::notes_of)
+            .unwrap_or_default();
+        let gitlab = matches!(self.what.get(self.chosen), Some(What::Glab { .. }));
         let warning = (self.file_store == Some(true))
             .then(|| self.target().map(|target| words::file_store(&target.name)))
             .flatten();
@@ -300,7 +384,15 @@ impl Render for SignInView {
                     .child(heading(words::WHAT.get()))
                     .child(what_rows),
             )
-            .children(chosen_note.map(|text| note(text, cx)))
+            .children(notes.into_iter().map(|text| note(text, cx)))
+            .when(gitlab, |column| {
+                column.child(
+                    v_flex()
+                        .gap_2()
+                        .child(heading(words::GITLAB_HOST.get()))
+                        .child(Input::new(&self.host).disabled(self.route.busy)),
+                )
+            })
             .child(
                 v_flex()
                     .gap_2()
@@ -334,36 +426,7 @@ impl Render for SignInView {
                 self.route.busy && self.what.get(self.chosen) == Some(&What::Linear),
                 |column| column.child(note(words::WAITING_BROWSER, cx)),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("copy-sign-in-cancel")
-                            .dense()
-                            .outline()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("copy-sign-in-ok")
-                            .dense()
-                            .primary()
-                            .label(if self.route.busy {
-                                words::COPYING
-                            } else {
-                                words::SIGN_IN_OK
-                            })
-                            .disabled(
-                                self.route.busy
-                                    || self.route.selected.is_none()
-                                    || self.file_store.is_none(),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
-                    )
-                    .children(dialog::footer_mark()),
-            )
+            .child(self.footer(cx))
     }
 }
 
@@ -381,7 +444,19 @@ mod tests {
         };
         assert_eq!(SignInView::what_name(&What::Gh), "GitHub");
         assert_eq!(SignInView::what_name(&infisical), "Infisical: Acme");
-        assert!(SignInView::note_of(&What::Linear).contains("Tokens are never copied"));
-        assert!(SignInView::note_of(&What::Gh).contains("never saved"));
+        assert!(SignInView::notes_of(&What::Linear)[0].contains("Tokens are never copied"));
+        assert!(SignInView::notes_of(&What::Gh)[0].contains("never saved"));
+    }
+
+    #[test]
+    fn gitlab_is_named_by_its_host_and_carries_two_notes_more_than_a_token_note() {
+        let gitlab = What::Glab {
+            host: "git.acme.dev".to_owned(),
+        };
+        assert_eq!(SignInView::what_name(&gitlab), "GitLab (git.acme.dev)");
+        let notes = SignInView::notes_of(&gitlab);
+        assert_eq!(notes.len(), 3);
+        assert!(notes[1].contains("expires within hours"));
+        assert!(notes[2].contains("GITLAB_TOKEN"));
     }
 }

@@ -5,15 +5,20 @@
 
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::followup::Disposition;
+use ensemblr_core::forge::Forge;
 use ensemblr_lang::Msg;
 
 use crate::model::chat::SendKey;
 use crate::model::chat::composer::PullState;
 use crate::model::chat::sub_agent::Kind;
+use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
-/// The empty field, in a draft tab and a Session's alike.
-pub(crate) const PLACEHOLDER: Msg = msg("chat-composer-placeholder");
+/// The empty field, in a draft tab and a Session's alike, naming the pull
+/// or merge requests of `forge`.
+pub(crate) fn placeholder(forge: Option<Forge>) -> String {
+    tr_with("chat-composer-placeholder", &[forge_arg(forge)])
+}
 /// The line in the box while the draft is a `!` shell command.
 pub(crate) const SHELL_CUE: Msg = msg("chat-composer-shell-cue");
 /// Send's tooltip while the draft is a `!` shell command.
@@ -79,12 +84,13 @@ pub(crate) const NO_TRACKER: Msg = msg("chat-composer-no-tracker");
 pub(crate) const NO_ISSUES: Msg = msg("chat-composer-no-issues");
 /// The `#` popup while the daemon looks for issues and pull requests.
 pub(crate) const LISTING_ISSUES: Msg = msg("chat-composer-listing-issues");
-/// A `#` row's tag for a GitHub issue, and whether it is closed.
-pub(crate) fn github_tag(closed: bool) -> &'static str {
+/// A `#` row's tag for an issue of `forge` (GitHub's, GitLab's, or
+/// neutral when it isn't known), and whether it is closed.
+pub(crate) fn issue_tag(forge: Option<Forge>, closed: bool) -> String {
     if closed {
-        tr("chat-composer-github-closed-tag")
+        tr_with("chat-composer-issue-closed-tag", &[forge_arg(forge)])
     } else {
-        tr("chat-composer-github-tag")
+        tr_with("chat-composer-issue-tag", &[forge_arg(forge)])
     }
 }
 /// A `#` row's tag for a Linear issue: its `organization` (`Linear` when
@@ -103,14 +109,15 @@ pub(crate) fn linear_tag(organization: Option<&str>, state: &str) -> String {
         )
     }
 }
-/// A `#` row's tag for a pull request, which says its state in words as
-/// its mark does in shape.
-pub(crate) fn pull_request(state: PullState) -> &'static str {
+/// A `#` row's tag for a pull request of GitHub, or a merge request when
+/// `forge` is GitLab, which says its state in words as its mark does in
+/// shape.
+pub(crate) fn pull_request(forge: Option<Forge>, state: PullState) -> String {
     match state {
-        PullState::Open => tr("chat-composer-pull-request"),
-        PullState::Draft => tr("chat-composer-pull-request-draft"),
-        PullState::Merged => tr("chat-composer-pull-request-merged"),
-        PullState::Closed => tr("chat-composer-pull-request-closed"),
+        PullState::Open => tr_with("chat-composer-pull-request", &[forge_arg(forge)]),
+        PullState::Draft => tr_with("chat-composer-pull-request-draft", &[forge_arg(forge)]),
+        PullState::Merged => tr_with("chat-composer-pull-request-merged", &[forge_arg(forge)]),
+        PullState::Closed => tr_with("chat-composer-pull-request-closed", &[forge_arg(forge)]),
     }
 }
 /// An `@` row's tag for another Session: what it is in its delegation
@@ -296,7 +303,10 @@ pub(crate) fn with_reason(sentence: &str, reason: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{queued, tokens};
+    use ensemblr_core::forge::Forge;
+
+    use super::{issue_tag, pull_request, queued, tokens};
+    use crate::model::chat::composer::PullState;
 
     #[test]
     fn numbers_read_as_people_write_them() {
@@ -304,5 +314,19 @@ mod tests {
         assert_eq!(tokens(7, 1_000), "7 of 1,000");
         assert_eq!(queued(1), "1 queued message");
         assert_eq!(queued(3), "3 queued messages");
+    }
+
+    #[test]
+    fn a_pull_request_tag_says_merge_request_on_gitlab() {
+        assert_eq!(
+            pull_request(Some(Forge::Gitlab), PullState::Draft),
+            "Draft merge request"
+        );
+        assert_eq!(
+            pull_request(Some(Forge::Github), PullState::Merged),
+            "Merged pull request"
+        );
+        assert_eq!(issue_tag(Some(Forge::Gitlab), true), "Closed GitLab issue");
+        assert_eq!(issue_tag(Some(Forge::Github), false), "GitHub");
     }
 }

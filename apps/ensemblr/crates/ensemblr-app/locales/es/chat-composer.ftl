@@ -1,7 +1,12 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Escribe al agente. @ para archivo o chat, # para adjuntar una incidencia o una pull request, / para comandos, ! para la terminal
+# $forge is github, gitlab or other; the field names the Project's own request kind.
+chat-composer-placeholder = { $forge ->
+    [github] Escribe al agente. @ para archivo o chat, # para adjuntar una incidencia o una pull request, / para comandos, ! para la terminal
+    [gitlab] Escribe al agente. @ para archivo o chat, # para adjuntar una incidencia o una solicitud de fusión, / para comandos, ! para la terminal
+   *[other] Escribe al agente. @ para archivo o chat, # para adjuntar una incidencia, una pull request o una solicitud de fusión, / para comandos, ! para la terminal
+}
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Se ejecuta en una terminal nueva del panel inferior. El agente sigue su ejecución.
@@ -46,10 +51,10 @@ chat-composer-storing = Adjuntando…
 chat-composer-no-tracker = No hay ningún gestor de incidencias conectado
 
 # The `#` popup when no issue or pull request matches.
-chat-composer-no-issues = No hay incidencias ni pull requests que coincidan
+chat-composer-no-issues = No hay incidencias, pull requests ni solicitudes de fusión que coincidan
 
 # The `#` popup while the daemon looks for issues and pull requests.
-chat-composer-listing-issues = Buscando incidencias y pull requests…
+chat-composer-listing-issues = Buscando incidencias, pull requests y solicitudes de fusión…
 
 # The `/` popup when what was typed matches none.
 chat-composer-no-commands = No hay comandos de barra que coincidan
@@ -146,12 +151,19 @@ chat-composer-show-chat = Ir a { $name }
 chat-composer-show-terminal = Mostrar { $name } en el panel inferior
 # The tray's count of the cards past its two rows; keep it short.
 chat-composer-more-attachments = +{ $count } más
+# A `#` row's tag for an issue that is closed. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-closed-tag = { $forge ->
+    [github] Incidencia de GitHub cerrada
+    [gitlab] Incidencia de GitLab cerrada
+   *[other] Incidencia cerrada
+}
+# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
+chat-composer-issue-tag = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] Incidencia
+}
 
-# A `#` row's tag for a GitHub issue that is closed.
-chat-composer-github-closed-tag = Incidencia de GitHub cerrada
-# A `#` row's tag for a GitHub issue; GitHub is a product name.
-# Same as English.
-chat-composer-github-tag = GitHub
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear
@@ -159,11 +171,22 @@ chat-composer-linear = Linear
 # Same as English.
 chat-composer-linear-tag = { $organization } · { $state }
 # A `#` row's tag for a pull request, which says its state in words as its mark does in shape.
-# Same as English.
-chat-composer-pull-request = Pull request
-chat-composer-pull-request-draft = Borrador de pull request
-chat-composer-pull-request-merged = Pull request fusionada
-chat-composer-pull-request-closed = Pull request cerrada
+chat-composer-pull-request = { $forge ->
+    [gitlab] Solicitud de fusión
+   *[other] Pull request
+}
+chat-composer-pull-request-draft = { $forge ->
+    [gitlab] Borrador de solicitud de fusión
+   *[other] Borrador de pull request
+}
+chat-composer-pull-request-merged = { $forge ->
+    [gitlab] Solicitud de fusión fusionada
+   *[other] Pull request fusionada
+}
+chat-composer-pull-request-closed = { $forge ->
+    [gitlab] Solicitud de fusión cerrada
+   *[other] Pull request cerrada
+}
 # An `@` row's tag for another Session: what it is in its delegation tree, and whether its tab is closed.
 # Same as English.
 chat-composer-tag-chat = Chat

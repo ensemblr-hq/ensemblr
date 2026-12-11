@@ -41,10 +41,16 @@ fixes-working-finish-signing-in-to = Завершите вход в { $name } в
 
 # The line under a way's buttons: Git's install opens Apple's installer.
 fixes-says-install-git = Открывает установщик Apple для Command Line Tools
-# The line under a way's buttons: the GitHub CLI through Homebrew.
-fixes-says-install-gh-homebrew = Запускает формулу gh в Homebrew
-# The line under a way's buttons: the GitHub CLI from its releases.
-fixes-says-install-gh = Скачивает gh из релизов GitHub и проверяет подпись
+# The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge-homebrew = { $forge ->
+    [gitlab] Запускает формулу glab из Homebrew
+   *[other] Запускает формулу gh из Homebrew
+}
+# The line under a way's buttons: a forge's CLI from its releases. $forge is the forge: github, gitlab or other.
+fixes-says-install-forge = { $forge ->
+    [gitlab] Скачивает glab из релизов GitLab и проверяет подпись
+   *[other] Скачивает gh из релизов GitHub и проверяет подпись
+}
 # The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
 fixes-says-install-harness-homebrew = Запускает cask { $cask } в Homebrew
 # The line under a way's buttons: Codex's own installer.
@@ -53,9 +59,19 @@ fixes-says-install-codex = Запускает установщик OpenAI с cha
 fixes-says-install-claude-code = Запускает установщик Anthropic с claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
 fixes-says-install-harness = Запускает установщик { $harness }
-# The line under a way's buttons: the GitHub CLI's sign-in.
-fixes-says-sign-in-gh = Открывает вход GitHub CLI в браузере
+# The line under a way's buttons: a forge's CLI sign-in. $forge is the forge: github, gitlab or other.
+fixes-says-sign-in-forge = { $forge ->
+    [gitlab] Открывает вход GitLab CLI в браузере
+   *[other] Открывает вход GitHub CLI в браузере
+}
 # The line under a way's buttons: Claude Code's Console sign-in.
 fixes-says-sign-in-console = Использует аккаунт Anthropic Console, а не подписку
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Открывает вход { $harness } в браузере
+
+# The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
+fixes-sign-in-host = Войти в { $host }
+# The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
+fixes-says-sign-in-terminal = Открывает терминал с введённой командой входа glab. Браузер, код или токен вы выбираете там.
+# Under a GitLab sign-in command while no Workspace is open to run it in.
+fixes-terminal-needs-workspace = Скопируйте команду и выполните её в своём терминале или откройте рабочее пространство, чтобы выполнить её здесь.

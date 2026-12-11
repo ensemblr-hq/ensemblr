@@ -98,9 +98,8 @@ impl DiagnosticsPane {
     fn checks(own: bool, cx: &App) -> AnyElement {
         let report = setup_report(cx);
         let rows: Vec<AnyElement> = match &report {
-            Some(report) => report
-                .checks
-                .iter()
+            Some(report) => crate::model::setup::shown(report)
+                .into_iter()
                 .map(|check| {
                     crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
                 })

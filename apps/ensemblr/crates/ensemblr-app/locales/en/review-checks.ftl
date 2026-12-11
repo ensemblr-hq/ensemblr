@@ -1,10 +1,14 @@
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-# The repository isn't on GitHub: the Checks tab's first line.
-review-checks-not-github = Not on GitHub: no PR to follow
+# The Project's remote is on neither GitHub nor GitLab: the Checks tab's first line.
+review-checks-no-forge = No GitHub or GitLab remote: nothing to follow
 
-# The tab is on its way.
-review-checks-loading = Asking GitHub…
+# The tab is on its way. $forge is github, gitlab or other (the forge isn't known yet): the forge being asked.
+review-checks-loading = Asking { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] the forge
+}…
 
 # The title field.
 review-checks-title-placeholder = Title
@@ -12,11 +16,17 @@ review-checks-title-placeholder = Title
 # The description field.
 review-checks-body-placeholder = Description
 
-# The buttons.
-review-checks-create-pr = Create PR
+# The buttons. $forge is github, gitlab or other: GitLab says merge request (MR).
+review-checks-create-pr = { $forge ->
+    [gitlab] Create MR
+   *[other] Create PR
+}
 
-# The open pull request, with the editor's words.
-review-checks-update-pr = Update pull request
+# The open pull request, with the editor's words. $forge is github, gitlab or other.
+review-checks-update-pr = { $forge ->
+    [gitlab] Update merge request
+   *[other] Update pull request
+}
 
 # Out of draft.
 review-checks-mark-ready = Mark ready
@@ -35,16 +45,28 @@ review-checks-refresh = Refresh
 
 review-checks-edit-pr = Edit title and description
 
-# The pull request on GitHub, as a tooltip and as a menu row.
-review-checks-open-on-github = Open on GitHub
-# The pull request's tooltip: its state, then the way to GitHub. $state is the state in words.
-review-checks-state-open-on-github = { $state } · Open on GitHub
+# The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.
+review-checks-open-on-forge = Open on { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] the forge
+}
+
+# The pull request's tooltip: its state, then the way to its forge. $state is the state in words, $forge is github, gitlab or other.
+review-checks-state-open-on-forge = { $state } · Open on { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] the forge
+}
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = More
 
-# The band's button and its menu's row for Update pull request.
-review-checks-short-update-pr = Update PR
+# The band's button and its menu's row for Update pull request. $forge is github, gitlab or other.
+review-checks-short-update-pr = { $forge ->
+    [gitlab] Update MR
+   *[other] Update PR
+}
 
 # The spinner in the action's place while the Workspace's agents work.
 review-checks-agents-working = Agents working: merging waits for them
@@ -136,8 +158,12 @@ review-checks-section-branch = Git status
 # A Checks section's heading: conflicts.
 review-checks-section-conflicts = Conflicts
 
-# What an empty Checks section says: checks.
-review-checks-empty-checks = GitHub reports no checks on this pull request.
+# What an empty Checks section says: checks. $forge is github, gitlab or other.
+review-checks-empty-checks = { $forge ->
+    [github] GitHub reports no checks on this pull request.
+    [gitlab] GitLab reports no pipeline jobs on this merge request.
+   *[other] The forge reports no checks on this pull request.
+}
 
 # What an empty Checks section says: comments.
 review-checks-empty-comments = No comments yet. Click a line's number in a diff to leave one.
@@ -160,6 +186,12 @@ review-checks-state-pending = Running
 # A check's state in words: skipped.
 review-checks-state-skipped = Skipped
 
+# A check's state in words: it failed but is allowed to fail (a GitLab job with allow_failure).
+review-checks-state-warning = Failed, allowed to fail
+
+# A check's state in words: it waits for someone to start it (a GitLab manual job).
+review-checks-state-manual = Waiting to be started
+
 # A check's state in words: cancelled.
 review-checks-state-cancelled = Cancelled
 
@@ -175,23 +207,44 @@ review-checks-tally-passed = { $count } passed
 # The Checks tally, one part: how many checks were skipped.
 review-checks-tally-skipped = { $count } skipped
 
+# The Checks tally, one part: how many checks failed but are allowed to (GitLab).
+review-checks-tally-warning = { $count } allowed to fail
+
+# The Checks tally, one part: how many checks wait for someone to start them (GitLab manual jobs).
+review-checks-tally-manual = { $count } manual
+
 # A check row's accessible name. $name is the check, $state its state in words.
 review-checks-check-label = { $name }: { $state }
 
-# The pull request's branches line. $number is the pull request number, $head and $base are branch names.
-review-checks-branches = #{ $number } · { $head } → { $base }
+# The pull request's branches line. $number is the pull request number, $head and $base are branch names, $forge is github, gitlab or other: GitLab numbers merge requests with !.
+review-checks-branches = { $forge ->
+    [gitlab] !{ $number } · { $head } → { $base }
+   *[other] #{ $number } · { $head } → { $base }
+}
 
-# The Checks tab when GitHub couldn't be asked: gh isn't installed. $since says since when, such as '4 min ago'.
-review-checks-refresh-failed-unavailable = Can't ask GitHub: GitHub's CLI, gh, isn't installed or won't start. First failed { $since }; what shows may be out of date.
+# The Checks tab when the forge couldn't be asked: its CLI isn't installed. $since says since when, such as '4 min ago'. $forge is github (gh) or gitlab (glab).
+review-checks-refresh-failed-unavailable = { $forge ->
+    [gitlab] Can't ask GitLab: GitLab's CLI, glab, isn't installed or won't start. First failed { $since }; what shows may be out of date.
+   *[other] Can't ask GitHub: GitHub's CLI, gh, isn't installed or won't start. First failed { $since }; what shows may be out of date.
+}
 
-# The Checks tab when GitHub couldn't be asked: gh isn't signed in. $since says since when.
-review-checks-refresh-failed-not-authenticated = Can't ask GitHub: gh isn't signed in; run the command below. First failed { $since }; what shows may be out of date.
+# The Checks tab when the forge couldn't be asked: its CLI isn't signed in. $since says since when. $forge is github (gh) or gitlab (glab).
+review-checks-refresh-failed-not-authenticated = { $forge ->
+    [gitlab] Can't ask GitLab: glab isn't signed in; run the command below. First failed { $since }; what shows may be out of date.
+   *[other] Can't ask GitHub: gh isn't signed in; run the command below. First failed { $since }; what shows may be out of date.
+}
 
-# The Checks tab when GitHub couldn't be asked: rate limited. $since says since when.
-review-checks-refresh-failed-rate-limited = Can't ask GitHub: GitHub is limiting requests. First failed { $since }; what shows may be out of date.
+# The Checks tab when the forge couldn't be asked: rate limited. $since says since when. $forge is github or gitlab.
+review-checks-refresh-failed-rate-limited = { $forge ->
+    [gitlab] Can't ask GitLab: GitLab is limiting requests. First failed { $since }; what shows may be out of date.
+   *[other] Can't ask GitHub: GitHub is limiting requests. First failed { $since }; what shows may be out of date.
+}
 
-# The Checks tab when GitHub couldn't be asked: gh failed. $since says since when.
-review-checks-refresh-failed-failed = Can't ask GitHub: gh failed, and Ensemblr's log says why. First failed { $since }; what shows may be out of date.
+# The Checks tab when the forge couldn't be asked: its CLI failed. $since says since when. $forge is github (gh) or gitlab (glab).
+review-checks-refresh-failed-failed = { $forge ->
+    [gitlab] Can't ask GitLab: glab failed, and Ensemblr's log says why. First failed { $since }; what shows may be out of date.
+   *[other] Can't ask GitHub: gh failed, and Ensemblr's log says why. First failed { $since }; what shows may be out of date.
+}
 
 # The preview chip's tooltip when the link is Vercel's.
 review-checks-open-vercel-preview = Open Vercel preview
@@ -199,14 +252,24 @@ review-checks-open-vercel-preview = Open Vercel preview
 # The preview chip's tooltip when the link is Netlify's.
 review-checks-open-netlify-preview = Open Netlify preview
 
-# A row of the band's overflow menu: create a pull request. Keep it short.
-review-checks-menu-create-pr = Create PR
+# A row of the band's overflow menu: create a pull request. Keep it short. $forge is github, gitlab or other.
+review-checks-menu-create-pr = { $forge ->
+    [gitlab] Create MR
+   *[other] Create PR
+}
 
-# A row of the band's overflow menu: create a draft pull request. Keep it short.
-review-checks-menu-create-draft-pr = Create Draft PR…
+# A row of the band's overflow menu: create a draft pull request. Keep it short. $forge is github, gitlab or other.
+review-checks-menu-create-draft-pr = { $forge ->
+    [gitlab] Create Draft MR…
+   *[other] Create Draft PR…
+}
 
-# A row of the band's overflow menu: create the pull request on GitHub's site. Keep it short.
-review-checks-menu-create-pr-on-github = Create PR on GitHub
+# A row of the band's overflow menu: create the pull request on its forge's site. Keep it short. $forge is github, gitlab or other.
+review-checks-menu-create-pr-on-forge = { $forge ->
+    [github] Create PR on GitHub
+    [gitlab] Create MR on GitLab
+   *[other] Create PR on Forge
+}
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = Nothing uncommitted
@@ -291,3 +354,55 @@ review-checks-fold-resolved = { $count ->
     [one] { $count } resolved thread
    *[other] { $count } resolved threads
 }
+
+# A line under the Checks heading: the forge still shows the head from before a push, so these checks are the previous run's.
+review-checks-previous-run = From the previous run. The new run isn't reported yet.
+
+# The merge request's approvals: it has all it needs (GitLab).
+review-checks-approvals-approved = Approved
+
+# The merge request's approvals: how many are missing (GitLab). $count is zero when GitLab says it isn't approved without counting.
+review-checks-approvals-missing = { $count ->
+    [0] Not approved yet
+    [one] 1 approval missing
+   *[other] { $count } approvals missing
+}
+
+# The merge request's approvals: GitLab didn't say how many are missing, so it is not known.
+review-checks-approvals-unknown = Approvals: unknown
+
+# What GitLab says of a merge request's merge: the source branch has to be rebased.
+review-checks-detail-needs-rebase = GitLab: the branch needs a rebase
+
+# What GitLab says of a merge request's merge: it is a draft.
+review-checks-detail-draft = GitLab: it is a draft
+
+# What GitLab says of a merge request's merge: its pipeline runs.
+review-checks-detail-checks-running = GitLab: the pipeline is running
+
+# What GitLab says of a merge request's merge: the pipeline has to pass first.
+review-checks-detail-checks-must-pass = GitLab: the pipeline has to pass first
+
+# What GitLab says of a merge request's merge: it needs approvals.
+review-checks-detail-not-approved = GitLab: it needs approvals
+
+# What GitLab says of a merge request's merge: a reviewer asked for changes.
+review-checks-detail-changes-requested = GitLab: a reviewer asked for changes
+
+# What GitLab says of a merge request's merge: discussions are unresolved.
+review-checks-detail-discussions-unresolved = GitLab: discussions are unresolved
+
+# What GitLab says of a merge request's merge: a merge policy or an external check blocks it.
+review-checks-detail-policy = GitLab: a merge policy or an external check blocks it
+
+# What GitLab says of a merge request's merge: it conflicts with its target.
+review-checks-detail-conflict = GitLab: it conflicts with its target branch
+
+# What GitLab says of a merge request's merge: it is still working it out.
+review-checks-detail-checking = GitLab: still working out whether it can merge
+
+# What GitLab says of a merge request's merge: it can merge.
+review-checks-detail-mergeable = GitLab: it can merge
+
+# What GitLab says of a merge request's merge, in a status this version doesn't know. $status is GitLab's own spelling.
+review-checks-detail-other = GitLab says: { $status }

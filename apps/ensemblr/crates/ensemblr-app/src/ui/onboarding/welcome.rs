@@ -1,5 +1,5 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
-//! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
+//! and done on Ready, once an agent and a forge are set (phase 15 Q2).
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::state::Fill;
@@ -15,6 +15,7 @@ use super::parts::card;
 use crate::model::onboarding::Start;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
+use crate::ui::forge_mark::forge_icon;
 
 /// A start card's icon side.
 const ICON: f32 = 20.;
@@ -88,11 +89,16 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
         .into_any_element()
 }
 
-/// A start's icon.
+/// A start's icon: the neutral forge mark on the remote start, which takes
+/// GitHub, GitLab or any git URL.
+///
+/// # Arguments
+///
+/// * `start`: the start the card is for.
 fn icon(start: Start) -> Icon {
-    Icon::new(match start {
-        Start::Github => IconName::Github,
-        Start::Folder => IconName::FolderOpen,
-        Start::New => IconName::Plus,
-    })
+    match start {
+        Start::Remote => forge_icon(None),
+        Start::Folder => Icon::new(IconName::FolderOpen),
+        Start::New => Icon::new(IconName::Plus),
+    }
 }

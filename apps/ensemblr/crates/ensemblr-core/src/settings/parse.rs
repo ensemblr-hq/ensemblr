@@ -13,6 +13,7 @@ use super::{
 use crate::diagnostics::{
     self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child, is_uri, is_variable_name,
 };
+use crate::forge::ForgeSetting;
 
 /// Top-level keys that must be strings and that nothing reads.
 pub const EXECUTABLE_PATHS: [&str; 8] = [
@@ -166,6 +167,7 @@ impl Reader {
                 "show_upstream_issues" => {
                     git.show_upstream_issues = self.notes.boolean(&path, item);
                 }
+                "forge" => git.forge = self.forge(&path, item),
                 _ => self.notes.unknown(&path),
             }
         }
@@ -357,6 +359,15 @@ impl Reader {
             self.notes.warn(path, DiagnosticCode::InvalidValue);
             RunIcon::default()
         })
+    }
+
+    /// `forge`; unset unless it is one of the four words.
+    fn forge(&mut self, path: &str, item: &Item) -> Option<ForgeSetting> {
+        let setting = ForgeSetting::from_word(&self.notes.string(path, item)?);
+        if setting.is_none() {
+            self.notes.warn(path, DiagnosticCode::InvalidValue);
+        }
+        setting
     }
 
     /// `run_mode`; unset unless it is one of the two.

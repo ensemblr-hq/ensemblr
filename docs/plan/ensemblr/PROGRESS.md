@@ -1,6 +1,8 @@
 # Progress
 
-**Resume here (2026-12-02 13:10):** Phase 26 (TSC-419), Linear's "Work on issue" opening Ensemblr, is built on branch `psoldunov/linear-work-on-issue-script` (Workspace `cherubini`): daemon, CLI, app, Settings row, guide. `just check` (macOS) and `just linux-check` pass on 7eacdf4d. Council: three rounds; Claude Opus 5.5 approved (6, 9, 9), GPT-6.2-Sol 6, 7, 8 with two declined nits left (X9 held update lost if a full app queue disconnects; X10 `--socket` to another daemon launches the default app). Left: the by-hand test in Linear on macOS and Linux, then a PR.
+**Resume here (2026-12-11):** Phases 27 (forge seam and pull request latency) and 28 (GitLab) are planned on branch `psoldunov/gitlab-support` (Workspace `assessing-gitlab-glab`), with ADRs 0239 to 0242 and the glossary's Forges section. The implementation briefs are in that Workspace's `.context/gitlab/work-packages.md`: package 1 (phase 27) goes first and alone, then packages 2 to 5 (phase 28) in parallel child worktrees. Next: create the two Linear sub-issues of TSC-312, then start package 1.
+
+**Before that (2026-12-02 13:10):** Phase 26 (TSC-419), Linear's "Work on issue" opening Ensemblr, is built on branch `psoldunov/linear-work-on-issue-script` (Workspace `cherubini`): daemon, CLI, app, Settings row, guide. `just check` (macOS) and `just linux-check` pass on 7eacdf4d. Council: three rounds; Claude Opus 5.5 approved (6, 9, 9), GPT-6.2-Sol 6, 7, 8 with two declined nits left (X9 held update lost if a full app queue disconnects; X10 `--socket` to another daemon launches the default app). Left: the by-hand test in Linear on macOS and Linux, then a PR.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -72,6 +74,8 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 22 | Harness activity, background work and the goal | TSC-412 | In review | ADR 0210; built, council loop at round 4, `just check`, `just bench` and the PR to follow |
 | 23 | Harness errors, native screens with a way out | TSC-413 | In Review | ADR 0211; built (Codex non-UI, Claude UI); council code 5 rounds, design 4; macOS gates green; merged at the user's request once CI passes |
 | 25 | The apps update themselves, and Ensemblr 0.2 updates into Ensemblr | TSC-407 | In Review | ADR 0218–0224. Built and reviewed. The Linux and macOS signoffs, the PR and the draft release are next. Folds in TSC-333. |
+| 27 | The forge seam, and pull request status without the wait | to be created | Todo | ADR 0239–0241; work package 1, alone |
+| 28 | GitLab, at parity with GitHub | to be created | Todo | ADR 0242; work packages 2–5 in parallel after 27 |
 
 ## Blockers
 
@@ -107,6 +111,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-12-11 · Phases 27 and 28 (plan) · mapped the GitHub integration file by file and `glab`'s equivalents; wrote phase 27 (forge seam, the login shell's forge variables, faster pull request status) and phase 28 (GitLab through `glab`), ADRs 0239 to 0242, the glossary's Forges section and the user's decisions in `ASSUMPTIONS.md`; docs only, no build run
 
 - 2026-11-29 05:45 · Phase 24 (TSC-414) · second layout pass (a7a7cd24): seven layout fixes and eleven shortened strings, English renders byte-identical; council rounds 3 to 5 fixed (5fa47c45, 2fdbe089, 40302d2d, 6f2654e9). `just check` green on macOS at 40302d2d (9,694 tests). Not run: a Linux build, `just bench`, `just mac-signoff`.
 - 2026-11-29 03:30 · Phase 24 (TSC-414) · built: `ensemblr-lang` (languages, Fluent catalogues, the catalogue test and checker), both apps' Language settings applied live, ~5,100 messages per language in eleven languages, translations by Claude Sonnet 5.5 and GPT-6.2-Sol each reviewed by the other provider (GPT-6.2-Astra, Claude Opus 5.5), Linux UI font from the desktop with Inter behind it, snapshot runs per language and a first layout pass, council rounds 1 and 2 (6/10 and 6/10, then 8/10 and 7/10) fixed.

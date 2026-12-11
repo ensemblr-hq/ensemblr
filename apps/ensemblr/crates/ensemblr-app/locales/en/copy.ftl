@@ -46,6 +46,18 @@ copy-sign-in-body = Pick a sign-in on { $from } and the computer to give it to.
 copy-what = Sign-in
 # Note under the GitHub row.
 copy-github-note = Copies the token gh prints for github.com, which can be a GH_TOKEN set for Ensemblr there. It is never saved on this computer.
+# Note under the GitLab row.
+copy-gitlab-note = Copies the token glab uses for the host below, which can be a GITLAB_TOKEN set for Ensemblr there. It is never saved on this computer.
+# Second note under the GitLab row: browser sign-ins give the other computer no refresh token.
+copy-gitlab-oauth-note = If glab signed in through the browser, that token expires within hours on the other computer, which gets no refresh token. Sign in there with glab auth login to keep it.
+# Third note under the GitLab row: a variable on the other computer wins over the copied token.
+copy-gitlab-environment-note = A GITLAB_TOKEN in the other computer's environment takes precedence over the copied token.
+# The GitLab host field's label. The field starts as gitlab.com.
+copy-gitlab-host = GitLab host
+# Shown under the GitLab host field when it holds no host.
+copy-gitlab-host-missing = Enter a GitLab host, such as gitlab.com.
+# The GitLab sign-in's name in the toast. $host is the host.
+copy-gitlab-named = GitLab ({ $host })
 # Note under the Linear row.
 copy-linear-note = Linear signs each computer in separately: your browser opens here and the other computer gets its own access. Tokens are never copied.
 # An Infisical row. $label names the Infisical sign-in.

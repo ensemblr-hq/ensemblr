@@ -552,8 +552,23 @@ fn a_filter_that_hides_every_issue_is_named_while_the_search_is_empty(cx: &mut T
             "AA".clone_into(&mut dialog.text);
             assert_eq!(
                 dialog.status(cx),
-                crate::strings::create_from::nothing(Tab::Issues, true)
+                crate::strings::create_from::nothing(Tab::Issues, true, None)
             );
         });
+    });
+}
+
+#[gpui::test]
+fn a_remote_alone_does_not_make_a_project_github(cx: &mut TestAppContext) {
+    let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(|_, cx| {
+        let app = dialog.read(cx).app.clone();
+        assert!(
+            app.read(cx)
+                .store()
+                .project(project_id(1))
+                .is_some_and(|p| p.remote.is_some())
+        );
+        assert_eq!(super::forge_of(&app, project_id(1), cx), None);
     });
 }

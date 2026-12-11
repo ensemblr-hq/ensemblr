@@ -247,6 +247,7 @@ fn every_create_from_response_reads_back_as_it_was_written() {
                     state: PullRequestState::Merged,
                     cross_repository: false,
                     updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                    forge: Some(Forge::Github),
                 }],
             },
             Response::Issues {
@@ -256,6 +257,7 @@ fn every_create_from_response_reads_back_as_it_was_written() {
                     url: "https://github.com/octocat/demo/issues/12".to_owned(),
                     closed: true,
                     updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                    forge: None,
                 }],
             },
         ],
@@ -353,6 +355,8 @@ tag_fn! {
         Failure::CloneDestinationExists { .. } => "clone_destination_exists",
         Failure::GhUnavailable => "gh_unavailable",
         Failure::GhFailed { .. } => "gh_failed",
+        Failure::GlabUnavailable => "glab_unavailable",
+        Failure::GlabFailed { .. } => "glab_failed",
         Failure::GitFailed { .. } => "git_failed",
         Failure::BranchNotFound { .. } => "branch_not_found",
         Failure::BranchCheckedOut { .. } => "branch_checked_out",
@@ -410,11 +414,8 @@ tag_fn! {
     }
 }
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the exhaustive fixture is clearest as one list of every protocol failure"
-)]
-fn every_failure_reads_back_as_it_was_written() {
+/// Every failure up to the branch ones survives the wire, each with its own tag.
+fn every_early_failure_reads_back_as_it_was_written() {
     check_all(
         &[
             Failure::InvalidRequest {
@@ -458,10 +459,26 @@ fn every_failure_reads_back_as_it_was_written() {
                 command: GhCommand::PrView,
                 status: Some(1),
             },
+            Failure::GlabUnavailable,
+            Failure::GlabFailed {
+                command: GlabCommand::MergeRequests,
+                status: Some(404),
+            },
             Failure::GitFailed {
                 command: GitCommand::WorktreeAdd,
                 status: None,
             },
+        ],
+        "code",
+        failure_tag,
+    );
+}
+
+#[test]
+/// Every failure from the branch ones on survives the wire, each with its own tag.
+fn every_late_failure_reads_back_as_it_was_written() {
+    check_all(
+        &[
             Failure::BranchNotFound { branch: branch() },
             Failure::BranchCheckedOut {
                 branch: branch(),

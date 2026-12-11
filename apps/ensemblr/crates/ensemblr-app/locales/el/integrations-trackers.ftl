@@ -16,6 +16,9 @@ integrations-trackers-source-linear = Linear
 # The source facet's choices. Case: github.
 # Same as English.
 integrations-trackers-source-github = GitHub
+# The source facet's choices. Case: gitlab.
+# Same as English.
+integrations-trackers-source-gitlab = GitLab
 # The sort's choices. Case: priority.
 integrations-trackers-sort-priority = Προτεραιότητα
 # The sort's choices. Case: updated.
@@ -44,14 +47,26 @@ integrations-trackers-updated-stale = Τελευταία λήψη { $ago }
 integrations-trackers-updated-fresh = Ενημερώθηκε { $ago }
 # One banner: the sources folded, and why they couldn't be read.
 integrations-trackers-banner-sources = { $count } πηγές
-# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
-integrations-trackers-banner-gh-missing = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι εγκατεστημένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
-integrations-trackers-banner-gh-not-authenticated = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι συνδεδεμένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
-integrations-trackers-banner-gh-rate-limited = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το GitHub περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
-# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
-integrations-trackers-banner-gh-failed = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh απέτυχε· το αρχείο καταγραφής του λέει γιατί. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# One banner: the sources folded, and why they couldn't be read. Case: forge-missing. $forge is github or gitlab; gh and glab are the forges' command-line tools and stay as written.
+integrations-trackers-banner-forge-missing = { $forge ->
+    [gitlab] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το glab δεν είναι εγκατεστημένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+   *[other] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι εγκατεστημένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-not-authenticated. $forge is github or gitlab.
+integrations-trackers-banner-forge-not-authenticated = { $forge ->
+    [gitlab] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το glab δεν είναι συνδεδεμένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+   *[other] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι συνδεδεμένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-rate-limited. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-banner-forge-rate-limited = { $forge ->
+    [gitlab] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το GitLab περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+   *[other] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το GitHub περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+}
+# One banner: the sources folded, and why they couldn't be read. Case: forge-failed. $forge is github or gitlab.
+integrations-trackers-banner-forge-failed = { $forge ->
+    [gitlab] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το glab απέτυχε και το αρχείο καταγραφής του λέει γιατί. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+   *[other] Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh απέτυχε και το αρχείο καταγραφής του λέει γιατί. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+}
 # One banner: the sources folded, and why they couldn't be read. Case: linear.
 integrations-trackers-banner-linear = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το Linear δεν απάντησε. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
 # A priority's name, Linear's scale.
@@ -65,13 +80,16 @@ integrations-trackers-priority-low = Χαμηλή
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Χωρίς προτεραιότητα
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Δεν υπάρχουν ακόμη ζητήματα. Συνδέστε το Linear στις Ρυθμίσεις ή προσθέστε ένα αποθετήριο GitHub.
+integrations-trackers-no-trackers = Δεν υπάρχουν ακόμη ζητήματα. Συνδέστε το Linear στις Ρυθμίσεις ή προσθέστε ένα αποθετήριο GitHub ή GitLab.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
 integrations-trackers-open-in-linear = Άνοιγμα στο Linear
-# The card menu's.
-integrations-trackers-open-in-github = Άνοιγμα στο GitHub
+# The card menu's. $forge is github or gitlab; GitHub and GitLab are product names.
+integrations-trackers-open-in-forge = { $forge ->
+    [gitlab] Άνοιγμα στο GitLab
+   *[other] Άνοιγμα στο GitHub
+}
 # The card menu's.
 integrations-trackers-create-workspace = Δημιουργία χώρου εργασίας από ζήτημα…
 # The card menu's.

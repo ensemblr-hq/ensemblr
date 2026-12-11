@@ -171,12 +171,12 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Tells the checks whether the GitHub step shows, which is what makes
+    /// Tells the checks whether the forge step shows, which is what makes
     /// git's check run again by itself.
     fn sync_git_poll(&self, cx: &mut Context<'_, Self>) {
-        let on = self.wizard.step == Step::Github;
+        let on = self.wizard.step == Step::Forge;
         self.setup
-            .update(cx, |setup, cx| setup.set_wizard_on_github(on, cx));
+            .update(cx, |setup, cx| setup.set_wizard_on_forge(on, cx));
     }
 
     /// Shows the wizard as the start does, for the tests that have no
@@ -189,6 +189,16 @@ impl Onboarding {
     /// Shows the wizard again, from Settings and Help; it undoes nothing.
     pub(crate) fn rerun(&mut self, cx: &mut Context<'_, Self>) {
         self.show(true, cx);
+    }
+
+    /// Opens `forge`'s quiet rows on the forge step.
+    pub(crate) fn open_forge(
+        &mut self,
+        forge: ensemblr_core::forge::Forge,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.wizard.open_forge(forge);
+        cx.notify();
     }
 
     /// Picks how to start, on Welcome; `None` decides later.

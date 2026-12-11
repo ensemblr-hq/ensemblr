@@ -11,7 +11,7 @@ use ensemblr_protocol::{NewComment, Request, ReviewRequest};
 
 use super::{add, list, resolve};
 use crate::ops;
-use crate::review::github::fixture::World;
+use crate::review::forge::fixture::World;
 
 fn new(line: Option<u32>, body: &str) -> NewComment {
     NewComment {
@@ -92,7 +92,7 @@ async fn the_list_leaves_githubs_threads_out_unless_asked() {
         "threads-7.json",
         r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"isOutdated":false,"path":"README.md","line":1,"originalLine":1,"diffSide":"RIGHT","comments":{"nodes":[{"author":{"login":"hubot"},"body":"Nice.","url":"https://github.com/octocat/demo/pull/7#discussion_r1","createdAt":"2026-10-20T09:12:44Z"}]}}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}"#,
     );
-    crate::review::github::refresh(shared, workspace, false)
+    crate::review::forge::refresh(shared, workspace, false)
         .await
         .unwrap();
     add(

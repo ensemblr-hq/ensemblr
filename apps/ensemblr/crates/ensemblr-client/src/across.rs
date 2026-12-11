@@ -205,7 +205,7 @@ pub async fn copy_infisical(
 ///
 /// [`AcrossError::Client`] when either Environment fails.
 pub async fn copy_gh(from: &Client, to: &Client) -> Result<(), AcrossError> {
-    let SignInExport::Gh { token } = from.export_sign_in(SignInRef::Gh).await? else {
+    let SignInExport::Gh { token, .. } = from.export_sign_in(SignInRef::Gh).await? else {
         return Err(ClientError::Unexpected.into());
     };
     to.import_gh_token(token).await?;

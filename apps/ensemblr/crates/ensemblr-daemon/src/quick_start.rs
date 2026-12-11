@@ -287,7 +287,7 @@ fn repository_name(name: &str) -> Result<&str, Failure> {
 }
 
 /// A new Project named `name` in `parent`, or `<root>/repos/`, published
-/// under `owner` where `gh` can → `ProjectCreated`.
+/// under `owner` on `target` (GitHub when absent) → `ProjectCreated`.
 ///
 /// # Errors
 ///
@@ -298,6 +298,7 @@ pub(crate) async fn create(
     name: String,
     parent: Option<PathBuf>,
     owner: Option<String>,
+    target: Option<ensemblr_protocol::settings::ForgeTarget>,
 ) -> Result<Response, Failure> {
     let name = repository_name(&name)?;
     let parent = parent.unwrap_or_else(|| shared.config.places.repos());
@@ -317,15 +318,33 @@ pub(crate) async fn create(
     }
     make_folder(&parent, &destination)?;
     if let Err(error) = initialize(&shared.config, &destination).await {
-        // The folder is new, made just now by this request (`create_dir`
-        // fails on one that exists): nothing of the user's is in it.
         let _gone = std::fs::remove_dir_all(&destination);
         return Err(error);
     }
     let mut notices = Vec::new();
     if let Some(owner) = owner {
-        match publish(&shared.config, &destination, &owner, name).await {
-            Ok(()) => remember(shared, &owner),
+        let gitlab = target
+            .as_ref()
+            .filter(|target| target.forge == ensemblr_core::forge::Forge::Gitlab);
+        let published = match gitlab {
+            Some(target) => publish_gitlab(shared, &destination, &target.host, &owner, name).await,
+            None => publish(&shared.config, &destination, &owner, name).await,
+        };
+        match published {
+            Ok(()) => {
+                if let Some(target) = gitlab {
+                    let key = format!("glab.{}.last_owner", target.host);
+                    if let Err(error) = shared
+                        .state
+                        .store()
+                        .local(|sql| store::put_local_setting(sql, &key, Some(&owner)))
+                    {
+                        tracing::warn!(%error, "couldn't keep the last GitLab owner");
+                    }
+                } else {
+                    remember(shared, &owner);
+                }
+            }
             Err(reason) => {
                 notices.push(Notice::Settings(SettingsNotice::PublishSkipped { reason }));
             }
@@ -382,8 +401,8 @@ async fn initialize(config: &Config, destination: &Path) -> Result<(), Failure> 
     Ok(())
 }
 
-/// `gh repo create <owner>/<name> --private --source . --push`, or why
-/// not.
+/// Publishes `destination` as the private GitHub repository `owner`/`name` using
+/// `config`; returns success or the classified creation or push failure.
 async fn publish(
     config: &Config,
     destination: &Path,
@@ -433,6 +452,451 @@ fn remember(shared: &Shared, owner: &str) {
     if let Err(error) = kept {
         tracing::warn!(%error, "couldn't keep the last GitHub owner");
     }
+}
+
+/// Reads JSON from `host` and `path`, returning a typed API failure on rejection.
+pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
+    shared: &Shared,
+    host: &str,
+    path: &str,
+) -> Result<T, Failure> {
+    let parsed =
+        url::Url::parse(&format!("https://{host}/")).map_err(|_| Failure::InvalidRequest {
+            field: "host".to_owned(),
+        })?;
+    if parsed.host_str() != Some(host)
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.path() != "/"
+    {
+        return Err(Failure::InvalidRequest {
+            field: "host".to_owned(),
+        });
+    }
+    let answer = crate::glab::api(&shared.config, host, "GET", path, &[], None).await?;
+    if !answer.ok() {
+        return Err(Failure::GlabFailed {
+            command: ensemblr_protocol::GlabCommand::Api,
+            status: Some(i32::from(answer.status)),
+        });
+    }
+    serde_json::from_slice(&answer.body).map_err(|_| Failure::GlabFailed {
+        command: ensemblr_protocol::GlabCommand::Api,
+        status: Some(0),
+    })
+}
+
+/// Reads `key` of a JSON object as a string.
+///
+/// # Arguments
+///
+/// * `value` - The JSON value to read from.
+/// * `key` - The object key.
+///
+/// # Returns
+///
+/// The string, or `None` when the key is missing or not a string.
+fn str_field<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(serde_json::Value::as_str)
+}
+
+/// Finds the display name GitLab gives the user's own namespace.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state.
+/// * `host` - The GitLab host.
+/// * `username` - The user's path.
+///
+/// # Returns
+///
+/// The namespace name, or `None` when no namespace carries one.
+async fn user_namespace_name(
+    shared: &Arc<Shared>,
+    host: &str,
+    username: &str,
+) -> Result<Option<String>, Failure> {
+    let mut found = None;
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let namespaces: Vec<serde_json::Value> = gitlab_json(
+            shared,
+            host,
+            &format!("namespaces?per_page={PAGE}&page={page}"),
+        )
+        .await?;
+        let short = namespaces.len() < PAGE;
+        for namespace in &namespaces {
+            if str_field(namespace, "kind") == Some("user")
+                && str_field(namespace, "full_path") == Some(username)
+                && let Some(name) = str_field(namespace, "name")
+            {
+                found = Some(name.to_owned());
+            }
+        }
+        if short {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// Decides whether a member of `group` at access `level` may create projects
+/// there. `noone` blocks everyone but admins, which GitLab refuses to Owners.
+///
+/// # Arguments
+///
+/// * `level` - The user's access level in the group: 30, 40 or 50.
+/// * `group` - The group's entry of the group list, which carries
+///   `project_creation_level`.
+///
+/// # Returns
+///
+/// `Some(OwnersOnly)` when `level` is below what the group requires.
+fn creation_block(level: u64, group: &serde_json::Value) -> Option<OwnerBlock> {
+    let required = match str_field(group, "project_creation_level") {
+        Some("developer") => 30,
+        Some("maintainer") => 40,
+        Some("owner") => 50,
+        _ => u64::MAX,
+    };
+    (level < required).then_some(OwnerBlock::OwnersOnly)
+}
+
+/// The paths of the groups where the user has at least access `level`, from
+/// `groups?min_access_level=<level>`.
+///
+/// # Errors
+///
+/// What [`gitlab_json`] returns.
+async fn group_paths(
+    shared: &Arc<Shared>,
+    host: &str,
+    level: u32,
+) -> Result<std::collections::HashSet<String>, Failure> {
+    let mut paths = std::collections::HashSet::new();
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let groups: Vec<serde_json::Value> = gitlab_json(
+            shared,
+            host,
+            &format!(
+                "groups?min_access_level={level}&all_available=false&per_page={PAGE}&page={page}"
+            ),
+        )
+        .await?;
+        let short = groups.len() < PAGE;
+        paths.extend(
+            groups
+                .iter()
+                .filter_map(|group| str_field(group, "full_path").map(str::to_owned)),
+        );
+        if short {
+            break;
+        }
+    }
+    Ok(paths)
+}
+
+/// Builds the owner entry for one group.
+///
+/// # Arguments
+///
+/// * `group` - One entry of the user's group list.
+/// * `level` - The user's access level in it.
+///
+/// # Returns
+///
+/// The group as a `ForgeOwner`, blocked when its creation level is above `level`.
+fn group_owner(
+    group: &serde_json::Value,
+    level: u64,
+) -> Result<ensemblr_protocol::settings::ForgeOwner, Failure> {
+    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+    let path = str_field(group, "full_path").ok_or(Failure::Internal)?;
+    Ok(ForgeOwner {
+        name: str_field(group, "name").unwrap_or(path).to_owned(),
+        path: path.to_owned(),
+        kind: ForgeOwnerKind::Group,
+        blocked: creation_block(level, group),
+    })
+}
+
+/// Lists the groups where the user is at least a developer, as owners. The
+/// user's level in each comes from two more lists (maintainer and above,
+/// owner), not a call per group.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state.
+/// * `host` - The GitLab host.
+///
+/// # Returns
+///
+/// One `ForgeOwner` per group, in listing order.
+async fn group_owners(
+    shared: &Arc<Shared>,
+    host: &str,
+) -> Result<Vec<ensemblr_protocol::settings::ForgeOwner>, Failure> {
+    let maintainers = group_paths(shared, host, 40).await?;
+    let owners = group_paths(shared, host, 50).await?;
+    let level_of = |group: &serde_json::Value| {
+        let path = str_field(group, "full_path").unwrap_or_default();
+        if owners.contains(path) {
+            50
+        } else if maintainers.contains(path) {
+            40
+        } else {
+            30
+        }
+    };
+    let mut found = Vec::new();
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let groups: Vec<serde_json::Value> = gitlab_json(
+            shared,
+            host,
+            &format!("groups?min_access_level=30&all_available=false&per_page={PAGE}&page={page}"),
+        )
+        .await?;
+        let short = groups.len() < PAGE;
+        for group in &groups {
+            found.push(group_owner(group, level_of(group))?);
+        }
+        if short {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// GitHub's owners in the forge-neutral shape → `ForgeOwners`: the user,
+/// then each organization, named by their login.
+///
+/// # Errors
+///
+/// What [`owners`] returns.
+pub(crate) async fn github_forge_owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
+    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+    match owners(shared).await? {
+        Response::Settings(SettingsResponse::GhOwners { owners, last }) => {
+            let owners = owners
+                .into_iter()
+                .map(|owner| ForgeOwner {
+                    name: owner.login.clone(),
+                    path: owner.login,
+                    kind: match owner.kind {
+                        OwnerKind::User => ForgeOwnerKind::User,
+                        OwnerKind::Organization => ForgeOwnerKind::Group,
+                    },
+                    blocked: owner.blocked,
+                })
+                .collect();
+            Ok(Response::Settings(SettingsResponse::ForgeOwners {
+                owners,
+                last,
+            }))
+        }
+        other => Ok(other),
+    }
+}
+
+/// GitHub's repositories in the forge-neutral shape → `ForgeRepositories`.
+/// GitHub has no `internal` repositories here: a private one is `Private`.
+///
+/// # Errors
+///
+/// What [`repositories`] returns.
+pub(crate) async fn github_forge_repositories(
+    shared: &Arc<Shared>,
+    owner: Option<String>,
+) -> Result<Response, Failure> {
+    use ensemblr_protocol::settings::{ForgeRepoInfo, ForgeVisibility};
+    match repositories(shared, owner).await? {
+        Response::Settings(SettingsResponse::GhRepositories { repositories }) => {
+            let repositories = repositories
+                .into_iter()
+                .map(|repo| ForgeRepoInfo {
+                    path: repo.name_with_owner,
+                    description: repo.description,
+                    visibility: if repo.private {
+                        ForgeVisibility::Private
+                    } else {
+                        ForgeVisibility::Public
+                    },
+                    updated_at: repo.updated_at,
+                })
+                .collect();
+            Ok(Response::Settings(SettingsResponse::ForgeRepositories {
+                repositories,
+            }))
+        }
+        other => Ok(other),
+    }
+}
+
+/// Lists creation namespaces on `host`, returning the user and groups with their permission blocks.
+pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<Response, Failure> {
+    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+    let user: serde_json::Value = gitlab_json(shared, &host, "user").await?;
+    let username = str_field(&user, "username")
+        .ok_or(Failure::Internal)?
+        .to_owned();
+    let name = match user_namespace_name(shared, &host, &username).await? {
+        Some(name) => name,
+        None => str_field(&user, "name").unwrap_or(&username).to_owned(),
+    };
+    let mut owners = vec![ForgeOwner {
+        path: username,
+        name,
+        kind: ForgeOwnerKind::User,
+        blocked: None,
+    }];
+    owners.extend(group_owners(shared, &host).await?);
+    let key = format!("glab.{host}.last_owner");
+    let last = shared
+        .state
+        .store()
+        .read(|sql| store::local_setting(sql, &key))
+        .map_err(|_| Failure::Internal)?
+        .filter(|last| owners.iter().any(|owner| owner.path == *last));
+    Ok(Response::Settings(SettingsResponse::ForgeOwners {
+        owners,
+        last,
+    }))
+}
+
+/// Lists visible projects on `host`, optionally restricted to the namespace `owner`.
+pub(crate) async fn forge_repositories(
+    shared: &Arc<Shared>,
+    host: String,
+    owner: Option<String>,
+) -> Result<Response, Failure> {
+    use ensemblr_protocol::settings::{ForgeRepoInfo, ForgeVisibility};
+    let mut repositories = Vec::new();
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let listed: Vec<serde_json::Value> = gitlab_json(shared, &host, &format!("projects?membership=true&order_by=last_activity_at&sort=desc&per_page={PAGE}&page={page}")).await?;
+        let short = listed.len() < PAGE;
+        repositories.extend(listed.into_iter().filter_map(|project| {
+            let path = str_field(&project, "path_with_namespace")?;
+            if owner.as_ref().is_some_and(|owner| {
+                path.rsplit_once('/')
+                    .is_none_or(|(namespace, _)| namespace != owner)
+            }) {
+                return None;
+            }
+            Some(ForgeRepoInfo {
+                path: path.to_owned(),
+                description: described(str_field(&project, "description").map(str::to_owned)),
+                visibility: match str_field(&project, "visibility") {
+                    Some("public") => ForgeVisibility::Public,
+                    Some("internal") => ForgeVisibility::Internal,
+                    _ => ForgeVisibility::Private,
+                },
+                updated_at: str_field(&project, "last_activity_at").map(str::to_owned),
+            })
+        }));
+        if short {
+            break;
+        }
+    }
+    Ok(Response::Settings(SettingsResponse::ForgeRepositories {
+        repositories,
+    }))
+}
+
+/// Uses `shared` to create the private GitLab repository `owner`/`name` on `host`,
+/// then pushes `destination`'s initial commit. Returns success or a publish failure.
+async fn publish_gitlab(
+    shared: &Shared,
+    destination: &Path,
+    host: &str,
+    owner: &str,
+    name: &str,
+) -> Result<(), PublishProblem> {
+    let search =
+        url::form_urlencoded::byte_serialize(owner.rsplit('/').next().unwrap_or(owner).as_bytes())
+            .collect::<String>();
+    let mut namespace = None;
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let namespaces: Vec<serde_json::Value> = gitlab_json(
+            shared,
+            host,
+            &format!("namespaces?search={search}&per_page={PAGE}&page={page}"),
+        )
+        .await
+        .map_err(|error| {
+            if matches!(error, Failure::GlabUnavailable) {
+                PublishProblem::GlabMissing
+            } else {
+                PublishProblem::GlabFailed
+            }
+        })?;
+        let short = namespaces.len() < PAGE;
+        namespace = namespaces
+            .iter()
+            .find(|namespace| str_field(namespace, "full_path") == Some(owner))
+            .and_then(|namespace| namespace.get("id").and_then(serde_json::Value::as_u64))
+            .or(namespace);
+        if namespace.is_some() || short {
+            break;
+        }
+    }
+    let namespace = namespace.ok_or(PublishProblem::OwnerRefused)?.to_string();
+    let answer = crate::glab::api(
+        &shared.config,
+        host,
+        "POST",
+        "projects",
+        &[
+            ("name", name),
+            ("path", name),
+            ("namespace_id", &namespace),
+            ("visibility", "private"),
+            ("initialize_with_readme", "false"),
+        ],
+        None,
+    )
+    .await
+    .map_err(|_| PublishProblem::GlabFailed)?;
+    if !answer.ok() {
+        return Err(if answer.status == 403 {
+            PublishProblem::OwnerRefused
+        } else {
+            PublishProblem::GlabFailed
+        });
+    }
+    let project: serde_json::Value =
+        serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::GlabFailed)?;
+    let mut command = spawn::command(&shared.config, &shared.config.glab);
+    crate::glab::scope_tokens(&shared.config, &mut command, Some(host));
+    command.args(["config", "get", "git_protocol", "--host", host]);
+    let https = tokio::time::timeout(std::time::Duration::from_secs(45), command.output())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|output| output.status.success())
+        .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "https");
+    let remote = str_field(
+        &project,
+        if https {
+            "http_url_to_repo"
+        } else {
+            "ssh_url_to_repo"
+        },
+    )
+    .ok_or(PublishProblem::GlabFailed)?;
+    for args in [
+        vec!["remote", "add", "origin", remote],
+        vec!["push", "--set-upstream", "origin", "HEAD"],
+    ] {
+        let output = cli::git(&shared.config, destination, &[])
+            .args(args)
+            .output()
+            .await
+            .map_err(|_| PublishProblem::GlabFailed)?;
+        if !output.status.success() {
+            return Err(PublishProblem::GlabFailed);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

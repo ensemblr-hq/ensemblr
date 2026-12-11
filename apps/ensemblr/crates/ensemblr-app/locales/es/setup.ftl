@@ -9,8 +9,14 @@ setup-name-shell = Shell de inicio de sesión
 setup-name-keyring = Llavero
 # Same as English.
 setup-name-git = Git
-setup-name-gh-installed = CLI de GitHub
-setup-name-gh-signed-in = Inicio de sesión en GitHub
+setup-name-forge-installed = { $forge ->
+    [gitlab] CLI de GitLab
+   *[other] CLI de GitHub
+}
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] Inicio de sesión en GitLab
+   *[other] Inicio de sesión en GitHub
+}
 # Same as English.
 setup-name-linear = Linear
 
@@ -33,6 +39,7 @@ setup-word-keyring-unavailable = Sin respuesta
 setup-word-keyring-fallback = Guardado en un archivo
 setup-word-not-installed = Sin instalar
 setup-word-git-old = Demasiado antigua para árboles de trabajo
+setup-word-too-old = Demasiado antigua
 setup-word-not-signed-in = Sin sesión iniciada
 setup-word-not-connected = No conectado
 setup-word-linear-reconnect = Hay que volver a iniciar sesión
@@ -67,7 +74,11 @@ setup-passed-root = Ensemblr puede guardar aquí sus clones y espacios de trabaj
 setup-passed-shell = Todos los agentes reciben el PATH de tu shell de inicio de sesión.
 setup-passed-keyring = Los secretos se guardan en el llavero del sistema.
 setup-passed-installed = Instalado.
-setup-passed-gh-signed-in = Sesión iniciada en github.com.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] Sesión iniciada en GitLab.
+   *[other] Sesión iniciada en github.com.
+}
 setup-passed-harness = Instalado y con sesión iniciada.
 setup-passed-linear = Conectado.
 
@@ -90,8 +101,20 @@ setup-problem-keyring-fallback = Los secretos se guardan en un archivo de Ensemb
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } es anterior a { $major }.{ $minor }. Los árboles de trabajo secundarios no se pueden fusionar con la raíz.
 setup-problem-git-missing = Git no está instalado. Ensemblr lo necesita para los espacios de trabajo.
-setup-problem-gh-missing = La CLI de GitHub no está instalada. Es necesaria para usar pull requests.
-setup-problem-gh-signed-out = La CLI de GitHub no tiene una sesión iniciada. Inicia sesión para usar pull requests.
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] La CLI de GitLab, glab, no está instalada. Es necesaria para usar solicitudes de fusión.
+   *[other] La CLI de GitHub no está instalada. Es necesaria para usar pull requests.
+}
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] La CLI de GitLab no tiene una sesión iniciada. Inicia sesión para usar solicitudes de fusión.
+   *[other] La CLI de GitHub no tiene una sesión iniciada. Inicia sesión para usar pull requests.
+}
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = La CLI de GitLab no tiene una sesión iniciada en { $hosts }. Las solicitudes de fusión de allí no funcionarán hasta que la tenga.
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab es anterior a { $minimum }, la primera versión con la que Ensemblr puede leer quién tiene la sesión iniciada. Actualízala con Homebrew o desde la página de instalación de GitLab.
 setup-problem-linear-not-connected = No hay ninguna cuenta de Linear conectada.
 setup-problem-linear-reconnect = { $count ->
     [one] Hay que volver a conectar { $count } cuenta de Linear.
@@ -143,6 +166,15 @@ setup-run-then-check = Ejecuta esto en una terminal y elige «Volver a comprobar
 setup-fact-version = Versión { $version }
 # A fact under a check: the account a tool is signed in as.
 setup-fact-account = Sesión iniciada como { $account }
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $user } en { $host }
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+# Same as English.
+setup-fact-host = { $host }
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }, de { $variable }
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $user } en { $host }, de { $variable }
 
 # A size in bytes; $value is a whole number.
 # Same as English.
@@ -177,14 +209,6 @@ setup-show-in-folder = Mostrar en carpeta
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = Clonar repositorio de GitHub
-# The label above its filter.
-setup-repository-url = URL del repositorio
-# Its filter's placeholder.
-setup-github-filter = Buscar repositorios o pegar URL
-# The label above its list.
-setup-recent = Repositorios recientes
 # Its Location row.
 setup-location = Ubicación
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -199,12 +223,8 @@ setup-cloning = Clonando…
 setup-clone-goes-on = Clonación en curso. El primer espacio de trabajo se abrirá cuando termine.
 # Create project closed while the Project is made.
 setup-create-goes-on = Creación del proyecto en curso. El primer espacio de trabajo se abrirá cuando esté listo.
-# While the repository list loads.
-setup-loading = Consultando tus repositorios en GitHub…
 # Recent repos while the daemon is away.
 setup-recent-offline = Tus repositorios aparecerán aquí cuando Ensemblr vuelva a conectarse.
-# When the filter leaves nothing.
-setup-no-repositories = No hay repositorios que coincidan. Pega owner/name o una URL para clonarlo.
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = Clonar { $repository }
 # The pill of a private repository. Keep it short.
@@ -220,14 +240,8 @@ setup-name = Nombre del proyecto
 setup-name-placeholder = mi-proyecto-nuevo
 # Its parent folder row.
 setup-parent = Carpeta superior
-# Its owner picker's label.
-setup-owner = Propietario en GitHub
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = Consultando tus cuentas de GitHub…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = Elige el equipo donde se guardará el proyecto
-# The owner picker's note when there is no owner to choose.
-setup-local-only = Se queda en este equipo porque no has iniciado sesión en GitHub.
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = Se queda en este equipo: { $why }
 # Its confirm button. Keep it short.

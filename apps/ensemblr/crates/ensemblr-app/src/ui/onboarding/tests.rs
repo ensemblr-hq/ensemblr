@@ -79,9 +79,9 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
         assert_eq!(onboarding.wizard().step, Step::Harness);
         onboarding.set_report(codex_only(), cx);
         onboarding.proceed(cx);
-        assert_eq!(onboarding.wizard().step, Step::Github);
+        assert_eq!(onboarding.wizard().step, Step::Forge);
         onboarding.proceed(cx);
-        assert_eq!(onboarding.wizard().step, Step::Github);
+        assert_eq!(onboarding.wizard().step, Step::Forge);
         onboarding.defer(cx);
         onboarding.proceed(cx);
         assert_eq!(onboarding.wizard().step, Step::Ready);

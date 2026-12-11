@@ -1,6 +1,9 @@
 ## Create from…'s words, and the Project header menu's that open it and its neighbours.
 # A tab's name. Case: pull-requests.
-create_from-tab-pull-requests = Pull Requests
+create_from-tab-pull-requests = { $forge ->
+    [gitlab] Merge-Requests
+   *[other] Pull Requests
+}
 # A tab's name. Case: branches.
 # Same as English.
 create_from-tab-branches = Branches
@@ -16,9 +19,15 @@ create_from-search-issues = Nach Vorgangs-ID oder Titel suchen
 # The list while the daemon is asked.
 create_from-loading = Lädt…
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests = Keine Pull Requests gefunden.
+create_from-nothing-pull-requests = { $forge ->
+    [gitlab] Keine Merge-Requests gefunden.
+   *[other] Keine Pull Requests gefunden.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
-create_from-nothing-pull-requests-2 = Keine offenen Pull Requests.
+create_from-nothing-pull-requests-2 = { $forge ->
+    [gitlab] Keine offenen Merge-Requests.
+   *[other] Keine offenen Pull Requests.
+}
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches = Keine Branches gefunden.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
@@ -29,8 +38,8 @@ create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearb
 create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung. Bereits begonnene Vorgänge findest du in der Linear-Ansicht.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Keine Vorgänge passen zu den Filtern.
-# The Pull requests tab of a Project with no GitHub remote.
-create_from-not-on-github = Dieses Projekt hat kein GitHub-Remote, daher gibt es hier keine Pull Requests.
+# The Pull requests tab of a Project with no GitHub or GitLab remote.
+create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-linear-projects = Alle Linear-Projekte
 # The destination Project button's tooltip.
@@ -40,7 +49,7 @@ create_from-create = Erstellen
 # The button that takes a branch over, its pull request with it.
 create_from-continue = Fortfahren
 # See [`CONTINUE`].
-create_from-continue-tip = Direkt auf diesem Branch arbeiten. Sein Pull Request bleibt beim Workspace.
+create_from-continue-tip = Direkt auf diesem Branch arbeiten. Sein Pull- oder Merge-Request bleibt beim Workspace.
 # The button that opens the Workspace that has the branch.
 create_from-open = Öffnen
 # The button that cuts a new branch from the row's tip.

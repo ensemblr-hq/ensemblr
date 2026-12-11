@@ -7,7 +7,7 @@ agent-modes-afk = 離開模式
 # What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
 agent-modes-plan-does = 讀取資料並擬定計畫。你核准後才會寫入。
 # What AFK does.
-agent-modes-afk-does = 自動作業，不會詢問你。會開啟拉取請求，但不會合併。
+agent-modes-afk-does = 自動作業，不會詢問你。會開啟拉取請求或合併請求，但不會合併。
 # The review bar while a plan waits.
 agent-modes-plan-ready-titled = 計畫等待審查 · { $title }
 # Why the draft can't be sent while a plan waits, and what happens to it.

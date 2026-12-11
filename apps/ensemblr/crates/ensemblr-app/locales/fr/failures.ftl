@@ -57,7 +57,7 @@ failures-workspace-busy = Cet espace de travail est occupé par autre chose. Ré
 failures-no-live-workspace = Cet espace de travail n'a pas de worktree.
 failures-already-archived = Cet espace de travail est déjà archivé.
 failures-not-archived = Cet espace de travail n'est pas archivé.
-failures-not-merged = La PR de cet espace de travail n'a pas été fusionnée, il n'y a donc rien à poursuivre.
+failures-not-merged = La pull request ou demande de fusion de cet espace de travail n'a pas été fusionnée, il n'y a donc rien à poursuivre.
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Poursuivre écraserait des modifications non commitées dans { $files }. Commitez-les ou abandonnez-les, puis poursuivez à nouveau.
 failures-capture-failed = Le travail de l'espace de travail n'a pas pu être conservé, rien n'a donc été supprimé.
@@ -81,10 +81,19 @@ failures-not-repository-root = Ouvrez plutôt la racine du checkout : { $root }
 failures-path-exists = { $path } existe déjà.
 failures-settings-unparseable = { $path } n'est pas analysable.
 failures-forbidden-place = { $path } appartient à Ensemblr 0.2 ou à Concierge.
+# Toast: git, GitHub, branches and names.
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-unavailable = { $forge ->
+    [gitlab] La CLI GitLab, glab, n'est pas installée ou n'est pas connectée.
+   *[other] La CLI GitHub, gh, n'est pas installée ou n'est pas connectée.
+}
+# $forge is the forge whose CLI failed: github, gitlab or other.
+failures-forge-cli-failed = { $forge ->
+    [gitlab] La CLI GitLab a échoué. Exécutez glab auth status pour voir pourquoi.
+   *[other] La CLI GitHub a échoué. Exécutez gh auth status pour voir pourquoi.
+}
 
 # Toast: git, GitHub, branches and names.
-failures-gh-unavailable = La CLI GitHub, gh, n'est pas installée ou n'est pas connectée.
-failures-gh-failed = La CLI GitHub a échoué. Exécutez gh auth status pour voir pourquoi.
 failures-git-failed = git a échoué. Le journal du daemon contient sa sortie.
 failures-branch-not-found = La branche { $branch } n'existe pas.
 failures-branch-checked-out-workspace = { $branch } est extraite dans un autre espace de travail.
@@ -94,8 +103,8 @@ failures-branch-exists = Une branche { $branch } existe déjà.
 failures-branch-pinned = { $branch } n'a pas été créée par cet espace de travail, elle garde donc son nom.
 failures-invalid-branch-name = { $branch } n'est pas un nom de branche valide.
 failures-base-branch-missing = Le projet n'a pas de branche de base de départ.
-failures-pull-request-not-found = La pull request n° { $number } n'existe pas.
-failures-pull-request-from-fork = La pull request n° { $number } vient d'un fork, qu'un espace de travail ne peut pas adopter.
+failures-pull-request-not-found = La pull request ou demande de fusion n° { $number } n'existe pas.
+failures-pull-request-from-fork = La pull request ou demande de fusion n° { $number } vient d'un fork, qu'un espace de travail ne peut pas adopter.
 failures-issue-not-found = Le ticket n° { $number } n'existe pas.
 failures-not-nameable = Vous avez nommé cet espace de travail, les agents laissent donc son nom tranquille.
 

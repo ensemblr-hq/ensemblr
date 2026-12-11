@@ -1,0 +1,108 @@
+#!/bin/sh
+# A stand-in for `glab` in the daemon's tests, keeping its state in the
+# `glab` folder beside the one it is in, as `fake-gh` does: `log` gets each
+# call's arguments and `env` the NAMES, never the values, of the forge
+# variables (ADR 0240) the last call had set. `version` prints a version,
+# `auth status` prints `auth-status.json` (or fails like a signed-out glab)
+# and `api` answers like `gh`'s fake, see `fake_api` below. Anything else
+# goes to `more` in the same folder, if a test put one there.
+state="$(cd "$(dirname "$0")/.." && pwd)/glab"
+printf '%s\n' "$*" >> "$state/log"
+: > "$state/env"
+printf '%s\n' "${GITLAB_HOST-}" > "$state/clone-host"
+for name in GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST \
+    GH_CONFIG_DIR GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN GITLAB_HOST GITLAB_URI \
+    GL_HOST GITLAB_API_HOST GITLAB_API_PROTOCOL GLAB_CONFIG_DIR; do
+    if printenv "$name" > /dev/null 2>&1; then printf '%s\n' "$name" >> "$state/env"; fi
+done
+# `api --include [--method M] [-H 'If-None-Match: X'] <path>` answers from
+# `api/<METHOD>/<path>.json`, the path without its query string and with `/`
+# as `_`: `.status` (default 200), `.etag` (sent as `ETag`; a request whose
+# If-None-Match equals it gets an empty 304) and `.headers` (more header
+# lines). `<path>.min<N>` answers the request whose query has
+# `min_access_level=N`. A path without a file answers 404. Like the real CLI, it exits 1
+# for any status of 300 or more.
+fake_api() {
+    include="" method=GET match="" path=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --include | -i) include=1 ;;
+        --method | -X) method="$2"; shift ;;
+        -H | --header)
+            case "$2" in "If-None-Match: "*) match=${2#If-None-Match: } ;; esac
+            shift
+            ;;
+        --hostname) case "$2" in *:*) echo "invalid hostname" >&2; exit 1 ;; esac; shift ;;
+        -f | -F | --field | --raw-field) shift ;;
+        -*) ;;
+        *) path="$1" ;;
+        esac
+        shift
+    done
+    file=$(printf '%s' "${path%%\?*}" | tr '/' '_')
+    base="$state/api/$method/${file#_}"
+    level=$(printf '%s' "$path" | sed -n 's/.*[?&]min_access_level=\([0-9]*\).*/\1/p')
+    if [ -n "$level" ] && [ -f "$base.min$level.json" ]; then base="$base.min$level"; fi
+    status=200 body='{"message":"404 Not Found"}'
+    if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=404; fi
+    if [ -f "$base.status" ]; then status=$(cat "$base.status"); fi
+    etag=""
+    if [ -f "$base.etag" ]; then etag=$(cat "$base.etag"); fi
+    if [ -n "$etag" ] && [ "$match" = "$etag" ]; then status=304 body=""; fi
+    case "$status" in
+    200) text=OK ;;
+    201) text=Created ;;
+    204) text="No Content" ;;
+    304) text="Not Modified" ;;
+    403) text=Forbidden ;;
+    404) text="Not Found" ;;
+    429) text="Too Many Requests" ;;
+    *) text=Status ;;
+    esac
+    if [ -n "$include" ]; then
+        printf 'HTTP/2.0 %s %s\r\n' "$status" "$text"
+        if [ -n "$etag" ]; then printf 'ETag: %s\r\n' "$etag"; fi
+        if [ -f "$base.headers" ]; then
+            while IFS= read -r header || [ -n "$header" ]; do printf '%s\r\n' "$header"; done < "$base.headers"
+        fi
+        printf '\r\n'
+    fi
+    if [ -n "$body" ]; then printf '%s\n' "$body"; fi
+    if [ "$status" -ge 300 ]; then exit 1; fi
+    exit 0
+}
+if [ "$1 $2 $3" = 'config get api_host' ]; then printf '%s\n' "${GITLAB_API_HOST-}"; exit 0; fi
+if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PROTOCOL-https}"; exit 0; fi
+case "$1" in
+version | --version)
+    echo "glab 1.138.0 (2026-11-01)"
+    exit 0
+    ;;
+api)
+    shift
+    fake_api "$@"
+    ;;
+esac
+if [ "$1 $2" = "auth status" ]; then
+    if [ -f "$state/auth-status.json" ]; then exec cat "$state/auth-status.json"; fi
+    echo "You are not logged in to any GitLab host." >&2
+    exit 1
+fi
+if [ "$1 $2" = "auth login" ]; then
+    cat > "$state/imported-token"
+    exit 0
+fi
+if [ "$1 $2 $3" = "config get token" ]; then
+    if [ -f "$state/token" ]; then exec cat "$state/token"; fi
+    exit 1
+fi
+if [ "$1 $2" = "repo clone" ]; then
+    printf '%s\n' "${GIT_CONFIG_COUNT-}" "${GIT_CONFIG_KEY_0-}" "${GIT_CONFIG_VALUE_0-}" "${GIT_CONFIG_KEY_1-}" "${GIT_CONFIG_VALUE_1-}" > "$state/clone-config"
+    repository=${3%.git}
+    GIT_ALLOW_PROTOCOL=file git clone "$state/remotes/$repository.git" "$4" || exit $?
+    exec git -C "$4" remote set-url origin "https://$GITLAB_HOST/$repository"
+fi
+if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
+printf '%s\n' "$*" >> "$state/more"
+echo "fake glab: unknown command: $*" >&2
+exit 2

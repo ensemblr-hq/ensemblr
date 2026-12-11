@@ -22,6 +22,44 @@ pub enum MergeMethod {
     Rebase,
 }
 
+/// A GitLab project's merge method: what its settings force, which no
+/// per-merge choice overrides (ADR 0242).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectMergeMethod {
+    /// A merge commit (`merge`).
+    MergeCommit,
+    /// A merge commit, only when the branch is rebased (`rebase_merge`).
+    SemiLinear,
+    /// A fast-forward merge (`ff`).
+    FastForward,
+}
+
+/// A GitLab project's squash setting (`squash_option`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SquashOption {
+    /// Never: the merge dialog offers no squash.
+    Never,
+    /// Always: the merge squashes and the dialog can't turn it off.
+    Always,
+    /// The dialog offers it, on.
+    DefaultOn,
+    /// The dialog offers it, off.
+    DefaultOff,
+}
+
+/// What a GitLab project's settings force on a merge request's merge: the
+/// merge dialog names the method and offers the squash only as
+/// [`SquashOption`] allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GitlabMergePolicy {
+    /// The project's merge method.
+    pub method: ProjectMergeMethod,
+    /// Its squash setting.
+    pub squash: SquashOption,
+}
+
 /// Who merged it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,7 +68,7 @@ pub enum MergeOrigin {
     Button,
     /// An agent, through the Control layer (phase 12). It never archives.
     Agent,
-    /// Nobody here: a refresh saw it merged on GitHub.
+    /// Nobody here: a refresh saw it merged on the forge.
     Observed,
 }
 
@@ -132,6 +170,18 @@ pub struct MergePreview {
     /// dialog warns; it never blocks (ADR 0205).
     #[serde(default)]
     pub unmerged_worktrees: u32,
+    /// What a GitLab project forces on the merge; `None` on GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_policy: Option<GitlabMergePolicy>,
+    /// Whether the dialog may offer to merge past failing or pending checks
+    /// (GitHub's `--admin`); false on GitLab, which has no such override.
+    #[serde(default = "override_available_by_default")]
+    pub override_available: bool,
+}
+
+/// What a preview written before GitLab says: the override is there.
+const fn override_available_by_default() -> bool {
+    true
 }
 
 /// What became of the linked issue.

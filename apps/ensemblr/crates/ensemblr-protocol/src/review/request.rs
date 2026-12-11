@@ -10,7 +10,7 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use super::changes::{DiffKey, DiscardScope, DiscardToken, TextRef};
-use super::checks::{DocumentSelection, NewComment};
+use super::checks::{ChecksWant, DocumentSelection, NewComment};
 
 /// A request. The comment on each names the answer: a
 /// [`super::ReviewResponse`] inside [`crate::Response::Review`], or
@@ -228,17 +228,40 @@ pub enum ReviewRequest {
     SubscribeChecks {
         /// The Workspace.
         workspace: WorkspaceId,
+        /// What the client shows now; a client that sends none wants
+        /// everything, as before ADR 0241.
+        #[serde(default)]
+        want: ChecksWant,
     },
-    /// Ask GitHub about the pull request now → `done`.
+    /// Change what a followed Checks feed carries: the band needs the
+    /// snapshot, the Checks tab and the review surface the threads, the
+    /// Checks tab the deployments → `done`.
+    SetChecksWant {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// What is shown now.
+        want: ChecksWant,
+    },
+    /// Ask the forge about the pull request now → `done`.
     RefreshPullRequest {
         /// The Workspace.
         workspace: WorkspaceId,
     },
     /// The app's window became active, showing `workspace`: a hint to
-    /// refresh it → `done`.
+    /// refresh it → `done`. Read as [`ReviewRequest::AppVisibility`] with
+    /// `active: true`.
     AppFocused {
         /// The Workspace it shows.
         workspace: Option<WorkspaceId>,
+    },
+    /// Which Workspace this connection's window shows and whether the
+    /// window is active; the daemon probes the shown one more often and
+    /// forgets this when the connection ends (ADR 0241) → `done`.
+    AppVisibility {
+        /// The Workspace shown; `None` when none is.
+        workspace: Option<WorkspaceId>,
+        /// Whether the window is active.
+        active: bool,
     },
     /// `git push`, setting the upstream when there is none and the
     /// settings say to → `pushed`.
@@ -261,13 +284,15 @@ pub enum ReviewRequest {
         /// What to ask.
         action: PromptAction,
     },
-    /// The GitHub compare page for base...head, for Create PR manually →
+    /// The forge's page for a new pull request from head into base, for Create PR
+    /// manually →
     /// `url`.
     CompareUrl {
         /// The Workspace.
         workspace: WorkspaceId,
     },
-    /// `gh pr ready`: take the pull request out of draft → `done`.
+    /// Take the pull request out of draft (`gh pr ready`, or GitLab's draft
+    /// flag) → `done`.
     MarkReady {
         /// The Workspace.
         workspace: WorkspaceId,

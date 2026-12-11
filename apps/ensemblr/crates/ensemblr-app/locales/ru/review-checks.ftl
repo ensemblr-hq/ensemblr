@@ -1,10 +1,14 @@
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-# The repository isn't on GitHub: the Checks tab's first line.
-review-checks-not-github = Не на GitHub: нет PR для отслеживания
+# The Project's remote is on neither GitHub nor GitLab: the Checks tab's first line.
+review-checks-no-forge = Нет удалённого репозитория на GitHub или GitLab: нечего отслеживать
 
 # The tab is on its way.
-review-checks-loading = Спрашиваем GitHub…
+review-checks-loading = Спрашиваем { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] платформу
+}…
 
 # The title field.
 review-checks-title-placeholder = Название
@@ -13,10 +17,16 @@ review-checks-title-placeholder = Название
 review-checks-body-placeholder = Описание
 
 # The buttons.
-review-checks-create-pr = Создать PR
+review-checks-create-pr = { $forge ->
+    [gitlab] Создать MR
+   *[other] Создать PR
+}
 
 # The open pull request, with the editor's words.
-review-checks-update-pr = Обновить pull request
+review-checks-update-pr = { $forge ->
+    [gitlab] Обновить запрос на слияние
+   *[other] Обновить pull request
+}
 
 # Out of draft.
 review-checks-mark-ready = Отметить готовым
@@ -36,14 +46,28 @@ review-checks-refresh = Обновить
 
 review-checks-edit-pr = Изменить название и описание
 
-# The pull request on GitHub, as a tooltip and as a menu row.
-review-checks-open-on-github = Открыть на GitHub
+# The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.
+review-checks-open-on-forge = Открыть на { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] платформе
+}
+
+# The pull request's tooltip: its state, then the way to its forge. $state is the state in words, $forge is github, gitlab or other.
+review-checks-state-open-on-forge = { $state } · Открыть на { $forge ->
+    [github] GitHub
+    [gitlab] GitLab
+   *[other] платформе
+}
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = Ещё
 
 # The band's button and its menu's row for Update pull request.
-review-checks-short-update-pr = Обновить PR
+review-checks-short-update-pr = { $forge ->
+    [gitlab] Обновить MR
+   *[other] Обновить PR
+}
 
 # The spinner in the action's place while the Workspace's agents work.
 review-checks-agents-working = Агенты работают: merge ждёт их
@@ -137,7 +161,11 @@ review-checks-section-branch = Статус git
 review-checks-section-conflicts = Конфликты
 
 # What an empty Checks section says: checks.
-review-checks-empty-checks = GitHub не сообщает о проверках в этом pull request.
+review-checks-empty-checks = { $forge ->
+    [github] GitHub не сообщает о проверках в этом pull request.
+    [gitlab] GitLab не сообщает о заданиях конвейера в этом запросе на слияние.
+   *[other] Платформа не сообщает о проверках в этом pull request.
+}
 
 # What an empty Checks section says: comments.
 review-checks-empty-comments = Комментариев пока нет. Нажмите на номер строки в diff, чтобы оставить комментарий.
@@ -160,6 +188,12 @@ review-checks-state-pending = Выполняется
 # A check's state in words: skipped.
 review-checks-state-skipped = Пропущена
 
+# A check's state in words: it failed but is allowed to fail (a GitLab job with allow_failure).
+review-checks-state-warning = Не пройдена, сбой допустим
+
+# A check's state in words: it waits for someone to start it (a GitLab manual job).
+review-checks-state-manual = Ждёт запуска
+
 # A check's state in words: cancelled.
 review-checks-state-cancelled = Отменена
 
@@ -175,25 +209,46 @@ review-checks-tally-passed = Пройдено: { $count }
 # The Checks tally, one part: how many checks were skipped.
 review-checks-tally-skipped = Пропущено: { $count }
 
+# The Checks tally, one part: how many checks failed but are allowed to (GitLab).
+review-checks-tally-warning = Сбой допустим: { $count }
+
+# The Checks tally, one part: how many checks wait for someone to start them (GitLab manual jobs).
+review-checks-tally-manual = Вручную: { $count }
+
 # A check row's accessible name. $name is the check, $state its state in words.
 # Same as English.
 review-checks-check-label = { $name }: { $state }
 
 # The pull request's branches line. $number is the pull request number, $head and $base are branch names.
 # Same as English.
-review-checks-branches = #{ $number } · { $head } → { $base }
+review-checks-branches = { $forge ->
+    [gitlab] !{ $number } · { $head } → { $base }
+   *[other] #{ $number } · { $head } → { $base }
+}
 
 # The Checks tab when GitHub couldn't be asked: gh isn't installed. $since says since when, such as '4 min ago'.
-review-checks-refresh-failed-unavailable = Не удаётся спросить GitHub: его CLI gh не установлен или не запускается. Первая ошибка { $since }; показанное может быть устаревшим.
+review-checks-refresh-failed-unavailable = { $forge ->
+    [gitlab] Не удаётся спросить GitLab: его CLI glab не установлен или не запускается. Первая ошибка { $since }; показанное может быть устаревшим.
+   *[other] Не удаётся спросить GitHub: его CLI gh не установлен или не запускается. Первая ошибка { $since }; показанное может быть устаревшим.
+}
 
 # The Checks tab when GitHub couldn't be asked: gh isn't signed in. $since says since when.
-review-checks-refresh-failed-not-authenticated = Не удаётся спросить GitHub: в gh не выполнен вход; выполните команду ниже. Первая ошибка { $since }; показанное может быть устаревшим.
+review-checks-refresh-failed-not-authenticated = { $forge ->
+    [gitlab] Не удаётся спросить GitLab: в glab не выполнен вход; выполните команду ниже. Первая ошибка { $since }; показанное может быть устаревшим.
+   *[other] Не удаётся спросить GitHub: в gh не выполнен вход; выполните команду ниже. Первая ошибка { $since }; показанное может быть устаревшим.
+}
 
 # The Checks tab when GitHub couldn't be asked: rate limited. $since says since when.
-review-checks-refresh-failed-rate-limited = Не удаётся спросить GitHub: он ограничивает запросы. Первая ошибка { $since }; показанное может быть устаревшим.
+review-checks-refresh-failed-rate-limited = { $forge ->
+    [gitlab] Не удаётся спросить GitLab: он ограничивает запросы. Первая ошибка { $since }; показанное может быть устаревшим.
+   *[other] Не удаётся спросить GitHub: он ограничивает запросы. Первая ошибка { $since }; показанное может быть устаревшим.
+}
 
 # The Checks tab when GitHub couldn't be asked: gh failed. $since says since when.
-review-checks-refresh-failed-failed = Не удаётся спросить GitHub: gh завершился с ошибкой, причина в логе Ensemblr. Первая ошибка { $since }; показанное может быть устаревшим.
+review-checks-refresh-failed-failed = { $forge ->
+    [gitlab] Не удаётся спросить GitLab: glab завершился с ошибкой, причина в логе Ensemblr. Первая ошибка { $since }; показанное может быть устаревшим.
+   *[other] Не удаётся спросить GitHub: gh завершился с ошибкой, причина в логе Ensemblr. Первая ошибка { $since }; показанное может быть устаревшим.
+}
 
 # The preview chip's tooltip when the link is Vercel's.
 review-checks-open-vercel-preview = Открыть предпросмотр Vercel
@@ -202,13 +257,23 @@ review-checks-open-vercel-preview = Открыть предпросмотр Verc
 review-checks-open-netlify-preview = Открыть предпросмотр Netlify
 
 # A row of the band's overflow menu: create a pull request. Keep it short.
-review-checks-menu-create-pr = Создать PR
+review-checks-menu-create-pr = { $forge ->
+    [gitlab] Создать MR
+   *[other] Создать PR
+}
 
 # A row of the band's overflow menu: create a draft pull request. Keep it short.
-review-checks-menu-create-draft-pr = Создать черновик PR…
+review-checks-menu-create-draft-pr = { $forge ->
+    [gitlab] Создать черновик MR…
+   *[other] Создать черновик PR…
+}
 
-# A row of the band's overflow menu: create the pull request on GitHub's site. Keep it short.
-review-checks-menu-create-pr-on-github = Создать PR на GitHub
+# A row of the band's overflow menu: create the pull request on its forge's site. Keep it short. $forge is github, gitlab or other.
+review-checks-menu-create-pr-on-forge = { $forge ->
+    [github] Создать PR на GitHub
+    [gitlab] Создать MR на GitLab
+   *[other] Создать PR на платформе
+}
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = Всё закоммичено
@@ -312,5 +377,56 @@ review-checks-fold-resolved = { $count ->
    *[other] { $count } решённого треда
 }
 
-# The pull request's tooltip: its state, then the way to GitHub. $state is the state in words.
-review-checks-state-open-on-github = { $state } · Открыть на GitHub
+# A line under the Checks heading: the forge still shows the head from before a push, so these checks are the previous run's.
+review-checks-previous-run = Данные предыдущего запуска. Новый запуск ещё не отражён.
+
+# The merge request's approvals: it has all it needs (GitLab).
+review-checks-approvals-approved = Одобрено
+
+# The merge request's approvals: how many are missing (GitLab). $count is zero when GitLab says it isn't approved without counting.
+review-checks-approvals-missing = { $count ->
+    [0] Ещё не одобрено
+    [one] Не хватает { $count } одобрения
+    [few] Не хватает { $count } одобрений
+    [many] Не хватает { $count } одобрений
+   *[other] Не хватает { $count } одобрений
+}
+
+# The merge request's approvals: GitLab didn't say how many are missing, so it is not known.
+review-checks-approvals-unknown = Одобрения: неизвестно
+
+# What GitLab says of a merge request's merge: the source branch has to be rebased.
+review-checks-detail-needs-rebase = GitLab: ветке нужен rebase
+
+# What GitLab says of a merge request's merge: it is a draft.
+review-checks-detail-draft = GitLab: это черновик
+
+# What GitLab says of a merge request's merge: its pipeline runs.
+review-checks-detail-checks-running = GitLab: конвейер выполняется
+
+# What GitLab says of a merge request's merge: the pipeline has to pass first.
+review-checks-detail-checks-must-pass = GitLab: сначала конвейер должен пройти
+
+# What GitLab says of a merge request's merge: it needs approvals.
+review-checks-detail-not-approved = GitLab: нужны одобрения
+
+# What GitLab says of a merge request's merge: a reviewer asked for changes.
+review-checks-detail-changes-requested = GitLab: рецензент запросил изменения
+
+# What GitLab says of a merge request's merge: discussions are unresolved.
+review-checks-detail-discussions-unresolved = GitLab: обсуждения не закрыты
+
+# What GitLab says of a merge request's merge: a merge policy or an external check blocks it.
+review-checks-detail-policy = GitLab: merge блокируют правила merge или внешняя проверка
+
+# What GitLab says of a merge request's merge: it conflicts with its target.
+review-checks-detail-conflict = GitLab: конфликт с целевой веткой
+
+# What GitLab says of a merge request's merge: it is still working it out.
+review-checks-detail-checking = GitLab: ещё определяет, возможен ли merge
+
+# What GitLab says of a merge request's merge: it can merge.
+review-checks-detail-mergeable = GitLab: merge возможен
+
+# What GitLab says of a merge request's merge, in a status this version doesn't know. $status is GitLab's own spelling.
+review-checks-detail-other = GitLab сообщает: { $status }

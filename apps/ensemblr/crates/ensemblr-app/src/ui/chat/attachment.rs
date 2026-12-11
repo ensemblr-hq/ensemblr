@@ -58,7 +58,10 @@ impl ChipClick {
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
-            AttachmentKind::GithubIssue | AttachmentKind::PullRequest => Self::Browser,
+            AttachmentKind::GithubIssue
+            | AttachmentKind::PullRequest
+            | AttachmentKind::GitlabIssue
+            | AttachmentKind::MergeRequest => Self::Browser,
             AttachmentKind::Session => Self::Chat,
             AttachmentKind::Terminal => Self::Terminal,
         }
@@ -408,6 +411,14 @@ mod tests {
         );
         assert_eq!(
             ChipClick::of(AttachmentKind::PullRequest),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::GitlabIssue),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::MergeRequest),
             ChipClick::Browser
         );
         assert_eq!(

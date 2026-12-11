@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerKey};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
@@ -13,7 +14,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::filters::issue_tag;
 use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, ready};
@@ -35,7 +36,7 @@ impl CreateFrom {
                         .map(|pull| Line {
                             key: RowKey::Source(format!("pull-{}", pull.number).into()),
                             glyph: Icon::default().path("icons/git-pull-request.svg"),
-                            lead: Some(format!("#{}", pull.number).into()),
+                            lead: Some(create_from::pull_label(pull).into()),
                             title: pull.title.clone().into(),
                             tag: Some(if pull.draft {
                                 words::author_draft(&pull.author).into()
@@ -79,10 +80,10 @@ impl CreateFrom {
                     })
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),
-                        glyph: if issue.key.source() == IssueSource::Github {
-                            Icon::new(IconName::Github)
-                        } else {
-                            Icon::default().path("icons/linear.svg")
+                        glyph: match issue.key.source() {
+                            IssueSource::Github => crate::ui::forge_mark::forge_icon(Some(Forge::Github)),
+                            IssueSource::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab)),
+                            IssueSource::Linear => Icon::default().path("icons/linear.svg"),
                         },
                         lead: Some(issue.identifier.clone().into()),
                         title: issue.title.clone().into(),

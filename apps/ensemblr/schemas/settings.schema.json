@@ -116,6 +116,11 @@
 				"show_upstream_issues": {
 					"type": "boolean",
 					"description": "List GitHub issues from a fork's upstream (the repository `gh repo set-default` picked, else the `upstream` remote's) instead of the one `origin` points at."
+				},
+				"forge": {
+					"type": "string",
+					"enum": ["auto", "github", "gitlab", "none"],
+					"description": "Which forge this repository's pull requests and issues live on. `auto` (the default) decides from `origin`: `github.com` is GitHub; `gitlab.com` and every host `glab` is signed in to is GitLab; any other host has none. `gitlab` makes any host GitLab, for a self-managed server `glab` doesn't know yet. `github` accepts `github.com` only. `none` turns pull requests, Checks and the Backlog off for this repository."
 				}
 			}
 		},

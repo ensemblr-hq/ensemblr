@@ -115,6 +115,21 @@ impl Client {
         }
     }
 
+    /// Gives this Environment's `glab` a token for `host`, as `glab auth
+    /// login --hostname <host> --stdin` does.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn import_glab_token(
+        &self,
+        host: String,
+        token: SecretValue,
+    ) -> Result<(), ClientError> {
+        self.integrations_done(IntegrationsRequest::ImportGlabToken { host, token })
+            .await
+    }
+
     /// Gives this Environment's `gh` a token, as `gh auth login --with-token`
     /// does.
     ///

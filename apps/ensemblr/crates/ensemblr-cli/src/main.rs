@@ -366,6 +366,7 @@ pub(crate) mod tests {
             cloned: false,
             origin: None,
             origin_url: None,
+            forge: None,
         }
     }
 
@@ -410,6 +411,25 @@ pub(crate) mod tests {
         assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
         assert_eq!(error.exit_code(), 2);
         assert!(parse(&["workspace", "delete", "bach", "--yes"]).is_ok());
+    }
+
+    /// Checks that `--mr` accepts an iid and keeps the existing source conflicts.
+    #[test]
+    fn merge_request_alias_accepts_a_number_and_preserves_source_conflicts() {
+        assert!(parse(&["workspace", "create", "p", "--mr", "7"]).is_ok());
+        assert!(parse(&["workspace", "create", "p", "--mr", "7", "--issue", "3"]).is_err());
+        assert!(
+            parse(&[
+                "workspace",
+                "create",
+                "p",
+                "--mr",
+                "7",
+                "--branch",
+                "feature"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

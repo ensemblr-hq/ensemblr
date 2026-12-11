@@ -5,28 +5,46 @@
 
 use ensemblr_client::settings::OwnerBlock;
 use ensemblr_core::HarnessId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::root::ManagedDir;
-use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_core::setup::{
+    CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, HostAccount, TokenSource,
+};
 use ensemblr_core::worktree::MIN_GIT_MERGE_TREE;
 use ensemblr_lang::Msg;
 
 use crate::model::setup::Summary;
+use crate::strings::forge::forge_arg;
 use crate::strings::settings;
 use crate::strings::{msg, tr, tr_with};
 
-/// A check's name.
-pub(crate) fn name(id: CheckId) -> &'static str {
+/// A check's name; the forge CLI checks name their forge.
+pub(crate) fn name(id: CheckId) -> String {
     match id {
-        CheckId::Config => tr("setup-name-config"),
-        CheckId::Store => tr("setup-name-store"),
-        CheckId::Root => tr("setup-name-root"),
-        CheckId::Shell => tr("setup-name-shell"),
-        CheckId::Keyring => tr("setup-name-keyring"),
-        CheckId::Git => tr("setup-name-git"),
-        CheckId::GhInstalled => tr("setup-name-gh-installed"),
-        CheckId::GhSignedIn => tr("setup-name-gh-signed-in"),
-        CheckId::Harness(harness) => harness_name(harness),
-        CheckId::Linear => tr("setup-name-linear"),
+        CheckId::Config => tr("setup-name-config").to_owned(),
+        CheckId::Store => tr("setup-name-store").to_owned(),
+        CheckId::Root => tr("setup-name-root").to_owned(),
+        CheckId::Shell => tr("setup-name-shell").to_owned(),
+        CheckId::Keyring => tr("setup-name-keyring").to_owned(),
+        CheckId::Git => tr("setup-name-git").to_owned(),
+        CheckId::GhInstalled => tr_with(
+            "setup-name-forge-installed",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        CheckId::GlabInstalled => tr_with(
+            "setup-name-forge-installed",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        CheckId::GhSignedIn => tr_with(
+            "setup-name-forge-signed-in",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        CheckId::GlabSignedIn => tr_with(
+            "setup-name-forge-signed-in",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        CheckId::Harness(harness) => harness_name(harness).to_owned(),
+        CheckId::Linear => tr("setup-name-linear").to_owned(),
     }
 }
 
@@ -73,9 +91,14 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::LowDisk { .. } => tr("setup-word-low-disk"),
         CheckProblem::KeyringUnavailable => tr("setup-word-keyring-unavailable"),
         CheckProblem::KeyringFallback => tr("setup-word-keyring-fallback"),
-        CheckProblem::GitMissing | CheckProblem::GhMissing => tr("setup-word-not-installed"),
+        CheckProblem::GitMissing | CheckProblem::GhMissing | CheckProblem::GlabMissing => {
+            tr("setup-word-not-installed")
+        }
         CheckProblem::GitOld { .. } => tr("setup-word-git-old"),
-        CheckProblem::GhSignedOut => tr("setup-word-not-signed-in"),
+        CheckProblem::GlabOld { .. } => tr("setup-word-too-old"),
+        CheckProblem::GhSignedOut | CheckProblem::GlabSignedOut { .. } => {
+            tr("setup-word-not-signed-in")
+        }
         CheckProblem::LinearNotConnected => tr("setup-word-not-connected"),
         CheckProblem::LinearReconnect { .. } => tr("setup-word-linear-reconnect"),
         CheckProblem::TimedOut => tr("setup-word-timed-out"),
@@ -120,17 +143,26 @@ pub(crate) const UNTESTED: Msg = msg("setup-untested");
 pub(crate) const NEWER: Msg = msg("setup-newer");
 
 /// What a check that passed found, when it says nothing else.
-pub(crate) fn passed(id: CheckId) -> &'static str {
+pub(crate) fn passed(id: CheckId) -> String {
     match id {
-        CheckId::Config => tr("setup-passed-config"),
-        CheckId::Store => tr("setup-passed-store"),
-        CheckId::Root => tr("setup-passed-root"),
-        CheckId::Shell => tr("setup-passed-shell"),
-        CheckId::Keyring => tr("setup-passed-keyring"),
-        CheckId::Git | CheckId::GhInstalled => tr("setup-passed-installed"),
-        CheckId::GhSignedIn => tr("setup-passed-gh-signed-in"),
-        CheckId::Harness(_) => tr("setup-passed-harness"),
-        CheckId::Linear => tr("setup-passed-linear"),
+        CheckId::Config => tr("setup-passed-config").to_owned(),
+        CheckId::Store => tr("setup-passed-store").to_owned(),
+        CheckId::Root => tr("setup-passed-root").to_owned(),
+        CheckId::Shell => tr("setup-passed-shell").to_owned(),
+        CheckId::Keyring => tr("setup-passed-keyring").to_owned(),
+        CheckId::Git | CheckId::GhInstalled | CheckId::GlabInstalled => {
+            tr("setup-passed-installed").to_owned()
+        }
+        CheckId::GhSignedIn => tr_with(
+            "setup-passed-forge-signed-in",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        CheckId::GlabSignedIn => tr_with(
+            "setup-passed-forge-signed-in",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        CheckId::Harness(_) => tr("setup-passed-harness").to_owned(),
+        CheckId::Linear => tr("setup-passed-linear").to_owned(),
     }
 }
 
@@ -144,7 +176,18 @@ pub(crate) fn pending(id: CheckId) -> &'static str {
 
 /// What a check that warns or fails found.
 pub(crate) fn problem(problem: &CheckProblem) -> String {
-    match problem {
+    environment_problem(problem)
+        .or_else(|| forge_problem(problem))
+        .or_else(|| service_problem(problem))
+        .unwrap_or_default()
+}
+
+/// Problems with the root, the shell, the disk, the keyring and git.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn environment_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
         CheckProblem::ConfigUnparseable { line, column } => tr_with(
             "setup-problem-config-unparseable",
             &[
@@ -172,8 +215,50 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             ],
         ),
         CheckProblem::GitMissing => tr("setup-problem-git-missing").to_owned(),
-        CheckProblem::GhMissing => tr("setup-problem-gh-missing").to_owned(),
-        CheckProblem::GhSignedOut => tr("setup-problem-gh-signed-out").to_owned(),
+        _ => return None,
+    })
+}
+
+/// Problems with the GitHub and GitLab command-line tools.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn forge_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
+        CheckProblem::GhMissing => tr_with(
+            "setup-problem-forge-missing",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        CheckProblem::GlabMissing => tr_with(
+            "setup-problem-forge-missing",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        CheckProblem::GlabOld { minimum } => tr_with(
+            "setup-problem-glab-old",
+            &[("minimum", minimum.clone().into())],
+        ),
+        CheckProblem::GhSignedOut => tr_with(
+            "setup-problem-forge-signed-out",
+            &[forge_arg(Some(Forge::Github))],
+        ),
+        CheckProblem::GlabSignedOut { hosts } if hosts.is_empty() => tr_with(
+            "setup-problem-forge-signed-out",
+            &[forge_arg(Some(Forge::Gitlab))],
+        ),
+        CheckProblem::GlabSignedOut { hosts } => tr_with(
+            "setup-problem-glab-signed-out-hosts",
+            &[("hosts", hosts.join(", ").into())],
+        ),
+        _ => return None,
+    })
+}
+
+/// Problems with a Harness, Linear and a check that ran out or exited.
+///
+/// `problem` is the check's problem. Returns its sentence, or `None` when it
+/// is not one of these.
+fn service_problem(problem: &CheckProblem) -> Option<String> {
+    Some(match problem {
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(
@@ -188,7 +273,8 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             &[("status", status.to_string().into())],
         ),
         CheckProblem::Exited { status: None } => tr("setup-problem-exited-unknown").to_owned(),
-    }
+        _ => return None,
+    })
 }
 
 /// A Harness check's problem as a sentence.
@@ -242,6 +328,9 @@ pub(crate) fn fix(fix: &Fix) -> String {
     }
 }
 
+/// A GitLab host's sign-in button: types its command in a Dock terminal.
+pub(crate) const RUN_IN_TERMINAL: Msg = msg("setup-fix-run-in-terminal");
+
 /// The toast after a fix's command was copied.
 pub(crate) const COPIED: Msg = msg("setup-copied");
 
@@ -262,9 +351,40 @@ pub(crate) fn fact(fact: &Fact) -> String {
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
+        Fact::Accounts(accounts) => accounts
+            .iter()
+            .map(host_account)
+            .collect::<Vec<_>>()
+            .join(" · "),
         Fact::Account(account) => {
             tr_with("setup-fact-account", &[("account", account.clone().into())])
         }
+    }
+}
+
+/// One account `glab` is signed in to, as a line of a row shows it: the
+/// login and the host, and the variable the token comes from when it isn't
+/// `glab`'s own store.
+fn host_account(account: &HostAccount) -> String {
+    let host = account.host.clone();
+    match (&account.user, &account.source) {
+        (Some(user), TokenSource::Stored) => tr_with(
+            "setup-fact-host-account",
+            &[("user", user.clone().into()), ("host", host.into())],
+        ),
+        (None, TokenSource::Stored) => tr_with("setup-fact-host", &[("host", host.into())]),
+        (Some(user), TokenSource::Environment { variable }) => tr_with(
+            "setup-fact-host-account-environment",
+            &[
+                ("user", user.clone().into()),
+                ("host", host.into()),
+                ("variable", variable.clone().into()),
+            ],
+        ),
+        (None, TokenSource::Environment { variable }) => tr_with(
+            "setup-fact-host-environment",
+            &[("host", host.into()), ("variable", variable.clone().into())],
+        ),
     }
 }
 
@@ -332,18 +452,6 @@ pub(crate) fn bundle_copied(saved: &std::path::Path) -> String {
 /// Shows the saved bundle in its folder.
 pub(crate) const SHOW_IN_FOLDER: Msg = msg("setup-show-in-folder");
 
-/// Open GitHub project's title.
-pub(crate) const GITHUB_TITLE: Msg = msg("setup-github-title");
-
-/// The label above its filter.
-pub(crate) const REPOSITORY_URL: Msg = msg("setup-repository-url");
-
-/// Its filter.
-pub(crate) const GITHUB_FILTER: Msg = msg("setup-github-filter");
-
-/// The label above its list.
-pub(crate) const RECENT: Msg = msg("setup-recent");
-
 /// Its Location row.
 pub(crate) const LOCATION: Msg = msg("setup-location");
 
@@ -366,14 +474,8 @@ pub(crate) const CLONE_GOES_ON: Msg = msg("setup-clone-goes-on");
 /// Create project closed while the Project is made.
 pub(crate) const CREATE_GOES_ON: Msg = msg("setup-create-goes-on");
 
-/// While the list loads.
-pub(crate) const LOADING: Msg = msg("setup-loading");
-
 /// Recent repos while the daemon is away.
 pub(crate) const RECENT_OFFLINE: Msg = msg("setup-recent-offline");
-
-/// When the filter leaves nothing.
-pub(crate) const NO_REPOSITORIES: Msg = msg("setup-no-repositories");
 
 /// The row that clones what was typed.
 pub(crate) fn clone_typed(repository: &str) -> String {
@@ -398,17 +500,8 @@ pub(crate) const NAME_PLACEHOLDER: Msg = msg("setup-name-placeholder");
 /// Its parent folder row.
 pub(crate) const PARENT: Msg = msg("setup-parent");
 
-/// Its owner picker.
-pub(crate) const OWNER: Msg = msg("setup-owner");
-
-/// The owner select while `gh` is asked for the owners.
-pub(crate) const OWNERS_LOADING: Msg = msg("setup-owners-loading");
-
 /// The Environment picker's tooltip in the flows that add a Project.
 pub(crate) const ENVIRONMENT_TIP: Msg = msg("setup-environment-tip");
-
-/// The owner picker's note when there is no owner to choose.
-pub(crate) const LOCAL_ONLY: Msg = msg("setup-local-only");
 
 /// Quick start's line when asking `gh` for the owners failed, saying why.
 pub(crate) fn kept_local(why: &str) -> String {
@@ -520,5 +613,60 @@ mod stand_in_tests {
             "Not installed"
         );
         assert_eq!(super::stand_in_state(&CheckState::Passed), "Ready");
+    }
+}
+
+#[cfg(test)]
+mod forge_tests {
+    use ensemblr_core::setup::{CheckId, CheckProblem, Fact, HostAccount, TokenSource};
+
+    use super::{fact, name, passed, problem};
+
+    #[test]
+    fn each_forge_cli_check_is_named_for_its_forge() {
+        assert_eq!(name(CheckId::GhInstalled), "GitHub CLI");
+        assert_eq!(name(CheckId::GlabInstalled), "GitLab CLI");
+        assert_eq!(name(CheckId::GlabSignedIn), "GitLab sign-in");
+        assert_eq!(passed(CheckId::GlabSignedIn), "Signed in to GitLab.");
+        assert_eq!(passed(CheckId::GhSignedIn), "Signed in to github.com.");
+    }
+
+    #[test]
+    fn glab_problems_say_merge_requests_and_name_the_hosts() {
+        let missing = problem(&CheckProblem::GlabMissing);
+        assert!(missing.contains("glab") && missing.contains("Merge requests"));
+        let signed_out = problem(&CheckProblem::GlabSignedOut {
+            hosts: vec!["gitlab.com".to_owned(), "git.acme.dev".to_owned()],
+        });
+        assert!(signed_out.contains("gitlab.com, git.acme.dev"));
+        let none = problem(&CheckProblem::GlabSignedOut { hosts: Vec::new() });
+        assert!(none.contains("isn't signed in") && !none.contains("to "));
+        let old = problem(&CheckProblem::GlabOld {
+            minimum: "1.122.0".to_owned(),
+        });
+        assert!(old.contains("1.122.0"));
+        assert!(problem(&CheckProblem::GhMissing).contains("Pull requests"));
+    }
+
+    #[test]
+    fn glab_accounts_read_one_per_host_with_the_variable_when_it_is_the_source() {
+        let accounts = Fact::Accounts(vec![
+            HostAccount {
+                host: "gitlab.com".to_owned(),
+                user: Some("sam".to_owned()),
+                source: TokenSource::Stored,
+            },
+            HostAccount {
+                host: "git.acme.dev".to_owned(),
+                user: None,
+                source: TokenSource::Environment {
+                    variable: "GITLAB_TOKEN".to_owned(),
+                },
+            },
+        ]);
+        assert_eq!(
+            fact(&accounts),
+            "sam on gitlab.com · git.acme.dev, from GITLAB_TOKEN"
+        );
     }
 }

@@ -162,11 +162,11 @@ control-calls-set-workspace-status-done = Μετακινήθηκε χώρος ε
 control-calls-set-workspace-status-attempt = μετακίνηση χώρου εργασίας στον πίνακα εργασιών
 
 # The timeline line while ensemblr_merge_pull_request runs.
-control-calls-merge-pull-request-pending = Merge pull request
+control-calls-merge-pull-request-pending = Merge pull request ή αιτήματος συγχώνευσης
 # The line once ensemblr_merge_pull_request is done.
-control-calls-merge-pull-request-done = Έγινε merge pull request
+control-calls-merge-pull-request-done = Έγινε merge pull request ή αιτήματος συγχώνευσης
 # ensemblr_merge_pull_request as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
-control-calls-merge-pull-request-attempt = merge του pull request
+control-calls-merge-pull-request-attempt = merge του pull request ή του αιτήματος συγχώνευσης
 
 # The timeline line while ensemblr_get_workspace_status runs.
 control-calls-get-workspace-status-pending = Ανάγνωση κατάστασης χώρου εργασίας
@@ -447,7 +447,7 @@ control-calls-cancellation-status-unknown = Άγνωστη κατάσταση α
 control-calls-cancellation-requested = Ζητήθηκε ακύρωση διεργασίας
 
 # A pull request merge that was queued.
-control-calls-merge-queued = Το merge του pull request μπήκε στην ουρά
+control-calls-merge-queued = Το merge του pull request ή του αιτήματος συγχώνευσης μπήκε στην ουρά
 
 # A job that failed.
 control-calls-job-failed = Η διεργασία απέτυχε

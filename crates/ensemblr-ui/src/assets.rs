@@ -2,7 +2,8 @@
 //! file and panel icons it leaves out (ISC licence,
 //! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
-//! from pi.dev, Linear's mark from Simple Icons (CC0-1.0), padded to sit
+//! from pi.dev, Linear's and GitLab's marks from Simple Icons (CC0-1.0,
+//! `assets/icons/LICENSE-SIMPLE-ICONS`), padded to sit
 //! on Lucide's grid, and Ensemblr's symbolic mark, the 2026-11 brand's
 //! two-line e (ADR 0137), which Ensemblr draws and Concierge draws as its
 //! Ensemblr Bridge's icon (ADR 0186). The state marks'
@@ -36,6 +37,10 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/linear.svg",
         include_bytes!("../assets/icons/linear.svg"),
+    ),
+    (
+        "icons/gitlab.svg",
+        include_bytes!("../assets/icons/gitlab.svg"),
     ),
     // A Project header's Create Workspace from…, and a held message's wait.
     ("icons/link.svg", include_bytes!("../assets/icons/link.svg")),

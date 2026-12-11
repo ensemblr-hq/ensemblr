@@ -2,7 +2,7 @@
 //! `config.json`, Open in and new Projects (phase 15, Builder B):
 //! `ShowPalette`, `RecheckSetup`, `CopyDiagnosticsBundle`,
 //! `OpenConfigFile`, `OpenInPrimary`, `OpenInMenu`, `OpenInTarget`,
-//! `CopyWorkspacePath`, `OpenGithubProject` and `QuickStartProject`. Each
+//! `CopyWorkspacePath`, `OpenHostedProject` and `QuickStartProject`. Each
 //! is attached only where `availability` calls it live.
 
 use ensemblr_client::settings::AppFacts;
@@ -15,7 +15,7 @@ use gpui_component::notification::Notification;
 use gpui_component::{Sizable as _, WindowExt as _};
 
 use super::{
-    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenGithubProject, OpenInMenu,
+    CopyDiagnosticsBundle, CopyWorkspacePath, OpenConfigFile, OpenHostedProject, OpenInMenu,
     OpenInPrimary, OpenInTarget, QuickStartProject, RecheckSetup, SettingsCommand, ShowPalette, id,
 };
 use crate::command::handlers::on;
@@ -129,12 +129,12 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
 /// Registers B's App-scope handlers, each run in `cx.defer`, and binds the
 /// Open in menu's number keys.
 pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
-    let github = app.clone();
-    cx.on_action(move |_: &OpenGithubProject, cx| {
-        let app = github.clone();
+    let hosted = app.clone();
+    cx.on_action(move |_: &OpenHostedProject, cx| {
+        let app = hosted.clone();
         cx.defer(move |cx| {
             in_window(cx, move |window, cx| {
-                projects::open_github(&app, window, cx);
+                projects::open_project(&app, window, cx);
             });
         });
     });

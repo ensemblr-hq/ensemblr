@@ -116,6 +116,7 @@ fn link(tracker: &Tracker, url: &str) -> Option<Attachment> {
     let (kind, name) = match tracker {
         Tracker::Linear(linked) => (AttachmentKind::LinearIssue, linked.identifier.clone()),
         Tracker::Github { number } => (AttachmentKind::GithubIssue, format!("#{number}")),
+        Tracker::Gitlab { iid } => (AttachmentKind::GitlabIssue, format!("#{iid}")),
         Tracker::Other => return None,
     };
     Some(Attachment {

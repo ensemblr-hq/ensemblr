@@ -25,8 +25,8 @@ settings-command-open-in-menu = Open in…
 settings-command-open-in-target = Open In
 # Menu and palette label: copies the Workspace's path.
 settings-command-copy-path = Copy Path
-# Menu and palette label: opens a GitHub Project.
-settings-command-open-github-project = Open GitHub Project…
+# Menu and palette label: opens a repository from GitHub, GitLab or any git address as a Project.
+settings-command-open-hosted-project = Open Repository…
 # Menu and palette label: starts a Quick Start Project.
 settings-command-quick-start = Quick Start…
 
@@ -79,7 +79,12 @@ settings-failure-merge-conflicted = { $count ->
    *[other] The merge has { $count } conflicts, so neither file changed. Resolve them by hand.
 }
 settings-failure-root-settings-staged = The Project's settings.toml has staged or conflicted changes, so it wasn't restored.
-settings-failure-publish-failed = GitHub didn't create the repository, so nothing was created.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-failure-publish-failed = { $forge ->
+    [github] GitHub didn't create the repository, so nothing was created.
+    [gitlab] GitLab didn't create the repository, so nothing was created.
+   *[other] The forge didn't create the repository, so nothing was created.
+}
 
 # Why a file wasn't written. $path is the file's path.
 settings-write-permission-denied = Ensemblr isn't allowed to write { $path }.
@@ -101,10 +106,56 @@ settings-root-forbidden = That folder belongs to Ensemblr 0.2 or Concierge. Choo
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = The Project stays on this computer for now: gh isn't installed.
 settings-notice-publish-gh-signed-out = The Project stays on this computer for now: gh isn't signed in.
+# A notice: why a new Project wasn't published to GitLab.
+settings-notice-publish-glab-missing = The Project stays on this computer for now: glab isn't installed.
+settings-notice-publish-glab-signed-out = The Project stays on this computer for now: glab isn't signed in.
 settings-notice-publish-owner-refused = The Project stays on this computer for now: that owner doesn't take new repositories.
-settings-notice-publish-failed = The Project stays on this computer for now: GitHub refused to create it.
+# $forge is github, gitlab or other: the forge of the owner the repository was created under.
+settings-notice-publish-failed = { $forge ->
+    [github] The Project stays on this computer for now: GitHub refused to create it.
+    [gitlab] The Project stays on this computer for now: couldn't finish publishing to GitLab. The repository may already exist there; check it before trying again.
+   *[other] The Project stays on this computer for now: the forge refused to create it.
+}
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
 settings-notice-unregistered-clones = { $count ->
     [one] One repository in the new root's repos folder isn't a Project yet. Use Open Project… to add it.
    *[other] { $count } repositories in the new root's repos folder aren't Projects yet. Use Open Project… to add them.
 }
+
+## Open repository and Quick start's forge choice (phase 28).
+
+# Open repository's title.
+settings-open-title = Open repository
+# The label above its address field.
+settings-open-address = Repository address
+# Its address field's placeholder. Say that owner/name, a group path, a host path or any git URL all work.
+settings-open-filter = Search your repositories or paste an address
+# The label above its list, which holds the repositories of every forge the user is signed in to.
+settings-open-recent = Your repositories
+# What the list says while the forges answer.
+settings-open-loading = Loading your repositories…
+# What the list says when nothing matches the address.
+settings-open-no-results = No repository matches. Paste an address to clone it.
+# The pill of a project only the host's signed-in users see. Keep it short.
+settings-gitlab-internal = Internal
+# What the list says when the user isn't signed in to any forge. Calm, never an error: gh and glab are the tools.
+settings-open-signed-out = Sign in to gh or glab to list your repositories. You can still paste an address to clone it.
+# Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
+settings-quick-start-owner = Owner
+# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
+settings-forge-choice = { $forge ->
+    [github] GitHub
+    [gitlab] GitLab · { $host }
+   *[other] { $host }
+}
+# The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
+settings-quick-start-loading = { $forge ->
+    [gitlab] Asking GitLab for your groups…
+   *[github] Asking GitHub for your accounts…
+}
+# The owner select's only choice when no forge is signed in.
+settings-quick-start-this-computer = This computer only
+# Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
+settings-quick-start-local-only = Sign in with gh or glab and Quick start can publish the Project too.
+# A GitLab namespace the user owns, among the owners. $path is the namespace.
+settings-quick-start-gitlab-you = { $path } (you)

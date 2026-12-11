@@ -2,8 +2,8 @@
 
 # The raised button at the top, and its menu's other two ways to add a Project (Open project… is [`OPEN_PROJECT`]).
 sidebar-new-project = 新規プロジェクト
-# Open github project.
-sidebar-open-github-project = GitHub プロジェクトを開く…
+# Open repository: clones from GitHub, GitLab or any git address.
+sidebar-open-hosted-project = リポジトリを開く…
 # Quick start.
 sidebar-quick-start = クイックスタート…
 # The search button's tooltip.
@@ -86,12 +86,21 @@ sidebar-mark-name-needs-review = 要対応：プランのレビュー
 sidebar-mark-name-finished = 完了（未読）
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.
 sidebar-session-failed = { $session }：{ $said }
-# Where a Workspace's branch and pull request stand, in words.
-sidebar-git-name-number = プルリクエスト #{ $number }
-# What a Workspace's pull request is called before its number is known.
-sidebar-git-name-pull-request = プルリクエスト
-# Where a Workspace's branch and pull request stand, in words. Case: branch.
-sidebar-git-name-branch = プルリクエストはまだありません
+# Where a Workspace's branch and pull request stand, in words. $forge is `github`, `gitlab` or `other`: a merge request on GitLab, a pull request elsewhere. $number is its number.
+sidebar-git-name-number = { $forge ->
+    [gitlab] マージリクエスト !{ $number }
+   *[other] プルリクエスト #{ $number }
+}
+# What a Workspace's pull request is called before its number is known. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-pull-request = { $forge ->
+    [gitlab] マージリクエスト
+   *[other] プルリクエスト
+}
+# Where a Workspace's branch and pull request stand, in words. Case: branch. $forge is `github`, `gitlab` or `other`.
+sidebar-git-name-branch = { $forge ->
+    [gitlab] マージリクエストはまだありません
+   *[other] プルリクエストはまだありません
+}
 # Where a Workspace's branch and pull request stand, in words.
 sidebar-git-name-draft = { $pr } · ドラフト
 # Where a Workspace's branch and pull request stand, in words.
@@ -174,3 +183,4 @@ sidebar-running-script-port = { $script } が :{ $port } で実行中
 sidebar-running-script = { $script } が実行中
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $command } が { $shell } で実行中
+

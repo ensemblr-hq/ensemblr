@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::activity::Activity;
+use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::integrations::LinearIssueRef;
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
@@ -65,6 +66,28 @@ pub struct ProjectInfo {
     /// another Environment clones.
     #[serde(default)]
     pub origin_url: Option<String>,
+    /// Its forge, decided from its `origin`, the hosts `glab` is signed in
+    /// to and its `git.forge` setting (ADR 0239). `None` when it has none.
+    /// `remote` keeps meaning GitHub's `owner/repo`.
+    #[serde(default)]
+    pub forge: Option<ForgeInfo>,
+}
+
+/// A Project's forge, as the daemon decided it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeInfo {
+    /// Which forge.
+    pub forge: Forge,
+    /// Its host.
+    pub host: String,
+    /// The repository's path, every namespace segment included.
+    pub path: String,
+    /// The repository's page.
+    pub web_url: String,
+    /// What the host was found to support; everything unknown until the
+    /// daemon has asked.
+    #[serde(default)]
+    pub capabilities: ForgeCapabilities,
 }
 
 /// One of a Project's branches, as the Create from… dialog lists it.
@@ -129,8 +152,12 @@ pub struct PullRequestInfo {
     /// Its head is in a fork, which a Workspace can't adopt
     /// (`Failure::PullRequestFromFork`).
     pub cross_repository: bool,
-    /// When it last changed, as GitHub gives it (RFC 3339).
+    /// When it last changed, as the forge gives it (RFC 3339).
     pub updated_at: String,
+    /// Which forge it is on; `None` from a daemon before phase 27, which
+    /// meant GitHub.
+    #[serde(default)]
+    pub forge: Option<Forge>,
 }
 
 /// One of a Project's GitHub issues, open or closed, from `gh issue list`.
@@ -145,8 +172,12 @@ pub struct IssueInfo {
     /// Whether it is closed.
     #[serde(default)]
     pub closed: bool,
-    /// When it last changed, as GitHub gives it (RFC 3339).
+    /// When it last changed, as the forge gives it (RFC 3339).
     pub updated_at: String,
+    /// Which forge it is on; `None` from a daemon before phase 27, which
+    /// meant GitHub.
+    #[serde(default)]
+    pub forge: Option<Forge>,
 }
 
 /// What is happening to a Workspace right now.

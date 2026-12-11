@@ -127,6 +127,14 @@ pub enum IntegrationsRequest {
         /// The token.
         token: SecretValue,
     },
+    /// Give this Environment's `glab` a token for `host`, as `glab auth
+    /// login --hostname <host> --stdin` does → `Done` (ADR 0191, 0242).
+    ImportGlabToken {
+        /// The GitLab host.
+        host: String,
+        /// The token.
+        token: SecretValue,
+    },
     /// Wait for the sign-in's callback, at most five minutes →
     /// `Integrations(LinearSignedIn)` (B).
     AwaitLinearSignIn {
@@ -343,6 +351,11 @@ pub enum SignInRef {
     },
     /// `gh`'s token for github.com.
     Gh,
+    /// `glab`'s token for `host`.
+    Glab {
+        /// The GitLab host.
+        host: String,
+    },
 }
 
 /// What [`IntegrationsRequest::ExportSignIn`] answers: a secret, once, for
@@ -365,6 +378,25 @@ pub enum SignInExport {
     Gh {
         /// The token.
         token: SecretValue,
+        /// The token came from the login shell's environment, not from
+        /// `gh`'s own store.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_environment: bool,
+    },
+    /// What `ImportGlabToken` takes.
+    Glab {
+        /// The GitLab host.
+        host: String,
+        /// The token.
+        token: SecretValue,
+        /// The token came from the login shell's environment, not from
+        /// `glab`'s own store.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_environment: bool,
+        /// It is a browser (OAuth) sign-in's token, which expires and which
+        /// `glab` refreshes only where it was issued: the copy says so.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        oauth: bool,
     },
 }
 

@@ -116,6 +116,8 @@ fn text(shared: &Shared, app: &AppFacts, models: &Models, at: &str) -> String {
     checks(&mut out, shared);
     section(&mut out, "Harnesses");
     harnesses(&mut out, shared, models);
+    section(&mut out, "Forge variables");
+    forge_variables(&mut out, shared);
     section(&mut out, "Counts");
     counts(&mut out, shared);
     section(&mut out, &format!("daemon.log, last {LOG_LINES} lines"));
@@ -144,6 +146,20 @@ fn app_facts(out: &mut String, app: &AppFacts) {
     line(out, "reduce motion", app.reduce_motion);
     line(out, "increase contrast", app.increase_contrast);
     line(out, "palette", &app.palette);
+}
+
+/// Which of the variables the forge CLIs read (ADR 0240) are set, by name
+/// and as "set" or "not set": every value of them is a secret.
+///
+/// # Arguments
+///
+/// * `out` - The bundle's text.
+/// * `shared` - The daemon's state, whose configuration holds the login
+///   shell's variables.
+fn forge_variables(out: &mut String, shared: &Shared) {
+    for (name, set) in crate::spawn::forge_variable_names_set(&shared.config) {
+        line(out, name, if set { "set" } else { "not set" });
+    }
 }
 
 fn daemon(out: &mut String, shared: &Shared) {

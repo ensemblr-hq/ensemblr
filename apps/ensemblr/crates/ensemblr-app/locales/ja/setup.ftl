@@ -10,9 +10,6 @@ setup-name-keyring = キーリング
 # Same as English.
 setup-name-git = Git
 # Same as English.
-setup-name-gh-installed = GitHub CLI
-setup-name-gh-signed-in = GitHub サインイン
-# Same as English.
 setup-name-linear = Linear
 
 # The name of Ensemblr's built-in test agent, shown where a Harness is named.
@@ -68,7 +65,6 @@ setup-passed-root = Ensemblr はここにクローンとワークスペースを
 setup-passed-shell = ログインシェルの PATH がすべてのエージェントに渡されています。
 setup-passed-keyring = シークレットはシステムのキーリングに保存されています。
 setup-passed-installed = インストール済みです。
-setup-passed-gh-signed-in = github.com にサインイン済みです。
 setup-passed-harness = インストールとサインインが済んでいます。
 setup-passed-linear = 接続済みです。
 
@@ -90,8 +86,6 @@ setup-problem-keyring-fallback = 選択のとおり、シークレットは Ense
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } は { $major }.{ $minor } より古いため、子ワークツリーをマージバックできません。
 setup-problem-git-missing = Git がインストールされていません。Ensemblr はワークスペースに Git を必要とします。
-setup-problem-gh-missing = GitHub CLI がインストールされていません。これがないとプルリクエストは使えません。
-setup-problem-gh-signed-out = GitHub CLI にサインインしていません。サインインするまでプルリクエストは使えません。
 setup-problem-linear-not-connected = Linear アカウントが接続されていません。
 setup-problem-linear-reconnect = { $count ->
    *[other] { $count }件の Linear アカウントを再接続する必要があります。
@@ -173,14 +167,6 @@ setup-show-in-folder = フォルダで表示
 
 ## The wizard's project dialogs (phase 15 §1.6).
 
-# Open GitHub project's title.
-setup-github-title = GitHub リポジトリをクローン
-# The label above its filter.
-setup-repository-url = リポジトリ URL
-# Its filter's placeholder.
-setup-github-filter = リポジトリを検索、または URL を貼り付け
-# The label above its list.
-setup-recent = 最近のリポジトリ
 # Its Location row.
 setup-location = 場所
 # Where a clone or a new project goes when no folder was chosen and the root isn't known yet.
@@ -195,12 +181,8 @@ setup-cloning = クローン中…
 setup-clone-goes-on = クローンを続けています。完了すると最初のワークスペースが開きます。
 # Create project closed while the Project is made.
 setup-create-goes-on = まだプロジェクトを作成中です。準備ができると最初のワークスペースが開きます。
-# While the repository list loads.
-setup-loading = GitHub にリポジトリを問い合わせています…
 # Recent repos while the daemon is away.
 setup-recent-offline = Ensemblr が再接続すると、リポジトリがここに表示されます。
-# When the filter leaves nothing.
-setup-no-repositories = 一致するリポジトリはありません。owner/name または URL を貼り付けるとクローンできます。
 # The row that clones what was typed. $repository is the text typed.
 setup-clone-typed = { $repository } をクローン
 # The pill of a private repository. Keep it short.
@@ -217,14 +199,8 @@ setup-name = プロジェクト名
 setup-name-placeholder = my-new-project
 # Its parent folder row.
 setup-parent = 親フォルダ
-# Its owner picker's label.
-setup-owner = GitHub オーナー
-# The owner select while `gh` is asked for the owners.
-setup-owners-loading = GitHub にアカウントを問い合わせています…
 # The Environment picker's tooltip in the flows that add a Project.
 setup-environment-tip = プロジェクトを置くコンピューターを選択
-# The owner picker's note when there is no owner to choose.
-setup-local-only = このコンピューターに残ります：GitHub にサインインしていません。
 # Quick start's line when asking `gh` for the owners failed. $why is the reason `gh` gave.
 setup-kept-local = このコンピューターに残ります：{ $why }
 # Its confirm button. Keep it short.
@@ -238,3 +214,52 @@ setup-blocked-owners-only = オーナーのみ
 
 # A GitHub account the user owns, among the owners. $login is the account.
 setup-owner-you = { $login }（自分）
+
+# Same as English.
+setup-name-forge-installed = { $forge ->
+    [gitlab] GitLab CLI
+   *[other] GitHub CLI
+}
+
+setup-name-forge-signed-in = { $forge ->
+    [gitlab] GitLab サインイン
+   *[other] GitHub サインイン
+}
+
+setup-word-too-old = 古すぎます
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-passed-forge-signed-in = { $forge ->
+    [gitlab] GitLab にサインイン済みです。
+   *[other] github.com にサインイン済みです。
+}
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-missing = { $forge ->
+    [gitlab] GitLab CLI（glab）がインストールされていません。これがないとマージリクエストは使えません。
+   *[other] GitHub CLI がインストールされていません。これがないとプルリクエストは使えません。
+}
+
+# $forge is the forge the CLI is for: github, gitlab or other.
+setup-problem-forge-signed-out = { $forge ->
+    [gitlab] GitLab CLI にサインインしていません。サインインするまでマージリクエストは使えません。
+   *[other] GitHub CLI にサインインしていません。サインインするまでプルリクエストは使えません。
+}
+
+# $hosts lists the GitLab hosts a Project needs glab to be signed in to, such as "gitlab.com, git.acme.dev".
+setup-problem-glab-signed-out-hosts = GitLab CLI は { $hosts } にサインインしていません。サインインするまで、そこでのマージリクエストは使えません。
+
+# $minimum is the oldest glab version that works, such as 1.122.0.
+setup-problem-glab-old = glab が { $minimum } より古くなっています。Ensemblr がサインイン中のアカウントを読み取れる最初のバージョンが { $minimum } です。Homebrew か GitLab のインストールページから更新してください。
+
+# One GitLab account in a signed-in row. $user is the login, $host the host such as gitlab.com.
+setup-fact-host-account = { $host } の { $user }
+
+# A GitLab host glab is signed in to when it didn't say the user. $host is the host.
+setup-fact-host = { $host }
+
+# A GitLab host whose token comes from the environment. $host is the host, $variable the variable's name, such as GITLAB_TOKEN.
+setup-fact-host-environment = { $host }（{ $variable } から）
+
+# The same with the login. $user is the login.
+setup-fact-host-account-environment = { $host } の { $user }（{ $variable } から）

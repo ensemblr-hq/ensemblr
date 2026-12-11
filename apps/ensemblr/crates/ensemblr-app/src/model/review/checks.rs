@@ -6,7 +6,8 @@
 //! and its next action.
 
 use ensemblr_client::{ChecksView, ReviewView};
-use ensemblr_core::review::pr::{Check, CheckState, PrPill, PrState};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::review::pr::{Approvals, Check, CheckState, PrPill, PrState, awaiting_push};
 
 use crate::command::review::ReviewCommand;
 use crate::model::work_state::Busy;
@@ -90,6 +91,14 @@ pub(crate) enum ChecksRow {
     /// A count that stands for rows folded under it: passed checks, or
     /// resolved threads.
     Fold(Fold),
+    /// A GitLab stage's heading, over the checks of that stage.
+    Stage(String),
+    /// A check under a stage's heading, by its index in the snapshot's
+    /// checks: it doesn't name its stage again.
+    Staged(usize),
+    /// The line under the Checks heading that says these checks are the
+    /// previous run's, while the forge hasn't reported the pushed head.
+    Previous,
 }
 
 /// What a fold holds, and how many.
@@ -122,6 +131,10 @@ pub(crate) struct Tally {
     pub(crate) passed: u32,
     /// Skipped.
     pub(crate) skipped: u32,
+    /// Failed but allowed to (GitLab's `allow_failure`).
+    pub(crate) warning: u32,
+    /// Waiting for someone to start them (GitLab's manual jobs).
+    pub(crate) manual: u32,
 }
 
 /// `checks`, tallied.
@@ -132,19 +145,23 @@ pub(crate) fn tally(checks: &[Check]) -> Tally {
             CheckState::Pending => tally.running += 1,
             CheckState::Pass => tally.passed += 1,
             CheckState::Skipped => tally.skipped += 1,
+            CheckState::Warning => tally.warning += 1,
+            CheckState::Manual => tally.manual += 1,
         }
         tally
     })
 }
 
-/// The order checks show in: failing first, then running, passed,
-/// skipped; by name within each.
+/// The order checks show in: failing first, then running, warnings,
+/// manual, passed, skipped; by name within each.
 pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
     let rank = |state: CheckState| match state {
         CheckState::Fail | CheckState::Cancelled => 0,
         CheckState::Pending => 1,
-        CheckState::Pass => 2,
-        CheckState::Skipped => 3,
+        CheckState::Warning => 2,
+        CheckState::Manual => 3,
+        CheckState::Pass => 4,
+        CheckState::Skipped => 5,
     };
     let mut order: Vec<(usize, &Check)> = checks.iter().enumerate().collect();
     order.sort_by(|(_, a), (_, b)| {
@@ -155,10 +172,53 @@ pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
     order.into_iter().map(|(index, _)| index).collect()
 }
 
+/// The forge `checks` are on: the Project's, or GitHub where only the older
+/// flag says so; `None` when the Project has none.
+pub(crate) fn forge_of(checks: Option<&ChecksView>) -> Option<Forge> {
+    checks.and_then(|checks| checks.forge.or(checks.github.then_some(Forge::Github)))
+}
+
+/// Whether `checks` are on a forge at all.
+pub(crate) fn on_forge(checks: &ChecksView) -> bool {
+    forge_of(Some(checks)).is_some()
+}
+
+/// Whether the forge still shows the head from before a push: the checks
+/// on show are the previous run's.
+pub(crate) fn awaiting(checks: &ChecksView) -> bool {
+    checks
+        .pr
+        .as_ref()
+        .is_some_and(|pr| awaiting_push(pr, checks.pushed_head))
+}
+
+/// Where a merge request's approvals stand, in the three things a reader
+/// needs told apart: done, a count still missing, and not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApprovalStanding {
+    /// It has every approval it needs.
+    Approved,
+    /// Approvals are missing; zero means the forge says it isn't approved
+    /// without counting.
+    Missing(u32),
+    /// The forge didn't say how many are missing: shown as unknown, never
+    /// as zero.
+    Unknown,
+}
+
+/// `approvals`' standing.
+pub(crate) const fn approval_standing(approvals: Approvals) -> ApprovalStanding {
+    match (approvals.approved, approvals.left) {
+        (true, _) => ApprovalStanding::Approved,
+        (false, Some(left)) => ApprovalStanding::Missing(left),
+        (false, None) => ApprovalStanding::Unknown,
+    }
+}
+
 /// What to do next with `checks`' pull request. Work it doesn't have yet
 /// comes first, then conflicts, as [`band_tone`] colours them.
 pub(crate) fn next(checks: &ChecksView) -> Next {
-    if !checks.github {
+    if !on_forge(checks) {
         return Next::NotGithub;
     }
     match (&checks.pr, checks.pill) {
@@ -307,7 +367,7 @@ pub(crate) fn band_tone(checks: &ChecksView) -> BandTone {
 /// on the base or not pushed). A Workspace level with its base shows none.
 pub(crate) fn band_shows(checks: &ChecksView) -> bool {
     let git = &checks.git;
-    checks.github
+    on_forge(checks)
         && (checks.pr.is_some() || git.uncommitted > 0 || git.ahead > 0 || git.unpushed > 0)
 }
 
@@ -410,7 +470,7 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
 /// The tab's rows, for `checks` and `review`, with the folds `open` opened.
 pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Vec<ChecksRow> {
     let mut rows = vec![ChecksRow::Pull];
-    if checks.github && editable(checks) {
+    if on_forge(checks) && editable(checks) {
         rows.push(ChecksRow::Editor);
     }
     rows.extend([ChecksRow::Heading(Section::Branch), ChecksRow::Branch]);
@@ -423,7 +483,13 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
         rows.extend((0..conflicts).map(ChecksRow::Conflict));
     }
     if let Some(pr) = &checks.pr {
-        pr_checks(&pr.checks, open, &mut rows);
+        pr_checks(
+            &pr.checks,
+            open,
+            forge_of(Some(checks)),
+            awaiting(checks),
+            &mut rows,
+        );
     }
     comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
@@ -433,23 +499,73 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
 }
 
 /// The checks, failing and running first, the passed and skipped folded.
-fn pr_checks(listed: &[Check], open: Opened, rows: &mut Vec<ChecksRow>) {
+/// On GitLab the loud ones sit under their stage's heading; while the
+/// forge shows the head from before a push, a line says they are the
+/// previous run's.
+fn pr_checks(
+    listed: &[Check],
+    open: Opened,
+    forge: Option<Forge>,
+    awaiting: bool,
+    rows: &mut Vec<ChecksRow>,
+) {
     rows.push(ChecksRow::Heading(Section::Checks));
     if listed.is_empty() {
         rows.push(ChecksRow::Empty(Section::Checks));
+    }
+    if awaiting && !listed.is_empty() {
+        rows.push(ChecksRow::Previous);
     }
     let (quiet, loud): (Vec<usize>, Vec<usize>) = ordered(listed).into_iter().partition(|&index| {
         listed
             .get(index)
             .is_some_and(|check| matches!(check.state, CheckState::Pass | CheckState::Skipped))
     });
-    rows.extend(loud.into_iter().map(ChecksRow::Check));
+    if forge == Some(Forge::Gitlab) {
+        staged(listed, &loud, rows);
+    } else {
+        rows.extend(loud.into_iter().map(ChecksRow::Check));
+    }
     folded(
         rows,
         Fold::Passed(quiet.len()),
         open.passed,
         quiet,
         ChecksRow::Check,
+    );
+}
+
+/// `loud` checks under a heading for each stage, in the order the stages
+/// first appear in `listed` (the pipeline's); checks with no stage come
+/// last, under no heading.
+fn staged(listed: &[Check], loud: &[usize], rows: &mut Vec<ChecksRow>) {
+    let stage_of = |index: usize| {
+        listed
+            .get(index)
+            .and_then(|check| check.workflow.as_deref())
+    };
+    let mut stages: Vec<&str> = Vec::new();
+    for stage in listed.iter().filter_map(|check| check.workflow.as_deref()) {
+        if !stages.contains(&stage) {
+            stages.push(stage);
+        }
+    }
+    for stage in stages {
+        let mut members = loud
+            .iter()
+            .copied()
+            .filter(|&index| stage_of(index) == Some(stage));
+        if let Some(first) = members.next() {
+            rows.push(ChecksRow::Stage(stage.to_owned()));
+            rows.push(ChecksRow::Staged(first));
+            rows.extend(members.map(ChecksRow::Staged));
+        }
+    }
+    rows.extend(
+        loud.iter()
+            .copied()
+            .filter(|&index| stage_of(index).is_none())
+            .map(ChecksRow::Check),
     );
 }
 
@@ -572,422 +688,7 @@ pub(crate) fn unresolved(review: &ReviewView) -> usize {
     any(test, feature = "ui-snapshots"),
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
-pub(crate) mod testing {
-    use ensemblr_client::ChecksView;
-    use ensemblr_core::BranchName;
-    use ensemblr_core::review::CommitId;
-    use ensemblr_core::review::pr::{
-        Check, CheckState, MergeStateStatus, Mergeable, PrPill, PrRef, PrSnapshot, PrState,
-    };
-
-    /// A check called `name` in `state`.
-    pub(crate) fn check(name: &str, state: CheckState) -> Check {
-        Check {
-            name: name.to_owned(),
-            state,
-            required: None,
-            link: Some(format!(
-                "https://github.com/ensemblr-hq/ensemblr/actions/runs/1849{}",
-                name.len()
-            )),
-            workflow: Some("CI".to_owned()),
-        }
-    }
-
-    /// A pull request in `state` with `checks`, its pill `pill`.
-    pub(crate) fn view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksView {
-        ChecksView {
-            github: true,
-            pr: Some(PrSnapshot {
-                pr: PrRef {
-                    number: 482,
-                    url: "https://github.com/ensemblr-hq/ensemblr/pull/482".to_owned(),
-                    head: BranchName::new("phil/review-diff").unwrap(),
-                    base: BranchName::new("main").unwrap(),
-                },
-                state,
-                title: "Diff view: split, wrap and inline comments".to_owned(),
-                body: "Adds the code surface.".to_owned(),
-                head: CommitId::from_bytes([7; 20]),
-                mergeable: Mergeable::Mergeable,
-                merge_state: MergeStateStatus::Clean,
-                review_decision: None,
-                checks,
-                comments: 3,
-                updated_at: 1_792_000_000_000,
-            }),
-            pill: Some(pill),
-            checking: pill == PrPill::Checking,
-            ..ChecksView::default()
-        }
-    }
-}
+pub(crate) mod testing;
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_client::{ChecksView, ReviewView};
-    use ensemblr_core::RepoPath;
-    use ensemblr_core::review::CommitId;
-    use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
-
-    use super::testing::{check, view};
-    use super::{
-        BandTone, BandWords, ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section,
-        band_shows, band_tone, band_words, excerpt, extras, new_work, next, ordered, primary, rows,
-        tally,
-    };
-    use crate::command::review::ReviewCommand;
-    use crate::model::work_state::Busy;
-
-    #[test]
-    fn failing_checks_lead_and_are_tallied() {
-        let checks = vec![
-            check("lint", CheckState::Pass),
-            check("test (linux)", CheckState::Fail),
-            check("build", CheckState::Pending),
-            check("docs", CheckState::Skipped),
-            check("bench", CheckState::Cancelled),
-        ];
-        assert_eq!(ordered(&checks), [4, 1, 2, 0, 3]);
-        let tally = tally(&checks);
-        assert_eq!(
-            (tally.failing, tally.running, tally.passed, tally.skipped),
-            (2, 1, 1, 1)
-        );
-    }
-
-    #[test]
-    fn the_next_action_follows_the_pill() {
-        let at = |state, pill| next(&view(state, pill, Vec::new()));
-        assert_eq!(at(PrState::Open, PrPill::Ready), Next::Merge);
-        assert_eq!(at(PrState::Draft, PrPill::Draft), Next::MarkReady);
-        assert_eq!(at(PrState::Open, PrPill::Failing), Next::Fix);
-        assert_eq!(at(PrState::Open, PrPill::Checking), Next::Wait);
-        assert_eq!(at(PrState::Merged { at: 1 }, PrPill::Merged), Next::Archive);
-        assert_eq!(at(PrState::Closed, PrPill::Closed), Next::Closed);
-        assert_eq!(next(&ChecksView::default()), Next::NotGithub);
-        let none = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        assert_eq!(next(&none), Next::Create);
-        let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
-        conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
-        assert_eq!(next(&conflicting), Next::Resolve);
-        assert_eq!(at(PrState::Open, PrPill::Conflicting), Next::Resolve);
-    }
-
-    #[test]
-    fn work_the_pull_request_lacks_comes_first_and_asks_to_commit_or_push_it() {
-        let mut uncommitted = view(PrState::Open, PrPill::Ready, Vec::new());
-        uncommitted.git.uncommitted = 2;
-        let mut unpushed = view(PrState::Open, PrPill::Conflicting, Vec::new());
-        unpushed.git.unpushed = 1;
-        let mut draft = view(PrState::Draft, PrPill::Draft, Vec::new());
-        draft.git.unpushed = 1;
-        let mut both = view(PrState::Open, PrPill::Ready, Vec::new());
-        both.git.uncommitted = 1;
-        both.git.unpushed = 3;
-        let expected = [
-            (&uncommitted, Next::CommitPush),
-            (&unpushed, Next::Push),
-            (&draft, Next::Push),
-            (&both, Next::CommitPush),
-        ];
-        for (checks, action) in expected {
-            assert_eq!(next(checks), action, "{:?}", checks.git);
-            assert_eq!(band_tone(checks), BandTone::Pending, "{:?}", checks.git);
-            // Update PR, which also commits and pushes, moves to the menu.
-            assert!(extras(checks).contains(&Extra::Update), "{:?}", checks.git);
-        }
-        assert!(extras(&uncommitted).contains(&Extra::Run(ReviewCommand::MergePr)));
-        // Without a pull request, Create PR stays the action.
-        uncommitted.pr = None;
-        assert_eq!(next(&uncommitted), Next::Create);
-    }
-
-    #[test]
-    fn the_bands_words_say_what_its_tone_shows() {
-        let mut checks = view(PrState::Open, PrPill::Ready, Vec::new());
-        assert_eq!(band_words(&checks), Some(BandWords::Pill(PrPill::Ready)));
-        checks.conflicts.in_progress = vec![RepoPath::parse("a.rs").unwrap()];
-        assert_eq!(band_words(&checks), Some(BandWords::Conflicts));
-        checks.git.unpushed = 1;
-        assert_eq!(band_words(&checks), Some(BandWords::Unpushed));
-        checks.git.uncommitted = 1;
-        assert_eq!(band_words(&checks), Some(BandWords::Uncommitted));
-        checks.pr = None;
-        assert_eq!(band_words(&checks), Some(BandWords::Uncommitted));
-        let mut merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
-        merged.git.uncommitted = 1;
-        assert_eq!(band_words(&merged), Some(BandWords::Pill(PrPill::Merged)));
-        let github = view(PrState::Open, PrPill::Conflicting, Vec::new());
-        assert_eq!(band_words(&github), Some(BandWords::Conflicts));
-        let level = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        assert_eq!(band_words(&level), None);
-    }
-
-    #[test]
-    fn the_band_is_amber_while_checks_run_or_work_waits_and_red_when_blocked() {
-        let at = |state, pill| band_tone(&view(state, pill, Vec::new()));
-        assert_eq!(at(PrState::Open, PrPill::Checking), BandTone::Pending);
-        assert_eq!(at(PrState::Open, PrPill::Failing), BandTone::Blocked);
-        assert_eq!(at(PrState::Open, PrPill::Ready), BandTone::Ready);
-        assert_eq!(at(PrState::Open, PrPill::Open), BandTone::Neutral);
-        assert_eq!(at(PrState::Draft, PrPill::Draft), BandTone::Neutral);
-        assert_eq!(
-            at(PrState::Merged { at: 1 }, PrPill::Merged),
-            BandTone::Merged
-        );
-        let mut unpushed = view(PrState::Open, PrPill::Ready, Vec::new());
-        unpushed.git.unpushed = 1;
-        assert_eq!(band_tone(&unpushed), BandTone::Pending);
-        let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
-        conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
-        assert_eq!(band_tone(&conflicting), BandTone::Blocked);
-        conflicting.pr = None;
-        assert_eq!(band_tone(&conflicting), BandTone::Blocked);
-        assert_eq!(
-            at(PrState::Open, PrPill::Conflicting),
-            BandTone::Blocked,
-            "GitHub's own verdict"
-        );
-    }
-
-    #[test]
-    fn the_band_hides_without_a_pr_or_work_to_make_one_from() {
-        let level = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        assert!(!band_shows(&level));
-        let mut dirty = level.clone();
-        dirty.git.uncommitted = 1;
-        assert!(band_shows(&dirty));
-        let mut ahead = level.clone();
-        ahead.git.ahead = 2;
-        assert!(band_shows(&ahead));
-        let merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
-        assert!(band_shows(&merged));
-        assert!(!band_shows(&ChecksView::default()));
-    }
-
-    #[test]
-    fn the_menu_holds_what_the_bands_button_does_not() {
-        let ready = view(PrState::Open, PrPill::Ready, Vec::new());
-        assert_eq!(
-            extras(&ready),
-            [Extra::Update, Extra::Run(ReviewCommand::ReviewChanges)]
-        );
-        let draft = view(PrState::Draft, PrPill::Draft, Vec::new());
-        assert!(extras(&draft).contains(&Extra::Run(ReviewCommand::MergePr)));
-        let none = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        assert_eq!(
-            extras(&none),
-            [
-                Extra::Run(ReviewCommand::CreateDraftPr),
-                Extra::Run(ReviewCommand::CreatePrManually),
-            ]
-        );
-        assert_eq!(extras(&ChecksView::default()), Vec::<Extra>::new());
-    }
-
-    /// A merged pull request whose head the worktree still sits on, with
-    /// nothing uncommitted: nothing a fresh pull request could hold.
-    fn merged_and_clean() -> ChecksView {
-        let mut merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
-        merged.git.head = merged.pr.as_ref().map(|pr| pr.head);
-        merged
-    }
-
-    #[test]
-    fn a_merged_pr_with_nothing_new_offers_no_fresh_pr() {
-        let merged = merged_and_clean();
-        assert_eq!(next(&merged), Next::Archive);
-        assert!(!new_work(&merged));
-        assert_eq!(extras(&merged), Vec::<Extra>::new());
-    }
-
-    #[test]
-    fn a_closed_pr_archives_and_keeps_a_fresh_pr_in_the_menu() {
-        let closed = view(PrState::Closed, PrPill::Closed, Vec::new());
-        assert_eq!(next(&closed), Next::Closed);
-        assert_eq!(
-            extras(&closed),
-            [
-                Extra::Create,
-                Extra::Run(ReviewCommand::CreateDraftPr),
-                Extra::Run(ReviewCommand::CreatePrManually),
-            ]
-        );
-        // Not Continue: the daemon refuses it unless merged (ADR 0156).
-        assert_eq!(
-            primary(Next::Closed, false, None),
-            Some(Primary::Act(Next::Closed))
-        );
-    }
-
-    #[test]
-    fn a_merged_pr_offers_a_fresh_pr_for_new_work() {
-        let fresh = [
-            Extra::Create,
-            Extra::Run(ReviewCommand::CreateDraftPr),
-            Extra::Run(ReviewCommand::CreatePrManually),
-        ];
-        let mut uncommitted = merged_and_clean();
-        uncommitted.git.uncommitted = 2;
-        let mut committed = merged_and_clean();
-        committed.git.head = Some(CommitId::from_bytes([9; 20]));
-        // A HEAD that couldn't be read may hold work: the rows stay.
-        let mut unread = merged_and_clean();
-        unread.git.head = None;
-        for merged in [uncommitted, committed, unread] {
-            assert!(new_work(&merged), "{:?}", merged.git);
-            assert_eq!(extras(&merged), fresh, "{:?}", merged.git);
-        }
-    }
-
-    #[test]
-    fn while_agents_work_a_spinner_holds_the_action_and_pr_changes_wait() {
-        assert_eq!(
-            primary(Next::Merge, false, None),
-            Some(Primary::Act(Next::Merge))
-        );
-        assert_eq!(
-            primary(Next::Merge, true, None),
-            Some(Primary::AgentsWorking)
-        );
-        assert_eq!(
-            primary(Next::Archive, true, None),
-            Some(Primary::AgentsWorking)
-        );
-        assert_eq!(primary(Next::NotGithub, true, None), None);
-        for extra in [
-            Extra::Update,
-            Extra::Create,
-            Extra::Run(ReviewCommand::MergePr),
-            Extra::Run(ReviewCommand::CreateDraftPr),
-        ] {
-            assert!(extra.waits(true), "{extra:?}");
-            assert!(!extra.waits(false), "{extra:?}");
-        }
-        assert!(!Extra::Run(ReviewCommand::ReviewChanges).waits(true));
-    }
-
-    #[test]
-    fn while_the_workspace_itself_is_busy_its_spinner_holds_the_action() {
-        assert_eq!(
-            primary(Next::Archive, false, Some(Busy::Continuing)),
-            Some(Primary::Busy(Busy::Continuing))
-        );
-        // What the user asked for wins over the agents' turn.
-        assert_eq!(
-            primary(Next::Merge, true, Some(Busy::Archiving)),
-            Some(Primary::Busy(Busy::Archiving))
-        );
-        assert_eq!(primary(Next::NotGithub, false, Some(Busy::Deleting)), None);
-    }
-
-    #[test]
-    fn sections_show_in_order_and_an_empty_one_says_so() {
-        let mut checks = view(PrState::Open, PrPill::Ready, Vec::new());
-        checks.deployment = Some("https://preview.example".to_owned());
-        checks.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
-        let rows = rows(&checks, &ReviewView::default(), Opened::default());
-        assert_eq!(
-            rows,
-            [
-                ChecksRow::Pull,
-                ChecksRow::Editor,
-                ChecksRow::Heading(Section::Branch),
-                ChecksRow::Branch,
-                ChecksRow::Preview,
-                ChecksRow::Heading(Section::Conflicts),
-                ChecksRow::Conflict(0),
-                ChecksRow::Heading(Section::Checks),
-                ChecksRow::Empty(Section::Checks),
-                ChecksRow::Heading(Section::Comments),
-                ChecksRow::Empty(Section::Comments),
-                ChecksRow::Heading(Section::Todos),
-                ChecksRow::NewTodo,
-            ]
-        );
-    }
-
-    #[test]
-    fn without_a_pull_request_git_status_shows_and_no_checks() {
-        let checks = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        let rows = rows(&checks, &ReviewView::default(), Opened::default());
-        assert_eq!(
-            rows[..4],
-            [
-                ChecksRow::Pull,
-                ChecksRow::Editor,
-                ChecksRow::Heading(Section::Branch),
-                ChecksRow::Branch,
-            ]
-        );
-        assert!(!rows.contains(&ChecksRow::Heading(Section::Checks)));
-    }
-
-    #[test]
-    fn a_merged_pull_request_has_no_editor() {
-        let checks = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
-        assert!(
-            !rows(&checks, &ReviewView::default(), Opened::default()).contains(&ChecksRow::Editor)
-        );
-    }
-
-    #[test]
-    fn passed_checks_and_resolved_threads_fold_under_their_counts() {
-        let checks = view(
-            PrState::Open,
-            PrPill::Open,
-            vec![
-                check("lint", CheckState::Pass),
-                check("test", CheckState::Fail),
-                check("docs", CheckState::Skipped),
-            ],
-        );
-        let closed = rows(&checks, &ReviewView::default(), Opened::default());
-        assert!(closed.contains(&ChecksRow::Check(1)));
-        assert!(closed.contains(&ChecksRow::Fold(Fold::Passed(2))));
-        assert!(!closed.contains(&ChecksRow::Check(0)));
-        let open = Opened {
-            passed: true,
-            ..Opened::default()
-        };
-        let opened = rows(&checks, &ReviewView::default(), open);
-        assert!(opened.contains(&ChecksRow::Check(0)) && opened.contains(&ChecksRow::Check(2)));
-    }
-
-    #[test]
-    fn threads_show_compact_and_open_one_at_a_time() {
-        let mut expanded = Expanded::default();
-        assert!(!expanded.is(&1) && !expanded.is(&2));
-        expanded.toggle(1);
-        assert!(expanded.is(&1));
-        expanded.toggle(2);
-        assert!(expanded.is(&2) && !expanded.is(&1));
-        expanded.toggle(2);
-        assert_eq!(expanded, Expanded::default());
-    }
-
-    #[test]
-    fn a_compact_thread_runs_its_lines_together() {
-        assert_eq!(
-            excerpt("\n  Use the shared Lru here.\n\nAnd   more."),
-            "Use the shared Lru here. And more."
-        );
-        assert_eq!(excerpt(""), "");
-    }
-}
+mod tests;
