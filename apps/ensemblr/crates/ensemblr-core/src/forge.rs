@@ -162,11 +162,9 @@ pub fn classify(
         return None;
     }
     let forge = match setting {
-        ForgeSetting::None => return None,
         ForgeSetting::Gitlab => Forge::Gitlab,
-        ForgeSetting::Github if host == GITHUB_HOST => Forge::Github,
-        ForgeSetting::Github => return None,
-        ForgeSetting::Auto if host == GITHUB_HOST => Forge::Github,
+        ForgeSetting::Github | ForgeSetting::Auto if host == GITHUB_HOST => Forge::Github,
+        ForgeSetting::None | ForgeSetting::Github => return None,
         ForgeSetting::Auto
             if host == GITLAB_HOST
                 || gitlab_hosts

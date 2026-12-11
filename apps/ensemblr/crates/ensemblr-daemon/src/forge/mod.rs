@@ -13,7 +13,9 @@ use ensemblr_core::forge::{self, ForgeRepo, ForgeSetting};
 use ensemblr_core::{ProjectId, layers, project_key};
 
 use crate::glab::GlabHost;
+use crate::settings::LayerData;
 use crate::shared::Shared;
+use crate::state::ProjectEntry;
 
 /// The accounts `glab` is signed in to, as of the last read: which hosts are
 /// GitLab besides gitlab.com.
@@ -78,12 +80,20 @@ pub(crate) fn classify_url(shared: &Shared, url: &str, setting: ForgeSetting) ->
 /// `project`'s `git.forge` setting: the checkout's committed
 /// `.ensemblr/settings.toml`, the user's personal override, else `auto`.
 pub(crate) fn setting_of(shared: &Shared, project: ProjectId) -> ForgeSetting {
-    let Some(root) = project_root(shared, project) else {
-        return ForgeSetting::Auto;
+    let entry = shared.state.records().projects.get(&project).cloned();
+    entry.map_or(ForgeSetting::Auto, |entry| setting_of_entry(shared, &entry))
+}
+
+/// The `git.forge` setting of the Project `entry` holds, which the caller
+/// has already taken out of the records: reading it needs no lock.
+pub(crate) fn setting_of_entry(shared: &Shared, entry: &ProjectEntry) -> ForgeSetting {
+    let data = LayerData {
+        committed: crate::settings::read(&entry.place.path).settings,
+        personal: entry.personal.clone(),
+        config: shared.state.user_config(),
+        project_path: entry.place.path.clone(),
     };
-    let committed = crate::settings::read(&root).settings;
-    crate::settings::layer_data(shared, project, committed)
-        .map_or(ForgeSetting::Auto, |data| layers::forge(&data.layers()).0)
+    layers::forge(&data.layers()).0
 }
 
 /// `project`'s checkout.

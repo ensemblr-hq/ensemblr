@@ -3843,3 +3843,64 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the outdated rule can call a note outdated whose line didn't change.
 - **How to undo:** the `gitlab` fetch and parse modules; the icon file and its licence note.
 - **ADR:** 0242.
+
+### 2026-12-11 · The forge setting is a personal setting, and the committed one wins
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `git.forge` is read as `PersonalSetting::Forge(Option<ForgeSetting>)` (not a `RepoSetting::Forge`), `RepoKey` has no Forge key yet, and the committed `.ensemblr/settings.toml` layer wins over the personal one, as for every other repository setting. `ForgeSetting::Github` accepts github.com only; `Gitlab` accepts any host.
+- **Why:** one layering rule for every repository setting; ADR 0239's "personal overrides" wording would make this the only exception. A GitHub Enterprise host isn't supported, so `github` on another host would only hide a mistake.
+- **Known limits:** a user can't override a committed `git.forge` from their own machine. ADR 0239's wording needs the same correction.
+- **How to undo:** `layers::forge` in core and the `PersonalSetting::Forge` arm.
+- **ADR:** 0239.
+
+### 2026-12-11 · Failure variants that carry no host
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `RefreshProblem::GlabNotAuthenticated` has no host (it stays `Copy`), while `ReviewFailure::GlabNotAuthenticated { host }` has one. `ReviewFailure::GlabFailed { command: ReviewGlab, status }` and `Failure::GlabUnavailable` sit beside the `gh` ones. `GitlabMergePolicy` lives in core's `review::merge` and protocol re-exports it. `SettingsResponse::ForgeOwners` carries `last`; `ForgeAvatar` answers `GhAvatar { path }`; `PublishProblem::GlabMissing` exists; `SignInExport::Gh` and `Glab` carry `from_environment`, skipped on the wire when false.
+- **Why:** the least change to wire types that older clients already read: additions only.
+- **How to undo:** the variants, one by one; none is read by an old client.
+- **ADR:** 0239, 0240.
+
+### 2026-12-11 · The `gh repo view` fallback stays
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: a checkout whose `origin` gives no forge URL, with `git.forge = auto`, still asks `gh repo view`, as before.
+- **Why:** existing review tests use a local-path origin and depend on it; it is the only way a fork-by-remote-name checkout resolves.
+- **Known limits:** it asks `gh` about a host the classifier didn't recognise; only for a checkout with no usable remote address.
+- **How to undo:** `refresh::view_repo`.
+- **ADR:** 0239.
+
+### 2026-12-11 · The probes cover GitHub only, and how they decide to poke
+
+- **Phase:** 27 (GitHub), 28 (GitLab).
+- **Decision:** chosen without the user: `probe::call` answers `None` for GitLab (a `shortcut:` marker). The repository probe compares each listed pull request with the stored snapshot (no `seen` map) and remembers what it poked for, so the same answer doesn't poke twice; the first checks probe pokes only when the snapshot says pending and the probe says done. `AFTER_COMMAND` fires at +2, +10 and +30 s after a pull request command's tool result (for terminals, after the line is sent). Reads give up after `READ_PATIENCE`, 45 s; writes keep `GH_PATIENCE`, 2 minutes.
+- **Why:** the stored snapshot is already the truth to compare with; a second map would drift from it. A stuck read must not hold a lane for 2 minutes now that probes run every few seconds.
+- **Known limits:** a probe that sees the same difference after a failed refresh doesn't poke again until something else changes.
+- **How to undo:** `review/forge/probe.rs` and `signals.rs`; the constant in `review/run.rs`.
+- **ADR:** 0241.
+
+### 2026-12-11 · Unused forge scaffolding was dropped, and the stubs are marked
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: the `ForgeCli` dispatch enum, `ApiAnswer::not_modified` and `retry_after`, and `Hosts::accounts` were deleted (nothing reads them; the lanes read the headers themselves). `glab::api` stays, marked `expect(dead_code)` outside tests until phase 28 calls it. The `Tracker::Gitlab`, `TrackerKey::Gitlab` and `Program::Glab` arms in the daemon are minimal placeholders marked `shortcut:` for phases 28 and 29's work.
+- **Why:** clippy runs with `-D warnings`; a type no code reads is a lie about the design.
+- **How to undo:** restore `forge/cli.rs` from the phase 27 commits if phase 28 wants a dispatch table.
+- **ADR:** 0239.
+
+### 2026-12-11 · Project info reads the forge on each call
+
+- **Phase:** 27.
+- **Decision:** chosen without the user: `ProjectInfo.forge` is classified each time a Project's info is built, from its `origin` and `git.forge`, and the capabilities come from the stored `forge_repo` row. The daemon republishes every Project when the signed-in `glab` hosts change.
+- **Why:** the answer depends on the signed-in hosts and the setting, which change without a Project changing.
+- **Known limits:** each `ListProjects` reads the committed settings file of every Project; cheap for dozens of Projects, worth caching at hundreds.
+- **How to undo:** `projects::info`.
+- **ADR:** 0239.
+
+### 2026-12-11 · `glab auth status --all --output json` is parsed defensively
+
+- **Phase:** 27, 28.
+- **Decision:** chosen without the user: the daemon accepts a hosts map of entry lists, a list of entries with `host` or `hostname`, and entries under a host-named key, reading stdout first and stderr as a fallback; `GITLAB_HOST` of the login shell counts too.
+- **Why:** the JSON's shape isn't documented in the planning notes.
+- **Known limits:** unverified against a real `glab`; phase 28's live test should pin the shape.
+- **How to undo:** `glab::parse_auth_status`.
+- **ADR:** 0240.

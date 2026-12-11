@@ -1,6 +1,6 @@
 # Phase 28: GitLab, at parity with GitHub
 
-- Linear: to be created, a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
+- Linear: [TSC-421](https://linear.app/theswisscheese/issue/TSC-421), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 27](phase-27-forge-seam-and-pr-latency.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md), [phase 24](phase-24-languages.md)
 - ADRs: 0242, with 0239, 0240, 0241, 0121, 0191, 0199, 0212
 - Crates: `ensemblr-daemon`, `ensemblr-core` (prompts only), `ensemblr-cli`, `ensemblr-policy`, `ensemblr-control`, `ensemblr-app`, `ensemblr-ui`

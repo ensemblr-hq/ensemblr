@@ -1,6 +1,6 @@
 # Phase 27: The forge seam, and pull request status without the wait
 
-- Linear: to be created, a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
+- Linear: [TSC-420](https://linear.app/theswisscheese/issue/TSC-420), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 10](phase-10-review-and-prs.md), [phase 14](phase-14-integrations.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md)
 - ADRs: 0239, 0240, 0241, with 0105, 0113, 0115, 0121, 0150, 0155, 0191, 0199, 0212
 - Crates: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-daemon`, `ensemblr-policy` (the brief's input only), `ensemblr-app` (state and compile arms only)
@@ -204,6 +204,17 @@ One package, alone (`.context/gitlab/work-packages.md`, package 1, in the planni
 - **App tests:** the Checks feed's `want` follows the visible tab; `AppVisibility` on activation and switch.
 - **Shared gates:** `just check` on macOS and on Linux (`just linux-check`), `just bench` within every budget, and `just ensemblr-test-live-gh`, which now also asserts that a check finishing shows within 15 seconds.
 - **By hand:** on a real repository, a CI run finishing and a merge on github.com show within the target table's times with the app in front.
+
+## Deviations from this plan
+
+Logged in `ASSUMPTIONS.md` (2026-12-11):
+
+- `git.forge` is `PersonalSetting::Forge`, and the committed layer wins over the personal one; ADR 0239's "personal overrides" wording needs the same correction.
+- The `gh repo view` fallback for a checkout with no forge URL stays.
+- Probes cover GitHub only; GitLab's probe is a `shortcut:` for phase 28.
+- Reads give up after 45 s (`READ_PATIENCE`); writes keep 2 minutes.
+- `ForgeCli`, `ApiAnswer::not_modified` and `retry_after`, and `Hosts::accounts` were dropped as unused.
+- Latency tests: the schedule, lane, budget, signal and probe-plan tests run on paused time; the end-to-end rows of ADR 0241's table (fake `gh` timeline to hub update) are covered by the unit tests of each stage and by `just ensemblr-test-live-gh`, not by a daemon-level test.
 
 ## Risks
 

@@ -48,12 +48,18 @@ fn origin_url(repo: &gix::Repository) -> Option<String> {
     Some(url.to_bstring().to_string())
 }
 
+/// Every Project's entry, taken out of the records so that building its
+/// info (which reads files and the store) holds no lock.
+fn entries(shared: &Shared) -> Vec<ProjectEntry> {
+    shared.state.records().projects.values().cloned().collect()
+}
+
 /// `entry` as clients see it.
 fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
     let (origin, origin_url) = origin_of(&entry.place.path);
     let forge = origin_url.as_deref().and_then(|url| {
         let project = entry.project.id;
-        let repo = crate::forge::classify_url(shared, url, crate::forge::setting_of(shared, project))?;
+        let repo = crate::forge::classify_url(shared, url, crate::forge::setting_of_entry(shared, entry))?;
         Some(ensemblr_protocol::ForgeInfo {
             forge: repo.forge,
             host: repo.host,
@@ -76,18 +82,16 @@ fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
 
 /// `ListProjects`: by name.
 pub(crate) fn list(shared: &Shared) -> Response {
-    let mut projects: Vec<_> = shared.state.records().projects.values().map(|entry| info(shared, entry)).collect();
+    let entries = entries(shared);
+    let mut projects: Vec<_> = entries.iter().map(|entry| info(shared, entry)).collect();
     projects.sort_by(|one, two| one.name.cmp(&two.name));
     Response::Projects { projects }
 }
 
 /// Tells the hub every Project, as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let projects: Vec<_> = shared
-        .state
-        .records()
-        .projects
-        .values()
+    let projects: Vec<_> = entries(shared)
+        .iter()
         .map(|entry| info(shared, entry))
         .collect();
     for project in projects {
@@ -185,15 +189,12 @@ async fn add_inner(
             root: toplevel,
         });
     }
-    if let Some(existing) = shared
-        .state
-        .records()
-        .projects
-        .values()
-        .find(|entry| entry.place.path == real)
-    {
+    let existing = entries(shared)
+        .into_iter()
+        .find(|entry| entry.place.path == real);
+    if let Some(existing) = existing {
         return Ok(Response::Project {
-            project: info(shared, existing),
+            project: info(shared, &existing),
         });
     }
     let remote = if reviewed.is_some() {

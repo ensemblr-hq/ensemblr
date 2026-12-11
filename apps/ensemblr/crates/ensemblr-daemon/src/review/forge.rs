@@ -557,4 +557,6 @@ mod host_tests;
 #[cfg(test)]
 mod ownership_tests;
 #[cfg(test)]
+mod probe_plan_tests;
+#[cfg(test)]
 mod schedule_tests;
