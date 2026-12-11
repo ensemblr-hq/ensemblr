@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::{self as rules, Check, CheckId, CheckState, Program, Role, SetupReport};
 use ensemblr_protocol::settings::{SettingsResponse, SettingsUpdate};
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
@@ -85,6 +86,7 @@ impl Service {
                 fixes: Vec::new(),
                 facts: Vec::new(),
                 checked_at_ms: None,
+                relevant: true,
             })
             .collect();
         Self {
@@ -182,12 +184,13 @@ fn unpassed(shared: &Shared, ids: &[CheckId]) -> Vec<CheckId> {
     reason = "settings_ops' subscription lane takes every owner's answer as a Result"
 )]
 pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Result<Response, Failure> {
+    let forges = project_forges(shared);
     let mut inner = shared.settings.setup.lock();
     inner.followers.push(Follower {
         subscriber,
         dirty: false,
     });
-    let report = report_of(&inner);
+    let report = report_of(&inner, &forges);
     Ok(Response::Settings(SettingsResponse::SetupSubscribed {
         report,
     }))
@@ -243,12 +246,26 @@ pub(crate) fn recheck(
     Ok(Response::Done)
 }
 
-/// The report as it is now: the checks with their roles and the verdict,
-/// and the Installs and Sign-ins under way.
-fn report_of(inner: &Inner) -> SetupReport {
+/// The forges the daemon's Projects resolve to, each once: what decides
+/// which forge's checks matter (U1).
+fn project_forges(shared: &Shared) -> Vec<Forge> {
+    let projects: Vec<_> = shared.state.records().projects.keys().copied().collect();
+    let mut forges: Vec<Forge> = projects
+        .into_iter()
+        .filter_map(|project| crate::forge::resolve(shared, project))
+        .map(|repo| repo.forge)
+        .collect();
+    forges.sort_by_key(|forge| forge.name());
+    forges.dedup();
+    forges
+}
+
+/// The report as it is now: the checks with their roles, their relevance
+/// for `forges` and the verdict, and the Installs and Sign-ins under way.
+fn report_of(inner: &Inner, forges: &[Forge]) -> SetupReport {
     SetupReport {
         runs: fix_runs::runs(inner),
-        ..rules::report(inner.checks.clone())
+        ..rules::report(inner.checks.clone(), forges)
     }
 }
 
@@ -279,27 +296,21 @@ pub(crate) fn stop_fix(shared: &Arc<Shared>, program: Program) -> Result<Respons
 /// Every check as it is now, with the roles, and what each one's command
 /// printed: the diagnostics bundle's.
 pub(crate) fn snapshot(shared: &Shared) -> (SetupReport, BTreeMap<CheckId, String>) {
+    let forges = project_forges(shared);
     let inner = shared.settings.setup.lock();
-    (report_of(&inner), inner.output.clone())
+    (report_of(&inner, &forges), inner.output.clone())
 }
 
 /// One task for each group of checks `only` names, or for every group;
 /// `probe` asks the Harnesses again rather than waiting for the start's
-/// probe.
+/// probe. Both forge groups await one completed environment refresh per run
+/// before probing; the first group starts it and the other waits.
 fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
     let Ok(runtime) = Handle::try_current() else {
         return;
     };
-    if probe {
-        let weak = Arc::downgrade(shared);
-        let task = runtime.spawn(async move {
-            if let Some(shared) = weak.upgrade() {
-                crate::forge::refresh_environment(&shared).await;
-            }
-        });
-        shared.state.keep_task(task.abort_handle());
-    }
     let wanted = |id: &CheckId| only.is_none_or(|only| only.contains(id));
+    let refreshed = Arc::new(tokio::sync::OnceCell::new());
     for group in checks::Group::ALL {
         let ids: Vec<CheckId> = shared
             .settings
@@ -315,10 +326,16 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
         }
         let runs = begin(shared, &ids);
         let weak = Arc::downgrade(shared);
+        let refreshed = Arc::clone(&refreshed);
         let task = runtime.spawn(async move {
             let Some(shared) = weak.upgrade() else {
                 return;
             };
+            if probe && matches!(group, checks::Group::Gh | checks::Group::Glab) {
+                refreshed
+                    .get_or_init(|| crate::forge::refresh_environment(&shared))
+                    .await;
+            }
             for (id, outcome) in group.run(&shared, &ids, probe).await {
                 finish(&shared, id, runs.get(&id).copied(), outcome);
             }
@@ -364,6 +381,7 @@ fn finish(shared: &Arc<Shared>, id: CheckId, run: Option<u64>, outcome: Outcome)
             fixes,
             facts,
             checked_at_ms: if finished { Some(now_ms()) } else { None },
+            relevant: check.relevant,
         };
     }
     match output {
@@ -391,9 +409,10 @@ fn plan(shared: Weak<Shared>, inner: &mut Inner) {
 /// Sends every subscriber that hasn't heard it the report as it is now; a
 /// full queue tries again at the next flush, and a gone one is forgotten.
 fn flush(shared: &Arc<Shared>) {
+    let forges = project_forges(shared);
     let mut inner = shared.settings.setup.lock();
     inner.planned = false;
-    let report = report_of(&inner);
+    let report = report_of(&inner, &forges);
     inner.followers.retain_mut(|follower| {
         if !follower.dirty {
             return true;

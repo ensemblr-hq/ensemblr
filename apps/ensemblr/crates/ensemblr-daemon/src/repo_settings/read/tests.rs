@@ -59,10 +59,14 @@ fn every_key_is_there_once_in_order() {
     );
     let keys: Vec<RepoKey> = shown.iter().map(|view| view.key).collect();
 
-    assert_eq!(keys.len(), 15 + PromptKey::ALL.len());
+    assert_eq!(keys.len(), 16 + PromptKey::ALL.len());
     assert_eq!(keys[0], RepoKey::BranchFrom);
     assert_eq!(keys[14], RepoKey::PermissionMode);
-    assert_eq!(keys[15..], PromptKey::ALL.map(RepoKey::Prompt));
+    assert_eq!(keys.last(), Some(&RepoKey::Forge));
+    assert_eq!(
+        keys[15..keys.len() - 1],
+        PromptKey::ALL.map(RepoKey::Prompt)
+    );
 }
 
 #[test]

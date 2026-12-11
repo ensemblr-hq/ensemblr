@@ -85,6 +85,7 @@ pub(super) fn keys(inputs: &Inputs<'_>) -> Vec<RepoKeyView> {
         permission_mode(inputs),
     ];
     keys.extend(PromptKey::ALL.map(|key| prompt(inputs, key)));
+    keys.push(forge(inputs));
     keys
 }
 
@@ -427,3 +428,22 @@ fn prompt(inputs: &Inputs<'_>, key: PromptKey) -> RepoKeyView {
 
 #[cfg(test)]
 mod tests;
+
+/// Returns the committed and personal `git.forge` layers from `inputs`,
+/// with committed taking precedence and Auto as the built-in value.
+fn forge(inputs: &Inputs<'_>) -> RepoKeyView {
+    view(
+        RepoKey::Forge,
+        vec![
+            (
+                Provenance::Committed,
+                inputs.layers.committed.git.forge.map(|value| json!(value)),
+            ),
+            (
+                Provenance::Personal,
+                inputs.layers.personal.forge.map(|value| json!(value)),
+            ),
+        ],
+        Some(json!(ensemblr_core::forge::ForgeSetting::Auto)),
+    )
+}

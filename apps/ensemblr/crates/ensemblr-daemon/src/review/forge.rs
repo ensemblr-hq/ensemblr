@@ -420,7 +420,18 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
 /// again.
 pub(crate) fn base_moved(shared: &Shared, project: ProjectId, base: &str) {
     let inner = &shared.review.forge.inner;
-    let targets: Vec<WorkspaceId> = crate::state::lock(&inner.state)
+    let mut state = crate::state::lock(&inner.state);
+    let now = Instant::now();
+    let key = (project, base.to_owned());
+    if state
+        .base_moves
+        .get(&key)
+        .is_some_and(|last| now.saturating_duration_since(*last) < monitor::DEDUPE)
+    {
+        return;
+    }
+    state.base_moves.insert(key, now);
+    let targets: Vec<WorkspaceId> = state
         .watched
         .iter()
         .filter(|(_, watched)| {
@@ -435,6 +446,7 @@ pub(crate) fn base_moved(shared: &Shared, project: ProjectId, base: &str) {
         })
         .map(|(workspace, _)| *workspace)
         .collect();
+    drop(state);
     for workspace in targets {
         inner.poke(workspace);
         inner.poke_and_follow(workspace, monitor::Extra::Base, &monitor::AFTER_BASE_MOVE);

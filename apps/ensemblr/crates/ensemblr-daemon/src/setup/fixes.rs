@@ -287,6 +287,17 @@ pub(super) fn glab(offer: Offer) -> Vec<Fix> {
     fixes
 }
 
+/// Offers a terminal sign-in that asks which host to use, for when no Project
+/// names one: GitLab.com is no more the answer than a self-managed server.
+pub(super) fn glab_sign_in_any_host() -> Vec<Fix> {
+    let copy = "glab auth login --web".to_owned();
+    vec![Fix::SignIn {
+        program: Program::Glab,
+        ways: vec![step(Way::Terminal, &copy, "GitLab CLI")],
+        copy,
+    }]
+}
+
 /// Offers a terminal sign-in for `host`, with a shell-quoted copy command.
 pub(super) fn glab_sign_in(host: &str) -> Vec<Fix> {
     let host = host.replace('\'', "'\"'\"'");

@@ -83,48 +83,77 @@ async fn gitlab_import_passes_the_secret_on_stdin_only() {
     assert!(!log.contains("glpat-import-secret"));
 }
 
-/// Verifies setup reports a self-managed account and offers a terminal fix for the fallback host.
-#[tokio::test]
-async fn setup_reports_a_self_managed_account_and_a_terminal_fix_for_the_signed_out_host() {
+/// Waits for the daemon's GitLab sign-in check under `fixture`'s glab and returns its report.
+///
+/// # Errors
+///
+/// Returns daemon, connection, subscription, or timeout errors.
+async fn glab_signed_in_report(
+    fixture: &Fixture,
+) -> Result<ensemblr_core::setup::SetupReport, Box<dyn std::error::Error>> {
     use ensemblr_client::Client;
     use ensemblr_client::settings::Followed;
-    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix, Way};
-    let fixture = Fixture::new();
-    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
-        .await
-        .unwrap();
-    let client = Client::connect(daemon.socket(), "gitlab setup test")
-        .await
-        .unwrap();
-    let mut subscription = client.subscribe_setup().await.unwrap();
-    let report = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    use ensemblr_core::setup::{CheckId, CheckState};
+    let daemon = ensemblr_daemon::Daemon::start(fixture.config()).await?;
+    let client = Client::connect(daemon.socket(), "gitlab setup test").await?;
+    let mut subscription = client.subscribe_setup().await?;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
         let mut report = subscription.current().clone();
         loop {
             if report.checks.iter().any(|check| {
                 check.id == CheckId::GlabSignedIn
                     && matches!(check.state, CheckState::Passed | CheckState::Failed(_))
             }) {
-                return report;
+                return Ok::<_, Box<dyn std::error::Error>>(report);
             }
-            match subscription.next().await.unwrap() {
+            match subscription.next().await? {
                 Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
                 Followed::Disconnected => {}
             }
         }
     })
-    .await
-    .unwrap();
+    .await?
+}
+
+/// Verifies a user signed in only to a self-managed host passes the GitLab
+/// sign-in check when no Project needs a particular host.
+#[tokio::test]
+async fn a_self_managed_account_alone_passes_without_a_project_on_gitlab_com() {
+    use ensemblr_core::setup::{CheckId, CheckState, Fact};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+
+    let report = glab_signed_in_report(&fixture).await.unwrap();
+
+    let check = report
+        .checks
+        .iter()
+        .find(|check| check.id == CheckId::GlabSignedIn)
+        .unwrap();
+    assert_eq!(check.state, CheckState::Passed, "{check:?}");
+    assert!(check.facts.iter().any(|fact| matches!(fact, Fact::Accounts(accounts) if accounts.iter().any(|account| account.host == "git.example.test" && account.user.as_deref() == Some("alice")))));
+}
+
+/// Verifies no account and no Project names no host, and the fix lets the
+/// CLI ask which one.
+#[tokio::test]
+async fn no_account_and_no_project_fails_without_demanding_gitlab_com() {
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fix, Way};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[]}"#).unwrap();
+
+    let report = glab_signed_in_report(&fixture).await.unwrap();
+
     let check = report
         .checks
         .iter()
         .find(|check| check.id == CheckId::GlabSignedIn)
         .unwrap();
     assert!(
-        matches!(&check.state, CheckState::Failed(CheckProblem::GlabSignedOut { hosts }) if hosts.contains(&"gitlab.com".to_owned()))
+        matches!(&check.state, CheckState::Failed(CheckProblem::GlabSignedOut { hosts }) if hosts.is_empty()),
+        "{check:?}"
     );
-    assert!(check.facts.iter().any(|fact| matches!(fact, Fact::Accounts(accounts) if accounts.iter().any(|account| account.host == "git.example.test" && account.user.as_deref() == Some("alice")))));
-    assert!(check.fixes.iter().any(|fix| matches!(fix, Fix::SignIn { ways, copy, .. } if ways.iter().any(|step| step.way == Way::Terminal) && copy.contains("gitlab.com"))));
+    assert!(check.fixes.iter().any(|fix| matches!(fix, Fix::SignIn { ways, copy, .. } if ways.iter().any(|step| step.way == Way::Terminal) && !copy.contains("gitlab.com"))));
 }
 
 /// Verifies passive setup leaves global identity alone and explicit rechecks fill it only once.

@@ -46,3 +46,56 @@ async fn a_clone_logs_its_command_before_it_answers() {
     assert!(calls.contains("-- --progress"), "{calls}");
     daemon.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_file_url_opens_the_checkout_in_place_and_odd_schemes_are_refused() {
+    let fixture = Fixture::new();
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "clone local test")
+        .await
+        .unwrap();
+
+    let project = client
+        .clone_project(format!("file://{}", fixture.root.display()))
+        .await
+        .unwrap();
+
+    assert!(!project.cloned);
+    for refused in [
+        "ftp://git.test/a/b",
+        "ext::sh -c id",
+        "--upload-pack=x",
+        "https://u:p@git.test/a/b",
+    ] {
+        assert!(client.clone_project(refused).await.is_err(), "{refused}");
+    }
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unknown_host_clones_with_plain_git_and_names_the_address_it_ran() {
+    let fixture = Fixture::new();
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "clone plain git test")
+        .await
+        .unwrap();
+    let mut lines = Vec::new();
+
+    let outcome = client
+        .clone_project_logged(
+            "ssh://git@127.0.0.1:1/team/demo.git".to_owned(),
+            None,
+            |line| lines.push(line),
+        )
+        .await;
+
+    assert!(outcome.is_err());
+    assert_eq!(
+        lines.first().map(|line| line
+            .text
+            .starts_with("git clone --progress ssh://git@127.0.0.1:1/team/demo.git")),
+        Some(true),
+        "{lines:?}"
+    );
+    daemon.shutdown().await;
+}

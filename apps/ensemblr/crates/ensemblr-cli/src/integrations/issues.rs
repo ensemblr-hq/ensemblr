@@ -71,12 +71,12 @@ fn table(issues: &[TrackerIssue]) -> String {
     })
 }
 
-/// A line for each source whose last refresh failed.
+/// Returns a diagnostic line for each failed source in `freshness`.
 fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
     freshness
         .iter()
         .filter_map(|source| {
-            let problem = source.failure?;
+            let problem = source.failure.as_ref()?;
             let what = match &source.source {
                 TrackerSource::Github { repo, project }
                 | TrackerSource::Gitlab { repo, project } => {
@@ -89,19 +89,22 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
         .collect()
 }
 
-/// A source's problem, in English.
-const fn said(problem: SourceProblem) -> &'static str {
+/// Returns an English diagnostic and recovery command for `problem`.
+fn said(problem: &SourceProblem) -> String {
     match problem {
         SourceProblem::GhMissing => "gh isn't installed",
         SourceProblem::GlabMissing => "glab isn't installed",
         SourceProblem::GhNotAuthenticated => "gh isn't signed in (run `gh auth login`)",
-        SourceProblem::GlabNotAuthenticated => "glab isn't signed in (run `glab auth login`)",
+        SourceProblem::GlabNotAuthenticated { host } => {
+            return format!("glab isn't signed in (run `glab auth login --hostname {host}`)");
+        }
         SourceProblem::GhRateLimited => "GitHub is limiting requests",
         SourceProblem::GlabRateLimited => "GitLab is limiting requests",
         SourceProblem::GhFailed => "gh failed",
         SourceProblem::GlabFailed => "glab failed",
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
+    .to_owned()
 }
 
 #[cfg(test)]
@@ -159,12 +162,16 @@ mod tests {
             },
             fetched_at: None,
             refreshing: false,
-            failure: Some(SourceProblem::GlabNotAuthenticated),
+            failure: Some(SourceProblem::GlabNotAuthenticated {
+                host: "gitlab.com".to_owned(),
+            }),
             failure_since: None,
         };
         assert_eq!(
             failures(&[failed]),
-            ["gitlab.com/g/p couldn't be read: glab isn't signed in (run `glab auth login`)"]
+            [
+                "gitlab.com/g/p couldn't be read: glab isn't signed in (run `glab auth login --hostname gitlab.com`)"
+            ]
         );
     }
 }

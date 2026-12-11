@@ -124,7 +124,7 @@ pub(in crate::review) async fn checks_view(
             checking,
             deployment: watched.deployment.clone(),
             fetched_at: watched.stored.fetched_at,
-            failure: watched.stored.failure,
+            failure: watched.stored.failure.clone(),
             ..view
         }
     })

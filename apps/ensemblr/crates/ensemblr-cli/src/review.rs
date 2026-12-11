@@ -445,7 +445,7 @@ fn status_lines(checks: &ChecksView) -> String {
         git.behind,
         git.upstream.as_deref().unwrap_or("none")
     );
-    if let Some(failure) = checks.failure {
+    if let Some(failure) = &checks.failure {
         let _infallible = writeln!(
             text,
             "couldn't refresh from the forge: {:?}",

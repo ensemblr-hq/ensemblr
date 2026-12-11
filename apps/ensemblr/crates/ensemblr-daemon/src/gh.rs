@@ -13,7 +13,9 @@ use std::process::Stdio;
 
 use ensemblr_core::forge::Forge;
 use ensemblr_protocol::settings::CloneLine;
-use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo, PullRequestState};
+use ensemblr_protocol::{
+    Failure, GhCommand, GitCommand, IssueInfo, PullRequestInfo, PullRequestState,
+};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
@@ -295,6 +297,66 @@ pub(crate) async fn repo_clone(
     );
     Err(Failure::GhFailed {
         command: GhCommand::RepoClone,
+        status: status.code(),
+    })
+}
+
+/// The transports a plain clone may use: the daemon never lets git reach
+/// `file`, `ext` or `git` through a URL it was given.
+const ALLOWED_PROTOCOLS: &str = "https:ssh";
+
+/// `git clone --progress -- <url> <destination>`, for an address no forge
+/// CLI is needed for (an unknown host, or a forge CLI that is missing or
+/// signed out). Each line git prints goes to `log`, the command first.
+/// `url` is passed as given, so an SSH port and user survive.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a `url` with a leading dash; `GitFailed` when git
+/// can't start or exits non-zero.
+pub(crate) async fn git_clone(
+    config: &Config,
+    url: &str,
+    destination: &Path,
+    log: CloneLog<'_>,
+) -> Result<(), Failure> {
+    if url.starts_with('-') {
+        return Err(Failure::InvalidRequest {
+            field: "repository".to_owned(),
+        });
+    }
+    log(progress::line(
+        &format!("git clone --progress {url} {}", destination.display()),
+        false,
+    ));
+    let mut command = spawn::command(config, &config.git);
+    command
+        .envs(config.git_env.iter().map(|(name, value)| (name, value)))
+        .env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["clone", "--progress", "--"])
+        .arg(url)
+        .arg(destination)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| {
+        tracing::warn!(%error, git = %config.git.display(), "couldn't start git");
+        Failure::GitFailed {
+            command: GitCommand::Fetch, // shortcut: no Clone variant in GitCommand, add one with the next protocol change
+            status: None,
+        }
+    })?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let (status, (), ()) = tokio::join!(child.wait(), pump(stdout, log), pump(stderr, log));
+    let status = status.map_err(|error| {
+        tracing::warn!(%error, "couldn't wait for git");
+        Failure::Internal
+    })?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(Failure::GitFailed {
+        command: GitCommand::Fetch,
         status: status.code(),
     })
 }

@@ -13,7 +13,7 @@ use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::merge::MergeOrigin;
 use ensemblr_core::review::pr::{self, Carried, ForgeThread, Mergeable, PrSnapshot};
 use ensemblr_core::{WorkspaceId, layers};
-use ensemblr_protocol::{Failure, RefreshFailure, RefreshProblem, ReviewFailure};
+use ensemblr_protocol::{ChecksWant, Failure, RefreshFailure, RefreshProblem, ReviewFailure};
 use tokio::time::Instant;
 
 use super::facts::{self, Facts};
@@ -74,7 +74,9 @@ pub(in crate::review) async fn refresh_in(
     let fetched = Box::pin(fetch_all(shared, &facts, required, lane)).await;
     let upstream = view::tracking_tip(&facts).await;
     inner.with(workspace, |watched| {
-        watched.remote_ref = RemoteRef::Read(upstream);
+        if watched.remote_ref == RemoteRef::Unread {
+            watched.remote_ref = RemoteRef::Read(upstream);
+        }
     });
     note_scope(shared, &facts, upstream.is_some()).await;
     let outcome = match fetched {
@@ -168,7 +170,13 @@ pub(super) async fn repo_for(
     facts: &Facts,
     asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
-    let matches_stored = |repo: &Repo| asked.is_none_or(|asked| same_repo(&repo.forge, asked));
+    if asked.is_none() && setting(facts) != ForgeSetting::Auto {
+        return Err(Failure::Review(ReviewFailure::NotGithub));
+    }
+    let matches_stored = |repo: &Repo| match asked {
+        Some(asked) => same_repo(&repo.forge, asked),
+        None => repo.forge.forge == Forge::Github,
+    };
     let same_request = |before: Option<&ForgeRepo>| match (before, asked) {
         (Some(before), Some(asked)) => same_repo(before, asked),
         (None, None) => true,
@@ -180,7 +188,7 @@ pub(super) async fn repo_for(
         Some(Known::Forge {
             repo,
             asked: before,
-        }) if same_request(before.as_ref()) => {
+        }) if same_request(before.as_ref()) && (asked.is_some() || matches_stored(&repo)) => {
             return Ok(repo);
         }
         Some(Known::NoForge) if asked.is_none() => {
@@ -300,27 +308,13 @@ async fn fetch_all(
         return Ok(Fetched::default());
     };
     let number = snapshot.pr.number;
-    let inner = &shared.review.forge.inner;
-    let followers = shared
-        .review
-        .feeds
-        .followers(&Topic::Checks(facts.workspace));
-    let want = inner.want(facts.workspace, &followers);
-    let commented = inner.with(facts.workspace, |watched| {
-        let stored = &watched.stored;
-        stored.threads_at.is_none()
-            || stored
-                .snapshot
-                .as_ref()
-                .map(|old| (&old.pr.url, old.comments))
-                != Some((&snapshot.pr.url, snapshot.comments))
-    });
+    let (want, commented) = refresh_wants(shared, facts, &snapshot);
     let (checks, required_names, threads, deployment) = tokio::join!(
         held(
             shared,
             &repo,
             lane,
-            fetch::pr_checks(config, &facts.worktree, &repo, number, false)
+            fetch::pr_checks(config, &facts.worktree, &repo, number, false, snapshot.head)
         ),
         async {
             if required {
@@ -329,7 +323,14 @@ async fn fetch_all(
                         shared,
                         &repo,
                         lane,
-                        fetch::pr_checks(config, &facts.worktree, &repo, number, true),
+                        fetch::pr_checks(
+                            config,
+                            &facts.worktree,
+                            &repo,
+                            number,
+                            true,
+                            snapshot.head,
+                        ),
                     )
                     .await,
                 )
@@ -339,7 +340,15 @@ async fn fetch_all(
         },
         async {
             if want.threads || commented {
-                Some(held(shared, &repo, lane, fetch::threads(config, &repo, number)).await)
+                Some(
+                    held(
+                        shared,
+                        &repo,
+                        lane,
+                        fetch::threads(config, &repo, &snapshot),
+                    )
+                    .await,
+                )
             } else {
                 None
             }
@@ -381,6 +390,27 @@ async fn fetch_all(
         deployment_read,
         deployment,
     })
+}
+
+/// Returns the Checks feed's requested surfaces and whether `snapshot` needs a thread refresh.
+/// Uses the followers and stored thread metadata in `shared` for `facts`' Workspace.
+fn refresh_wants(shared: &Shared, facts: &Facts, snapshot: &PrSnapshot) -> (ChecksWant, bool) {
+    let inner = &shared.review.forge.inner;
+    let followers = shared
+        .review
+        .feeds
+        .followers(&Topic::Checks(facts.workspace));
+    let want = inner.want(facts.workspace, &followers);
+    let commented = inner.with(facts.workspace, |watched| {
+        let stored = &watched.stored;
+        stored.threads_at.is_none()
+            || stored
+                .snapshot
+                .as_ref()
+                .map(|old| (&old.pr.url, old.comments))
+                != Some((&snapshot.pr.url, snapshot.comments))
+    });
+    (want, commented)
 }
 
 /// Applies `fetched` to `facts` in `shared` and returns the fetched pull request.
@@ -533,8 +563,8 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
         Failure::GlabUnavailable | Failure::Review(ReviewFailure::GlabUnavailable) => {
             RefreshProblem::GlabUnavailable
         }
-        Failure::Review(ReviewFailure::GlabNotAuthenticated { .. }) => {
-            RefreshProblem::GlabNotAuthenticated
+        Failure::Review(ReviewFailure::GlabNotAuthenticated { host }) => {
+            RefreshProblem::GlabNotAuthenticated { host: host.clone() }
         }
         Failure::Review(ReviewFailure::GlabRateLimited { retry_after_s }) => {
             RefreshProblem::GlabRateLimited {
@@ -562,7 +592,11 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
     }
     let now = facts::now();
     let stored = shared.review.forge.inner.with(workspace, |watched| {
-        let since = watched.stored.failure.map_or(now, |failure| failure.since);
+        let since = watched
+            .stored
+            .failure
+            .as_ref()
+            .map_or(now, |failure| failure.since);
         watched.stored.failure = Some(RefreshFailure {
             since,
             ..refresh_failure(failure, now)
@@ -860,5 +894,43 @@ mod tests {
         .unwrap();
 
         assert!(snapshot.is_none());
+    }
+    /// Explicit forge settings cannot revive cached metadata when the remote no longer resolves.
+    #[tokio::test]
+    async fn a_disabled_forge_cannot_reuse_a_cached_repository() {
+        let world = World::new().await;
+        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
+        repo(&world.shared, &facts).await.unwrap();
+        facts.layers.committed.git.forge = Some(ensemblr_core::forge::ForgeSetting::None);
+        assert!(matches!(
+            super::repo_for(&world.shared, &facts, None).await,
+            Err(ensemblr_protocol::Failure::Review(
+                ensemblr_protocol::ReviewFailure::NotGithub
+            ))
+        ));
+    }
+
+    /// A refresh must not swallow a tracking-ref transition the watcher has not observed yet.
+    #[tokio::test]
+    async fn refresh_preserves_the_watchers_last_tracking_ref() {
+        let world = World::new().await;
+        let before = super::RemoteRef::Read(None);
+        world
+            .shared
+            .review
+            .forge
+            .inner
+            .with(world.workspace, |watch| watch.remote_ref = before);
+        super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap();
+        world
+            .shared
+            .review
+            .forge
+            .inner
+            .with(world.workspace, |watch| {
+                assert_eq!(watch.remote_ref, before);
+            });
     }
 }

@@ -314,12 +314,6 @@ async fn run_merge(
         }
         return Ok(merged(shared, workspace, number, origin).await);
     }
-    if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
-        && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
-            .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "opened"))
-    {
-        return Ok(MergeOutcome::Queued { number });
-    }
     for attempt in 0..2 {
         if attempt > 0 {
             tokio::time::sleep(SETTLE).await;

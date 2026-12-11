@@ -14,8 +14,11 @@ use crate::config::Config;
 use crate::forge::api::{ApiAnswer, parse_include};
 use crate::spawn;
 
-/// How long one `glab` call may take before it is stopped.
+/// How long a read may take before it is stopped.
 const GLAB_PATIENCE: Duration = Duration::from_secs(45);
+
+/// How long a write may take before it is stopped.
+const GLAB_WRITE_PATIENCE: Duration = Duration::from_mins(2);
 
 /// The variables that hold a GitLab token, in the order `glab` prefers
 /// them.
@@ -43,20 +46,21 @@ struct Ran {
 }
 
 /// Runs `glab args` through [`spawn::command`], giving up after
-/// [`GLAB_PATIENCE`].
+/// `patience`, returning its output and exit status.
 ///
 /// # Arguments
 ///
 /// * `config` - The daemon's configuration.
 /// * `args` - The arguments, passed one by one, never through a shell.
+/// * `patience` - The deadline for this invocation.
 ///
 /// # Errors
 ///
 /// `GlabUnavailable` when `glab` can't be started.
-async fn run(config: &Config, args: &[String]) -> Result<Ran, Failure> {
+async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran, Failure> {
     let mut command = spawn::command(config, &config.glab);
     command.args(args);
-    match tokio::time::timeout(GLAB_PATIENCE, command.output()).await {
+    match tokio::time::timeout(patience, command.output()).await {
         Ok(Ok(output)) => Ok(Ran {
             status: output.status.code(),
             stdout: output.stdout,
@@ -67,7 +71,7 @@ async fn run(config: &Config, args: &[String]) -> Result<Ran, Failure> {
             Err(Failure::GlabUnavailable)
         }
         Err(_) => {
-            tracing::warn!(patience = ?GLAB_PATIENCE, "glab ran out of time");
+            tracing::warn!(?patience, "glab ran out of time");
             Ok(Ran {
                 status: None,
                 stdout: Vec::new(),
@@ -108,7 +112,17 @@ pub(crate) async fn api(
     fields: &[(&str, &str)],
     etag: Option<&str>,
 ) -> Result<ApiAnswer, Failure> {
-    let ran = run(config, &api_arguments(host, method, path, fields, etag)).await?;
+    let patience = if method.eq_ignore_ascii_case("GET") {
+        GLAB_PATIENCE
+    } else {
+        GLAB_WRITE_PATIENCE
+    };
+    let ran = run(
+        config,
+        &api_arguments(host, method, path, fields, etag),
+        patience,
+    )
+    .await?;
     parse_include(&ran.stdout).ok_or(Failure::GlabFailed {
         command: GlabCommand::Api,
         status: ran.status,
@@ -154,7 +168,7 @@ pub(crate) async fn repo_clone(
     destination: &std::path::Path,
     log: crate::gh::CloneLog<'_>,
 ) -> Result<(), Failure> {
-    let (host, _) = ensemblr_core::project_key::host_and_path(repository)
+    let (host, _) = ensemblr_core::project_key::authority_and_path(repository)
         .filter(|_| !repository.starts_with('-'))
         .ok_or_else(|| Failure::InvalidRequest {
             field: "repository".into(),
@@ -208,7 +222,7 @@ pub(crate) async fn repo_clone(
 /// Each host once, `glab`'s own entries first.
 pub(crate) async fn auth_status_hosts(config: &Config) -> Vec<GlabHost> {
     let args = ["auth", "status", "--all", "--output", "json"].map(str::to_owned);
-    let mut hosts = match run(config, &args).await {
+    let mut hosts = match run(config, &args, GLAB_PATIENCE).await {
         Ok(ran) => {
             let mut hosts = parse_auth_status(&ran.stdout);
             if hosts.is_empty() {
@@ -711,5 +725,17 @@ mod tests {
         let config = fake_config(temp.path(), &[]);
 
         assert_eq!(auth_status_hosts(&config).await.len(), 0);
+    }
+    /// The caller's deadline stops a hung CLI and returns the timeout outcome.
+    #[tokio::test]
+    async fn a_call_uses_its_supplied_patience() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = fake_config(temp.path(), &[]);
+        install(&config.glab, "#!/bin/sh\nexec sleep 5\n");
+        let ran = super::run(&config, &[], std::time::Duration::from_millis(10))
+            .await
+            .unwrap();
+        assert_eq!(ran.status, None);
+        assert_eq!(ran.stdout, [] as [u8; 0]);
     }
 }
