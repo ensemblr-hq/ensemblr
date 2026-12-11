@@ -306,7 +306,11 @@ fn the_sign_ins_of_the_environment_picked_replace_the_hosts_listed(cx: &mut Test
             dialog.discovered(stale, Ok(report), cx);
         });
     });
-    assert_eq!(hosts(&mut window).len(), 3, "a stale answer changes nothing");
+    assert_eq!(
+        hosts(&mut window).len(),
+        3,
+        "a stale answer changes nothing"
+    );
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
             let report = super::super::signed_in::glab_report(&["git.corp.example"]);

@@ -116,7 +116,7 @@ settings-notice-publish-owner-refused = Das Projekt bleibt vorerst auf diesem Co
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] Das Projekt bleibt vorerst auf diesem Computer: GitHub hat das Anlegen abgelehnt.
-    [gitlab] Das Projekt bleibt vorerst auf diesem Computer: GitLab hat das Anlegen abgelehnt.
+    [gitlab] Das Projekt bleibt vorerst auf diesem Computer: Die Veröffentlichung auf GitLab wurde nicht abgeschlossen. Das Repository existiert dort möglicherweise schon; prüfe es, bevor du es erneut versuchst.
    *[other] Das Projekt bleibt vorerst auf diesem Computer: Der Anbieter hat das Anlegen abgelehnt.
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

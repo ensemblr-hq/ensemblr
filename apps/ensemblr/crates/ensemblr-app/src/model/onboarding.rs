@@ -167,7 +167,10 @@ pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
         Forge::Github => [CheckId::GhInstalled, CheckId::GhSignedIn],
         Forge::Gitlab => [CheckId::GlabInstalled, CheckId::GlabSignedIn],
     };
-    let mut checks = ids.into_iter().filter_map(|id| check(report, id)).peekable();
+    let mut checks = ids
+        .into_iter()
+        .filter_map(|id| check(report, id))
+        .peekable();
     checks.peek().is_some() && checks.all(|check| !check.relevant)
 }
 

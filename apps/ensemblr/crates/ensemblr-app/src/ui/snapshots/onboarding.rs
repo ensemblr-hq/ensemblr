@@ -10,8 +10,8 @@ use super::fixtures::empty;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with};
 use crate::model::linear::LinearModel;
-use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
 use crate::model::onboarding::Start;
+use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
 use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
@@ -33,7 +33,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-github-signed-out", github_signed_out),
         scene("onboarding-forge-gitlab-only", forge_gitlab_only),
         scene("onboarding-forge-github-only", forge_github_only),
-        scene("onboarding-forge-gitlab-only-opened", forge_gitlab_only_opened),
+        scene(
+            "onboarding-forge-gitlab-only-opened",
+            forge_gitlab_only_opened,
+        ),
         scene("onboarding-gitlab-ready", gitlab_ready),
         scene("wizard-linear", linear),
         scene("wizard-ready", ready),

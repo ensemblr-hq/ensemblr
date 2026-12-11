@@ -1,11 +1,35 @@
 //! The GitLab hosts `glab` is signed in to, from the Setup report: what Open
 //! repository lists and what Quick start's owners come from.
 
+use std::time::Duration;
+
+use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, ClientError};
-use ensemblr_core::setup::{CheckId, Fact, SetupReport};
+use ensemblr_core::setup::{CheckId, CheckState, Fact, SetupReport};
+
+/// How long a dialog follows a cold daemon's Setup checks before it settles
+/// for what it has.
+const SETTLE_LIMIT: Duration = Duration::from_secs(30);
+
+/// Whether the forge sign-in checks have run: a cold daemon reports them
+/// pending or running, with no hosts yet.
+///
+/// # Arguments
+///
+/// * `report`: a Setup report.
+pub(super) fn settled(report: &SetupReport) -> bool {
+    report
+        .checks
+        .iter()
+        .filter(|check| matches!(check.id, CheckId::GhSignedIn | CheckId::GlabSignedIn))
+        .all(|check| !matches!(check.state, CheckState::Pending | CheckState::Running))
+}
 
 /// The Setup report of the daemon `client` is connected to: which forge
-/// hosts that Environment, not this computer, is signed in to.
+/// hosts that Environment, not this computer, is signed in to. Follows the
+/// subscription until the sign-in checks settle, so a cold daemon's pending
+/// checks never read as "no hosts"; after [`SETTLE_LIMIT`] it returns what it
+/// has.
 ///
 /// # Arguments
 ///
@@ -15,7 +39,30 @@ use ensemblr_core::setup::{CheckId, Fact, SetupReport};
 ///
 /// A [`ClientError`] when the daemon can't be reached or refuses.
 pub(super) async fn setup_report(client: Client) -> Result<SetupReport, ClientError> {
-    Ok(client.subscribe_setup().await?.current().clone())
+    let mut subscription = client.subscribe_setup().await?;
+    let deadline = tokio::time::Instant::now() + SETTLE_LIMIT;
+    let mut latest = subscription.current().clone();
+    while !settled(&latest) {
+        match tokio::time::timeout_at(deadline, subscription.next()).await {
+            Ok(followed) => latest = absorb(latest, followed?),
+            Err(_elapsed) => break,
+        }
+    }
+    Ok(latest)
+}
+
+/// The report after `followed`: a change replaces it, a dropped connection
+/// keeps it.
+///
+/// # Arguments
+///
+/// * `latest`: the report so far.
+/// * `followed`: what the subscription just said.
+fn absorb(latest: SetupReport, followed: Followed<SetupReport>) -> SetupReport {
+    match followed {
+        Followed::Changed(report) | Followed::Resubscribed(report) => report,
+        Followed::Disconnected => latest,
+    }
 }
 
 /// The hosts `glab` is signed in to, from the Setup report; none when it
@@ -73,9 +120,24 @@ pub(super) fn glab_report(hosts: &[&str]) -> SetupReport {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::setup::{Check, CheckState, HostAccount, Role, TokenSource};
+    use ensemblr_core::setup::{Check, HostAccount, Role, TokenSource};
 
     use super::*;
+
+    #[test]
+    fn a_cold_daemon_is_followed_until_its_checks_settle() {
+        let mut passed = glab_report(&["gitlab.com"]);
+        for check in &mut passed.checks {
+            check.state = CheckState::Passed;
+        }
+        let mut latest = glab_report(&[]);
+        assert!(!settled(&latest));
+        latest = absorb(latest, Followed::Disconnected);
+        assert!(!settled(&latest));
+        latest = absorb(latest, Followed::Resubscribed(passed));
+        assert!(settled(&latest));
+        assert_eq!(signed_in_hosts(Some(&latest)), ["gitlab.com"]);
+    }
 
     #[test]
     fn the_signed_in_hosts_come_from_the_glab_check() {

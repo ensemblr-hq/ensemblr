@@ -155,12 +155,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, own: bool, cx: &App) -> Any
 
 /// [`check_row`] without its own Check again: for a page whose footer
 /// checks every row at once, as the wizard's does.
-pub(crate) fn check_row_in_step(
-    check: &Check,
-    dimmed: bool,
-    own: bool,
-    cx: &App,
-) -> AnyElement {
+pub(crate) fn check_row_in_step(check: &Check, dimmed: bool, own: bool, cx: &App) -> AnyElement {
     row(check, dimmed, false, own, cx)
 }
 

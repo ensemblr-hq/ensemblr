@@ -115,7 +115,7 @@ settings-notice-publish-owner-refused = Το έργο μένει προς το �
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitHub αρνήθηκε να το δημιουργήσει.
-    [gitlab] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitLab αρνήθηκε να το δημιουργήσει.
+    [gitlab] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: η δημοσίευση στο GitLab δεν ολοκληρώθηκε. Το αποθετήριο μπορεί να υπάρχει ήδη εκεί· ελέγξτε το πριν δοκιμάσετε ξανά.
    *[other] Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: ο πάροχος αρνήθηκε να το δημιουργήσει.
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

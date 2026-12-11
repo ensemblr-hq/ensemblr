@@ -108,7 +108,7 @@ settings-notice-publish-owner-refused = 项目暂时保留在本机：该所有�
 # $forge is github, gitlab or other: the forge of the owner the repository was created under.
 settings-notice-publish-failed = { $forge ->
     [github] 项目暂时保留在本机：GitHub 拒绝创建仓库。
-    [gitlab] 项目暂时保留在本机：GitLab 拒绝创建仓库。
+    [gitlab] 项目暂时保留在本机：未能完成向 GitLab 的发布。仓库可能已在那里创建，请先检查再重试。
    *[other] 项目暂时保留在本机：托管服务拒绝创建仓库。
 }
 # A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.

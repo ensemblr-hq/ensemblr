@@ -64,7 +64,9 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                             div()
                                 .text_body()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(consequence.unwrap_or_else(|| words::done(step, agent, forge))),
+                                .child(
+                                    consequence.unwrap_or_else(|| words::done(step, agent, forge)),
+                                ),
                         ),
                 )
                 .into_any_element()
