@@ -163,11 +163,19 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
         project,
         repo,
         issue,
+        gitlab,
     } = row;
     TrackerIssue {
-        key: TrackerKey::Github {
-            repo,
-            number: issue.number,
+        key: if gitlab {
+            TrackerKey::Gitlab {
+                repo,
+                iid: issue.number,
+            }
+        } else {
+            TrackerKey::Github {
+                repo,
+                number: issue.number,
+            }
         },
         identifier: format!("#{}", issue.number),
         title: issue.title,
@@ -239,7 +247,15 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                 organization: issue.organization,
                 issue: issue.issue,
             }),
-            Tracker::Gitlab { .. } | Tracker::Other => None, // shortcut: GitLab Backlog keys are phase 28 (P3)
+            Tracker::Gitlab { iid } => {
+                let url = url::Url::parse(&url).ok()?;
+                let path = url.path().split("/-/issues/").next()?;
+                Some(TrackerKey::Gitlab {
+                    repo: format!("{}/{}", url.host_str()?, path.trim_start_matches('/')),
+                    iid,
+                })
+            }
+            Tracker::Other => None,
         })
         .collect()
 }
@@ -255,9 +271,21 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
         .map(|project| {
             let row = sources.get(&project);
             SourceFreshness {
-                source: TrackerSource::Github {
-                    project,
-                    repo: known_repo(shared, project),
+                source: if lock(&shared.integrations.trackers.forges)
+                    .get(&project)
+                    .copied()
+                    .or_else(|| crate::forge::resolve(shared, project).map(|repo| repo.forge))
+                    == Some(ensemblr_core::forge::Forge::Gitlab)
+                {
+                    TrackerSource::Gitlab {
+                        project,
+                        repo: known_repo(shared, project),
+                    }
+                } else {
+                    TrackerSource::Github {
+                        project,
+                        repo: known_repo(shared, project),
+                    }
                 },
                 fetched_at: row.and_then(|row| row.fetched_at),
                 refreshing: refreshing.contains(&project),

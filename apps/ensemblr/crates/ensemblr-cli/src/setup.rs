@@ -102,8 +102,10 @@ fn name(id: CheckId) -> String {
         CheckId::Shell => "login shell".to_owned(),
         CheckId::Keyring => "keyring".to_owned(),
         CheckId::Git => "git".to_owned(),
-        CheckId::GhInstalled | CheckId::GlabInstalled => "gh installed".to_owned(), // shortcut: phase 28 words this
-        CheckId::GhSignedIn | CheckId::GlabSignedIn => "gh signed in".to_owned(), // shortcut: phase 28 words this
+        CheckId::GhInstalled => "gh installed".to_owned(),
+        CheckId::GlabInstalled => "glab installed".to_owned(),
+        CheckId::GhSignedIn => "gh signed in".to_owned(),
+        CheckId::GlabSignedIn => "glab signed in".to_owned(),
         CheckId::Harness(harness) => harness.word().to_owned(),
         CheckId::Linear => "linear".to_owned(),
     }

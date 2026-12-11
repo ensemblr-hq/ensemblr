@@ -133,3 +133,56 @@ where
 
 #[cfg(test)]
 mod tests;
+
+/// Reads `host`'s GitLab identity using `config`, filling only a wholly absent global identity.
+/// Uses commit email, then public email, and leaves git unchanged with a note when neither exists.
+/// Returns an error when the account or git config cannot be read or written.
+pub(crate) async fn after_glab_sign_in(config: &Config, host: &str) -> Result<(), String> {
+    if global(config, &["--includes", "--get", "user.name"])
+        .await?
+        .is_some()
+        || global(config, &["--includes", "--get", "user.email"])
+            .await?
+            .is_some()
+    {
+        return Ok(());
+    }
+    if global(config, &["--get-regexp", "^include"])
+        .await?
+        .is_some()
+    {
+        return Err(INCLUDES_NOTE.into());
+    }
+    let answer = crate::glab::api(config, host, "GET", "user", &[], None)
+        .await
+        .map_err(|_| "Couldn't read your GitLab account".to_owned())?;
+    if !answer.ok() {
+        return Err("Couldn't read your GitLab account".into());
+    }
+    let user: serde_json::Value = serde_json::from_slice(&answer.body)
+        .map_err(|_| "Couldn't read your GitLab account".to_owned())?;
+    let name = user
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| user.get("username").and_then(serde_json::Value::as_str));
+    let email = ["commit_email", "public_email"]
+        .into_iter()
+        .find_map(|field| {
+            user.get(field)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|email| !email.is_empty())
+        });
+    if email.is_none() {
+        tracing::info!(
+            "GitLab has no commit email or public email; global git identity was left unchanged. Set user.name and user.email with git config --global."
+        );
+    }
+    if let (Some(name), Some(email)) = (name, email) {
+        for (key, value) in [("user.name", name), ("user.email", email)] {
+            text(config, &config.git, ["config", "--global", key, value]).await?;
+        }
+    }
+    Ok(())
+}

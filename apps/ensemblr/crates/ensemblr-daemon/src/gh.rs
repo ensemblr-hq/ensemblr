@@ -5,7 +5,7 @@
 //! (phase 4, Builder C). `repo clone` hands its log over line by line as it
 //! runs (`progress`).
 
-mod progress;
+pub(crate) mod progress;
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -299,8 +299,9 @@ pub(crate) async fn repo_clone(
     })
 }
 
-/// Reads `stream` to its end, handing each line to `log`.
-async fn pump(stream: Option<impl AsyncRead + Unpin>, log: CloneLog<'_>) {
+/// Reads the optional `stream` to its end, handing progress lines to `log`.
+/// Returns after EOF or a read error.
+pub(crate) async fn pump(stream: Option<impl AsyncRead + Unpin>, log: CloneLog<'_>) {
     let Some(mut stream) = stream else {
         return;
     };

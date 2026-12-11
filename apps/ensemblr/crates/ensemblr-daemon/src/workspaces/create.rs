@@ -472,7 +472,7 @@ async fn resolve(
             }
         }
         SourceRequest::PullRequest { number } => {
-            let pull = gh::pr_view(&shared.config, root, repository, number).await?;
+            let pull = source_pull_request(shared, root, repository, project, number).await?;
             if pull.is_cross_repository {
                 return Err(Failure::PullRequestFromFork { number });
             }
@@ -493,6 +493,12 @@ async fn resolve(
             }
         }
         SourceRequest::Issue { repo, number } => {
+            if let Some(forge) = crate::forge::resolve(shared, project)
+                && forge.forge == ensemblr_core::forge::Forge::Gitlab
+            {
+                return resolve_gitlab_issue(shared, project, forge, repo.as_deref(), number).await;
+            }
+
             let selected = match repo.as_deref() {
                 Some(asked)
                     if crate::integrations::trackers::has_github_issue(
@@ -542,6 +548,93 @@ async fn resolve(
                 tracker: Tracker::Other,
             })
         },
+    })
+}
+
+/// Reads pull request `number` for `project` through `shared`'s forge CLI,
+/// resolving GitHub's repository from `root` and optional `repository`.
+/// Returns its branch metadata or a typed CLI/read failure.
+async fn source_pull_request(
+    shared: &Arc<Shared>,
+    root: &Path,
+    repository: Option<&str>,
+    project: ProjectId,
+    number: u64,
+) -> Result<gh::PullRequest, Failure> {
+    Ok(
+        if let Some(repo) = crate::forge::resolve(shared, project)
+            && repo.forge == ensemblr_core::forge::Forge::Gitlab
+        {
+            let row = super::sources::gitlab_rows(
+                shared,
+                &repo,
+                "merge_requests",
+                Some(number),
+                true,
+                "",
+            )
+            .await?
+            .into_iter()
+            .find(|row| row.iid == number)
+            .ok_or(Failure::InvalidRequest {
+                field: "source.number".into(),
+            })?;
+            gh::PullRequest {
+                number: row.iid,
+                title: row.title,
+                url: row.web_url,
+                head_ref_name: row.source_branch,
+                base_ref_name: row.target_branch,
+                is_cross_repository: row.source_project_id != row.target_project_id
+                    || row.source_project_id.is_none(),
+            }
+        } else {
+            gh::pr_view(&shared.config, root, repository, number).await?
+        },
+    )
+}
+
+/// Resolves `number` on `forge` for `project`, authorizing `asked_repo` against
+/// `shared`'s Backlog cache. Returns its linked issue or a typed refusal.
+async fn resolve_gitlab_issue(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    forge: ensemblr_core::forge::ForgeRepo,
+    asked_repo: Option<&str>,
+    number: u64,
+) -> Result<Resolved, Failure> {
+    let forge = match asked_repo {
+        Some(asked)
+            if crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number) =>
+        {
+            let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
+                field: "source.repo".into(),
+            })?;
+            ensemblr_core::forge::ForgeRepo::new(ensemblr_core::forge::Forge::Gitlab, host, path)
+        }
+        Some(_) => {
+            return Err(Failure::InvalidRequest {
+                field: "source.repo".into(),
+            });
+        }
+        None => forge,
+    };
+    let row = super::sources::gitlab_rows(shared, &forge, "issues", Some(number), true, "")
+        .await?
+        .into_iter()
+        .find(|row| row.iid == number)
+        .ok_or(Failure::InvalidRequest {
+            field: "source.number".into(),
+        })?;
+    Ok(Resolved {
+        prompt: Some(row.title.clone()),
+        source: Source::Issue {
+            title: row.title,
+            url: row.web_url,
+            tracker: Tracker::Gitlab { iid: row.iid },
+        },
+        base: None,
+        label: None,
     })
 }
 

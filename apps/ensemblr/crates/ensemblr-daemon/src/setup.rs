@@ -17,7 +17,7 @@ mod fix_jobs;
 mod fix_runs;
 mod fixes;
 mod gh_archive;
-mod git_identity;
+pub(crate) mod git_identity;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -117,7 +117,13 @@ fn order(config: &Config) -> Vec<CheckId> {
     if cfg!(target_os = "linux") {
         ids.push(CheckId::Keyring);
     }
-    ids.extend([CheckId::Git, CheckId::GhInstalled, CheckId::GhSignedIn]);
+    ids.extend([
+        CheckId::Git,
+        CheckId::GhInstalled,
+        CheckId::GhSignedIn,
+        CheckId::GlabInstalled,
+        CheckId::GlabSignedIn,
+    ]);
     ids.extend([HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi].map(CheckId::Harness));
     if config.fake.is_some() {
         ids.push(CheckId::Harness(HarnessId::Fake));
