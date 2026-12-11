@@ -1,11 +1,11 @@
 //! The GitLab hosts `glab` is signed in to, from the Setup report: what Open
 //! repository lists and what Quick start's owners come from.
 
-use ensemblr_runtime::Io;
-use tokio::sync::mpsc;
 use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::setup::{CheckId, CheckState, Fact, SetupReport};
+use ensemblr_runtime::Io;
+use tokio::sync::mpsc;
 
 /// Whether the forge sign-in checks have run: a cold daemon reports them
 /// pending or running, with no hosts yet.
@@ -114,11 +114,26 @@ pub(super) fn signed_in_hosts(report: Option<&SetupReport>) -> Vec<String> {
     hosts
 }
 
-/// A Setup report whose only sign-in is `glab` on each of `hosts`, `gh`
-/// signed out, for the dialogs' tests.
+/// A settled Setup report whose only sign-in is `glab` on each of `hosts`,
+/// `gh` signed out, for the dialogs' tests.
 #[cfg(test)]
 pub(super) fn glab_report(hosts: &[&str]) -> SetupReport {
-    use ensemblr_core::setup::{Check, CheckState, HostAccount, Role, TokenSource};
+    let mut report = pending_glab_report(hosts);
+    for check in &mut report.checks {
+        check.state = if check.id == CheckId::GhSignedIn {
+            CheckState::Failed(ensemblr_core::setup::CheckProblem::GhSignedOut)
+        } else {
+            CheckState::Passed
+        };
+    }
+    report
+}
+
+/// The report of a cold daemon: the same checks, still pending, for the
+/// dialogs' tests.
+#[cfg(test)]
+pub(super) fn pending_glab_report(hosts: &[&str]) -> SetupReport {
+    use ensemblr_core::setup::{Check, HostAccount, Role, TokenSource};
     let accounts = hosts
         .iter()
         .map(|host| HostAccount {
@@ -157,7 +172,7 @@ mod tests {
         for check in &mut passed.checks {
             check.state = CheckState::Passed;
         }
-        let mut latest = glab_report(&[]);
+        let mut latest = pending_glab_report(&[]);
         assert!(!settled(&latest));
         latest = absorb(latest, Followed::Disconnected);
         assert!(!settled(&latest));
@@ -168,14 +183,18 @@ mod tests {
 
     #[test]
     fn a_slow_sign_in_is_a_change_worth_sending_but_a_timestamp_is_not() {
-        let cold = glab_report(&[]);
-        let mut late = glab_report(&["gitlab.com"]);
+        let cold = pending_glab_report(&[]);
+        let mut late = pending_glab_report(&["gitlab.com"]);
         assert_ne!(forge_key(&cold), forge_key(&late), "a late host is news");
         let before = forge_key(&late);
         for check in &mut late.checks {
             check.checked_at_ms = Some(7);
         }
-        assert_eq!(forge_key(&late), before, "a re-run with the same answer is not");
+        assert_eq!(
+            forge_key(&late),
+            before,
+            "a re-run with the same answer is not"
+        );
         for check in &mut late.checks {
             check.state = CheckState::Passed;
         }

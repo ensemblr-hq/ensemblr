@@ -491,7 +491,11 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        dialog.answered(left, 0, Ok(super::testing_owners()), cx);
+        let github = super::owners::Target {
+            forge: ensemblr_core::forge::Forge::Github,
+            host: "github.com".to_owned(),
+        };
+        dialog.answered(left, 0, &github, Ok(super::testing_owners()), cx);
     });
 
     assert_eq!(
@@ -537,4 +541,84 @@ fn switching_environment_asks_that_environment_for_its_sign_ins(cx: &mut TestApp
         ["git.corp.example"],
         "the origin machine's GitHub is gone: the Environment only has glab"
     );
+}
+
+#[gpui::test]
+fn an_owner_list_asked_before_the_groups_were_reordered_is_dropped(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+    let gitlab = super::owners::Target {
+        forge: ensemblr_core::forge::Forge::Gitlab,
+        host: "git.corp.example".to_owned(),
+    };
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
+    });
+    let asked = dialog.read_with(cx, |dialog, _| dialog.generation());
+    let mut both = super::signed_in::glab_report(&["git.corp.example"]);
+    for check in &mut both.checks {
+        check.state = ensemblr_core::setup::CheckState::Passed;
+    }
+    dialog.update(cx, |dialog, cx| dialog.discovered(env, Ok(both), cx));
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.hosts()),
+        ["github.com", "git.corp.example"],
+        "GitHub now comes first"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, asked, &gitlab, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.owners_ready()),
+        Vec::<String>::new(),
+        "an answer of an earlier discovery lands under no group"
+    );
+
+    let now = dialog.read_with(cx, |dialog, _| dialog.generation());
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, now, &gitlab, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.owners_ready()),
+        ["git.corp.example"],
+        "a current answer lands under its own host, whatever its index"
+    );
+}
+
+#[gpui::test]
+fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+    });
+    assert!(
+        dialog.read_with(cx, |dialog, _| dialog.is_loading()),
+        "no host is known to be signed out before the checks settle"
+    );
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(
+            env,
+            Ok(super::signed_in::glab_report(&["git.corp.example"])),
+            cx,
+        );
+    });
+    assert!(dialog.read_with(cx, |dialog, _| dialog.hosts() == ["git.corp.example"]));
 }

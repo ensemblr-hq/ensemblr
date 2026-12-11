@@ -36,7 +36,7 @@ mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
 use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
-use super::signed_in::follow_setup;
+use super::signed_in::{follow_setup, settled};
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
@@ -78,6 +78,12 @@ pub(crate) struct QuickStartDialog {
     scene_online: bool,
     /// Follows the Environment's Setup while the dialog is open; dropped with it.
     follow: Option<gpui::Task<()>>,
+    /// The sign-in checks of the Environment haven't settled: the owners
+    /// can't be asked for yet, and Create waits.
+    discovering: bool,
+    /// Counts each replacement of `groups`; an owner answer carries the one
+    /// it was asked under and is dropped when it is older.
+    generation: u64,
     _changed: Subscription,
 }
 
@@ -124,9 +130,14 @@ impl QuickStartDialog {
             dismissed: false,
             scene_online: false,
             follow: None,
+            discovering: false,
+            generation: 0,
             _changed: changed,
         };
         dialog.load(cx);
+        if report.as_ref().is_some_and(|report| !settled(report)) {
+            dialog.discover(cx);
+        }
         dialog
     }
 
@@ -140,35 +151,47 @@ impl QuickStartDialog {
             return;
         };
         let env = self.env;
-        for (index, group) in self.groups.iter().enumerate() {
+        let generation = self.generation;
+        for group in &self.groups {
             let (forge, host) = (group.target.forge, group.target.host.clone());
             let client = client.clone();
+            let target = Target {
+                forge,
+                host: host.clone(),
+            };
             let asked = io.run(async move { client.list_forge_owners(forge, host).await });
             cx.spawn(async move |this, cx| {
                 let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-                let _gone = this.update(cx, |this, cx| this.answered(env, index, answer, cx));
+                let _gone = this.update(cx, |this, cx| {
+                    this.answered(env, generation, &target, answer, cx);
+                });
             })
             .detach();
         }
     }
 
-    /// Takes the owners the group at `group` gave in `env`, or why it gave
-    /// none; dropped once another Environment is picked, whose own lookup
-    /// answers for it.
+    /// Takes the owners `target` gave in `env`, asked under `generation`, or
+    /// why it gave none; dropped once another Environment is picked, whose
+    /// own lookup answers for it, or once the Setup feed has replaced the
+    /// groups, and when no group is for `target` any more.
     pub(super) fn answered(
         &mut self,
         env: EnvironmentId,
-        group: usize,
+        generation: u64,
+        target: &Target,
         answer: Result<ForgeOwners, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
-        if env != self.env {
+        if env != self.env || generation != self.generation {
             return;
         }
+        let Some(index) = self.groups.iter().position(|group| group.target == *target) else {
+            return;
+        };
         match answer {
-            Ok(owners) => self.take(group, owners, cx),
+            Ok(owners) => self.take(index, owners, cx),
             Err(error) => {
-                if let Some(group) = self.groups.get_mut(group) {
+                if let Some(group) = self.groups.get_mut(index) {
                     group.owners = Loaded::Failed(failures::of(&error));
                 }
                 cx.notify();
@@ -590,6 +613,7 @@ impl QuickStartDialog {
         for group in &mut self.groups {
             group.owners = Loaded::Loading;
         }
+        self.generation += 1;
         self.discover(cx);
         cx.notify();
     }
@@ -604,6 +628,7 @@ impl QuickStartDialog {
             return;
         };
         let env = self.env;
+        self.discovering = true;
         let mut feed = follow_setup(&io, client);
         self.follow = Some(cx.spawn(async move |this, cx| {
             while let Some(answer) = feed.recv().await {
@@ -629,7 +654,16 @@ impl QuickStartDialog {
             return;
         }
         match answer {
+            Ok(report) if !settled(&report) => {
+                self.discovering = true;
+                self.generation += 1;
+                self.groups.clear();
+                self.chosen = None;
+                self.manual = false;
+            }
             Ok(report) => {
+                self.discovering = false;
+                self.generation += 1;
                 self.groups = targets(Some(&report))
                     .into_iter()
                     .map(|target| Group {
@@ -642,6 +676,7 @@ impl QuickStartDialog {
                 self.load(cx);
             }
             Err(error) => {
+                self.discovering = false;
                 let why = failures::of(&error);
                 for group in &mut self.groups {
                     group.owners = Loaded::Failed(why.clone());
@@ -649,6 +684,28 @@ impl QuickStartDialog {
             }
         }
         cx.notify();
+    }
+
+    /// The generation the groups are asked under, for the tests.
+    #[cfg(test)]
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether the dialog still waits for sign-ins or owners, for the tests.
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading()
+    }
+
+    /// The hosts whose owners are in, for the tests.
+    #[cfg(test)]
+    pub(super) fn owners_ready(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .filter(|group| matches!(group.owners, Loaded::Ready(_)))
+            .map(|group| group.target.host.clone())
+            .collect()
     }
 
     /// The forge hosts asked for owners, in order, for the tests.
@@ -662,7 +719,7 @@ impl QuickStartDialog {
 
     /// Whether a forge is still being asked for its owners: Create waits.
     fn loading(&self) -> bool {
-        self.loading_forge().is_some()
+        self.discovering || self.loading_forge().is_some()
     }
 
     /// Whether the daemon is there to make the Project: Create waits for it.
@@ -687,7 +744,10 @@ impl QuickStartDialog {
         if !online {
             return None;
         }
-        if let Some(forge) = self.loading_forge() {
+        if let Some(forge) = self
+            .loading_forge()
+            .or_else(|| self.discovering.then_some(Forge::Github))
+        {
             return Some(field(label, owners_loading(forge, cx)).into_any_element());
         }
         if self.groups.is_empty() {
