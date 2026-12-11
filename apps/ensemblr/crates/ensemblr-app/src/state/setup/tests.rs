@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::model::onboarding::testing::none_ready;
 use crate::model::settings::{Pane, Route};
-use crate::model::setup::GIT_POLL;
+use crate::model::setup::{GIT_POLL, RECHECK_LIMIT};
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -42,10 +42,24 @@ fn connected(
     Entity<AppState>,
     Entity<Setup>,
 ) {
+    connected_with(cx, |_| done())
+}
+
+/// [`connected`] with `respond` answering every request but the
+/// subscriptions, so a test can withhold or shape an answer.
+fn connected_with(
+    cx: &mut TestAppContext,
+    respond: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Setup>,
+) {
     FakeDaemon::allow(cx);
-    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
-        _ => done(),
+        _ => respond(request),
     });
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
@@ -250,5 +264,26 @@ fn a_recheck_with_no_daemon_is_never_in_flight(cx: &mut TestAppContext) {
         setup.receive(none_ready(), cx);
         setup.recheck(Some(vec![CheckId::Git]), cx);
         assert!(!setup.rechecking(&[CheckId::Git]), "nothing was asked");
+    });
+}
+
+#[gpui::test]
+fn a_recheck_the_daemon_never_answers_stops_after_the_limit(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected_with(cx, |request| {
+        if request["type"].as_str() == Some("recheck_setup") {
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        done()
+    });
+    setup.update(cx, |setup, cx| {
+        setup.receive(none_ready(), cx);
+        setup.recheck(Some(vec![CheckId::Git]), cx);
+        assert!(setup.rechecking(&[CheckId::Git]));
+    });
+    cx.executor()
+        .advance_clock(RECHECK_LIMIT + Duration::from_secs(1));
+    cx.run_until_parked();
+    setup.read_with(cx, |setup, _| {
+        assert!(!setup.rechecking(&[CheckId::Git]), "the limit passed");
     });
 }

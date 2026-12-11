@@ -26,7 +26,8 @@ const DISPLAY_VARIABLES: [&str; 4] = [
 
 /// Prints `client`'s Setup checks, refreshing them with `recheck`, as JSON when
 /// `json` is true. Rechecks await fresh timestamps for retained passing forge checks.
-/// Returns connection, serialization, output or timeout errors on failure.
+/// Plain reads print the latest report on timeout; rechecks return a timeout error.
+/// Returns connection, serialization, output or recheck timeout errors on failure.
 pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<(), CliError> {
     setup_before(
         client,
@@ -38,7 +39,8 @@ pub(crate) async fn setup(client: &Client, recheck: bool, json: bool) -> Result<
 }
 
 /// Prints `client`'s checks as JSON when `json`, refreshing them when `recheck`.
-/// Returns connection/output errors or a timeout if checks are incomplete at `deadline`.
+/// Plain reads print the latest report at `deadline`; incomplete rechecks return a timeout.
+/// Returns connection, serialization or output errors when those operations fail.
 async fn setup_before(
     client: &Client,
     recheck: bool,
@@ -69,7 +71,8 @@ async fn setup_before(
             }
             Ok(Ok(Followed::Disconnected)) => return Err(ClientError::Disconnected.into()),
             Ok(Err(error)) => return Err(error.into()),
-            Err(_) => return Err(CliError::SetupTimedOut),
+            Err(_) if recheck => return Err(CliError::SetupTimedOut),
+            Err(_) => waiting = false,
         }
     }
     if json {
@@ -376,6 +379,73 @@ esac
                 .to_string()
                 .contains("timed out waiting for setup checks")
         );
+        daemon.shutdown().await;
+    }
+
+    /// Checks plain text and JSON reads succeed at the deadline while a startup probe is running.
+    #[tokio::test]
+    async fn a_plain_read_deadline_prints_the_latest_running_report() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::time::Duration;
+
+        use ensemblr_client::Client;
+        use ensemblr_core::paths::Places;
+        use ensemblr_daemon::{Config, Daemon};
+
+        let directory = tempfile::tempdir().unwrap();
+        let gh = directory.path().join("gh");
+        fs::write(
+            &gh,
+            r#"#!/bin/sh
+here="$(dirname "$0")"
+case "$1" in
+--version) echo 'gh version 2.62.0' ;;
+config) echo https ;;
+auth)
+    touch "$here/probing"
+    while [ ! -f "$here/release" ]; do sleep 0.01; done
+    echo 'Logged in to github.com account octocat' ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        let daemon = Daemon::start(Config {
+            gh,
+            glab: directory.path().join("missing-glab"),
+            harnesses: false,
+            ..Config::new(Places::under(&directory.path().join("places")))
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !directory.path().join("probing").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let client = Client::connect(daemon.socket(), "plain setup timeout test")
+            .await
+            .unwrap();
+        for json in [false, true] {
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+            let result = super::setup_before(&client, false, json, deadline).await;
+            assert!(result.is_ok(), "{result:?}");
+            let subscription = client.subscribe_setup().await.unwrap();
+            let report = subscription.current();
+            assert!(
+                report
+                    .checks
+                    .iter()
+                    .any(|check| check.id == CheckId::GhSignedIn
+                        && check.state == CheckState::Running),
+                "{report:?}"
+            );
+            assert!(render(report).contains("running  gh signed in"));
+        }
+        fs::write(directory.path().join("release"), "").unwrap();
         daemon.shutdown().await;
     }
 

@@ -385,17 +385,30 @@ pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyE
     )
 }
 
-/// Check all again: every check of `checks` runs again; it spins while any
-/// one runs.
-pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
+/// Check all again: every check of `checks` runs again, and only those: a
+/// section's rows, while another section keeps its own button. It spins
+/// while any runs or was asked and hasn't reported, and takes no second
+/// click meanwhile.
+///
+/// # Arguments
+///
+/// * `checks`: the checks the button covers.
+/// * `cx`: the app, for whether a recheck is in flight.
+pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
     let running = checks
         .iter()
-        .any(|check| check.state == CheckState::Running);
+        .any(|check| check.state == CheckState::Running)
+        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
     Refresh::new("retry-all", running)
         .map(|button| button.ghost().dense().tip(words::CHECK_ALL))
-        .on_click(|_, _, cx| {
+        .on_click(move |_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| setup.recheck(None, cx));
+                setup.update(cx, |setup, cx| {
+                    if !setup.rechecking(&ids) {
+                        setup.recheck(Some(ids.clone()), cx);
+                    }
+                });
             }
         })
         .into_any_element()

@@ -515,7 +515,12 @@ const fn role(check: &Check, ready: bool) -> Role {
         CheckId::Config | CheckId::Store | CheckId::Root | CheckId::Shell | CheckId::Git => {
             Role::Needed
         }
-        _ => Role::Optional,
+        CheckId::Keyring
+        | CheckId::GhInstalled
+        | CheckId::GhSignedIn
+        | CheckId::GlabInstalled
+        | CheckId::GlabSignedIn
+        | CheckId::Linear => Role::Optional,
     }
 }
 

@@ -97,8 +97,9 @@ impl DiagnosticsPane {
     /// rows are their own section, first, so both forges' state shows
     /// without scrolling: GitHub and GitLab are equals, and one forge ready
     /// is enough. A sign-in row waits while its CLI isn't installed, and the
-    /// ready forge leads. One Check all again sits by the Setup heading; each
-    /// row that isn't Ready keeps its own.
+    /// ready forge leads. One Check all again sits by the Setup heading and
+    /// covers the Setup rows only, as the Forges section has its own; each row
+    /// that isn't Ready keeps its own.
     /// `own`: the rows are this computer's Environment's, where an Install
     /// and a Sign-in run by their buttons.
     fn checks(own: bool, cx: &App) -> Vec<AnyElement> {
@@ -147,11 +148,12 @@ impl DiagnosticsPane {
                 .into_any_element(),
             );
         }
+        let check_all = crate::ui::setup::check_all(&setup, cx);
         sections.push(
             section_with_action(
                 words::SETUP.get(),
                 Some(line),
-                crate::ui::setup::check_all(&report.checks),
+                check_all,
                 group(rows_of(setup), cx),
                 cx,
             )

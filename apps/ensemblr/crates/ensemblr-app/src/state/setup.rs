@@ -41,6 +41,8 @@ struct Asked {
     /// When the check last finished, as the report said at the click: the
     /// recheck is answered once the check finishes again.
     baseline: Option<u64>,
+    /// Which ask noted it, so its timer and its failure forget only its own.
+    token: u64,
 }
 
 /// The setup report as the daemon last said.
@@ -60,6 +62,8 @@ pub(crate) struct Setup {
     /// that passes keeps its state while it runs again, so its state can't
     /// say it is running.
     rechecks: BTreeMap<CheckId, Asked>,
+    /// The token the next ask takes.
+    next_ask: u64,
     _connection: Option<Subscription>,
     _view: Subscription,
 }
@@ -91,6 +95,7 @@ impl Setup {
             details: BTreeSet::new(),
             poll: None,
             rechecks: BTreeMap::new(),
+            next_ask: 0,
             _connection: connection,
             _view: view,
         };
@@ -305,34 +310,36 @@ impl Setup {
     /// Runs the checks again, all or `only` these; the results come on the
     /// subscription, which starts again first when it had ended. The checks
     /// count as in flight only once there is a daemon to ask, and stop
-    /// counting when the request fails or [`RECHECK_LIMIT`] passes, at which
-    /// point the views are told.
+    /// counting when the request fails, or when [`RECHECK_LIMIT`] passes
+    /// whether or not the daemon ever answers, at which point the views are
+    /// told.
     pub(crate) fn recheck(&mut self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
         self.follow(cx);
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
         else {
             return;
         };
-        let noted = self.note_rechecks(only.as_deref());
+        let (token, noted) = self.note_rechecks(only.as_deref());
         let asked = io.run(async move { client.recheck_setup(only).await });
         cx.notify();
+        if !noted.is_empty() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RECHECK_LIMIT).await;
+                let _gone = this.update(cx, |this, cx| {
+                    this.rechecks.retain(|_, asked| asked.token != token);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         cx.spawn(async move |this, cx| {
-            let timer = (!noted.is_empty()).then(|| cx.background_executor().timer(RECHECK_LIMIT));
             if let Some(Err(error)) = asked.await {
                 tracing::warn!(%error, "couldn't ask for the setup checks again");
                 let _gone = this.update(cx, |this, cx| {
-                    for id in &noted {
-                        this.rechecks.remove(id);
-                    }
+                    this.rechecks.retain(|_, asked| asked.token != token);
                     cx.notify();
                 });
-                return;
             }
-            let Some(timer) = timer else {
-                return;
-            };
-            timer.await;
-            let _gone = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }
@@ -349,12 +356,15 @@ impl Setup {
     }
 
     /// Remembers that `only` (every check, with `None`) were asked to run
-    /// again, with when each last finished. Returns the checks it noted.
-    fn note_rechecks(&mut self, only: Option<&[CheckId]>) -> Vec<CheckId> {
+    /// again, with when each last finished. Returns the token of this ask and
+    /// the checks it noted.
+    fn note_rechecks(&mut self, only: Option<&[CheckId]>) -> (u64, Vec<CheckId>) {
         self.rechecks
             .retain(|_, asked| asked.at.elapsed() < RECHECK_LIMIT);
+        let token = self.next_ask;
+        self.next_ask += 1;
         let Some(report) = &self.report else {
-            return Vec::new();
+            return (token, Vec::new());
         };
         let mut noted = Vec::new();
         for check in &report.checks {
@@ -362,11 +372,12 @@ impl Setup {
                 self.rechecks.entry(check.id).or_insert(Asked {
                     at: Instant::now(),
                     baseline: check.checked_at_ms,
+                    token,
                 });
                 noted.push(check.id);
             }
         }
-        noted
+        (token, noted)
     }
 
     /// Writes `changes` through the daemon's one writer, then runs `check`

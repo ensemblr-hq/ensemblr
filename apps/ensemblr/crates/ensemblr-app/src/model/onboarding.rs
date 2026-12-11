@@ -124,11 +124,9 @@ fn passes(report: &SetupReport, id: CheckId) -> bool {
 
 /// Whether `forge`'s CLI is installed and signed in.
 pub(crate) fn forge_passes(report: &SetupReport, forge: Forge) -> bool {
-    let (installed, signed_in) = match forge {
-        Forge::Github => (CheckId::GhInstalled, CheckId::GhSignedIn),
-        Forge::Gitlab => (CheckId::GlabInstalled, CheckId::GlabSignedIn),
-    };
-    passes(report, installed) && passes(report, signed_in)
+    crate::model::forges::ids(forge)
+        .into_iter()
+        .all(|id| passes(report, id))
 }
 
 /// Whether some forge is ready: either CLI alone is enough.
@@ -163,11 +161,7 @@ pub(crate) fn forge_optional(forge: Forge, report: &SetupReport) -> bool {
 /// Whether every check of `forge` is irrelevant to the Projects and the
 /// forges that are available: the daemon says so, and the forge isn't used.
 pub(crate) fn forge_irrelevant(forge: Forge, report: &SetupReport) -> bool {
-    let ids = match forge {
-        Forge::Github => [CheckId::GhInstalled, CheckId::GhSignedIn],
-        Forge::Gitlab => [CheckId::GlabInstalled, CheckId::GlabSignedIn],
-    };
-    let mut checks = ids
+    let mut checks = crate::model::forges::ids(forge)
         .into_iter()
         .filter_map(|id| check(report, id))
         .peekable();
