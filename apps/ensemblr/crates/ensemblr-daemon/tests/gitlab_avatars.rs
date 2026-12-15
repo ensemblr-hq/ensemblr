@@ -32,6 +32,9 @@ const OWN_ONLY: &str = r#"{"avatar_url":"https://127.0.0.1:1/uploads/p.png","nam
 const WITH_NONE: &str =
     r#"{"avatar_url":null,"namespace":{"kind":"group","full_path":"g/sub","avatar_url":null}}"#;
 
+/// The group `g/sub`, which has a picture.
+const GROUP: &str = r#"{"avatar_url":"https://127.0.0.1:1/uploads/g.png"}"#;
+
 /// Asks for the avatar of the Project `g/sub/p` on gitlab.com.
 async fn project_avatar(daemon: &InProcess) -> Option<PathBuf> {
     ask(
@@ -51,6 +54,25 @@ async fn ask(daemon: &InProcess, request: SettingsRequest) -> Option<PathBuf> {
         Ok(Response::Settings(SettingsResponse::GhAvatar { path })) => path,
         other => panic!("not an avatar answer: {other:?}"),
     }
+}
+
+/// Asks for the avatar of the owner `g/sub` on gitlab.com.
+async fn group_avatar(daemon: &InProcess) -> Option<PathBuf> {
+    ask(
+        daemon,
+        SettingsRequest::ForgeAvatar {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            owner: "g/sub".to_owned(),
+        },
+    )
+    .await
+}
+
+/// How many files the GitLab avatar cache holds.
+fn cached_files(fixture: &Fixture) -> usize {
+    std::fs::read_dir(fixture.places.data_dir.join("cache/avatars/gitlab"))
+        .map_or(0, Iterator::count)
 }
 
 /// How many `api` calls the fake `glab` has logged.
@@ -93,30 +115,95 @@ async fn a_project_shows_its_own_picture_read_through_glab() {
 async fn a_project_without_a_picture_shows_its_groups() {
     let fixture = Fixture::new();
     fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_GROUP);
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
     fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
     let daemon = fixture.open();
-
     let path = project_avatar(&daemon).await.unwrap();
-
+    assert_eq!(Some(path.clone()), group_avatar(&daemon).await);
     assert!(
         std::fs::read_to_string(path)
             .unwrap()
             .starts_with(GROUP_PICTURE)
     );
+    assert_eq!(cached_files(&fixture), 1);
     daemon.close();
 }
 
 #[tokio::test]
-async fn a_project_whose_own_picture_cannot_be_read_shows_its_groups() {
+async fn an_own_picture_that_cannot_be_read_shows_the_groups_and_leaves_no_project_file() {
     let fixture = Fixture::new();
     fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
     fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
     let daemon = fixture.open();
-
     let path = project_avatar(&daemon).await.unwrap();
-
+    assert_eq!(Some(path.clone()), group_avatar(&daemon).await);
     assert!(
         std::fs::read_to_string(path)
+            .unwrap()
+            .starts_with(GROUP_PICTURE)
+    );
+    assert_eq!(cached_files(&fixture), 1);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_own_picture_that_becomes_readable_is_saved_on_the_next_request() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+    let fallback = project_avatar(&daemon).await.unwrap();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp/avatar", PROJECT_PICTURE);
+    let own = project_avatar(&daemon).await.unwrap();
+    assert_ne!(own, fallback);
+    assert!(
+        std::fs::read_to_string(own)
+            .unwrap()
+            .starts_with(PROJECT_PICTURE)
+    );
+    assert_eq!(cached_files(&fixture), 2);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_stale_group_file_is_refreshed_while_the_own_picture_keeps_failing() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+    let group = project_avatar(&daemon).await.unwrap();
+    age(&group, 25);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", "GIF89a group renewed");
+    let answer = project_avatar(&daemon).await;
+    assert_eq!(answer, Some(group.clone()));
+    assert!(
+        std::fs::read_to_string(group)
+            .unwrap()
+            .starts_with("GIF89a group renewed")
+    );
+    assert_eq!(cached_files(&fixture), 1);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_project_that_stops_advertising_a_picture_forgets_its_file_and_shows_the_groups() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("projects/g%2Fsub%2Fp/avatar", PROJECT_PICTURE);
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+    let own = project_avatar(&daemon).await.unwrap();
+    age(&own, 25);
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_GROUP);
+    let answer = project_avatar(&daemon).await.unwrap();
+    assert_ne!(answer, own);
+    assert!(!own.exists());
+    assert!(
+        std::fs::read_to_string(answer)
             .unwrap()
             .starts_with(GROUP_PICTURE)
     );

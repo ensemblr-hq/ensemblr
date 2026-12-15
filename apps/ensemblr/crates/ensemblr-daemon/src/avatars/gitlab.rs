@@ -1,5 +1,7 @@
 //! GitLab's avatars (ADR 0246): a Project's own picture, else its
-//! namespace's (a group's or a user's), and an owner's. Every picture is
+//! namespace's (a group's or a user's), and an owner's. A Project's cache
+//! file holds only its own picture; its namespace's is the owner file, kept
+//! under the owner's own cache and rules. Every picture is
 //! fetched from its `avatar_url` without credentials first; a Project's or a
 //! group's that yields no image (a private one) is then read through the
 //! signed-in `glab`, so the daemon never sees a token. A user's picture is
@@ -28,7 +30,7 @@ const PATH_MAX: usize = 255;
 pub(super) enum Subject {
     /// A group's or a user's own picture.
     Owner,
-    /// A Project's picture, else its namespace's.
+    /// A Project's own picture; its namespace's is never written here.
     Project,
 }
 
@@ -59,9 +61,9 @@ struct Source {
 /// What the server said about a subject's picture.
 #[derive(Debug, PartialEq, Eq)]
 enum Lookup {
-    /// The sources to try in order; the first to yield an image is kept.
-    Pictures(Vec<Source>),
-    /// The server answered that neither it nor its namespace has one.
+    /// Where the picture comes from.
+    Picture(Source),
+    /// The server answered that the subject has no picture.
     Absent,
     /// The server couldn't be asked or gave no usable answer.
     Failed,
@@ -156,7 +158,7 @@ fn avatar_url(value: &Value) -> Option<&str> {
 ///
 /// # Parameters
 /// - `host`: the GitLab host.
-/// - `group`: the group's JSON, or a Project's `namespace`.
+/// - `group`: the group's JSON.
 /// - `path`: the group's full path.
 ///
 /// # Returns
@@ -165,17 +167,17 @@ fn from_group(host: &str, group: &Value, path: &str) -> Lookup {
     let Some(address) = avatar_url(group) else {
         return Lookup::Absent;
     };
-    Lookup::Pictures(vec![Source {
+    Lookup::Picture(Source {
         direct: direct_url(host, address),
         api: Some(format!("groups/{}/avatar", encoded(path))),
-    }])
+    })
 }
 
 /// The lookup for a user: public, so fetched without credentials.
 ///
 /// # Parameters
 /// - `host`: the GitLab host.
-/// - `user`: the user's JSON, or a Project's user `namespace`.
+/// - `user`: the user's JSON.
 ///
 /// # Returns
 /// The user's picture, `Absent` without one, `Failed` when its address is
@@ -185,31 +187,15 @@ fn from_user(host: &str, user: &Value) -> Lookup {
         return Lookup::Absent;
     };
     match direct_url(host, address) {
-        Some(direct) => Lookup::Pictures(vec![Source {
+        Some(direct) => Lookup::Picture(Source {
             direct: Some(direct),
             api: None,
-        }]),
+        }),
         None => Lookup::Failed,
     }
 }
 
-/// The sources a lookup offers.
-///
-/// # Parameters
-/// - `lookup`: a namespace's lookup.
-///
-/// # Returns
-/// Its sources; none for `Absent` and `Failed`.
-fn sources_of(lookup: Lookup) -> Vec<Source> {
-    match lookup {
-        Lookup::Pictures(sources) => sources,
-        Lookup::Absent | Lookup::Failed => Vec::new(),
-    }
-}
-
-/// The lookup for a Project: its own picture, then its namespace's. A
-/// Project that advertises a picture is never `Absent`, since its fetch may
-/// fail where the namespace's has none.
+/// The lookup for a Project's own picture.
 ///
 /// # Parameters
 /// - `host`: the GitLab host.
@@ -217,35 +203,17 @@ fn sources_of(lookup: Lookup) -> Vec<Source> {
 /// - `project`: the answer of `projects/:id`.
 ///
 /// # Returns
-/// The sources to try, `Absent` when neither the Project nor its namespace
-/// has a picture, `Failed` when the answer is unusable or the Project
-/// advertised a picture and nothing else is left to try.
+/// The Project's own picture, `Absent` when it advertises none, `Failed`
+/// when the answer isn't a Project (it has no `avatar_url` member at all).
 fn from_project(host: &str, path: &str, project: &Value) -> Lookup {
-    let own = avatar_url(project).map(|address| Source {
-        direct: direct_url(host, address),
-        api: Some(format!("projects/{}/avatar", encoded(path))),
-    });
-    let namespace = project
-        .get("namespace")
-        .filter(|value| value.is_object())
-        .map(
-            |namespace| match (namespace["kind"].as_str(), namespace["full_path"].as_str()) {
-                (Some("group"), Some(full_path)) if is_path(full_path) => {
-                    from_group(host, namespace, full_path)
-                }
-                (Some("group"), _) => Lookup::Failed,
-                _ => from_user(host, namespace),
-            },
-        );
-    match (own, namespace) {
-        (None, None | Some(Lookup::Failed)) => Lookup::Failed,
-        (None, Some(lookup)) => lookup,
-        (Some(own), namespace) => {
-            let sources: Vec<Source> = std::iter::once(own)
-                .chain(namespace.map(sources_of).unwrap_or_default())
-                .collect();
-            Lookup::Pictures(sources)
-        }
+    match project.get("avatar_url") {
+        None => Lookup::Failed,
+        Some(_) => avatar_url(project).map_or(Lookup::Absent, |address| {
+            Lookup::Picture(Source {
+                direct: direct_url(host, address),
+                api: Some(format!("projects/{}/avatar", encoded(path))),
+            })
+        }),
     }
 }
 
@@ -314,7 +282,7 @@ async fn lookup_owner(shared: &Shared, host: &str, owner: &str) -> Result<Lookup
 /// - `path`: the Project's path.
 ///
 /// # Returns
-/// What the server said about the Project's picture; a Project it can't
+/// What the server said about the Project's own picture; a Project it can't
 /// read is `Failed`, so a kept picture stays.
 ///
 /// # Errors
@@ -416,11 +384,132 @@ fn forget(path: &Path) {
     }
 }
 
-/// The cached picture of `subject` at `path` on `host`, asking GitLab only
-/// when the file is older than a day. A kept file is refreshed from the
-/// subject's own source only: when that fails the file stays untouched,
-/// and the namespace's picture is tried only when no file is kept. A picture GitLab says doesn't exist
-/// removes the stale file; a failed request or fetch keeps it.
+/// Settles a lookup against the cache file: fetches the picture it offers,
+/// forgets the file when the subject has none, and keeps the file when the
+/// server or the fetch failed.
+///
+/// # Parameters
+/// - `shared`: the daemon's shared state.
+/// - `host`: the GitLab host.
+/// - `lookup`: what the server said.
+/// - `dir`: the cache folder.
+/// - `saved`: the cache file.
+/// - `kept`: the cache file, when one exists.
+///
+/// # Returns
+/// The file to answer, or `None` when there is none.
+async fn settle(
+    shared: &Shared,
+    host: &str,
+    lookup: Lookup,
+    dir: &Path,
+    saved: PathBuf,
+    kept: Option<PathBuf>,
+) -> Option<PathBuf> {
+    match lookup {
+        Lookup::Picture(source) => {
+            if fetch_picture(shared, host, source, dir.to_path_buf(), saved.clone()).await {
+                Some(saved)
+            } else {
+                kept
+            }
+        }
+        Lookup::Absent => {
+            forget(&saved);
+            None
+        }
+        Lookup::Failed => kept,
+    }
+}
+
+/// The cache file of `subject`, when it exists, and whether it is fresh.
+///
+/// # Parameters
+/// - `saved`: the cache file's path.
+///
+/// # Returns
+/// The file when it exists, and whether it is younger than a day.
+fn cached(saved: &Path) -> (Option<PathBuf>, bool) {
+    let modified = saved.metadata().and_then(|meta| meta.modified()).ok();
+    (
+        saved.is_file().then(|| saved.to_path_buf()),
+        is_fresh(modified),
+    )
+}
+
+/// An owner's picture from its own cache file, asking GitLab only when the
+/// file is older than a day. A picture GitLab says doesn't exist removes the
+/// file; a failed request or fetch keeps it.
+///
+/// # Parameters
+/// - `shared`: the daemon's shared state.
+/// - `host`: the GitLab host.
+/// - `owner`: the owner's path.
+/// - `dir`: the cache folder.
+///
+/// # Returns
+/// The file, or `None`.
+///
+/// # Errors
+///
+/// Refuses a bad host.
+async fn owner_picture(
+    shared: &Shared,
+    host: &str,
+    owner: &str,
+    dir: &Path,
+) -> Result<Option<PathBuf>, Failure> {
+    let saved = dir.join(cache_key(Subject::Owner, host, owner));
+    let (kept, fresh) = cached(&saved);
+    if fresh {
+        return Ok(kept);
+    }
+    let lookup = lookup_owner(shared, host, owner).await?;
+    Ok(settle(shared, host, lookup, dir, saved, kept).await)
+}
+
+/// A Project's picture: its own file when it holds one, else the namespace's
+/// owner picture. The Project's file only ever holds its own picture, so a
+/// failed refresh keeps it and a Project that stops advertising one forgets
+/// it. The namespace is the path minus its last segment, GitLab's namespace
+/// full path.
+///
+/// # Parameters
+/// - `shared`: the daemon's shared state.
+/// - `host`: the GitLab host.
+/// - `path`: the Project's path.
+/// - `dir`: the cache folder.
+///
+/// # Returns
+/// The file, or `None`.
+///
+/// # Errors
+///
+/// Refuses a bad host.
+async fn project_picture(
+    shared: &Shared,
+    host: &str,
+    path: &str,
+    dir: &Path,
+) -> Result<Option<PathBuf>, Failure> {
+    let saved = dir.join(cache_key(Subject::Project, host, path));
+    let (kept, fresh) = cached(&saved);
+    if fresh {
+        return Ok(kept);
+    }
+    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (a Project with no own picture asks `projects/:id` on every recheck); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
+    let lookup = lookup_project(shared, host, path).await?;
+    if let Some(own) = settle(shared, host, lookup, dir, saved, kept).await {
+        return Ok(Some(own));
+    }
+    match path.rsplit_once('/') {
+        Some((namespace, _)) => owner_picture(shared, host, namespace, dir).await,
+        None => Ok(None),
+    }
+}
+
+/// The cached picture of `subject` at `path` on `host`: an owner's, or a
+/// Project's own, else its namespace's (ADR 0246).
 ///
 /// # Parameters
 /// - `shared`: the daemon's shared state.
@@ -451,36 +540,11 @@ pub(super) async fn picture_of(
         });
     }
     let dir = shared.config.places.data_dir.join("cache/avatars/gitlab");
-    let saved = dir.join(cache_key(subject, host, path));
-    let modified = saved.metadata().and_then(|meta| meta.modified()).ok();
-    let kept = saved.is_file().then(|| saved.clone());
-    if is_fresh(modified) {
-        return Ok(answer(kept));
-    }
-    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (a subject with no picture asks GitLab again on every recheck); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
-    let lookup = match subject {
-        Subject::Owner => lookup_owner(shared, host, path).await?,
-        Subject::Project => lookup_project(shared, host, path).await?,
+    let file = match subject {
+        Subject::Owner => owner_picture(shared, host, path, &dir).await?,
+        Subject::Project => project_picture(shared, host, path, &dir).await?,
     };
-    let path = match lookup {
-        Lookup::Pictures(sources) => {
-            let tried = if kept.is_some() { 1 } else { sources.len() };
-            let mut fetched = false;
-            for source in sources.into_iter().take(tried) {
-                if fetch_picture(shared, host, source, dir.clone(), saved.clone()).await {
-                    fetched = true;
-                    break;
-                }
-            }
-            if fetched { Some(saved) } else { kept }
-        }
-        Lookup::Absent => {
-            forget(&saved);
-            None
-        }
-        Lookup::Failed => kept,
-    };
-    Ok(answer(path))
+    Ok(answer(file))
 }
 
 /// The response for a picture's file.
@@ -606,61 +670,33 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_its_own_avatar_tries_it_then_its_groups() {
+    fn a_project_with_its_own_avatar_offers_only_that() {
         let project = json!({
             "avatar_url": "https://gitlab.com/uploads/p.png",
             "namespace": {"kind": "group", "full_path": "g", "avatar_url": "https://gitlab.com/uploads/g.png"},
         });
-
         assert_eq!(
             from_project("gitlab.com", "g/p", &project),
-            Lookup::Pictures(vec![
-                Source {
-                    direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
-                    api: Some("projects/g%2Fp/avatar".to_owned()),
-                },
-                Source {
-                    direct: Some("https://gitlab.com/uploads/g.png".to_owned()),
-                    api: Some("groups/g/avatar".to_owned()),
-                },
-            ])
+            Lookup::Picture(Source {
+                direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
+                api: Some("projects/g%2Fp/avatar".to_owned()),
+            })
         );
     }
 
     #[test]
-    fn a_project_without_one_falls_back_to_its_group() {
-        let project = json!({
-            "avatar_url": null,
-            "namespace": {"kind": "group", "full_path": "g/sub", "avatar_url": "/uploads/g.png"},
-        });
-
-        assert_eq!(
-            from_project("gitlab.com", "g/sub/p", &project),
-            Lookup::Pictures(vec![Source {
-                direct: Some("https://gitlab.com/uploads/g.png".to_owned()),
-                api: Some("groups/g%2Fsub/avatar".to_owned()),
-            }])
-        );
+    fn a_project_without_one_is_absent_whatever_its_namespace_has() {
+        for avatar in [json!(null), json!("")] {
+            let project = json!({
+                "avatar_url": avatar,
+                "namespace": {"kind": "group", "full_path": "g", "avatar_url": "/uploads/g.png"},
+            });
+            assert_eq!(from_project("gitlab.com", "g/p", &project), Lookup::Absent);
+        }
     }
 
     #[test]
-    fn a_project_without_one_falls_back_to_its_user_without_credentials() {
-        let project = json!({
-            "avatar_url": null,
-            "namespace": {"kind": "user", "full_path": "ann", "avatar_url": "https://secure.gravatar.com/a"},
-        });
-
-        assert_eq!(
-            from_project("gitlab.com", "ann/p", &project),
-            Lookup::Pictures(vec![Source {
-                direct: Some("https://secure.gravatar.com/a".to_owned()),
-                api: None,
-            }])
-        );
-    }
-
-    #[test]
-    fn a_project_answer_without_a_namespace_is_no_answer() {
+    fn a_project_answer_without_an_avatar_member_is_no_answer() {
         assert_eq!(
             from_project("gitlab.com", "g/p", &json!({"message": "404 Not Found"})),
             Lookup::Failed
@@ -668,29 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_a_picture_and_a_namespace_without_one_is_never_absent() {
-        let project = json!({
-            "avatar_url": "/uploads/p.png",
-            "namespace": {"kind": "group", "full_path": "g", "avatar_url": null},
-        });
-
-        assert_eq!(
-            from_project("gitlab.com", "g/p", &project),
-            Lookup::Pictures(vec![Source {
-                direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
-                api: Some("projects/g%2Fp/avatar".to_owned()),
-            }])
-        );
-    }
-
-    #[test]
-    fn a_project_and_a_namespace_without_pictures_have_none() {
-        let project = json!({
-            "avatar_url": null,
-            "namespace": {"kind": "group", "full_path": "g", "avatar_url": null},
-        });
-
-        assert_eq!(from_project("gitlab.com", "g/p", &project), Lookup::Absent);
+    fn a_user_without_a_picture_is_absent() {
         assert_eq!(
             from_user("gitlab.com", &json!({"avatar_url": ""})),
             Lookup::Absent
