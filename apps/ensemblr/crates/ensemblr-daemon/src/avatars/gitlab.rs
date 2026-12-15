@@ -1,9 +1,10 @@
 //! GitLab's avatars (ADR 0246): a Project's own picture, else its
-//! namespace's (a group's or a user's), and an owner's. A Project's and a
-//! group's picture come through the signed-in `glab`, so a private one
-//! shows too and the daemon never sees a token; a user's picture, and a
-//! server too old for those endpoints, are fetched from `avatar_url`
-//! without credentials. Pictures are kept under `<data>/cache/avatars/gitlab/`.
+//! namespace's (a group's or a user's), and an owner's. Every picture is
+//! fetched from its `avatar_url` without credentials first; a Project's or a
+//! group's that yields no image (a private one) is then read through the
+//! signed-in `glab`, so the daemon never sees a token. A user's picture is
+//! public and only ever fetched without credentials. Pictures are kept under
+//! `<data>/cache/avatars/gitlab/`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,17 +48,19 @@ impl Subject {
 /// Where one picture's bytes come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Source {
-    /// The `glab api` path that returns the image to the signed-in reader.
-    api: Option<String>,
-    /// The `avatar_url` to fetch without credentials, when it is safe to.
+    /// The `avatar_url` to fetch without credentials first, when it is safe
+    /// to.
     direct: Option<String>,
+    /// The `glab api` path that returns the image to the signed-in reader,
+    /// tried when `direct` yields none.
+    api: Option<String>,
 }
 
 /// What the server said about a subject's picture.
 #[derive(Debug, PartialEq, Eq)]
 enum Lookup {
-    /// It has one.
-    Picture(Source),
+    /// The sources to try in order; the first to yield an image is kept.
+    Pictures(Vec<Source>),
     /// The server answered that neither it nor its namespace has one.
     Absent,
     /// The server couldn't be asked or gave no usable answer.
@@ -149,7 +152,7 @@ fn avatar_url(value: &Value) -> Option<&str> {
     value["avatar_url"].as_str().filter(|url| !url.is_empty())
 }
 
-/// The lookup for a group: its picture comes from `groups/:id/avatar`.
+/// The lookup for a group: its `avatar_url`, then `groups/:id/avatar`.
 ///
 /// # Parameters
 /// - `host`: the GitLab host.
@@ -162,11 +165,10 @@ fn from_group(host: &str, group: &Value, path: &str) -> Lookup {
     let Some(address) = avatar_url(group) else {
         return Lookup::Absent;
     };
-    let source = Source {
-        api: Some(format!("groups/{}/avatar", encoded(path))),
+    Lookup::Pictures(vec![Source {
         direct: direct_url(host, address),
-    };
-    Lookup::Picture(source)
+        api: Some(format!("groups/{}/avatar", encoded(path))),
+    }])
 }
 
 /// The lookup for a user: public, so fetched without credentials.
@@ -183,15 +185,31 @@ fn from_user(host: &str, user: &Value) -> Lookup {
         return Lookup::Absent;
     };
     match direct_url(host, address) {
-        Some(direct) => Lookup::Picture(Source {
-            api: None,
+        Some(direct) => Lookup::Pictures(vec![Source {
             direct: Some(direct),
-        }),
+            api: None,
+        }]),
         None => Lookup::Failed,
     }
 }
 
-/// The lookup for a Project: its own picture, else its namespace's.
+/// The sources a lookup offers.
+///
+/// # Parameters
+/// - `lookup`: a namespace's lookup.
+///
+/// # Returns
+/// Its sources; none for `Absent` and `Failed`.
+fn sources_of(lookup: Lookup) -> Vec<Source> {
+    match lookup {
+        Lookup::Pictures(sources) => sources,
+        Lookup::Absent | Lookup::Failed => Vec::new(),
+    }
+}
+
+/// The lookup for a Project: its own picture, then its namespace's. A
+/// Project that advertises a picture is never `Absent`, since its fetch may
+/// fail where the namespace's has none.
 ///
 /// # Parameters
 /// - `host`: the GitLab host.
@@ -199,23 +217,35 @@ fn from_user(host: &str, user: &Value) -> Lookup {
 /// - `project`: the answer of `projects/:id`.
 ///
 /// # Returns
-/// The picture to fetch, or `Absent`.
+/// The sources to try, `Absent` when neither the Project nor its namespace
+/// has a picture, `Failed` when the answer is unusable or the Project
+/// advertised a picture and nothing else is left to try.
 fn from_project(host: &str, path: &str, project: &Value) -> Lookup {
-    if let Some(address) = avatar_url(project) {
-        return Lookup::Picture(Source {
-            api: Some(format!("projects/{}/avatar", encoded(path))),
-            direct: direct_url(host, address),
-        });
-    }
-    let Some(namespace) = project.get("namespace").filter(|value| value.is_object()) else {
-        return Lookup::Failed;
-    };
-    match (namespace["kind"].as_str(), namespace["full_path"].as_str()) {
-        (Some("group"), Some(full_path)) if is_path(full_path) => {
-            from_group(host, namespace, full_path)
+    let own = avatar_url(project).map(|address| Source {
+        direct: direct_url(host, address),
+        api: Some(format!("projects/{}/avatar", encoded(path))),
+    });
+    let namespace = project
+        .get("namespace")
+        .filter(|value| value.is_object())
+        .map(
+            |namespace| match (namespace["kind"].as_str(), namespace["full_path"].as_str()) {
+                (Some("group"), Some(full_path)) if is_path(full_path) => {
+                    from_group(host, namespace, full_path)
+                }
+                (Some("group"), _) => Lookup::Failed,
+                _ => from_user(host, namespace),
+            },
+        );
+    match (own, namespace) {
+        (None, None | Some(Lookup::Failed)) => Lookup::Failed,
+        (None, Some(lookup)) => lookup,
+        (Some(own), namespace) => {
+            let sources: Vec<Source> = std::iter::once(own)
+                .chain(namespace.map(sources_of).unwrap_or_default())
+                .collect();
+            Lookup::Pictures(sources)
         }
-        (Some("group"), _) => Lookup::Failed,
-        _ => from_user(host, namespace),
     }
 }
 
@@ -315,8 +345,35 @@ async fn image_through_glab(shared: &Shared, host: &str, api: &str) -> Option<Ve
     (answer.ok() && fits).then_some(answer.body)
 }
 
-/// Fetches a picture from `source` into `saved`: through `glab` first, then
-/// from `avatar_url` without credentials.
+/// The first image from `direct`, fetched without credentials, else from
+/// `signed_in`, which is only awaited when `direct` yields none.
+///
+/// # Parameters
+/// - `direct`: the `avatar_url` to fetch without credentials, if usable.
+/// - `signed_in`: reads the image through `glab`.
+///
+/// # Returns
+/// The image's bytes, or `None` when neither source gave an image.
+async fn first_image(
+    direct: Option<String>,
+    signed_in: impl AsyncFnOnce() -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let public = tokio::task::spawn_blocking(move || {
+        direct
+            .and_then(|url| download(&url).ok())
+            .filter(|bytes| super::is_image(bytes))
+    })
+    .await
+    .ok()
+    .flatten();
+    match public {
+        Some(bytes) => Some(bytes),
+        None => signed_in().await.filter(|bytes| super::is_image(bytes)),
+    }
+}
+
+/// Fetches a picture from `source` into `saved`: from `avatar_url` without
+/// credentials first, then through `glab`.
 ///
 /// # Parameters
 /// - `shared`: the daemon's shared state.
@@ -334,20 +391,17 @@ async fn fetch_picture(
     dir: PathBuf,
     saved: PathBuf,
 ) -> bool {
-    let through_glab = match &source.api {
-        Some(api) => image_through_glab(shared, host, api)
-            .await
-            .filter(|bytes| super::is_image(bytes)),
+    let api = source.api;
+    let signed_in = async || match &api {
+        Some(api) => image_through_glab(shared, host, api).await,
         None => None,
     };
-    tokio::task::spawn_blocking(move || {
-        let bytes = through_glab.or_else(|| source.direct.and_then(|url| download(&url).ok()))?;
-        save(&bytes, &dir, &saved).ok()
-    })
-    .await
-    .ok()
-    .flatten()
-    .is_some()
+    let Some(bytes) = first_image(source.direct, signed_in).await else {
+        return false;
+    };
+    tokio::task::spawn_blocking(move || save(&bytes, &dir, &saved).is_ok())
+        .await
+        .unwrap_or(false)
 }
 
 /// Removes `path` if it exists.
@@ -384,6 +438,11 @@ pub(super) async fn picture_of(
     subject: Subject,
     path: &str,
 ) -> Result<Response, Failure> {
+    if !crate::quick_start::is_bare_host(host) {
+        return Err(Failure::InvalidRequest {
+            field: "host".to_owned(),
+        });
+    }
     if !is_path(path) {
         return Err(Failure::InvalidRequest {
             field: "path".to_owned(),
@@ -396,14 +455,20 @@ pub(super) async fn picture_of(
     if is_fresh(modified) {
         return Ok(answer(kept));
     }
-    // shortcut: GitLab avatars lack single-flight and retry backoff; share the GitHub fetch scheduler when concurrent or repeated failures need suppression.
+    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (a subject with no picture asks GitLab again on every recheck); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
     let lookup = match subject {
         Subject::Owner => lookup_owner(shared, host, path).await?,
         Subject::Project => lookup_project(shared, host, path).await?,
     };
     let path = match lookup {
-        Lookup::Picture(source) => {
-            let fetched = fetch_picture(shared, host, source, dir, saved.clone()).await;
+        Lookup::Pictures(sources) => {
+            let mut fetched = false;
+            for source in sources {
+                if fetch_picture(shared, host, source, dir.clone(), saved.clone()).await {
+                    fetched = true;
+                    break;
+                }
+            }
             if fetched { Some(saved) } else { kept }
         }
         Lookup::Absent => {
@@ -430,7 +495,72 @@ fn answer(path: Option<PathBuf>) -> Response {
 mod tests {
     use serde_json::json;
 
-    use super::{Lookup, Source, Subject, cache_key, direct_url, from_project, from_user, is_path};
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::{
+        Lookup, Source, Subject, cache_key, direct_url, first_image, from_project, from_user,
+        is_path,
+    };
+
+    /// The smallest start of a PNG `is_image` takes.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+    /// Serves `body` once on a local port; its URL.
+    fn serve_once(body: &'static [u8]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.png", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1024];
+            let _read = stream.read(&mut request).unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_public_picture_is_taken_without_asking_glab() {
+        let called = AtomicBool::new(false);
+        let signed_in = async || {
+            called.store(true, Ordering::SeqCst);
+            Some(b"GIF89a signed in".to_vec())
+        };
+
+        let bytes = first_image(Some(serve_once(PNG)), signed_in).await;
+
+        assert_eq!(bytes.as_deref(), Some(PNG));
+        assert!(!called.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_picture_that_is_not_public_is_read_through_glab() {
+        let unreachable = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.png", unreachable.local_addr().unwrap());
+        drop(unreachable);
+        let page = serve_once(b"<html>sign in</html>");
+
+        for direct in [Some(url), Some(page), None] {
+            let signed_in = async || Some(b"GIF89a signed in".to_vec());
+
+            let bytes = first_image(direct, signed_in).await;
+
+            assert_eq!(bytes.as_deref(), Some(b"GIF89a signed in".as_slice()));
+        }
+    }
+
+    #[tokio::test]
+    async fn bytes_that_are_not_an_image_from_glab_are_refused() {
+        let signed_in = async || Some(b"<html>sign in</html>".to_vec());
+
+        assert_eq!(first_image(None, signed_in).await, None);
+    }
 
     #[test]
     fn a_project_and_a_subgroup_with_one_path_keep_different_files() {
@@ -473,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_its_own_avatar_uses_it_through_glab() {
+    fn a_project_with_its_own_avatar_tries_it_then_its_groups() {
         let project = json!({
             "avatar_url": "https://gitlab.com/uploads/p.png",
             "namespace": {"kind": "group", "full_path": "g", "avatar_url": "https://gitlab.com/uploads/g.png"},
@@ -481,10 +611,16 @@ mod tests {
 
         assert_eq!(
             from_project("gitlab.com", "g/p", &project),
-            Lookup::Picture(Source {
-                api: Some("projects/g%2Fp/avatar".to_owned()),
-                direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
-            })
+            Lookup::Pictures(vec![
+                Source {
+                    direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
+                    api: Some("projects/g%2Fp/avatar".to_owned()),
+                },
+                Source {
+                    direct: Some("https://gitlab.com/uploads/g.png".to_owned()),
+                    api: Some("groups/g/avatar".to_owned()),
+                },
+            ])
         );
     }
 
@@ -497,10 +633,10 @@ mod tests {
 
         assert_eq!(
             from_project("gitlab.com", "g/sub/p", &project),
-            Lookup::Picture(Source {
-                api: Some("groups/g%2Fsub/avatar".to_owned()),
+            Lookup::Pictures(vec![Source {
                 direct: Some("https://gitlab.com/uploads/g.png".to_owned()),
-            })
+                api: Some("groups/g%2Fsub/avatar".to_owned()),
+            }])
         );
     }
 
@@ -513,10 +649,10 @@ mod tests {
 
         assert_eq!(
             from_project("gitlab.com", "ann/p", &project),
-            Lookup::Picture(Source {
-                api: None,
+            Lookup::Pictures(vec![Source {
                 direct: Some("https://secure.gravatar.com/a".to_owned()),
-            })
+                api: None,
+            }])
         );
     }
 
@@ -525,6 +661,22 @@ mod tests {
         assert_eq!(
             from_project("gitlab.com", "g/p", &json!({"message": "404 Not Found"})),
             Lookup::Failed
+        );
+    }
+
+    #[test]
+    fn a_project_with_a_picture_and_a_namespace_without_one_is_never_absent() {
+        let project = json!({
+            "avatar_url": "/uploads/p.png",
+            "namespace": {"kind": "group", "full_path": "g", "avatar_url": null},
+        });
+
+        assert_eq!(
+            from_project("gitlab.com", "g/p", &project),
+            Lookup::Pictures(vec![Source {
+                direct: Some("https://gitlab.com/uploads/p.png".to_owned()),
+                api: Some("projects/g%2Fp/avatar".to_owned()),
+            }])
         );
     }
 

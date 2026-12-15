@@ -5,9 +5,9 @@
 //! under the same path reaches an idle window too. The file's modification
 //! time, read off the main thread, says whether it changed: only then does
 //! the old decoded picture leave GPUI's image cache and the windows draw
-//! again. The known picture stays through a repeat that fails, comes back
-//! empty or finds no connection. Until a file is known, or when there is
-//! none, a neutral square with the owner's initial stands in. A Project's
+//! again. The known picture stays through a repeat that fails or finds no
+//! connection, and goes when the daemon answers it has none (it deleted the
+//! file). Until a file is known, or when there is none, a neutral square with the owner's initial stands in. A Project's
 //! avatar carries a small badge with its forge's icon.
 
 use std::collections::HashMap;
@@ -461,7 +461,7 @@ fn initial(owner: &str) -> String {
 
 impl Avatars {
     /// Folds in an answer for `subject`: `path` is the file the daemon named and
-    /// `modified` its modification time, when it named one. An empty answer
+    /// `modified` its modification time, when it named one. A failed request
     /// keeps the known picture, and a file whose time couldn't be read keeps
     /// the last time read for the same path, so a replacement after the failed
     /// read still shows; a new path starts with the time it came with.
@@ -502,6 +502,27 @@ impl Avatars {
         owner.path = Some(path);
         Settled {
             redraw: appeared || stale.is_some(),
+            stale,
+        }
+    }
+
+    /// Folds in an answer that says the daemon has no picture for `subject`
+    /// (it deleted the file): the known picture goes, and the windows draw the
+    /// initial again.
+    ///
+    /// # Parameters
+    /// - `subject`: what the avatar is of.
+    ///
+    /// # Returns
+    /// The dropped file's decoded picture to evict, and a redraw when there
+    /// was a picture.
+    fn drop_picture(&mut self, subject: &Subject) -> Settled {
+        let owner = self.owners.entry(subject.clone()).or_default();
+        owner.in_flight = false;
+        owner.modified = None;
+        let stale = owner.path.take();
+        Settled {
+            redraw: stale.is_some(),
             stale,
         }
     }
@@ -566,6 +587,7 @@ fn ask(app: &Entity<AppState>, subject: &Subject, cx: &mut App) {
             });
             return;
         }
+        let none = matches!(answer, Ok(None));
         let path = answer
             .inspect_err(|error| tracing::debug!(%error, "no avatar"))
             .ok()
@@ -579,7 +601,12 @@ fn ask(app: &Entity<AppState>, subject: &Subject, cx: &mut App) {
             None => None,
         };
         cx.update(|cx| {
-            let settled = cx.default_global::<Avatars>().settle(&key, path, modified);
+            let avatars = cx.default_global::<Avatars>();
+            let settled = if none {
+                avatars.drop_picture(&key)
+            } else {
+                avatars.settle(&key, path, modified)
+            };
             if let Some(stale) = settled.stale {
                 ensemblr_ui::bounded_image::evict(&Arc::<Path>::from(stale), cx);
             }

@@ -429,7 +429,7 @@ fn an_idle_window_asks_again_through_the_shared_timer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_known_picture_stays_through_a_failed_or_empty_repeat(cx: &mut TestAppContext) {
+fn the_known_picture_stays_through_a_failed_repeat(cx: &mut TestAppContext) {
     let rig = drawn_once(true, cx);
     let Rig {
         path,
@@ -440,25 +440,39 @@ fn the_known_picture_stays_through_a_failed_or_empty_repeat(cx: &mut TestAppCont
     } = &rig;
     let drawn = redraws(cx);
 
-    for (round, held) in [None, Some(Value::Null)].into_iter().enumerate() {
-        *answer.lock().unwrap() = held;
-        cx.executor()
-            .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-        let during = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
-        assert_eq!(
-            during,
-            Some(path.clone()),
-            "round {round}: dropped while asking"
-        );
-        wait_asked(fake, round + 2, cx);
-        let after = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
-        assert_eq!(
-            after,
-            Some(path.clone()),
-            "round {round}: dropped by the answer"
-        );
-    }
+    *answer.lock().unwrap() = None;
+    cx.executor()
+        .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+    let during = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
+    assert_eq!(during, Some(path.clone()), "dropped while asking");
+    wait_asked(fake, 2, cx);
+    let after = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
+    assert_eq!(after, Some(path.clone()), "dropped by the failure");
     assert_eq!(redraws(cx), drawn, "a repeat that changed nothing redrew");
+}
+
+#[gpui::test]
+fn an_empty_answer_drops_the_known_picture_and_redraws(cx: &mut TestAppContext) {
+    let rig = drawn_once(true, cx);
+    let Rig {
+        path,
+        answer,
+        fake,
+        app,
+        ..
+    } = &rig;
+    let drawn = redraws(cx);
+
+    *answer.lock().unwrap() = Some(Value::Null);
+    cx.executor()
+        .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+    let during = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
+    assert_eq!(during, Some(path.clone()), "dropped while asking");
+    wait_asked(fake, 2, cx);
+
+    let after = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
+    assert_eq!(after, None, "kept after the daemon said it has none");
+    assert!(redraws(cx) > drawn, "the initial wasn't drawn again");
 }
 
 #[gpui::test]

@@ -20,10 +20,13 @@ const PROJECT_PICTURE: &str = "GIF89a project";
 const GROUP_PICTURE: &str = "GIF89a group";
 
 /// A Project with a picture of its own, in a group that has one too.
-const WITH_OWN: &str = r#"{"avatar_url":"https://gitlab.com/uploads/p.png","namespace":{"kind":"group","full_path":"g/sub","avatar_url":"https://gitlab.com/uploads/g.png"}}"#;
+const WITH_OWN: &str = r#"{"avatar_url":"https://127.0.0.1:1/uploads/p.png","namespace":{"kind":"group","full_path":"g/sub","avatar_url":"https://127.0.0.1:1/uploads/g.png"}}"#;
 
 /// A Project without a picture, in a group that has one.
-const WITH_GROUP: &str = r#"{"avatar_url":null,"namespace":{"kind":"group","full_path":"g/sub","avatar_url":"https://gitlab.com/uploads/g.png"}}"#;
+const WITH_GROUP: &str = r#"{"avatar_url":null,"namespace":{"kind":"group","full_path":"g/sub","avatar_url":"https://127.0.0.1:1/uploads/g.png"}}"#;
+
+/// A Project with a picture of its own, in a group without one.
+const OWN_ONLY: &str = r#"{"avatar_url":"https://127.0.0.1:1/uploads/p.png","namespace":{"kind":"group","full_path":"g/sub","avatar_url":null}}"#;
 
 /// A Project and its group without pictures.
 const WITH_NONE: &str =
@@ -104,6 +107,47 @@ async fn a_project_without_a_picture_shows_its_groups() {
 }
 
 #[tokio::test]
+async fn a_project_whose_own_picture_cannot_be_read_shows_its_groups() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+
+    let path = project_avatar(&daemon).await.unwrap();
+
+    assert!(
+        std::fs::read_to_string(path)
+            .unwrap()
+            .starts_with(GROUP_PICTURE)
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_advertised_picture_that_cannot_be_read_keeps_the_stale_file() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", OWN_ONLY);
+    fixture.gitlab_get("projects/g%2Fsub%2Fp/avatar", PROJECT_PICTURE);
+    let daemon = fixture.open();
+    let saved = project_avatar(&daemon).await.unwrap();
+    age(&saved, 25);
+    for extension in ["json", "status"] {
+        std::fs::remove_file(
+            fixture
+                .glab
+                .join(format!("api/GET/projects_g%2Fsub%2Fp_avatar.{extension}")),
+        )
+        .unwrap();
+    }
+
+    let answer = project_avatar(&daemon).await;
+
+    assert_eq!(answer, Some(saved.clone()));
+    assert!(saved.is_file());
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_fresh_cached_picture_makes_no_glab_call() {
     let fixture = Fixture::new();
     fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
@@ -168,7 +212,7 @@ async fn a_project_and_a_subgroup_with_one_path_keep_their_own_pictures() {
     fixture.gitlab_get("projects/g%2Fsub/avatar", PROJECT_PICTURE);
     fixture.gitlab_get(
         "groups/g%2Fsub",
-        r#"{"avatar_url":"https://gitlab.com/uploads/g.png"}"#,
+        r#"{"avatar_url":"https://127.0.0.1:1/uploads/g.png"}"#,
     );
     fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
     let daemon = fixture.open();
@@ -228,6 +272,28 @@ async fn a_path_that_isnt_a_path_is_refused_before_any_call() {
         assert!(
             matches!(answer, Err(Failure::InvalidRequest { .. })),
             "{path}: {answer:?}"
+        );
+    }
+    assert_eq!(api_calls(&fixture), 0);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_host_that_isnt_a_bare_host_name_is_refused_before_any_call() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+
+    for host in ["gitlab.com:8443", "user@gitlab.com", "gitlab.com/x", ""] {
+        let answer = daemon
+            .request(Request::Settings(SettingsRequest::ForgeProjectAvatar {
+                forge: Forge::Gitlab,
+                host: host.to_owned(),
+                path: "g/p".to_owned(),
+            }))
+            .await;
+        assert!(
+            matches!(&answer, Err(Failure::InvalidRequest { field }) if field == "host"),
+            "{host}: {answer:?}"
         );
     }
     assert_eq!(api_calls(&fixture), 0);
