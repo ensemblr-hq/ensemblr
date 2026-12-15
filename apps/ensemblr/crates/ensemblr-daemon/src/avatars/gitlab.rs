@@ -274,6 +274,40 @@ async fn lookup_owner(shared: &Shared, host: &str, owner: &str) -> Result<Lookup
     }
 }
 
+/// A Project's namespace as its own answer described it.
+struct Namespace {
+    /// The namespace's full path, as GitLab reports it.
+    path: String,
+    /// The namespace's picture lookup, when the answer carried enough to build
+    /// it without asking again.
+    lookup: Option<Lookup>,
+}
+
+/// The namespace a Project's answer names.
+///
+/// # Parameters
+/// - `host`: the GitLab host.
+/// - `project`: the answer of `projects/:id`.
+///
+/// # Returns
+/// The namespace, or `None` when the answer has no usable `full_path`. Its
+/// lookup is ready only for a group or user that states `avatar_url`.
+fn namespace_of(host: &str, project: &Value) -> Option<Namespace> {
+    let namespace = project.get("namespace")?;
+    let path = namespace["full_path"]
+        .as_str()
+        .filter(|path| is_path(path))?;
+    let lookup = match (namespace["kind"].as_str(), namespace.get("avatar_url")) {
+        (Some("group"), Some(_)) => Some(from_group(host, namespace, path)),
+        (Some("user"), Some(_)) => Some(from_user(host, namespace)),
+        _ => None,
+    };
+    Some(Namespace {
+        path: path.to_owned(),
+        lookup,
+    })
+}
+
 /// Asks the server about a Project.
 ///
 /// # Parameters
@@ -282,16 +316,24 @@ async fn lookup_owner(shared: &Shared, host: &str, owner: &str) -> Result<Lookup
 /// - `path`: the Project's path.
 ///
 /// # Returns
-/// What the server said about the Project's own picture; a Project it can't
-/// read is `Failed`, so a kept picture stays.
+/// What the server said about the Project's own picture (a Project it can't
+/// read is `Failed`, so a kept picture stays), and the namespace its answer
+/// named, if any.
 ///
 /// # Errors
 ///
 /// Refuses a bad host.
-async fn lookup_project(shared: &Shared, host: &str, path: &str) -> Result<Lookup, Failure> {
+async fn lookup_project(
+    shared: &Shared,
+    host: &str,
+    path: &str,
+) -> Result<(Lookup, Option<Namespace>), Failure> {
     match read(shared, host, &format!("projects/{}", encoded(path))).await? {
-        Read::Found(project) => Ok(from_project(host, path, &project)),
-        Read::Missing | Read::Failed => Ok(Lookup::Failed),
+        Read::Found(project) => Ok((
+            from_project(host, path, &project),
+            namespace_of(host, &project),
+        )),
+        Read::Missing | Read::Failed => Ok((Lookup::Failed, None)),
     }
 }
 
@@ -446,6 +488,8 @@ fn cached(saved: &Path) -> (Option<PathBuf>, bool) {
 /// - `host`: the GitLab host.
 /// - `owner`: the owner's path.
 /// - `dir`: the cache folder.
+/// - `ready`: the owner's lookup when the caller already holds GitLab's
+///   answer for it, which spares the request.
 ///
 /// # Returns
 /// The file, or `None`.
@@ -458,21 +502,25 @@ async fn owner_picture(
     host: &str,
     owner: &str,
     dir: &Path,
+    ready: Option<Lookup>,
 ) -> Result<Option<PathBuf>, Failure> {
     let saved = dir.join(cache_key(Subject::Owner, host, owner));
     let (kept, fresh) = cached(&saved);
     if fresh {
         return Ok(kept);
     }
-    let lookup = lookup_owner(shared, host, owner).await?;
+    let lookup = match ready {
+        Some(lookup) => lookup,
+        None => lookup_owner(shared, host, owner).await?,
+    };
     Ok(settle(shared, host, lookup, dir, saved, kept).await)
 }
 
 /// A Project's picture: its own file when it holds one, else the namespace's
 /// owner picture. The Project's file only ever holds its own picture, so a
 /// failed refresh keeps it and a Project that stops advertising one forgets
-/// it. The namespace is the path minus its last segment, GitLab's namespace
-/// full path.
+/// it. The namespace is the one the Project's answer names (a transferred
+/// Project's clone keeps its old path), else the path minus its last segment.
 ///
 /// # Parameters
 /// - `shared`: the daemon's shared state.
@@ -497,14 +545,17 @@ async fn project_picture(
     if fresh {
         return Ok(kept);
     }
-    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (a Project with no own picture asks `projects/:id` on every recheck); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
-    let lookup = lookup_project(shared, host, path).await?;
+    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (each recheck of a Project with no own picture asks GitLab for the Project again, tries its advertised picture when that can't be read and none is kept, and asks for the namespace's when it has none either); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
+    let (lookup, namespace) = lookup_project(shared, host, path).await?;
     if let Some(own) = settle(shared, host, lookup, dir, saved, kept).await {
         return Ok(Some(own));
     }
-    match path.rsplit_once('/') {
-        Some((namespace, _)) => owner_picture(shared, host, namespace, dir).await,
-        None => Ok(None),
+    match namespace {
+        Some(Namespace { path, lookup }) => owner_picture(shared, host, &path, dir, lookup).await,
+        None => match path.rsplit_once('/') {
+            Some((parent, _)) => owner_picture(shared, host, parent, dir, None).await,
+            None => Ok(None),
+        },
     }
 }
 
@@ -541,7 +592,7 @@ pub(super) async fn picture_of(
     }
     let dir = shared.config.places.data_dir.join("cache/avatars/gitlab");
     let file = match subject {
-        Subject::Owner => owner_picture(shared, host, path, &dir).await?,
+        Subject::Owner => owner_picture(shared, host, path, &dir, None).await?,
         Subject::Project => project_picture(shared, host, path, &dir).await?,
     };
     Ok(answer(file))

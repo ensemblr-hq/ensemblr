@@ -375,6 +375,91 @@ async fn a_project_and_a_subgroup_with_one_path_keep_their_own_pictures() {
     daemon.close();
 }
 
+/// A Project moved to the group `new/ns`, answered under its old path.
+const TRANSFERRED: &str = r#"{"avatar_url":null,"namespace":{"kind":"group","full_path":"new/ns","avatar_url":"https://127.0.0.1:1/uploads/n.png"}}"#;
+
+/// A Project moved to the user `dev`, answered under its old path.
+const IN_USER_NAMESPACE: &str = r#"{"avatar_url":null,"namespace":{"kind":"user","full_path":"dev","avatar_url":"https://127.0.0.1:1/uploads/u.png"}}"#;
+
+/// Asks for the avatar of the Project `g/old/p` on gitlab.com.
+async fn old_path_avatar(daemon: &InProcess) -> Option<PathBuf> {
+    ask(
+        daemon,
+        SettingsRequest::ForgeProjectAvatar {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            path: "g/old/p".to_owned(),
+        },
+    )
+    .await
+}
+
+/// Whether the fake `glab` was asked about an owner (not its picture).
+fn asked_about_an_owner(fixture: &Fixture) -> bool {
+    std::fs::read_to_string(fixture.glab.join("log"))
+        .unwrap_or_default()
+        .lines()
+        .any(|line| {
+            line.starts_with("api ")
+                && (line.contains("groups/") || line.contains("users?username="))
+                && !line.contains("/avatar")
+        })
+}
+
+#[tokio::test]
+async fn a_transferred_project_shows_the_namespace_its_answer_names() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fold%2Fp", TRANSFERRED);
+    fixture.gitlab_get("groups/new%2Fns/avatar", "GIF89a new namespace");
+    fixture.gitlab_get("groups/g%2Fold/avatar", "GIF89a old namespace");
+    let daemon = fixture.open();
+
+    let path = old_path_avatar(&daemon).await.unwrap();
+
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .starts_with("GIF89a new namespace")
+    );
+    let owner = ask(
+        &daemon,
+        SettingsRequest::ForgeAvatar {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            owner: "new/ns".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(owner, Some(path));
+    assert_eq!(cached_files(&fixture), 1);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_fallback_with_the_namespace_in_the_answer_asks_nothing_about_the_owner() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fold%2Fp", TRANSFERRED);
+    fixture.gitlab_get("groups/new%2Fns/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+
+    assert!(old_path_avatar(&daemon).await.is_some());
+
+    assert!(!asked_about_an_owner(&fixture));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_user_namespace_in_the_answer_is_fetched_without_an_owner_lookup() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fold%2Fp", IN_USER_NAMESPACE);
+    let daemon = fixture.open();
+
+    assert_eq!(old_path_avatar(&daemon).await, None);
+
+    assert!(!asked_about_an_owner(&fixture));
+    daemon.close();
+}
+
 #[tokio::test]
 async fn a_path_that_isnt_a_path_is_refused_before_any_call() {
     let fixture = Fixture::new();
