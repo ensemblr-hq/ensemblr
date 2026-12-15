@@ -1,5 +1,7 @@
 # GitLab is a second forge, reached through `glab`
 
+Amended by ADR 0246 for avatars.
+
 Amends [ADR 0191](0191-an-environment-signs-in-for-itself-and-the-user-can-copy-an-integrations-sign-in-to-another.md) and [ADR 0199](0199-the-daemon-runs-a-vendors-installer-and-sign-in-when-the-user-asks.md) for `glab`.
 
 The user wants everything Ensemblr does with GitHub to work with GitLab, on gitlab.com and on self-managed hosts: cloning, the pull request monitor and the Checks tab, review threads, deployments, merge and close-out, Create and Update pull request, Mark ready, base retargeting, the Board's Backlog, Create from, Quick start, avatars, Setup, the Fleet's Copy sign-in, the policy gate and the text agents read. ADR 0239 gives the daemon a place for a second forge. This ADR says how GitLab fills it.
@@ -40,7 +42,7 @@ The user wants everything Ensemblr does with GitHub to work with GitLab, on gitl
 - Create from lists merge requests and issues, finding a typed number by its iid.
 - The close-out closes the linked GitLab issue.
 - Quick start lists the user's groups and namespaces where they may create a project, creates it private and pushes.
-- Avatars come from the `avatar_url` GitLab gives, fetched without credentials; one that needs sign-in shows the initials instead.
+- Avatars come from the `avatar_url` GitLab gives, fetched without credentials; one that needs sign-in shows the initials instead. ADR 0246 amends this: Project and group pictures come through `glab`.
 - The branch prefix that uses the GitHub login uses the GitLab username on a GitLab Project.
 
 **The policy gate knows `glab`.**

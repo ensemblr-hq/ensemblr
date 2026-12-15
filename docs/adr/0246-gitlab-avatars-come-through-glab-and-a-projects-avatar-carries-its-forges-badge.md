@@ -1,0 +1,21 @@
+# GitLab avatars come through glab, and a Project's avatar carries its forge's badge
+
+Amends ADR 0242, which said avatars are fetched without credentials.
+
+GitLab Projects showed their initial on a tint, and GitLab owners showed GitLab's mark. GitLab lets each project set a picture of its own, and the user's Projects are mostly private. GitLab serves a private project's or group's picture only to a signed-in reader, so fetching `avatar_url` without credentials could never show one of them.
+
+## Decision
+
+A Project on GitLab shows its own picture. Without one it shows its namespace's, a group's or a user's, and without that the tinted initial. A GitLab owner shows the group's or user's picture where a GitHub owner shows one: Quick start's owner select and Open project's repositories.
+
+The daemon reads a Project's picture from `GET projects/:id/avatar` (GitLab 16.9 and later) and a group's from `GET groups/:id/avatar` (14.0 and later), both through `glab api`, so `glab`'s sign-in reaches private ones and the daemon never sees a token. A user's picture is public, often a Gravatar, and is fetched from `avatar_url` without credentials, as before. A server too old for the endpoints falls back to the same unauthenticated fetch of `avatar_url`. Every body must be a PNG, JPEG, GIF or WebP of at most 512 KiB, and a directly fetched address must be https without user information.
+
+`SettingsRequest::ForgeProjectAvatar { forge, host, path }` is answered by `GhAvatar { path }`, like `ForgeAvatar`. The app sends a GitLab Project's host and path from its `ForgeInfo`. For GitHub the daemon answers the owner's picture, the path's first segment. The protocol version rises to 76.
+
+Pictures are kept under `<data>/cache/avatars/gitlab/`, named by the SHA-256 of the kind (`owner` or `project`), host and path, so a Project `group/sub` and a subgroup `group/sub` keep separate files. A file younger than 24 hours is served without asking GitLab. When GitLab answers that neither the Project nor its namespace has a picture, the daemon deletes the stale file and answers none. A failed request or fetch keeps the old file. Avatar fetches still have no single-flight or retry backoff, and the `shortcut:` marker in `avatars/gitlab.rs` says when to add them.
+
+A Project's avatar carries a small badge in its bottom-right corner, the GitHub or GitLab icon on a round plate in theme colors, over the picture or the initial alike. It shows whenever the Project's forge is decided. Owner and repository pickers have none, because their dialog already names the forge.
+
+## Consequences
+
+Private GitLab Projects show their pictures, and the sidebar tells GitHub and GitLab Projects apart at a glance. On a server older than 16.9 a private Project's own picture can't be read, so it shows the initial. The answer is a path on the daemon's computer, as `ForgeAvatar`'s was; the blob read that serves a remote Environment's files covers GitHub owners only, so GitLab avatars on a remote Environment need a blob place of their own.

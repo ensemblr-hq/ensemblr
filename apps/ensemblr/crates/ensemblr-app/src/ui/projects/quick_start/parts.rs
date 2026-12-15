@@ -15,21 +15,16 @@ use crate::ui::projects::{CONTROL, field};
 /// The avatar in the owner select.
 const OWNER_AVATAR: f32 = 20.;
 
-/// An owner's picture: its avatar on GitHub, GitLab's mark on GitLab, which
-/// has no avatar the app can ask for.
+/// An owner's picture: its avatar on either forge, the tinted initial until
+/// it comes.
 pub(super) fn owner_mark(
     app: &Entity<AppState>,
     forge: Forge,
+    host: &str,
     owner: &str,
     cx: &mut App,
 ) -> AnyElement {
-    match forge {
-        Forge::Github => owner_avatar(app, owner, px(OWNER_AVATAR), cx),
-        Forge::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab))
-            .size(px(16.))
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
-    }
+    owner_avatar(app, forge, host, owner, px(OWNER_AVATAR), cx)
 }
 
 /// The owner select's frame: an input's height, border and corners.
