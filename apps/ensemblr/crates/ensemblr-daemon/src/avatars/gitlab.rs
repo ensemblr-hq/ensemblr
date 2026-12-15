@@ -545,7 +545,7 @@ async fn project_picture(
     if fresh {
         return Ok(kept);
     }
-    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (each recheck of a Project with no own picture asks GitLab for the Project again, tries its advertised picture when that can't be read and none is kept, and asks for the namespace's when it has none either); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
+    // shortcut: GitLab avatars lack single-flight, retry backoff and a negative cache (a Project without a fresh file of its own asks `projects/:id` on every recheck and retries an advertised picture that can't be read, and a namespace with no picture is fetched again each time); share the GitHub fetch scheduler and remember an Absent answer when concurrent or repeated requests need suppression.
     let (lookup, namespace) = lookup_project(shared, host, path).await?;
     if let Some(own) = settle(shared, host, lookup, dir, saved, kept).await {
         return Ok(Some(own));
