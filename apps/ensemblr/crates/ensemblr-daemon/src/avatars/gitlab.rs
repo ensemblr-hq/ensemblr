@@ -417,7 +417,9 @@ fn forget(path: &Path) {
 }
 
 /// The cached picture of `subject` at `path` on `host`, asking GitLab only
-/// when the file is older than a day. A picture GitLab says doesn't exist
+/// when the file is older than a day. A kept file is refreshed from the
+/// subject's own source only: when that fails the file stays untouched,
+/// and the namespace's picture is tried only when no file is kept. A picture GitLab says doesn't exist
 /// removes the stale file; a failed request or fetch keeps it.
 ///
 /// # Parameters
@@ -462,8 +464,9 @@ pub(super) async fn picture_of(
     };
     let path = match lookup {
         Lookup::Pictures(sources) => {
+            let tried = if kept.is_some() { 1 } else { sources.len() };
             let mut fetched = false;
-            for source in sources {
+            for source in sources.into_iter().take(tried) {
                 if fetch_picture(shared, host, source, dir.clone(), saved.clone()).await {
                     fetched = true;
                     break;

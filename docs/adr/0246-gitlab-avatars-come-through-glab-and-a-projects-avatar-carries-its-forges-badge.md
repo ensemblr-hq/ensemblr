@@ -18,7 +18,7 @@ A Project's avatar carries a small badge in its bottom-right corner, the GitHub 
 
 ## Residual risk
 
-On a server that serves uploads straight from object storage, GitLab answers the avatar endpoint with a redirect to that storage host, and `glab` follows it. A personal access token's `Private-Token` header goes along to the storage host. OAuth sign-ins send `Authorization`, which Go's HTTP client drops across hosts. The risk applies only to a private avatar on such a server with a personal access token sign-in. Public pictures never take this path, because they are fetched first without credentials.
+On a server that serves uploads straight from object storage, GitLab answers the avatar endpoint with a redirect to that storage host, and `glab` follows it. The signed-in path runs whenever the credential-free fetch yields no image: a private picture, but also a timeout or an oversize answer for a public one. A personal access token's `Private-Token` header goes to any host the redirect names. An OAuth sign-in sends `Authorization`, which Go's HTTP client keeps on a redirect to the same host or its subdomains and drops for any other host. A public picture that the credential-free fetch reads never takes this path.
 
 ## Consequences
 

@@ -148,6 +148,42 @@ async fn an_advertised_picture_that_cannot_be_read_keeps_the_stale_file() {
 }
 
 #[tokio::test]
+async fn a_kept_own_picture_is_not_replaced_by_the_groups_when_its_refresh_fails() {
+    let fixture = Fixture::new();
+    fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
+    fixture.gitlab_get("projects/g%2Fsub%2Fp/avatar", PROJECT_PICTURE);
+    fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
+    let daemon = fixture.open();
+    let saved = project_avatar(&daemon).await.unwrap();
+    age(&saved, 25);
+    let before = std::fs::metadata(&saved).unwrap().modified().unwrap();
+    for extension in ["json", "status"] {
+        std::fs::remove_file(
+            fixture
+                .glab
+                .join(format!("api/GET/projects_g%2Fsub%2Fp_avatar.{extension}")),
+        )
+        .unwrap();
+    }
+
+    let answer = project_avatar(&daemon).await;
+
+    assert_eq!(answer, Some(saved.clone()));
+    assert!(
+        std::fs::read_to_string(&saved)
+            .unwrap()
+            .starts_with(PROJECT_PICTURE)
+    );
+    assert_eq!(
+        std::fs::metadata(&saved).unwrap().modified().unwrap(),
+        before
+    );
+    let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+    assert!(!log.contains("groups/g%2Fsub/avatar"), "{log}");
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_fresh_cached_picture_makes_no_glab_call() {
     let fixture = Fixture::new();
     fixture.gitlab_get("projects/g%2Fsub%2Fp", WITH_OWN);
