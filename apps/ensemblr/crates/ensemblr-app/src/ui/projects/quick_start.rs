@@ -328,7 +328,7 @@ impl QuickStartDialog {
         let OwnerChoice::Picker { entries } = self.choice() else {
             return;
         };
-        let sections: Vec<(usize, Forge, String, Vec<ForgeOwner>)> = self
+        let sections: Vec<(usize, Forge, String, String, Vec<ForgeOwner>)> = self
             .groups
             .iter()
             .enumerate()
@@ -341,7 +341,13 @@ impl QuickStartDialog {
                 (!owners.is_empty()).then(|| {
                     let heading =
                         forge_words::forge_choice(Some(group.target.forge), &group.target.host);
-                    (index, group.target.forge, heading, owners)
+                    (
+                        index,
+                        group.target.forge,
+                        group.target.host.clone(),
+                        heading,
+                        owners,
+                    )
                 })
             })
             .collect();
@@ -351,7 +357,7 @@ impl QuickStartDialog {
         let app = self.app.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let mut rows = Menu::new();
-            for (group, forge, heading, owners) in sections {
+            for (group, forge, host, heading, owners) in sections {
                 if titled {
                     rows = rows.heading(heading);
                 }
@@ -368,12 +374,13 @@ impl QuickStartDialog {
                     let checked = chosen
                         .as_ref()
                         .is_some_and(|(at, path)| *at == group && *path == owner.path);
-                    let (this, app, shown) = (this.clone(), app.clone(), login.clone());
+                    let (this, app, shown, host) =
+                        (this.clone(), app.clone(), login.clone(), host.clone());
                     rows = rows.item_with_icon(
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
-                                .child(owner_mark(&app, forge, &shown, cx))
+                                .child(owner_mark(&app, forge, &host, &shown, cx))
                                 .child(label.clone())
                                 .when_some(reason, |row, reason| {
                                     row.child(
@@ -507,7 +514,13 @@ impl QuickStartDialog {
                 (target.forge, target.host)
             });
         let selected = self.chosen.as_ref().map(|(_, path)| path.clone());
-        let avatar = owner_mark(&self.app, forge, selected.as_deref().unwrap_or(""), cx);
+        let avatar = owner_mark(
+            &self.app,
+            forge,
+            &host,
+            selected.as_deref().unwrap_or(""),
+            cx,
+        );
         let (ring, muted) = (cx.theme().ring, cx.theme().muted_foreground);
         let several = self.groups.len() > 1;
         let trigger = select_frame(cx)

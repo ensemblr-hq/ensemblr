@@ -1,9 +1,10 @@
 //! GitHub owners' avatars for the app's project dialogs and sidebar. The
 //! daemon answers with the file under `<data>/cache/avatars/` and refreshes
 //! stale files in the background. A failed fetch leaves the old file in
-//! place and waits for [`RETRY_AFTER`] before trying again.
+//! place and waits for [`RETRY_AFTER`] before trying again. GitLab's are in
+//! [`gitlab`].
 
-use sha2::{Digest, Sha256};
+mod gitlab;
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -198,28 +199,49 @@ fn is_image(bytes: &[u8]) -> bool {
 ///
 /// Returns the failed step when the request, validation or cache write fails.
 fn fetch(url: &str, dir: &Path, path: &Path) -> Result<(), &'static str> {
+    save(&download(url)?, dir, path)
+}
+
+/// Downloads `url` without credentials. Blocks.
+///
+/// # Errors
+///
+/// Returns the failed step when the request or the body read fails.
+fn download(url: &str) -> Result<Vec<u8>, &'static str> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .build()
         .into();
     let mut answer = agent.get(url).call().map_err(|_| "request")?;
-    let bytes = answer
+    answer
         .body_mut()
         .with_config()
         .limit(BYTES_MAX)
         .read_to_vec()
-        .map_err(|_| "body")?;
-    if !is_image(&bytes) {
+        .map_err(|_| "body")
+}
+
+/// Writes `bytes`, if they are an image, to `path` in `dir`, replacing the
+/// file atomically. Blocks.
+///
+/// # Errors
+///
+/// Returns the failed step when the bytes aren't an image or the cache write
+/// fails.
+fn save(bytes: &[u8], dir: &Path, path: &Path) -> Result<(), &'static str> {
+    if !is_image(bytes) {
         return Err("not an image");
     }
     std::fs::create_dir_all(dir).map_err(|_| "cache folder")?;
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| "temporary file")?;
-    file.write_all(&bytes).map_err(|_| "write")?;
+    file.write_all(bytes).map_err(|_| "write")?;
     file.persist(path).map_err(|_| "rename")?;
     Ok(())
 }
 
-/// Returns the public avatar for `owner` on `host` and `forge`, cached without image credentials.
+/// Returns the avatar for `owner` on `host` and `forge`. GitLab's group
+/// avatars are read through `glab`, a user's without credentials; both are
+/// cached.
 pub(crate) async fn forge_avatar(
     shared: &Arc<Shared>,
     forge: ensemblr_core::forge::Forge,
@@ -229,68 +251,23 @@ pub(crate) async fn forge_avatar(
     if forge == ensemblr_core::forge::Forge::Github {
         return avatar(shared, owner).await;
     }
-    let encoded = url::form_urlencoded::byte_serialize(owner.as_bytes()).collect::<String>();
-    let group: Result<serde_json::Value, _> =
-        crate::quick_start::gitlab_json(shared, &host, &format!("groups/{encoded}")).await;
-    let metadata = match group {
-        Ok(group) => Some(group),
-        Err(Failure::GlabFailed {
-            status: Some(404), ..
-        }) => {
-            let users: Vec<serde_json::Value> = crate::quick_start::gitlab_json(
-                shared,
-                &host,
-                &format!("users?username={encoded}"),
-            )
-            .await
-            .unwrap_or_default();
-            users
-                .into_iter()
-                .find(|user| user["username"].as_str() == Some(&owner))
-        }
-        Err(_) => None,
-    };
-    let Some(address) = metadata
-        .as_ref()
-        .and_then(|value| value["avatar_url"].as_str())
-    else {
-        return Ok(Response::Settings(SettingsResponse::GhAvatar {
-            path: None,
-        }));
-    };
-    let base =
-        url::Url::parse(&format!("https://{host}/")).map_err(|_| Failure::InvalidRequest {
-            field: "host".to_owned(),
-        })?;
-    let address = base.join(address).map_err(|_| Failure::Internal)?;
-    if address.scheme() != "https" || !address.username().is_empty() || address.password().is_some()
-    {
-        return Err(Failure::InvalidRequest {
-            field: "avatar_url".to_owned(),
-        });
+    gitlab::picture_of(shared, &host, gitlab::Subject::Owner, &owner).await
+}
+
+/// Returns the avatar of the Project at `path` on `host` and `forge`: on
+/// GitLab its own, else its namespace's; on GitHub its owner's, the first
+/// segment of `path`.
+pub(crate) async fn forge_project_avatar(
+    shared: &Arc<Shared>,
+    forge: ensemblr_core::forge::Forge,
+    host: String,
+    path: String,
+) -> Result<Response, Failure> {
+    if forge == ensemblr_core::forge::Forge::Github {
+        let owner = path.split('/').next().unwrap_or_default().to_owned();
+        return avatar(shared, owner).await;
     }
-    let key = format!("{:x}", Sha256::digest(format!("{host}/{owner}").as_bytes()));
-    let dir = shared.config.places.data_dir.join("cache/avatars/gitlab");
-    let path = dir.join(key);
-    let saved = path.clone();
-    let address = address.to_string();
-    let path = tokio::task::spawn_blocking(move || {
-        let fresh = saved
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age < FRESH_FOR);
-        // shortcut: GitLab avatars lack single-flight and retry backoff; share the GitHub fetch scheduler when concurrent or repeated failures need suppression.
-        if fresh || fetch(&address, &dir, &saved).is_ok() || saved.is_file() {
-            Some(saved)
-        } else {
-            None
-        }
-    })
-    .await
-    .map_err(|_| Failure::Internal)?;
-    Ok(Response::Settings(SettingsResponse::GhAvatar { path }))
+    gitlab::picture_of(shared, &host, gitlab::Subject::Project, &path).await
 }
 
 #[cfg(test)]

@@ -590,6 +590,27 @@ impl Client {
     }
 }
 
+impl Client {
+    /// The avatar of the Project at `path` on a forge: its own, else its
+    /// namespace's, as a file on this computer; `None` when the daemon has
+    /// none and could not fetch one.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn forge_project_avatar(
+        &self,
+        forge: Forge,
+        host: String,
+        path: String,
+    ) -> Result<Option<PathBuf>, ClientError> {
+        let response = self
+            .settings(SettingsRequest::ForgeProjectAvatar { forge, host, path })
+            .await?;
+        expect_settings!(response, SettingsResponse::GhAvatar { path } => path)
+    }
+}
+
 /// What a [`Following`] subscription reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Followed<T> {

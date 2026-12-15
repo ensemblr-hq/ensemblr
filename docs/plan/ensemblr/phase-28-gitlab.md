@@ -40,7 +40,7 @@ Decided without the user (logged in `ASSUMPTIONS.md`):
 - the daemon uses `glab api` REST for reads and writes;
 - the glab Setup rows show only when `glab` is installed or a Project is on GitLab;
 - threads are resolvable discussions only;
-- avatars are fetched without credentials;
+- avatars are fetched without credentials (ADR 0246 later moved Project and group avatars through `glab`);
 - the GitLab logo comes from Simple Icons (CC0) with a trademark note.
 
 ## Contract
@@ -123,7 +123,7 @@ Phase 27's, unchanged. No package of this phase adds a core, protocol or event t
   - owners from `GET namespaces` and `GET groups?min_access_level=30&all_available=false`, blocked where `project_creation_level` is above the user's access;
   - repositories from `GET projects?membership=true&order_by=updated_at`;
   - publish with `POST projects` (`namespace_id`, `name`, `visibility=private`), then `git remote add origin` with `glab`'s `git_protocol` for the host, then `git push -u origin HEAD`.
-- **Avatars:** `avatar_url` from `GET users?username=` or `GET groups/:path`, fetched without credentials; a failure gives no picture.
+- **Avatars (ADR 0246):** a Project shows its own picture, else its namespace's, else the tinted initial; owners show their own. `avatar_url` is fetched without credentials first; a Project's or group's picture that yields no image is then read with `glab api` from `GET projects/:id/avatar` and `GET groups/:id/avatar`, so private ones show; a user's picture only ever comes from `avatar_url` without credentials. A Project's cache file holds only its own picture; its namespace's is the owner file, cached and refreshed on its own, and never copied into the Project's. A definitive "none" removes that subject's cached file, a failure keeps it. A Project's avatar carries its forge's badge.
 - **Branch prefix and diagnostics:** the GitLab username on GitLab Projects, redacted in the bundle as `<gitlab-login>`.
 - **CLI:** `project add --clone` takes GitLab paths and URLs, `workspace create --mr N` is an alias of `--pr`, `issues` lists GitLab sources, and `review` words its failures for GitLab.
 
@@ -289,7 +289,7 @@ All logged in `ASSUMPTIONS.md` (2026-12-11, phase 28):
 - Menu and palette labels, command reasons, control-call lines and every message read through a `const Msg` say "pull or merge request" instead of selecting on `$forge`.
 - The Git forge row in the repository's settings is built but hidden: the protocol's `RepoKey` has no `Forge`, so the view can't read the setting.
 - The Open GitLab project dialog clones through `https://host/path`; the daemon package routes it to `glab`.
-- GitLab owners show GitLab's mark, not an avatar.
+- GitLab owners show their avatar, as GitHub's do, and Open project's GitLab rows show the repository's (ADR 0246). The picker rows have no forge badge: their dialog names the forge.
 - A GitLab sign-in terminal rechecks Setup by polling `list_terminals`, since the protocol has no terminal-finished callback with the host.
 - A Backlog with issues off shows no banner.
 

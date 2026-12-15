@@ -38,7 +38,7 @@ use super::signed_in::{follow_setup, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
-use crate::ui::avatar::owner_avatar;
+use crate::ui::avatar::repository_avatar;
 use crate::ui::forge_mark::forge_icon;
 use crate::ui::setup::{PillTone, pill};
 
@@ -490,7 +490,7 @@ fn address_row(typed: &Typed, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A repository: its owner's avatar on GitHub or GitLab's mark, then its
+/// A repository: its owner's avatar on GitHub or its own on GitLab, then its
 /// path, its pill and its host over its description.
 fn repository_row(
     app: &Entity<AppState>,
@@ -498,13 +498,14 @@ fn repository_row(
     repository: &ForgeRepoInfo,
     cx: &mut App,
 ) -> AnyElement {
-    let leading = match source.forge {
-        Forge::Github => {
-            let owner = repository.path.split('/').next().unwrap_or_default();
-            owner_avatar(app, owner, px(AVATAR), cx)
-        }
-        Forge::Gitlab => mark(Some(Forge::Gitlab), cx),
-    };
+    let leading = repository_avatar(
+        app,
+        source.forge,
+        &source.host,
+        &repository.path,
+        px(AVATAR),
+        cx,
+    );
     let muted = cx.theme().muted_foreground;
     let pill_for = |visibility: ForgeVisibility, cx: &App| match visibility {
         ForgeVisibility::Private => Some(pill(PillTone::Neutral, words::PRIVATE, cx)),

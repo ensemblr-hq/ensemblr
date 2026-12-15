@@ -224,6 +224,9 @@ async fn project_requests(
         SettingsRequest::ForgeAvatar { forge, host, owner } => {
             avatars::forge_avatar(shared, forge, host, owner).await
         }
+        SettingsRequest::ForgeProjectAvatar { forge, host, path } => {
+            avatars::forge_project_avatar(shared, forge, host, path).await
+        }
         SettingsRequest::GhAvatar { owner } => avatars::avatar(shared, owner).await,
         _ => Err(Failure::Unsupported),
     }

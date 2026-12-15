@@ -454,21 +454,29 @@ fn remember(shared: &Shared, owner: &str) {
     }
 }
 
+/// Whether `host` is a bare host name: no port, user information or path.
+///
+/// # Parameters
+/// - `host`: the GitLab host as the app named it.
+///
+/// # Returns
+/// Whether `https://<host>/` parses back to exactly that host.
+pub(crate) fn is_bare_host(host: &str) -> bool {
+    url::Url::parse(&format!("https://{host}/")).is_ok_and(|parsed| {
+        parsed.host_str() == Some(host)
+            && parsed.port().is_none()
+            && parsed.username().is_empty()
+            && parsed.path() == "/"
+    })
+}
+
 /// Reads JSON from `host` and `path`, returning a typed API failure on rejection.
 pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
     shared: &Shared,
     host: &str,
     path: &str,
 ) -> Result<T, Failure> {
-    let parsed =
-        url::Url::parse(&format!("https://{host}/")).map_err(|_| Failure::InvalidRequest {
-            field: "host".to_owned(),
-        })?;
-    if parsed.host_str() != Some(host)
-        || parsed.port().is_some()
-        || !parsed.username().is_empty()
-        || parsed.path() != "/"
-    {
+    if !is_bare_host(host) {
         return Err(Failure::InvalidRequest {
             field: "host".to_owned(),
         });

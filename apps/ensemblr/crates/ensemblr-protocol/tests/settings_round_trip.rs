@@ -194,6 +194,7 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::ListForgeOwners { .. } => "list_forge_owners",
         SettingsRequest::ListForgeRepositories { .. } => "list_forge_repositories",
         SettingsRequest::ForgeAvatar { .. } => "forge_avatar",
+        SettingsRequest::ForgeProjectAvatar { .. } => "forge_project_avatar",
         SettingsRequest::FinishOnboarding => "finish_onboarding",
         SettingsRequest::CheckRoot { .. } => "check_root",
         SettingsRequest::SetRoot { .. } => "set_root",
@@ -214,6 +215,7 @@ const fn request_tag_rest(request: &SettingsRequest) -> &'static str {
         | SettingsRequest::ListForgeOwners { .. }
         | SettingsRequest::ListForgeRepositories { .. }
         | SettingsRequest::ForgeAvatar { .. }
+        | SettingsRequest::ForgeProjectAvatar { .. }
         | SettingsRequest::FinishOnboarding
         | SettingsRequest::CheckRoot { .. }
         | SettingsRequest::SetRoot { .. }
@@ -417,6 +419,11 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
             forge: Forge::Gitlab,
             host: "gitlab.com".to_owned(),
             owner: "group".to_owned(),
+        },
+        SettingsRequest::ForgeProjectAvatar {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            path: "group/sub/project".to_owned(),
         },
         SettingsRequest::GhAvatar {
             owner: "theswisscheese".to_owned(),

@@ -10,10 +10,11 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{
-    ChangeTotals, ClientError, HarnessInfo, Readiness, Running, SessionState, SessionSummary,
-    WorkspaceSummary, WorkspacesEvent,
+    ChangeTotals, ClientError, ForgeInfo, HarnessInfo, ProjectInfo, Readiness, Running,
+    SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{BoardColumn, HarnessId, Lifecycle, SessionId, WorkspaceId};
@@ -378,13 +379,36 @@ pub(crate) fn nothing_archived() -> AppState {
     )
 }
 
+/// Project `n`, called `name`, with the forge the daemon would decide for
+/// it: every third on GitLab, every third on GitHub, the rest on none, so
+/// the scenes show each badge and its absence.
+fn forged(n: u128, name: &str) -> ProjectInfo {
+    let mut project = project(n, name);
+    let (forge, host) = match n % 3 {
+        0 => (Forge::Gitlab, "gitlab.com"),
+        1 => (Forge::Github, "github.com"),
+        _ => return project,
+    };
+    if forge == Forge::Gitlab {
+        project.remote = None;
+    }
+    project.forge = Some(ForgeInfo {
+        forge,
+        host: host.to_owned(),
+        path: format!("you/{name}"),
+        web_url: format!("https://{host}/you/{name}"),
+        capabilities: ForgeCapabilities::default(),
+    });
+    project
+}
+
 fn with_workspaces(workspaces: Vec<WorkspaceSummary>) -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: PROJECTS
             .iter()
             .zip(1u128..)
-            .map(|(name, n)| project(n, name))
+            .map(|(name, n)| forged(n, name))
             .collect(),
         sessions: sessions(&workspaces),
         workspaces,

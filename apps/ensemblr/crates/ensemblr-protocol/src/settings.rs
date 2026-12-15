@@ -186,8 +186,8 @@ pub enum SettingsRequest {
         forge: Option<ForgeTarget>,
     },
     /// An owner's avatar on a forge, fetched once and kept in the daemon's
-    /// cache, without credentials → `GhAvatar` (the answer is the same for
-    /// both forges).
+    /// cache → `GhAvatar` (the answer is the same for both forges). GitLab's
+    /// group avatars come through `glab`; a user's, without credentials.
     ForgeAvatar {
         /// Which forge.
         forge: Forge,
@@ -195,6 +195,18 @@ pub enum SettingsRequest {
         host: String,
         /// The owner's path.
         owner: String,
+    },
+    /// A Project's avatar on a forge: its own picture, else its namespace's
+    /// (a group's or a user's). GitLab's come through the signed-in `glab`,
+    /// so a private Project's shows too; on GitHub it is the owner's, the
+    /// path's first segment → `GhAvatar`.
+    ForgeProjectAvatar {
+        /// Which forge.
+        forge: Forge,
+        /// Its host.
+        host: String,
+        /// The Project's path, every namespace segment included.
+        path: String,
     },
     /// A GitHub user's or organization's avatar, fetched once and kept in
     /// the daemon's cache → `GhAvatar`.
