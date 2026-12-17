@@ -2,22 +2,29 @@
 //! that lands while the Session is still starting.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::SessionId;
-use ensemblr_core::message::Message;
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TurnFailure};
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_protocol::{NewSession, Request, Response, SessionState};
+use ensemblr_protocol::{Failure, NewSession, Request, Response, SessionState};
 
-use super::{entries, marked, start, world};
+use super::{Fixture, entries, marked, start, world};
 
 /// A `claude` whose turn runs until it is interrupted. The marker files
-/// beside it choose what it does then: `late-run` starts a run of its own
-/// after the stopped turn's Result, `early` starts the turn only after the
-/// first interrupt, and `hold-init` waits for `release-init` before the
-/// handshake's answer.
+/// beside it choose what it does then:
+///
+/// - `late-run` starts a run of its own after the stopped turn's Result.
+/// - `early` starts the turn only after the first interrupt.
+/// - `hold-init` waits for `release-init` before the handshake's answer.
+/// - `hold-stopped` ends the stopped turn only once `release-stopped` exists.
+/// - `hold-late` ends the run of its own only once `release-late` exists. A
+///   message it reads before then is answered inside that run.
+/// - `approval` asks to write outside the worktree as its turn starts.
 const CLAUDE: &str = r#"#!/bin/sh
 case "$1" in
   --version) echo '2.1.332'; exit 0 ;;
@@ -29,6 +36,9 @@ messages=0
 interrupts=0
 init='{"type":"system","subtype":"init","session_id":"s","slash_commands":[]}'
 stopped='{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","duration_ms":1,"num_turns":1,"usage":{}}'
+answer='{"type":"assistant","message":{"id":"next","content":[{"type":"text","text":"answered again"}]},"session_id":"s","parent_tool_use_id":null}'
+done_line='{"type":"result","subtype":"success","is_error":false,"session_id":"s","duration_ms":1,"num_turns":1,"usage":{},"result":"answered again"}'
+ask='{"type":"control_request","request_id":"%s","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/private/var/outside.txt","content":"x"},"tool_use_id":"%s"}}\n'
 while IFS= read -r line; do
     id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
     reply='{}'
@@ -48,22 +58,42 @@ while IFS= read -r line; do
             printf '{"type":"control_response","response":{"request_id":"%s","subtype":"success","response":{}}}\n' "$id"
             if [ -f "$here/early" ] && [ "$interrupts" -eq 1 ]; then
                 printf '%s\n' "$init"
-                continue
-            fi
-            printf '%s\n' "$stopped"
-            if [ -f "$here/late-run" ] && [ "$interrupts" -eq 1 ]; then
-                printf '%s\n' "$init"
-                printf '%s\n' '{"type":"assistant","message":{"id":"late","content":[{"type":"text","text":"carrying on"}]},"session_id":"s","parent_tool_use_id":null}'
-                printf '%s\n' '{"type":"control_request","request_id":"late-tool","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"late.txt","content":"x"},"tool_use_id":"late-tool"}}'
+            elif [ -f "$here/hold-stopped" ] && [ "$interrupts" -eq 1 ]; then
+                (
+                    while [ ! -f "$here/release-stopped" ]; do sleep 0.02; done
+                    printf '%s\n' "$stopped"
+                ) &
+            elif [ -f "$here/hold-late" ] && [ "$interrupts" -eq 2 ]; then
+                touch "$here/pending"
+                (
+                    while [ ! -f "$here/release-late" ]; do sleep 0.02; done
+                    if [ -f "$here/pending" ]; then
+                        rm "$here/pending"
+                        printf '%s\n' "$stopped"
+                    fi
+                ) &
+            else
+                printf '%s\n' "$stopped"
+                if [ -f "$here/late-run" ] && [ "$interrupts" -eq 1 ]; then
+                    printf '%s\n' "$init"
+                    printf '%s\n' '{"type":"assistant","message":{"id":"late","content":[{"type":"text","text":"carrying on"}]},"session_id":"s","parent_tool_use_id":null}'
+                    printf "$ask" late-tool late-tool
+                fi
             fi
             continue ;;
         *'"type":"user"'*)
             messages=$((messages + 1))
             if [ -f "$here/early" ]; then continue; fi
+            if [ -f "$here/pending" ]; then
+                rm "$here/pending"
+                printf '%s\n' "$answer" "$done_line"
+                continue
+            fi
             printf '%s\n' "$init"
             if [ "$messages" -gt 1 ]; then
-                printf '%s\n' '{"type":"assistant","message":{"id":"next","content":[{"type":"text","text":"answered again"}]},"session_id":"s","parent_tool_use_id":null}'
-                printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"s","duration_ms":1,"num_turns":1,"usage":{},"result":"answered again"}'
+                printf '%s\n' "$answer" "$done_line"
+            elif [ -f "$here/approval" ]; then
+                printf "$ask" held-tool held-tool
             fi
             continue ;;
     esac
@@ -90,6 +120,47 @@ async fn stop(daemon: &InProcess, session: SessionId) {
         .await
         .unwrap();
     assert_eq!(response, Response::Done);
+}
+
+/// Sends `text` to `session` under `prompt_id`, delivered as `how` says.
+async fn send(
+    daemon: &InProcess,
+    session: SessionId,
+    text: &str,
+    how: SendHow,
+    prompt_id: Option<PromptId>,
+) {
+    let response = daemon
+        .request(Request::SendMessage {
+            session,
+            message: Message::text(text),
+            how,
+            prompt_id,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(response, Response::Sent { .. }), "{response:?}");
+}
+
+/// A Session on the fixture with the `markers` files beside it, its first
+/// turn running.
+async fn running(markers: &[&str]) -> (Fixture, InProcess, PathBuf, SessionId) {
+    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+    let bin = fixture.temp.path().join("bin");
+    for marker in markers {
+        fs::write(bin.join(marker), "").unwrap();
+    }
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    (fixture, daemon, bin, session)
+}
+
+/// Whether `entries` record a prompt that says `said`.
+fn prompted(entries: &[TimelineEntry], said: &str) -> bool {
+    entries
+        .iter()
+        .any(|entry| matches!(&entry.kind, EntryKind::UserPrompt { text, .. } if text == said))
 }
 
 /// Waits until `session`'s timeline has an entry `wanted` accepts, and
@@ -144,15 +215,7 @@ async fn a_run_claude_starts_by_itself_after_a_stop_is_stopped_without_a_second_
     let answers = fs::read_to_string(bin.join("answers")).unwrap();
     assert!(answers.contains(r#""behavior":"deny""#), "{answers}");
 
-    daemon
-        .request(Request::SendMessage {
-            session,
-            message: Message::text("again"),
-            how: ensemblr_core::followup::SendHow::Auto,
-            prompt_id: None,
-        })
-        .await
-        .unwrap();
+    send(&daemon, session, "again", SendHow::Auto, None).await;
     let recorded = timeline_with(&daemon, session, |kind| says(kind, "answered again")).await;
     let count = |wanted: &dyn Fn(&EntryKind) -> bool| {
         recorded.iter().filter(|entry| wanted(&entry.kind)).count()
@@ -221,5 +284,93 @@ async fn a_stop_while_the_session_starts_stops_its_first_message() {
     assert_ne!(summary.state, SessionState::Running);
     lines_reach(&bin.join("interrupts"), 1).await;
     timeline_with(&daemon, session, interrupted).await;
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_message_sent_while_the_stopped_turn_ends_goes_ahead_of_what_the_stop_held() {
+    let (_fixture, daemon, bin, session) = running(&["hold-stopped"]).await;
+    send(&daemon, session, "later", SendHow::Queue, None).await;
+    stop(&daemon, session).await;
+
+    send(&daemon, session, "again", SendHow::Auto, None).await;
+    fs::write(bin.join("release-stopped"), "").unwrap();
+
+    let recorded = timeline_with(&daemon, session, |kind| says(kind, "answered again")).await;
+    assert!(prompted(&recorded, "again"), "{recorded:#?}");
+    assert!(!prompted(&recorded, "later"), "{recorded:#?}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_message_sent_while_an_unasked_run_ends_is_sent_once_it_has() {
+    let (_fixture, daemon, bin, session) = running(&["late-run", "hold-late"]).await;
+    stop(&daemon, session).await;
+    lines_reach(&bin.join("interrupts"), 2).await;
+
+    send(&daemon, session, "again", SendHow::Auto, None).await;
+    fs::write(bin.join("release-late"), "").unwrap();
+
+    let recorded = timeline_with(&daemon, session, |kind| says(kind, "answered again")).await;
+    assert!(prompted(&recorded, "again"), "{recorded:#?}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_queued_message_sent_now_while_the_stopped_turn_ends_is_sent_once_it_has() {
+    let (_fixture, daemon, bin, session) = running(&["hold-stopped"]).await;
+    let chosen = PromptId::from_uuid(uuid::Uuid::now_v7());
+    send(&daemon, session, "first queued", SendHow::Queue, None).await;
+    send(&daemon, session, "chosen", SendHow::Queue, Some(chosen)).await;
+    stop(&daemon, session).await;
+
+    daemon
+        .request(Request::SendQueued {
+            session,
+            prompt_id: chosen,
+        })
+        .await
+        .unwrap();
+    fs::write(bin.join("release-stopped"), "").unwrap();
+
+    let recorded = timeline_with(&daemon, session, |kind| says(kind, "answered again")).await;
+    assert!(prompted(&recorded, "chosen"), "{recorded:#?}");
+    assert!(!prompted(&recorded, "first queued"), "{recorded:#?}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_approval_waiting_at_a_stop_cant_be_allowed_afterwards() {
+    let (_fixture, daemon, bin, session) = running(&["approval", "hold-stopped"]).await;
+    let asked = timeline_with(&daemon, session, |kind| {
+        matches!(kind, EntryKind::ApprovalRequested { .. })
+    })
+    .await;
+    let request = asked
+        .iter()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::ApprovalRequested { request, .. } => Some(request.clone()),
+            _ => None,
+        })
+        .unwrap();
+    stop(&daemon, session).await;
+
+    let allowed = daemon
+        .request(Request::AnswerApproval {
+            session,
+            request,
+            answer: ApprovalAnswer::Allow,
+        })
+        .await;
+
+    assert!(
+        matches!(allowed, Err(Failure::UnknownPrompt { .. })),
+        "{allowed:?}"
+    );
+    lines_reach(&bin.join("answers"), 1).await;
+    let answers = fs::read_to_string(bin.join("answers")).unwrap();
+    assert!(answers.contains(r#""behavior":"deny""#), "{answers}");
+    assert!(!answers.contains(r#""behavior":"allow""#), "{answers}");
+    fs::write(bin.join("release-stopped"), "").unwrap();
     daemon.close();
 }

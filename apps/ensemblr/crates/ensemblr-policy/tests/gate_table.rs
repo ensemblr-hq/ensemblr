@@ -22,8 +22,10 @@ enum Expect {
 
 use Expect::{Pass, Refuse, Submit};
 
+/// A root Claude Code Session with no mode on.
 fn base() -> Moment<'static> {
     Moment {
+        stopped: false,
         plan: false,
         afk: false,
         mode: PermissionMode::WorkspaceTrusted,
@@ -76,11 +78,13 @@ fn moments() -> [(&'static str, Moment<'static>); 5] {
     ]
 }
 
+/// The row expectation `answer` matches.
 fn outcome(answer: &Gate) -> Expect {
     match answer {
         Gate::Pass => Pass,
         Gate::Refuse(refusal) => Refuse(refusal.code),
         Gate::SubmitPlan { .. } => Submit,
+        Gate::Stopped => panic!("no Stop holds"),
         Gate::AskFirst { server } => panic!("no Connector is set, yet `{server}` asked first"),
     }
 }
@@ -834,6 +838,18 @@ fn a_heavy_command_goes_through_the_queue_only_while_it_is_served() {
         Refuse(PLAN),
         "Plan Mode answers before the queue"
     );
+}
+
+#[test]
+fn a_stop_refuses_the_sessions_own_calls_and_no_sub_agents() {
+    let stopped = Moment {
+        stopped: true,
+        ..base()
+    };
+    let input = json!({"file_path": "a.txt"});
+
+    assert_eq!(judge(&stopped, "Read", &input, false), Gate::Stopped);
+    assert_eq!(judge(&stopped, "Read", &input, true), Gate::Pass);
 }
 
 #[test]

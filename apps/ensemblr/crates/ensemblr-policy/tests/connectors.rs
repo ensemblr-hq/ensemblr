@@ -25,8 +25,10 @@ fn rules() -> Vec<ConnectorRule> {
     ]
 }
 
+/// A moment with the Connector rules `rules` and no mode on.
 fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
     Moment {
+        stopped: false,
         plan: false,
         afk: false,
         mode: PermissionMode::WorkspaceTrusted,

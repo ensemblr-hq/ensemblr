@@ -5,6 +5,11 @@
 
 use crate::event::Event;
 
+/// How many runs one Stop interrupts before it lets the next one show. A
+/// Harness that keeps starting them, such as Codex carrying on with a goal,
+/// would otherwise spend a model request on each, where nobody can see it.
+const UNASKED_CAP: u8 = 3;
+
 /// What the agent is told when a Stop refuses one of its calls.
 pub const STOPPED: &str = "The user stopped this turn. Do nothing until their next message.";
 
@@ -24,7 +29,12 @@ pub enum StopStep {
 /// Where one Session stands after a Stop. The owner of the Session keeps
 /// one for as long as its Harness process runs.
 #[derive(Debug, Default)]
-pub struct StopHold(Phase);
+pub struct StopHold {
+    /// Where it stands.
+    phase: Phase,
+    /// The runs nobody asked for that it has interrupted.
+    unasked: u8,
+}
 
 /// The states of a [`StopHold`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +64,9 @@ enum Seen {
     Start,
     /// The agent itself works: not a Subagent, not the background.
     Work,
+    /// A user record of the agent's own conversation: a tool's result, a
+    /// note or a replay, which starts no run.
+    Echo,
     /// A run ends.
     End,
     /// A run is failing or retrying.
@@ -67,7 +80,8 @@ impl StopHold {
     /// `repeat_at_start` that it hasn't started yet on a Harness that
     /// forgets an interrupt sent before the start.
     pub fn arm(&mut self, running: bool, repeat_at_start: bool) {
-        self.0 = if running {
+        self.unasked = 0;
+        self.phase = if running {
             Phase::Stopping {
                 repeat: repeat_at_start,
                 released: false,
@@ -77,10 +91,9 @@ impl StopHold {
         };
     }
 
-    /// The user's next input reaches the agent, or waits to: what it starts
-    /// runs.
+    /// The user's input reached the agent: what it starts runs.
     pub fn release(&mut self) {
-        self.0 = match self.0 {
+        self.phase = match self.phase {
             Phase::Stopping { repeat, .. } => Phase::Stopping {
                 repeat,
                 released: true,
@@ -92,7 +105,7 @@ impl StopHold {
 
     /// The process was replaced, or can't be interrupted: nothing holds.
     pub fn reset(&mut self) {
-        self.0 = Phase::Open;
+        self.phase = Phase::Open;
     }
 
     /// Whether no message came since the Stop, so nothing may start by
@@ -100,7 +113,7 @@ impl StopHold {
     #[must_use]
     pub const fn holds(&self) -> bool {
         matches!(
-            self.0,
+            self.phase,
             Phase::Stopping {
                 released: false,
                 ..
@@ -109,23 +122,26 @@ impl StopHold {
         )
     }
 
-    /// Whether the stopped turn hasn't ended, so a message written now
-    /// would join it.
+    /// Whether a run the Stop ends is still under way, the stopped turn or
+    /// one nobody asked for, so a message written now would join it.
     #[must_use]
     pub const fn winding_down(&self) -> bool {
-        matches!(self.0, Phase::Stopping { .. })
+        matches!(
+            self.phase,
+            Phase::Stopping { .. } | Phase::Interrupting | Phase::Draining
+        )
     }
 
     /// Whether a call or a question of the Subagent `agent`, or of the agent
     /// itself for `None`, is refused. A Subagent's never is.
     #[must_use]
     pub fn refuses(&self, agent: Option<&str>) -> bool {
-        agent.is_none() && self.0 != Phase::Open
+        agent.is_none() && self.phase != Phase::Open
     }
 
     /// Takes in `event` and says what to do with it.
     pub fn observe(&mut self, event: &Event) -> StopStep {
-        let (next, step) = match (self.0, seen(event)) {
+        let (next, step) = match (self.phase, seen(event)) {
             (
                 Phase::Stopping {
                     repeat: true,
@@ -143,22 +159,31 @@ impl StopHold {
                 let next = if released { Phase::Open } else { Phase::Held };
                 (next, StopStep::Pass)
             }
-            (Phase::Open | Phase::Stopping { .. }, _) | (_, Seen::Other) => {
-                (self.0, StopStep::Pass)
-            }
+            (Phase::Open | Phase::Stopping { .. }, _)
+            | (_, Seen::Other)
+            | (Phase::Draining, Seen::Echo) => (self.phase, StopStep::Pass),
             (Phase::Held, Seen::Start | Seen::Work) | (Phase::Interrupting, Seen::Start) => {
-                (Phase::Interrupting, StopStep::Interrupt)
+                self.interrupt_unasked()
             }
             (Phase::Interrupting, Seen::End) => (Phase::Held, StopStep::Drop),
             (Phase::Draining, Seen::Start) => (Phase::Open, StopStep::Pass),
             (Phase::Draining, Seen::End) => (Phase::Open, StopStep::Drop),
-            (Phase::Held, Seen::End | Seen::Trouble)
-            | (Phase::Interrupting | Phase::Draining, Seen::Work | Seen::Trouble) => {
-                (self.0, StopStep::Drop)
-            }
+            (Phase::Held, Seen::End | Seen::Echo | Seen::Trouble)
+            | (Phase::Interrupting, Seen::Work | Seen::Echo | Seen::Trouble)
+            | (Phase::Draining, Seen::Work | Seen::Trouble) => (self.phase, StopStep::Drop),
         };
-        self.0 = next;
+        self.phase = next;
         step
+    }
+
+    /// Counts a run nobody asked for and says to interrupt it, or lets go of
+    /// the Stop once it has interrupted [`UNASKED_CAP`] of them.
+    fn interrupt_unasked(&mut self) -> (Phase, StopStep) {
+        if self.unasked >= UNASKED_CAP {
+            return (Phase::Open, StopStep::Pass);
+        }
+        self.unasked += 1;
+        (Phase::Interrupting, StopStep::Interrupt)
     }
 }
 
@@ -168,11 +193,10 @@ fn seen(event: &Event) -> Seen {
         Event::Init(_) => return Seen::Start,
         Event::Result(_) => return Seen::End,
         Event::Failure(_) | Event::Retry(_) => return Seen::Trouble,
+        Event::User(message) if message.parent_tool_use_id.is_none() => return Seen::Echo,
         Event::Partial(partial) => partial.parent_tool_use_id.is_none(),
         Event::Assistant(message) => message.parent_tool_use_id.is_none(),
-        Event::User(message) => message.parent_tool_use_id.is_none(),
         Event::PermissionRequest(request) | Event::ToolGate(request) => request.agent_id.is_none(),
-        Event::Question(_) => true,
         _ => false,
     };
     if own { Seen::Work } else { Seen::Other }
@@ -209,6 +233,12 @@ mod tests {
         ))
     }
 
+    /// A user record of the agent's own conversation.
+    fn echo() -> Event {
+        Event::User(line(json!({"parent_tool_use_id": null, "session_id": "s",
+            "message": {"role": "user", "content": "hi"}})))
+    }
+
     #[test]
     fn a_run_after_the_stopped_turn_is_interrupted_once_and_dropped() {
         let mut hold = StopHold::default();
@@ -219,9 +249,34 @@ mod tests {
         assert_eq!(hold.observe(&answer(None)), StopStep::Drop);
         assert_eq!(hold.observe(&answer(Some("call"))), StopStep::Pass);
         assert_eq!(hold.observe(&end()), StopStep::Drop);
-        // Every further one too, with or without its start.
         assert_eq!(hold.observe(&answer(None)), StopStep::Interrupt);
         assert!(hold.holds() && hold.refuses(None) && !hold.refuses(Some("a1")));
+    }
+
+    #[test]
+    fn a_stop_interrupts_three_unasked_runs_and_lets_the_next_one_show() {
+        let mut hold = StopHold::default();
+        hold.arm(false, false);
+        for _ in 0..3 {
+            assert_eq!(hold.observe(&start()), StopStep::Interrupt);
+            assert_eq!(hold.observe(&end()), StopStep::Drop);
+        }
+
+        assert_eq!(hold.observe(&start()), StopStep::Pass);
+        assert!(!hold.holds() && !hold.refuses(None));
+    }
+
+    #[test]
+    fn a_user_record_starts_no_unasked_run_and_passes_once_a_message_follows() {
+        let mut hold = StopHold::default();
+        hold.arm(false, false);
+        assert_eq!(hold.observe(&echo()), StopStep::Drop);
+        assert!(!hold.winding_down());
+
+        assert_eq!(hold.observe(&start()), StopStep::Interrupt);
+        assert!(hold.winding_down());
+        hold.release();
+        assert_eq!(hold.observe(&echo()), StopStep::Pass);
     }
 
     #[test]

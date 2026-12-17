@@ -148,6 +148,7 @@ impl Actor {
             || self.preparing.is_some()
             || !self.held_remote.is_empty()
             || self.turn.stop_by.is_some()
+            || self.stop_hold.winding_down()
             || self.status.awaits_user()
             || matches!(self.status, TaskStatus::Elsewhere { .. })
     }

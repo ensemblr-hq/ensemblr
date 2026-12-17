@@ -997,9 +997,7 @@ fn an_interrupt_of_a_turn_codex_then_refuses_ends_with_it() {
 
     let ended = translator.incoming(wire::parse(&refused.to_string()).unwrap());
 
-    // What waited goes with the interrupted turn, as it would have.
     assert_eq!(sent_methods(&ended), Vec::<String>::new());
-    // The next turn isn't interrupted for it.
     assert_eq!(
         sent_methods(&translator.user_message("again")),
         ["turn/start"]
@@ -1062,7 +1060,6 @@ fn a_local_interrupt_drops_what_waited_whatever_the_turn_ends_as_and_keeps_what_
     assert!(translator.interrupt().is_some());
     translator.user_message("third");
 
-    // The turn finished before the interrupt took effect.
     let ended = notify(
         &mut translator,
         "turn/completed",

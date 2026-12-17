@@ -67,10 +67,13 @@ impl Actor {
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
             Disposition::Start | Disposition::Steer
-                if self.stop_hold.winding_down()
-                    || modes::check_send(&self.out.shared, self.out.id).is_err() =>
+                if modes::check_send(&self.out.shared, self.out.id).is_err() =>
             {
                 Disposition::Queue
+            }
+            Disposition::Refuse => Disposition::Refuse,
+            _ if self.stop_hold.winding_down() => {
+                return self.send_after_run(&message, prompt_id);
             }
             disposition => disposition,
         };
@@ -83,7 +86,6 @@ impl Actor {
             Disposition::Steer => self.steer(message, prompt_id, false).await,
             Disposition::Queue => {
                 self.out.enqueue(&message, prompt_id)?;
-                self.stop_hold.release();
                 Ok(Disposition::Queue)
             }
             Disposition::Refuse => Err(Failure::TurnRunning),
@@ -127,6 +129,10 @@ impl Actor {
             return Ok(Disposition::Start);
         }
         self.out.disarm_reset();
+        if self.stop_hold.winding_down() {
+            self.send_queued_after_run(prompt_id);
+            return Ok(Disposition::Queue);
+        }
         if let Some(result) = self
             .composer_goal(&message, Some(prompt_id), admission)
             .await
@@ -141,9 +147,6 @@ impl Actor {
                 self.out.park();
             }
             return self.finish_queued(prompt_id, result);
-        }
-        if self.stop_hold.winding_down() {
-            return Ok(Disposition::Queue);
         }
         if self.out.turn_open {
             if self.slash_message(&message).is_some() {
@@ -512,7 +515,7 @@ impl Actor {
     }
 
     /// Returns the first unparked row's id, once its id has been saved.
-    fn first_queued_id(&self) -> Option<PromptId> {
+    pub(super) fn first_queued_id(&self) -> Option<PromptId> {
         self.out
             .feed
             .detail()

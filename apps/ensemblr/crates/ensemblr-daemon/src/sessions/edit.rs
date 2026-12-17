@@ -23,12 +23,13 @@ use crate::workspaces;
 /// `InterruptSession`: stops the turn and holds the queue. A Session that
 /// isn't running has no turn to stop. Every sub-agent below it, from
 /// persisted lineage, is stopped too (phase 12's §3.6), all at once, so one
-/// that is slow to answer holds none of the others up.
+/// that is slow to answer holds none of the others up. A sub-agent that
+/// can't be stopped is only logged: the user's Session is what they stopped.
+/// One whose Harness went away meanwhile has nothing left to stop.
 ///
 /// # Errors
 ///
-/// What stopping `session` fails with, or else the first failure among its
-/// sub-agents.
+/// What stopping `session` fails with.
 pub(super) async fn interrupt(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -39,43 +40,35 @@ pub(super) async fn interrupt(
         children.spawn(async move { (child, stop_turn(&shared, child, false).await) });
     }
     let stopped = stop_turn(shared, session, true).await;
-    let mut below = Ok(Response::Done);
     for (child, result) in children.join_all().await {
-        if let Err(failure) = result {
-            tracing::warn!(%session, %child, ?failure, "couldn't stop a sub-agent of a stopped Session");
-            below = below.and(Err(failure));
+        match result {
+            Ok(()) | Err(Failure::SessionNotRunning { .. }) => {}
+            Err(failure) => {
+                tracing::warn!(%session, %child, ?failure, "couldn't stop a sub-agent of a stopped Session");
+            }
         }
     }
-    stopped.and(below)
+    stopped.map(|()| Response::Done)
 }
 
 /// Stops `session`'s turn and holds its queue. One that isn't running has
 /// its queue held only when `park_idle` says so.
 ///
-/// The start lock orders this after a first message on its way: without it a
-/// Stop could reach the actor, or find none, before the message did.
+/// Waiting for the start lock orders this after a first message on its way:
+/// without it a Stop could reach the actor, or find none, before the message
+/// did.
 async fn stop_turn(
     shared: &Arc<Shared>,
     session: SessionId,
     park_idle: bool,
 ) -> Result<(), Failure> {
-    let one = shared.sessions.reopening(session).await;
-    let Some(commands) = shared.sessions.commands(session) else {
-        if park_idle {
-            let feed = super::open_feed(shared, session)?;
-            followup::set_parked(shared, Some(session), true)?;
-            followup::publish(shared, &feed);
-        }
-        return Ok(());
-    };
-    let gone = Failure::SessionNotRunning { session };
-    let (done, answer) = oneshot::channel();
-    commands
-        .send(Command::Interrupt { done })
-        .await
-        .map_err(|_| gone.clone())?;
-    drop(one);
-    answer.await.unwrap_or(Err(gone))
+    drop(shared.sessions.reopening(session).await);
+    if !told(shared, session, |done| Command::Interrupt { done }).await? && park_idle {
+        let feed = super::open_feed(shared, session)?;
+        followup::set_parked(shared, Some(session), true)?;
+        followup::publish(shared, &feed);
+    }
+    Ok(())
 }
 
 /// Closes `session` for the control layer's `close_tab` (phase 12 Q18):

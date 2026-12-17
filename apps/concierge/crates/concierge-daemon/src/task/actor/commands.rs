@@ -85,8 +85,11 @@ impl Actor {
     /// messages aren't sent. Stopping a Task that only waits for another
     /// Machine's turn drops what it holds (ADR 0077). A consent question or
     /// a Computer use session ends now, not when Claude's turn finally does.
-    /// Subagents go on after Claude's turn ends, so they are stopped one by
-    /// one, whether a turn runs or not.
+    /// What the turn waits on the user for is refused once Claude takes the
+    /// interrupt. Subagents go on after Claude's turn ends, so they are
+    /// stopped one by one, whether a turn runs or not, and only after the
+    /// turn's own interrupt, which a slow answer about one of them mustn't
+    /// delay.
     ///
     /// A `claude` that takes the interrupt and doesn't end its turn by the
     /// deadline is stopped: Claude Code takes an interrupt even when it runs
@@ -112,9 +115,9 @@ impl Actor {
             return Ok(());
         }
         self.shared.computer_use.interrupted(self.task.id());
-        self.stop_subagents().await;
         if !self.has_turn() {
             self.stop_hold.arm(false, false);
+            self.stop_subagents().await;
             return Ok(());
         }
         let unstarted = !self.turn.started && self.task.harness() == Harness::ClaudeCode;
@@ -126,6 +129,7 @@ impl Actor {
                     Ok(Ok(())) => {
                         let deadline = Instant::now() + WIND_DOWN;
                         self.turn.stop_by.get_or_insert(deadline);
+                        self.refuse_waiting().await;
                     }
                     Ok(Err(error)) => {
                         tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude");
@@ -144,6 +148,7 @@ impl Actor {
                 self.settle_status();
             }
         }
+        self.stop_subagents().await;
         Ok(())
     }
 

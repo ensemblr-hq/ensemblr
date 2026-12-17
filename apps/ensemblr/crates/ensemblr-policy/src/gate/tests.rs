@@ -8,8 +8,10 @@ use serde_json::json;
 
 use super::{Call, Gate, Moment, Role, Spelling, gate, gate_with_display_name, merge_named};
 
+/// A moment to judge calls in.
 fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
     Moment {
+        stopped: false,
         plan,
         afk: false,
         mode,

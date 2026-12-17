@@ -25,7 +25,9 @@ use std::path::Path;
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
-use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
+use ensemblr_harness::{
+    PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, Session as _,
+};
 use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, ToolKind, reason};
 use ensemblr_protocol::{AgentFailure, Failure};
 use tokio::time::Instant;
@@ -41,23 +43,28 @@ const PLAN_NOT_SAVED: &str = "Ensemblr couldn't save the plan. Submit the whole 
 
 impl Actor {
     /// A tool call about to run, from Claude Code's `PreToolUse` hook.
+    ///
+    /// It is judged in the mode as it is now: a switch to Read only mid-turn
+    /// holds for a tool the user allowed in Claude Code, which never asks
+    /// again. A call to ask about holds the hook until the user answers
+    /// (ADR 0145), since Claude Code would run a tool the user allowed in
+    /// its own settings without asking anyone; it is refused before the
+    /// hook's timeout, which would let it run.
     pub(super) async fn tool_gate(&mut self, request: PermissionRequest) {
         let parent_call = self.parent_call(&request);
-        // The mode as it is now: a switch to Read only mid-turn holds for a
-        // tool the user allowed in Claude Code, which never asks again.
         match self.judge(&request, Some(self.out.mode())) {
             Gate::Pass => {
                 self.answer_gate(&request.id, PermissionDecision::allow())
                     .await;
             }
             Gate::Refuse(refusal) => self.refuse(request, refusal, parent_call).await,
+            Gate::Stopped => {
+                self.answer_gate(&request.id, PermissionDecision::deny(STOPPED))
+                    .await;
+            }
             Gate::SubmitPlan { title, plan } => {
                 self.submit_plan(request, title, plan, parent_call).await;
             }
-            // The hook is held until the user answers (ADR 0145): Claude
-            // Code would run a tool the user allowed in its own settings
-            // without asking anyone.
-            // Refused before the hook's timeout, which would let it run.
             Gate::AskFirst { .. } => {
                 let deadline = Instant::now() + self.out.shared.config.tool_gate_hold;
                 self.ask_first(request, parent_call, Some(deadline)).await;
@@ -74,7 +81,8 @@ impl Actor {
         let served = shared.agent.queue.ops_served();
         let place = (self.gate.worktree.as_path(), self.gate.root.as_deref());
         let planning = facts.as_ref().is_some_and(|facts| facts.modes.plan);
-        match verdict(facts.as_deref(), served, place, request, mode) {
+        let stopped = self.stop_hold.refuses(None);
+        match verdict(facts.as_deref(), served, place, request, mode, stopped) {
             Gate::Pass if planning => {
                 scratch_on_disk(place, request).map_or(Gate::Pass, Gate::Refuse)
             }
@@ -211,18 +219,20 @@ impl Actor {
 /// `worktree` (with the `root` worktree when that is a Child worktree), with
 /// the compute queue `served` or not. A Session the snapshot doesn't hold is
 /// refused: the gate couldn't judge it. An explicit `mode` overrides the
-/// snapshot's permission mode.
+/// snapshot's permission mode. `stopped` says the user's Stop holds.
 fn verdict(
     facts: Option<&Facts>,
     served: bool,
     (worktree, root): (&Path, Option<&Path>),
     request: &PermissionRequest,
     mode: Option<PermissionMode>,
+    stopped: bool,
 ) -> Gate {
     let Some(facts) = facts else {
         return Gate::Refuse(Refusal::unreachable());
     };
     let moment = Moment {
+        stopped,
         plan: facts.modes.plan,
         afk: facts.modes.afk,
         mode: mode.unwrap_or(facts.mode),
@@ -321,7 +331,7 @@ mod tests {
     fn an_unreachable_classifier_blocks_the_call() {
         let worktree = Path::new("/work");
 
-        let unknown = verdict(None, false, (worktree, None), &write(), None);
+        let unknown = verdict(None, false, (worktree, None), &write(), None, false);
 
         let Gate::Refuse(refusal) = unknown else {
             panic!("a Session the gate can't read passed: {unknown:?}");
@@ -347,6 +357,7 @@ mod tests {
             (Path::new("/work"), None),
             &request,
             None,
+            false,
         ) else {
             panic!("an unvouched tool passed");
         };
@@ -361,7 +372,14 @@ mod tests {
         let trusting = facts(false);
 
         assert_eq!(
-            verdict(Some(&trusting), false, (worktree, None), &write(), None),
+            verdict(
+                Some(&trusting),
+                false,
+                (worktree, None),
+                &write(),
+                None,
+                false
+            ),
             Gate::Pass
         );
         let read_only = Some(PermissionMode::ReadOnly);
@@ -371,12 +389,20 @@ mod tests {
                 false,
                 (worktree, None),
                 &write(),
-                read_only
+                read_only,
+                false
             ),
             Gate::Refuse(_)
         ));
         assert!(matches!(
-            verdict(Some(&facts(true)), false, (worktree, None), &write(), None),
+            verdict(
+                Some(&facts(true)),
+                false,
+                (worktree, None),
+                &write(),
+                None,
+                false
+            ),
             Gate::Refuse(_)
         ));
     }
@@ -416,7 +442,8 @@ mod tests {
         let root = "/ensemblr/workspaces/repo/ws";
         let place = (Path::new(child), Some(Path::new(root)));
         let trusting = facts(false);
-        let judged = |file: &str| verdict(Some(&trusting), false, place, &write_to(file), None);
+        let judged =
+            |file: &str| verdict(Some(&trusting), false, place, &write_to(file), None, false);
 
         assert_eq!(judged("src/lib.rs"), Gate::Pass);
         assert_eq!(writes(child, Some(root), "src/lib.rs"), Decision::Allow);
@@ -453,7 +480,7 @@ mod tests {
         let planning = facts(true);
         let judged = |file: &str| {
             let request = write_to(file);
-            match verdict(Some(&planning), false, place, &request, None) {
+            match verdict(Some(&planning), false, place, &request, None, false) {
                 Gate::Pass => scratch_on_disk(place, &request).map_or(Gate::Pass, Gate::Refuse),
                 gate => gate,
             }

@@ -4099,8 +4099,8 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **ADR:** 0246.
 
 ### 2026-12-17 · One Stop stops the agent
-- **Decision:** chosen without the user: a user's Stop holds until the next message. A run the Harness starts by itself after it (a report of background work, a Steer taken late) is interrupted and dropped, and its tool calls are refused. Background processes keep running. `InterruptSession` now fails with the first sub-agent's failure when the Session's own Stop worked. A message sent while the stopped turn is ending is queued. Sending a queued message now does nothing in that window, and the message stays queued.
-- **Why:** the Stop button needed two presses. Killing the CLI would have ended background work, and a timed window would have been a guess.
+- **Decision:** chosen without the user: a user's Stop holds until the next message. A run the Harness starts by itself after it (a report of background work, a Steer taken late) is interrupted and dropped, and its tool calls are refused by the gate. One Stop interrupts three such runs at most. Background processes keep running. A message sent, or a queued one sent now, while a stopped run is still ending waits in the queue and goes when that run ends.
+- **Why:** the Stop button needed two presses. Killing the CLI would have ended background work, and a timed window would have been a guess. The cap keeps a Harness that restarts on its own from spending quota where nobody can see it.
 - **Known limits:** no deadline on a CLI that never ends the stopped turn. Dropped runs leave nothing in the history. No new UI text.
-- **How to undo:** `ensemblr-harness/src/stop_hold.rs`, `sessions/actor/stop.rs` and `stop_turn` in `sessions/edit.rs`; Concierge's `task/actor/stop.rs`.
+- **How to undo:** `ensemblr-harness/src/stop_hold.rs`, `sessions/actor/stop.rs`, `stop_turn` in `sessions/edit.rs` and `Moment::stopped` in `ensemblr-policy`; Concierge's `task/actor/stop.rs`.
 - **ADR:** 0247.

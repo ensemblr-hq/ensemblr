@@ -307,8 +307,9 @@ impl Actor {
             }
             return Err(error);
         }
+        let speaks = checks_mode(&change);
         let result = self.session.change_goal(change).await;
-        if result.is_ok() {
+        if speaks && result.is_ok() {
             self.stop_hold.release();
         }
         self.out

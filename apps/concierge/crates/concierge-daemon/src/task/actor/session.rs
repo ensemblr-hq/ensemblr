@@ -310,6 +310,7 @@ impl Actor {
         self.ensemblr = None;
         self.refused.clear();
         self.stale.widened.clear();
+        self.stop_hold.reset();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts().await;
         self.forget_subagents();
@@ -455,7 +456,8 @@ impl Actor {
     /// What follows stopping the Task's `claude`: the turn it was on ends
     /// as interrupted, with the messages waiting for it, and what that
     /// `claude` ran in goes. Messages held after an interrupt stay, so the
-    /// Task keeps working for them.
+    /// Task keeps working for them. The calls it left open read as stopped,
+    /// as their turn does, and a process that is gone has no Stop to hold.
     async fn session_stopped(&mut self) {
         let working = self.is_working();
         self.queued.clear();
@@ -465,7 +467,6 @@ impl Actor {
         };
         self.withdraw_prompts().await;
         self.forget_subagents();
-        // The calls it left open read as stopped, as their turn does.
         self.open_calls.clear();
         self.refused.clear();
         if working {
@@ -478,6 +479,7 @@ impl Actor {
         self.computer_use = None;
         self.ensemblr = None;
         self.stale.widened.clear();
+        self.stop_hold.reset();
         self.settle_status();
     }
 

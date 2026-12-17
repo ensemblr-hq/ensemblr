@@ -243,6 +243,7 @@ fn said(content: &[ContentBlock]) -> Option<String> {
 /// it through, that this request takes no tools. Nothing here runs a tool.
 fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> String {
     let moment = Moment {
+        stopped: false,
         plan: false,
         afk: true,
         mode: PermissionMode::ReadOnly,
@@ -264,6 +265,8 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
     };
     match ensemblr_policy::gate(&moment, &call) {
         Gate::Refuse(refusal) => refusal.message,
-        Gate::Pass | Gate::AskFirst { .. } | Gate::SubmitPlan { .. } => NO_TOOLS.to_owned(),
+        Gate::Pass | Gate::Stopped | Gate::AskFirst { .. } | Gate::SubmitPlan { .. } => {
+            NO_TOOLS.to_owned()
+        }
     }
 }

@@ -6,6 +6,7 @@
 //! Session's feed. A message sent while a turn runs Steers, waits in the
 //! queue (`followup`) or is refused. It never awaits a client.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -204,6 +205,7 @@ pub(crate) fn spawn(
         gate,
         retiring: false,
         stop_hold: StopHold::default(),
+        after_stop: VecDeque::new(),
         drain_on_update: false,
     };
     actor.detail(spawn.can_branch);
@@ -232,7 +234,10 @@ pub(super) struct Actor {
     /// It lets its Harness go once no turn runs (`Command::Retire`).
     retiring: bool,
     /// What the user's last Stop still refuses (ADR 0247).
-    stop_hold: StopHold,
+    pub(super) stop_hold: StopHold,
+    /// The queued prompts sent while a run the Stop ends was under way,
+    /// which go once it has ended.
+    after_stop: VecDeque<PromptId>,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
 }
@@ -426,8 +431,13 @@ impl Actor {
                 let _gone = done.send(self.out.mark_read());
             }
             Command::Drain => {
-                self.stop_hold.release();
-                self.drain().await;
+                let waiting = self
+                    .first_queued_id()
+                    .filter(|_| self.stop_hold.winding_down());
+                match waiting {
+                    Some(id) => self.send_queued_after_run(id),
+                    None => self.drain().await,
+                }
             }
             Command::RefreshConnectors { tries } => self.refresh_connectors(tries),
             Command::Record { entries, done } => {
@@ -501,6 +511,9 @@ impl Actor {
             add(&metrics.deltas_in, 1);
         }
         if self.held_by_stop(&event).await {
+            if matches!(event, Event::Result(_)) {
+                self.send_deferred().await;
+            }
             return;
         }
         self.observe_status(&event);
@@ -623,7 +636,8 @@ impl Actor {
 
     /// The turn ended: requests that died with it go, and the queue's next
     /// message starts, unless the turn failed, which holds the queue, or the
-    /// user stopped it and has sent nothing since.
+    /// user stopped it and has sent nothing since. What the user sent while
+    /// a stopped run was ending goes first.
     /// Records the failed turn so an immediately following EOF preserves it.
     /// Conversation waits and the Child worktree row see the finish before
     /// the next queued turn. Closing or retiring stops before taking any work.
@@ -655,8 +669,9 @@ impl Actor {
             return;
         }
         if matches!(self.out.state, SessionState::Failed { .. }) {
+            self.after_stop.clear();
             self.out.park();
-        } else if !self.stop_hold.holds() {
+        } else if !self.send_deferred().await && !self.stop_hold.holds() {
             self.drain().await;
         }
     }
