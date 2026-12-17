@@ -237,7 +237,7 @@ pub(super) struct Actor {
     pub(super) stop_hold: StopHold,
     /// The queued prompts sent while a run the Stop ends was under way,
     /// which go once it has ended.
-    after_stop: VecDeque<PromptId>,
+    after_stop: VecDeque<(PromptId, Option<ContinueBy>)>,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
 }
@@ -330,7 +330,7 @@ impl Actor {
                     }
                     None => break Ending::Exited { after_grace: false },
                 },
-                Ok(()) = updates.changed(), if self.drain_on_update => self.drain().await,
+                Ok(()) = updates.changed(), if self.drain_on_update => self.retry_after_update().await,
                 () = until(self.status.deadline()) => self.silence_expired(),
                 () = until(self.activity.deadline) => self.publish_activity(),
                 () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
@@ -435,7 +435,7 @@ impl Actor {
                     .first_queued_id()
                     .filter(|_| self.stop_hold.winding_down());
                 match waiting {
-                    Some(id) => self.send_queued_after_run(id),
+                    Some(id) => self.send_queued_after_run(id, None),
                     None => self.drain().await,
                 }
             }

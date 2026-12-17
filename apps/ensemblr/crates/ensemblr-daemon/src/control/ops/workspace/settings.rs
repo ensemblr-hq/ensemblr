@@ -211,7 +211,9 @@ fn settings_failed(failure: &Failure) -> Envelope {
 /// `checkPlanModeTool`: whether `tool` (with `command`, for a shell tool)
 /// would pass the gate for the caller now: Plan Mode, the Permission
 /// mode's classifier, AFK and the compute queue, in the gate's order. It
-/// fails closed: a caller whose moment can't be read is refused.
+/// fails closed: a caller whose moment can't be read is refused. A user's
+/// Stop is the Session actor's state, which this doesn't read, so while one
+/// holds it can allow a call the gate refuses (ADR 0247).
 pub(super) fn check_plan_mode_tool(
     shared: &Shared,
     origin: &Origin,

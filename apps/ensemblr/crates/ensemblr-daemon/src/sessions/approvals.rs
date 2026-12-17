@@ -646,20 +646,18 @@ impl Actor {
         else {
             return Err(unknown());
         };
-        let verdict = match answer {
+        let refused = match answer {
             ApprovalAnswer::Deny => None,
             ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => {
-                Some(self.judge(&held, Some(self.out.mode())))
+                match self.judge(&held, Some(self.out.mode())) {
+                    Verdict::Refuse(refusal) => Some(refusal),
+                    Verdict::Stopped => Some(Refusal {
+                        code: RefuseReason::Unreachable,
+                        message: STOPPED.to_owned(),
+                    }),
+                    Verdict::Pass | Verdict::AskFirst { .. } | Verdict::SubmitPlan { .. } => None,
+                }
             }
-        };
-        if verdict == Some(Verdict::Stopped) {
-            self.settle(&id, PermissionDecision::deny(STOPPED)).await?;
-            self.publish_gate();
-            return Ok(());
-        }
-        let refused = match verdict {
-            Some(Verdict::Refuse(refusal)) => Some(refusal),
-            _ => None,
         };
         if refused.is_none() {
             match kept(&key, hook_deadline.is_some(), answer) {

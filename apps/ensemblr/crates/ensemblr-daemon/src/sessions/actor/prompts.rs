@@ -73,7 +73,7 @@ impl Actor {
             }
             Disposition::Refuse => Disposition::Refuse,
             _ if self.stop_hold.winding_down() => {
-                return self.send_after_run(&message, prompt_id);
+                return self.send_after_run(&message, prompt_id, continued_by);
             }
             disposition => disposition,
         };
@@ -104,16 +104,18 @@ impl Actor {
             .updates
             .admit_prompt()
             .ok_or(Failure::UpdateInProgress)?;
-        self.send_claimed(prompt_id, &admitted).await
+        self.send_claimed(prompt_id, None, &admitted).await
     }
 
-    /// Sends the current text of `prompt_id` under its existing `admission`.
+    /// Sends the current text of `prompt_id` under its existing `admission`,
+    /// as the automatic continue `continued_by` armed when it is one.
     /// A blank message (Approve with no draft) records no prompt, so it
     /// leaves the queue once its turn starts rather than when the timeline
     /// has it, which would never come and would start it again.
-    async fn send_claimed(
+    pub(super) async fn send_claimed(
         &mut self,
         prompt_id: PromptId,
+        continued_by: Option<ContinueBy>,
         admission: &PromptAdmission,
     ) -> Result<Disposition, Failure> {
         let shared = Arc::clone(&self.out.shared);
@@ -130,7 +132,7 @@ impl Actor {
         }
         self.out.disarm_reset();
         if self.stop_hold.winding_down() {
-            self.send_queued_after_run(prompt_id);
+            self.send_queued_after_run(prompt_id, continued_by);
             return Ok(Disposition::Queue);
         }
         if let Some(result) = self
@@ -157,7 +159,7 @@ impl Actor {
         }
         let blank = message.is_blank();
         let result = self
-            .start_turn(message, Some(prompt_id), None, Some(admission))
+            .start_turn(message, Some(prompt_id), continued_by, Some(admission))
             .await
             .map(|()| Disposition::Start);
         if blank && result.is_ok() {
@@ -503,7 +505,7 @@ impl Actor {
             prompt = self.first_queued_id();
         }
         while let Some(id) = prompt {
-            let result = self.send_claimed(id, &admitted).await;
+            let result = self.send_claimed(id, None, &admitted).await;
             if matches!(result, Err(Failure::UpdateInProgress)) {
                 self.drain_on_update = true;
             }

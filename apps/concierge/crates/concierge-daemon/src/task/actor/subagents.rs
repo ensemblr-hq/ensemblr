@@ -392,8 +392,9 @@ impl Actor {
 
     /// The Subagents in `ended` ended: what they asked the user goes, and
     /// clients hear it. Once none runs, messages held while the user
-    /// stopped them go to Claude, and a `claude` waiting to move to the
-    /// Task's model can, once nothing else holds it.
+    /// stopped them go to Claude, unless a stopped run is still ending, whose
+    /// Result delivers them. A `claude` waiting to move to the Task's model
+    /// can, once nothing else holds it.
     async fn subagents_ended(&mut self, ended: &[Running]) {
         let ids: Vec<&str> = ended
             .iter()
@@ -404,7 +405,10 @@ impl Actor {
         if !self.subagents.running.is_empty() {
             return;
         }
-        if self.subagents.stop_by.take().is_some() && self.turn.stop_by.is_none() {
+        if self.subagents.stop_by.take().is_some()
+            && self.turn.stop_by.is_none()
+            && !self.stop_hold.winding_down()
+        {
             let held = mem::take(&mut self.turn.held);
             self.deliver_held(held).await;
         }
