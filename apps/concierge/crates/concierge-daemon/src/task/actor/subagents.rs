@@ -310,7 +310,7 @@ impl Actor {
             }])
             .await;
         }
-        if running.parent.is_none() && self.subagents.stop_by.is_none() {
+        if running.parent.is_none() && self.subagents.stop_by.is_none() && !self.stop_hold.holds() {
             self.subagents.report_due(self.turn.started);
         }
         let ended = self.subagents.ended(&running.call);
@@ -318,17 +318,23 @@ impl Actor {
     }
 
     /// Stops every running Subagent the user asked to stop. While a turn
-    /// runs, interrupting it stops them all; otherwise each is stopped by
-    /// itself. Claude Code reports each one stopped; those that haven't
-    /// ended within [`WIND_DOWN`] stop with the Task's `claude`.
+    /// runs, interrupting it stops them all, unless the Harness leaves them
+    /// running; otherwise each is stopped by itself. A Harness that can't
+    /// stop one Subagent stops them all with the turn, whose end closes their
+    /// calls (ADR 0087). Claude Code reports each one
+    /// stopped; those that haven't ended within [`WIND_DOWN`] stop with the Task's `claude`. One that
+    /// refuses the request may have ended on its own a moment ago.
     pub(super) async fn stop_subagents(&mut self) {
         if self.subagents.running.is_empty() {
             return;
         }
         let deadline = Instant::now() + WIND_DOWN;
-        // A Harness that can't stop one Subagent stops them all with the
-        // turn, whose end closes their calls (ADR 0087).
-        let ids = if self.turn.is_running() || !self.task.harness().stops_one_subagent() {
+        let spared = matches!(
+            &self.session,
+            Slot::Running(session) if session.capabilities().interrupt_spares_background
+        );
+        let covered = self.turn.is_running() && !spared;
+        let ids = if covered || !self.task.harness().stops_one_subagent() {
             Vec::new()
         } else {
             self.subagents.ids()
@@ -337,7 +343,6 @@ impl Actor {
             for id in ids {
                 match timeout_at(deadline, session.stop_background(&id)).await {
                     Ok(Ok(())) => {}
-                    // It may have ended on its own a moment ago.
                     Ok(Err(error)) => {
                         tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't stop a Subagent");
                     }
@@ -387,8 +392,9 @@ impl Actor {
 
     /// The Subagents in `ended` ended: what they asked the user goes, and
     /// clients hear it. Once none runs, messages held while the user
-    /// stopped them go to Claude, and a `claude` waiting to move to the
-    /// Task's model can, once nothing else holds it.
+    /// stopped them go to Claude, unless a stopped run is still ending, whose
+    /// Result delivers them. A `claude` waiting to move to the Task's model
+    /// can, once nothing else holds it.
     async fn subagents_ended(&mut self, ended: &[Running]) {
         let ids: Vec<&str> = ended
             .iter()
@@ -399,7 +405,10 @@ impl Actor {
         if !self.subagents.running.is_empty() {
             return;
         }
-        if self.subagents.stop_by.take().is_some() && self.turn.stop_by.is_none() {
+        if self.subagents.stop_by.take().is_some()
+            && self.turn.stop_by.is_none()
+            && !self.stop_hold.winding_down()
+        {
             let held = mem::take(&mut self.turn.held);
             self.deliver_held(held).await;
         }

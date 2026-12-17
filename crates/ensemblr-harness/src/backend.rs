@@ -94,8 +94,11 @@ pub trait Session: Send + Sized {
     }
 
     /// Stops the turn in progress. Its [`Event::Result`] still arrives.
-    /// Claude Code stops every Subagent and every shell command it runs in
-    /// the background along with it.
+    /// Claude Code stops the Subagents and background shell commands along
+    /// with it, except where the Session asked to stop them one by one
+    /// ([`SessionCapabilities::interrupt_spares_background`]). The Harness
+    /// may still start a run by itself for work it already holds;
+    /// [`StopHold`](crate::StopHold) stops those.
     fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Stops one piece of work Claude Code runs beside the conversation,

@@ -71,6 +71,10 @@ impl Actor {
             {
                 Disposition::Queue
             }
+            Disposition::Refuse => Disposition::Refuse,
+            _ if self.stop_hold.winding_down() => {
+                return self.send_after_run(&message, prompt_id, continued_by);
+            }
             disposition => disposition,
         };
         match disposition {
@@ -100,16 +104,18 @@ impl Actor {
             .updates
             .admit_prompt()
             .ok_or(Failure::UpdateInProgress)?;
-        self.send_claimed(prompt_id, &admitted).await
+        self.send_claimed(prompt_id, None, &admitted).await
     }
 
-    /// Sends the current text of `prompt_id` under its existing `admission`.
+    /// Sends the current text of `prompt_id` under its existing `admission`,
+    /// as the automatic continue `continued_by` armed when it is one.
     /// A blank message (Approve with no draft) records no prompt, so it
     /// leaves the queue once its turn starts rather than when the timeline
     /// has it, which would never come and would start it again.
-    async fn send_claimed(
+    pub(super) async fn send_claimed(
         &mut self,
         prompt_id: PromptId,
+        continued_by: Option<ContinueBy>,
         admission: &PromptAdmission,
     ) -> Result<Disposition, Failure> {
         let shared = Arc::clone(&self.out.shared);
@@ -125,6 +131,10 @@ impl Actor {
             return Ok(Disposition::Start);
         }
         self.out.disarm_reset();
+        if self.stop_hold.winding_down() {
+            self.send_queued_after_run(prompt_id, continued_by);
+            return Ok(Disposition::Queue);
+        }
         if let Some(result) = self
             .composer_goal(&message, Some(prompt_id), admission)
             .await
@@ -149,7 +159,7 @@ impl Actor {
         }
         let blank = message.is_blank();
         let result = self
-            .start_turn(message, Some(prompt_id), None, Some(admission))
+            .start_turn(message, Some(prompt_id), continued_by, Some(admission))
             .await
             .map(|()| Disposition::Start);
         if blank && result.is_ok() {
@@ -292,6 +302,9 @@ impl Actor {
             ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
+        if sent.is_ok() {
+            self.stop_hold.release();
+        }
         if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id);
         }
@@ -415,6 +428,7 @@ impl Actor {
             tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
             return Err(self.live_request_failed(&error));
         }
+        self.stop_hold.release();
         self.out.unkept.push(self.out.seq);
         conversation::steered(&self.out.shared, self.out.id);
         Ok(Disposition::Steer)
@@ -426,7 +440,7 @@ impl Actor {
     /// A Harness that can't take it now gets it at the next turn the same
     /// way.
     pub(super) async fn brief(&mut self, text: &str) {
-        if !self.out.turn_open {
+        if !self.out.turn_open || self.stop_hold.winding_down() {
             return;
         }
         let text = ensemblr_policy::brief::compose_turn(Some(text), "");
@@ -491,7 +505,7 @@ impl Actor {
             prompt = self.first_queued_id();
         }
         while let Some(id) = prompt {
-            let result = self.send_claimed(id, &admitted).await;
+            let result = self.send_claimed(id, None, &admitted).await;
             if matches!(result, Err(Failure::UpdateInProgress)) {
                 self.drain_on_update = true;
             }
@@ -503,7 +517,7 @@ impl Actor {
     }
 
     /// Returns the first unparked row's id, once its id has been saved.
-    fn first_queued_id(&self) -> Option<PromptId> {
+    pub(super) fn first_queued_id(&self) -> Option<PromptId> {
         self.out
             .feed
             .detail()

@@ -13,6 +13,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, Response, SessionState};
 use tokio::sync::oneshot;
+use tokio::task::JoinSet;
 
 use super::actor::Command;
 use super::followup;
@@ -21,28 +22,48 @@ use crate::workspaces;
 
 /// `InterruptSession`: stops the turn and holds the queue. A Session that
 /// isn't running has no turn to stop. Every sub-agent below it, from
-/// persisted lineage, is stopped too (phase 12's §3.6): collected even
-/// when its own stop fails, so nothing is left running that nobody can
-/// steer or read.
+/// persisted lineage, is stopped too (phase 12's §3.6), all at once, so one
+/// that is slow to answer holds none of the others up. A sub-agent that
+/// can't be stopped is only logged: the user's Session is what they stopped.
+/// One whose Harness went away meanwhile has nothing left to stop.
+///
+/// # Errors
+///
+/// What stopping `session` fails with.
 pub(super) async fn interrupt(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<Response, Failure> {
-    let stopped = stop_turn(shared, session).await;
+    let mut children = JoinSet::new();
     for child in super::descendants(shared, session) {
-        if shared.sessions.commands(child).is_none() {
-            continue;
-        }
-        if let Err(failure) = stop_turn(shared, child).await {
-            tracing::warn!(%session, %child, ?failure, "couldn't stop a sub-agent of a stopped Session");
+        let shared = Arc::clone(shared);
+        children.spawn(async move { (child, stop_turn(&shared, child, false).await) });
+    }
+    let stopped = stop_turn(shared, session, true).await;
+    for (child, result) in children.join_all().await {
+        match result {
+            Ok(()) | Err(Failure::SessionNotRunning { .. }) => {}
+            Err(failure) => {
+                tracing::warn!(%session, %child, ?failure, "couldn't stop a sub-agent of a stopped Session");
+            }
         }
     }
     stopped.map(|()| Response::Done)
 }
 
-/// Stops `session`'s turn and holds its queue.
-async fn stop_turn(shared: &Arc<Shared>, session: SessionId) -> Result<(), Failure> {
-    if !told(shared, session, |done| Command::Interrupt { done }).await? {
+/// Stops `session`'s turn and holds its queue. One that isn't running has
+/// its queue held only when `park_idle` says so.
+///
+/// Waiting for the start lock orders this after a first message on its way:
+/// without it a Stop could reach the actor, or find none, before the message
+/// did.
+async fn stop_turn(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    park_idle: bool,
+) -> Result<(), Failure> {
+    drop(shared.sessions.reopening(session).await);
+    if !told(shared, session, |done| Command::Interrupt { done }).await? && park_idle {
         let feed = super::open_feed(shared, session)?;
         followup::set_parked(shared, Some(session), true)?;
         followup::publish(shared, &feed);

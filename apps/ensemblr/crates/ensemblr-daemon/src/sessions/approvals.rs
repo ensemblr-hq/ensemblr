@@ -37,7 +37,7 @@ use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
-    Reply, ReplyError, Session, SessionError,
+    Reply, ReplyError, STOPPED, Session, SessionError,
 };
 use ensemblr_policy::{Gate as Verdict, Refusal, reason};
 use ensemblr_protocol::{
@@ -344,28 +344,33 @@ fn root_worktree(shared: &Shared, workspace: WorkspaceId, session: SessionId) ->
 impl Actor {
     /// A permission request: the gate first, then answered at once,
     /// refused, or held for the user, as the Workspace's mode says.
+    ///
+    /// A call the hook already asked about, and the user allowed, isn't
+    /// asked again. The control layer judges its own tools (phase 12), so
+    /// asking here would ask twice. Under Read only the gate classified the
+    /// call, and one that passed did so as a read (ADR 0109 over phase 6's
+    /// table, Q22).
     pub(super) async fn permission(&mut self, request: PermissionRequest) {
         let parent_call = self.parent_call(&request);
         let mode = self.out.mode();
         match self.judge(&request, Some(mode)) {
             Verdict::Pass => {}
             Verdict::Refuse(refusal) => return self.refuse(request, refusal, parent_call).await,
+            Verdict::Stopped => {
+                let decision = PermissionDecision::deny(STOPPED);
+                return self.answer(&request.id, decision).await;
+            }
             Verdict::SubmitPlan { title, plan } => {
                 return self.submit_plan(request, title, plan, parent_call).await;
             }
-            // Asked once: the hook asked already, and the user said yes.
             Verdict::AskFirst { .. } if self.gate.approved_first(&request) => {
                 return self.answer(&request.id, PermissionDecision::allow()).await;
             }
             Verdict::AskFirst { .. } => return self.ask_first(request, parent_call, None).await,
         }
-        // The control layer judges its own tools (phase 12): asking here
-        // too would ask twice.
         if self.controls(&request.tool_name) {
             return self.answer(&request.id, PermissionDecision::allow()).await;
         }
-        // Under Read only the gate classified the call, and it passed as a
-        // read (ADR 0109 over phase 6's table, Q22).
         let class = if mode == PermissionMode::ReadOnly {
             ToolClass::Read
         } else {
@@ -395,8 +400,6 @@ impl Actor {
             Decision::Allow => {
                 self.answer(&request.id, PermissionDecision::allow()).await;
             }
-            // AFK approves only what Approval required would ask about, and
-            // refuses what needs the user's own confirmation.
             Decision::Ask(AskReason::ApprovalRequired) if self.gate.afk() => {
                 self.answer(&request.id, PermissionDecision::allow()).await;
             }
@@ -522,6 +525,11 @@ impl Actor {
     /// Publishes `request` for the user, or sends the model the AFK refusal
     /// when the user is away (D10).
     pub(super) async fn question(&mut self, request: QuestionRequest) {
+        if self.stop_hold.refuses(None) {
+            let refused = request.refuse(STOPPED);
+            self.answer(&request.id, refused).await;
+            return;
+        }
         if self.gate.afk() {
             let refused = request.refuse(reason::AFK_QUESTION);
             self.answer(&request.id, refused).await;
@@ -556,6 +564,30 @@ impl Actor {
             self.withdraw_entry(request.as_str()).await;
             self.publish_gate();
         }
+    }
+
+    /// The user stopped the turn: what its main thread waits on the user
+    /// for is refused and withdrawn, so no late answer reaches it. A
+    /// Subagent's request stays.
+    pub(super) async fn refuse_waiting(&mut self) {
+        let waiting: Vec<(PermissionRequestId, PermissionDecision)> = self
+            .gate
+            .pending
+            .iter()
+            .filter_map(|pending| match pending {
+                Pending::Approval {
+                    id, agent: None, ..
+                } => Some((id.clone(), PermissionDecision::deny(STOPPED))),
+                Pending::Question { request, .. } => {
+                    Some((request.id.clone(), request.refuse(STOPPED)))
+                }
+                Pending::Approval { agent: Some(_), .. } | Pending::Asked { .. } => None,
+            })
+            .collect();
+        for (id, decision) in waiting {
+            self.answer(&id, decision).await;
+        }
+        self.turn_over().await;
     }
 
     /// The turn ended: what its main thread asked dies with it. A
@@ -619,6 +651,10 @@ impl Actor {
             ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => {
                 match self.judge(&held, Some(self.out.mode())) {
                     Verdict::Refuse(refusal) => Some(refusal),
+                    Verdict::Stopped => Some(Refusal {
+                        code: RefuseReason::Unreachable,
+                        message: STOPPED.to_owned(),
+                    }),
                     Verdict::Pass | Verdict::AskFirst { .. } | Verdict::SubmitPlan { .. } => None,
                 }
             }

@@ -24,8 +24,16 @@ pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
     /// there. What it starts with is read from the store as it starts, so a
-    /// Folder attached to the Task's Project a moment ago is in it.
+    /// Folder attached to the Task's Project a moment ago is in it. A new
+    /// process has no Stop to hold.
+    ///
+    /// The launch lets go of the daemon's state before the Harness starts,
+    /// since the store's thread ends with its last handle and a slow start
+    /// shouldn't hold it up. A `claude` that doesn't start drops its
+    /// sandbox, and one the actor stopped waiting for ends as its session is
+    /// dropped.
     pub(super) async fn start_session(&mut self) {
+        self.stop_hold.reset();
         let harness = self.task.harness();
         let Some(backend) = self.shared.harness_backend(harness) else {
             self.start_failed(format!("Install {harness}, then restart Concierge."))
@@ -43,11 +51,8 @@ impl Actor {
         let (sender, receiver) = oneshot::channel();
         let task = tokio::spawn(async move {
             let launch = launch::launch(&shared, &task).await;
-            // The store's thread ends with its last handle; a slow start
-            // shouldn't hold it up.
             drop(shared);
             let started = match launch {
-                // A `claude` that doesn't start drops its sandbox here.
                 Ok(Launch {
                     settings,
                     sandbox,
@@ -71,7 +76,6 @@ impl Actor {
                     }),
                 Err(message) => Err(message),
             };
-            // If the actor stopped waiting, dropping the session ends it.
             let _gone = sender.send(started);
         });
         self.stale = Stale::default();
@@ -260,6 +264,7 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
+                self.stop_hold.release();
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
                 }
@@ -305,6 +310,7 @@ impl Actor {
         self.ensemblr = None;
         self.refused.clear();
         self.stale.widened.clear();
+        self.stop_hold.reset();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts().await;
         self.forget_subagents();
@@ -397,17 +403,6 @@ impl Actor {
         self.session_stopped().await;
     }
 
-    /// The interrupted turn's deadline passed. What `claude` already said
-    /// is read first, since the turn may have ended in it; if it hasn't,
-    /// `claude` is stopped.
-    pub(super) async fn stop_overdue(&mut self) {
-        self.read_what_was_said(|actor| actor.turn.stop_by.is_some())
-            .await;
-        if self.turn.stop_by.is_some() {
-            self.force_stop().await;
-        }
-    }
-
     /// Takes in what `claude` has already said, without waiting for more,
     /// for as long as `pending` holds.
     pub(super) async fn read_what_was_said(&mut self, pending: fn(&Self) -> bool) {
@@ -450,7 +445,8 @@ impl Actor {
     /// What follows stopping the Task's `claude`: the turn it was on ends
     /// as interrupted, with the messages waiting for it, and what that
     /// `claude` ran in goes. Messages held after an interrupt stay, so the
-    /// Task keeps working for them.
+    /// Task keeps working for them. The calls it left open read as stopped,
+    /// as their turn does, and a process that is gone has no Stop to hold.
     async fn session_stopped(&mut self) {
         let working = self.is_working();
         self.queued.clear();
@@ -460,7 +456,6 @@ impl Actor {
         };
         self.withdraw_prompts().await;
         self.forget_subagents();
-        // The calls it left open read as stopped, as their turn does.
         self.open_calls.clear();
         self.refused.clear();
         if working {
@@ -473,6 +468,7 @@ impl Actor {
         self.computer_use = None;
         self.ensemblr = None;
         self.stale.widened.clear();
+        self.stop_hold.reset();
         self.settle_status();
     }
 

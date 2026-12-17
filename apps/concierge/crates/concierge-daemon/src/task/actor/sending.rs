@@ -167,15 +167,27 @@ impl Actor {
         self.refuse_removed()
     }
 
-    /// Records the message and hands it to `claude`, starting one if none
+    /// Records `message` and hands it to `claude`, starting one if none
     /// runs. The turn it starts is claimed.
+    ///
+    /// What this `claude` starts with may have changed since it started, or
+    /// it may be on another model than the Task's; the next one starts
+    /// right, though a turn still running keeps what it has. A token
+    /// Ensemblr rejected while the message was recorded gets no new turn
+    /// either. The first line titles the Task until Claude Code's own title
+    /// for it arrives (ADR 0028).
+    ///
+    /// Written while a stopped run is still ending, or while Subagents are
+    /// still stopping, the message would end with that run or with the
+    /// `claude` stopped for not ending it, so it is held until then.
+    ///
+    /// # Errors
+    ///
+    /// Returns what recording the message fails with.
     pub(super) async fn start_message(&mut self, message: &Outgoing) -> Result<(), Failure> {
         let text = message.text.clone();
         let attachments = message.attachments.as_slice();
         self.ensemblr_lease_expired();
-        // What this `claude` starts with changed since it started, or it
-        // may be on another model than the Task's; the next one starts
-        // right. For the former, a turn still running keeps the one it has.
         if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
@@ -192,8 +204,6 @@ impl Actor {
             }
             .into(),
         ];
-        // The first line titles the Task until Claude Code's own title for
-        // it arrives (ADR 0028).
         let wants_title = self.title.is_none() && matches!(self.titling, Titling::Settled);
         let description = wants_title
             .then(|| super::commands::describe_first(&text, attachments))
@@ -207,18 +217,16 @@ impl Actor {
             self.titling = Titling::Wanted(description);
         }
 
-        // Renewal can have answered while the message was recorded. Do not
-        // hand a new turn to a Harness whose Task token Ensemblr rejected.
         self.ensemblr_lease_expired();
         if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
-        // Written now, it would end with the interrupted turn, or with the
-        // `claude` stopped for not ending it or for Subagents that don't
-        // stop.
-        if self.turn.stop_by.is_some() || self.subagents.stop_by.is_some() {
+        if self.turn.stop_by.is_some()
+            || self.subagents.stop_by.is_some()
+            || self.stop_hold.winding_down()
+        {
             self.turn.held.push(text);
             self.settle_status();
             return Ok(());

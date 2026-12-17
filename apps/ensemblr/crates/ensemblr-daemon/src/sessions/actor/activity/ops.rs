@@ -307,7 +307,11 @@ impl Actor {
             }
             return Err(error);
         }
+        let speaks = checks_mode(&change);
         let result = self.session.change_goal(change).await;
+        if speaks && result.is_ok() {
+            self.stop_hold.release();
+        }
         self.out
             .settle_prompt(pending, result.as_ref().err())
             .await?;

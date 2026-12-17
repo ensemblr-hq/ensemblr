@@ -169,7 +169,7 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 `/invoke` only. The blocks Ensemblr puts at the start of the Session's next turn: `{rolePlaybook, upkeep, planRefinement, afkDirective, issueDirective, language}`, each null when it has nothing to say.
 
 ## checkPlanModeTool
-`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the same verdict its permission request gets.
+`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the verdict its permission request gets. It doesn't see a user's Stop: while one holds, the gate refuses the Session's calls though this answers that they pass.
 
 ## reportToolInventory
 `/invoke` only. The names of every tool the Session holds (`tools`), so Ensemblr shows them and spells its control tools as the Session does. Answers `{}`.

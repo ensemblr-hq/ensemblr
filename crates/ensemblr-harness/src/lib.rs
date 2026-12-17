@@ -57,6 +57,7 @@ mod probe;
 mod process;
 mod question;
 mod settings;
+mod stop_hold;
 mod translate;
 mod version;
 
@@ -107,5 +108,6 @@ pub use settings::{
     PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
     apply_environment,
 };
+pub use stop_hold::{STOPPED, StopHold, StopStep};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};
 pub use version::{CliVersion, ParseVersionError};

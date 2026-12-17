@@ -12,7 +12,8 @@ use std::fs;
 use std::time::Duration;
 
 use concierge_client::{
-    Author, Client, Entry, EntryKind, TaskStatus, TaskSubscription, TurnOutcome, Update,
+    Author, Client, Entry, EntryKind, PermissionAnswer, TaskStatus, TaskSubscription, TurnOutcome,
+    Update,
 };
 use concierge_core::{ApprovalMode, TaskId};
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
@@ -630,6 +631,151 @@ async fn a_message_sent_after_a_stop_reaches_the_next_claude_when_the_stopped_on
     assert_eq!(written(&harness, "are you there?"), 1);
     let history = client.history(task.id, None, 100).await.unwrap().entries;
     assert!(answered(&history));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_drops_an_unread_message_even_when_the_turn_completes_and_stops_what_claude_runs_after()
+ {
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}<!\n<\n{ACKNOWLEDGES}{COMPLETES}\
+         > {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
+         <\n{ACKNOWLEDGES}{COMPLETES}{REPLY}"
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
+
+    client.interrupt(task.id).await.unwrap();
+    updates_until(&mut subscription, interrupted).await;
+    updates_until(&mut subscription, is_idle).await;
+    interrupted_again(&harness).await;
+    let after = send_and_finish(&client, &mut subscription, task.id, "third").await;
+
+    assert_eq!(
+        after
+            .iter()
+            .filter(|update| matches!(update, Update::TurnFinished { .. }))
+            .collect::<Vec<_>>(),
+        [&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }],
+        "{after:?}"
+    );
+    assert_eq!(written(&harness, "second"), 1);
+}
+
+/// Waits until `claude` has been written its second interrupt, the one for a
+/// run it started by itself.
+async fn interrupted_again(harness: &Harness) {
+    let deadline = Instant::now() + PATIENCE;
+    while interrupts(harness) < 2 {
+        assert!(Instant::now() < deadline, "{:#?}", harness.stdin());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Claude Code ends a turn it was interrupted in.
+const STOPPED_TURN: &str = r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_an_unasked_run_ends_is_written_once_it_has() {
+    let directory = tempfile::tempdir().unwrap();
+    let gate = directory.path().join("open");
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}{STOPPED_TURN}\
+         > {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
+         <\n{ACKNOWLEDGES}\
+         run (while [ ! -e '{gate}' ]; do sleep 0.05; done; \
+         printf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"session_id\":\"s\"}}') &\n\
+         <\n> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m2\",\"content\":[{{\"type\":\"text\",\"text\":\"Second\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{COMPLETES}",
+        gate = gate.display()
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    client.interrupt(task.id).await.unwrap();
+    updates_until(&mut subscription, interrupted).await;
+    interrupted_again(&harness).await;
+
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(written(&harness, "second"), 0);
+    fs::write(&gate, "").unwrap();
+    let after = updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(
+        after.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{after:?}"
+    );
+    assert_eq!(written(&harness, "second"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_request_waiting_at_a_stop_cant_be_allowed_afterwards() {
+    let directory = tempfile::tempdir().unwrap();
+    let gate = directory.path().join("open");
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}\
+         > {{\"type\":\"control_request\",\"request_id\":\"perm-1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Write\",\"input\":{{\"file_path\":\"/tmp/made.txt\",\"content\":\"made\"}},\"tool_use_id\":\"toolu_w\"}}}}\n\
+         <\n{ACKNOWLEDGES}<\nrun while [ ! -e '{gate}' ]; do sleep 0.05; done\n{STOPPED_TURN}",
+        gate = gate.display()
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Make a file", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+    client.interrupt(task.id).await.unwrap();
+
+    let allowed = client
+        .answer_permission(task.id, "perm-1", PermissionAnswer::Allow)
+        .await;
+    fs::write(&gate, "").unwrap();
+    updates_until(&mut subscription, interrupted).await;
+
+    assert!(allowed.is_err(), "{allowed:?}");
+    let behaviours: Vec<String> = harness
+        .stdin()
+        .iter()
+        .filter(|line| line["response"]["request_id"] == "perm-1")
+        .map(|line| line["response"]["response"]["behavior"].to_string())
+        .collect();
+    assert_eq!(behaviours, ["\"deny\""]);
+}
+
+/// How many interrupts the daemon has written to `claude`.
+fn interrupts(harness: &Harness) -> usize {
+    harness
+        .stdin()
+        .iter()
+        .filter(|line| line["request"]["subtype"] == "interrupt")
+        .count()
 }
 
 /// Kills the `claude` that plays it first, and only that one.

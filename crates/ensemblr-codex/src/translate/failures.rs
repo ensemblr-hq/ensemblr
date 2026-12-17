@@ -82,7 +82,7 @@ impl Translator {
         };
         if Some(id) == self.turn.id() {
             self.emit_turn_result(status, turn, out);
-            self.after_turn(status == "interrupted", out);
+            self.after_turn(out);
         }
     }
 

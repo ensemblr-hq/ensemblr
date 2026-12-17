@@ -13,6 +13,8 @@ mod support;
 
 #[path = "sessions_activity/codex_mcp.rs"]
 mod codex_mcp;
+#[path = "sessions_activity/stop_holds.rs"]
+mod stop_holds;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

@@ -648,7 +648,7 @@ No arguments.
 
 ### `checkPlanModeTool`
 
-`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the same verdict its permission request gets.
+`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the verdict its permission request gets. It doesn't see a user's Stop: while one holds, the gate refuses the Session's calls though this answers that they pass.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

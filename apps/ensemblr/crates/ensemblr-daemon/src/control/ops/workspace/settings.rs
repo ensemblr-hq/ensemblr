@@ -12,6 +12,7 @@ use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::patch::{ConfigChange, validate};
 use ensemblr_core::config::spec::{AgentAccess, SettingId};
+use ensemblr_harness::STOPPED;
 use ensemblr_policy::{Call, Gate, Moment, Refusal, reason};
 use ensemblr_protocol::Failure;
 use ensemblr_protocol::settings::SettingsFailure;
@@ -210,7 +211,9 @@ fn settings_failed(failure: &Failure) -> Envelope {
 /// `checkPlanModeTool`: whether `tool` (with `command`, for a shell tool)
 /// would pass the gate for the caller now: Plan Mode, the Permission
 /// mode's classifier, AFK and the compute queue, in the gate's order. It
-/// fails closed: a caller whose moment can't be read is refused.
+/// fails closed: a caller whose moment can't be read is refused. A user's
+/// Stop is the Session actor's state, which this doesn't read, so while one
+/// holds it can allow a call the gate refuses (ADR 0247).
 pub(super) fn check_plan_mode_tool(
     shared: &Shared,
     origin: &Origin,
@@ -234,6 +237,7 @@ pub(super) fn check_plan_mode_tool(
             || Gate::Refuse(Refusal::unreachable()),
             |facts| {
                 let moment = Moment {
+                    stopped: false,
                     plan: facts.modes.plan,
                     afk: facts.modes.afk,
                     mode: facts.mode,
@@ -265,6 +269,10 @@ pub(super) fn check_plan_mode_tool(
             "allowed": false,
             "reason": refusal.message,
         }),
+        Gate::Stopped => json!({
+            "allowed": false,
+            "reason": STOPPED,
+        }),
         Gate::AskFirst { server } => json!({
             "allowed": true,
             "reason": format!("The user set `{server}` to Ask first, so they approve each call."),
@@ -290,6 +298,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
     };
     let queue = shared.state.user_config().policy.compute_queue;
     let moment = Moment {
+        stopped: false,
         plan: false,
         afk: false,
         mode,

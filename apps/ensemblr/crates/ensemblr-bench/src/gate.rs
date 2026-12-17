@@ -67,8 +67,11 @@ pub(crate) fn measure() -> Measure {
     Measure::new(Budget::GateP99, crate::stats::float(p99) / 1e6)
 }
 
+/// A root Claude Code Session's moment with Plan Mode `plan`, AFK `afk` and
+/// the Permission mode `mode`.
 fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment<'static> {
     Moment {
+        stopped: false,
         plan,
         afk,
         mode,

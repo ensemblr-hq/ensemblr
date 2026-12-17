@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, Grants};
+use concierge_core::{AccessLevel, Grants, Harness};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TurnOutcome,
@@ -77,13 +77,29 @@ impl Actor {
         }
     }
 
+    /// Stops what the Task is doing, and keeps the Stop in force until the
+    /// next message (ADR 0247). Answers `Ok` when there is nothing to stop.
+    ///
+    /// A Stop doesn't start the next turn with a message from Ensemblr
+    /// (ADR 0124). A turn still being prepared never starts, and its
+    /// messages aren't sent. Stopping a Task that only waits for another
+    /// Machine's turn drops what it holds (ADR 0077). A consent question or
+    /// a Computer use session ends now, not when Claude's turn finally does.
+    /// What the turn waits on the user for is refused once Claude takes the
+    /// interrupt. Subagents go on after Claude's turn ends, so they are
+    /// stopped one by one, whether a turn runs or not, and only after the
+    /// turn's own interrupt, which a slow answer about one of them mustn't
+    /// delay.
+    ///
+    /// A `claude` that takes the interrupt and doesn't end its turn by the
+    /// deadline is stopped: Claude Code takes an interrupt even when it runs
+    /// no turn, as after a local slash command, and then no result follows.
+    /// While the Harness is still starting nothing has reached it, so what
+    /// waited for it is dropped.
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
-        // A stop doesn't start the next turn with a message from Ensemblr
-        // (ADR 0124).
         self.drop_held_bridge().await;
-        // A turn that is still being prepared never starts, and its
-        // messages aren't sent.
         if self.preparing.is_some() {
+            self.stop_hold.arm(false, false);
             self.cancel_preparing(Failure::new(
                 FailureKind::Internal,
                 "The message wasn't sent: the turn was stopped before it started.",
@@ -91,8 +107,6 @@ impl Actor {
             .await;
             return Ok(());
         }
-        // Stopping a Task that only waits for another Machine's turn drops
-        // what it holds (ADR 0077).
         if !self.has_turn() && !self.held_remote.is_empty() {
             self.drop_held().await;
             return Ok(());
@@ -100,26 +114,22 @@ impl Actor {
         if !self.is_working() {
             return Ok(());
         }
-        // A consent question or a session ends now, not when Claude's turn
-        // finally does.
         self.shared.computer_use.interrupted(self.task.id());
-        // Subagents go on after Claude's turn ends, so they are stopped
-        // one by one, whether a turn runs or not.
-        self.stop_subagents().await;
         if !self.has_turn() {
+            self.stop_hold.arm(false, false);
+            self.stop_subagents().await;
             return Ok(());
         }
+        let unstarted = !self.turn.started && self.task.harness() == Harness::ClaudeCode;
         match &mut self.session {
             Slot::Running(session) => {
+                self.stop_hold.arm(true, unstarted);
                 self.turn.interrupting = true;
                 match timeout(WIND_DOWN, session.interrupt()).await {
-                    // Claude took it; if the turn hasn't ended by the
-                    // deadline, `claude` is stopped. Claude Code takes an
-                    // interrupt even when it runs no turn, as after a local
-                    // slash command, and then no result follows.
                     Ok(Ok(())) => {
                         let deadline = Instant::now() + WIND_DOWN;
                         self.turn.stop_by.get_or_insert(deadline);
+                        self.refuse_waiting().await;
                     }
                     Ok(Err(error)) => {
                         tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude");
@@ -132,13 +142,13 @@ impl Actor {
                 }
             }
             Slot::Starting(_) | Slot::Stopped => {
-                // Nothing reached Claude yet; drop what was waiting for it.
                 self.queued.clear();
                 self.turn = Turn::default();
                 self.finish_turn(TurnOutcome::Interrupted).await;
                 self.settle_status();
             }
         }
+        self.stop_subagents().await;
         Ok(())
     }
 

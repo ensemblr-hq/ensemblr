@@ -17,6 +17,9 @@ impl Actor {
     /// Folds a Harness event into the current Task and records its visible activity.
     /// The initial event settles readiness and acquires a lease when needed.
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
+        if self.held_by_stop(&event).await {
+            return;
+        }
         let task = self.task.id();
         match event {
             ClaudeEvent::Init(init) => {
@@ -226,7 +229,8 @@ impl Actor {
 
     /// Settles the turn from its Harness `result` and publishes its outcome.
     /// An error subtype fails the turn even when `is_error` is false.
-    /// An interrupt drops the Harness queue. Messages held for the next turn
+    /// An interrupt drops what was written before it, however the turn ends,
+    /// so none of it is sent again. Messages held for the next turn
     /// go out after the Result and Scratch files are recorded, once Subagents
     /// the user stopped have ended. Prompts from running Subagents stay open.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
@@ -249,10 +253,8 @@ impl Actor {
         self.turn.started = false;
         self.turn.interrupting = false;
         self.turn.stop_by = None;
-        if interrupted && result.is_error {
-            self.turn.all_read();
-        }
         if interrupted {
+            self.turn.all_read();
             self.queued.clear();
         }
         self.withdraw_turn_prompts().await;

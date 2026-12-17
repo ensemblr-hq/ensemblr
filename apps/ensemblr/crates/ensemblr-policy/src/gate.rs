@@ -109,6 +109,9 @@ impl Spelling {
 /// from the daemon's in-memory snapshot: no I/O on the hot path.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment<'a> {
+    /// The user's Stop holds (ADR 0247): the Session's own calls are
+    /// refused.
+    pub stopped: bool,
     /// Plan Mode is on.
     pub plan: bool,
     /// AFK is on.
@@ -179,6 +182,9 @@ pub enum Gate {
     Pass,
     /// Refuse it.
     Refuse(Refusal),
+    /// The user's Stop holds: refuse it with nothing recorded and no Steer,
+    /// which would start more work.
+    Stopped,
     /// The call's Connector is set to Ask first (ADR 0145): the user
     /// approves it, whatever the Permission mode.
     AskFirst {
@@ -312,6 +318,9 @@ pub fn gate_with_display_name(
     call: &Call<'_>,
     display_name: Option<&str>,
 ) -> Gate {
+    if moment.stopped && !call.sub_agent {
+        return Gate::Stopped;
+    }
     let kind = match kind(call.tool, call.input) {
         ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
             return control_call(moment, call);

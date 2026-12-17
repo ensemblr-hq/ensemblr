@@ -6,6 +6,7 @@
 //! Session's feed. A message sent while a turn runs Steers, waits in the
 //! queue (`followup`) or is refused. It never awaits a client.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{Background, Event, QuestionRequest, Session};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -41,6 +42,7 @@ mod prompts;
 #[cfg(test)]
 mod quiet_tests;
 pub(crate) mod status;
+mod stop;
 mod usage;
 
 use self::usage::is_delta;
@@ -160,7 +162,8 @@ pub(crate) struct Spawn {
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
-/// Answers where its commands go.
+/// Answers where its commands go. It registers under the running lock, so an
+/// actor that ends at once finds itself there.
 pub(crate) fn spawn(
     shared: &Arc<Shared>,
     spawn: &Spawn,
@@ -201,12 +204,13 @@ pub(crate) fn spawn(
         out,
         gate,
         retiring: false,
+        stop_hold: StopHold::default(),
+        after_stop: VecDeque::new(),
         drain_on_update: false,
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
     let id = spawn.id;
-    // Under the lock, so an actor that ends at once finds itself there.
     let mut running = lock(&shared.sessions.running);
     let task = tokio::spawn(actor.run(received));
     running.insert(
@@ -229,6 +233,11 @@ pub(super) struct Actor {
     pub(super) gate: Gate,
     /// It lets its Harness go once no turn runs (`Command::Retire`).
     retiring: bool,
+    /// What the user's last Stop still refuses (ADR 0247).
+    pub(super) stop_hold: StopHold,
+    /// The queued prompts sent while a run the Stop ends was under way,
+    /// which go once it has ended.
+    after_stop: VecDeque<(PromptId, Option<ContinueBy>)>,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
 }
@@ -373,7 +382,7 @@ impl Actor {
             }
             Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {
-                let _gone = done.send(self.interrupt().await);
+                let _gone = done.send(self.stop().await);
             }
             Command::Approval {
                 request,
@@ -421,7 +430,15 @@ impl Actor {
             Command::MarkRead { done } => {
                 let _gone = done.send(self.out.mark_read());
             }
-            Command::Drain => self.drain().await,
+            Command::Drain => {
+                let waiting = self
+                    .first_queued_id()
+                    .filter(|_| self.stop_hold.winding_down());
+                match waiting {
+                    Some(id) => self.send_queued_after_run(id, None),
+                    None => self.drain().await,
+                }
+            }
             Command::RefreshConnectors { tries } => self.refresh_connectors(tries),
             Command::Record { entries, done } => {
                 self.record_entries(entries).await;
@@ -492,6 +509,12 @@ impl Actor {
         add(&metrics.events_in, 1);
         if is_delta(&event) {
             add(&metrics.deltas_in, 1);
+        }
+        if self.held_by_stop(&event).await {
+            if matches!(event, Event::Result(_)) {
+                self.send_deferred().await;
+            }
+            return;
         }
         self.observe_status(&event);
         self.out.refresh_failure_redactor(&event);
@@ -612,7 +635,9 @@ impl Actor {
     }
 
     /// The turn ended: requests that died with it go, and the queue's next
-    /// message starts, unless the turn failed, which holds the queue.
+    /// message starts, unless the turn failed, which holds the queue, or the
+    /// user stopped it and has sent nothing since. What the user sent while
+    /// a stopped run was ending goes first.
     /// Records the failed turn so an immediately following EOF preserves it.
     /// Conversation waits and the Child worktree row see the finish before
     /// the next queued turn. Closing or retiring stops before taking any work.
@@ -644,9 +669,13 @@ impl Actor {
             return;
         }
         if matches!(self.out.state, SessionState::Failed { .. }) {
+            self.after_stop.clear();
             self.out.park();
         } else {
-            self.drain().await;
+            self.send_deferred().await;
+            if !self.stop_hold.holds() {
+                self.drain().await;
+            }
         }
     }
 

@@ -67,6 +67,21 @@ fn turn_saying(text: &str) -> String {
     )
 }
 
+/// Claude Code takes the request just read.
+const ACKNOWLEDGED: &str = r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
+/// Reads a message, then Claude says `text` and ends the turn, with no
+/// `init` first: as it does for one it reads while a run goes on.
+fn turn_saying_after_a_message(text: &str) -> String {
+    format!(
+        r#"<
+> {{"type":"assistant","message":{{"id":"m-{text}","content":[{{"type":"text","text":"{text}"}}]}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
+> {{"type":"result","subtype":"success","is_error":false,"result":"{text}","session_id":"{{{{session_id}}}}"}}
+"#
+    )
+}
+
 /// The user's message, and the start of the turn it begins.
 const MESSAGE: &str =
     "<\n> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
@@ -313,12 +328,17 @@ async fn claude_is_started_so_that_it_forwards_what_subagents_write() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_stops_a_subagent_that_runs_after_the_turn_and_it_ends_without_a_result() {
-    // Claude Code hands Claude even a stopped Subagent's report.
+async fn stop_stops_a_subagent_that_runs_after_the_turn_and_the_run_for_its_report() {
     let scenario = one_left_running(
         &[
             ended("a1", "toolu_a", "stopped", "Slow one"),
-            turn_saying("It was stopped"),
+            r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+> {"type":"assistant","message":{"id":"m-late","content":[{"type":"text","text":"It was stopped"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#
+            .to_owned(),
         ]
         .concat(),
     );
@@ -336,12 +356,163 @@ async fn stop_stops_a_subagent_that_runs_after_the_turn_and_it_ends_without_a_re
     let updates = updates_until(&mut subscription, idle).await;
 
     assert_eq!(running(&updates), [Vec::<String>::new()]);
+    let deadline = std::time::Instant::now() + support::PATIENCE;
+    while stop_requests(&harness.stdin()).len() < 2 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:#?}",
+            harness.stdin()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(
         stop_requests(&harness.stdin()),
-        [serde_json::json!({"subtype": "stop_task", "task_id": "a1"})]
+        [
+            serde_json::json!({"subtype": "stop_task", "task_id": "a1"}),
+            serde_json::json!({"subtype": "interrupt"}),
+        ]
     );
     let entries = client.history(task.id, None, 500).await.unwrap().entries;
     assert!(result_of(&entries, "toolu_a").is_none(), "{entries:#?}");
+    assert!(
+        !format!("{entries:?}").contains("It was stopped"),
+        "{entries:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_during_a_turn_stops_the_subagents_a_newer_claude_would_leave_running() {
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        MESSAGE.to_owned(),
+        agent_call("toolu_a", "Slow one"),
+        started("a1", "toolu_a"),
+        launched("toolu_a", "a1"),
+        r#"> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"waiting"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+"#
+        .to_owned(),
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        ended("a1", "toolu_a", "stopped", "Slow one"),
+        r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#
+        .to_owned(),
+    ]
+    .concat();
+    let harness = Harness::with(&support::Fake {
+        scenario: &scenario,
+        version: Some("2.1.332"),
+        ..support::Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+
+    client.interrupt(task.id).await.unwrap();
+    let updates = updates_until(&mut subscription, idle).await;
+
+    assert_eq!(
+        stop_requests(&harness.stdin()),
+        [
+            serde_json::json!({"subtype": "interrupt"}),
+            serde_json::json!({"subtype": "stop_task", "task_id": "a1"}),
+        ]
+    );
+    assert_eq!(running(&updates), [Vec::<String>::new()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_held_for_an_unasked_run_waits_for_its_result_when_the_last_subagent_ends_first()
+{
+    let directory = tempfile::tempdir().unwrap();
+    let ended_second = directory.path().join("second");
+    let ended_run = directory.path().join("run");
+    let notification = r#"{"type":"system","subtype":"task_notification","task_id":"a2","tool_use_id":"toolu_b","status":"stopped","summary":"Slow two","session_id":"s"}"#;
+    let result =
+        r#"{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s"}"#;
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        MESSAGE.to_owned(),
+        agent_call("toolu_a", "Slow one"),
+        agent_call("toolu_b", "Slow two"),
+        started("a1", "toolu_a"),
+        started("a2", "toolu_b"),
+        launched("toolu_a", "a1"),
+        launched("toolu_b", "a2"),
+        STARTED_THEM.to_owned(),
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        ended("a1", "toolu_a", "stopped", "Slow one"),
+        r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+<
+"#
+        .to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        format!(
+            "run (while [ ! -e '{}' ]; do sleep 0.05; done; printf '%s\\n' '{notification}'; \
+             while [ ! -e '{}' ]; do sleep 0.05; done; printf '%s\\n' '{result}') &\n",
+            ended_second.display(),
+            ended_run.display()
+        ),
+        turn_saying_after_a_message("Second"),
+    ]
+    .concat();
+    let harness = Harness::start(&scenario);
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, nth_turn_finished(1)).await;
+    client.interrupt(task.id).await.unwrap();
+    let deadline = std::time::Instant::now() + support::PATIENCE;
+    while stop_requests(&harness.stdin()).len() < 3 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:#?}",
+            harness.stdin()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    client
+        .send_message(task.id, "second message", Vec::new())
+        .await
+        .unwrap();
+    std::fs::write(&ended_second, "").unwrap();
+    updates_until(
+        &mut subscription,
+        |update| matches!(update, Update::SubagentsChanged { running } if running.is_empty()),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let written_early = user_messages(&harness.stdin()).len();
+    std::fs::write(&ended_run, "").unwrap();
+    let after = updates_until(&mut subscription, nth_turn_finished(1)).await;
+
+    assert_eq!(written_early, 1, "{:#?}", harness.stdin());
+    assert_eq!(user_messages(&harness.stdin()).len(), 2);
+    assert_eq!(
+        after.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{after:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

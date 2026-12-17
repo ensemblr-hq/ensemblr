@@ -82,8 +82,8 @@ pub(crate) struct Translator {
     waiting: Vec<String>,
     /// An interrupt asked for before Codex said which turn runs.
     interrupt_wanted: bool,
-    /// Whether this session asked to interrupt the turn that runs: only
-    /// then does an interrupted turn drop the messages that waited.
+    /// Whether this session asked to interrupt the turn that runs, so its
+    /// interrupted end is no failure.
     interrupting: bool,
     /// How many tokens the conversation took at the last request.
     used: Option<u64>,
@@ -306,19 +306,34 @@ impl Translator {
 
     /// The request that interrupts the turn that runs, if Codex has said
     /// which one. One still starting is interrupted as soon as it has.
+    /// Messages waiting for that turn are dropped, however it ends; those
+    /// sent afterwards wait as usual.
     pub(crate) fn interrupt(&mut self) -> Option<(u64, Value)> {
-        let turn = match &self.turn {
-            Turn::Running { id } | Turn::Starting { id: Some(id), .. } => id.clone(),
-            Turn::Starting { id: None, .. } => {
-                self.interrupt_wanted = true;
-                self.interrupting = true;
-                return None;
-            }
-            Turn::Idle => return None,
-        };
+        if matches!(self.turn, Turn::Idle) {
+            return None;
+        }
+        self.waiting.clear();
         self.interrupting = true;
+        let Some(turn) = self.turn.id().map(str::to_owned) else {
+            self.interrupt_wanted = true;
+            return None;
+        };
+        Some(self.interrupt_request(&turn))
+    }
+
+    /// The `turn/interrupt` request for `turn`, with the id of its reply.
+    fn interrupt_request(&mut self, turn: &str) -> (u64, Value) {
         let params = json!({"threadId": self.thread, "turnId": turn});
-        Some(self.request("turn/interrupt", params))
+        self.request("turn/interrupt", params)
+    }
+
+    /// Appends to `out` the interrupt asked for before Codex named the turn
+    /// `turn`, once.
+    fn flush_interrupt(&mut self, turn: &str, out: &mut Vec<Output>) {
+        if mem::take(&mut self.interrupt_wanted) {
+            let (_, request) = self.interrupt_request(turn);
+            out.push(Output::Send(request));
+        }
     }
 
     /// What Codex said, as events and answers.
@@ -521,6 +536,7 @@ impl Translator {
                     result.pointer("/turn/id").and_then(Value::as_str),
                 ) {
                     *id = Some(turn.to_owned());
+                    self.flush_interrupt(turn, out);
                 }
             }
             Err(error) => {
@@ -542,31 +558,30 @@ impl Translator {
                     },
                 )));
                 self.interrupt_wanted = false;
-                self.after_turn(true, out);
+                self.after_turn(out);
             }
         }
     }
 
-    /// What waited for the turn that ended: dropped when this session
-    /// interrupted it, as Claude Code drops it and the daemon holds what
-    /// came after; started otherwise.
-    fn after_turn(&mut self, interrupted: bool, out: &mut Vec<Output>) {
+    /// Starts what waited for the turn that ended. An interrupt from this
+    /// session already dropped what waited before it.
+    fn after_turn(&mut self, out: &mut Vec<Output>) {
         self.final_error = None;
         self.billing_limit = false;
-        if mem::take(&mut self.interrupting) && interrupted {
-            self.waiting.clear();
-        } else {
-            self.start_waiting(out);
-        }
+        self.interrupting = false;
+        self.start_waiting(out);
     }
 
+    /// Appends the start of the turn named in `params` to `out`, with the
+    /// replay of what started it and an interrupt asked for before it had an
+    /// id.
     fn turn_started(&mut self, params: &Value, out: &mut Vec<Output>) {
         let id = text(params.pointer("/turn/id")).to_owned();
         let sent = match mem::take(&mut self.turn) {
             Turn::Starting { text, .. } => Some(text),
             _ => None,
         };
-        self.turn = Turn::Running { id };
+        self.turn = Turn::Running { id: id.clone() };
         self.final_text = None;
         out.push(Output::Event(build::init(
             &self.thread,
@@ -576,11 +591,7 @@ impl Translator {
         if let Some(sent) = sent {
             out.push(Output::Event(self.replay(&sent)));
         }
-        if mem::take(&mut self.interrupt_wanted)
-            && let Some((_, request)) = self.interrupt()
-        {
-            out.push(Output::Send(request));
-        }
+        self.flush_interrupt(&id, out);
     }
 
     /// Fails every call still open, with `why`.
