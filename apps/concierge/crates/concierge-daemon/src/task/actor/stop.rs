@@ -105,4 +105,15 @@ impl Actor {
         self.stop_hold.reset();
         false
     }
+
+    /// The interrupted turn's deadline passed. What `claude` already said
+    /// is read first, since the turn may have ended in it; if it hasn't,
+    /// `claude` is stopped.
+    pub(super) async fn stop_overdue(&mut self) {
+        self.read_what_was_said(|actor| actor.turn.stop_by.is_some())
+            .await;
+        if self.turn.stop_by.is_some() {
+            self.force_stop().await;
+        }
+    }
 }

@@ -403,17 +403,6 @@ impl Actor {
         self.session_stopped().await;
     }
 
-    /// The interrupted turn's deadline passed. What `claude` already said
-    /// is read first, since the turn may have ended in it; if it hasn't,
-    /// `claude` is stopped.
-    pub(super) async fn stop_overdue(&mut self) {
-        self.read_what_was_said(|actor| actor.turn.stop_by.is_some())
-            .await;
-        if self.turn.stop_by.is_some() {
-            self.force_stop().await;
-        }
-    }
-
     /// Takes in what `claude` has already said, without waiting for more,
     /// for as long as `pending` holds.
     pub(super) async fn read_what_was_said(&mut self, pending: fn(&Self) -> bool) {
