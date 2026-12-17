@@ -330,7 +330,7 @@ impl Actor {
                     }
                     None => break Ending::Exited { after_grace: false },
                 },
-                Ok(()) = updates.changed(), if self.drain_on_update => self.retry_after_update().await,
+                Ok(()) = updates.changed(), if self.drain_on_update => self.drain().await,
                 () = until(self.status.deadline()) => self.silence_expired(),
                 () = until(self.activity.deadline) => self.publish_activity(),
                 () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
@@ -671,8 +671,11 @@ impl Actor {
         if matches!(self.out.state, SessionState::Failed { .. }) {
             self.after_stop.clear();
             self.out.park();
-        } else if !self.send_deferred().await && !self.stop_hold.holds() {
-            self.drain().await;
+        } else {
+            self.send_deferred().await;
+            if !self.stop_hold.holds() {
+                self.drain().await;
+            }
         }
     }
 

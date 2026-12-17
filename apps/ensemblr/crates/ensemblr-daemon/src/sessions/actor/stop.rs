@@ -84,38 +84,23 @@ impl Actor {
     }
 
     /// Sends what waited for the stopped run to end, oldest first, until one
-    /// starts a turn; the rest wait for that one. Returns whether a turn
-    /// started. While an update holds admission closed they all keep
-    /// waiting, in order. One that fails otherwise stays in the queue, held.
-    pub(super) async fn send_deferred(&mut self) -> bool {
+    /// starts a turn; the rest wait for that one. If one fails, the queue is
+    /// held in its order and nothing more is sent until the user resumes it.
+    pub(super) async fn send_deferred(&mut self) {
         while let Some((id, continued_by)) = self.after_stop.pop_front() {
-            let Some(admitted) = self.out.shared.updates.admit_prompt() else {
-                self.after_stop.push_front((id, continued_by));
-                self.drain_on_update = true;
-                return false;
+            let admitted = self.out.shared.updates.admit_prompt();
+            let result = match &admitted {
+                Some(admitted) => self.send_claimed(id, continued_by, admitted).await,
+                None => Err(Failure::UpdateInProgress),
             };
-            if let Err(failure) = self.send_claimed(id, continued_by, &admitted).await {
+            if let Err(failure) = result {
                 tracing::warn!(session = %self.out.id, ?failure, "couldn't send a message that waited for a stopped run");
                 self.out.park();
+                self.after_stop.clear();
             }
             if self.out.turn_open {
-                return true;
+                return;
             }
-        }
-        false
-    }
-
-    /// Update admission changed while something waited for it: what waited
-    /// for a stopped run goes first, then the queue.
-    pub(super) async fn retry_after_update(&mut self) {
-        self.drain_on_update = false;
-        if self.after_stop.is_empty()
-            || !self.out.turn_open
-                && !self.stop_hold.winding_down()
-                && !self.send_deferred().await
-                && !self.stop_hold.holds()
-        {
-            self.drain().await;
         }
     }
 }
