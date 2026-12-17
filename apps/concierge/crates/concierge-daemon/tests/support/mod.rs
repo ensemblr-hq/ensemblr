@@ -184,6 +184,8 @@ pub(crate) struct Fake<'a> {
     /// single quotes. Without one it turns the request down, like a
     /// `claude` that can't report its MCP servers.
     pub(crate) mcp_status: Option<&'a str>,
+    /// The version `claude --version` reports, when not the fake's own.
+    pub(crate) version: Option<&'a str>,
     /// The daemon probes Claude Code's MCP servers for the catalog of
     /// Connectors: once it starts, and after a launch with hosted Programs.
     pub(crate) probe: bool,
@@ -399,6 +401,15 @@ impl Harness {
     }
 
     /// A daemon whose `claude` behaves as `fake` says.
+    ///
+    /// The wrapper it runs sets what the fake reads: the daemon passes
+    /// `--replay-user-messages` and counts on it, and `HOME` is where a real
+    /// `claude` keeps its sessions. Each `auth status` writes one line once
+    /// its answer is settled, so a test that counts them can sign in after.
+    /// A probe's working directory goes to a file of its own, since a Task's
+    /// `claude`, which has Concierge's system prompt, may start beside a
+    /// probe and write `cwd` after it; it is written before the probe's line,
+    /// so a test that counts the probe finds it.
     pub(crate) fn with(fake: &Fake<'_>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = |name: &str| directory.path().join(name).display().to_string();
@@ -410,9 +421,7 @@ impl Harness {
             ("FAKE_CLAUDE_ARGS", path("arguments")),
             ("FAKE_CLAUDE_STDIN", path("stdin")),
             ("FAKE_CLAUDE_CWD", path("cwd")),
-            // The daemon passes `--replay-user-messages` and counts on it.
             ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
-            // The user's home, where a real `claude` keeps its sessions.
             ("HOME", path("home")),
         ] {
             writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
@@ -421,6 +430,13 @@ impl Harness {
             writeln!(
                 wrapper,
                 "FAKE_CLAUDE_TITLE='{title}'; export FAKE_CLAUDE_TITLE"
+            )
+            .unwrap();
+        }
+        if let Some(version) = fake.version {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_VERSION='{version}'; export FAKE_CLAUDE_VERSION"
             )
             .unwrap();
         }
@@ -440,8 +456,6 @@ impl Harness {
         if fake.logged_out {
             fs::write(path("logged-out"), "").unwrap();
         }
-        // One line per `auth status`, written once the line above has
-        // settled its answer: a test that counts it can sign in after it.
         writeln!(
             wrapper,
             "case \"$*\" in 'auth status'*) echo >> '{}' ;; esac",
@@ -457,10 +471,6 @@ impl Harness {
                  done\n",
             );
         }
-        // A probe's working directory goes to a file of its own: a Task's
-        // `claude`, which has Concierge's system prompt, may start beside a
-        // probe and write `cwd` after it. It is written before the probe's
-        // line below, so a test that counts the probe finds it.
         writeln!(
             wrapper,
             "case \"$*\" in *--append-system-prompt*) ;; \

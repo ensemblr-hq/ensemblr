@@ -67,6 +67,10 @@ fn turn_saying(text: &str) -> String {
     )
 }
 
+/// Claude Code takes the request just read.
+const ACKNOWLEDGED: &str = r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
 /// The user's message, and the start of the turn it begins.
 const MESSAGE: &str =
     "<\n> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
@@ -313,12 +317,19 @@ async fn claude_is_started_so_that_it_forwards_what_subagents_write() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_stops_a_subagent_that_runs_after_the_turn_and_it_ends_without_a_result() {
-    // Claude Code hands Claude even a stopped Subagent's report.
+async fn stop_stops_a_subagent_that_runs_after_the_turn_and_the_run_for_its_report() {
+    // Claude Code hands Claude even a stopped Subagent's report, in a run
+    // of its own, which the Stop covers too.
     let scenario = one_left_running(
         &[
             ended("a1", "toolu_a", "stopped", "Slow one"),
-            turn_saying("It was stopped"),
+            r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+> {"type":"assistant","message":{"id":"m-late","content":[{"type":"text","text":"It was stopped"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#
+            .to_owned(),
         ]
         .concat(),
     );
@@ -336,12 +347,81 @@ async fn stop_stops_a_subagent_that_runs_after_the_turn_and_it_ends_without_a_re
     let updates = updates_until(&mut subscription, idle).await;
 
     assert_eq!(running(&updates), [Vec::<String>::new()]);
+    let deadline = std::time::Instant::now() + support::PATIENCE;
+    while stop_requests(&harness.stdin()).len() < 2 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:#?}",
+            harness.stdin()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(
         stop_requests(&harness.stdin()),
-        [serde_json::json!({"subtype": "stop_task", "task_id": "a1"})]
+        [
+            serde_json::json!({"subtype": "stop_task", "task_id": "a1"}),
+            serde_json::json!({"subtype": "interrupt"}),
+        ]
     );
     let entries = client.history(task.id, None, 500).await.unwrap().entries;
     assert!(result_of(&entries, "toolu_a").is_none(), "{entries:#?}");
+    assert!(
+        !format!("{entries:?}").contains("It was stopped"),
+        "{entries:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_during_a_turn_stops_the_subagents_a_newer_claude_would_leave_running() {
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        MESSAGE.to_owned(),
+        agent_call("toolu_a", "Slow one"),
+        started("a1", "toolu_a"),
+        launched("toolu_a", "a1"),
+        // Text after the launch: by then the Subagent's id is known.
+        r#"> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"waiting"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+"#
+        .to_owned(),
+        // The Subagent's `stop_task`, then the interrupt.
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        ended("a1", "toolu_a", "stopped", "Slow one"),
+        "<\n".to_owned(),
+        ACKNOWLEDGED.to_owned(),
+        r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#
+        .to_owned(),
+    ]
+    .concat();
+    let harness = Harness::with(&support::Fake {
+        scenario: &scenario,
+        version: Some("2.1.332"),
+        ..support::Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+
+    client.interrupt(task.id).await.unwrap();
+    let updates = updates_until(&mut subscription, idle).await;
+
+    assert_eq!(
+        stop_requests(&harness.stdin()),
+        [
+            serde_json::json!({"subtype": "stop_task", "task_id": "a1"}),
+            serde_json::json!({"subtype": "interrupt"}),
+        ]
+    );
+    assert_eq!(running(&updates), [Vec::<String>::new()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

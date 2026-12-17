@@ -991,8 +991,8 @@ fn an_interrupt_of_a_turn_codex_then_refuses_ends_with_it() {
         panic!()
     };
     let start = start["id"].clone();
-    assert!(translator.interrupt().is_none());
     assert_eq!(translator.user_message("never mind"), []);
+    assert!(translator.interrupt().is_none());
     let refused = json!({"id": start, "error": {"code": -32600, "message": "bad model"}});
 
     let ended = translator.incoming(wire::parse(&refused.to_string()).unwrap());
@@ -1047,6 +1047,53 @@ fn a_turn_interrupted_elsewhere_starts_what_waited_and_one_interrupted_here_drop
         json!({"turn": {"id": "t2", "status": "interrupted"}}),
     );
     assert_eq!(sent_methods(&ended), Vec::<String>::new());
+}
+
+#[test]
+fn a_local_interrupt_drops_what_waited_whatever_the_turn_ends_as_and_keeps_what_follows() {
+    let mut translator = translator();
+    translator.user_message("first");
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
+    translator.user_message("second");
+    assert!(translator.interrupt().is_some());
+    translator.user_message("third");
+
+    // The turn finished before the interrupt took effect.
+    let ended = notify(
+        &mut translator,
+        "turn/completed",
+        json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
+
+    let [.., Output::Event(Event::Result(_)), Output::Send(next)] = &ended[..] else {
+        panic!("{ended:?}")
+    };
+    assert_eq!(next["params"]["input"][0]["text"], "third");
+}
+
+#[test]
+fn an_interrupt_before_the_turn_has_an_id_is_sent_once_on_the_first_id() {
+    let mut translator = translator();
+    let sent = translator.user_message("hello");
+    let [Output::Send(start)] = &sent[..] else {
+        panic!("{sent:?}")
+    };
+    assert!(translator.interrupt().is_none());
+
+    let line = json!({"id": start["id"], "result": {"turn": {"id": "t1"}}}).to_string();
+    let replied = translator.incoming(wire::parse(&line).unwrap());
+    assert_eq!(sent_methods(&replied), ["turn/interrupt"]);
+
+    let started = notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
+    assert_eq!(sent_methods(&started), Vec::<String>::new());
 }
 
 #[test]

@@ -632,6 +632,61 @@ async fn a_message_sent_after_a_stop_reaches_the_next_claude_when_the_stopped_on
     assert!(answered(&history));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_drops_an_unread_message_even_when_the_turn_completes_and_stops_what_claude_runs_after()
+ {
+    // The second message is written and never replayed; the turn completes
+    // as the interrupt arrives, and `claude` then starts a run of its own.
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}<!\n<\n{ACKNOWLEDGES}{COMPLETES}\
+         > {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
+         <\n{ACKNOWLEDGES}{COMPLETES}{REPLY}"
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
+
+    client.interrupt(task.id).await.unwrap();
+    updates_until(&mut subscription, interrupted).await;
+    updates_until(&mut subscription, is_idle).await;
+    let deadline = Instant::now() + PATIENCE;
+    while interrupts(&harness) < 2 {
+        assert!(Instant::now() < deadline, "{:#?}", harness.stdin());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let after = send_and_finish(&client, &mut subscription, task.id, "third").await;
+
+    assert_eq!(
+        after
+            .iter()
+            .filter(|update| matches!(update, Update::TurnFinished { .. }))
+            .collect::<Vec<_>>(),
+        [&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }],
+        "{after:?}"
+    );
+    assert_eq!(written(&harness, "second"), 1);
+}
+
+/// How many interrupts the daemon has written to `claude`.
+fn interrupts(harness: &Harness) -> usize {
+    harness
+        .stdin()
+        .iter()
+        .filter(|line| line["request"]["subtype"] == "interrupt")
+        .count()
+}
+
 /// Kills the `claude` that plays it first, and only that one.
 const KILLED_THE_FIRST_TIME: &str = "run [ -e \"$FAKE_CLAUDE_STDIN.once\" ] || { : >\"$FAKE_CLAUDE_STDIN.once\"; kill -KILL $PPID; }\n";
 

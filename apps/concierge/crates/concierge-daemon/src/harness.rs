@@ -19,8 +19,8 @@ use ensemblr_claude::{CliBackend, CliSession};
 use ensemblr_codex::{CodexBackend, CodexSession, thread_not_found};
 use ensemblr_harness::{
     Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
-    PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
-    StartError,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError,
 };
 use ensemblr_pi::{PiBackend, PiSession, session_not_found};
 
@@ -266,6 +266,12 @@ impl Session for HarnessSession {
 
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         either!(self, session => session.interrupt().await)
+    }
+
+    /// What the running Harness supports, as its driver reports it: the
+    /// trait's default would hide that an interrupt spares Subagents.
+    fn capabilities(&self) -> SessionCapabilities {
+        either!(self, session => session.capabilities())
     }
 
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {

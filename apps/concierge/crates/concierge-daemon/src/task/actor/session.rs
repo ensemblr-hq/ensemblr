@@ -24,8 +24,16 @@ pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
     /// there. What it starts with is read from the store as it starts, so a
-    /// Folder attached to the Task's Project a moment ago is in it.
+    /// Folder attached to the Task's Project a moment ago is in it. A new
+    /// process has no Stop to hold.
+    ///
+    /// The launch lets go of the daemon's state before the Harness starts,
+    /// since the store's thread ends with its last handle and a slow start
+    /// shouldn't hold it up. A `claude` that doesn't start drops its
+    /// sandbox, and one the actor stopped waiting for ends as its session is
+    /// dropped.
     pub(super) async fn start_session(&mut self) {
+        self.stop_hold.reset();
         let harness = self.task.harness();
         let Some(backend) = self.shared.harness_backend(harness) else {
             self.start_failed(format!("Install {harness}, then restart Concierge."))
@@ -43,11 +51,8 @@ impl Actor {
         let (sender, receiver) = oneshot::channel();
         let task = tokio::spawn(async move {
             let launch = launch::launch(&shared, &task).await;
-            // The store's thread ends with its last handle; a slow start
-            // shouldn't hold it up.
             drop(shared);
             let started = match launch {
-                // A `claude` that doesn't start drops its sandbox here.
                 Ok(Launch {
                     settings,
                     sandbox,
@@ -71,7 +76,6 @@ impl Actor {
                     }),
                 Err(message) => Err(message),
             };
-            // If the actor stopped waiting, dropping the session ends it.
             let _gone = sender.send(started);
         });
         self.stale = Stale::default();
@@ -260,6 +264,7 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
+                self.stop_hold.release();
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
                 }

@@ -836,6 +836,32 @@ fn an_interrupt_before_pi_starts_the_run_aborts_it_when_it_does() {
     );
 }
 
+#[test]
+fn a_local_abort_drops_what_waited_even_when_pi_settles_unaborted_and_keeps_what_follows() {
+    let mut translator = translator();
+    translator.user_message("first");
+    events(
+        &mut translator,
+        &[started(), json!({"type": "agent_start"})],
+    );
+    translator.user_message("second");
+    translator.interrupt().unwrap();
+    translator.user_message("third");
+
+    let run = events(
+        &mut translator,
+        &[json!({"type": "agent_settled", "aborted": false})],
+    );
+
+    let prompts: Vec<&Value> = run
+        .sent
+        .iter()
+        .filter(|message| message["type"] == "prompt")
+        .map(|message| &message["message"])
+        .collect();
+    assert_eq!(prompts, ["third"]);
+}
+
 /// A successful compaction keeps its token counts, and an aborted compaction reports cancellation.
 #[test]
 fn other_dialogs_are_dismissed_and_a_compaction_reports_what_it_left() {

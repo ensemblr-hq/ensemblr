@@ -35,6 +35,7 @@ mod sending;
 mod session;
 mod sharing;
 mod state;
+mod stop;
 mod subagents;
 mod thinking;
 mod widening;
@@ -54,7 +55,9 @@ use concierge_protocol::{
 };
 use concierge_store::TaskSharing;
 use ensemblr_claude::CliSession;
-use ensemblr_harness::{Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session};
+use ensemblr_harness::{
+    Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session, StopHold,
+};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -251,6 +254,7 @@ fn prepare_actor(
         effort,
         outputs,
         queued: Vec::new(),
+        stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
         partial: String::new(),
@@ -592,6 +596,8 @@ struct Actor {
     /// Messages for a `claude` that is still starting, or for the one that
     /// replaces a `claude` on the wrong model once its turn ends.
     queued: Vec<String>,
+    /// What the user's last Stop still refuses (ADR 0247).
+    stop_hold: StopHold,
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,

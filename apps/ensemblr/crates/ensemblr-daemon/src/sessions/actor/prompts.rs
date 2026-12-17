@@ -67,7 +67,8 @@ impl Actor {
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
             Disposition::Start | Disposition::Steer
-                if modes::check_send(&self.out.shared, self.out.id).is_err() =>
+                if self.stop_hold.winding_down()
+                    || modes::check_send(&self.out.shared, self.out.id).is_err() =>
             {
                 Disposition::Queue
             }
@@ -82,6 +83,7 @@ impl Actor {
             Disposition::Steer => self.steer(message, prompt_id, false).await,
             Disposition::Queue => {
                 self.out.enqueue(&message, prompt_id)?;
+                self.stop_hold.release();
                 Ok(Disposition::Queue)
             }
             Disposition::Refuse => Err(Failure::TurnRunning),
@@ -139,6 +141,9 @@ impl Actor {
                 self.out.park();
             }
             return self.finish_queued(prompt_id, result);
+        }
+        if self.stop_hold.winding_down() {
+            return Ok(Disposition::Queue);
         }
         if self.out.turn_open {
             if self.slash_message(&message).is_some() {
@@ -292,6 +297,9 @@ impl Actor {
             ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
+        if sent.is_ok() {
+            self.stop_hold.release();
+        }
         if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id);
         }
@@ -415,6 +423,7 @@ impl Actor {
             tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
             return Err(self.live_request_failed(&error));
         }
+        self.stop_hold.release();
         self.out.unkept.push(self.out.seq);
         conversation::steered(&self.out.shared, self.out.id);
         Ok(Disposition::Steer)
@@ -426,7 +435,7 @@ impl Actor {
     /// A Harness that can't take it now gets it at the next turn the same
     /// way.
     pub(super) async fn brief(&mut self, text: &str) {
-        if !self.out.turn_open {
+        if !self.out.turn_open || self.stop_hold.winding_down() {
             return;
         }
         let text = ensemblr_policy::brief::compose_turn(Some(text), "");

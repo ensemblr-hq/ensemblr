@@ -17,7 +17,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{Background, Event, QuestionRequest, Session};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -41,6 +41,7 @@ mod prompts;
 #[cfg(test)]
 mod quiet_tests;
 pub(crate) mod status;
+mod stop;
 mod usage;
 
 use self::usage::is_delta;
@@ -160,7 +161,8 @@ pub(crate) struct Spawn {
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
-/// Answers where its commands go.
+/// Answers where its commands go. It registers under the running lock, so an
+/// actor that ends at once finds itself there.
 pub(crate) fn spawn(
     shared: &Arc<Shared>,
     spawn: &Spawn,
@@ -201,12 +203,12 @@ pub(crate) fn spawn(
         out,
         gate,
         retiring: false,
+        stop_hold: StopHold::default(),
         drain_on_update: false,
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
     let id = spawn.id;
-    // Under the lock, so an actor that ends at once finds itself there.
     let mut running = lock(&shared.sessions.running);
     let task = tokio::spawn(actor.run(received));
     running.insert(
@@ -229,6 +231,8 @@ pub(super) struct Actor {
     pub(super) gate: Gate,
     /// It lets its Harness go once no turn runs (`Command::Retire`).
     retiring: bool,
+    /// What the user's last Stop still refuses (ADR 0247).
+    stop_hold: StopHold,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
 }
@@ -373,7 +377,7 @@ impl Actor {
             }
             Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {
-                let _gone = done.send(self.interrupt().await);
+                let _gone = done.send(self.stop().await);
             }
             Command::Approval {
                 request,
@@ -421,7 +425,10 @@ impl Actor {
             Command::MarkRead { done } => {
                 let _gone = done.send(self.out.mark_read());
             }
-            Command::Drain => self.drain().await,
+            Command::Drain => {
+                self.stop_hold.release();
+                self.drain().await;
+            }
             Command::RefreshConnectors { tries } => self.refresh_connectors(tries),
             Command::Record { entries, done } => {
                 self.record_entries(entries).await;
@@ -492,6 +499,9 @@ impl Actor {
         add(&metrics.events_in, 1);
         if is_delta(&event) {
             add(&metrics.deltas_in, 1);
+        }
+        if self.held_by_stop(&event).await {
+            return;
         }
         self.observe_status(&event);
         self.out.refresh_failure_redactor(&event);
@@ -612,7 +622,8 @@ impl Actor {
     }
 
     /// The turn ended: requests that died with it go, and the queue's next
-    /// message starts, unless the turn failed, which holds the queue.
+    /// message starts, unless the turn failed, which holds the queue, or the
+    /// user stopped it and has sent nothing since.
     /// Records the failed turn so an immediately following EOF preserves it.
     /// Conversation waits and the Child worktree row see the finish before
     /// the next queued turn. Closing or retiring stops before taking any work.
@@ -645,7 +656,7 @@ impl Actor {
         }
         if matches!(self.out.state, SessionState::Failed { .. }) {
             self.out.park();
-        } else {
+        } else if !self.stop_hold.holds() {
             self.drain().await;
         }
     }

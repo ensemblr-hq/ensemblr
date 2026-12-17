@@ -81,8 +81,8 @@ pub(crate) struct Translator {
     steered: VecDeque<String>,
     /// An interrupt asked for before Pi started the run.
     interrupt_wanted: bool,
-    /// Whether this session asked to abort the turn that runs: only then
-    /// does an aborted turn drop the messages that waited.
+    /// Whether this session asked to abort the turn that runs, so its
+    /// aborted end is no failure.
     interrupting: bool,
     /// What the turn that runs said so far.
     run: Run,
@@ -194,16 +194,20 @@ impl Translator {
     }
 
     /// The `abort` that stops the run, if one runs. A turn Pi hasn't
-    /// started yet is aborted as soon as it starts.
+    /// started yet is aborted as soon as it starts. Messages waiting for
+    /// that turn are dropped, however it ends; those sent afterwards wait as
+    /// usual.
     pub(crate) fn interrupt(&mut self) -> Option<(String, Value)> {
         match self.turn {
             Turn::Idle => None,
             Turn::Starting { .. } => {
+                self.waiting.clear();
                 self.interrupt_wanted = true;
                 self.interrupting = true;
                 None
             }
             Turn::Running { .. } => {
+                self.waiting.clear();
                 self.interrupting = true;
                 Some(self.command("abort", json!({})))
             }
@@ -282,16 +286,12 @@ impl Translator {
         }
     }
 
-    /// What waited for the turn that ended: dropped when this session
-    /// aborted it, as Claude Code drops it and the daemon holds what came
-    /// after; started otherwise.
-    fn after_turn(&mut self, aborted: bool, out: &mut Vec<Output>) {
+    /// Starts what waited for the turn that ended. An abort from this
+    /// session already dropped what waited before it.
+    fn after_turn(&mut self, out: &mut Vec<Output>) {
         self.interrupt_wanted = false;
-        if mem::take(&mut self.interrupting) && aborted {
-            self.waiting.clear();
-        } else {
-            self.start_waiting(out);
-        }
+        self.interrupting = false;
+        self.start_waiting(out);
     }
 
     /// Appends prompt lifecycle effects from the RPC `command` and `outcome`,
@@ -343,7 +343,7 @@ impl Translator {
                         window: self.windows.get(&self.model).copied(),
                     },
                 )));
-                self.after_turn(true, out);
+                self.after_turn(out);
             }
         }
     }
@@ -430,7 +430,7 @@ impl Translator {
             },
         )));
         self.turn = Turn::Idle;
-        self.after_turn(aborted, out);
+        self.after_turn(out);
     }
 }
 
