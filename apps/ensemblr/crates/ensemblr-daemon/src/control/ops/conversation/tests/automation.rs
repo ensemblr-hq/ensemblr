@@ -212,6 +212,97 @@ async fn a_provisional_title_holding_a_secret_is_redacted_for_an_automation_run_
     world.close();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_secret_row_only_in_the_store_is_redacted_from_first_prompt_after_a_restart() {
+    let world = world().await;
+    let secret = "WSONLY-SECRET-VALUE-9876";
+    crate::integrations::handle(
+        &world.shared,
+        ensemblr_protocol::IntegrationsRequest::SetSecretRow {
+            scope: ensemblr_core::integrations::SecretScope::Workspace(world.workspace),
+            name: "WS_KEY".to_owned(),
+            value: ensemblr_protocol::SecretValue::new(secret.to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        crate::integrations::secrets::pairs(&world.shared, None)
+            .iter()
+            .all(|(_, value)| value != secret.as_bytes()),
+        "the value is in the store alone, as after a fresh start"
+    );
+    let crossing = format!("{}{secret} and then some", "a".repeat(497));
+    let root = world.root("fake/hello", None, Some(&crossing)).await;
+    world.settled(root).await;
+
+    let seen = list(&world, &automation(project(&world))).await;
+    let cut = seen["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["agentSessionId"] == root.to_string())
+        .and_then(|row| row["firstPrompt"].as_str())
+        .unwrap()
+        .to_owned();
+    assert_eq!(cut, format!("{}[re", "a".repeat(497)));
+    assert!(!cut.contains('W'), "no prefix of the secret survives: {cut}");
+    world.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_prompt_past_the_first_page_of_entries_is_still_found() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Find me.")).await;
+    world.settled(root).await;
+    let fillers: i64 = 150;
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            let session = root.to_string();
+            let mut select = sql.prepare("SELECT seq, body FROM timeline WHERE session = ?1")?;
+            let rows = select
+                .query_map([&session], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(select);
+            let mut template = serde_json::from_str::<Value>(&rows[0].1).unwrap();
+            for (seq, body) in &rows {
+                let mut moved = serde_json::from_str::<Value>(body).unwrap();
+                moved["seq"] = json!(seq + fillers);
+                sql.execute(
+                    "UPDATE timeline SET seq = ?2, body = ?3 WHERE session = ?1 AND seq = ?4",
+                    rusqlite::params![session, seq + fillers, moved.to_string(), seq],
+                )?;
+            }
+            template["kind"] = json!({"type": "text", "text": "x", "incomplete": false});
+            for seq in 1..=fillers {
+                template["seq"] = json!(seq);
+                sql.execute(
+                    "INSERT INTO timeline (session, seq, turn, kind, body, at) \
+                     VALUES (?1, ?2, 1, 'text', ?3, 0)",
+                    rusqlite::params![session, seq, template.to_string()],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let seen = list(&world, &automation(project(&world))).await;
+    let first = seen["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["agentSessionId"] == root.to_string())
+        .and_then(|row| row["firstPrompt"].as_str())
+        .map(str::to_owned);
+    assert_eq!(first.as_deref(), Some("Find me."));
+    world.close();
+}
+
 #[tokio::test]
 async fn omitted_open_tabs_counts_what_was_cut_to_fit_and_is_an_explicit_zero_otherwise() {
     let world = world().await;
