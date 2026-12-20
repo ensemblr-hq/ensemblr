@@ -19,6 +19,10 @@ use crate::{
 /// subscriptions and later phases' requests first. Uses `shared` for daemon
 /// state and returns a response or the operation's failure.
 ///
+/// # Errors
+///
+/// The [`Failure`] the delegated operation returns.
+///
 /// The future is boxed on purpose: [`route`]'s holds the future of every
 /// request's handler, so a caller that held it inline would carry the whole
 /// daemon's chain of futures in its own layout, which the compiler's query

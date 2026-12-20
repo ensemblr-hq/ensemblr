@@ -341,6 +341,10 @@ impl Fixture {
     }
 
     /// How many rows `table` holds, whatever Project they belong to.
+    ///
+    /// # Panics
+    ///
+    /// When the query fails, such as a missing table.
     pub(super) fn rows(&self, table: &str) -> i64 {
         self.shared
             .state

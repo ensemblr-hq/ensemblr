@@ -228,11 +228,16 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
     let id = new_id(shared, new.id)?;
     let (root, slug, repository) = project_place(shared, project)?;
     let mut plan = plan(shared, &root, repository.as_deref(), new).await?;
+    #[cfg(test)]
+    super::pause::pause_for_test(shared, super::pause::PauseAt::BeforeLock).await;
     let made = {
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
+        project_place(shared, project)?;
         make(shared, (id, project), &root, &slug, &mut plan).await?
     };
+    #[cfg(test)]
+    super::pause::pause_for_test(shared, super::pause::PauseAt::AfterMake).await;
     let from_issue = matches!(plan.resolved.source, Source::Issue { .. });
     let answer = finish(shared, (id, project), &root, plan, made).await;
     if from_issue {

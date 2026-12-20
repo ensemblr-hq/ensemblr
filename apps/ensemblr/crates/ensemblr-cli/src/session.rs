@@ -133,6 +133,20 @@ fn thinking(word: &str) -> Result<ThinkingLevel, String> {
 }
 
 /// Carries out a `session` command.
+///
+/// # Arguments
+///
+/// * `client` - the connected daemon client.
+/// * `command` - the selected `session` subcommand.
+///
+/// # Returns
+///
+/// `Ok(())` after the command's output is written.
+///
+/// # Errors
+///
+/// A [`CliError`] when the Session or Workspace lookup fails, the daemon
+/// refuses or can't be reached, or the output can't be written.
 pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<(), CliError> {
     match command {
         SessionCommand::List { json } => {

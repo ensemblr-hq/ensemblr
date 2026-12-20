@@ -13,6 +13,7 @@ use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
 use crate::automation::{engine, places, store};
 use crate::hub::tests::{subscriber, updates};
 use crate::ops;
+use crate::workspaces::pause::{Pause, PauseAt};
 
 /// A settings file with one automation, `job`, every minute.
 fn one(command: &str) -> String {
@@ -296,39 +297,92 @@ async fn a_workspace_created_while_the_removal_waits_is_seen_by_its_checks() {
     );
 }
 
+/// Asks the daemon, in a task, to create a Workspace called `late` in
+/// `project`.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project the Workspace goes in.
+///
+/// # Returns
+///
+/// The task, which ends with the daemon's answer.
+fn create_late(
+    shared: &Arc<crate::shared::Shared>,
+    project: ProjectId,
+) -> tokio::task::JoinHandle<Result<Response, ensemblr_protocol::Failure>> {
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        ops::handle(
+            &shared,
+            Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+                id: None,
+                project,
+                source: ensemblr_protocol::SourceRequest::DefaultBranch,
+                base: None,
+                name: Some("late".to_owned()),
+                prompt: None,
+            }),
+        )
+        .await
+    })
+}
+
+/// Sets a [`Pause`] at `at` in the next creation and returns it.
+///
+/// # Arguments
+///
+/// * `fixture` - the daemon to pause.
+/// * `at` - where the creation stops.
+///
+/// # Returns
+///
+/// The pause, whose `reached` the creation notifies and whose `resume` the
+/// test notifies.
+fn pause_creation(fixture: &Fixture, at: PauseAt) -> Pause {
+    let pause = Pause {
+        at,
+        ..Pause::default()
+    };
+    *fixture.shared.creation_pause.lock().unwrap() = Some(pause.clone());
+    pause
+}
+
+/// Whether the Project's checkout lists a worktree whose path ends `late`.
+///
+/// # Arguments
+///
+/// * `fixture` - the daemon whose Project is asked.
+///
+/// # Returns
+///
+/// Whether such a worktree is listed.
+fn lists_late_worktree(fixture: &Fixture) -> bool {
+    git(
+        &fixture.users_checkout(),
+        &["worktree", "list", "--porcelain"],
+    )
+    .lines()
+    .any(|line| line.starts_with("worktree ") && line.ends_with("late"))
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_whose_creation_finishes_after_the_projects_removal_leaves_nothing_behind() {
     let fixture = Fixture::new(&one("echo hello")).await;
-    let git_lock = fixture.shared.state.project_lock(fixture.project);
-    let held = git_lock.lock_owned().await;
-    let creating = tokio::spawn({
-        let shared = Arc::clone(&fixture.shared);
-        let project = fixture.project;
-        async move {
-            ops::handle(
-                &shared,
-                Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
-                    id: None,
-                    project,
-                    source: ensemblr_protocol::SourceRequest::DefaultBranch,
-                    base: None,
-                    name: Some("late".to_owned()),
-                    prompt: None,
-                }),
-            )
-            .await
-        }
-    });
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let removing = tokio::spawn({
-        let shared = Arc::clone(&fixture.shared);
-        let project = fixture.project;
-        async move { ops::handle(&shared, Request::RemoveProject { project }).await }
-    });
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pause = pause_creation(&fixture, PauseAt::AfterMake);
+    let creating = create_late(&fixture.shared, fixture.project);
+    pause.reached.notified().await;
+    assert!(lists_late_worktree(&fixture), "the worktree was made");
 
-    drop(held);
-    let removed = removing.await.unwrap();
+    let removed = ops::handle(
+        &fixture.shared,
+        Request::RemoveProject {
+            project: fixture.project,
+        },
+    )
+    .await;
+    pause.resume.notify_one();
     let created = creating.await.unwrap();
 
     assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
@@ -341,6 +395,59 @@ async fn a_workspace_whose_creation_finishes_after_the_projects_removal_leaves_n
     );
     assert!(fixture.shared.state.records().workspaces.is_empty());
     assert_eq!(fixture.rows("workspace_places"), 0);
+    assert!(!lists_late_worktree(&fixture), "the worktree went");
+    assert_eq!(
+        git(
+            &fixture.users_checkout(),
+            &["branch", "--format=%(refname:short)"]
+        ),
+        "main",
+        "the cut branch went"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_creation_planned_for_a_removed_project_does_not_touch_the_same_clone_added_again() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    let pause = pause_creation(&fixture, PauseAt::BeforeLock);
+    let stale = create_late(&fixture.shared, fixture.project);
+    pause.reached.notified().await;
+
+    let removed = ops::handle(
+        &fixture.shared,
+        Request::RemoveProject {
+            project: fixture.project,
+        },
+    )
+    .await;
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    let added = ops::handle(
+        &fixture.shared,
+        Request::AddProject {
+            path: fixture.users_checkout(),
+        },
+    )
+    .await;
+    let Ok(Response::Project { project }) = added else {
+        panic!("no Project: {added:?}");
+    };
+    assert_ne!(project.id, fixture.project, "a new id");
+    let fresh = create_late(&fixture.shared, project.id);
+    let fresh = fresh.await.unwrap();
+    assert!(fresh.is_ok(), "{fresh:?}");
+
+    pause.resume.notify_one();
+    let stale = stale.await.unwrap();
+
+    assert!(
+        matches!(
+            stale,
+            Err(ensemblr_protocol::Failure::UnknownProject { .. })
+        ),
+        "{stale:?}"
+    );
+    assert!(lists_late_worktree(&fixture), "the new worktree stands");
+    assert_eq!(fixture.shared.state.records().workspaces.len(), 1);
 }
 
 /// A command, for any shell, that ignores `SIGTERM`, says so by making

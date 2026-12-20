@@ -94,6 +94,11 @@ pub(crate) struct LinearIssueSource {
 }
 
 /// Runs Linear's `request` on `shared` and returns its response or typed refusal.
+///
+/// # Errors
+///
+/// The [`Failure`] the delegated Linear operation returns, or
+/// `Failure::Unsupported` for a request that isn't Linear's.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -194,7 +199,10 @@ async fn read(shared: &Arc<Shared>, request: IntegrationsRequest) -> Result<Resp
 /// # Errors
 ///
 /// A [`Failure::Integrations`] when no account is connected, none has the
-/// issue, or more than one does.
+/// issue, or more than one does, or when the network fails
+/// (`LinearUnreachable`). `Failure::InvalidRequest` for a blank identifier
+/// and `Failure::Internal` for an account id that doesn't parse, both
+/// propagated from `work_on_issue::identify`.
 async fn resolve(
     shared: &Arc<Shared>,
     identifier: &str,

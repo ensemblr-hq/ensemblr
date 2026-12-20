@@ -359,6 +359,15 @@ async fn a_tick_that_waited_for_the_gate_does_not_move_a_newer_firing_backwards(
 
 /// Turns the Project into one whose automation is on but whose checkout was
 /// never verified, with the remote down.
+///
+/// # Arguments
+///
+/// * `fixture` - the daemon and Project to change.
+///
+/// # Panics
+///
+/// When the database delete fails, such as a missing table, or git can't
+/// repoint the remote.
 fn without_verified_settings(fixture: &Fixture) {
     fixture
         .shared

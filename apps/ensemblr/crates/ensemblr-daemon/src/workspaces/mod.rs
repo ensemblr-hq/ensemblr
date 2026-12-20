@@ -8,9 +8,11 @@ mod base;
 mod board;
 pub(crate) mod children;
 mod copy_files;
-mod create;
+pub(crate) mod create;
 mod head;
 mod names;
+#[cfg(test)]
+pub(crate) mod pause;
 mod restore;
 mod setup;
 mod sources;
