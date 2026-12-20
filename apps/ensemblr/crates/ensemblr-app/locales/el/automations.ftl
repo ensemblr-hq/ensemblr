@@ -4,7 +4,7 @@
 automations-title = Αυτοματισμοί
 
 # What the section is for, under its title.
-automations-intro = Εντολές που δηλώνει το `.ensemblr/settings.toml` αυτού του έργου. Κάθε μία τρέχει στο διάστημά της μόλις ενεργοποιηθεί.
+automations-intro = Εντολές που δηλώνει το .ensemblr/settings.toml αυτού του έργου. Κάθε μία τρέχει στο διάστημά της μόλις ενεργοποιηθεί.
 
 # The Project declares no automation.
 automations-empty = Αυτό το έργο δεν δηλώνει αυτοματισμούς.

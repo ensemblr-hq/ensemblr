@@ -17,6 +17,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     let mut scenes = modes::scenes();
     scenes.extend(files::scenes());
     scenes.extend(connectors::scenes());
+    scenes.extend(queue_card::scenes());
     scenes
 }
 

@@ -18,6 +18,18 @@ use crate::model::automations::{LogState, OpenLog, with_view};
 use crate::state::app::AppState;
 use crate::strings::failures;
 
+/// What the Automations section shows in a snapshot, which runs no daemon:
+/// the log panel's state. The list itself comes from the store.
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Fixture {
+    /// The open log panel, if the scene shows one.
+    pub(crate) log: Option<OpenLog>,
+}
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl gpui::Global for Fixture {}
+
 /// One Project's automations, while a section shows them.
 pub(crate) struct Automations {
     app: Entity<AppState>,
@@ -58,6 +70,11 @@ impl Automations {
             _store: store,
         };
         automations.adopt_pushed(cx);
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(fixture) = cx.try_global::<Fixture>() {
+            automations.log.clone_from(&fixture.log);
+            return automations;
+        }
         automations.open(cx);
         automations
     }
@@ -116,9 +133,9 @@ impl Automations {
         self.run(
             move |client| async move {
                 match client.refresh_automations(project).await {
-                    Err(ClientError::Daemon(Failure::Automation(
-                        AutomationFailure::Busy { .. },
-                    ))) => client.list_automations(project).await,
+                    Err(ClientError::Daemon(Failure::Automation(AutomationFailure::Busy {
+                        ..
+                    }))) => client.list_automations(project).await,
                     answer => answer,
                 }
             },
@@ -143,10 +160,7 @@ impl Automations {
         self.changed = None;
         self.run(
             move |client| async move {
-                match client
-                    .enable_automation(project, automation, command)
-                    .await
-                {
+                match client.enable_automation(project, automation, command).await {
                     Err(ClientError::Daemon(Failure::Automation(
                         AutomationFailure::CommandChanged { .. },
                     ))) => client.list_automations(project).await.map(Enabled::Changed),

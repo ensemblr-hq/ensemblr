@@ -4,7 +4,7 @@
 automations-title = Automazioni
 
 # What the section is for, under its title.
-automations-intro = Comandi dichiarati dal `.ensemblr/settings.toml` di questo progetto. Ognuno viene eseguito al suo intervallo non appena è attivato.
+automations-intro = Comandi dichiarati dal .ensemblr/settings.toml di questo progetto. Ognuno viene eseguito al suo intervallo non appena è attivato.
 
 # The Project declares no automation.
 automations-empty = Questo progetto non dichiara automazioni.

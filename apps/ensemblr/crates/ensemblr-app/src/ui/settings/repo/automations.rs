@@ -8,17 +8,18 @@
 //! the reason in its tooltip, only so the user sees the refusal coming.
 
 use ensemblr_client::{AutomationList, AutomationRunView, AutomationView};
-use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::ProjectId;
-use ensemblr_ui::commands::{command_chip, output_box};
+use ensemblr_core::automation::state::AutomationState;
+use ensemblr_ui::commands::{command_chip, output_box_tracking};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::pill::{Tone, pill};
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div,
+    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
@@ -37,6 +38,10 @@ mod tests;
 /// The section.
 pub(in super::super) struct AutomationsSection {
     state: Entity<Automations>,
+    /// The open log's scroll position, which opens at the log's end.
+    log_scroll: ScrollHandle,
+    /// The open log was already sent to its end.
+    log_pinned: bool,
 }
 
 impl AutomationsSection {
@@ -48,7 +53,11 @@ impl AutomationsSection {
     ) -> Self {
         let state = cx.new(|cx| Automations::new(app, project, cx));
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        Self { state }
+        Self {
+            state,
+            log_scroll: ScrollHandle::new(),
+            log_pinned: false,
+        }
     }
 }
 
@@ -84,10 +93,24 @@ impl Render for AutomationsSection {
             (Some(_), Some(_)) => note(words::EMPTY.get(), cx).into_any_element(),
             _ => note(words::LOADING.get(), cx).into_any_element(),
         });
-        if let Some(open) = state.log() {
-            body = body.child(Self::log_panel(open, cx));
+        let shown = state
+            .log()
+            .is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
+        if shown && !self.log_pinned {
+            self.log_scroll.scroll_to_bottom();
         }
-        section(words::TITLE.get(), Some(words::INTRO.get()), body, cx)
+        self.log_pinned = shown;
+        if let Some(open) = state.log() {
+            body = body.child(Self::log_panel(open, &self.log_scroll, cx));
+        }
+        div()
+            .child(section(
+                words::TITLE.get(),
+                Some(words::INTRO.get()),
+                body,
+                cx,
+            ))
+            .probe("automations-section")
     }
 }
 
@@ -211,23 +234,25 @@ impl AutomationsSection {
                 div()
                     .id(("automation-run-tip", index))
                     .tip(words::run_now_tip(availability))
+                    .probe(format!("automation-run-{index}"))
                     .child(run),
             )
             .into_any_element()
     }
 
-    /// The log panel: the latest run's log in a scrolling box, with its
-    /// truncation said, and the way out.
-    fn log_panel(open: &OpenLog, cx: &Context<'_, Self>) -> AnyElement {
+    /// The log panel: the latest run's log in a scrolling box that opens at
+    /// its end, with its truncation said, and the way out.
+    fn log_panel(open: &OpenLog, scroll: &ScrollHandle, cx: &Context<'_, Self>) -> AnyElement {
         let body = match &open.state {
             LogState::Loading => note(words::LOG_LOADING.get(), cx).into_any_element(),
             LogState::Failed(reason) => refused(reason, cx),
             LogState::Shown { text, truncated } => v_flex()
                 .gap_2()
-                .child(output_box(
+                .child(output_box_tracking(
                     "automation-log-text",
                     text.lines().map(str::to_owned),
                     words::LOG_EMPTY.get(),
+                    Some(scroll),
                     cx,
                 ))
                 .children(truncated.then(|| note(words::LOG_TRUNCATED.get(), cx)))
@@ -295,7 +320,9 @@ fn runs(automation: &AutomationView, now: i64, cx: &gpui::App) -> Vec<AnyElement
         Some(run) => note(latest_line(run, now), cx),
         None => note(words::NEVER_RAN.get(), cx),
     };
-    next.into_iter().chain([latest.into_any_element()]).collect()
+    next.into_iter()
+        .chain([latest.into_any_element()])
+        .collect()
 }
 
 /// The latest run in one line: its outcome, how long ago, its exit code.

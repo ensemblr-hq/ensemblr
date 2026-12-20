@@ -4,7 +4,7 @@
 automations-title = 自動化
 
 # What the section is for, under its title.
-automations-intro = 此專案的 `.ensemblr/settings.toml` 所宣告的指令。開啟後，每條指令依其間隔執行。
+automations-intro = 此專案的 .ensemblr/settings.toml 所宣告的指令。開啟後，每條指令依其間隔執行。
 
 # The Project declares no automation.
 automations-empty = 此專案沒有宣告自動化。

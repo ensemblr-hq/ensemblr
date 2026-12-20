@@ -49,7 +49,7 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 
 ### Six decisions
 
-1. **The automation checkout is one detached git worktree per Project, of the Project's own clone.** It lives at `<places>/automations/<project id>/checkout`, never in the user's checkout or a Workspace's worktree, and is not a second clone. The Base branch comes from the resolution `SourceRequest::DefaultBranch` uses. The daemon fetches and moves the checkout to the Base branch's remote tip only between runs, never while one is queued or running, so a run always executes the revision its declaration was read from.
+1. **The automation checkout is one detached git worktree per Project, of the Project's own clone.** It lives at `<data dir>/automations/<project id>/checkout`, never in the user's checkout or a Workspace's worktree, and is not a second clone. The Base branch comes from the resolution `SourceRequest::DefaultBranch` uses. The daemon fetches and moves the checkout to the Base branch's remote tip only between runs, never while one is queued or running, so a run always executes the revision its declaration was read from.
 
 2. **An interval-only engine in `ensemblr-daemon`, with the pure rule in `ensemblr-core`.** Ensemblr has one trigger kind, and extracting a shared clock crate would move Concierge onto it. This re-decides ADR 0021 for `every`:
    - An automation is due when `every` has passed since it last fired.
@@ -62,7 +62,7 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 
 3. **On/off state lives in the machine-local store.** It sits beside `infisical_approved`, keyed by (Project id, automation name), and holds the command's fingerprint and the enable time. It follows ADR 0189: state belongs to one Environment. Run history and the last fired time live there too, and the last fired time is written in the same transaction as the run record, as ADR 0021 does.
 
-4. **The compute queue's owner becomes `JobOwner::{Workspace(WorkspaceId), Automation { project, automation }}`.** Round-robin takes one lane per owner, and an automation's lane is its Project. Each run is a job labelled `automation <project>/<name>`, holds a slot like any heavy command, and runs with the checkout as its working directory. Its log is `<places>/automations/<project id>/runs/<run id>.log`, outside any worktree. The redactor is Project-level: the shared secrets plus the Project's Secret rows and Secrets link. At `timeout` the queue cancels the job as it cancels any job: SIGTERM, then the kill after the queue's grace.
+4. **The compute queue's owner becomes `JobOwner::{Workspace(WorkspaceId), Automation { project, automation }}`.** Round-robin takes one lane per owner, and an automation's lane is its Project. Each run is a job labelled `automation <project>/<name>`, holds a slot like any heavy command, and runs with the checkout as its working directory. Its log is `<data dir>/automations/<project id>/runs/<run id>.log`, outside any worktree. The redactor is Project-level: the shared secrets plus the Project's Secret rows and Secrets link. At `timeout` the queue cancels the job as it cancels any job: SIGTERM, then the kill after the queue's grace.
 
 5. **Retention is the last 50 runs per automation**, records and logs. The oldest go when a run is recorded.
 

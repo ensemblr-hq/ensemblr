@@ -22,16 +22,18 @@ use super::fixtures::crowded;
 use super::settings::{snapshot, usual};
 use super::{Chromes, Scene};
 use crate::model::View;
+use crate::model::automations::OpenLog;
 use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::{project, project_id, workspace_id};
 use crate::state::app::{AppState, Feed};
+use crate::state::automations::Fixture as AutomationsFixture;
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::state::repo_settings::{Fixture, Merge};
 use crate::ui::main_window::MainWindow;
 
 /// The concierge Project of [`crowded`], and its first live Workspace.
-const PROJECT: u128 = 2;
+pub(super) const PROJECT: u128 = 2;
 const WORKSPACE: u128 = 6;
 
 /// The committed file the fixture reads: the concierge repository's own.
@@ -212,7 +214,28 @@ fn framed(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    framed_with(None, pane, app, view, merge, chrome, window, cx)
+}
+
+/// [`framed`] with the Automations section's log panel showing `log`: the
+/// section asks no daemon in a scene, so it shows only what the store holds
+/// and this.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "framed's seven, and the log the Automations section shows"
+)]
+pub(super) fn framed_with(
+    log: Option<OpenLog>,
+    pane: Pane,
+    app: AppState,
+    view: RepoSettingsView,
+    merge: Merge,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     cx.set_global(Fixture { view, merge });
+    cx.set_global(AutomationsFixture { log });
     let app = cx.new(|_| app);
     Prefs::offline(&app, cx);
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
@@ -371,7 +394,7 @@ fn prompts(prompt: PromptKey) -> Vec<LayerValue> {
 }
 
 /// The same, read from the first live Workspace's file.
-fn on_workspace() -> RepoSettingsView {
+pub(super) fn on_workspace() -> RepoSettingsView {
     RepoSettingsView {
         workspace: Some(workspace_id(WORKSPACE)),
         path: PathBuf::from(

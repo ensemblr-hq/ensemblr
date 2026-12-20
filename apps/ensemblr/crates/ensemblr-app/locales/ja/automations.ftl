@@ -4,7 +4,7 @@
 automations-title = オートメーション
 
 # What the section is for, under its title.
-automations-intro = このプロジェクトの `.ensemblr/settings.toml` が宣言するコマンドです。オンにすると、それぞれが設定した間隔で実行されます。
+automations-intro = このプロジェクトの .ensemblr/settings.toml が宣言するコマンドです。オンにすると、それぞれが設定した間隔で実行されます。
 
 # The Project declares no automation.
 automations-empty = このプロジェクトにはオートメーションの宣言がありません。

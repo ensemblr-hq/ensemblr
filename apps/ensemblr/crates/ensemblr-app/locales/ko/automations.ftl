@@ -4,7 +4,7 @@
 automations-title = 자동화
 
 # What the section is for, under its title.
-automations-intro = 이 프로젝트의 `.ensemblr/settings.toml`이 선언한 명령입니다. 켜면 각각 정해진 간격으로 실행됩니다.
+automations-intro = 이 프로젝트의 .ensemblr/settings.toml이 선언한 명령입니다. 켜면 각각 정해진 간격으로 실행됩니다.
 
 # The Project declares no automation.
 automations-empty = 이 프로젝트는 선언한 자동화가 없습니다.

@@ -162,6 +162,8 @@ pub(crate) enum QueuedBy {
     /// A Session, by its name; `None` while it has none, or the store
     /// doesn't know it.
     Session(Option<String>),
+    /// An automation of a Project, which owns no Workspace and has no Session.
+    Automation,
 }
 
 /// What a job's row says it is for: its Workspace's name, or for an
@@ -214,15 +216,21 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                 place: place(&job.owner, store),
                 waiting,
                 log: job.log.clone(),
-                queued_by: job.session.map_or(QueuedBy::You, |session| {
-                    QueuedBy::Session(
-                        store
-                            .sessions
-                            .get(&session)
-                            .and_then(|summary| summary.name.clone())
-                            .filter(|name| !name.trim().is_empty()),
-                    )
-                }),
+                queued_by: job.session.map_or_else(
+                    || match job.owner {
+                        JobOwner::Automation { .. } => QueuedBy::Automation,
+                        JobOwner::Workspace { .. } => QueuedBy::You,
+                    },
+                    |session| {
+                        QueuedBy::Session(
+                            store
+                                .sessions
+                                .get(&session)
+                                .and_then(|summary| summary.name.clone())
+                                .filter(|name| !name.trim().is_empty()),
+                        )
+                    },
+                ),
                 queued_at: job.queued_at,
             })
         })

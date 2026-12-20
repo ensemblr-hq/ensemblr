@@ -4129,3 +4129,22 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** notifications do not sync between Environments. A late Concierge acknowledgement after the wait expires does not retract the fallback.
 - **How to undo:** revert the notification protocol, daemon persistence and fallback, and app presentation together; restore ADR 0124's early refusal.
 - **ADR:** 0252.
+
+### 2026-12-20 · Project automations, as built (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the engine, queue owner, CLI and app were built:
+  - the automation checkout and run logs live under the daemon's data directory, `<data dir>/automations/<project id>/{checkout,runs}`, not under the user's root folder: `Places` has no managed directory for them and the root is the user's own;
+  - the engine ticks every 30 seconds, one task per Project, so a stuck fetch of one Project doesn't delay another's tick; the declaration used to decide "due" is the checkout's last fetched one, and the checkout is fetched, and the declaration read again, only once a tick says an automation is due and none of the Project's runs is queued or running;
+  - "last fired" is when the run is recorded (queued), in the same transaction as the run record, so a failed fetch counts as fired;
+  - `refresh` (and `enable`) fetch an idle Project's checkout so Settings shows the merged declaration; a Project with a run going is listed from its last fetch;
+  - `enable` carries the command the user was shown and is refused with `command_changed` when the checkout declares another now; enabling resets the interval, so the first run comes one `every` after;
+  - Run now is refused (`off`, `changed`, `busy`) before any fetch and verified again after it; a failed fetch on Run now answers `no_checkout` and records no run;
+  - a run's `timeout` cancels its job as the queue cancels any job and the run is recorded `timed_out`; runs a stopped daemon left `queued` or `running` are marked `cancelled` ("daemon stopped") at start;
+  - a daemon with no control server listening starts a run without `ENSEMBLR_CONTROL_URL` and `ENSEMBLR_CONTROL_TOKEN`, as it does a Session;
+  - removing a Project deletes its automation rows, checkout and logs;
+  - `ensemblr automation` needs `--project` (no current-directory default), and a root an automation started shows "Started by automation <name>" in its chat tab's tooltip, fed by `SessionSummary.started_by_automation`;
+  - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
+- **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
+- **Known limits:** a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migration (schema 24), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **ADR:** 0250, 0251.

@@ -342,6 +342,25 @@ fn a_session_that_queued_the_job_is_named_and_an_unnamed_one_is_a_new_chat() {
         Value::Line("Fix the redirect".into())
     );
     assert_eq!(by(QueuedBy::Session(None)), Value::Line("New chat".into()));
+    assert_eq!(by(QueuedBy::Automation), Value::Line("Automation".into()));
+}
+
+#[test]
+fn an_automations_job_says_what_it_belongs_to_not_a_workspace() {
+    let card = Card::of(
+        &QueueRow {
+            queued_by: QueuedBy::Automation,
+            place: "automation concierge/test-sweep".to_owned(),
+            ..row(Waiting::Queued(1))
+        },
+        &Fetch::Missing,
+        5_000,
+    );
+
+    assert_eq!(
+        fact_of(&card, "Belongs to").value,
+        Value::Clamped("automation concierge/test-sweep".into())
+    );
 }
 
 #[test]

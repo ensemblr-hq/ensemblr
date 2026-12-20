@@ -86,6 +86,10 @@ agent-modes-card-you = あなた
 agent-modes-card-queued = 追加時刻
 # The job card's label for the job's Workspace.
 agent-modes-card-workspace = ワークスペース
+# Who queued a job an automation started, in the job card's Queued by row.
+agent-modes-card-automation = オートメーション
+# The job card's label for what an automation's job belongs to, which is no Workspace.
+agent-modes-card-belongs-to = 所属
 # The job card's label for where the job runs: a Child worktree and a folder in it.
 agent-modes-card-runs-in = 実行場所
 # The job card's label for the job's log file.
