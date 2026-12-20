@@ -120,7 +120,17 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        R::Subscribe | R::SubscribeTrackers => Err(Failure::Unsupported),
+        R::KaneoConnect { .. }
+        | R::KaneoSignIn { .. }
+        | R::AwaitKaneoSignIn { .. }
+        | R::CancelKaneoSignIn { .. }
+        | R::BindKaneoCallback
+        | R::AwaitKaneoCallback { .. }
+        | R::CancelKaneoCallback { .. }
+        | R::FinishKaneoSignIn { .. }
+        | R::KaneoSignOut { .. }
+        | R::Subscribe
+        | R::SubscribeTrackers => Err(Failure::Unsupported),
         R::Overview => Ok(feed::overview(shared)),
         request @ (R::AcceptWeakSecretStore
         | R::ListSecretRows { .. }

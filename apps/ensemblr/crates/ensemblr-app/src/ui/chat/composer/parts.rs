@@ -88,7 +88,9 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::ReviewThreads
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
-        AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
+        AttachmentKind::LinearIssue | AttachmentKind::KaneoIssue => {
+            Icon::default().path(LINEAR_MARK)
+        }
         AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
             Icon::default().path(ISSUE_MARK)
         }
@@ -715,7 +717,7 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
 /// issue is closed, or a pull or merge request's state.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
-        ReferenceKind::LinearIssue => {
+        ReferenceKind::LinearIssue | ReferenceKind::KaneoIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
@@ -743,7 +745,7 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
             .into_any_element()
     };
     let (shape, tone) = match kind {
-        ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
+        ReferenceKind::LinearIssue | ReferenceKind::KaneoIssue => return icon(LINEAR_MARK),
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => return icon(ISSUE_MARK),
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {
             PullState::Open => (Shape::PullRequest, Tone::Idle),

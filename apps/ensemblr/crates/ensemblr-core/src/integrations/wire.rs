@@ -1,6 +1,6 @@
 //! Decodes the legacy Linear row while recovering its owner id from its stable key.
 use super::{
-    IssueContainer, IssueOwner, IssueState, LinearAccountId, Person, TrackerIssue, TrackerKey,
+    IssueContainer, IssueOwner, IssueState, Person, TrackerAccountRef, TrackerIssue, TrackerKey,
 };
 use crate::ProjectId;
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,7 @@ struct WireIssue {
     #[serde(rename = "organization_name", default, deserialize_with = "read_owner")]
     pub owner: Option<IssueOwner>,
     /// The Linear account on this Machine it came through.
-    pub account: Option<LinearAccountId>,
+    pub account: Option<TrackerAccountRef>,
     /// The Projects whose repositories take it ([`takers`]); a GitHub
     /// issue's is its own Project's.
     pub takers: Vec<ProjectId>,
@@ -52,6 +52,7 @@ impl<'de> Deserialize<'de> for TrackerIssue {
         let owner = wire.owner.map(|owner| IssueOwner {
             id: match &wire.key {
                 TrackerKey::Linear { organization, .. } => organization.to_string(),
+                TrackerKey::Kaneo { organization, .. } => organization.to_string(),
                 TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => owner.id,
             },
             name: owner.name,

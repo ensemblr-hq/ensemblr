@@ -50,6 +50,8 @@ pub enum CheckId {
     Harness(HarnessId),
     /// A Linear account is connected.
     Linear,
+    /// A Kaneo account is connected.
+    Kaneo,
 }
 
 impl CheckId {
@@ -193,6 +195,13 @@ pub enum CheckProblem {
     },
     /// No Linear account is connected: a warning.
     LinearNotConnected,
+    /// No Kaneo account is connected: a warning.
+    KaneoNotConnected,
+    /// No account reaches the claimed Kaneo project.
+    KaneoUnreachable {
+        /// The claimed project key or id.
+        project: String,
+    },
     /// Linear accounts need connecting again: a warning.
     LinearReconnect {
         /// How many.
@@ -520,7 +529,8 @@ const fn role(check: &Check, ready: bool) -> Role {
         | CheckId::GhSignedIn
         | CheckId::GlabInstalled
         | CheckId::GlabSignedIn
-        | CheckId::Linear => Role::Optional,
+        | CheckId::Linear
+        | CheckId::Kaneo => Role::Optional,
     }
 }
 

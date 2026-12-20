@@ -18,7 +18,8 @@ use super::POPUP_MAX;
 use super::matching::Query;
 
 /// Where a pull request stands, as its row's mark shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum PullState {
     /// Open.
     Open,
@@ -47,10 +48,13 @@ impl PullState {
 }
 
 /// What a `#` row names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum ReferenceKind {
     /// A Linear issue.
     LinearIssue,
+    /// A Kaneo issue.
+    KaneoIssue,
     /// A GitHub issue.
     GithubIssue,
     /// A GitLab issue.
@@ -66,7 +70,7 @@ impl ReferenceKind {
     /// forge.
     pub(crate) const fn forge(self) -> Option<Forge> {
         match self {
-            Self::LinearIssue => None,
+            Self::LinearIssue | Self::KaneoIssue => None,
             Self::GithubIssue | Self::PullRequest(_) => Some(Forge::Github),
             Self::GitlabIssue | Self::MergeRequest(_) => Some(Forge::Gitlab),
         }
@@ -101,6 +105,7 @@ impl Reference {
         Self {
             kind: match issue.key.source() {
                 IssueSource::Linear => ReferenceKind::LinearIssue,
+                IssueSource::Kaneo => ReferenceKind::KaneoIssue,
                 IssueSource::Github => ReferenceKind::GithubIssue,
                 IssueSource::Gitlab => ReferenceKind::GitlabIssue,
             },
@@ -161,7 +166,7 @@ impl Reference {
     /// Its forge number: an issue's, a pull request's or a merge request's.
     pub(crate) fn number(&self) -> Option<&str> {
         match self.kind {
-            ReferenceKind::LinearIssue => None,
+            ReferenceKind::LinearIssue | ReferenceKind::KaneoIssue => None,
             ReferenceKind::GithubIssue
             | ReferenceKind::GitlabIssue
             | ReferenceKind::PullRequest(_)
@@ -178,6 +183,7 @@ impl Reference {
     pub(crate) fn attachment(&self) -> Attachment {
         let (kind, name) = match self.kind {
             ReferenceKind::LinearIssue => (AttachmentKind::LinearIssue, self.identifier.clone()),
+            ReferenceKind::KaneoIssue => (AttachmentKind::KaneoIssue, self.identifier.clone()),
             ReferenceKind::GithubIssue => (AttachmentKind::GithubIssue, self.identifier.clone()),
             ReferenceKind::GitlabIssue => (AttachmentKind::GitlabIssue, self.identifier.clone()),
             ReferenceKind::MergeRequest(_) => (
@@ -327,7 +333,7 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
         Tracker::Linear(linked) => (ReferenceKind::LinearIssue, linked.identifier.clone()),
         Tracker::Github { number } => (ReferenceKind::GithubIssue, format!("#{number}")),
         Tracker::Gitlab { iid } => (ReferenceKind::GitlabIssue, format!("#{iid}")),
-        Tracker::Other => return None,
+        Tracker::Kaneo(_) | Tracker::Other => return None,
     };
     Some(Reference {
         kind,

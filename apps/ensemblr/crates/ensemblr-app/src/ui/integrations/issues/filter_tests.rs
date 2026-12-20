@@ -45,7 +45,7 @@ fn model(
         .as_ref()
         .map(|info| (info.linear[0].id, info.linear[1].id))
         .expect("the fixture holds two accounts");
-    (model, ids.0, ids.1)
+    (model, ids.0.into(), ids.1.into())
 }
 
 /// Opens an Issues view over `model` in a test window.

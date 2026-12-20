@@ -170,6 +170,7 @@ fn harness_answering(
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     app.update(cx, |app, _| {
         app.issues.info = Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
@@ -185,7 +186,7 @@ fn harness_answering(
                     comments: true,
                     assets: true,
                 },
-                id: account(),
+                id: account().linear().unwrap(),
                 organization: LinearOrganizationId::new("org-a"),
                 organization_name: "Acme".to_owned(),
                 url_key: "acme".to_owned(),
@@ -848,7 +849,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
 #[gpui::test]
 fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut TestAppContext) {
     use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::integrations::{ContainerId, LinearIssueRef};
+    use ensemblr_core::integrations::LinearIssueRef;
 
     use crate::state::app::Feed;
 
@@ -860,7 +861,7 @@ fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut Tes
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: ContainerId::new("team-a"),
+            team: ensemblr_core::integrations::LinearTeamId::new("team-a"),
         }));
         app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(made)), cx);
         app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);

@@ -486,7 +486,7 @@ mod tests {
             let issues = crate::ui::create_from::testing::long_backlog()
                 .into_iter()
                 .map(|issue| TrackerIssue {
-                    account: Some(account),
+                    account: Some(account.into()),
                     ..issue
                 })
                 .collect();

@@ -150,6 +150,7 @@ pub(crate) fn banner(banner: &Banner) -> String {
             "integrations-trackers-banner-forge-failed",
             &with(Forge::Gitlab),
         ),
+        SourceProblem::Kaneo { .. } => String::new(),
         SourceProblem::Linear { .. } => tr_with(
             "integrations-trackers-banner-linear",
             &[("what", what.into())],
@@ -181,6 +182,7 @@ pub(crate) const NO_TRACKERS: Msg = msg("integrations-trackers-no-trackers");
 /// stay whole on a narrow card.
 pub(crate) fn origin(issue: &TrackerIssue) -> String {
     let (tracker, place) = match &issue.key {
+        TrackerKey::Kaneo { .. } => return String::new(),
         TrackerKey::Linear { .. } => (
             source(SourceFacet::Linear),
             issue
@@ -222,7 +224,7 @@ pub(crate) const OPEN_IN_LINEAR: Msg = msg("integrations-trackers-open-in-linear
 pub(crate) fn open_in_forge(source: IssueSource) -> String {
     let forge = match source {
         IssueSource::Gitlab => Forge::Gitlab,
-        IssueSource::Github | IssueSource::Linear => Forge::Github,
+        IssueSource::Github | IssueSource::Linear | IssueSource::Kaneo => Forge::Github,
     };
     tr_with(
         "integrations-trackers-open-in-forge",

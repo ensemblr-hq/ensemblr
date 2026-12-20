@@ -60,7 +60,9 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 /// Issues view draws, or the forge's mark: GitHub's or GitLab's.
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     let forge = match issue.key.source() {
-        IssueSource::Linear => return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
+        IssueSource::Linear | IssueSource::Kaneo => {
+            return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx);
+        }
         IssueSource::Github => Forge::Github,
         IssueSource::Gitlab => Forge::Gitlab,
     };
@@ -295,7 +297,7 @@ fn issue_menu(
     let dismiss_app = app.clone();
     let dismiss_key = key.clone();
     let open_label = match source {
-        IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
+        IssueSource::Linear | IssueSource::Kaneo => words::OPEN_IN_LINEAR.to_string(),
         IssueSource::Github | IssueSource::Gitlab => words::open_in_forge(source),
     };
     Menu::new()

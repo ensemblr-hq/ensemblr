@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource};
 use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{IssueSource, LinearTeamId, Person, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{ContainerId, IssueSource, Person, TrackerIssue, TrackerKey};
 use ensemblr_core::message::Message;
 
 use crate::model::chat::composer::{message, token_text};
@@ -158,7 +158,7 @@ pub(crate) enum Sort {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Team {
     /// Its id.
-    pub(crate) id: LinearTeamId,
+    pub(crate) id: ContainerId,
     /// `ENG`, or `ENG · Acme`.
     pub(crate) label: String,
 }
@@ -352,10 +352,10 @@ pub(crate) fn assignees(issues: &[TrackerIssue]) -> Vec<Person> {
 /// Every Linear team with an issue among `issues`, once each, by label. A
 /// key two organizations share carries its organization's name.
 pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
-    let mut by_id: BTreeMap<LinearTeamId, (&str, Option<&str>)> = BTreeMap::new();
+    let mut by_id: BTreeMap<ContainerId, (&str, Option<&str>)> = BTreeMap::new();
     for issue in issues {
         if let Some(team) = &issue.container {
-            by_id.entry(LinearTeamId::new(team.id.clone())).or_insert((
+            by_id.entry(ContainerId::from(team.id.clone())).or_insert((
                 team.key.as_str(),
                 issue.owner.as_ref().map(|owner| owner.name.as_str()),
             ));
@@ -366,7 +366,7 @@ pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
 
 /// Returns `teams` sorted by label, qualifying duplicate keys with their organizations.
 pub(crate) fn labelled_teams<'a>(
-    teams: impl IntoIterator<Item = (&'a LinearTeamId, (&'a str, Option<&'a str>))>,
+    teams: impl IntoIterator<Item = (&'a ContainerId, (&'a str, Option<&'a str>))>,
 ) -> Vec<Team> {
     let teams: Vec<_> = teams.into_iter().collect();
     let mut labels: Vec<Team> = teams

@@ -51,8 +51,8 @@ impl From<TrackerFilter> for IssueFilter {
     /// Converts the legacy Linear `filter` into the neutral read filter.
     fn from(filter: TrackerFilter) -> Self {
         Self {
-            account: filter.account.map(TrackerAccountRef::Linear),
-            container: filter.team.map(|team| team.to_string()),
+            account: filter.account,
+            container: filter.team,
             scope: filter.scope,
             control: false,
         }
@@ -208,6 +208,7 @@ impl TrackerRegistry {
     /// Selects the implementation for local `account`.
     pub(crate) fn account(account: TrackerAccountRef) -> &'static dyn TrackerAccounts {
         match account {
+            TrackerAccountRef::Kaneo(_) => &Unavailable,
             TrackerAccountRef::Linear(_) => &super::linear::Implementation,
         }
     }
@@ -246,7 +247,7 @@ impl TrackerRegistry {
         match tracker {
             Tracker::Github { .. } => github,
             Tracker::Gitlab { .. } => gitlab,
-            Tracker::Linear(_) => accounts,
+            Tracker::Linear(_) | Tracker::Kaneo(_) => accounts,
             Tracker::Other => Arc::new(AccountCloser),
         }
     }
@@ -288,7 +289,7 @@ impl TrackerRegistry {
             }
             Tracker::Github { number } => Some((AttachmentKind::GithubIssue, format!("#{number}"))),
             Tracker::Gitlab { iid } => Some((AttachmentKind::GitlabIssue, format!("#{iid}"))),
-            Tracker::Other => None,
+            Tracker::Other | Tracker::Kaneo(_) => None,
         }
     }
 }
@@ -553,5 +554,140 @@ impl TrackerAccounts for &'static dyn TrackerAccounts {
     /// Returns the implementation's supported operations and controls.
     fn capabilities(&self) -> IssueCapabilities {
         (**self).capabilities()
+    }
+}
+
+/// Refuses calls until the Kaneo implementation is installed.
+#[derive(Debug)]
+struct Unavailable;
+
+impl TrackerAccounts for Unavailable {
+    /// Lists the local accounts in `shared`.
+    fn accounts(&self, _shared: &Shared) -> Vec<AccountInfo> {
+        Vec::new()
+    }
+    /// Resolves `issue` in `shared`, refusing ambiguous or unavailable accounts.
+    fn account_for(&self, _shared: &Shared, _issue: &Tracker) -> Option<TrackerAccountRef> {
+        None
+    }
+    /// Refreshes `scope` in `shared`, honoring `force`; returns source freshness.
+    fn refresh<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _scope: IssueScope,
+        _force: bool,
+    ) -> Answer<'a, Vec<SourceFreshness>> {
+        Box::pin(async { Vec::new() })
+    }
+    /// Returns source freshness for `shared` without network access.
+    fn freshness(&self, _shared: &Shared) -> Vec<SourceFreshness> {
+        Vec::new()
+    }
+    /// Reads `filter` in `shared`, optionally refreshing and suppressing notices with `quiet`.
+    fn issues<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _filter: &'a IssueFilter,
+        _refresh: Option<bool>,
+        _quiet: bool,
+    ) -> Answer<'a, Result<Merged, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Reads `id` through `account` in `shared` at `depth`; returns the issue or a typed failure.
+    fn issue<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: Option<TrackerAccountRef>,
+        _id: &'a str,
+        _depth: ReadDepth,
+    ) -> Answer<'a, Result<IssueDetail, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Searches `term` using `filter` in `shared`; returns merged rows and notices or a failure.
+    fn search<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _term: &'a str,
+        _filter: &'a IssueFilter,
+    ) -> Answer<'a, Result<Merged, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Reads metadata for `account` in `shared`, honoring `force`; returns tables or a failure.
+    fn metadata<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _force: bool,
+    ) -> Answer<'a, Result<IssueMetadata, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Delegates the supplied inputs to the registered account implementation.
+    fn comments<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _id: &'a str,
+    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.
+    fn asset<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _url: &'a str,
+    ) -> Answer<'a, Result<std::path::PathBuf, Failure>> {
+        Box::pin(async { Err(Failure::Unsupported) })
+    }
+    /// Posts `body` to `id` through `account` in `shared`; returns its id or a typed refusal.
+    fn comment<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _id: &'a str,
+        _body: &'a str,
+    ) -> Answer<'a, Result<String, Trouble>> {
+        Box::pin(async { Err(Trouble::NotConnected) })
+    }
+    /// Creates `new` through `account` in `shared`; returns the issue or a typed refusal.
+    fn create<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _new: &'a NewIssue,
+    ) -> Answer<'a, Result<Issue, Trouble>> {
+        Box::pin(async { Err(Trouble::NotConnected) })
+    }
+    /// Applies `change` to `id` through `account` in `shared`; returns the issue or a typed refusal.
+    fn update<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _account: TrackerAccountRef,
+        _id: &'a str,
+        _change: &'a Change,
+    ) -> Answer<'a, Result<Issue, Trouble>> {
+        Box::pin(async { Err(Trouble::NotConnected) })
+    }
+    /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
+    fn close_out<'a>(&'a self, _shared: &'a Arc<Shared>, _issue: &'a LinkedIssue) -> Closing<'a> {
+        Box::pin(async { ensemblr_core::review::merge::IssueCloseOut::Failed })
+    }
+    /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
+    fn directive(
+        &self,
+        _shared: &Shared,
+        _session: SessionId,
+        _facts: &BriefFacts<'_>,
+        preamble: Option<String>,
+    ) -> Option<String> {
+        preamble
+    }
+    /// Returns advisory Setup problems from `shared`; never blocks Setup.
+    fn check(&self, _shared: &Shared) -> Vec<CheckProblem> {
+        Vec::new()
+    }
+    /// Returns the implementation's supported operations and controls.
+    fn capabilities(&self) -> IssueCapabilities {
+        IssueCapabilities::default()
     }
 }

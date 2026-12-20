@@ -21,6 +21,7 @@ use crate::strings::{msg, tr, tr_with};
 /// A check's name; the forge CLI checks name their forge.
 pub(crate) fn name(id: CheckId) -> String {
     match id {
+        CheckId::Kaneo => String::new(),
         CheckId::Config => tr("setup-name-config").to_owned(),
         CheckId::Store => tr("setup-name-store").to_owned(),
         CheckId::Root => tr("setup-name-root").to_owned(),
@@ -83,6 +84,7 @@ pub(crate) fn stand_in_state(state: &CheckState) -> &'static str {
 /// and the wizard.
 pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
+        CheckProblem::KaneoNotConnected | CheckProblem::KaneoUnreachable { .. } => "",
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),
@@ -145,6 +147,7 @@ pub(crate) const NEWER: Msg = msg("setup-newer");
 /// What a check that passed found, when it says nothing else.
 pub(crate) fn passed(id: CheckId) -> String {
     match id {
+        CheckId::Kaneo => String::new(),
         CheckId::Config => tr("setup-passed-config").to_owned(),
         CheckId::Store => tr("setup-passed-store").to_owned(),
         CheckId::Root => tr("setup-passed-root").to_owned(),
@@ -169,6 +172,7 @@ pub(crate) fn passed(id: CheckId) -> String {
 /// What a pending check waits for.
 pub(crate) fn pending(id: CheckId) -> &'static str {
     match id {
+        CheckId::Kaneo => "",
         CheckId::Shell | CheckId::Keyring | CheckId::Linear => tr("setup-pending-later"),
         _ => tr("setup-pending-not-checked"),
     }

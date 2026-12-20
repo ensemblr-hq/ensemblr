@@ -140,7 +140,7 @@ fn of(mut issue: TrackerIssue, id: &str, key: &str, organization: &str) -> Track
 
 fn ops() -> Team {
     Team {
-        id: LinearTeamId::new("t-ops"),
+        id: LinearTeamId::new("t-ops").to_string(),
         label: "OPS".to_owned(),
     }
 }
@@ -314,6 +314,7 @@ fn sources_failing_alike_fold_into_one_banner_and_the_stamp_is_the_oldest_answer
         TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
             repo.clone().unwrap_or_default()
         }
+        TrackerSource::Kaneo { .. } => String::new(),
         TrackerSource::Linear { account } => account.to_string(),
     };
     let folded = banners(&freshness, name);
@@ -472,6 +473,7 @@ fn a_gitlab_source_that_answered_shows_no_banner_and_its_failures_fold_by_glab_p
         TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
             repo.clone().unwrap_or_default()
         }
+        TrackerSource::Kaneo { .. } => String::new(),
         TrackerSource::Linear { account } => account.to_string(),
     };
     assert_eq!(banners(&[gitlab(1, None)], name), Vec::new());

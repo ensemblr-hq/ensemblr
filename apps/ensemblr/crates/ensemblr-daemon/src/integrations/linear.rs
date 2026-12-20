@@ -182,7 +182,7 @@ pub(super) async fn handle(
                 &term,
                 &super::tracker::IssueFilter {
                     account,
-                    container: team.map(|team| team.to_string()),
+                    container: team,
                     control: false,
                     scope: if started {
                         IssueScope::Started
@@ -208,7 +208,7 @@ pub(super) async fn handle(
         } => {
             reads::update(
                 shared,
-                linear_account(selected_account(shared, account)?),
+                linear_account(selected_account(shared, account)?)?,
                 &issue,
                 &patch,
             )
@@ -358,7 +358,9 @@ fn newly_narrowed(
                 .any(|failure| failure.account == *id && failure.problem != *problem)
     });
     for failure in failures {
-        changed |= previous.insert((failure.account, failure.problem));
+        if let TrackerAccountRef::Linear(account) = failure.account {
+            changed |= previous.insert((account, failure.problem));
+        }
     }
     changed
 }
@@ -465,7 +467,9 @@ fn selected_account(
 }
 
 /// Returns the Linear id held by the phase-29 `account` selector.
-fn linear_account(account: TrackerAccountRef) -> LinearAccountId {
-    let TrackerAccountRef::Linear(account) = account;
-    account
+fn linear_account(account: TrackerAccountRef) -> Result<LinearAccountId, Failure> {
+    match account {
+        TrackerAccountRef::Linear(account) => Ok(account),
+        TrackerAccountRef::Kaneo(_) => Err(Failure::Unsupported),
+    }
 }

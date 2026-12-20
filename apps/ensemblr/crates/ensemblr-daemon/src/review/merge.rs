@@ -84,7 +84,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
-        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
+        Tracker::Kaneo(_) | Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }

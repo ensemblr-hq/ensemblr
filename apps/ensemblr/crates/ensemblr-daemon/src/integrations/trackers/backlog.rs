@@ -261,7 +261,7 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                     iid,
                 })
             }
-            Tracker::Other => None,
+            Tracker::Kaneo(_) | Tracker::Other => None,
         })
         .collect()
 }

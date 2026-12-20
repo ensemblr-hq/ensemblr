@@ -458,6 +458,7 @@ async fn resolve(
         prompt: None,
     };
     Ok(match request {
+        SourceRequest::KaneoIssue { .. } => return Err(Failure::Unsupported),
         SourceRequest::DefaultBranch => resolved(Source::DefaultBranch),
         SourceRequest::Branch { name, duplicate } => {
             let branch = BranchName::new(name.clone())

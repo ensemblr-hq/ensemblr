@@ -3,7 +3,7 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
     ContainerId, InfisicalAccountId, IssueAccountId, IssueState as DomainIssueState,
-    LinearAccountId, LinearOrganizationId, LinearTeamId, Person, TrackerIssue,
+    KaneoAccountId, LinearAccountId, LinearOrganizationId, Person, TrackerAccountRef, TrackerIssue,
 };
 use ensemblr_core::settings::Infisical;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,9 @@ pub struct IntegrationsInfo {
     pub linear_client_id: bool,
     /// The Linear accounts, one per organization.
     pub linear: Vec<LinearAccountInfo>,
+    /// Connected Kaneo accounts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kaneo: Vec<KaneoAccountInfo>,
     /// The Machine Identities.
     pub infisical: Vec<InfisicalAccountInfo>,
 }
@@ -97,7 +100,7 @@ pub enum TrackerAccountState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountFailure {
     /// The account.
-    pub account: LinearAccountId,
+    pub account: TrackerAccountRef,
     /// Its organization's name.
     pub organization_name: String,
     /// Why.
@@ -108,6 +111,8 @@ pub struct AccountFailure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum TrackerProblem {
+    /// The instance does not serve the required REST operations.
+    SpecRefused,
     /// It must be connected again.
     ReconnectRequired,
     /// Linear limits its requests until then, if it said (ms since the
@@ -126,9 +131,9 @@ pub enum TrackerProblem {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackerFilter {
     /// One account's, or every account's.
-    pub account: Option<LinearAccountId>,
+    pub account: Option<TrackerAccountRef>,
     /// One team's.
-    pub team: Option<LinearTeamId>,
+    pub team: Option<ContainerId>,
     /// Which synced set.
     pub scope: IssueScope,
 }
@@ -402,6 +407,12 @@ pub struct SecretRow {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum TrackerSource {
+    /// A Kaneo account.
+    Kaneo {
+        /// The local account.
+        #[serde(default)]
+        account: KaneoAccountId,
+    },
     /// A Linear account's unstarted issues.
     Linear {
         /// The account.
@@ -463,6 +474,12 @@ pub enum SourceProblem {
     GlabRateLimited,
     /// `glab` failed otherwise.
     GlabFailed,
+    /// A Kaneo account's problem.
+    Kaneo {
+        /// Why the instance could not answer.
+        #[serde(default = "unreachable_problem")]
+        kaneo: TrackerProblem,
+    },
     /// A Linear account's problem.
     Linear {
         /// It.
@@ -489,4 +506,74 @@ fn linear_capabilities() -> ensemblr_core::integrations::IssueCapabilities {
 /// Returns whether `capabilities` matches the legacy Linear account contract.
 fn all_capabilities(capabilities: &ensemblr_core::integrations::IssueCapabilities) -> bool {
     *capabilities == linear_capabilities()
+}
+
+/// A Kaneo organization reachable through an account.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KaneoOrganization {
+    /// Its opaque id.
+    #[serde(default)]
+    pub id: String,
+    /// Its displayed name.
+    #[serde(default)]
+    pub name: String,
+    /// Its URL slug.
+    #[serde(default)]
+    pub slug: String,
+}
+
+/// One user of one Kaneo instance on this Machine.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KaneoAccountInfo {
+    /// Local identity.
+    #[serde(default)]
+    pub id: KaneoAccountId,
+    /// Web address.
+    #[serde(default)]
+    pub address: String,
+    /// REST API address.
+    #[serde(default)]
+    pub api_address: String,
+    /// Signed-in person.
+    #[serde(default)]
+    pub user: Person,
+    /// Reachable organizations.
+    #[serde(default)]
+    pub organizations: Vec<KaneoOrganization>,
+    /// Connection health.
+    #[serde(default)]
+    pub state: KaneoAccountState,
+    /// Session expiry in milliseconds since the epoch; absent for API keys.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Supported operations.
+    #[serde(default)]
+    pub capabilities: ensemblr_core::integrations::IssueCapabilities,
+}
+
+/// The health of a Kaneo account.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum KaneoAccountState {
+    /// The credential works.
+    Connected,
+    /// The credential was refused or expired.
+    ReconnectRequired,
+    /// The instance cannot be reached.
+    #[default]
+    Unreachable,
+    /// The instance lacks required operations.
+    SpecRefused {
+        /// Missing method/path pairs.
+        #[serde(default)]
+        missing: Vec<String>,
+        /// First supported release.
+        #[serde(default)]
+        floor: String,
+    },
+}
+
+/// Returns the fail-closed health for an omitted Kaneo source problem.
+fn unreachable_problem() -> TrackerProblem {
+    TrackerProblem::Unreachable
 }

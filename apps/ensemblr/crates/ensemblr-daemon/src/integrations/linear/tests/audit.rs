@@ -575,13 +575,13 @@ async fn a_successful_read_of_another_account_does_not_repeat_a_narrowed_notice(
     let other = sign_in(shared, &fake, "org-b").await;
     let mut feed = follow(shared);
     fake.fail("org-a", FakeFailure::Http500);
-    let get = |account, quiet| {
+    let get = |account: ensemblr_core::integrations::LinearAccountId, quiet| {
         handle(
             shared,
             R::Issues {
                 account: None,
                 filter: TrackerFilter {
-                    account: Some(account),
+                    account: Some(account.into()),
                     ..TrackerFilter::default()
                 },
                 force: true,
@@ -617,7 +617,7 @@ async fn only_a_remote_read_clears_the_accounts_narrowed_notice() {
             R::Issues {
                 account: None,
                 filter: TrackerFilter {
-                    account: Some(account),
+                    account: Some(account.into()),
                     scope: IssueScope::Unstarted,
                     ..TrackerFilter::default()
                 },
@@ -748,7 +748,7 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
             R::IssuesCached {
                 account: None,
                 filter: TrackerFilter {
-                    account: Some(account),
+                    account: Some(account.into()),
                     scope,
                     ..TrackerFilter::default()
                 },
@@ -821,8 +821,8 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
         R::IssuesCached {
             account: None,
             filter: TrackerFilter {
-                account: Some(account),
-                team: Some(ensemblr_core::integrations::LinearTeamId::new("team-alt")),
+                account: Some(account.into()),
+                team: Some(ensemblr_core::integrations::LinearTeamId::new("team-alt").to_string()),
                 scope: IssueScope::Window,
             },
         },
@@ -863,8 +863,8 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
     else {
         panic!("expected issues")
     };
-    assert!(all.iter().any(|issue| issue.account == Some(first)));
-    assert!(all.iter().any(|issue| issue.account == Some(second)));
+    assert!(all.iter().any(|issue| issue.account == Some(first.into())));
+    assert!(all.iter().any(|issue| issue.account == Some(second.into())));
     let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = read(Some(
         ensemblr_core::integrations::TrackerAccountRef::Linear(second),
     ))
@@ -873,6 +873,10 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
         panic!("expected issues")
     };
     assert_eq!(issues.len(), 1);
-    assert!(issues.iter().all(|issue| issue.account == Some(second)));
+    assert!(
+        issues
+            .iter()
+            .all(|issue| issue.account == Some(second.into()))
+    );
     assert!(issues.len() < all.len());
 }

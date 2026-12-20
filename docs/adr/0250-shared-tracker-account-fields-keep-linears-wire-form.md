@@ -1,0 +1,47 @@
+# Shared Tracker account fields keep Linear's wire form
+
+Amends [ADR 0248](0248-linear-and-kaneo-are-tracker-accounts-behind-one-seam.md).
+
+The second implementation needs to carry a Kaneo account through the same issue
+rows, failures, filters and metadata as Linear. Phase 29 neutralized their names,
+but several account fields still carry `LinearAccountId`. The metadata aliases
+alone cannot represent both trackers.
+
+## Decision
+
+Every shared account field uses `TrackerAccountRef`, including
+`TrackerIssue.account`, `AccountFailure.account`, `TrackerFilter.account` and
+`IssueMetadata.account`. `IssueAccountId` names that neutral selector. The
+numbering container id is opaque text, shared by Linear teams and Kaneo projects.
+
+A Linear account remains a UUID string on the wire, byte for byte. A Kaneo
+account uses `{"tracker":"kaneo","account":"<uuid>"}`. Decoding also accepts
+a tagged Linear selector. Existing Linear request, response, update and Workspace
+event fixtures remain frozen. No credential appears in a selector or synced event.
+A synced Kaneo issue names its organization, issue, ticket key and project;
+it never names the Machine's account.
+
+The protocol version rises from 78 to 79. Kaneo-specific problem cases extend
+`TrackerProblem`; Linear's existing variants and their wire tags stay unchanged.
+
+`KaneoConnect` also accepts defaulted credential kind and expiry fields. A normal
+key connect uses `api_key` and no expiry; importing `SignInExport::Kaneo` retains
+`session` and its expiry instead of treating a copied browser token as an API key.
+
+The pre-Kaneo store decoder rejects a Workspace event with a `kaneo` Tracker tag.
+The store skips the unreadable event and removes its folded Workspace. The test
+`the_pre_kaneo_decoder_refuses_a_kaneo_workspace_event`, committed before the
+variant in `0e0f3927`, passed against the unchanged decoder. Therefore
+`EVENT_FORMAT` rises from 3 to 4 with the new variant. An older daemon must refuse
+to open the newer store rather than lose that Workspace.
+
+## Consequences
+
+Consumers match on the account's tracker before reaching its implementation.
+Linear-only credential and OAuth fields continue to use `LinearAccountId`.
+The frozen Linear wire remains compatible; an older peer never receives Kaneo
+variants unless it requests them. A release carrying Kaneo events cannot roll
+back to a daemon that only reads event format 3.
+
+Release-note text: Kaneo Workspace events raise the event format to 4; older
+daemons cannot reopen this store.

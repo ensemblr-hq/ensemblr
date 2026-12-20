@@ -148,7 +148,7 @@ async fn a_pkce_sign_in_connects_the_organization_and_its_token_reads_it() {
 
     let detail = world
         .client
-        .linear_issue(Some(account), "ENG-1")
+        .linear_issue(Some(account.into()), "ENG-1")
         .await
         .unwrap();
     assert_eq!(
@@ -190,7 +190,10 @@ async fn a_pkce_sign_in_connects_the_organization_and_its_token_reads_it() {
             .iter()
             .any(|request| request.path == "/oauth/revoke")
     );
-    let gone = world.client.linear_issue(Some(account), "ENG-1").await;
+    let gone = world
+        .client
+        .linear_issue(Some(account.into()), "ENG-1")
+        .await;
     assert_eq!(
         refused(gone.unwrap_err()),
         IntegrationsFailure::LinearNotConnected
@@ -264,7 +267,7 @@ async fn two_organizations_merge_and_an_identifier_in_both_is_refused() {
     );
     let named = world
         .client
-        .linear_issue(Some(bolt), "ENG-1")
+        .linear_issue(Some(bolt.into()), "ENG-1")
         .await
         .unwrap();
     assert_eq!(
@@ -272,7 +275,7 @@ async fn two_organizations_merge_and_an_identifier_in_both_is_refused() {
         Some("Bolt")
     );
     let unique = world.client.linear_issue(None, "ENG-2").await.unwrap();
-    assert_eq!(unique.issue.account, Some(acme));
+    assert_eq!(unique.issue.account, Some(acme.into()));
     world.daemon.shutdown().await;
 }
 
@@ -310,7 +313,12 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
     world.fake.heal("org-b");
     let still = world.client.linear_issues(window()).await.unwrap();
     assert_eq!(still.narrowed[0].problem, TrackerProblem::ReconnectRequired);
-    assert!(still.issues.iter().all(|issue| issue.account != Some(bolt)));
+    assert!(
+        still
+            .issues
+            .iter()
+            .all(|issue| issue.account != Some(bolt.into()))
+    );
 
     let mut heard_narrowed = false;
     let mut heard_reconnect = false;
@@ -332,31 +340,32 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
 }
 
 #[tokio::test(flavor = "multi_thread")]
+///
+/// A day on: the fake refuses the access token, the daemon refreshes.
+/// Past the old refresh token's replay: only the stored new one works.
 async fn ten_callers_with_an_expired_token_refresh_it_once_and_the_new_refresh_token_works() {
     let world = world().await;
     let acme = world.sign_in("org-a").await;
     world
         .client
-        .linear_issue(Some(acme), "ENG-1")
+        .linear_issue(Some(acme.into()), "ENG-1")
         .await
         .unwrap();
     let before = world.fake.refreshes();
-    // A day on: the fake refuses the access token, the daemon refreshes.
     world.fake.advance(Duration::from_hours(25));
     let mut calls = tokio::task::JoinSet::new();
     for _ in 0..10 {
         let client = world.client.clone();
-        calls.spawn(async move { client.linear_issue(Some(acme), "ENG-1").await });
+        calls.spawn(async move { client.linear_issue(Some(acme.into()), "ENG-1").await });
     }
     while let Some(answered) = calls.join_next().await {
         answered.unwrap().unwrap();
     }
     assert_eq!(world.fake.refreshes(), before + 1);
-    // Past the old refresh token's replay: only the stored new one works.
     world.fake.advance(Duration::from_hours(25));
     world
         .client
-        .linear_issue(Some(acme), "ENG-1")
+        .linear_issue(Some(acme.into()), "ENG-1")
         .await
         .unwrap();
     assert_eq!(world.fake.refreshes(), before + 2);
@@ -379,7 +388,7 @@ async fn images_come_only_from_the_uploads_host_kept_private_and_unsigned() {
 
     let detail = world
         .client
-        .linear_issue(Some(acme), "ENG-1")
+        .linear_issue(Some(acme.into()), "ENG-1")
         .await
         .unwrap();
     let description = detail.description.unwrap();

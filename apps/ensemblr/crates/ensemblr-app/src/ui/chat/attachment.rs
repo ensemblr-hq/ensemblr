@@ -57,7 +57,7 @@ impl ChipClick {
             | AttachmentKind::Diff
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
-            AttachmentKind::LinearIssue => Self::Linear,
+            AttachmentKind::LinearIssue | AttachmentKind::KaneoIssue => Self::Linear,
             AttachmentKind::GithubIssue
             | AttachmentKind::PullRequest
             | AttachmentKind::GitlabIssue
@@ -197,6 +197,8 @@ fn is_web(url: &str) -> bool {
 /// Opens the Linear issue whose page is `url` in the Issues view, through
 /// the account of its organization; in the browser when no account here
 /// reaches it.
+///
+/// Deferred: a click may come while the app's state is being updated.
 fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let found = linear_issue(url).and_then(|(organization, identifier)| {
         let info = app.read(cx).issues().info.as_ref()?;
@@ -211,11 +213,10 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
         return;
     };
     let app = app.clone();
-    // Deferred: a click may come while the app's state is being updated.
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
             app.show(View::Issues, cx);
-            app.reveal_issue(Some(account), identifier, cx);
+            app.reveal_issue(Some(account.into()), identifier, cx);
         });
     });
 }

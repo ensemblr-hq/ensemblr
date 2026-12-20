@@ -58,6 +58,8 @@ pub enum AttachmentKind {
     Issue,
     /// A Linear issue picked from `#`, by its page: a link, stored nowhere.
     LinearIssue,
+    /// A Kaneo issue link.
+    KaneoIssue,
     /// A GitHub issue picked from `#`, by its page.
     GithubIssue,
     /// A GitHub pull request picked from `#`, by its page.
@@ -90,6 +92,7 @@ impl AttachmentKind {
             Self::ReviewThreads => "review_threads",
             Self::Issue => "issue",
             Self::LinearIssue => "linear_issue",
+            Self::KaneoIssue => "kaneo_issue",
             Self::GithubIssue => "github_issue",
             Self::PullRequest => "pull_request",
             Self::GitlabIssue => "gitlab_issue",
@@ -112,7 +115,8 @@ impl AttachmentKind {
     pub const fn is_link(self) -> bool {
         matches!(
             self,
-            Self::LinearIssue
+            Self::KaneoIssue
+                | Self::LinearIssue
                 | Self::GithubIssue
                 | Self::PullRequest
                 | Self::GitlabIssue

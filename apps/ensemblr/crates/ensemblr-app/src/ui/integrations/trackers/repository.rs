@@ -287,7 +287,7 @@ mod tests {
         window.update(|window, cx| {
             let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
             issue.takers = vec![project_id(1), project_id(3)];
-            issue.account = Some(account);
+            issue.account = Some(account.into());
             let key = issue.key.clone();
             app.update(cx, |app, cx| {
                 crate::state::trackers::receive(
@@ -414,17 +414,17 @@ mod tests {
         window.update(|window, cx| {
             let handle = window.window_handle();
             app.update(cx, |app, cx| {
-                app.work_on_linear_issue(account, "ENG-1".to_owned(), handle, cx);
+                app.work_on_linear_issue(account.into(), "ENG-1".to_owned(), handle, cx);
             });
         });
-        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account.into(), "ENG-1")));
 
         let row = |n| format!("choose-repository-{}", project_id(n)).leak() as &'static str;
         crate::ui::chat::view::tests::settle(window, |cx| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.debug_bounds(row(1)).is_some()
         });
-        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account.into(), "ENG-1")));
         assert!(window.debug_bounds(row(3)).is_some());
         assert!(window.debug_bounds(row(2)).is_none());
         assert_eq!(asked_linear(&fake).len(), 1, "only the first ask");
@@ -456,7 +456,7 @@ mod tests {
         window.update(|window, cx| {
             let handle = window.window_handle();
             app.update(cx, |app, cx| {
-                app.work_on_linear_issue(account, "ENG-1".to_owned(), handle, cx);
+                app.work_on_linear_issue(account.into(), "ENG-1".to_owned(), handle, cx);
             });
         });
         let row = format!("choose-repository-{}", project_id(1)).leak() as &'static str;
@@ -464,12 +464,12 @@ mod tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.debug_bounds(row).is_some()
         });
-        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account.into(), "ENG-1")));
 
         window.simulate_keystrokes("escape");
         crate::ui::chat::view::tests::settle(window, |cx| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            cx.update(|_, cx| !app.read(cx).issues().is_opening(account, "ENG-1"))
+            cx.update(|_, cx| !app.read(cx).issues().is_opening(account.into(), "ENG-1"))
         });
         assert_eq!(asked_linear(&fake).len(), 1, "no second ask");
     }

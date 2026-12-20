@@ -435,7 +435,7 @@ impl IssuesModel {
         }) {
             let (account, id, key) = team;
             self.known_teams
-                .insert(ContainerId::new(id), KnownTeam { account, key });
+                .insert(ContainerId::from(id), KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
@@ -537,7 +537,10 @@ impl IssuesModel {
     pub(crate) fn account_options(&self) -> Vec<(Option<IssueAccountId>, String)> {
         let accounts = self.info.iter().flat_map(|info| info.linear.iter());
         std::iter::once((None, words::ALL_ORGANIZATIONS.to_string()))
-            .chain(accounts.map(|account| (Some(account.id), account.organization_name.clone())))
+            .chain(
+                accounts
+                    .map(|account| (Some(account.id.into()), account.organization_name.clone())),
+            )
             .collect()
     }
 

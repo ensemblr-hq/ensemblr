@@ -97,6 +97,20 @@ pub(crate) const fn about_secrets(notice: &IntegrationsNotice) -> bool {
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
+        N::KaneoAddressInvalid
+        | N::KaneoSpecRefused { .. }
+        | N::KaneoUnauthorized
+        | N::KaneoUnreachable
+        | N::KaneoRateLimited
+        | N::KaneoSignInTimedOut
+        | N::KaneoSignInDenied
+        | N::KaneoSignInCanceled
+        | N::KaneoPortsBusy
+        | N::KaneoAssetHostRefused
+        | N::KaneoNarrowed { .. }
+        | N::KaneoCloseOutSkipped { .. }
+        | N::KaneoProjectKeyAmbiguous { .. }
+        | N::KaneoSyncPaused => String::new(),
         N::InfisicalFallbackUsed { .. }
         | N::InfisicalUnavailable
         | N::InfisicalNoAccountForLink

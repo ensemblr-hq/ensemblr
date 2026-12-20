@@ -240,8 +240,9 @@ pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
                 number: *number,
             })
         }
+        TrackerKey::Kaneo { .. } => None,
         TrackerKey::Linear { issue: id, .. } => Some(SourceRequest::LinearIssue {
-            account: issue.account?,
+            account: issue.account?.linear()?,
             issue: id.clone(),
         }),
     }

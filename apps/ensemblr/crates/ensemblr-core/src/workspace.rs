@@ -10,7 +10,7 @@ use unicode_normalization::char::is_combining_mark;
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId, WorktreeId};
-use crate::integrations::LinearIssueRef;
+use crate::integrations::{KaneoIssueRef, LinearIssueRef};
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
 use crate::session::SessionRecord;
@@ -143,6 +143,8 @@ pub enum Tracker {
     /// Machine's account: each Machine finds its own (ADR 0113). Boxed, so
     /// every `Source` stays small.
     Linear(Box<LinearIssueRef>),
+    /// A Kaneo issue, naming its organization rather than a local account.
+    Kaneo(Box<KaneoIssueRef>),
     /// A link to an issue elsewhere.
     Other,
 }

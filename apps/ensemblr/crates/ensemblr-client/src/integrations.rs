@@ -5,6 +5,7 @@
 //! the wire's types from here, never from the protocol (ADR 0105).
 
 mod issues;
+mod kaneo;
 mod linear;
 mod relay;
 mod secrets;
@@ -14,7 +15,8 @@ pub use ensemblr_protocol::{
     AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssueComment,
-    IssueDetail, IssueMetadata, IssuePatch, IssueScope, KeyringProblem, KeyringState,
+    IssueDetail, IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
+    KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
     SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
     TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,

@@ -559,6 +559,7 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
                     .unwrap_or_default()
             })
         }
+        TrackerSource::Kaneo { .. } => String::new(),
         TrackerSource::Linear { account } => account.to_string(),
     })
 }

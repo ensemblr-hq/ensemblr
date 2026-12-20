@@ -8,7 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod account;
+pub mod kaneo;
 mod wire;
+pub use kaneo::{KaneoColumn, KaneoProjectClaim, KaneoStates};
 
 use crate::{ProjectId, WorkspaceId};
 
@@ -25,26 +28,36 @@ ensemblr_base::id! {
 
 ensemblr_base::id! {
     /// One Linear sign-in, from its URL to its callback.
+    #[derive(Default)]
     SignInId
 }
 
-crate::id::as_string!(LinearAccountId, InfisicalAccountId, SignInId);
+ensemblr_base::id! {
+    /// A Kaneo account local to this Machine.
+    #[derive(Default)]
+    KaneoAccountId
+}
+crate::id::as_string!(
+    LinearAccountId,
+    KaneoAccountId,
+    InfisicalAccountId,
+    SignInId
+);
 
-/// The id of a Tracker account on this Machine. It is Linear's account id
-/// until a second Tracker lands, and serializes as that id does.
-pub type IssueAccountId = LinearAccountId;
+/// A shared account selector: legacy scalar Linear id or tagged Kaneo id.
+pub type IssueAccountId = TrackerAccountRef;
 
-/// The id of the container that numbers an issue (a Linear team). It is
-/// Linear's team id until a second Tracker lands, and serializes as that id
-/// does.
-pub type ContainerId = LinearTeamId;
+/// Opaque text identifying the Linear team or Kaneo project that numbers an issue.
+pub type ContainerId = String;
 
 /// A Tracker account local to this Machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "tracker", content = "account", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(into = "account::Wire", from = "account::Wire")]
 pub enum TrackerAccountRef {
     /// A Linear account.
     Linear(LinearAccountId),
+    /// A Kaneo account.
+    Kaneo(KaneoAccountId),
 }
 
 /// The container that numbers an issue.
@@ -127,21 +140,21 @@ pub struct IssueCapabilities {
 }
 
 /// An id Linear gave: opaque text, compared exactly.
-macro_rules! linear_id {
+macro_rules! tracker_id {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
         $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
         pub struct $name(String);
 
         impl $name {
-            /// Linear's `id`.
+            /// Wraps the remote `id`, returning its typed identity.
             #[must_use]
             pub fn new(id: impl Into<String>) -> Self {
                 Self(id.into())
             }
 
-            /// It, as Linear spells it.
+            /// Returns the remote id as text.
             #[must_use]
             pub fn as_str(&self) -> &str {
                 &self.0
@@ -156,13 +169,19 @@ macro_rules! linear_id {
     )*};
 }
 
-linear_id!(
+tracker_id!(
     /// A Linear organization (a workspace, in Linear's own words).
     LinearOrganizationId,
     /// A Linear issue's id (not its `ENG-1` identifier).
     LinearIssueId,
     /// A Linear team's id (not its `ENG` key).
     LinearTeamId,
+    /// A Kaneo organization id.
+    KaneoOrganizationId,
+    /// A Kaneo project id.
+    KaneoProjectId,
+    /// A Kaneo issue id.
+    KaneoIssueId,
 );
 
 /// A Linear issue as a Workspace's [`crate::Tracker::Linear`] names it, on
@@ -179,10 +198,25 @@ pub struct LinearIssueRef {
     pub team: LinearTeamId,
 }
 
+/// A Kaneo issue shared between Machines, without a local account id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct KaneoIssueRef {
+    /// Its organization.
+    pub organization: KaneoOrganizationId,
+    /// Its opaque issue id.
+    pub issue: KaneoIssueId,
+    /// Its ticket key, such as KAN-12.
+    pub key: String,
+    /// Its numbering project.
+    pub project: KaneoProjectId,
+}
+
 /// Which tracker an issue is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueSource {
+    /// Kaneo.
+    Kaneo,
     /// Linear.
     Linear,
     /// GitHub, through `gh`.
@@ -196,6 +230,13 @@ pub enum IssueSource {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum TrackerKey {
+    /// A Kaneo issue, identified within its organization.
+    Kaneo {
+        /// Its organization.
+        organization: KaneoOrganizationId,
+        /// Its ticket key.
+        key: String,
+    },
     /// A Linear issue.
     Linear {
         /// Its organization.
@@ -225,6 +266,7 @@ impl TrackerKey {
     pub const fn source(&self) -> IssueSource {
         match self {
             Self::Linear { .. } => IssueSource::Linear,
+            Self::Kaneo { .. } => IssueSource::Kaneo,
             Self::Github { .. } => IssueSource::Github,
             Self::Gitlab { .. } => IssueSource::Gitlab,
         }
@@ -260,7 +302,7 @@ impl IssueState {
 }
 
 /// A person on an issue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     /// The tracker's id: Linear's user id, GitHub's login.
     pub id: String,
@@ -308,7 +350,7 @@ pub struct TrackerIssue {
     #[serde(rename = "organization_name", serialize_with = "wire::owner")]
     pub owner: Option<IssueOwner>,
     /// The Linear account on this Machine it came through.
-    pub account: Option<LinearAccountId>,
+    pub account: Option<TrackerAccountRef>,
     /// The Projects whose repositories take it ([`takers`]); a GitHub
     /// issue's is its own Project's.
     pub takers: Vec<ProjectId>,
@@ -316,13 +358,51 @@ pub struct TrackerIssue {
     pub updated_at: String,
 }
 
+/// A numbering container whose key or exact id can be claimed by a repository.
+pub trait ClaimedContainer {
+    /// Returns this container's opaque id as text.
+    fn claim_id(&self) -> &str;
+    /// Returns this container's numbering key.
+    fn claim_key(&self) -> &str;
+}
+
+impl ClaimedContainer for TeamRef {
+    /// Returns the Linear team's exact id.
+    fn claim_id(&self) -> &str {
+        self.id.as_str()
+    }
+    /// Returns the Linear team's numbering key.
+    fn claim_key(&self) -> &str {
+        &self.key
+    }
+}
+
+/// The Kaneo project that numbers an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KaneoProjectRef {
+    /// Its exact id.
+    pub id: KaneoProjectId,
+    /// Its numbering key.
+    pub key: String,
+}
+impl ClaimedContainer for KaneoProjectRef {
+    /// Returns the Kaneo project's exact id.
+    fn claim_id(&self) -> &str {
+        self.id.as_str()
+    }
+    /// Returns the Kaneo project's numbering key.
+    fn claim_key(&self) -> &str {
+        &self.key
+    }
+}
+
 /// Whether `teams`, a repository's `[linear] teams`, claims `team`: a key
 /// matches case-insensitively, an id exactly.
 #[must_use]
-pub fn team_claims(teams: &[String], team: &TeamRef) -> bool {
+pub fn team_claims(teams: &[String], team: &impl ClaimedContainer) -> bool {
     teams
         .iter()
-        .any(|named| *named == team.id.as_str() || named.eq_ignore_ascii_case(&team.key))
+        .any(|named| *named == team.claim_id() || named.eq_ignore_ascii_case(team.claim_key()))
 }
 
 /// The Projects that take an issue of `team`, from each Project's
@@ -331,7 +411,7 @@ pub fn team_claims(teams: &[String], team: &TeamRef) -> bool {
 #[must_use]
 pub fn takers<'a>(
     repos: impl IntoIterator<Item = (ProjectId, Option<&'a [String]>)>,
-    team: &TeamRef,
+    team: &impl ClaimedContainer,
 ) -> Vec<ProjectId> {
     repos
         .into_iter()

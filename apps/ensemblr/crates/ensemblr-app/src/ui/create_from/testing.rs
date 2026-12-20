@@ -112,6 +112,7 @@ pub(crate) fn two_organizations() -> crate::model::issues::IssuesModel {
         .collect();
     crate::model::issues::IssuesModel {
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear,

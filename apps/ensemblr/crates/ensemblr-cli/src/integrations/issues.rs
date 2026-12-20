@@ -56,7 +56,7 @@ fn table(issues: &[TrackerIssue]) -> String {
         let from = issue.container.as_ref().map_or_else(
             || match &issue.key {
                 TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(),
-                TrackerKey::Linear { .. } => String::new(),
+                TrackerKey::Kaneo { .. } | TrackerKey::Linear { .. } => String::new(),
             },
             |team| team.key.clone(),
         );
@@ -82,6 +82,7 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
                 | TrackerSource::Gitlab { repo, project } => {
                     repo.clone().unwrap_or_else(|| format!("Project {project}"))
                 }
+                TrackerSource::Kaneo { account } => format!("Kaneo account {account}"),
                 TrackerSource::Linear { account } => format!("Linear account {account}"),
             };
             Some(format!("{what} couldn't be read: {}", said(problem)))
@@ -102,6 +103,7 @@ fn said(problem: &SourceProblem) -> String {
         SourceProblem::GlabRateLimited => "GitLab is limiting requests",
         SourceProblem::GhFailed => "gh failed",
         SourceProblem::GlabFailed => "glab failed",
+        SourceProblem::Kaneo { .. } => "Kaneo did not answer",
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
     .to_owned()

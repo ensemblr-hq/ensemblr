@@ -106,7 +106,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
         ),
         container: Some(
             TeamRef {
-                id: team_id(account),
+                id: ensemblr_core::integrations::LinearTeamId::new(team_id(account)),
                 key: "TSC".to_owned(),
             }
             .into(),
@@ -127,7 +127,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             name: "Priya Shah".to_owned(),
         }),
         owner: Some(account.organization_name.clone().into()),
-        account: Some(account.id),
+        account: Some(account.id.into()),
         takers: Vec::new(),
         updated_at: format!("2026-10-{n:02}T10:00:00Z"),
     }
@@ -135,7 +135,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
 
 /// Returns the distinct ID of the TSC team in `account`'s organization.
 fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::ContainerId {
-    ensemblr_core::integrations::ContainerId::new(format!("team-tsc-{}", account.url_key))
+    ensemblr_core::integrations::ContainerId::from(format!("team-tsc-{}", account.url_key))
 }
 
 /// Linear's view model for the scenes: two accounts, their issues, and the
@@ -177,7 +177,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         branch_name: Some("ps/tsc-312-master-flake".to_owned()),
     };
     let metadata = IssueMetadata {
-        account: acme_id,
+        account: acme_id.into(),
         viewer: Person {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
@@ -222,13 +222,14 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
                 (
                     team_id(account),
                     KnownTeam {
-                        account: Some(account.id),
+                        account: Some(account.id.into()),
                         key: "TSC".to_owned(),
                     },
                 )
             })
             .collect(),
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Unavailable {
                 problem: KeyringProblem::NoKeyring,
             },
@@ -238,13 +239,13 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         }),
         issues,
         narrowed: vec![AccountFailure {
-            account: northstar_id,
+            account: northstar_id.into(),
             organization_name: "Northstar".to_owned(),
             problem: TrackerProblem::ReconnectRequired,
         }],
         detail: Some(detail),
         open: Some(open),
-        metadata: [(acme_id, metadata)].into(),
+        metadata: [(acme_id.into(), metadata)].into(),
         editing,
         ..IssuesModel::default()
     }
@@ -334,7 +335,7 @@ fn issues_view_one_account(chrome: Chrome, window: &mut Window, cx: &mut App) ->
     let kept = model
         .info
         .as_ref()
-        .and_then(|info| info.linear.first().map(|a| a.id));
+        .and_then(|info| info.linear.first().map(|a| a.id.into()));
     model.issues.retain(|issue| issue.account == kept);
     main_with(model, View::Issues, chrome, window, cx).0
 }
@@ -352,7 +353,7 @@ fn issues_view_account_narrowed(chrome: Chrome, window: &mut Window, cx: &mut Ap
     let second = model
         .info
         .as_ref()
-        .and_then(|info| info.linear.get(1).map(|account| account.id));
+        .and_then(|info| info.linear.get(1).map(|account| account.id.into()));
     let saved = IssuesSaved {
         filter: ensemblr_client::integrations::TrackerFilter {
             account: second,
@@ -431,7 +432,7 @@ fn issues_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .detail
         .as_ref()
         .and_then(|detail| detail.issue.container.as_ref())
-        .map(|team| ensemblr_core::integrations::ContainerId::new(team.id.clone()));
+        .map(|team| ensemblr_core::integrations::ContainerId::from(team.id.clone()));
     model.set_team(team);
     main_with(model, View::Issues, chrome, window, cx).0
 }
@@ -462,7 +463,7 @@ fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             .unwrap()
             .linear
             .first()
-            .map(|account| account.id),
+            .map(|account| account.id.into()),
         identifier: "TSC-312".to_owned(),
         title: "Install Ensemblr through the master flake".to_owned(),
     });

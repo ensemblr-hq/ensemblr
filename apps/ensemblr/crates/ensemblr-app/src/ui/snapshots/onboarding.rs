@@ -225,6 +225,7 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 app.set_issues_fixture(
                     IssuesModel {
                         info: Some(IntegrationsInfo {
+                            kaneo: Vec::new(),
                             keyring: KeyringState::Memory,
                             linear_client_id: true,
                             linear: Vec::new(),

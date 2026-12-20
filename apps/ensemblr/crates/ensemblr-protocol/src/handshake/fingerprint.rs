@@ -15,9 +15,9 @@ use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
 ///
-/// Phase 30 neutralizes Tracker type names without changing serialized fields
-/// or variant tags, so the wire-compatible rename retains version 78.
-const RECORDED: (u32, u64) = (78, 0x7947_3fb2_d80b_7ceb);
+/// Phase 30 adds Kaneo messages and neutral account selectors at version 79;
+/// legacy Linear messages retain their serialized fields and tags.
+const RECORDED: (u32, u64) = (79, 0x4c23_d976_9e11_e19e);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

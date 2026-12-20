@@ -258,7 +258,7 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
             id: account.organization.to_string(),
             name: account.organization_name.clone(),
         }),
-        account: Some(account.id),
+        account: Some(account.id.into()),
         takers: Vec::new(),
         updated_at: row.get(11)?,
     })

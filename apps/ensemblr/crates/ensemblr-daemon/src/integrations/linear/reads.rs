@@ -33,7 +33,7 @@ const SEARCH_FIRST: u64 = 50;
 /// A narrowed read's entry for `row`.
 fn narrowed(row: &Row, problem: TrackerProblem) -> AccountFailure {
     AccountFailure {
-        account: row.id,
+        account: row.id.into(),
         organization_name: row.organization_name.clone(),
         problem,
     }
@@ -61,7 +61,10 @@ pub(super) async fn issues(
     refresh: Option<bool>,
     quiet: bool,
 ) -> Result<Response, Failure> {
-    let (live, gone) = super::reach(shared, filter.account)?;
+    let (live, gone) = super::reach(
+        shared,
+        filter.account.map(super::linear_account).transpose()?,
+    )?;
     let outcomes = if let Some(force) = refresh {
         let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
         sync::each(shared, &ids, filter.scope, force).await
@@ -80,7 +83,12 @@ pub(super) async fn issues(
         }
     }
     let bit = scope_bit(filter.scope);
-    let issues = cache::rows(shared, &answering, bit, filter.team.as_ref());
+    let issues = cache::rows(
+        shared,
+        &answering,
+        bit,
+        filter.team.as_ref().map(LinearTeamId::new).as_ref(),
+    );
     if !quiet {
         let answered: Vec<_> = outcomes
             .iter()
@@ -214,7 +222,7 @@ pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
             id: row.organization.to_string(),
             name: row.organization_name.clone(),
         }),
-        account: Some(row.id),
+        account: Some(row.id.into()),
         takers: Vec::new(),
         updated_at: issue.updated_at.clone(),
     }
@@ -435,7 +443,7 @@ pub(super) async fn metadata(
             let mut states = team.states.nodes.clone();
             states.sort_by(|a, b| a.position.total_cmp(&b.position));
             ContainerChoice {
-                id: LinearTeamId::new(team.id.clone()),
+                id: team.id.clone(),
                 key: team.key.clone(),
                 name: team.name.clone(),
                 states: states
@@ -456,7 +464,7 @@ pub(super) async fn metadata(
     Ok(Response::Integrations(
         IntegrationsResponse::IssueMetadata {
             metadata: IssueMetadata {
-                account,
+                account: account.into(),
                 viewer: person(&metadata.viewer),
                 containers: teams,
                 users: metadata.users.nodes.iter().map(person).collect(),

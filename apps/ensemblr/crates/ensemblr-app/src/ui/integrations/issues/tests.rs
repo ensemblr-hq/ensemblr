@@ -126,6 +126,7 @@ fn one_connected_account(
     use ensemblr_core::integrations::LinearOrganizationId;
 
     IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Memory,
         linear_client_id: true,
         linear: vec![LinearAccountInfo {
@@ -141,7 +142,7 @@ fn one_connected_account(
                 comments: true,
                 assets: true,
             },
-            id: account,
+            id: account.linear().unwrap(),
             organization: LinearOrganizationId::new("org-a"),
             organization_name: "Acme".to_owned(),
             url_key: "acme".to_owned(),
@@ -158,7 +159,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
     use ensemblr_core::integrations::{
-        ContainerId, IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+        IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     };
     use gpui::AppContext as _;
 
@@ -203,7 +204,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: ContainerId::new("team-a"),
+            team: ensemblr_core::integrations::LinearTeamId::new("team-a"),
         }));
         Feed::Event(WorkspacesEvent::WorkspaceChanged(summary))
     };

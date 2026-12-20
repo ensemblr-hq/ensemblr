@@ -34,12 +34,16 @@ impl AppState {
     /// the request in `cx` answers.
     pub(crate) fn work_on_linear_issue(
         &mut self,
-        account: LinearAccountId,
+        account: ensemblr_core::integrations::TrackerAccountRef,
         identifier: String,
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some((workspace, project)) = self.live_linear_workspace(account, &identifier) {
+        let Some(account) = account.linear() else {
+            return;
+        };
+        if let Some((workspace, project)) = self.live_linear_workspace(account.into(), &identifier)
+        {
             cx.emit(Ask::Reveal(project));
             self.select(workspace, cx);
             return;
@@ -59,7 +63,7 @@ impl AppState {
     ) {
         self.issues
             .opening
-            .remove(&(account, identifier.to_owned()));
+            .remove(&(account.into(), identifier.to_owned()));
         cx.notify();
     }
 
@@ -68,9 +72,10 @@ impl AppState {
     /// lists; the first one when several hold the issue.
     pub(crate) fn live_linear_workspace(
         &self,
-        account: LinearAccountId,
+        account: ensemblr_core::integrations::TrackerAccountRef,
         identifier: &str,
     ) -> Option<(WorkspaceId, ProjectId)> {
+        let account = account.linear()?;
         let organization = &self
             .issues
             .info
@@ -126,7 +131,9 @@ impl AppState {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
-        self.issues.opening.insert((account, identifier.clone()));
+        self.issues
+            .opening
+            .insert((account.into(), identifier.clone()));
         cx.notify();
         let wanted = identifier.clone();
         let first_path = checkout

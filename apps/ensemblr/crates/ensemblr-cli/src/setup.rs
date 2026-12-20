@@ -189,6 +189,7 @@ fn name(id: CheckId) -> String {
         CheckId::GlabInstalled => "glab installed".to_owned(),
         CheckId::GlabSignedIn => "glab signed in".to_owned(),
         CheckId::Harness(harness) => harness.word().to_owned(),
+        CheckId::Kaneo => "kaneo".to_owned(),
         CheckId::Linear => "linear".to_owned(),
     }
 }

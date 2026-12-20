@@ -114,6 +114,7 @@ impl Reader {
                 }
                 "git" => settings.git = self.git(&path, item),
                 "infisical" => settings.infisical = self.infisical(&path, item),
+                "kaneo" => settings.kaneo_projects = self.kaneo(&path, item).unwrap_or_default(),
                 "linear" => settings.linear_teams = self.linear(&path, item),
                 "prompts" => settings.prompts = self.prompts(&path, item),
                 "scripts" => settings.scripts = self.scripts(&path, item),
@@ -230,6 +231,28 @@ impl Reader {
             }
         }
         teams
+    }
+
+    /// Reads `[kaneo]` at `path` from `item`, returning valid project claims or none.
+    fn kaneo(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
+        let mut projects = None;
+        for (key, item) in self.table(path, item).into_iter().flatten() {
+            let path = child(path, key);
+            match key {
+                "projects" => {
+                    projects = self.notes.strings(&path, item).filter(|projects| {
+                        let empty = projects.iter().position(String::is_empty);
+                        if let Some(index) = empty {
+                            self.notes
+                                .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
+                        }
+                        empty.is_none()
+                    });
+                }
+                _ => self.notes.unknown(&path),
+            }
+        }
+        projects
     }
 
     /// `[prompts]`, each alias read into its canonical key; the first one

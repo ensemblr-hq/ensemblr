@@ -116,9 +116,10 @@ pub use integrations::{
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,
-    IssueMetadata, IssuePatch, IssueScope, KeyringProblem, KeyringState, LinearAccountInfo,
-    LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice, SecretRow,
-    SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
+    IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
+    KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
+    LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
+    SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
     TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};

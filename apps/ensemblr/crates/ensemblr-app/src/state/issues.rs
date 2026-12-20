@@ -145,6 +145,10 @@ impl AppState {
 
     /// The selected Workspace's issue, resolved to this Machine's Linear
     /// account where possible.
+    ///
+    /// No connected account for this organization: an unqualified
+    /// lookup would search another one, and one to sign in again
+    /// to is refused, so open the web page.
     pub(crate) fn linked_issue(&self, cx: &App) -> Option<LinkedIssue> {
         use ensemblr_core::{Source, Tracker};
 
@@ -164,6 +168,7 @@ impl AppState {
             return None;
         };
         match tracker {
+            Tracker::Kaneo(_) => None,
             Tracker::Linear(issue) => {
                 let account = self.issues.info.as_ref().and_then(|info| {
                     info.linear
@@ -175,9 +180,6 @@ impl AppState {
                         })
                         .map(|account| account.id)
                 });
-                // No connected account for this organization: an unqualified
-                // lookup would search another one, and one to sign in again
-                // to is refused, so open the web page.
                 let Some(account) = account else {
                     return Some(LinkedIssue::Web {
                         label: issue.identifier.clone(),
@@ -186,7 +188,7 @@ impl AppState {
                     });
                 };
                 Some(LinkedIssue::Linear {
-                    account: Some(account),
+                    account: Some(account.into()),
                     identifier: issue.identifier.clone(),
                     title: title.clone(),
                 })
@@ -279,6 +281,9 @@ impl AppState {
     /// Reads the list for the filters, and each organization's choices;
     /// `force` syncs from Linear past the daemon's caches and resets the
     /// organization's choices already requested. `cx` applies the answers.
+    ///
+    /// The team filter lists every team of every organization.
+    /// What was searched for follows the filters it is narrowed by.
     fn read_issues(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         if force {
             self.issues.metadata_asked.clear();
@@ -322,7 +327,6 @@ impl AppState {
             });
         })
         .detach();
-        // The team filter lists every team of every organization.
         let accounts: Vec<_> = self
             .issues
             .info
@@ -330,9 +334,8 @@ impl AppState {
             .flat_map(|info| info.linear.iter().map(|account| account.id))
             .collect();
         for account in accounts {
-            self.load_issue_metadata(account, force, cx);
+            self.load_issue_metadata(account.into(), force, cx);
         }
-        // What was searched for follows the filters it is narrowed by.
         if !self.issues.search.is_empty() {
             self.search_issues(Duration::ZERO, cx);
         }
