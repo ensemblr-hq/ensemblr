@@ -218,6 +218,13 @@ fn trouble(failure: &Failure) -> Trouble {
                 }),
             }
         }
+        Failure::Integrations(IntegrationsFailure::Tracker { tracker }) => match tracker {
+            ensemblr_protocol::TrackerProblem::NotFound => Trouble::NotFound,
+            ensemblr_protocol::TrackerProblem::ReconnectRequired => Trouble::NotConnected,
+            ensemblr_protocol::TrackerProblem::PermissionDenied => Trouble::PermissionDenied,
+            ensemblr_protocol::TrackerProblem::InvalidRequest => Trouble::InvalidRequest,
+            _ => Trouble::Network,
+        },
         _ => Trouble::Network,
     }
 }

@@ -33,6 +33,7 @@ fn detail(title: &str, description: &str) -> IssueDetail {
         state_name: "Todo".to_owned(),
         description: Some(description.to_owned()),
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,

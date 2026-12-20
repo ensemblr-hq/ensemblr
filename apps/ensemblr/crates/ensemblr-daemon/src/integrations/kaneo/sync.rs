@@ -9,12 +9,21 @@ use ensemblr_kaneo::{
 use ensemblr_protocol::{IntegrationsNotice, KaneoAccountState, TrackerProblem};
 use std::time::Duration;
 
+/// Whether a requested full refresh remains pending across paced retries.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum RefreshRequest {
+    #[default]
+    Delta,
+    Full,
+}
+
 /// The cursor survives a paced pause without exposing a partial project replacement.
 #[derive(Debug, Default)]
 pub(super) struct Progress {
     last: Option<tokio::time::Instant>,
     full_at: Option<tokio::time::Instant>,
     full: bool,
+    requested: RefreshRequest,
     tables: Option<cache::Tables>,
     metadata_ready: bool,
     organization: usize,
@@ -41,6 +50,7 @@ pub(super) async fn refresh(
     );
     let mut progress = lane.lock().await;
     let full = force
+        || progress.requested == RefreshRequest::Full
         || progress
             .full_at
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(300));
@@ -53,6 +63,11 @@ pub(super) async fn refresh(
     {
         return Ok(());
     }
+    progress.requested = if full {
+        RefreshRequest::Full
+    } else {
+        RefreshRequest::Delta
+    };
     let result = run(shared, id, full, &mut progress).await;
     cache::put_source(shared, id, result.as_ref().err().map(problem::code))?;
     if let Err(failure) = &result {
@@ -182,6 +197,9 @@ async fn run(
     force: bool,
     p: &mut Progress,
 ) -> Result<(), Failure> {
+    if force && p.tables.is_some() && !p.full {
+        p.tables = None;
+    }
     if p.tables.is_none() {
         p.full = force;
         if force {
@@ -189,6 +207,7 @@ async fn run(
         }
         let tables = cache::Tables {
             projects: call::request(shared, id, "GET", "/project", None).await?,
+            issue_labels: cache::tables(shared, id)?.issue_labels,
             ..cache::Tables::default()
         };
         p.tables = Some(tables);
@@ -207,11 +226,13 @@ async fn run(
     while let Some(project) = tables.projects.get(p.project) {
         project_page(shared, id, project, p).await?;
     }
+    cache::save_tables(shared, id, p.tables.as_ref().ok_or(Failure::Internal)?)?;
     p.tables = None;
     p.last = Some(tokio::time::Instant::now());
     if p.full {
         p.full_at = p.last;
     }
+    p.requested = RefreshRequest::Delta;
     accounts::state(shared, id, KaneoAccountState::Connected)?;
     Ok(())
 }
@@ -264,7 +285,11 @@ async fn project_page(
             None,
         )
         .await?;
-        drop(labels);
+        p.tables
+            .as_mut()
+            .ok_or(Failure::Internal)?
+            .issue_labels
+            .insert(task.id.clone(), labels);
         p.staged.push(from_board(task));
     }
     if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX)) >= page.pagination.total_pages {
@@ -298,4 +323,17 @@ fn from_board(task: BoardTask) -> Task {
         created_at: task.created_at,
         custom_fields: None,
     }
+}
+
+/// Sets `id`'s completed full-sync age in `shared` for the cross-tracker boundary assertions.
+#[cfg(test)]
+pub(crate) async fn set_age(shared: &Shared, id: KaneoAccountId, age: Duration) {
+    let lane = Arc::clone(
+        crate::state::lock(&shared.integrations.kaneo.syncs)
+            .get(&id)
+            .unwrap(),
+    );
+    let mut progress = lane.lock().await;
+    progress.full_at = tokio::time::Instant::now().checked_sub(age);
+    progress.last = progress.full_at;
 }

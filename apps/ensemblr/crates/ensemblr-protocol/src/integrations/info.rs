@@ -165,6 +165,9 @@ pub enum IssueScope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "LinearIssueDetail")]
 pub struct IssueDetail {
+    /// Labels currently attached to this issue; omitted by legacy accounts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<NamedChoice>,
     /// Its row.
     pub issue: TrackerIssue,
     /// Its state's id, for the editor.

@@ -172,6 +172,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
             body: "The module should expose both the package and service options.".to_owned(),
             created_at: "2026-10-21T09:30:00Z".to_owned(),
         }],
+        labels:Vec::new(),
         comments_incomplete: false,
         cycle: Some("October".to_owned()),
         branch_name: Some("ps/tsc-312-master-flake".to_owned()),

@@ -59,3 +59,10 @@ protocol from 79 to 80 and records its fingerprint again.
 The local Kaneo tables append migration 23. A daemon that only understands schema
 22 refuses the newer database. Together with event format 4, this prevents rolling
 back to a pre-Kaneo daemon after the store has been opened by this release.
+
+## Issue label associations
+
+Protocol 81 adds defaulted issue-detail labels. Empty labels are omitted, keeping
+all frozen Linear detail fixtures byte-identical. Kaneo retains associations in
+its local metadata cache and returns current labels for detail reads. No new seam
+method or local schema migration is required.

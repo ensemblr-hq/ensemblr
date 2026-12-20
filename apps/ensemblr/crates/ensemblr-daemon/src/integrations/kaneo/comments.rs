@@ -8,6 +8,8 @@ pub(super) async fn read(
     account: KaneoAccountId,
     id: &str,
 ) -> Result<Vec<ensemblr_protocol::IssueComment>, Failure> {
+    let task = super::reads::task(shared, account, id).await?;
+    let id = task.id.as_str();
     let comments: Vec<ensemblr_kaneo::model::Comment> = call::request(
         shared,
         account,
@@ -35,6 +37,8 @@ pub(super) async fn write(
     id: &str,
     body: &str,
 ) -> Result<String, Failure> {
+    let task = super::reads::task(shared, account, id).await?;
+    let id = task.id.as_str();
     let value: serde_json::Value = call::request(
         shared,
         account,

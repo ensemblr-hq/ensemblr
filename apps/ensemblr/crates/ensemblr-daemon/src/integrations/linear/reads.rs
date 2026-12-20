@@ -363,6 +363,7 @@ pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> IssueDetail {
             .as_deref()
             .map(|text| strip_signatures_in(text, &host)),
         comments,
+        labels: Vec::new(),
         comments_incomplete: found.comments.as_ref().is_some_and(Nodes::has_next_page),
         cycle: found.cycle.as_ref().and_then(|cycle| {
             cycle

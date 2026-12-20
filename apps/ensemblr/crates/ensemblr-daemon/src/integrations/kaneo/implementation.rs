@@ -59,7 +59,9 @@ fn selected(
     }
     match accounts::all(shared).as_slice() {
         [row] => Ok(row.id),
-        _ => Err(Failure::Unsupported),
+        _ => Err(Failure::InvalidRequest {
+            field: "account".into(),
+        }),
     }
 }
 impl TrackerAccounts for Implementation {
@@ -207,10 +209,14 @@ impl TrackerAccounts for Implementation {
                         continue;
                     }
                     let row = reads::row(&account, &tables, &task)?;
-                    if filter.scope != IssueScope::Window && row.state.is_terminal() {
-                        continue;
-                    }
-                    if filter.scope == IssueScope::Started && row.state != IssueState::Started {
+                    let included = match filter.scope {
+                        IssueScope::Unstarted => {
+                            matches!(row.state, IssueState::Backlog | IssueState::Unstarted)
+                        }
+                        IssueScope::Started => row.state == IssueState::Started,
+                        IssueScope::Window => true,
+                    };
+                    if !included {
                         continue;
                     }
                     if filter.control {

@@ -460,6 +460,7 @@ fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
     assert_eq!(model.state, Some(StateKey::Named("Backlog".to_owned())));
 }
 
+/// Checks that an open issue remains visible after filters exclude it; takes no inputs.
 #[test]
 fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     use super::OpenIssue;
@@ -483,6 +484,7 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
         state_name: "Done".to_owned(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -523,6 +525,7 @@ fn open_in(model: &mut IssuesModel, issue: TrackerIssue) {
         state_name: String::new(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -700,6 +703,7 @@ fn holding_two_accounts() -> IssuesModel {
         state_name: "Started".to_owned(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,

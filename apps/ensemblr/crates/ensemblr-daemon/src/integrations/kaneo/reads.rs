@@ -227,8 +227,35 @@ pub(super) async fn detail(
                 .iter()
                 .find(|c| c.id == control.state_id)
                 .map_or_else(String::new, |c| c.name.clone()),
-            description: task.description,
+            description: task.description.clone(),
             comments,
+            labels: if depth == super::super::tracker::ReadDepth::Detail {
+                call::request::<Vec<ensemblr_kaneo::model::Label>>(
+                    shared,
+                    account,
+                    "GET",
+                    &format!("/label/task/{}", call::segment(&task.id)),
+                    None,
+                )
+                .await?
+                .into_iter()
+                .map(|l| ensemblr_protocol::NamedChoice {
+                    id: l.id,
+                    name: l.name,
+                })
+                .collect()
+            } else {
+                tables
+                    .issue_labels
+                    .get(&task.id)
+                    .into_iter()
+                    .flatten()
+                    .map(|l| ensemblr_protocol::NamedChoice {
+                        id: l.id.clone(),
+                        name: l.name.clone(),
+                    })
+                    .collect()
+            },
             comments_incomplete: false,
             cycle: None,
             branch_name: None,

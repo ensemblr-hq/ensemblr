@@ -11,7 +11,7 @@ mod implementation;
 mod port;
 mod problem;
 mod reads;
-mod sync;
+pub(crate) mod sync;
 mod tokens;
 use crate::shared::Shared;
 use ensemblr_core::integrations::KaneoAccountId;
@@ -71,7 +71,7 @@ pub(crate) async fn handle(
                 .await?;
             accounts::delete(shared, account)?;
             changed(shared);
-            Ok(Response::Done)
+            Ok(super::feed::overview(shared))
         }
         _ => Err(Failure::Unsupported),
     }

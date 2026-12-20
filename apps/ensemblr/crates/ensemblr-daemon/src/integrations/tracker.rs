@@ -428,6 +428,14 @@ impl TrackerAccounts for TrackerRegistry {
                 merged.control_rows.extend(result.control_rows);
                 merged.notices.extend(result.notices);
             }
+            if Self::implementations()
+                .iter()
+                .all(|i| i.accounts(shared).is_empty())
+            {
+                return super::linear::Implementation
+                    .search(shared, term, filter)
+                    .await;
+            }
             Ok(merged)
         })
     }

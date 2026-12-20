@@ -10,36 +10,33 @@ use ensemblr_protocol::{IssueScope, TrackerSource};
 use super::*;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts, TrackerRegistry};
 
-/// Returns the implementations that exercise this shared account contract.
-fn implementations() -> Vec<&'static dyn TrackerAccounts> {
-    vec![TrackerRegistry::account(TrackerAccountRef::Linear(
-        "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
-    ))]
+mod fixture;
+use fixture::{Case, Fake};
+/// Returns every fixture case that exercises the original shared account contract.
+fn implementations() -> [Case; 2] {
+    [Case::Linear, Case::Kaneo]
 }
 
 /// Checks account resolution, merged failures and notices for `implementation`.
-async fn accounts_contract(implementation: &dyn TrackerAccounts) {
-    let (fake, fixture) = world().await;
+async fn accounts_contract(case: Case) {
+    let implementation = case.implementation();
+    let (fake, fixture) = case.world().await;
     let shared = &fixture.shared;
-    assert_eq!(
-        implementation.check(shared),
-        vec![ensemblr_core::setup::CheckProblem::LinearNotConnected]
-    );
-    let acme = sign_in(shared, &fake, "org-a").await;
-    sign_in(shared, &fake, "org-b").await;
+    assert_eq!(implementation.check(shared), vec![case.missing()]);
+    let acme = case.sign_in(shared, &fake, "org-a").await;
+    case.sign_in(shared, &fake, "org-b").await;
     assert_eq!(implementation.accounts(shared).len(), 2);
-    assert!(matches!(
-        implementation
-            .issue(shared, None, "ENG-1", ReadDepth::Detail)
-            .await,
-        Err(Failure::Integrations(
-            IntegrationsFailure::LinearAmbiguousAccount { .. }
-        ))
-    ));
-    let linked = linked("org-a", "a-1", "ENG-1", "team-a");
+    assert!(
+        case.ambiguous(
+            &implementation
+                .issue(shared, None, "ENG-1", ReadDepth::Detail)
+                .await
+        )
+    );
+    let linked = case.linked();
     assert_eq!(
         implementation.account_for(shared, &linked.tracker),
-        Some(TrackerAccountRef::Linear(acme))
+        Some(acme)
     );
     let mut feed = follow(shared);
     fake.fail("org-b", FakeFailure::Http500);
@@ -52,15 +49,16 @@ async fn accounts_contract(implementation: &dyn TrackerAccounts) {
     assert!(
         notices(&mut feed)
             .iter()
-            .any(|notice| matches!(notice, IntegrationsNotice::LinearNarrowed { .. }))
+            .any(|notice| case.narrowed(notice))
     );
 }
 
 /// Checks the five-minute full-sync gate and comment paging for `implementation`.
-async fn reads_contract(implementation: &dyn TrackerAccounts) {
-    let (fake, fixture) = world().await;
+async fn reads_contract(case: Case) {
+    let implementation = case.implementation();
+    let (fake, fixture) = case.world().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
+    let account = case.sign_in(shared, &fake, "org-a").await;
     implementation
         .refresh(shared, IssueScope::Unstarted, true)
         .await;
@@ -71,19 +69,19 @@ async fn reads_contract(implementation: &dyn TrackerAccounts) {
             .count()
     };
     let before = full();
-    set_scope_age(shared, account, Duration::from_secs(299));
+    case.age(shared, account, Duration::from_secs(299)).await;
     implementation
         .refresh(shared, IssueScope::Unstarted, false)
         .await;
     assert_eq!(full(), before);
-    set_scope_age(shared, account, Duration::from_secs(301));
+    case.age(shared, account, Duration::from_secs(301)).await;
     implementation
         .refresh(shared, IssueScope::Unstarted, false)
         .await;
     assert_eq!(full(), before + 1);
     fake.comment_on("a-1", 170);
     let comments = implementation
-        .comments(shared, TrackerAccountRef::Linear(account), "ENG-1")
+        .comments(shared, account, "ENG-1")
         .await
         .unwrap();
     assert_eq!(comments.len(), 170);
@@ -99,15 +97,16 @@ fn set_scope_age(shared: &Shared, account: LinearAccountId, age: Duration) {
 }
 
 /// Checks cached directives with the network unavailable and terminal close-out for `implementation`.
-async fn lifecycle_contract(implementation: &dyn TrackerAccounts) {
-    let (fake, fixture) = world().await;
+async fn lifecycle_contract(case: Case) {
+    let implementation = case.implementation();
+    let (fake, fixture) = case.world().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
+    let account = case.sign_in(shared, &fake, "org-a").await;
     implementation
         .refresh(shared, IssueScope::Unstarted, true)
         .await;
     let origin = fixture.root(SessionModes::OFF);
-    let linked = linked("org-a", "a-1", "ENG-1", "team-a");
+    let linked = case.linked();
     {
         let mut records = shared.state.records();
         records
@@ -121,7 +120,7 @@ async fn lifecycle_contract(implementation: &dyn TrackerAccounts) {
             tracker: linked.tracker.clone(),
         };
     }
-    let expected = directive(
+    let expected = implementation.directive(
         shared,
         origin.session().unwrap(),
         &facts(Role::Root, false),
@@ -142,23 +141,24 @@ async fn lifecycle_contract(implementation: &dyn TrackerAccounts) {
         implementation
             .freshness(shared)
             .iter()
-            .any(|source| source.source == TrackerSource::Linear { account })
+            .any(|source| source.source == case.source(account))
     );
 }
 
 /// Checks completed and canceled issues remain untouched by `implementation`.
-async fn terminal_contract(implementation: &dyn TrackerAccounts) {
+async fn terminal_contract(case: Case) {
+    let implementation = case.implementation();
     for state in ["completed", "canceled"] {
-        let (fake, fixture) = world().await;
+        let (fake, fixture) = case.world().await;
         let shared = &fixture.shared;
-        sign_in(shared, &fake, "org-a").await;
+        case.sign_in(shared, &fake, "org-a").await;
         fake.seed(org(
             "org-a",
             "Acme",
             "team-a",
             vec![issue("a-1", "ENG-1", "team-a", state, 1)],
         ));
-        let linked = linked("org-a", "a-1", "ENG-1", "team-a");
+        let linked = case.linked();
         assert_eq!(
             implementation.close_out(shared, &linked).await,
             IssueCloseOut::AlreadyDone
@@ -172,10 +172,11 @@ async fn terminal_contract(implementation: &dyn TrackerAccounts) {
 }
 
 /// Checks tool create and update guardrails over `implementation`'s account data.
-async fn writes_contract(implementation: &'static dyn TrackerAccounts) {
-    let (fake, fixture) = world().await;
+async fn writes_contract(case: Case) {
+    let implementation = case.implementation();
+    let (fake, fixture) = case.world().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
+    let account = case.sign_in(shared, &fake, "org-a").await;
     shared
         .control
         .policy
@@ -217,8 +218,8 @@ async fn writes_contract(implementation: &'static dyn TrackerAccounts) {
 async fn allowed_writes(
     shared: &Arc<Shared>,
     origin: &Origin,
-    account: LinearAccountId,
-    fake: &FakeLinear,
+    account: TrackerAccountRef,
+    fake: &Fake,
 ) {
     let new =
         json!({"teamId":"team-a", "title":"Routed through the seam", "stateId":"team-a-backlog"});
@@ -240,12 +241,12 @@ async fn allowed_writes(
 /// Runs the shared contract on every supplied implementation; takes no inputs and returns nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_implementation_obeys_the_account_contract() {
-    for implementation in implementations() {
-        accounts_contract(implementation).await;
-        reads_contract(implementation).await;
-        lifecycle_contract(implementation).await;
-        terminal_contract(implementation).await;
-        writes_contract(implementation).await;
+    for case in implementations() {
+        accounts_contract(case).await;
+        reads_contract(case).await;
+        lifecycle_contract(case).await;
+        terminal_contract(case).await;
+        writes_contract(case).await;
     }
 }
 
@@ -296,11 +297,12 @@ async fn the_registry_routes_each_linked_issue_to_its_closer() {
 /// Preserves raw workflow ids and upstream metadata truncation through each implementation's read seam.
 #[tokio::test(flavor = "multi_thread")]
 async fn control_reads_keep_workflow_ids_and_metadata_truncation() {
-    for implementation in implementations() {
-        let (fake, fixture) = world().await;
+    for case in implementations() {
+        let implementation = case.implementation();
+        let (fake, fixture) = case.world().await;
         let shared = &fixture.shared;
-        let account = sign_in(shared, &fake, "org-a").await;
-        let account = TrackerAccountRef::Linear(account);
+        let account = case.sign_in(shared, &fake, "org-a").await;
+
         let detail = implementation
             .issue(shared, Some(account), "ENG-1", ReadDepth::Detail)
             .await

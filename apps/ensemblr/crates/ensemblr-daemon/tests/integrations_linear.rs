@@ -456,3 +456,26 @@ async fn a_workspace_from_a_linear_issue_names_its_organization_and_its_branch_t
     );
     world.daemon.shutdown().await;
 }
+
+/// Verifies Kaneo sign-out returns the overview expected by the real socket client.
+#[tokio::test]
+async fn kaneo_sign_out_returns_the_clients_expected_overview() {
+    let fake = ensemblr_kaneo::fake::FakeKaneo::start().await.unwrap();
+    fake.sign_in_to(serde_json::json!({"id":"user","name":"User","email":"user@example.test","managedProfileFields":[]}));
+    let fixture = Fixture::new();
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "kaneo sign-out test")
+        .await
+        .unwrap();
+    let account = client
+        .kaneo_connect(
+            fake.endpoints.web.clone(),
+            None,
+            ensemblr_protocol::SecretValue::new("fixture-value".into()),
+        )
+        .await
+        .unwrap();
+    let info = client.kaneo_sign_out(account.id).await.unwrap();
+    assert_eq!(info.kaneo.len(), 0);
+    daemon.shutdown().await;
+}

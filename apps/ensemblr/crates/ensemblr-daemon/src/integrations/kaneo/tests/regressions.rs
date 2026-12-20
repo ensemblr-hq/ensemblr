@@ -1,0 +1,173 @@
+//! Round-one behavior regressions through the account and client seams.
+use super::*;
+
+/// Returns the REST project record for `id` and its issue-numbering prefix.
+fn project(id: &str) -> serde_json::Value {
+    json!({"id":id,"workspaceId":"org","slug":id,"name":id,"createdAt":"x","position":0,"lastTaskNumber":1})
+}
+/// Adds one open issue and column to `fake`'s `id` project.
+fn seed_project(fake: &FakeKaneo, id: &str) {
+    fake.set(&format!("/column/{id}"),json!([{"id":format!("{id}-todo"),"projectId":id,"name":"To do","slug":"to-do","position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"}]));
+    fake.set(&format!("/task/{id}-issue"),json!({"id":format!("{id}-issue"),"projectId":id,"number":1,"title":id,"status":"to-do","priority":"high","createdAt":"x"}));
+    fake.set(&format!("/revision/{id}"), json!("1"));
+}
+/// Verifies all three scopes distinguish backlog, active and terminal rows.
+#[tokio::test]
+async fn scopes_have_distinct_state_membership() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    for (name, status) in [
+        ("backlog", "planned"),
+        ("active", "in-progress"),
+        ("final", "done"),
+    ] {
+        fake.set(&format!("/task/{name}"),json!({"id":name,"projectId":"project","number":2,"title":name,"status":status,"priority":"high","createdAt":"x"}));
+    }
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    for (scope, count) in [
+        (ensemblr_protocol::IssueScope::Unstarted, 2),
+        (ensemblr_protocol::IssueScope::Started, 1),
+        (ensemblr_protocol::IssueScope::Window, 4),
+    ] {
+        let result = Implementation
+            .issues(
+                &fixture.shared,
+                &IssueFilter {
+                    account: Some(account.into()),
+                    scope,
+                    ..IssueFilter::default()
+                },
+                None,
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.rows.len(), count);
+    }
+}
+/// Verifies cached label associations survive independently of the current REST detail labels.
+#[tokio::test]
+async fn issue_label_associations_are_retained_and_returned() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let label = json!({"id":"bug","name":"Bug","color":"red","createdAt":"x","updatedAt":"x"});
+    fake.set("/label/workspace/org", json!([label.clone()]));
+    fake.set("/label/task/issue", json!([label]));
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    fake.set("/label/task/issue", json!([]));
+    let cached = Implementation
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Lookup,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(cached.labels[0].id, "bug");
+    assert_eq!(cached.labels[0].name, "Bug");
+    let current = Implementation
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Detail,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(current.labels.len(), 0);
+}
+/// Verifies only a changed project receives label/task work, and removed projects are pruned with metadata.
+#[tokio::test(start_paused = true)]
+async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    fake.set("/project", json!([project("one"), project("two")]));
+    seed_project(&fake, "one");
+    seed_project(&fake, "two");
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    let count = |id: &str| {
+        fake.requests()
+            .iter()
+            .filter(|r| *r == &format!("GET /label/task/{id}-issue"))
+            .count()
+    };
+    let (one, two) = (count("one"), count("two"));
+    fake.set("/revision/one", json!("2"));
+    tokio::time::advance(std::time::Duration::from_secs(31)).await;
+    sync::refresh(&fixture.shared, account, false)
+        .await
+        .unwrap();
+    assert_eq!(count("one"), one + 1);
+    assert_eq!(count("two"), two);
+    fake.set("/project", json!([project("one")]));
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    let rows = Implementation
+        .issues(
+            &fixture.shared,
+            &IssueFilter {
+                account: Some(account.into()),
+                ..IssueFilter::default()
+            },
+            None,
+            true,
+        )
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "one");
+}
+/// Verifies a forced full sync remains pending when a partial delta exhausts the request budget.
+#[tokio::test(start_paused = true)]
+async fn forced_spec_check_survives_a_pending_delta() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    for n in 2..130 {
+        fake.set(&format!("/task/issue-{n}"),json!({"id":format!("issue-{n}"),"projectId":"project","number":n,"title":"Issue","status":"to-do","priority":"high","createdAt":"x"}));
+    }
+    tokio::time::advance(std::time::Duration::from_secs(31)).await;
+    fake.advance(std::time::Duration::from_secs(31));
+    assert!(
+        sync::refresh(&fixture.shared, account, false)
+            .await
+            .is_err()
+    );
+    fake.drop_operation("GET", "/task/{id}");
+    assert!(sync::refresh(&fixture.shared, account, true).await.is_err());
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    fake.advance(std::time::Duration::from_secs(60));
+    assert_eq!(
+        sync::refresh(&fixture.shared, account, false)
+            .await
+            .unwrap_err(),
+        problem::shared_failure(ensemblr_protocol::TrackerProblem::SpecRefused)
+    );
+    assert!(matches!(
+        accounts::get(&fixture.shared, account).unwrap().state,
+        KaneoAccountState::SpecRefused { .. }
+    ));
+}
+/// Verifies the no-account search preserves the legacy Linear refusal.
+#[tokio::test]
+async fn empty_registry_search_preserves_linear_not_connected() {
+    let fixture = Fixture::with_config(|_| {}).await;
+    let result = TrackerRegistry
+        .search(&fixture.shared, "ENG-1", &IssueFilter::default())
+        .await;
+    assert!(matches!(
+        result,
+        Err(Failure::Integrations(
+            ensemblr_protocol::IntegrationsFailure::LinearNotConnected
+        ))
+    ));
+}

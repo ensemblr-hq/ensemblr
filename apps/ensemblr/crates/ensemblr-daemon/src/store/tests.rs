@@ -260,6 +260,7 @@ fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {
     for migration in &MIGRATIONS[..22] {
         connection.execute_batch(migration).unwrap();
     }
+    connection.execute("INSERT INTO linear_accounts(id,organization_id,organization_name,url_key,viewer_id,viewer_name,access_expires_at,state,added_at) VALUES('00000000-0000-0000-0000-000000000001','org','Existing organization','existing','viewer','Existing viewer',42,'connected',1)",[]).unwrap();
     connection.pragma_update(None, "user_version", 22).unwrap();
     drop(connection);
     let store = Store::open(&path).unwrap();
@@ -267,18 +268,19 @@ fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {
         .read(|db| {
             let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
             assert_eq!(version, 23);
-            for table in [
-                "kaneo_accounts",
-                "kaneo_metadata",
-                "kaneo_issues",
-                "linear_accounts",
-            ] {
+            for table in ["kaneo_accounts", "kaneo_metadata", "kaneo_issues"] {
                 let count: i64 =
                     db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                         row.get(0)
                     })?;
                 assert_eq!(count, 0);
             }
+            let existing: (String, i64) = db.query_row(
+                "SELECT viewer_name,access_expires_at FROM linear_accounts WHERE id='00000000-0000-0000-0000-000000000001'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(existing, ("Existing viewer".into(), 42));
             Ok(())
         })
         .unwrap();

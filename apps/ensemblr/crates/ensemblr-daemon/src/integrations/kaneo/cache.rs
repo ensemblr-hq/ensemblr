@@ -10,6 +10,8 @@ pub(super) struct Tables {
     pub columns: Vec<Column>,
     pub users: Vec<Member>,
     pub labels: Vec<Label>,
+    #[serde(default)]
+    pub issue_labels: std::collections::HashMap<String, Vec<Label>>,
 }
 /// Reads `id`'s durable metadata from `shared`.
 /// # Errors
@@ -42,7 +44,14 @@ pub(super) fn save_tables(
     tables: &Tables,
 ) -> Result<(), Failure> {
     let data = serde_json::to_string(tables).map_err(|_| Failure::Internal)?;
-    shared.state.store().local(|sql| {sql.execute("INSERT INTO kaneo_metadata(account,data) VALUES(?1,?2) ON CONFLICT(account) DO UPDATE SET data=excluded.data",params![id.to_string(),data])?;Ok(())}).map_err(|_| Failure::Internal)
+    let projects =
+        serde_json::to_string(&tables.projects.iter().map(|p| &p.id).collect::<Vec<_>>())
+            .map_err(|_| Failure::Internal)?;
+    shared.state.store().local(|sql| {
+        sql.execute("DELETE FROM kaneo_issues WHERE account=?1 AND project NOT IN (SELECT value FROM json_each(?2))",params![id.to_string(),projects])?;
+        sql.execute("INSERT INTO kaneo_metadata(account,data) VALUES(?1,?2) ON CONFLICT(account) DO UPDATE SET data=excluded.data",params![id.to_string(),data])?;
+        Ok(())
+    }).map_err(|_|Failure::Internal)
 }
 /// Reads all cached tasks for `id` in `shared`.
 /// # Errors

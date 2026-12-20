@@ -54,13 +54,14 @@ pub(super) async fn metadata(
         labels: tables
             .labels
             .iter()
+            .take(250)
             .map(|l| crate::control::ops::workspace::linear::Named {
                 id: l.id.clone(),
                 name: l.name.clone(),
             })
             .collect(),
         viewer: Some(account.user.id.clone()),
-        truncated: false,
+        truncated: tables.labels.len() > 250,
     };
     let wire = ensemblr_protocol::IssueMetadata {
         account: id.into(),
@@ -78,6 +79,7 @@ pub(super) async fn metadata(
         labels: tables
             .labels
             .iter()
+            .take(250)
             .map(|l| NamedChoice {
                 id: l.id.clone(),
                 name: l.name.clone(),

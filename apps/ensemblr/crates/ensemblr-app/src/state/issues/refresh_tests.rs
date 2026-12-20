@@ -47,7 +47,7 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
     }
 }
 
-/// ENG-1 in full, with `description`.
+/// Returns issue ENG-1 with the supplied `title` and `description`.
 fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
         issue: issue(title, "2026-11-07T10:00:00Z"),
@@ -55,6 +55,7 @@ fn detail(title: &str, description: &str) -> IssueDetail {
         state_name: "Todo".to_owned(),
         description: Some(description.to_owned()),
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
