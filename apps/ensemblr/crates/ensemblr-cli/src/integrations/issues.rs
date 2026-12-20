@@ -139,16 +139,7 @@ mod tests {
             takers: Vec::new(),
             updated_at: String::new(),
         };
-        assert_eq!(table(std::slice::from_ref(&issue)), "#4  o/r  Fix it\n");
-        let kaneo = TrackerIssue {
-            key: TrackerKey::Kaneo {
-                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
-                key: "KAN-1".into(),
-            },
-            identifier: "KAN-1".into(),
-            ..issue
-        };
-        assert_eq!(table(&[kaneo]), "KAN-1  Kaneo org  Fix it\n");
+        assert_eq!(table(&[issue]), "#4  o/r  Fix it\n");
         assert_eq!(table(&[]), "The Backlog has no issues.\n");
         let failed = SourceFreshness {
             source: TrackerSource::Github {
@@ -164,6 +155,31 @@ mod tests {
             failures(&[failed]),
             ["o/r couldn't be read: gh isn't signed in (run `gh auth login`)"]
         );
+    }
+
+    /// Verifies Kaneo rows remain identifiable without container metadata.
+    #[test]
+    fn a_kaneo_source_names_its_organization() {
+        let issue = TrackerIssue {
+            key: TrackerKey::Kaneo {
+                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
+                key: "KAN-1".into(),
+            },
+            identifier: "KAN-1".into(),
+            title: "Fix it".into(),
+            url: "https://example.test/task/KAN-1".into(),
+            container: None,
+            project_name: None,
+            priority: 0,
+            state: IssueState::Unstarted,
+            state_name: String::new(),
+            assignee: None,
+            owner: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: String::new(),
+        };
+        assert_eq!(table(&[issue]), "KAN-1  Kaneo org  Fix it\n");
     }
 
     #[test]
