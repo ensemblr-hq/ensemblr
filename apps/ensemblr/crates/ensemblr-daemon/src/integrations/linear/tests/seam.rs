@@ -332,3 +332,177 @@ async fn control_reads_keep_workflow_ids_and_metadata_truncation() {
         );
     }
 }
+
+/// Returns a fake, daemon fixture, proxy task and lookup counter for data-less `BAD_USER_INPUT` replies.
+async fn invalid_input_world() -> (
+    FakeLinear,
+    Fixture,
+    tokio::task::JoinHandle<()>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let fake = FakeLinear::start().await.unwrap();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("a-1", "ENG-1", "team-a", "unstarted", 1)],
+    ));
+    fake.seed(org(
+        "org-b",
+        "Bolt",
+        "team-b",
+        vec![issue("b-1", "ENG-1", "team-b", "unstarted", 2)],
+    ));
+    let endpoints = fake.endpoints();
+    let upstream = endpoints
+        .graphql
+        .strip_prefix("http://")
+        .unwrap()
+        .strip_suffix("/graphql")
+        .unwrap()
+        .to_owned();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let graphql = format!("http://{}/graphql", listener.local_addr().unwrap());
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&lookups);
+    let task = tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let upstream = upstream.clone();
+            let counted = Arc::clone(&counted);
+            tokio::spawn(async move { invalid_input_request(stream, &upstream, &counted).await });
+        }
+    });
+    let fixture = Fixture::with_config(|config| {
+        config.integrations.linear = Some(ensemblr_linear::Endpoints {
+            graphql,
+            ..endpoints
+        });
+    })
+    .await;
+    (fake, fixture, task, lookups)
+}
+
+/// Reads one HTTP request from `stream`, returning the stream, headers and complete JSON body.
+async fn input_request(stream: tokio::net::TcpStream) -> (tokio::net::TcpStream, String, Vec<u8>) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt};
+    let mut reader = tokio::io::BufReader::new(stream);
+    let mut headers = String::new();
+    loop {
+        let mut line = String::new();
+        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+        headers.push_str(&line);
+    }
+    let length = headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .unwrap()
+        .1
+        .trim()
+        .parse::<usize>()
+        .unwrap();
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).await.unwrap();
+    (reader.into_inner(), headers, body)
+}
+
+/// Counts `lookups` and injects invalid replies on `stream` for BAD-1 and the first ENG-1 lookup; forwards other requests to `upstream`.
+async fn invalid_input_request(
+    stream: tokio::net::TcpStream,
+    upstream: &str,
+    lookups: &std::sync::atomic::AtomicUsize,
+) {
+    use std::sync::atomic::Ordering;
+    use tokio::io::AsyncWriteExt;
+    let (mut stream, headers, body) = input_request(stream).await;
+    let request: Value = serde_json::from_slice(&body).unwrap();
+    let invalid = request["variables"]["id"] == "BAD-1"
+        || (request["operationName"] == "IssueLookup"
+            && request["variables"]["id"] == "ENG-1"
+            && lookups.fetch_add(1, Ordering::SeqCst) == 0);
+    if invalid {
+        let body =
+            r#"{"errors":[{"message":"Invalid issue id","extensions":{"code":"BAD_USER_INPUT"}}]}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+    } else {
+        let headers = headers
+            .lines()
+            .filter(|line| !line.to_ascii_lowercase().starts_with("connection:"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        let mut forwarded = tokio::net::TcpStream::connect(upstream).await.unwrap();
+        forwarded
+            .write_all(format!("{headers}\r\nConnection: close\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        forwarded.write_all(&body).await.unwrap();
+        tokio::io::copy(&mut forwarded, &mut stream).await.unwrap();
+    }
+}
+
+/// Treats data-less invalid lightweight reads as misses while preserving detail reads' existing not-found result.
+#[tokio::test(flavor = "multi_thread")]
+async fn invalid_lightweight_lookup_is_a_miss_and_detail_behavior_is_preserved() {
+    let (fake, fixture, proxy, _) = invalid_input_world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"BAD-1", "commentBody":"Missing"}),
+    )
+    .await;
+    assert_eq!(reply["status"], "not-found");
+    let detail = super::super::Implementation
+        .issue(
+            shared,
+            Some(TrackerAccountRef::Linear(account)),
+            "BAD-1",
+            ReadDepth::Detail,
+        )
+        .await;
+    assert!(matches!(
+        detail,
+        Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotFound { .. }
+        ))
+    ));
+    proxy.abort();
+}
+
+/// Continues account resolution after a data-less invalid lookup so a later account may receive the comment.
+#[tokio::test(flavor = "multi_thread")]
+async fn invalid_lightweight_lookup_does_not_hide_another_accounts_match() {
+    let (fake, fixture, proxy, lookups) = invalid_input_world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    sign_in(shared, &fake, "org-b").await;
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"ENG-1", "commentBody":"Found in the other account"}),
+    )
+    .await;
+    assert_eq!(reply["status"], "ok");
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(
+        fake.requests()
+            .iter()
+            .filter(|request| request.operation.as_deref() == Some("CommentCreate"))
+            .count(),
+        1
+    );
+    proxy.abort();
+}

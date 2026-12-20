@@ -26,6 +26,7 @@ async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) ->
     super::run(shared, origin, parsed).await
 }
 
+/// Returns the control status carried by `reply`, or a failure label.
 fn status(reply: &Reply) -> &str {
     reply
         .as_ref()
@@ -34,6 +35,7 @@ fn status(reply: &Reply) -> &str {
         .unwrap_or("not ok")
 }
 
+/// Installs `accounts` in `shared` through the seam and returns their write-recording double.
 fn connect(shared: &Shared, accounts: Vec<Account>) -> Arc<Double> {
     let double = Arc::new(Double {
         accounts,
@@ -493,5 +495,67 @@ async fn tracker_state_classification_stays_with_its_account() {
     )
     .await;
     assert_eq!(status(&reply), "refused");
+    let suggestions = reply.unwrap()["states"].as_array().unwrap().clone();
+    assert!(
+        suggestions
+            .iter()
+            .all(|state| state["id"] != "eng-todo" && state["id"] != "eng-mystery")
+    );
+    assert_eq!(suggestions.len(), 3);
+    assert!(double.writes.lock().unwrap().is_empty());
+}
+
+/// Distinguishes an empty connected seam from an empty backlog through the public control operation.
+#[tokio::test]
+async fn tracker_double_with_no_accounts_is_not_connected() {
+    let fixture = Fixture::new().await;
+    connect(&fixture.shared, Vec::new());
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(&fixture.shared, &origin, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&reply), "not-connected");
+}
+
+/// Reports a missing issue through the connected seam without attempting a write.
+#[tokio::test]
+async fn tracker_double_with_a_missing_issue_is_not_found() {
+    let fixture = Fixture::new().await;
+    let double = connect(&fixture.shared, vec![Double::account("acme", "eng", &[])]);
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"ENG-404", "commentBody":"Missing"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "not-found");
+    assert!(double.writes.lock().unwrap().is_empty());
+}
+
+/// Reports a provider failure through the seam without disguising it as a missing issue.
+#[tokio::test]
+async fn tracker_double_with_a_provider_error_is_failed() {
+    let fixture = Fixture::new().await;
+    let double = Arc::new(Double {
+        accounts: vec![Double::account("acme", "eng", &["ENG-1"])],
+        issue_failure: true,
+        ..Double::default()
+    });
+    fixture
+        .shared
+        .control
+        .policy
+        .workspace
+        .linear
+        .connect(double.clone());
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"ENG-1", "commentBody":"Unavailable"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "failed");
     assert!(double.writes.lock().unwrap().is_empty());
 }

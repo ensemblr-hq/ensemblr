@@ -105,6 +105,7 @@ impl Port {
         Arc::new(Backend(Arc::clone(&lock(&self.backend))))
     }
 
+    /// Records that `account` owns the container ids in `teams` for later guarded writes.
     fn seen_teams(&self, account: &str, teams: impl IntoIterator<Item = String>) {
         let mut cache = lock(&self.cache);
         for team in teams {
@@ -116,6 +117,7 @@ impl Port {
         }
     }
 
+    /// Records `account`'s `metadata` for container selection and workflow-state guards.
     fn seen_metadata(&self, account: &str, metadata: &Metadata) {
         self.seen_teams(account, metadata.teams.iter().map(|team| team.id.clone()));
         let mut cache = lock(&self.cache);
@@ -657,7 +659,9 @@ pub(super) async fn update_issue(
     }
 }
 
-/// Why `state` may not be `issue`'s next one, if it may not.
+/// Returns a refusal when `state` cannot be `issue`'s next state for `account`.
+/// Uses `shared` and `backend` to populate `port`'s cache; `origin` supplies tool spellings.
+/// Returns None when the state is known, belongs to the account and container, and remains open.
 async fn state_refusal(
     shared: &Arc<Shared>,
     port: &Port,
@@ -705,15 +709,16 @@ async fn state_refusal(
     }
     let open: Vec<Value> = lock(&port.cache)
         .states
-        .values()
-        .filter(|other| {
-            other.team_id == issue.team_id
+        .iter()
+        .filter(|((owner, _), other)| {
+            owner.as_str() == account
+                && other.team_id == issue.team_id
                 && other
                     .kind
                     .as_deref()
-                    .is_some_and(|kind| !TERMINAL_TYPES.contains(&kind))
+                    .is_some_and(|kind| OPEN_TYPES.contains(&kind) || kind == "started")
         })
-        .map(|other| json!({"id": other.id, "name": other.name}))
+        .map(|(_, other)| json!({"id": other.id, "name": other.name}))
         .collect();
     Some(json!({
         "status": "refused",

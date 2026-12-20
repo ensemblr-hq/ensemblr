@@ -299,6 +299,10 @@ impl Daemon {
         })
     }
 
+    /// Applies `change` to `wanted` through account `id` in `shared`, returning the updated issue.
+    ///
+    /// # Errors
+    /// Returns the account, transport or API refusal from the update.
     pub(crate) fn update<'a>(
         shared: &'a Arc<Shared>,
         id: &'a str,

@@ -88,6 +88,7 @@ impl TrackerAccounts for Implementation {
         })
     }
     /// Reads `id` through `account` in `shared` at `depth`; returns the issue or a typed failure.
+    /// Lookup treats invalid ids as misses so another account may resolve them; Detail retains its reader's classification.
     fn issue<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
@@ -102,7 +103,13 @@ impl TrackerAccounts for Implementation {
                 let account = linear_id(account);
                 let found = super::reads::lookup(shared, account, id)
                     .await
-                    .map_err(|problem| problem.failure(account, id))?;
+                    .map_err(|problem| {
+                        let problem = match problem {
+                            super::problem::Problem::Invalid => super::problem::Problem::NotFound,
+                            other => other,
+                        };
+                        problem.failure(account, id)
+                    })?;
                 return Ok(IssueDetail {
                     wire: None,
                     control: super::port::issue(shared, &account.to_string(), &found, None),

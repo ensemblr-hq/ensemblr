@@ -20,6 +20,8 @@ pub(crate) struct Account {
 #[derive(Debug, Default)]
 pub(crate) struct Double {
     pub(crate) accounts: Vec<Account>,
+    /// Whether issue reads simulate an unavailable provider.
+    pub(crate) issue_failure: bool,
     /// What was written: `(op, account, issue or team)`.
     pub(crate) writes: Mutex<Vec<(String, String, String)>>,
 }
@@ -275,6 +277,12 @@ impl TrackerAccounts for Double {
         _depth: tracker::ReadDepth,
     ) -> tracker::Answer<'a, Result<IssueDetail, Failure>> {
         Box::pin(async move {
+            if self.issue_failure {
+                return Err(Failure::Integrations(
+                    IntegrationsFailure::LinearUnreachable,
+                ));
+            }
+
             let mut found = Vec::new();
             for a in <Self as TrackerAccounts>::accounts(self, shared)
                 .into_iter()
