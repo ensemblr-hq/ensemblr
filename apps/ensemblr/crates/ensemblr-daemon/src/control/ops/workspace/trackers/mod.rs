@@ -34,15 +34,27 @@ use super::board::fit_list;
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// Routes the Linear ops; `None` for any other.
+/// Routes tracker operations for `origin` against `shared` using `args`.
+/// Returns the bounded reply, or None for another area.
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Option<Value> {
+    if let Some(reply) = kaneo::route(shared, origin, args).await {
+        return Some(reply);
+    }
     Some(match args {
-        Args::LinearListIssues(args) => list_issues(shared, origin, args).await,
-        Args::LinearGetIssue(args) => get_issue(shared, origin, args).await,
-        Args::LinearGetMetadata(args) => get_metadata(shared, origin, args).await,
-        Args::LinearCreateComment(args) => create_comment(shared, origin, args).await,
-        Args::LinearCreateIssue(args) => create_issue(shared, origin, args).await,
-        Args::LinearUpdateIssue(args) => update_issue(shared, origin, args).await,
+        Args::LinearListIssues(args) => list_issues(shared, origin, args, port(shared), None).await,
+        Args::LinearGetIssue(args) => get_issue(shared, origin, args, port(shared), None).await,
+        Args::LinearGetMetadata(args) => {
+            get_metadata(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearCreateComment(args) => {
+            create_comment(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearCreateIssue(args) => {
+            create_issue(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearUpdateIssue(args) => {
+            update_issue(shared, origin, args, port(shared), None).await
+        }
         Args::GetLinkedIssue(_) => linked_issue(shared, origin).await,
         _ => return None,
     })
@@ -64,7 +76,10 @@ pub(crate) use model::*;
 pub(crate) type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Trouble>> + Send + 'a>>;
 
 mod adapter;
+mod kaneo;
+mod reply;
 pub(crate) use adapter::Backend;
+use reply::metadata_answer;
 /// The port: the backend and what the rules remember.
 #[derive(Debug)]
 pub(crate) struct Port {
@@ -102,7 +117,16 @@ impl Port {
 
     /// Returns the current account seam as a control adapter.
     fn backend(&self) -> Arc<Backend> {
-        Arc::new(Backend(Arc::clone(&lock(&self.backend))))
+        Arc::new(Backend(Arc::clone(&lock(&self.backend)), false, None))
+    }
+
+    /// Returns the account adapter scoped to Kaneo `organization`, or to Linear when absent.
+    fn backend_for(&self, organization: Option<&str>) -> Arc<Backend> {
+        Arc::new(Backend(
+            Arc::clone(&lock(&self.backend)),
+            organization.is_some(),
+            organization.map(str::to_owned),
+        ))
     }
 
     /// Records that `account` owns the container ids in `teams` for later guarded writes.
@@ -291,13 +315,16 @@ fn lookup_refusal(why: IssueLookupFailure, issue: &str, origin: &Origin) -> Valu
 }
 
 /// `linear_list_issues`: every account's, or one's; no descriptions.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn list_issues(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearListIssues,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
@@ -348,13 +375,16 @@ pub(super) async fn list_issues(
 
 /// Returns the issue from `args` for `origin` through the Linear backend
 /// in `shared`. Resolves its account when needed and bounds the reply size.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn get_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearGetIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let reachable = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(reachable) => reachable,
         Err(answer) => return answer,
@@ -403,13 +433,16 @@ fn clamp(text: &str, limit: usize) -> String {
 
 /// `linear_get_metadata`: the states, teams, users, projects and labels,
 /// in that order of priority, and who each account is.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn get_metadata(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearGetMetadata,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
@@ -436,56 +469,17 @@ pub(super) async fn get_metadata(
     metadata_answer(&all, &viewer)
 }
 
-/// `all` as `linear_get_metadata` answers it, cut to the agent's payload;
-/// `truncated` when Linear or the cut left rows out.
-fn metadata_answer(all: &Metadata, viewer: &[Value]) -> Value {
-    let mut budget = MAX_AGENT_PAYLOAD_CHARS;
-    let mut cut = all.truncated;
-    let mut take = |rows: Vec<Value>| {
-        let mut kept = Vec::new();
-        for row in rows {
-            let size = row.to_string().len() + 1;
-            if size > budget {
-                cut = true;
-                break;
-            }
-            budget -= size;
-            kept.push(row);
-        }
-        kept
-    };
-    let rows = |rows: &[Named]| rows.iter().map(|row| json!(row)).collect::<Vec<_>>();
-    let states = take(all.states.iter().map(|row| json!(row)).collect());
-    let teams = take(rows(&all.teams));
-    let users = take(rows(&all.users));
-    let projects = take(rows(&all.projects));
-    let labels = take(rows(&all.labels));
-    let message = if cut {
-        "Use these ids, not names, in every Linear write. Some lists are cut: \
-         one you need may be missing; ask the user for its id."
-    } else {
-        "Use these ids, not names, in every Linear write."
-    };
-    json!({
-        "status": "ok",
-        "message": message,
-        "states": states,
-        "teams": teams,
-        "users": users,
-        "projects": projects,
-        "labels": labels,
-        "viewer": viewer,
-        "truncated": cut,
-    })
-}
-
 /// `linear_create_comment`.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn create_comment(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearCreateComment,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let backend = port(shared).backend();
+    let backend = port.backend_for(organization);
     let (account, issue) = match find_issue(
         shared,
         &backend,
@@ -512,13 +506,16 @@ pub(super) async fn create_comment(
 }
 
 /// `linear_create_issue`, after the rules.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn create_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearCreateIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let connected = backend.accounts(shared);
     if connected.is_empty() {
         return not_connected();
@@ -617,13 +614,16 @@ pub(super) async fn create_issue(
 
 /// `linear_update_issue`, after the rules: never to a completed or
 /// canceled state, nor one the cache can't classify.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn update_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearUpdateIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let (account, issue) = match find_issue(
         shared,
         &backend,

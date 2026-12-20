@@ -183,27 +183,33 @@ async fn writes_contract(case: Case) {
         .workspace
         .linear
         .connect(Arc::new(implementation));
+    shared
+        .control
+        .policy
+        .workspace
+        .kaneo
+        .connect(Arc::new(implementation));
     let origin = fixture.root(SessionModes::OFF);
     let new = json!({"teamId":"team-a", "title":"A new thing", "stateId":"team-a-backlog"});
     assert_eq!(
-        run(shared, &origin, Op::LinearCreateIssue, new).await["status"],
+        tracker_run(shared, &origin, Op::LinearCreateIssue, new).await["status"],
         "refused"
     );
     assert_eq!(
-        run(shared, &origin, Op::LinearListIssues, json!({})).await["status"],
+        tracker_run(shared, &origin, Op::LinearListIssues, json!({})).await["status"],
         "ok"
     );
-    run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    tracker_run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
     let new_started =
         json!({"teamId":"team-a", "title":"A new thing", "stateId":"team-a-in-review"});
     assert_eq!(
-        run(shared, &origin, Op::LinearCreateIssue, new_started).await["status"],
+        tracker_run(shared, &origin, Op::LinearCreateIssue, new_started).await["status"],
         "refused"
     );
     for state in ["team-a-done", "team-a-canceled", "unknown-state"] {
         let patch = json!({"issueId":"ENG-1", "accountId":account.to_string(), "stateId":state});
         assert_eq!(
-            run(shared, &origin, Op::LinearUpdateIssue, patch).await["status"],
+            tracker_run(shared, &origin, Op::LinearUpdateIssue, patch).await["status"],
             "refused"
         );
     }
@@ -223,7 +229,7 @@ async fn allowed_writes(
 ) {
     let new =
         json!({"teamId":"team-a", "title":"Routed through the seam", "stateId":"team-a-backlog"});
-    let created = run(shared, origin, Op::LinearCreateIssue, new).await;
+    let created = tracker_run(shared, origin, Op::LinearCreateIssue, new).await;
     assert_eq!(created["status"], "ok", "{created}");
     let id = created["issue"]["id"].as_str().unwrap();
     assert!(matches!(
@@ -232,7 +238,7 @@ async fn allowed_writes(
     ));
     let patch =
         json!({"issueId":id, "accountId":account.to_string(), "stateId":"team-a-in-review"});
-    let updated = run(shared, origin, Op::LinearUpdateIssue, patch).await;
+    let updated = tracker_run(shared, origin, Op::LinearUpdateIssue, patch).await;
     assert_eq!(updated["status"], "ok", "{updated}");
     assert_eq!(updated["issue"]["id"], id);
     assert_eq!(fake.state_of(id).as_deref(), Some("started"));
@@ -507,4 +513,32 @@ async fn invalid_lightweight_lookup_does_not_hide_another_accounts_match() {
         1
     );
     proxy.abort();
+}
+
+/// Runs `op` with `arguments` for `origin` in `shared`, selecting the fixture's tracker tools.
+/// Returns the guarded reply, preserving the shared contract assertions.
+async fn tracker_run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Value {
+    let kaneo = !crate::integrations::kaneo::Implementation
+        .accounts(shared)
+        .is_empty();
+    let (op, arguments) = if kaneo {
+        let op = match op {
+            Op::LinearListIssues => Op::KaneoListIssues,
+            Op::LinearGetMetadata => Op::KaneoGetMetadata,
+            Op::LinearCreateIssue => Op::KaneoCreateIssue,
+            Op::LinearUpdateIssue => Op::KaneoUpdateIssue,
+            _ => op,
+        };
+        let fields = arguments
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .chain(std::iter::once(("organization".to_owned(), json!("org-a"))))
+            .collect();
+        (op, Value::Object(fields))
+    } else {
+        (op, arguments)
+    };
+    run(shared, origin, op, arguments).await
 }

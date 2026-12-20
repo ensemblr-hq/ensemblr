@@ -11,7 +11,7 @@ use ensemblr_policy::{Role, Spelling};
 /// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
 /// `/invoke`, the Ensemblr Bridge's 6 (phase 13) and phase 21's three
 /// Child worktree tools.
-const CATALOGUE: [&str; 66] = [
+const CATALOGUE: [&str; 72] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -56,11 +56,17 @@ const CATALOGUE: [&str; 66] = [
     "resolveDiffComments",
     "startReview",
     "linearListIssues",
+    "kaneoListIssues",
     "linearGetIssue",
+    "kaneoGetIssue",
     "linearGetMetadata",
+    "kaneoGetMetadata",
     "linearCreateComment",
+    "kaneoCreateComment",
     "linearCreateIssue",
+    "kaneoCreateIssue",
     "linearUpdateIssue",
+    "kaneoUpdateIssue",
     "recallMemory",
     "getAppSettings",
     "updateAppSettings",
@@ -99,7 +105,9 @@ fn the_control_lists_are_the_plans() {
             "mergeWorktree",
             "discardWorktree",
             "linearCreateIssue",
+            "kaneoCreateIssue",
             "linearUpdateIssue",
+            "kaneoUpdateIssue",
             "startReview",
         ])
     );

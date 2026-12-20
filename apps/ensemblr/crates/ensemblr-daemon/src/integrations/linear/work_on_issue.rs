@@ -74,7 +74,11 @@ async fn resolve(
             field: "identifier".to_owned(),
         });
     }
-    let backend = Backend(Arc::new(crate::integrations::tracker::TrackerRegistry));
+    let backend = Backend(
+        Arc::new(crate::integrations::tracker::TrackerRegistry),
+        false,
+        None,
+    );
     let accounts = account.map_or_else(|| backend.accounts(shared), |id| vec![id.to_string()]);
     let (account, found) = lookup_issue(shared, &backend, accounts, identifier)
         .await

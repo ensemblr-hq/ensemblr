@@ -344,6 +344,9 @@ pub struct LinearUpdateIssue {
     pub description: Option<String>,
 }
 
+mod kaneo;
+pub use kaneo::*;
+
 /// `ensemblr_recall_memory` (retired, ADR 0112).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -422,6 +425,12 @@ pub enum Args {
     LinearCreateComment(LinearCreateComment),
     LinearCreateIssue(LinearCreateIssue),
     LinearUpdateIssue(LinearUpdateIssue),
+    KaneoListIssues(KaneoListIssues),
+    KaneoGetIssue(KaneoGetIssue),
+    KaneoGetMetadata(KaneoGetMetadata),
+    KaneoCreateComment(KaneoCreateComment),
+    KaneoCreateIssue(KaneoCreateIssue),
+    KaneoUpdateIssue(KaneoUpdateIssue),
     RecallMemory(RecallMemory),
     GetAppSettings(GetAppSettings),
     // Boxed: seven maps are 504 bytes once the workspace turns on
@@ -480,6 +489,11 @@ impl Args {
             Self::GetDiffComments(args) => relative(args.file_path.as_deref()),
             Self::AddDiffComments(args) => new_comments(args),
             Self::ResolveDiffComments(args) => count("commentIds", args.comment_ids.len()),
+            Self::KaneoCreateComment(args) => {
+                text("commentBody", &args.body.comment_body, LINEAR_COMMENT_MAX)
+            }
+            Self::KaneoCreateIssue(args) => new_issue(&args.body),
+            Self::KaneoUpdateIssue(args) => issue_change(&args.body),
             Self::LinearCreateComment(args) => {
                 text("commentBody", &args.comment_body, LINEAR_COMMENT_MAX)
             }

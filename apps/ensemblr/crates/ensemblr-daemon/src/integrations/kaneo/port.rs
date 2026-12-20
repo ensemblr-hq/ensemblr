@@ -200,7 +200,11 @@ fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
                     .map(|c| StateChoice {
                         id: c.id.clone(),
                         name: c.name.clone(),
-                        state: Some(KaneoStates::state(&c.slug, c.is_final)),
+                        state: Some(if c.is_final {
+                            ensemblr_core::integrations::IssueState::Completed
+                        } else {
+                            KaneoStates::state(&c.slug, false)
+                        }),
                     })
                     .collect(),
             }

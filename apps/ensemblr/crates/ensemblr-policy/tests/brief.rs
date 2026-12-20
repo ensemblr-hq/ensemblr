@@ -18,7 +18,7 @@ use ensemblr_policy::{Role, Spelling};
 
 /// Phase 12's 54 MCP tools less ADR 0141's three, `ensemblr_<op>` without
 /// the prefix.
-const TOOLS: [&str; 51] = [
+const TOOLS: [&str; 57] = [
     "spawn_chat_tab",
     "start_conversation",
     "send_follow_up",
@@ -60,11 +60,17 @@ const TOOLS: [&str; 51] = [
     "resolve_diff_comments",
     "start_review",
     "linear_list_issues",
+    "kaneo_list_issues",
     "linear_get_issue",
+    "kaneo_get_issue",
     "linear_get_metadata",
+    "kaneo_get_metadata",
     "linear_create_comment",
+    "kaneo_create_comment",
     "linear_create_issue",
+    "kaneo_create_issue",
     "linear_update_issue",
+    "kaneo_update_issue",
     "recall_memory",
     "get_app_settings",
     "update_app_settings",
@@ -94,7 +100,7 @@ const NATIVE: [&str; 6] = [
 ];
 
 /// What a leaf doesn't hold (17).
-const LEAF: [&str; 17] = [
+const LEAF: [&str; 19] = [
     "spawn_chat_tab",
     "start_conversation",
     "start_review",
@@ -110,7 +116,9 @@ const LEAF: [&str; 17] = [
     "exit_plan_mode",
     "linear_create_comment",
     "linear_create_issue",
+    "kaneo_create_issue",
     "linear_update_issue",
+    "kaneo_update_issue",
     "message_concierge",
 ];
 

@@ -591,3 +591,122 @@ async fn tracker_double_with_a_provider_error_is_failed() {
     assert_eq!(status(&reply), "failed");
     assert!(double.writes.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn kaneo_shares_list_first_and_terminal_guards_with_organization_isolation() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let double = Arc::new(Double {
+        kaneo: true,
+        accounts: vec![Double::account("org", "project", &["1"])],
+        ..Double::default()
+    });
+    shared
+        .control
+        .policy
+        .workspace
+        .kaneo
+        .connect(double.clone());
+    let create = json!({"organization":"org", "teamId":"project", "title":"new"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoCreateIssue, create.clone()).await),
+        "refused"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoListIssues,
+                json!({"organization":"wrong"})
+            )
+            .await
+        ),
+        "not-found"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoListIssues,
+                json!({"organization":"org"})
+            )
+            .await
+        ),
+        "ok"
+    );
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoCreateIssue, create).await),
+        "ok"
+    );
+    for state in ["project-done", "project-canceled", "project-mystery"] {
+        let update =
+            json!({"organization":"org", "issueId":"1", "stateId":state, "title":"must not apply"});
+        assert_eq!(
+            status(&run(shared, &origin, Op::KaneoUpdateIssue, update).await),
+            "refused"
+        );
+    }
+    assert_eq!(double.writes.lock().unwrap().len(), 1);
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoGetIssue,
+                json!({"organization":"org", "issueId":"1"})
+            )
+            .await
+        ),
+        "ok"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoCreateComment,
+                json!({"organization":"org", "issueId":"1", "commentBody":"work done"})
+            )
+            .await
+        ),
+        "ok"
+    );
+}
+
+#[tokio::test]
+async fn kaneo_distinguishes_unconnected_missing_and_failed_reads() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let request = json!({"organization":"org", "issueId":"1"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoGetIssue, request.clone()).await),
+        "not-connected"
+    );
+    let double = Arc::new(Double {
+        kaneo: true,
+        issue_failure: true,
+        accounts: vec![Double::account("org", "project", &["1"])],
+        ..Double::default()
+    });
+    shared.control.policy.workspace.kaneo.connect(double);
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoGetIssue, request).await),
+        "failed"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoGetIssue,
+                json!({"organization":"other", "issueId":"1"})
+            )
+            .await
+        ),
+        "not-found"
+    );
+}

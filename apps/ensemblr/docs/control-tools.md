@@ -582,6 +582,94 @@ Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 t
 | `stateId` | string | no | A state that isn't completed or canceled. |
 | `title` | string | no | The title, at most 255 characters. |
 
+### `ensemblr_kaneo_list_issues`
+
+Op `kaneoListIssues`. Gate: read. Withheld from nobody.
+
+Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `ensemblr_kaneo_get_issue` reads one issue whole; `ensemblr_kaneo_get_metadata` has the ids of teams, states, users, projects and labels.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `query` | string | no | Words to search for. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+| `teamId` | string | no | One team's issues. |
+
+### `ensemblr_kaneo_get_issue`
+
+Op `kaneoGetIssue`. Gate: read. Withheld from nobody.
+
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+
+### `ensemblr_kaneo_get_metadata`
+
+Op `kaneoGetMetadata`. Gate: read. Withheld from nobody.
+
+Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `teams` are numbering projects and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+
+### `ensemblr_kaneo_create_comment`
+
+Op `kaneoCreateComment`. Gate: write. Withheld from nobody.
+
+Requires the owning `organization`. Comments on a Kaneo issue (`issueId`) with `commentBody`, at most 8000 characters. Answers `{status, message, commentId?}`. Comment for the whole of the work, not for each part of it.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `commentBody` | string | yes | The comment, at most 8000 characters. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+
+### `ensemblr_kaneo_create_issue`
+
+Op `kaneoCreateIssue`. Gate: write. Withheld from sub-agents.
+
+Requires the owning `organization`. Files a Kaneo issue in numbering project `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4), `projectId` and `stateId`. Search with `ensemblr_kaneo_list_issues` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `ensemblr_kaneo_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `assigneeId` | string | no | Who it goes to. |
+| `description` | string | no | The issue's text, at most 32000 characters. |
+| `labelIds` | string[] | no | At most 10 labels. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `priority` | number | no | 0 (none) to 4 (low). |
+| `projectId` | string | no | The Linear project. |
+| `stateId` | string | no | A backlog, triage or unstarted state. |
+| `teamId` | string | yes | The team, from `linear_get_metadata`. |
+| `title` | string | yes | The title, at most 255 characters. |
+
+### `ensemblr_kaneo_update_issue`
+
+Op `kaneoUpdateIssue`. Gate: write. Withheld from sub-agents.
+
+Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_kaneo_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `assigneeId` | string | no | Who it goes to. |
+| `description` | string | no | The issue's text, at most 32000 characters. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `priority` | number | no | 0 (none) to 4 (low). |
+| `stateId` | string | no | A state that isn't completed or canceled. |
+| `title` | string | no | The title, at most 255 characters. |
+
 ### `ensemblr_recall_memory`
 
 Op `recallMemory`. Gate: read. Withheld from everyone (retired).

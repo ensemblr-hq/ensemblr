@@ -65,3 +65,14 @@ A refused or failed call answers `{ok: false, code, error}`; `error` says what t
 ## Limits
 
 A delegation tree goes two levels below its root: an Orchestrator, its Managers, their Leaves. It may start 20 sub-agents in its life and 10 in a minute, hold 8 terminals open and start 10 a minute, and keep 6 compute-queue jobs unfinished and queue 20 a minute. The user can change these in Ensemblr's settings.
+
+## Kaneo
+
+- `ensemblr_kaneo_list_issues`
+- `ensemblr_kaneo_get_issue`
+- `ensemblr_kaneo_get_metadata`
+- `ensemblr_kaneo_create_comment`
+- `ensemblr_kaneo_create_issue`
+- `ensemblr_kaneo_update_issue`
+
+Name `organization` on every call; issue operations take the ticket `issueId`. `teamId` names the numbering project. List before creating; never move issues to final or archived columns.

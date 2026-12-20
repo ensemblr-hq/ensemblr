@@ -32,6 +32,7 @@ const LEAF: &str = include_str!("playbook/leaf.md");
 const SUB_AGENT: &str = include_str!("playbook/sub_agent.md");
 const TERMINAL: &str = include_str!("playbook/terminal.md");
 const CONCIERGE: &str = include_str!("playbook/concierge.md");
+const KANEO_WRITES: &str = include_str!("playbook/kaneo_writes.md");
 const LINEAR_WRITES: &str = include_str!("playbook/linear_writes.md");
 const WORKSPACE: &str = include_str!("playbook/workspace.md");
 
@@ -101,6 +102,7 @@ fn parts(audience: Audience) -> Vec<&'static str> {
             REVIEW_TOOL,
         ),
         (reaches_roots, LINEAR_WRITES),
+        (reaches_roots, KANEO_WRITES),
         (true, WORKSPACE),
     ];
     role.iter()

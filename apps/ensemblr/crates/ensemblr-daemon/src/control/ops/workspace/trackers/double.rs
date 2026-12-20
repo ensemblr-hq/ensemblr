@@ -22,6 +22,8 @@ pub(crate) struct Double {
     pub(crate) accounts: Vec<Account>,
     /// Whether issue reads simulate an unavailable provider.
     pub(crate) issue_failure: bool,
+    /// Whether accounts represent Kaneo organizations.
+    pub(crate) kaneo: bool,
     /// What was written: `(op, account, issue or team)`.
     pub(crate) writes: Mutex<Vec<(String, String, String)>>,
 }
@@ -176,7 +178,14 @@ use ensemblr_protocol::{
 
 impl Double {
     /// Maps the zero-based account `index` to a stable test-only reference.
-    fn reference(index: usize) -> TrackerAccountRef {
+    fn reference(&self, index: usize) -> TrackerAccountRef {
+        if self.kaneo {
+            return TrackerAccountRef::Kaneo(
+                format!("00000000-0000-0000-0000-{:012x}", index + 1)
+                    .parse()
+                    .unwrap(),
+            );
+        }
         TrackerAccountRef::Linear(
             format!("00000000-0000-0000-0000-{:012x}", index + 1)
                 .parse()
@@ -191,7 +200,7 @@ impl Double {
         self.accounts
             .iter()
             .enumerate()
-            .find(|(i, _)| Self::reference(*i) == account)
+            .find(|(i, _)| self.reference(*i) == account)
             .map(|(_, a)| a.id.as_str())
             .ok_or(Trouble::NotConnected)
     }
@@ -204,7 +213,7 @@ impl TrackerAccounts for Double {
             .iter()
             .enumerate()
             .map(|(i, a)| AccountInfo {
-                account: Self::reference(i),
+                account: self.reference(i),
                 local_id: a.id.clone(),
                 owner: IssueOwner {
                     id: a.id.clone(),

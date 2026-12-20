@@ -266,7 +266,7 @@ async fn the_bridge_mints_and_releases_concierge_task_tokens() {
 }
 
 /// The Concierge's tools, as `tools/list` names them.
-const CONCIERGE_TOOLS: usize = 38;
+const CONCIERGE_TOOLS: usize = 44;
 
 /// Checks the instructions and tool catalogue a Concierge Task token sees.
 async fn assert_concierge_tools(file: &ControlFile, token: &str) {

@@ -6,6 +6,7 @@ pub(super) mod call;
 mod close_out;
 mod comments;
 mod connect;
+pub(crate) mod control;
 mod directive;
 mod implementation;
 mod port;

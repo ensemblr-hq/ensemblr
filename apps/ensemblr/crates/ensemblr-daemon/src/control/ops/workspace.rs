@@ -38,6 +38,8 @@ use crate::shared::Shared;
 pub(crate) struct State {
     /// The Linear port: its rules, its cache, its backend.
     pub(crate) linear: linear::Port,
+    /// Kaneo caller memory, isolated from Linear list and metadata reads.
+    pub(crate) kaneo: linear::Port,
     /// When each Workspace's Checks panel was last pulled forward after a
     /// comment op: one pull per batch.
     checks_pulled: Mutex<HashMap<WorkspaceId, Instant>>,
