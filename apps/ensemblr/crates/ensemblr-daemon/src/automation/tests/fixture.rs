@@ -93,12 +93,47 @@ pub(super) fn name(text: &str) -> AutomationName {
 impl Fixture {
     /// A Project whose remote's Base branch holds `settings`, added to a
     /// daemon whose clock stands at [`T0`].
+    ///
+    /// # Panics
+    ///
+    /// When the fake remote, the daemon or the Project can't be made.
     pub(super) async fn new(settings: &str) -> Self {
+        Self::with_git(settings, false).await
+    }
+
+    /// [`Self::new`], with git run through a wrapper when `slow_lookups`: while
+    /// a file named `hang-lookups` is in the test's folder, its `symbolic-ref`
+    /// and `rev-parse` never answer.
+    ///
+    /// # Panics
+    ///
+    /// When the fake remote, the wrapper, the daemon or the Project can't be
+    /// made.
+    pub(super) async fn with_git(settings: &str, slow_lookups: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let top = temp.path();
         make_repo(top, "", settings);
+        let wrapper = top.join("git-wrapper.sh");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\nif [ -e '{}/hang-lookups' ]; then\n  case \"$1\" in symbolic-ref|rev-parse) exec sleep 60;; esac\nfi\nexec git \"$@\"\n",
+                top.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            &wrapper,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
         let config = Config {
             gh: top.join("no-gh"),
+            git: if slow_lookups {
+                wrapper
+            } else {
+                PathBuf::from("git")
+            },
             git_env: GIT_ENV
                 .iter()
                 .chain(EXT_ENV.iter())
@@ -182,6 +217,28 @@ impl Fixture {
         write_settings(&seed, settings);
         git(&seed, &["commit", "--quiet", "--all", "--message", "merge"]);
         git(&seed, &["push", "--quiet", "origin", "main"]);
+    }
+
+    /// Merges `bytes`, which need not be text, into the remote's settings file.
+    ///
+    /// # Panics
+    ///
+    /// When the seed clone can't be written, committed or pushed.
+    pub(super) fn merge_bytes(&self, bytes: &[u8]) {
+        let seed = self.temp.path().join("seed");
+        std::fs::write(seed.join(".ensemblr").join("settings.toml"), bytes).unwrap();
+        git(&seed, &["commit", "--quiet", "--all", "--message", "merge"]);
+        git(&seed, &["push", "--quiet", "origin", "main"]);
+    }
+
+    /// Makes git's ref lookups never answer; the fixture needs
+    /// [`Self::with_git`] with its wrapper.
+    ///
+    /// # Panics
+    ///
+    /// When the marker file can't be written.
+    pub(super) fn hang_lookups(&self) {
+        std::fs::write(self.temp.path().join("hang-lookups"), "").unwrap();
     }
 
     /// Moves the clock to `now`.
@@ -299,6 +356,10 @@ impl Fixture {
     }
 
     /// Waits until `automation`'s newest run is over and returns it.
+    ///
+    /// # Panics
+    ///
+    /// When the run hasn't ended after [`PATIENCE`], or the store can't be read.
     pub(super) async fn wait_ended(&self, automation: &str) -> AutomationRunView {
         let deadline = Instant::now() + PATIENCE;
         loop {

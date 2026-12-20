@@ -247,7 +247,7 @@ fn due(every: Span, since: i64, now: i64) -> Option<Cause> {
 /// # Returns
 ///
 /// [`Refused::Fetch`] with the error, or the refusal that stopped it being recorded.
-fn fetch_failed(
+pub(super) fn fetch_failed(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,

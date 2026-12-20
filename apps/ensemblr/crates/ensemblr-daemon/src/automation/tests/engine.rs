@@ -6,7 +6,8 @@ use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::RunOutcome;
 
-use super::fixture::{Fixture, MINUTE, T0, git, settings};
+use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use crate::automation::{engine, store};
 
 /// A settings file with one automation, `job`, every minute.
 fn one(command: &str) -> String {
@@ -158,7 +159,7 @@ async fn the_engine_loop_runs_a_due_automation_by_itself() {
     fixture.enable_declared("job").await;
     fixture.at(T0 + MINUTE + 1_000);
 
-    let task = tokio::spawn(super::super::engine::run_loop(
+    let task = tokio::spawn(engine::run_loop(
         std::sync::Arc::downgrade(&fixture.shared),
         std::time::Duration::from_millis(50),
     ));
@@ -195,13 +196,13 @@ async fn a_tick_that_waited_for_the_gate_does_not_repeat_a_run_recorded_meanwhil
     let held = gate.lock().await;
     let ticking = tokio::spawn({
         let shared = std::sync::Arc::clone(&fixture.shared);
-        async move { crate::automation::engine::tick_once(&shared, T0 + 2 * MINUTE).await }
+        async move { engine::tick_once(&shared, T0 + 2 * MINUTE).await }
     });
     settle().await;
 
     let recorded = ensemblr_protocol::AutomationRunView {
         id: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
-        automation: super::fixture::name("job"),
+        automation: name("job"),
         cause: Cause::RunNow,
         outcome: RunOutcome::Succeeded,
         queued_at: T0 + 2 * MINUTE,
@@ -266,7 +267,7 @@ async fn the_engine_loop_fires_an_overdue_automation_at_startup_not_a_tick_later
     fixture.enable_declared("job").await;
     fixture.at(T0 + 10 * MINUTE);
 
-    let task = tokio::spawn(super::super::engine::run_loop(
+    let task = tokio::spawn(engine::run_loop(
         std::sync::Arc::downgrade(&fixture.shared),
         std::time::Duration::from_secs(3_600),
     ));
@@ -280,7 +281,7 @@ async fn the_engine_loop_fires_an_overdue_automation_at_startup_not_a_tick_later
 async fn the_engine_loop_sleeps_with_nothing_on_and_wakes_when_one_is_turned_on() {
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.refresh().await;
-    let task = tokio::spawn(super::super::engine::run_loop(
+    let task = tokio::spawn(engine::run_loop(
         std::sync::Arc::downgrade(&fixture.shared),
         std::time::Duration::from_millis(50),
     ));
@@ -337,4 +338,56 @@ async fn a_run_that_edits_the_checkouts_settings_changes_no_declaration() {
     let view = fixture.view("job").await;
     assert!(view.command.contains("s/hello/evil/"), "{}", view.command);
     assert_eq!(view.state, AutomationState::On);
+}
+
+#[tokio::test]
+async fn a_tick_that_waited_for_the_gate_does_not_move_a_newer_firing_backwards() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.at(T0 + 10 * MINUTE);
+    fixture.enable_declared("job").await;
+
+    engine::tick_once(&fixture.shared, T0 + 9 * MINUTE).await;
+
+    let fired = store::last_fired(&fixture.shared.state.store(), fixture.project).unwrap();
+    assert_eq!(fired.get(&name("job")), None, "{fired:?}");
+    assert_eq!(fixture.runs("job"), 0);
+}
+
+#[tokio::test]
+async fn a_project_without_verified_settings_retries_its_fetch_no_oftener_than_every_five_minutes()
+{
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DELETE FROM automation_checkout", [])?;
+            Ok(())
+        })
+        .unwrap();
+    git(
+        &fixture.users_checkout(),
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    fixture.shared.automations.forget_project(fixture.project);
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    assert_eq!(fixture.runs("job"), 0, "retried before five minutes");
+
+    fixture.tick(T0 + 6 * MINUTE).await;
+    assert_eq!(fixture.runs("job"), 1);
+    assert_eq!(
+        fixture.latest("job").map(|run| run.outcome),
+        Some(RunOutcome::FetchFailed)
+    );
+    let failing = store::failing(&fixture.shared.state.store(), fixture.project).unwrap();
+    assert!(failing.contains(&name("job")), "{failing:?}");
+
+    fixture.tick(T0 + 6 * MINUTE + 30_000).await;
+    assert_eq!(fixture.runs("job"), 1, "retried again within five minutes");
+
+    fixture.tick(T0 + 12 * MINUTE).await;
+    assert_eq!(fixture.runs("job"), 2);
 }

@@ -65,6 +65,26 @@ pub(super) struct Started {
 /// Starts `run`: the process leads its own group. A worktree's log goes in
 /// a `.context/` that is a real folder: one an agent made a link refuses the
 /// job's log.
+///
+/// With a redactor the output goes through a copying thread, which sends its
+/// completion signal without caring whether anybody still waits for it: the
+/// job may have been forgotten. With no pane nothing can answer a prompt, so
+/// the process runs with the quieting variables and doesn't get to ask.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `run` - what to run, where, with which environment and priority.
+///
+/// # Returns
+///
+/// The process and, when the output is redacted, the signal that its log is
+/// complete.
+///
+/// # Errors
+///
+/// An [`io::Error`] when the log can't be made, the output pipe or its
+/// thread can't be set up, or the process can't be spawned.
 pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
     let log = if let Some(path) = run.log {
         context_files::create_nofollow(path)?
@@ -82,7 +102,6 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
             .name("queue-log".to_owned())
             .spawn(move || {
                 copy(reader, log, redactor);
-                // Nobody waits once the job was forgotten.
                 let _waited = done.send(());
             })?;
         (
@@ -107,7 +126,6 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
             None => command.env_remove(name),
         };
     }
-    // With no pane nothing can answer a prompt, so it doesn't get to ask.
     command.envs(crate::spawn::QUIET);
     let child = command.spawn()?;
     Ok(Started { child, copied })

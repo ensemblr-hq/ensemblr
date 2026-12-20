@@ -731,11 +731,18 @@ fn register(
 /// Removes `project` from `shared` and forgets its archived Workspaces and
 /// their cached pictures. Project files stay on disk.
 ///
+/// The Project's automation is torn down first, and the removal is refused if
+/// its run can't be ended. Then the checks run, so a Workspace created while
+/// the teardown waited is seen. The automation's rows and files go, and its
+/// gate with them, only once the Project is out of the records.
+///
 /// # Errors
 ///
-/// Refuses a Project with live or locked Workspaces or an incoming Move.
-/// Also returns busy and storage failures.
+/// Refuses a Project with live or locked Workspaces or an incoming Move, and
+/// one whose automation run didn't end in time (`automation` `busy`). Also
+/// returns busy and storage failures.
 pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
+    let _automations = crate::automation::removing(shared, project).await?;
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
     let (archived, _held) = {
         let records = shared.state.records();
@@ -776,7 +783,6 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
             .collect();
         (archived, held)
     };
-    let _automations = crate::automation::removing(shared, project).await;
     for (workspace, sessions) in archived {
         crate::media::forget(shared, sessions);
         workspaces::record(
@@ -803,9 +809,9 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
         .projects
         .get(&project)
         .map(|entry| entry.place.path.clone());
-    crate::automation::project_removed(shared, project, clone);
     shared.state.records().projects.remove(&project);
     shared.live.hub.remove_project(project);
+    crate::automation::project_removed(shared, project, clone);
     crate::setup::projects_changed(shared);
     Ok(Response::Done)
 }

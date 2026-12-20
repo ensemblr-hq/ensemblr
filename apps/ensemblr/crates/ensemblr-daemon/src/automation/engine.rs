@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use ensemblr_core::automation::interval::{Decision, decide};
+use ensemblr_core::automation::interval::{Cause, Decision, decide};
 use ensemblr_core::automation::state::{AutomationState, state_of};
 use ensemblr_core::{AutomationName, ProjectId};
 use tokio::task::JoinSet;
@@ -35,6 +35,12 @@ use crate::shared::Shared;
 /// The shortest `every` is a minute, so half a minute never lets a firing
 /// run a whole tick late.
 pub(crate) const TICK: Duration = Duration::from_secs(30);
+
+/// How long a Project with automations on but no verified settings waits
+/// between attempts to fetch them. The settings hold each automation's `every`,
+/// so without them nothing says how soon a retry would be due; a failed attempt
+/// is recorded as a failed run of each automation, which counts as fired.
+const RECOVERY_RETRY_MS: i64 = 5 * 60 * 1_000;
 
 /// Marks the runs a stopped daemon left queued or running `cancelled`, then
 /// starts the loop on the daemon's runtime, when there is one.
@@ -135,6 +141,13 @@ pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
 /// Starts one task into `ticks` for each Project with an automation turned
 /// on whose last tick is over; a Project still in its last tick, stuck on a
 /// fetch say, is left to it, so its fetches don't pile up.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `now` - the time the ticks decide at, in milliseconds since the Unix
+///   epoch.
+/// * `ticks` - the set the tasks start in.
 fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
     shared.automations.engine_idle();
     let projects = match store::enabled_projects(&shared.state.store()) {
@@ -224,7 +237,7 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
         .is_none()
         && !first.busy
     {
-        refetch(shared, project).await;
+        recover(shared, project, &first, now).await;
     }
     let mut names: Vec<AutomationName> = first.enabled.keys().copied().collect();
     names.sort_by(|first, second| first.as_str().cmp(second.as_str()));
@@ -257,11 +270,11 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
             Decision::NotDue { .. } => {}
             Decision::ClockBack => {
                 tracing::info!(%project, automation = %name, "the clock went back: nothing fires");
-                consume(shared, project, name, now).await;
+                consume(shared, project, name).await;
             }
             Decision::Skipped => {
                 tracing::info!(%project, automation = %name, "skipped: a run of this Project is still going");
-                consume(shared, project, name, now).await;
+                consume(shared, project, name).await;
             }
             Decision::Due { cause } => {
                 fire(shared, project, name, Mode::Interval { cause }, now).await;
@@ -270,19 +283,22 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
     }
 }
 
-/// Moves `automation`'s last-fired time to `now` without a run, under the
-/// Project's gate and only if it is still on and still has that to consume:
-/// a Run now or a turn-off since the tick read the store leaves it alone.
+/// Moves `automation`'s last-fired time to the time now without a run, under
+/// the Project's gate and only if it is still on and still has that to
+/// consume: a Run now, a turn-off or a turn-on since the tick read the store
+/// leaves it alone. The decision is made again against the clock as it reads
+/// under the gate, not the tick's: a last-fired time newer than the tick's
+/// clock may only be an enable that landed while the tick waited.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `automation` - the automation whose tick is consumed.
-/// * `now` - the time to move its last-fired time to.
-async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName, now: i64) {
+async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    let now = shared.automations.now();
     let Some(facts) = facts(shared, project) else {
         return;
     };
@@ -345,25 +361,56 @@ async fn fire(
     }
 }
 
-/// Makes the checkout of a Project that has automations on but nothing
-/// verified yet, under the Project's gate.
+/// Tries to make the checkout of a Project that has automations on but no
+/// verified settings, under the Project's gate and no more often than
+/// [`RECOVERY_RETRY_MS`] after the newest firing. A failed attempt is recorded
+/// as a failed run of each of the Project's automations that stands approved:
+/// each counts as fired, and shows as failing.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
-async fn refetch(shared: &Shared, project: ProjectId) {
+/// * `facts` - what the tick read from the store.
+/// * `now` - the tick's time, in milliseconds since the Unix epoch.
+async fn recover(shared: &Arc<Shared>, project: ProjectId, facts: &Facts, now: i64) {
+    let newest = facts
+        .enabled
+        .iter()
+        .filter(|(_, approved)| !approved.invalidated)
+        .map(|(name, approved)| {
+            facts
+                .fired
+                .get(name)
+                .copied()
+                .unwrap_or(approved.enabled_at)
+        })
+        .max();
+    if newest.is_none_or(|at| now.saturating_sub(at) < RECOVERY_RETRY_MS) {
+        return;
+    }
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    if shared
-        .automations
-        .cached(shared, project)
-        .declared
-        .is_some()
+    let idle = store::active(&shared.state.store(), project).is_ok_and(|active| active.is_none());
+    if !idle
+        || shared
+            .automations
+            .cached(shared, project)
+            .declared
+            .is_some()
     {
         return;
     }
-    if let Err(error) = fetch::refresh(shared, project).await {
-        tracing::info!(%project, %error, "couldn't fetch the automation checkout");
+    let Err(error) = fetch::refresh(shared, project).await else {
+        return;
+    };
+    tracing::info!(%project, %error, "couldn't fetch the automation checkout");
+    let mode = Mode::Interval {
+        cause: Cause::Interval,
+    };
+    for (name, approved) in &facts.enabled {
+        if !approved.invalidated {
+            run::fetch_failed(shared, project, *name, mode, now, &error);
+        }
     }
 }

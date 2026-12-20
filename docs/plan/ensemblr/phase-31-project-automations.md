@@ -23,15 +23,15 @@ Today only the Concierge Origin may create a Workspace and start an AFK root Orc
 
 ### Part 1: Project automations
 
-ADR 0250. Declaration, run environment, six security rules and six decisions are there; this phase builds them.
+ADR 0250. Declaration, run environment, six security rules and seven decisions are there; this phase builds them.
 
 - **Declaration.** `[automations.<name>]` with `every`, `command` and `timeout`. The name is ASCII letters, digits and hyphens, 1 to 64 characters. `every` is an integer and `s`, `m` or `h`, at least `1m`. `timeout` defaults to `10m`.
 - **Firing.** An interval-only engine in `ensemblr-daemon`, with the interval type and the due rule pure in `ensemblr-core`. Missed ticks fire once at start or wake with the cause `catch-up` (at least two intervals since the last fired time). A clock that went back fires nothing and moves the last fired time back. A due tick while one of the Project's runs is queued or running is skipped and logged, and counts as consumed. One run per Project at a time.
 - **Running.** A compute-queue job owned by the Project (`JobOwner::Automation`), labelled `automation <project>/<name>`, with the automation checkout as its working directory. The checkout is a detached worktree of the Project's clone under `<data dir>/automations/<project id>/checkout`, fetched and moved to the Base branch's remote tip only between runs.
 - **State.** On/off, fingerprint, enable time, run history and the last fired time live in the machine-local store beside `infisical_approved`, keyed by (Project id, automation name). The last fired time is written in the same transaction as the run record. The last 50 runs of each automation are kept, with their logs at `<data dir>/automations/<project id>/runs/<run id>.log`.
-- **A failed fetch** (an interval firing, Run now, or a checkout that can't be recovered) records a failed run naming the fetch error, redacted and cut to 2,000 characters, runs nothing, counts as fired, and leaves the state `failing`, kept in the store, until a run succeeds.
-- **Concurrency.** The Project's gate serializes a fetch, a run's admission, a skipped tick's write, disable, enable and a Project's removal. A tick only chooses what to try: whatever writes decides again under the gate, from the last-fired time and the interval as they are then. Disable cancels the automation's queued job, and a job re-checks its approval as it launches. Removal waits for the running job to end before deleting rows and files. The engine ticks once as it starts and sleeps while no automation is on.
-- **Settings.** Declarations, the run's environment and the next Base branch come from the settings blob at the verified revision (kept in the store), never from a working tree; a symbolic link there is a failed fetch.
+- **A failed fetch** (an interval firing, Run now, or a checkout that can't be recovered) records a failed run naming only the git operation, the branch and the exit status, never git's output, runs nothing, counts as fired, and leaves the state `failing`, kept in the store, until a run succeeds; enabling again doesn't clear it. A Project with automations on and no verified settings retries its fetch at most every five minutes and records each failure.
+- **Concurrency.** The Project's gate serializes a fetch, a run's admission, a skipped tick's write, disable, enable and a Project's removal. A tick only chooses what to try: whatever writes decides again under the gate, from the last-fired time and the interval as they are then. A run builds its environment outside the gate, racing its cancellation; under the gate it re-checks the approval and starts its process, together, so a disable lands before (nothing starts) or after (the run had started), and cancels a job that has no process yet. Removal tears the automation down first: it takes the gate, cancels the Project's job and waits for its end, refusing the removal if the end isn't confirmed. Then the Project's own checks run, a Workspace created meanwhile included. Rows, files and the gate go only once the Project is out of the records, and a refresh or enable that waited finds it gone. The engine ticks once as it starts and sleeps while no automation is on.
+- **Settings.** Declarations, the run's environment and the next Base branch come from the settings blob at the verified revision (kept in the store), never from a working tree; a symbolic link there, or bytes that aren't UTF-8, is a failed fetch. The settings and the approvals they invalidate are committed in one transaction before they are cached.
 - **App.** Settings lists the automations the checkout declares for the Environment being edited, with the command in full beside the enable switch. Each Project's automation list shows the state (off, on, changed, failing), the next due time and the latest run, with a Run now button that is disabled, with the reason, while the automation is off or changed or its Project has a run going. Every word comes from the catalogues in all eleven languages (ADR 0212).
 
 | Crate | Change |
@@ -71,23 +71,16 @@ All in `apps/ensemblr/crates/ensemblr-cli/src/`:
 
 ## Work
 
-Who builds what:
+What was built, in the order it was built:
 
-- **W1** (this worktree): the ADRs, this file, the glossary and the skill reference; the `ensemblr-core` declaration and interval rule; the schema; the Origin and its op changes; protocol 77.
-- **W2**: part 3 and ADR 0252.
-- **W3**: the engine, the automation checkout, the on/off store, the compute-queue owner, the agent mark and the CLI.
-- The app work follows once the daemon's wire is merged.
-
-Order:
-
-1. ADRs 0250 and 0251 and this file, so the contract is on record.
-2. `ensemblr-core`: the declaration, the interval rule, the schema. Pure and test-first.
-3. The `automation` Origin and the op changes. From here the consumer can be tested against a daemon with a token minted in a test.
-4. The engine, the automation checkout, the on/off store and the compute-queue owner.
-5. The CLI's `automation` commands, then `session open --afk|--plan` and `workspace create --linear`.
-6. ADR 0252 and the `messageConcierge` change.
-7. The app: Settings rows, the Project's list with Run now, the notifications.
-8. `just check`, then `just signoff`.
+1. ADRs 0250 and 0251 and this file, the glossary and the skill reference.
+2. `ensemblr-core`: the declaration, the interval rule, the fingerprint and the schema, pure and test-first.
+3. The `automation` Origin and its op changes, the token registry's mint and revoke, the shared Linear identifier resolver, and protocol 77.
+4. Part 3 and ADR 0252: the `messageConcierge` sink end to end, and `session open --afk|--plan`.
+5. The daemon's `automation` module: the engine, the automation checkout, the on/off store, the compute-queue owner, the agent mark, the run environment and the Project's redactor, and the socket's requests.
+6. The CLI's `automation` commands and `workspace create --linear`.
+7. The app: Settings rows, the Project's list with Run now and its run log.
+8. Review rounds: the Project gate now serializes admission, a run's final check and spawn, disable and removal; the schema is one migration; a failed fetch's error holds no git output.
 
 ## Test strategy
 

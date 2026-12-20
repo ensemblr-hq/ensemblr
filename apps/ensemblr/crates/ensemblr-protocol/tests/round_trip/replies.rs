@@ -33,7 +33,6 @@ tag_fn! {
         Response::Metrics { .. } => "metrics",
         Response::Terminal(_) => "terminal",
         Response::Review(_) => "review",
-        // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Response::Settings(_) => "settings",
         Response::ChatTab(_) => "chat_tab",
         Response::Agent(_) => "agent",
@@ -275,7 +274,8 @@ fn every_create_from_response_reads_back_as_it_was_written() {
 ///
 /// # Returns
 ///
-/// Its `type` tag.
+/// Its `type` tag. The `settings` tag is phase 15's own: `settings_round_trip.rs`
+/// checks it.
 const fn update_tag(update: &Update) -> &'static str {
     match update {
         Update::ProjectChanged { .. } => "project_changed",
@@ -294,7 +294,6 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::Control(_) => "control",
         Update::Automation(_) => "automation",
         Update::Integrations(_) => "integrations",
-        // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Update::Settings(_) => "settings",
     }
 }
@@ -421,7 +420,6 @@ tag_fn! {
         Failure::Fleet(_) => "fleet",
         Failure::Automation(_) => "automation",
         Failure::Folder(_) => "folder",
-        // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",
     }
 }

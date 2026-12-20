@@ -231,6 +231,14 @@ impl Unstarted {
 /// `shared`, off the queue's lock: its environment resolves the Project's
 /// secrets, which waits. The job is `Running` and holds its slot meanwhile;
 /// a cancel in that time ends it unstarted.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `job` - the queued job.
+/// * `run` - what the job runs.
+/// * `niceness` - the priority the process gets.
+/// * `cancelling` - turns when the job is cancelled.
 pub(super) fn start(
     shared: &Arc<Shared>,
     job: JobId,
@@ -288,8 +296,22 @@ fn still_approved(shared: &Shared, run: &AutomationRun) -> bool {
         })
 }
 
-/// Builds the run's environment, starts its process and hands it to the
-/// watcher. `Err` is how a run that never got a process ends.
+/// Resolves once the job is cancelled, or the queue no longer holds it.
+///
+/// # Arguments
+///
+/// * `cancelling` - turns when the job is cancelled.
+async fn cancelled_signal(cancelling: &mut watch::Receiver<bool>) {
+    drop(cancelling.wait_for(|cancelled| *cancelled).await);
+}
+
+/// Builds the run's environment outside the Project's gate, where it races
+/// the job's cancellation: a secrets read that blocks can't hold the slot.
+/// Then, under the gate, checks again that the user still has the automation
+/// on with this command and that the job wasn't cancelled, starts its process
+/// and hands it to the watcher, all before the gate is released, so a disable
+/// either lands before the check, and nothing starts, or after the process
+/// exists. `Err` is how a run that never got a process ends.
 ///
 /// # Arguments
 ///
@@ -310,6 +332,19 @@ async fn launch_process(
     cancelling: &watch::Receiver<bool>,
 ) -> Result<(), Unstarted> {
     let cancelled = || Unstarted::cancelled("cancelled before it started");
+    let mut cancel = cancelling.clone();
+    let prepared = tokio::select! {
+        () = cancelled_signal(&mut cancel) => return Err(cancelled()),
+        prepared = prepare(shared, run) => prepared.map_err(|reason| {
+            tracing::warn!(%job, %reason, "an automation run's environment couldn't be built");
+            Unstarted::failed(reason)
+        })?,
+    };
+    let gate = shared.automations.gate(run.project);
+    let _held = tokio::select! {
+        () = cancelled_signal(&mut cancel) => return Err(cancelled()),
+        held = gate.lock_owned() => held,
+    };
     if *cancelling.borrow() {
         return Err(cancelled());
     }
@@ -317,13 +352,6 @@ async fn launch_process(
         return Err(Unstarted::cancelled(
             "turned off, or its command changed, before it started",
         ));
-    }
-    let prepared = prepare(shared, run).await.map_err(|reason| {
-        tracing::warn!(%job, %reason, "an automation run's environment couldn't be built");
-        Unstarted::failed(reason)
-    })?;
-    if *cancelling.borrow() {
-        return Err(cancelled());
     }
     let spec = runner::Run {
         job,
@@ -377,6 +405,7 @@ async fn launch_process(
 ///
 /// The reason the environment couldn't be built.
 async fn prepare(shared: &Shared, run: &AutomationRun) -> Result<Prepared, String> {
+    shared.automations.preparation_point().await;
     let mark = agent_mark::for_automation(shared, run.project, &run.automation);
     let ProjectEnvironment { mut env, secrets } = terminals::project_environment(
         shared,

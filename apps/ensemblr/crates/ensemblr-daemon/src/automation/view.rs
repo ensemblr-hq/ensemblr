@@ -102,8 +102,9 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
 }
 
 /// Tells every summaries subscriber how `project`'s automations stand now.
-/// A Project that has been removed gets nothing. The hub keeps only the newest list per Project for a subscriber that is
-/// behind, so the last change is never lost.
+/// A Project that has been removed gets nothing. The hub keeps only the newest
+/// list per Project for a subscriber that is behind, so the last change is
+/// never lost.
 ///
 /// # Arguments
 ///
@@ -119,7 +120,19 @@ pub(crate) fn push(shared: &Shared, project: ProjectId) {
     }
 }
 
-/// The views of `declared`, by name.
+/// The views of `declared`, in name order.
+///
+/// # Arguments
+///
+/// * `declared` - what the checkout declares.
+/// * `enabled` - what the user approved, by automation.
+/// * `fired` - when each last fired.
+/// * `failing` - the automations whose runs are failing.
+/// * `latest` - each automation's newest run.
+///
+/// # Returns
+///
+/// One view per declared automation.
 fn views(
     declared: &BTreeMap<AutomationName, Automation>,
     enabled: &BTreeMap<AutomationName, Enabled>,

@@ -4161,3 +4161,22 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the review's findings 1 to 5, 8, 10 to 22 needed a choice the judgments left to the builder.
 - **How to undo:** `automation/fetch.rs`, `automation/checkout.rs`'s `adopt` and the `LOCAL` migration `MIGRATION_PINNED` in `automation/store.rs` (schema 25).
 - **ADR:** 0250.
+
+### 2026-12-20 · Project automations, second review round, daemon (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the second round's daemon findings were fixed by simplifying instead of patching each race:
+  - a Project's removal tears the automation down before its own checks run: it takes the Project's gate, cancels the run that holds the Project, waits for the job's end and refuses the removal with `busy` when the end isn't confirmed within the cancel wait. A removal the checks then refuse (live Workspaces) has already cancelled that run, which the next tick doesn't start again until it is due;
+  - the automation's rows, folder and gate are removed only after the Project is out of the records; a refresh, an enable or a run that waited behind the removal finds the Project gone;
+  - a run builds its environment outside the Project's gate, racing its cancellation; under the gate it re-checks the approval and the fingerprint and spawns, together. A disable cancels a job that has no process yet;
+  - the verified settings and the approvals they invalidate are committed in one transaction, and cached only after it; a store failure is a failed fetch;
+  - a failed fetch's error is the git operation, the branch and the exit status, never git's output: nothing is redacted or cut, so the Secret rows are no longer read for it;
+  - the `symbolic-ref` and `rev-parse` lookups have the 30-second git deadline; expiry is a fetch failure;
+  - schemas 24 and 25 were never released and are one migration, schema 24; a Project with automations on and no verified settings retries its fetch at most every five minutes and records each failure as a failed run of each such automation;
+  - enabling again keeps `failing`; a run's completion sets it even when its state row was reset;
+  - the settings blob is decoded as strict UTF-8 and kept untrimmed; git's metadata is trimmed;
+  - a skipped tick's or a clock-back's write is decided again against the clock read under the gate, so a tick that only waited doesn't move a newer firing back;
+  - the engine's enabled-Projects query leaves out an invalidated approval.
+- **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
+- **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
+- **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **ADR:** 0250.

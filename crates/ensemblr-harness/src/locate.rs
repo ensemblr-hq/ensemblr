@@ -235,7 +235,22 @@ fn with_directory_of(program: &Path, path: OsString) -> OsString {
 /// interactive as well, because zsh and bash users often set `PATH`, and
 /// more, in `.zshrc` or `.bashrc`. No inherited `ENSEMBLR_*` variable and
 /// none of the AppImage runtime's reaches it, so none is in what it prints
-/// unless a startup file sets it.
+/// unless a startup file sets it. On a timeout the whole group is killed, so
+/// what its startup files started goes with it.
+///
+/// # Arguments
+///
+/// * `shell` - the login shell.
+/// * `cwd` - the folder to run it in, if any.
+/// * `script` - what it runs.
+/// * `limit` - how long it may take.
+/// * `extra` - variables set in its environment after the inherited ones are
+///   cleared.
+///
+/// # Returns
+///
+/// What the script printed, or `None` when the shell can't run or isn't done
+/// in time.
 async fn run_login_shell(
     shell: &Path,
     cwd: Option<&Path>,
@@ -272,7 +287,6 @@ async fn run_login_shell(
             None
         }
         Err(_) => {
-            // What its startup files started goes with it.
             if let Some(group) = group.and_then(rustix::process::Pid::from_raw) {
                 let _gone =
                     rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
@@ -288,13 +302,23 @@ async fn run_login_shell(
 /// but didn't print it, and `None` if the shell couldn't run or took
 /// longer than `limit`.
 ///
-/// The values can be secrets. Nothing here logs them.
+/// The values can be secrets. Nothing here logs them. The dump sits between
+/// two markers, not one: dash sets `_` to the last argument of the command
+/// before, so the dump itself holds `_=<start marker>`.
+///
+/// # Arguments
+///
+/// * `shell` - the login shell.
+/// * `limit` - how long it may take.
+///
+/// # Returns
+///
+/// The environment, empty when the shell printed none, or `None` when it
+/// couldn't run or took too long.
 async fn login_shell_environment(
     shell: &Path,
     limit: Duration,
 ) -> Option<Vec<(OsString, OsString)>> {
-    // Two markers, not one: dash sets `_` to the last argument of the
-    // command before, so the dump itself holds `_=<start marker>`.
     let id = Uuid::new_v4().simple();
     let start = format!("{ENVIRONMENT_MARKER}{id}_START__");
     let end = format!("{ENVIRONMENT_MARKER}{id}_END__");

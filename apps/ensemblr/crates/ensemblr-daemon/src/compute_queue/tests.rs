@@ -36,6 +36,10 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// # Returns
 ///
 /// The daemon's state.
+///
+/// # Panics
+///
+/// When the daemon can't be opened.
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
@@ -125,6 +129,10 @@ fn live_job(fixture: &Fixture, command: &str) -> Job {
 /// # Returns
 ///
 /// Its state.
+///
+/// # Panics
+///
+/// When the queue doesn't hold `job`.
 fn state(shared: &Shared, job: JobId) -> JobState {
     lock(&shared.agent.queue.inner)
         .jobs

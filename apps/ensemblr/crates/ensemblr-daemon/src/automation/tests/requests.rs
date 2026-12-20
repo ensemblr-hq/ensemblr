@@ -9,7 +9,7 @@ use ensemblr_protocol::{
 };
 
 use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
-use crate::automation::{fetch, places};
+use crate::automation::places;
 use crate::hub::tests::{subscriber, updates};
 
 /// A settings file with one automation, `job`, every minute.
@@ -362,52 +362,9 @@ async fn a_failing_automation_stays_failing_while_a_retry_waits_or_is_cancelled(
 }
 
 #[tokio::test]
-async fn a_fetch_error_is_capped_before_it_is_stored_or_published() {
+async fn a_fetch_error_says_only_the_operation_the_branch_and_the_exit_status() {
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.enable_declared("job").await;
-    let long = "x".repeat(6_000);
-    git(
-        &fixture.users_checkout(),
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            &format!("/nonexistent/{long}"),
-        ],
-    );
-
-    fixture.tick(T0 + MINUTE + 1_000).await;
-
-    let run = fixture.latest("job").unwrap();
-    let reason = run.reason.unwrap();
-    assert!(
-        reason.chars().count() <= fetch::ERROR_MAX + 1,
-        "{}",
-        reason.len()
-    );
-    let shown = fixture.list().await.fetch_error.unwrap();
-    assert!(shown.chars().count() <= fetch::ERROR_MAX + 1);
-}
-
-#[tokio::test]
-async fn a_fetch_error_hides_the_projects_secret_rows() {
-    let fixture = Fixture::new(&one("echo hello")).await;
-    fixture.enable_declared("job").await;
-    fixture
-        .shared
-        .integrations
-        .keyring
-        .replace_for_tests(ensemblr_secrets::Store::memory());
-    crate::integrations::handle(
-        &fixture.shared,
-        ensemblr_protocol::IntegrationsRequest::SetSecretRow {
-            scope: ensemblr_core::integrations::SecretScope::Repository(fixture.project),
-            name: "REMOTE_KEY".to_owned(),
-            value: ensemblr_protocol::SecretValue::new("hunter2-remote-key".to_owned()),
-        },
-    )
-    .await
-    .unwrap();
     git(
         &fixture.users_checkout(),
         &[
@@ -421,8 +378,13 @@ async fn a_fetch_error_hides_the_projects_secret_rows() {
     fixture.tick(T0 + MINUTE + 1_000).await;
 
     let reason = fixture.latest("job").unwrap().reason.unwrap();
-    assert!(!reason.contains("hunter2-remote-key"), "{reason}");
-    assert!(reason.contains("[redacted:REMOTE_KEY]"), "{reason}");
+    let shown = fixture.list().await.fetch_error.unwrap();
+    for text in [&reason, &shown] {
+        assert!(!text.contains("hunter2-remote-key"), "{text}");
+        assert!(!text.contains("nonexistent"), "{text}");
+        assert!(text.contains("couldn't fetch origin/"), "{text}");
+        assert!(text.contains("git fetch exited with"), "{text}");
+    }
 }
 
 #[tokio::test]
@@ -452,4 +414,79 @@ async fn a_run_now_that_fetches_a_changed_command_tells_the_subscribers() {
         .expect("the changed command was never pushed");
     assert_eq!(last.automations[0].state, AutomationState::Changed);
     assert_eq!(last.automations[0].command, "echo two");
+}
+
+#[tokio::test]
+async fn a_fetch_whose_settings_cannot_be_kept_fails_and_changes_nothing() {
+    let fixture = Fixture::new(&one("echo one")).await;
+    fixture.enable_declared("job").await;
+    fixture
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE automation_checkout", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    fixture.merge(&one("echo two"));
+    let list = fixture.refresh().await;
+
+    assert!(list.fetch_error.is_some(), "{list:?}");
+    assert_eq!(list.automations[0].command, "echo one");
+    let approved =
+        crate::automation::store::enabled(&fixture.shared.state.store(), fixture.project).unwrap();
+    assert!(!approved[&name("job")].invalidated);
+}
+
+#[tokio::test]
+async fn settings_that_are_not_utf8_are_refused_and_declare_nothing_new() {
+    let fixture = Fixture::new(&one("echo one")).await;
+    fixture.enable_declared("job").await;
+
+    let mut bytes = one("echo one").into_bytes();
+    bytes.extend_from_slice(
+        b"[automations.other]\nevery = \"1m\"\ncommand = \"echo \xff\"\ntimeout = \"30s\"\n",
+    );
+    fixture.merge_bytes(&bytes);
+    let list = fixture.refresh().await;
+
+    assert!(
+        list.fetch_error
+            .is_some_and(|error| error.contains("UTF-8")),
+        "the invalid bytes were accepted"
+    );
+    assert_eq!(list.automations.len(), 1);
+}
+
+#[tokio::test]
+async fn the_verified_settings_are_kept_exactly_as_the_blob_holds_them() {
+    let text = format!("{}\n\n", one("echo one"));
+    let fixture = Fixture::new(&text).await;
+
+    fixture.refresh().await;
+
+    let (_, kept) =
+        crate::automation::store::checkout(&fixture.shared.state.store(), fixture.project)
+            .unwrap()
+            .unwrap();
+    assert_eq!(kept, text);
+}
+
+#[tokio::test]
+async fn a_ref_lookup_that_never_answers_is_a_fetch_failure() {
+    let fixture = Fixture::with_git(&one("echo one"), true).await;
+    fixture.enable_declared("job").await;
+    fixture.hang_lookups();
+
+    let started = std::time::Instant::now();
+    let list = fixture.refresh().await;
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    assert!(
+        list.fetch_error
+            .is_some_and(|error| error.contains("couldn't read")),
+        "the lookup was waited for"
+    );
 }

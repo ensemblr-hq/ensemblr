@@ -37,7 +37,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: AutomationRequest) -> 
     let project = project_of(&request);
     ensure_project(shared, project)?;
     let answer = match request {
-        AutomationRequest::List { project } => list(shared, project),
+        AutomationRequest::List { project } => list(shared, project).map_err(Denied::Refused),
         AutomationRequest::Refresh { project } => refresh(shared, project).await,
         AutomationRequest::Enable {
             project,
@@ -47,20 +47,42 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: AutomationRequest) -> 
         AutomationRequest::Disable {
             project,
             automation,
-        } => disable(shared, project, automation).await,
+        } => disable(shared, project, automation)
+            .await
+            .map_err(Denied::Refused),
         AutomationRequest::RunNow {
             project,
             automation,
-        } => run_now(shared, project, automation).await,
+        } => run_now(shared, project, automation)
+            .await
+            .map_err(Denied::Refused),
         AutomationRequest::Logs {
             project,
             automation,
             run,
-        } => logs(shared, project, automation, run),
+        } => logs(shared, project, automation, run).map_err(Denied::Refused),
     };
     answer
         .map(Response::Automation)
-        .map_err(Failure::Automation)
+        .map_err(|denied| match denied {
+            Denied::Removed(project) => Failure::UnknownProject { project },
+            Denied::Refused(failure) => Failure::Automation(failure),
+        })
+}
+
+/// Why a request that waited for its Project's gate was turned away.
+enum Denied {
+    /// The Project was removed while the request waited.
+    Removed(ProjectId),
+    /// An [`AutomationFailure`] says why.
+    Refused(AutomationFailure),
+}
+
+impl From<AutomationFailure> for Denied {
+    /// Wraps a refusal the request itself earned.
+    fn from(failure: AutomationFailure) -> Self {
+        Self::Refused(failure)
+    }
 }
 
 /// The Project `request` is about.
@@ -76,6 +98,17 @@ const fn project_of(request: &AutomationRequest) -> ProjectId {
 }
 
 /// Refuses a Project the daemon doesn't know.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project a request names.
+///
+/// # Errors
+///
+/// [`Failure::UnknownProject`] when no record holds it. Called again under
+/// the Project's gate, which a removal holds until the Project is out of the
+/// records, it sees a removal that finished meanwhile.
 fn ensure_project(shared: &Shared, project: ProjectId) -> Result<(), Failure> {
     if shared.state.records().projects.contains_key(&project) {
         Ok(())
@@ -112,19 +145,46 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
 }
 
 /// `Refresh`: fetches the checkout when no run holds the Project, then lists.
-async fn refresh(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-) -> Result<AutomationResponse, AutomationFailure> {
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+///
+/// # Errors
+///
+/// [`Denied`] when the Project was removed while the request waited for its
+/// gate, or the store fails.
+async fn refresh(shared: &Arc<Shared>, project: ProjectId) -> Result<AutomationResponse, Denied> {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    ensure_exists(shared, project)?;
     if store::active(&shared.state.store(), project)
         .map_err(store_failed)?
         .is_none()
     {
         drop(fetch::refresh(shared, project).await);
     }
-    list(shared, project)
+    Ok(list(shared, project)?)
+}
+
+/// Refuses a Project whose removal finished while the caller waited for its
+/// gate.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+///
+/// # Errors
+///
+/// [`Denied::Removed`] when no record holds it.
+fn ensure_exists(shared: &Shared, project: ProjectId) -> Result<(), Denied> {
+    if shared.state.records().projects.contains_key(&project) {
+        Ok(())
+    } else {
+        Err(Denied::Removed(project))
+    }
 }
 
 /// What the checkout declares for `automation`, as the cache holds it.
@@ -144,15 +204,28 @@ fn declared_of(
 /// the user was shown. The checkout is fetched first when the Project is idle,
 /// so a command changed since the user saw it is refused rather than approved
 /// unseen.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to turn on.
+/// * `command` - the command the user was shown.
+///
+/// # Errors
+///
+/// [`Denied`] when the Project was removed while the request waited for its
+/// gate, or an [`AutomationFailure`] says why nothing was turned on.
 async fn enable(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
     command: &str,
-) -> Result<AutomationResponse, AutomationFailure> {
+) -> Result<AutomationResponse, Denied> {
     {
         let gate = shared.automations.gate(project);
         let _held = gate.lock().await;
+        ensure_exists(shared, project)?;
         let idle = store::active(&shared.state.store(), project)
             .map_err(store_failed)?
             .is_none();
@@ -167,12 +240,12 @@ async fn enable(
         if let Some(reason) = error
             && !checkout::exists(shared, project)
         {
-            return Err(AutomationFailure::NoCheckout { reason });
+            return Err(AutomationFailure::NoCheckout { reason }.into());
         }
         let declared = declared_of(shared, project, automation)
             .ok_or(AutomationFailure::Unknown { automation })?;
         if declared.command != command {
-            return Err(AutomationFailure::CommandChanged { automation });
+            return Err(AutomationFailure::CommandChanged { automation }.into());
         }
         let now = shared.automations.now();
         store::enable(
@@ -186,14 +259,17 @@ async fn enable(
         shared.automations.wake_engine();
     }
     view::push(shared, project);
-    one(shared, project, automation).map(|automation| AutomationResponse::Enabled {
-        automation: Box::new(automation),
-    })
+    Ok(
+        one(shared, project, automation).map(|automation| AutomationResponse::Enabled {
+            automation: Box::new(automation),
+        })?,
+    )
 }
 
-/// `Disable`: turns `automation` off, under the Project's gate so it can't
-/// land between a run's checks and its record. Its queued job is cancelled;
-/// a run going finishes.
+/// `Disable`: turns `automation` off, under the Project's gate, which a run's
+/// final approval check and spawn also hold: the disable lands before them,
+/// so nothing spawns, or after, so the run had started and finishes. A job
+/// that has no process yet is cancelled.
 ///
 /// # Arguments
 ///
@@ -213,7 +289,7 @@ async fn disable(
         let gate = shared.automations.gate(project);
         let _held = gate.lock().await;
         store::disable(&mut shared.state.store(), project, automation).map_err(store_failed)?;
-        cancel_queued(shared, project, automation);
+        cancel_unspawned(shared, project, automation);
     }
     view::push(shared, project);
     one(shared, project, automation).map(|automation| AutomationResponse::Disabled {
@@ -221,21 +297,23 @@ async fn disable(
     })
 }
 
-/// Cancels the job of `automation`'s run if that run still waits for a
-/// slot. The caller holds the Project's gate.
+/// Cancels the job of `automation`'s run if it has no process yet: it waits
+/// for a slot, or it is preparing its environment or waiting for the gate,
+/// where it would find the approval gone anyway. The caller holds the
+/// Project's gate.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `automation` - the automation turned off.
-fn cancel_queued(shared: &Arc<Shared>, project: ProjectId, automation: AutomationName) {
+fn cancel_unspawned(shared: &Arc<Shared>, project: ProjectId, automation: AutomationName) {
     let active = store::active(&shared.state.store(), project).ok().flatten();
     let job = active
         .filter(|(running, _)| *running == automation)
         .and_then(|(_, run)| shared.automations.job_of(run));
     if let Some(job) = job {
-        crate::compute_queue::cancel_queued(shared, job);
+        crate::compute_queue::cancel_unspawned(shared, job);
     }
 }
 
@@ -269,6 +347,17 @@ async fn run_now(
 /// Refuses Run now before anything is fetched: an automation the checkout
 /// doesn't declare, one that is off, one whose command changed, and a Project
 /// a run holds, in that order.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to run.
+///
+/// # Errors
+///
+/// The [`AutomationFailure`] for the first check that fails, or
+/// [`AutomationFailure::StoreFailed`] when the store can't be read.
 fn check_runnable(
     shared: &Shared,
     project: ProjectId,
