@@ -143,12 +143,13 @@ pub(super) fn read(
 }
 
 /// Copies the history key from `job`, sharing the same relative folder across Child worktrees.
-pub(super) fn key(job: &Job) -> Key {
-    Key {
-        workspace: job.view.workspace,
+/// `None` for an automation's run, whose history is the automation's own.
+pub(super) fn key(job: &Job) -> Option<Key> {
+    Some(Key {
+        workspace: job.view.owner.workspace()?,
         command: job.view.command.clone(),
         folder: job.folder.clone(),
-    }
+    })
 }
 
 /// Records `run` under `key` in `shared` on the blocking pool.

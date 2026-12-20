@@ -21,10 +21,11 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr, is_scrubbed};
-use ensemblr_core::{WorkspaceId, WorktreeId};
+use ensemblr_core::settings::RepoSettings;
+use ensemblr_core::{ProjectId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
 use super::login_path;
@@ -84,6 +85,62 @@ pub(crate) async fn environment_in(
     let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
     let env = build(&variables, login, &fallback, agent, reserved);
     Ok((worktree, env))
+}
+
+/// The environment of an automation run and the secrets in it.
+#[derive(Debug)]
+pub(crate) struct ProjectEnvironment {
+    /// The variables to set and remove, the five reserved ones left out:
+    /// a run belongs to no Workspace.
+    pub(crate) env: Vec<Var>,
+    /// The secret layers' values, for the run's redactor.
+    pub(crate) secrets: Layers,
+}
+
+/// The environment of an automation run of `project` in `checkout`: what a
+/// Workspace's processes get ([`environment_in`]) with the Project's Secret
+/// rows and Secrets link and no Workspace layer. `committed` stands for a
+/// worktree's settings: the settings blob at the revision the checkout was
+/// verified at, one parse that the run's variables, its `[infisical]` under
+/// ADR 0175's distrust and everything else it reads share; the checkout's
+/// working tree, which a run may have edited, is never read. `mark` is the
+/// run's agent mark, which the login shell that probes `PATH` carries too.
+///
+/// # Errors
+///
+/// `unknown_project` when the Project is gone.
+pub(crate) async fn project_environment(
+    shared: &Shared,
+    project: ProjectId,
+    checkout: &Path,
+    committed: RepoSettings,
+    mark: &Var,
+) -> Result<ProjectEnvironment, Failure> {
+    let infisical = committed.infisical.clone();
+    let layers = settings::layer_data(shared, project, committed)?;
+    let secrets = secrets::for_project_process(shared, project, infisical).await;
+    let variables = layered(
+        Layers {
+            infisical: secrets.infisical.clone(),
+            rows: secrets.rows.clone(),
+        },
+        crate::sessions::launch::plain_variables(&layers),
+    );
+    let home = &shared.config.harness_homes.home;
+    let probe: Vec<(OsString, OsString)> = mark
+        .1
+        .iter()
+        .map(|value| (mark.0.clone(), value.clone()))
+        .collect();
+    let login = unless_set(&variables, || {
+        login_path::get_with(shared, checkout, &probe)
+    })
+    .await
+    .map(|path| ensemblr_harness::with_local_bin(&path, home));
+    let fallback = ensemblr_harness::with_local_bin(&shared.config.path, home);
+    let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
+    let env = build(&variables, login, &fallback, agent, Vec::new());
+    Ok(ProjectEnvironment { env, secrets })
 }
 
 /// What `ask` answers, asked only when no layer sets `PATH`, even empty:

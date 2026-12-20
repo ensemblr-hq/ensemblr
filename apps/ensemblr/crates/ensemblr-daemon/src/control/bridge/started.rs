@@ -49,7 +49,7 @@ pub(crate) fn task_of(shared: &Shared, origin: &Origin) -> Option<StartedBy> {
     origin.session()?;
     match origin.tree() {
         Tree::Session(root) => shared.control.bridge.started.of(root),
-        Tree::Workspace(_) | Tree::Concierge(_) | Tree::Bridge => None,
+        Tree::Workspace(_) | Tree::Concierge(_) | Tree::Bridge | Tree::Automation(_) => None,
     }
 }
 

@@ -9,8 +9,7 @@
 
 use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 
 use super::modes::{QueueRow, QueuedBy, Waiting};
 
@@ -35,8 +34,8 @@ pub(crate) const POLL: Duration = Duration::from_millis(1_500);
 pub(crate) struct Target {
     /// The job.
     pub(crate) job: JobId,
-    /// Its Workspace, whose Environment's client reaches the job's daemon.
-    pub(crate) workspace: WorkspaceId,
+    /// Who it runs for, whose Environment's client reaches the job's daemon.
+    pub(crate) owner: JobOwner,
 }
 
 /// Where the pointer is, as far as one card is concerned, and which card is
@@ -404,7 +403,7 @@ impl Card {
         Self {
             target: Target {
                 job: row.id,
-                workspace: row.workspace,
+                owner: row.owner,
             },
             command: row.command.clone(),
             command_line: row.command_line.clone(),

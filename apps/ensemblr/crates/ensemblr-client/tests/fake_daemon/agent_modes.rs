@@ -7,7 +7,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanRecord, PlanState};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_protocol::{AgentRequest, AgentResponse, AgentUpdate, Request, Response, Update};
 
@@ -30,10 +30,17 @@ fn plan() -> PlanRecord {
     }
 }
 
+/// A queued Workspace job.
+///
+/// # Returns
+///
+/// The job as the fake daemon lists it.
 fn job() -> JobView {
     JobView {
         id: JOB.parse().unwrap(),
-        workspace: workspace_id(),
+        owner: JobOwner::Workspace {
+            workspace: workspace_id(),
+        },
         session: None,
         label: "cargo test".to_owned(),
         command: "cargo test".to_owned(),

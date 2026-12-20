@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_control::Tree;
 use ensemblr_core::paths::Places;
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
 use tokio::sync::{mpsc, watch};
@@ -27,6 +27,19 @@ use crate::state::lock;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Opens a daemon whose places are under `top`.
+///
+/// # Arguments
+///
+/// * `top` - the folder the daemon's places go under.
+///
+/// # Returns
+///
+/// The daemon's state.
+///
+/// # Panics
+///
+/// When the daemon can't be opened.
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
@@ -68,7 +81,9 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
     Job {
         view: JobView {
             id,
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
+            owner: JobOwner::Workspace {
+                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
+            },
             session,
             label: command.to_owned(),
             command: command.to_owned(),
@@ -89,16 +104,35 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         tree: session.map(Tree::Session),
         started_at: None,
         ended_at: None,
+        automation: None,
+        timed_out: false,
+        failure: None,
     }
 }
 
 /// A job of `command` in `fixture`'s live Workspace, as `submit` makes it.
 fn live_job(fixture: &Fixture, command: &str) -> Job {
     let mut job = job(&fixture.worktree, 0, None, command);
-    job.view.workspace = fixture.workspace;
+    job.view.owner = JobOwner::Workspace {
+        workspace: fixture.workspace,
+    };
     job
 }
 
+/// `job`'s state in `shared`'s queue.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `job` - the job, which the queue must hold.
+///
+/// # Returns
+///
+/// Its state.
+///
+/// # Panics
+///
+/// When the queue doesn't hold `job`.
 fn state(shared: &Shared, job: JobId) -> JobState {
     lock(&shared.agent.queue.inner)
         .jobs
@@ -229,7 +263,7 @@ async fn a_job_whose_workspace_a_move_held_meanwhile_is_refused_and_not_queued()
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let job = job(top.path(), 1, None, "true");
-    let workspace = job.view.workspace;
+    let workspace = job.view.owner.workspace().unwrap();
     // The Move began while the job's environment resolved.
     shared.state.holds().insert(
         workspace,

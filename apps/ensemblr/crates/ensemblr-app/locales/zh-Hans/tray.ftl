@@ -37,3 +37,6 @@ tray-stop-all-ok = 停止并退出
 tray-agent-update = 有智能体发来了更新。
 # A desktop notification's default action, as a server that shows actions labels it.
 tray-notification-open = 打开
+
+# What a notification says when an agent left the user a message no Concierge could take.
+tray-needs-you-notification = 有代理给你留了一条消息

@@ -20,7 +20,9 @@ use std::time::Duration;
 
 use ensemblr_bridge::ops::{CONCIERGE_LEASE_MS, LIVE_TOKENS_MAX, SETTINGS_PERMIT_MS};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{
+    AutomationName, AutomationRef, AutomationRunId, ProjectId, SessionId, WorkspaceId,
+};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
 use tokio::time::Instant;
@@ -194,6 +196,56 @@ impl Registry {
             expires: Some(now + Duration::from_millis(CONCIERGE_LEASE_MS)),
         });
         Ok(token)
+    }
+
+    /// A token for one automation run, minted when the run's process
+    /// starts and passed to it through `ENSEMBLR_CONTROL_TOKEN`. It reaches
+    /// only `project`, never expires on its own, and goes with
+    /// [`Self::release_automation`] when the run ends, times out or is
+    /// cancelled, or with the daemon (ADR 0251). A run holds one token: a
+    /// second mint for the same `run` replaces the first.
+    ///
+    /// `None` when the system has no randomness to give.
+    pub fn mint_automation(
+        &self,
+        project: ProjectId,
+        automation: AutomationName,
+        run: AutomationRunId,
+    ) -> Option<Token> {
+        let token = fresh()?;
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        inner
+            .live
+            .retain(|entry| entry.origin.automation() != Some(run));
+        inner.live.push(Entry {
+            token,
+            origin: Arc::new(Origin {
+                kind: OriginKind::Automation {
+                    project,
+                    automation,
+                    run,
+                },
+                workspace: None,
+                lineage: Lineage {
+                    automation: Some(AutomationRef {
+                        project,
+                        automation,
+                        run,
+                    }),
+                    ..Lineage::ROOT
+                },
+                has_chat_tab: false,
+                spelling: Spelling::Bare,
+            }),
+            expires: None,
+        });
+        Some(token)
+    }
+
+    /// `run` ended: its token goes. Whether it had one.
+    pub fn release_automation(&self, run: AutomationRunId) -> bool {
+        self.release(|origin| origin.automation() == Some(run))
     }
 
     /// The Concierge Task token `presented` goes, if it is a live one.
@@ -372,10 +424,15 @@ impl Registry {
     }
 }
 
+/// The lease `origin` holds, if it is a Concierge Task token: `None` for
+/// every other kind of origin.
 fn concierge_lease(origin: &Origin) -> Option<LeaseId> {
     match origin.kind {
         OriginKind::Concierge { lease, .. } => Some(lease),
-        OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
+        OriginKind::Session { .. }
+        | OriginKind::Terminal { .. }
+        | OriginKind::Bridge
+        | OriginKind::Automation { .. } => None,
     }
 }
 
@@ -418,7 +475,9 @@ mod tests {
     use serde_json::json;
 
     use ensemblr_core::control::Lineage;
-    use ensemblr_core::{HarnessId, ProjectId, SessionId, WorkspaceId};
+    use ensemblr_core::{
+        AutomationName, AutomationRunId, HarnessId, ProjectId, SessionId, WorkspaceId,
+    };
     use ensemblr_policy::Spelling;
 
     use ensemblr_bridge::ops::LIVE_TOKENS_MAX;
@@ -659,5 +718,61 @@ mod tests {
         assert!(registry.release_workspace(workspace()));
         assert!(registry.resolve(&first.hex()).is_none());
         assert_ne!(registry.terminal(workspace(), &tree), Some(first));
+    }
+
+    /// A Project, a name and two runs for the automation tests.
+    fn automation_ids() -> (ProjectId, AutomationName, AutomationRunId, AutomationRunId) {
+        (
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap(),
+            AutomationName::new("factory-dispatch").unwrap(),
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02".parse().unwrap(),
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d03".parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn an_automation_runs_token_resolves_to_its_project_until_the_run_ends() {
+        let registry = Registry::default();
+        let (project, name, run, other) = automation_ids();
+        let token = registry.mint_automation(project, name, run).unwrap();
+        let second = registry.mint_automation(project, name, other).unwrap();
+
+        let origin = registry.resolve(&token.hex()).unwrap();
+        assert_eq!(origin.linked(), Some(&[project][..]));
+        assert_eq!(origin.automation(), Some(run));
+        assert_eq!(origin.workspace, None);
+        assert_eq!(
+            origin
+                .lineage
+                .automation
+                .map(|by| (by.project, by.automation, by.run)),
+            Some((project, name, run))
+        );
+        assert_eq!(registry.len(), 2);
+
+        assert!(registry.release_automation(run));
+        assert!(
+            registry.resolve(&token.hex()).is_none(),
+            "a token is refused after its run ends"
+        );
+        assert!(
+            registry.resolve(&second.hex()).is_some(),
+            "another run's token stays"
+        );
+        assert!(
+            !registry.release_automation(run),
+            "a second release finds nothing"
+        );
+    }
+
+    #[test]
+    fn minting_again_for_the_same_run_replaces_its_token() {
+        let registry = Registry::default();
+        let (project, name, run, _) = automation_ids();
+        let first = registry.mint_automation(project, name, run).unwrap();
+        let again = registry.mint_automation(project, name, run).unwrap();
+        assert!(registry.resolve(&first.hex()).is_none());
+        assert!(registry.resolve(&again.hex()).is_some());
+        assert_eq!(registry.len(), 1);
     }
 }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer};
 use ensemblr_core::modes::{ModeChange, SessionModes, apply_mode_change};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{EnvironmentId, SessionId, WorkspaceId};
 use gpui::{
@@ -276,17 +276,17 @@ pub(crate) fn reveal_plan(timeline: &Entity<SessionTimeline>, cx: &mut App) {
     });
 }
 
-/// Cancels `job`, on the Machine of `workspace`, whose queue it is in.
+/// Cancels `job`, on the Machine of `owner`, whose queue it is in.
 pub(crate) fn cancel_job(
     app: &Entity<AppState>,
-    workspace: WorkspaceId,
+    owner: JobOwner,
     job: JobId,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
     request_to(
         app,
-        At::Workspace(workspace),
+        At::Owner(owner),
         window,
         cx,
         move |client| async move { client.cancel_job(job).await },
@@ -295,17 +295,17 @@ pub(crate) fn cancel_job(
     );
 }
 
-/// Starts `job` now, past the slots of the Machine of `workspace`.
+/// Starts `job` now, past the slots of the Machine of `owner`.
 pub(crate) fn start_job_now(
     app: &Entity<AppState>,
-    workspace: WorkspaceId,
+    owner: JobOwner,
     job: JobId,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
     request_to(
         app,
-        At::Workspace(workspace),
+        At::Owner(owner),
         window,
         cx,
         move |client| async move { client.start_job_now(job).await },
@@ -338,8 +338,8 @@ enum At {
     /// The Environment that holds this Session's Workspace; the own for
     /// `None`.
     Session(Option<SessionId>),
-    /// The Environment that holds this Workspace.
-    Workspace(WorkspaceId),
+    /// The Environment whose compute queue holds a job of this owner.
+    Owner(JobOwner),
 }
 
 /// [`request`], then `settled` however it ended.
@@ -378,7 +378,7 @@ fn request_to<T, W, F>(
         let client = match at {
             At::Session(None) => app.client(),
             At::Session(Some(session)) => app.client_of_session(session),
-            At::Workspace(workspace) => app.client_of_workspace(workspace),
+            At::Owner(owner) => app.client_of_owner(&owner),
         };
         let (Some(client), Some(io)) = (client, app.io()) else {
             failed(window, failures::of(&ClientError::Disconnected), cx);

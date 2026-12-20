@@ -153,10 +153,12 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Re
     }
 }
 
+/// Runs the conversation ops that read or change the records: `args` for
+/// `origin`, answering the handler's reply.
 async fn records(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
         Args::ListModels(_) => read::models(shared, origin),
-        Args::ListTabs(args) => read::tabs(shared, origin, &args),
+        Args::ListTabs(args) => read::tabs(shared, origin, &args).await,
         Args::GetConversationStatus(args) => read::status(shared, origin, &args).await,
         Args::GetLastMessage(args) => read::last_message(shared, origin, &args).await,
         Args::ReadConversation(args) => read::conversation(shared, origin, &args).await,

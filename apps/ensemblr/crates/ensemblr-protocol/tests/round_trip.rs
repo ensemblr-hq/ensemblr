@@ -550,3 +550,25 @@ fn session_summary_round_trips_unresponsive_since() {
         silent
     );
 }
+
+/// Older summaries omit the automation, and one an automation started keeps it.
+#[test]
+fn session_summary_round_trips_started_by_automation() {
+    let summary = session_summary(SessionState::Running);
+    let value = serde_json::to_value(&summary).unwrap();
+    assert!(value.get("started_by_automation").is_none());
+
+    let started = SessionSummary {
+        started_by_automation: Some(ensemblr_core::AutomationRef {
+            project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap(),
+            automation: ensemblr_core::AutomationName::new("nightly").unwrap(),
+            run: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d73".parse().unwrap(),
+        }),
+        ..summary
+    };
+    let value = serde_json::to_value(&started).unwrap();
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(value).unwrap(),
+        started
+    );
+}

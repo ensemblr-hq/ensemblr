@@ -148,17 +148,33 @@ pub(crate) fn names_for(
     project: ProjectId,
     workspace: WorkspaceId,
 ) -> Vec<(SecretScope, String)> {
-    let scopes = [
-        SecretScope::App,
-        SecretScope::Repository(project),
-        SecretScope::Workspace(workspace),
-    ];
+    names_in(
+        shared,
+        &[
+            SecretScope::App,
+            SecretScope::Repository(project),
+            SecretScope::Workspace(workspace),
+        ],
+    )
+}
+
+/// The rows a process of `project` outside any Workspace gets: the app's,
+/// then the repository's, the narrower winning by name.
+pub(crate) fn names_for_project(shared: &Shared, project: ProjectId) -> Vec<(SecretScope, String)> {
+    names_in(
+        shared,
+        &[SecretScope::App, SecretScope::Repository(project)],
+    )
+}
+
+/// The rows of `scopes`, widest first, a later scope winning by name.
+fn names_in(shared: &Shared, scopes: &[SecretScope]) -> Vec<(SecretScope, String)> {
     let read = shared.state.store().read(|sql| {
         let mut statement = sql.prepare(
             "SELECT name FROM secret_rows WHERE scope = ?1 AND scope_id = ?2 ORDER BY name",
         )?;
         let mut names: Vec<(SecretScope, String)> = Vec::new();
-        for scope in scopes {
+        for &scope in scopes {
             let (kind, id) = columns(scope);
             let rows = statement.query_map(params![kind, id], |row| row.get::<_, String>(0))?;
             for name in rows {

@@ -22,6 +22,7 @@ use ensemblr_client::{
     connect_or_start_for_desktop, daemon_program,
 };
 use ensemblr_core::paths::Places;
+use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 
@@ -110,6 +111,10 @@ pub(crate) enum Ask {
 /// The app's state.
 #[derive(Default)]
 pub(crate) struct AppState {
+    /// The unread messages agents left the user (ADR 0252).
+    notifications: crate::model::notifications::Notifications,
+    /// Why the last clear of a notification failed, until a list arrives.
+    notification_failure: Option<String>,
     /// One connection per Environment: the own one, and each saved one
     /// (phase 19). The window-wide reads (`client`, `connection`, `store`)
     /// are the own Environment's.
@@ -443,6 +448,15 @@ impl AppState {
             conn.duplicate_of.is_none() && conn.store.project(project).is_some()
         })?;
         self.client_for(conn.id.unwrap_or_else(|| self.environments.own_key()))
+    }
+
+    /// The client of the Environment whose compute queue holds a job of
+    /// `owner`: its Workspace's, or its Project's for an automation's job.
+    pub(crate) fn client_of_owner(&self, owner: &JobOwner) -> Option<&Client> {
+        match owner {
+            JobOwner::Workspace { workspace } => self.client_of_workspace(*workspace),
+            JobOwner::Automation { project, .. } => self.client_of_project(*project),
+        }
     }
 
     /// The selected Workspace.
@@ -780,6 +794,7 @@ mod dock;
 #[cfg(any(test, feature = "ui-snapshots"))]
 mod fixtures;
 mod fold;
+mod notifications;
 mod request;
 mod switching;
 #[cfg(test)]

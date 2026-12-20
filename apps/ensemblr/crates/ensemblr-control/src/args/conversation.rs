@@ -27,7 +27,7 @@ pub const NEW_WORKTREE: &str = "new";
 pub struct StartConversation {
     /// What the new conversation is asked to do.
     pub prompt: String,
-    /// Start it with AFK on (the Concierge only).
+    /// Start it with AFK on (the Concierge and automation runs only).
     pub afk_mode: Option<bool>,
     /// An empty chat tab from `spawn_chat_tab` to start it in.
     pub chat_tab_id: Option<String>,
@@ -35,7 +35,7 @@ pub struct StartConversation {
     pub model: Option<String>,
     /// Start a peer orchestrator rather than a sub-agent; needs `title`.
     pub peer: Option<bool>,
-    /// Start it in Plan Mode (the Concierge only).
+    /// Start it in Plan Mode (the Concierge and automation runs only).
     pub plan_mode: Option<bool>,
     /// A thinking level on the model's own ladder.
     pub thinking_level: Option<String>,
@@ -43,7 +43,7 @@ pub struct StartConversation {
     pub title: Option<String>,
     /// Wait for its first report before answering.
     pub wait: Option<bool>,
-    /// The Workspace to start it in (the Concierge only).
+    /// The Workspace to start it in (the Concierge and automation runs only).
     pub workspace_id: Option<String>,
     /// The worktree to start it in (ADR 0206): `"new"`, with
     /// `worktreeName`, cuts a Child worktree from the Workspace's HEAD; the
@@ -192,8 +192,9 @@ pub struct SetBranchName {
     pub name: String,
     /// The user asked for this name, so it replaces one already set.
     pub user_requested: Option<bool>,
-    /// The Workspace to act in. The Concierge, which has none of its own,
-    /// names one; every other caller acts in its own and leaves it out.
+    /// The Workspace to act in. The Concierge and an automation run, which
+    /// have none of their own, name one; every other caller acts in its own
+    /// and leaves it out.
     pub workspace_id: Option<String>,
 }
 
@@ -243,8 +244,9 @@ pub struct ReadConversation {
 pub struct StartReview {
     /// The review tab's title.
     pub title: Option<String>,
-    /// The Workspace to act in. The Concierge, which has none of its own,
-    /// names one; every other caller acts in its own and leaves it out.
+    /// The Workspace to act in. The Concierge and an automation run, which
+    /// have none of their own, name one; every other caller acts in its own
+    /// and leaves it out.
     pub workspace_id: Option<String>,
 }
 

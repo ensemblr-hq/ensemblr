@@ -96,13 +96,52 @@ pub struct FocusWorkspace {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateWorkspace {
-    /// The Project, from `list_projects`.
-    pub project_id: String,
+    /// The Project, from `list_projects`. An automation run leaves it out:
+    /// it is the run's own Project.
+    pub project_id: Option<String>,
     /// The Workspace's name in plain words, such as `Fix login redirect`.
     /// The branch is derived from the name.
     pub name: String,
-    /// The branch to start from; the Project's base when left out.
+    /// The branch to start from; the Project's base when left out. Not
+    /// with `source`.
     pub base_branch: Option<String>,
+    /// Where the Workspace's branch comes from (an automation run's):
+    /// the Project's base, an existing branch, a pull request, a Linear
+    /// issue or a forge issue. Left out, it is the Project's base. Not
+    /// with `baseBranch`.
+    pub source: Option<WorkspaceSource>,
+}
+
+/// Where a new Workspace's branch comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum WorkspaceSource {
+    /// A new branch cut from the Project's base, or from `base`.
+    Base {
+        /// The branch to cut from; the Project's base when left out.
+        base: Option<String>,
+    },
+    /// Adopt an existing branch.
+    Branch {
+        /// The branch's name.
+        branch: String,
+    },
+    /// Adopt a pull request's head branch.
+    PullRequest {
+        /// The pull request's number.
+        number: u64,
+    },
+    /// A new branch for a Linear issue, found across the connected
+    /// accounts.
+    LinearIssue {
+        /// The issue's identifier, such as `TSC-312`.
+        identifier: String,
+    },
+    /// A new branch for an issue on the Project's forge.
+    ForgeIssue {
+        /// The issue's number.
+        number: u64,
+    },
 }
 
 /// A Workspace's column on the board.
@@ -475,7 +514,7 @@ impl Args {
         match self {
             Self::OpenTab(args) => open_tab(args),
             Self::FocusDockTab(args) => one_terminal(args),
-            Self::CreateWorkspace(args) => workspace_name(&args.name),
+            Self::CreateWorkspace(args) => workspace_name(&args.name).and(create_source(args)),
             Self::GetWorkspaceDiff(args) => diff(args),
             Self::GetDiffComments(args) => relative(args.file_path.as_deref()),
             Self::AddDiffComments(args) => new_comments(args),
@@ -593,6 +632,37 @@ fn workspace_name(name: &str) -> Result<(), Envelope> {
         )));
     }
     Ok(())
+}
+
+/// `source` goes alone, and what it names is not empty or zero.
+fn create_source(args: &CreateWorkspace) -> Result<(), Envelope> {
+    let Some(source) = &args.source else {
+        return Ok(());
+    };
+    if args.base_branch.is_some() {
+        return Err(invalid(
+            "`source` and `baseBranch` are two ways to say where the branch starts. Pass one: \
+             `source: {\"kind\": \"base\", \"base\": \"main\"}` names a base branch.",
+        ));
+    }
+    let empty = match source {
+        WorkspaceSource::Branch { branch } => branch.trim().is_empty().then_some("branch"),
+        WorkspaceSource::LinearIssue { identifier } => {
+            identifier.trim().is_empty().then_some("identifier")
+        }
+        WorkspaceSource::Base { base } => base
+            .as_deref()
+            .is_some_and(|base| base.trim().is_empty())
+            .then_some("base"),
+        WorkspaceSource::PullRequest { number } | WorkspaceSource::ForgeIssue { number } => {
+            (*number == 0).then_some("number")
+        }
+    };
+    empty.map_or(Ok(()), |field| {
+        Err(invalid(format!(
+            "`source.{field}` is empty or zero. Name it, or leave `source` out."
+        )))
+    })
 }
 
 fn relative(path: Option<&str>) -> Result<(), Envelope> {
@@ -714,6 +784,43 @@ mod tests {
         }
         let args = json!({"projectId": "p", "name": "fix-login"});
         assert!(!refused(Op::CreateWorkspace, args));
+    }
+
+    #[test]
+    fn a_create_workspace_source_goes_alone_and_names_something() {
+        let named = json!({"name": "Fix login", "source": {"kind": "base"}});
+        assert!(!refused(Op::CreateWorkspace, named));
+        for source in [
+            json!({"kind": "base", "base": "main"}),
+            json!({"kind": "branch", "branch": "feature"}),
+            json!({"kind": "pullRequest", "number": 12}),
+            json!({"kind": "linearIssue", "identifier": "TSC-312"}),
+            json!({"kind": "forgeIssue", "number": 7}),
+        ] {
+            let args = json!({"name": "Fix login", "source": source});
+            assert!(!refused(Op::CreateWorkspace, args), "{source}");
+        }
+        let both = json!({"name": "Fix login", "baseBranch": "main", "source": {"kind": "base"}});
+        assert!(
+            refused(Op::CreateWorkspace, both),
+            "source and baseBranch together"
+        );
+        for source in [
+            json!({"kind": "branch", "branch": " "}),
+            json!({"kind": "pullRequest", "number": 0}),
+            json!({"kind": "linearIssue", "identifier": ""}),
+            json!({"kind": "forgeIssue", "number": 0}),
+        ] {
+            let args = json!({"name": "Fix login", "source": source});
+            assert!(refused(Op::CreateWorkspace, args), "{source}");
+        }
+        for source in [
+            json!({"kind": "tarball"}),
+            json!({"kind": "pullRequest", "number": 1, "x": 1}),
+        ] {
+            let args = json!({"name": "Fix login", "source": source});
+            assert!(parse(Op::CreateWorkspace, args).is_err(), "{source}");
+        }
     }
 
     #[test]

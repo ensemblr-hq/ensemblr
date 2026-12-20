@@ -148,6 +148,29 @@ impl Daemon {
         &self.shared
     }
 
+    /// Replaces the clock the automation engine reads, so an integration test
+    /// moves time without waiting for it. Nothing else calls it.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - the time, in milliseconds since the Unix epoch.
+    #[doc(hidden)]
+    pub fn set_automation_clock(&self, now: impl Fn() -> i64 + Send + Sync + 'static) {
+        self.shared.automations.set_clock(now);
+    }
+
+    /// Runs one engine tick at `now`, as the engine's own loop does every half
+    /// minute, so an integration test fires what is due without waiting. Nothing
+    /// else calls it.
+    ///
+    /// # Arguments
+    ///
+    /// * `now` - the time, in milliseconds since the Unix epoch.
+    #[doc(hidden)]
+    pub async fn tick_automations(&self, now: i64) {
+        crate::automation::engine::tick_once(&self.shared, now).await;
+    }
+
     /// The socket it listens on.
     #[must_use]
     pub fn socket(&self) -> &Path {

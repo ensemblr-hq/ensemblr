@@ -12,7 +12,7 @@ use ensemblr_client::{
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
 use ensemblr_core::plan::{PlanRecord, PlanState};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{HarnessId, SessionId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
@@ -267,7 +267,9 @@ fn the_queue_panel_is_absent_while_empty(cx: &mut TestAppContext) {
 
     let job = JobView {
         id: JobId::from_uuid(uuid::Uuid::from_u128(7)),
-        workspace: workspace_id(1),
+        owner: JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
         session: None,
         label: "cargo test".to_owned(),
         command: "cargo test".to_owned(),
@@ -334,7 +336,9 @@ fn opening_a_job_log_selects_its_workspace_and_shows_the_preview(cx: &mut TestAp
 
     let job = JobView {
         id: JobId::from_uuid(uuid::Uuid::from_u128(7)),
-        workspace: workspace_id(1),
+        owner: JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
         session: None,
         label: "check".to_owned(),
         command: "just check".to_owned(),
@@ -342,12 +346,12 @@ fn opening_a_job_log_selects_its_workspace_and_shows_the_preview(cx: &mut TestAp
         queued_at: 0,
         log: ".context/compute-queue/7.log".to_owned(),
     };
-    cx.update(|window, cx| open_file(&app, job.workspace, &job.log, window.window_handle(), cx));
+    cx.update(|window, cx| open_file(&app, workspace_id(1), &job.log, window.window_handle(), cx));
     cx.run_until_parked();
 
     cx.update(|_, cx| {
         assert_eq!(app.read(cx).view(), View::Workspace);
-        assert_eq!(app.read(cx).selected(), Some(job.workspace));
+        assert_eq!(app.read(cx).selected(), Some(workspace_id(1)));
         let main = root
             .read(cx)
             .view()
@@ -355,7 +359,7 @@ fn opening_a_job_log_selects_its_workspace_and_shows_the_preview(cx: &mut TestAp
             .downcast::<MainWindow>()
             .unwrap();
         let tabs = main.read(cx).chat().read(cx).current().unwrap().read(cx);
-        assert_eq!(tabs.workspace(), job.workspace);
+        assert_eq!(tabs.workspace(), workspace_id(1));
         let preview = tabs.previews().shown_preview().unwrap();
         assert_eq!(
             preview.path(),

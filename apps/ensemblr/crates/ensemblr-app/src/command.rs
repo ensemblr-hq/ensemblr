@@ -182,6 +182,15 @@ pub(crate) struct OpenWorkspaceById {
     pub(crate) workspace: WorkspaceId,
 }
 
+/// Opens one notification: its sender's Workspace and Session, and clears
+/// it. The sidebar's list sends it.
+#[derive(Debug, Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = ensemblr, no_json)]
+pub(crate) struct OpenNotification {
+    /// The notification.
+    pub(crate) id: crate::model::notifications::NotificationId,
+}
+
 /// Every command, by the name its strings and tests use: one per action,
 /// so an exhaustive match on it covers the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

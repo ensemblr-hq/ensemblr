@@ -13,7 +13,10 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// `origin`'s moment, acting in `workspace`: `None` when its Session or
-/// Workspace isn't recorded, so the call fails closed.
+/// Workspace isn't recorded, so the call fails closed. An automation run has
+/// nobody to confirm anything, so AFK is on for it: a control write is
+/// approved at the dispatch boundary, and a peer or a frontier model is
+/// refused (ADR 0251).
 pub(super) fn moment(
     shared: &Shared,
     origin: &Origin,
@@ -41,8 +44,15 @@ pub(super) fn moment(
         // it acts in the Workspace it names. A write with no Workspace yet,
         // such as create_workspace, uses the app default. The Bridge acts in
         // none and calls no writes.
-        OriginKind::Concierge { .. } | OriginKind::Bridge => (
-            SessionModes::OFF,
+        OriginKind::Concierge { .. } | OriginKind::Bridge | OriginKind::Automation { .. } => (
+            if matches!(origin.kind, OriginKind::Automation { .. }) {
+                SessionModes {
+                    plan: false,
+                    afk: true,
+                }
+            } else {
+                SessionModes::OFF
+            },
             workspace.and_then(mode).unwrap_or_else(|| {
                 shared
                     .state
@@ -60,14 +70,19 @@ pub(super) fn moment(
 }
 
 /// What `args` say that the denials and overlays read, in `workspace`.
-pub(super) fn facts(shared: &Shared, workspace: Option<WorkspaceId>, args: &OpArgs) -> OpFacts {
+pub(super) fn facts(
+    shared: &Shared,
+    origin: &Origin,
+    workspace: Option<WorkspaceId>,
+    args: &OpArgs,
+) -> OpFacts {
     match args {
         OpArgs::Conversation(conversation::Args::StartConversation(start)) => OpFacts {
             peer: start.peer == Some(true),
             frontier_model: start
                 .model
                 .as_deref()
-                .is_some_and(|model| frontier_unapproved(shared, workspace, model)),
+                .is_some_and(|model| frontier_unapproved(shared, origin, workspace, model)),
             afk_wait: start.afk_mode == Some(true) && start.wait == Some(true),
             target_planning: false,
             new_worktree: asks_new_worktree(start.worktree.as_deref()),
@@ -83,13 +98,22 @@ pub(super) fn facts(shared: &Shared, workspace: Option<WorkspaceId>, args: &OpAr
     }
 }
 
-/// Whether `model` is of the frontier tier and the user hasn't approved it
-/// for `workspace` in this run. The approval is checked first, so a
-/// fan-out reads the catalogue once.
-fn frontier_unapproved(shared: &Shared, workspace: Option<WorkspaceId>, model: &str) -> bool {
-    let approved = workspace.is_some_and(|workspace| {
-        lock(&shared.control.policy.frontier).contains(&(workspace, model.to_owned()))
-    });
+/// Whether `model`, trimmed as the handler trims it, is of the frontier tier
+/// and the user hasn't approved it for `workspace` in this run. The approval
+/// is checked first, so a fan-out reads the catalogue once. An automation run
+/// has nobody to approve, so a cached approval never counts for it: its model
+/// is classified by its id and display name alone.
+fn frontier_unapproved(
+    shared: &Shared,
+    origin: &Origin,
+    workspace: Option<WorkspaceId>,
+    model: &str,
+) -> bool {
+    let model = model.trim();
+    let approved = origin.automation().is_none()
+        && workspace.is_some_and(|workspace| {
+            lock(&shared.control.policy.frontier).contains(&(workspace, model.to_owned()))
+        });
     !approved && is_frontier(model, shared.sessions.model_display_name(model).as_deref())
 }
 

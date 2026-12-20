@@ -255,9 +255,10 @@ pub(super) fn check_plan_mode_tool(
                 ensemblr_policy::gate(&moment, &call)
             },
         ),
-        OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge => {
-            unattended(shared, origin, &call, &worktree)
-        }
+        OriginKind::Terminal { .. }
+        | OriginKind::Concierge { .. }
+        | OriginKind::Bridge
+        | OriginKind::Automation { .. } => unattended(shared, origin, &call, &worktree),
     };
     match gate {
         Gate::Pass => json!({ "allowed": true }),

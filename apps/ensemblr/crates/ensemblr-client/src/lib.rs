@@ -41,6 +41,7 @@
 
 pub mod across;
 mod agent;
+pub mod automation;
 mod blob;
 mod chat_tab;
 mod client;
@@ -66,6 +67,7 @@ mod upload;
 mod worktree;
 
 pub use agent::{Linked, QueueFeed, Restored};
+pub use automation::RunLog;
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
@@ -98,6 +100,9 @@ pub use ensemblr_protocol::{
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
+    AutomationFailure, AutomationList, AutomationRunView, AutomationView, RunOutcome,
+};
+pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,
     FolderEntryKind, FolderFailure, FolderListing, UploadFailure, UploadStarted,
 };
@@ -111,8 +116,8 @@ pub use ensemblr_protocol::{
     TextRef,
 };
 pub use ensemblr_protocol::{
-    ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
-    OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
+    ConciergeNotification, ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate,
+    FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
 };
 pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

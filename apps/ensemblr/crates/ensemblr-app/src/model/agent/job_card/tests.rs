@@ -11,7 +11,9 @@ use crate::model::workspaces::testing::workspace_id;
 fn target(n: u128) -> Target {
     Target {
         job: JobId::from_uuid(uuid::Uuid::from_u128(n)),
-        workspace: workspace_id(1),
+        owner: ensemblr_core::queue::JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
     }
 }
 
@@ -19,7 +21,9 @@ fn target(n: u128) -> Target {
 fn row(n: u128, waiting: Waiting) -> QueueRow {
     QueueRow {
         id: target(n).job,
-        workspace: workspace_id(1),
+        owner: ensemblr_core::queue::JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
         label: "cargo nextest run".to_owned(),
         command: "cargo nextest run -p ensemblr-app".to_owned(),
         command_line: "cargo nextest run -p ensemblr-app".to_owned(),

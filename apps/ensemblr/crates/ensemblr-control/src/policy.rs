@@ -120,6 +120,7 @@ pub fn audience(origin: &Origin) -> Audience {
         OriginKind::Terminal { .. } => AudienceKind::Terminal,
         OriginKind::Concierge { .. } => AudienceKind::Concierge,
         OriginKind::Bridge => AudienceKind::Bridge,
+        OriginKind::Automation { .. } => AudienceKind::Automation,
     };
     let session = matches!(origin.kind, OriginKind::Session { .. });
     Audience {
@@ -135,14 +136,15 @@ pub fn audience(origin: &Origin) -> Audience {
     }
 }
 
-/// The role phase 11's Plan Mode denials read: a terminal, the Concierge
-/// and the Bridge act as roots.
+/// The role phase 11's Plan Mode denials read: a terminal, the Concierge,
+/// the Bridge and an automation run act as roots.
 const fn role(kind: AudienceKind) -> Role {
     match kind {
         AudienceKind::Root
         | AudienceKind::Terminal
         | AudienceKind::Concierge
-        | AudienceKind::Bridge => Role::Root,
+        | AudienceKind::Bridge
+        | AudienceKind::Automation => Role::Root,
         AudienceKind::Manager => Role::Manager,
         AudienceKind::Leaf => Role::Leaf,
     }
@@ -161,6 +163,44 @@ fn named(op: Op, spelling: Spelling) -> String {
         .and_then(|tool| tool.strip_prefix("ensemblr_"))
         .map_or_else(|| def.name.to_owned(), |tool| spelling.tool(tool));
     format!("`{name}`")
+}
+
+/// The only ops an automation run may call (ADR 0251); every other answers
+/// `denied-permission`.
+pub const AUTOMATION_OPS: [Op; 5] = [
+    Op::ListModels,
+    Op::ListWorkspaces,
+    Op::CreateWorkspace,
+    Op::ListTabs,
+    Op::StartConversation,
+];
+
+/// Refuses an op outside [`AUTOMATION_OPS`] for an automation run's `origin`,
+/// before its arguments are parsed, so a forbidden op never answers with an
+/// argument error.
+///
+/// # Errors
+///
+/// `denied-permission`, naming the ops a run may call.
+pub fn automation_gate(origin: &Origin, op: Op) -> Result<(), Envelope> {
+    if origin.automation().is_some() && !AUTOMATION_OPS.contains(&op) {
+        return Err(automation_refusal(op, origin.spelling));
+    }
+    Ok(())
+}
+
+/// What an automation run is told for an op it may not call.
+fn automation_refusal(op: Op, spelling: Spelling) -> Envelope {
+    let allowed: Vec<&str> = AUTOMATION_OPS.iter().map(|op| op.name()).collect();
+    Envelope::new(
+        Code::DeniedPermission,
+        format!(
+            "{} isn't open to an automation run, which calls only {}. Say what you need in the \
+             run's output instead.",
+            named(op, spelling),
+            allowed.join(", ")
+        ),
+    )
 }
 
 /// A withheld set, whether it holds an op back from an audience, and the
@@ -228,6 +268,9 @@ fn reports_up(audience: Audience, op: Op, set: Withheld) -> bool {
 
 /// The static refusal of `op` for `audience`, if it is withheld from it.
 fn withheld(audience: Audience, op: Op, spelling: Spelling) -> Option<Envelope> {
+    if audience.kind == AudienceKind::Automation {
+        return (!AUTOMATION_OPS.contains(&op)).then(|| automation_refusal(op, spelling));
+    }
     let refusal =
         if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
             format!(

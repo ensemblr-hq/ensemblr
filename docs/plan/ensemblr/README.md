@@ -48,6 +48,7 @@ The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in 
 | 26 | [Open Linear's "Work on issue" in Ensemblr](phase-26-linear-work-on-issue.md) ([ADR 0229](../../adr/0229-linears-work-on-issue-opens-a-workspace-through-the-cli.md)) | [TSC-419](https://linear.app/theswisscheese/issue/TSC-419) | M5 Integrations and settings | 12, 14, 15, 24 |
 | 27 | [The forge seam, and pull request status without the wait](phase-27-forge-seam-and-pr-latency.md) ([ADR 0239](../../adr/0239-a-projects-forge-comes-from-its-origin-and-the-daemon-reaches-it-through-the-forges-own-cli.md), [ADR 0240](../../adr/0240-the-forge-clis-get-the-login-shells-forge-variables.md), [ADR 0241](../../adr/0241-pull-request-status-is-probed-cheaply-and-refreshed-on-local-signals.md)) | to be created | M5 Integrations and settings | 10, 14, 19, 20 |
 | 28 | [GitLab, at parity with GitHub](phase-28-gitlab.md) ([ADR 0242](../../adr/0242-gitlab-is-a-second-forge-reached-through-glab.md)) | to be created | M5 Integrations and settings | 19, 20, 24, 27 |
+| 31 | [Project automations and the `automation` Origin](phase-31-project-automations.md) ([ADR 0250](../../adr/0250-project-automations.md), [ADR 0251](../../adr/0251-the-automation-origin.md)) | [PS-424](https://linear.app/soldunov-dev/issue/PS-424) | M5 Integrations and settings | 26, 28 |
 
 Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189). Phase 20 lets the daemon run an Install and a Sign-in, which phase 15's Setup checks only pointed at (ADR 0199), and goes with Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md). Phase 21 gives a Workspace child worktrees that its Orchestrator's sub-agents work in and that merge back into its branch (ADR 0205, 0206). Phase 22 shows and controls the background work and the goal that Claude Code and Codex keep beyond a turn, as live Session state (ADR 0210). Phase 23 gives every error state of the three Harnesses a code that earns its own recoveries, keeps the Harness's words beside it, and shows each in the place its scope belongs (ADR 0211). Phase 24 puts both apps' UIs in eleven languages from Fluent catalogues, follows the system's language by default, and keeps every agent in the language the user writes in (ADR 0212). Phase 27 gives the daemon one place that decides a Project's forge and reaches it through the forge's own CLI (ADR 0239). It hands that CLI the login shell's forge variables (ADR 0240), and it makes pull request status follow the forge within seconds instead of minutes (ADR 0241). Phase 28 adds GitLab through `glab`, on gitlab.com and self-managed hosts, at parity with GitHub (ADR 0242).
 
@@ -111,6 +112,8 @@ flowchart LR
   P20 --> P27
   P27 --> P28[28 GitLab]
   P24 --> P28
+  P26 --> P31[31 Project automations]
+  P28 --> P31
 ```
 
 ## Working files

@@ -71,7 +71,8 @@ fn section(name: &str) -> String {
     body.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The parts of `audience`'s playbook, in order.
+/// The parts of `audience`'s playbook, in order. The Bridge token and an
+/// automation run's call `/invoke` and read no playbook, so theirs is empty.
 fn parts(audience: Audience) -> Vec<&'static str> {
     let kind = audience.kind;
     let root = kind == AudienceKind::Root;
@@ -79,8 +80,7 @@ fn parts(audience: Audience) -> Vec<&'static str> {
     let reaches_roots = root || kind == AudienceKind::Terminal;
     let role: &[&'static str] = match kind {
         AudienceKind::Concierge => return vec![CONCIERGE],
-        // The Bridge token lists no tools and reads no playbook.
-        AudienceKind::Bridge => return Vec::new(),
+        AudienceKind::Bridge | AudienceKind::Automation => return Vec::new(),
         AudienceKind::Terminal => &[TERMINAL],
         AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR],
         AudienceKind::Root => &[INTRO, NATIVE_ROOT],

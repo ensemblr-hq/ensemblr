@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::SessionId;
+use crate::{AutomationRef, SessionId};
 
 /// The deepest a delegation tree goes: a root at 0, its managers at 1,
 /// their leaves at 2 (ADR 0111).
@@ -60,6 +60,9 @@ pub struct Lineage {
     /// How it was spawned; `None` for one the user opened.
     #[serde(default)]
     pub spawn: Option<SpawnKind>,
+    /// The automation run that started this root, when one did (ADR 0251).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<AutomationRef>,
 }
 
 impl Lineage {
@@ -70,6 +73,7 @@ impl Lineage {
         depth: 0,
         delegation: Delegation::Ensemblr,
         spawn: None,
+        automation: None,
     };
 
     /// The lineage of what `caller` spawns as `spawn`, given the caller's
@@ -136,7 +140,7 @@ crate::id::as_string!(ConfirmationId);
 #[cfg(test)]
 mod tests {
     use super::{Lineage, MAX_DEPTH, SpawnKind};
-    use crate::SessionId;
+    use crate::{AutomationName, AutomationRef, AutomationRunId, ProjectId, SessionId};
 
     fn id(n: u128) -> SessionId {
         SessionId::from_uuid(ensemblr_base::__private::Uuid::from_u128(n))
@@ -197,5 +201,27 @@ mod tests {
             ..Lineage::ROOT
         });
         assert_eq!(read, Lineage::ROOT);
+    }
+
+    #[test]
+    fn a_lineage_names_the_automation_run_that_started_it_and_older_logs_still_read() {
+        let old: Lineage = serde_json::from_str(r#"{"depth":0}"#).unwrap();
+        assert_eq!(old, Lineage::ROOT);
+        assert_eq!(
+            serde_json::to_string(&Lineage::ROOT).unwrap(),
+            r#"{"parent":null,"root":null,"depth":0,"delegation":"ensemblr","spawn":null}"#,
+            "a Session no automation started writes what it always wrote"
+        );
+        let started = Lineage {
+            automation: Some(AutomationRef {
+                project: ProjectId::from_uuid(ensemblr_base::__private::Uuid::from_u128(1)),
+                automation: AutomationName::new("factory-dispatch").unwrap(),
+                run: AutomationRunId::from_uuid(ensemblr_base::__private::Uuid::from_u128(2)),
+            }),
+            ..Lineage::ROOT
+        };
+        let json = serde_json::to_string(&started).unwrap();
+        assert_eq!(serde_json::from_str::<Lineage>(&json).unwrap(), started);
+        assert!(json.contains("factory-dispatch"));
     }
 }

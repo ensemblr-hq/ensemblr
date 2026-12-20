@@ -89,6 +89,10 @@ agent-modes-card-you = Vous
 agent-modes-card-queued = Mis en file à
 # The job card's label for the job's Workspace.
 agent-modes-card-workspace = Espace de travail
+# Who queued a job an automation started, in the job card's Queued by row.
+agent-modes-card-automation = Automatisation
+# The job card's label for what an automation's job belongs to, which is no Workspace.
+agent-modes-card-belongs-to = Appartient à
 # The job card's label for where the job runs: a Child worktree and a folder in it.
 agent-modes-card-runs-in = S'exécute dans
 # The job card's label for the job's log file.

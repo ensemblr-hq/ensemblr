@@ -183,10 +183,10 @@ fn own_job(shared: &Shared, origin: &Origin, id: &str) -> Result<JobId, Envelope
     };
     let job: JobId = id.parse().map_err(|_| unknown())?;
     let report = compute_queue::report(shared, job).ok_or_else(unknown)?;
-    if origin
-        .workspace
-        .is_some_and(|own| own != report.view.workspace)
-    {
+    let Some(owner) = report.view.owner.workspace() else {
+        return Err(unknown());
+    };
+    if origin.workspace.is_some_and(|own| own != owner) {
         return Err(unknown());
     }
     Ok(job)
@@ -297,7 +297,13 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
     let ran = report
         .started_at
         .map(|started| report.ended_at.unwrap_or(now) - started);
-    let (tail, omitted) = tail(shared, view.workspace, &report.worktree, &view.log, budget);
+    let (tail, omitted) = tail(
+        shared,
+        view.owner.workspace(),
+        &report.worktree,
+        &view.log,
+        budget,
+    );
     json!({
         "jobId": view.id,
         "label": view.label,
@@ -319,7 +325,7 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
 /// device reads as nothing.
 fn tail(
     shared: &Shared,
-    workspace: WorkspaceId,
+    workspace: Option<WorkspaceId>,
     worktree: &Path,
     log: &str,
     budget: usize,
@@ -336,7 +342,7 @@ fn tail(
     else {
         return (String::new(), 0);
     };
-    let (text, _) = redact(shared, Some(workspace), &String::from_utf8_lossy(&read));
+    let (text, _) = redact(shared, workspace, &String::from_utf8_lossy(&read));
     let fitted = fit::tail(&text, budget);
     let before = usize::try_from(skipped).unwrap_or(usize::MAX);
     (fitted.text, fitted.omitted.saturating_add(before))

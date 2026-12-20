@@ -357,6 +357,35 @@ impl<'a> Driver<'a> {
         );
     }
 
+    /// Turns the wheel over `list` once, so the control probed as `name`
+    /// starts the window, as far as the list lets it: a section taller than
+    /// the window then shows its top, which [`Self::scroll_into_view`] would
+    /// swing between its two edges.
+    pub(super) fn scroll_to_top(&mut self, name: &str, list: &str) {
+        const MARGIN: f32 = 16.;
+        for _ in 0..20 {
+            let area = self.find(list);
+            let Some(target) = probe::bounds(name) else {
+                self.page_up(area);
+                continue;
+            };
+            let at = area.center();
+            self.move_to(at);
+            self.dispatch(ScrollEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(Point::new(
+                    px(0.),
+                    area.top() - target.top() + px(MARGIN),
+                )),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+                ..Default::default()
+            });
+            return;
+        }
+        panic!("{}: scrolling {list:?} never drew {name:?}", self.name);
+    }
+
     /// Moves the pointer onto the control probed as `name`.
     pub(super) fn hover(&mut self, name: &str) {
         let at = self.centre(name);

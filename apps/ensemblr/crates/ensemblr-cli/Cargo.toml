@@ -13,6 +13,7 @@ name = "ensemblr"
 path = "src/main.rs"
 
 [dependencies]
+chrono.workspace = true
 clap.workspace = true
 ensemblr-base.workspace = true
 ensemblr-client.workspace = true
@@ -31,6 +32,8 @@ tempfile.workspace = true
 ensemblr-daemon.workspace = true
 # The fake daemon of the version-mismatch tests speaks the handshake.
 ensemblr-protocol.workspace = true
+# The fake Harness of the session-modes test.
+ensemblr-fake-harness.workspace = true
 portable-pty.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread"] }

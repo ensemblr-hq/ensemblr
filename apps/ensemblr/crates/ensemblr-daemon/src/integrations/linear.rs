@@ -35,7 +35,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod tokens;
-mod work_on_issue;
+pub(crate) mod work_on_issue;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -94,6 +94,11 @@ pub(crate) struct LinearIssueSource {
 }
 
 /// Runs Linear's `request` on `shared` and returns its response or typed refusal.
+///
+/// # Errors
+///
+/// The [`Failure`] the delegated Linear operation returns, or
+/// `Failure::Unsupported` for a request that isn't Linear's.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -105,6 +110,10 @@ pub(super) async fn handle(
             work_dir,
             account,
         } => work_on_issue::open(shared, identifier, work_dir.as_deref(), account).await,
+        R::ResolveLinearIssue {
+            identifier,
+            account,
+        } => resolve(shared, &identifier, account).await,
         R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
             state: script::read(&shared.config.harness_homes.home)?,
         })),
@@ -122,6 +131,32 @@ pub(super) async fn handle(
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
+        request @ (R::LinearIssues { .. }
+        | R::LinearIssuesCached { .. }
+        | R::LinearSearch { .. }
+        | R::LinearIssue { .. }
+        | R::LinearMetadata { .. }
+        | R::LinearUpdateIssue { .. }
+        | R::LinearAsset { .. }) => read(shared, request).await,
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// Answers a request that reads or changes Linear's issues and assets.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - one of the issue, search, metadata, update and asset
+///   requests.
+///
+/// # Errors
+///
+/// The [`Failure`] of the read, or [`Failure::Unsupported`] for any other
+/// request.
+async fn read(shared: &Arc<Shared>, request: IntegrationsRequest) -> Result<Response, Failure> {
+    use IntegrationsRequest as R;
+    match request {
         R::LinearIssues {
             filter,
             force,
@@ -150,6 +185,36 @@ pub(super) async fn handle(
         R::LinearAsset { account, url } => assets::fetch(shared, account, &url).await,
         _ => Err(Failure::Unsupported),
     }
+}
+
+/// Resolves a Linear issue identifier to the issue and the account that
+/// holds it.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `identifier` - the issue's identifier, such as `ENG-12`.
+/// * `account` - the account to look it up with, or `None` to try each.
+///
+/// # Errors
+///
+/// A [`Failure::Integrations`] when no account is connected, none has the
+/// issue, or more than one does, or when the network fails
+/// (`LinearUnreachable`). `Failure::InvalidRequest` for a blank identifier
+/// and `Failure::Internal` for an account id that doesn't parse, both
+/// propagated from `work_on_issue::identify`.
+async fn resolve(
+    shared: &Arc<Shared>,
+    identifier: &str,
+    account: Option<LinearAccountId>,
+) -> Result<Response, Failure> {
+    let found = work_on_issue::identify(shared, identifier, account).await?;
+    Ok(Response::Integrations(
+        IntegrationsResponse::LinearIssueResolved {
+            account: found.account,
+            issue: found.issue,
+        },
+    ))
 }
 
 /// The OAuth client id this daemon signs in with: config.json's

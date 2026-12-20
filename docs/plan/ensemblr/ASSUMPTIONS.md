@@ -4105,6 +4105,96 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** `ensemblr-harness/src/stop_hold.rs`, `sessions/actor/stop.rs`, `stop_turn` in `sessions/edit.rs` and `Moment::stopped` in `ensemblr-policy`; Concierge's `task/actor/stop.rs`.
 - **ADR:** 0247.
 
+### 2026-12-20 · Project automations and the `automation` Origin
+- **Decision:** chosen without the user, nine things:
+  - the automation checkout is one detached git worktree per Project of the Project's own clone, at `<places>/automations/<project id>/checkout`, fetched only between runs;
+  - an interval-only engine in `ensemblr-daemon`, with the interval type and due rule pure in `ensemblr-core`, re-deciding ADR 0021 for `every`;
+  - on/off state, the command's SHA-256 fingerprint, run history and the last fired time live in the machine-local store beside `infisical_approved`, keyed by (Project id, automation name);
+  - the compute queue's owner becomes `JobOwner::{Workspace, Automation { project, automation }}`, one round-robin lane per owner (an automation's lane is its Project), logs under `<places>/automations/<project id>/runs/`, and a Project-level redactor;
+  - the last 50 runs per automation are kept, records and logs;
+  - a failed fetch records a failed run naming the error, runs nothing, counts as fired and leaves the state `failing` until a run succeeds;
+  - an automation name is 1 to 64 ASCII letters, digits and hyphens; the 64 cap is ours;
+  - the `automation` Origin answers `denied-permission` for every op outside its five (the Bridge and the withheld sets answer `denied-scope`), and the policy treats its calls as AFK;
+  - a catch-up is a run started when at least two intervals have passed since the last fired time; a skipped tick (a due tick while one of the Project's runs is queued or running) counts as consumed, so the last fired time moves to now and the skip is logged once; `createWorkspace` from this Origin does not focus the Workspace in the app.
+- **Why:** the spec left the first six to the builder, and recommended the first three. A shared clock crate would move Concierge onto new code for a trigger kind Ensemblr has one of. `denied-scope` is for an id that reaches another Project, and an op the Origin has no place for is a permission problem. Nobody is there to confirm a call, so AFK's rules fit. One catch-up at two intervals keeps a single late tick from reading as a gap, and consuming a skipped tick stops one long run from logging a skip on every pass.
+- **Known limits:** the two-interval threshold and the 64-character cap are guesses. A skipped tick delays the next run by a full interval from the skip. Retention drops logs with their runs.
+- **How to undo:** `ensemblr-core`'s automation module, the daemon's automation engine, checkout and store migration, `compute_queue.rs`'s owner, and `ensemblr-control`'s Origin, policy and registry; a day or two for each of the engine and the Origin.
+- **ADR:** 0250, 0251.
+
+### 2026-12-20 · Undelivered Concierge messages remain in Ensemblr (phase 31, PS-424)
+
+- **Decision:** chosen without the user: ADR 0252 replaces the no-listener refusal with a machine-local persisted unread notification, also used for negative or missing acknowledgements. Successful Bridge delivery stays on its existing path; a full mailbox stays refused.
+- **Decision:** a notification is acknowledged by opening it, across all connected apps. Opening the Workspace alone does not clear it. Its needs-you mark remains while any notification there is unread.
+- **Why:** a headless Environment must retain an agent's request until a user can open an app. App memory alone cannot provide that.
+- **Known limits:** notifications do not sync between Environments. A late Concierge acknowledgement after the wait expires does not retract the fallback.
+- **How to undo:** revert the notification protocol, daemon persistence and fallback, and app presentation together; restore ADR 0124's early refusal.
+- **ADR:** 0252.
+
+### 2026-12-20 · Project automations, as built (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the engine, queue owner, CLI and app were built:
+  - the automation checkout and run logs live under the daemon's data directory, `<data dir>/automations/<project id>/{checkout,runs}`, not under the user's root folder: `Places` has no managed directory for them and the root is the user's own;
+  - the engine ticks every 30 seconds, one task per Project, so a stuck fetch of one Project doesn't delay another's tick; the declaration used to decide "due" is the checkout's last fetched one, and the checkout is fetched, and the declaration read again, only once a tick says an automation is due and none of the Project's runs is queued or running;
+  - "last fired" is when the run is recorded (queued), in the same transaction as the run record, so a failed fetch counts as fired;
+  - `refresh` (and `enable`) fetch an idle Project's checkout so Settings shows the merged declaration; a Project with a run going is listed from its last fetch;
+  - `enable` carries the command the user was shown and is refused with `command_changed` when the checkout declares another now; enabling resets the interval, so the first run comes one `every` after;
+  - Run now is refused (`off`, `changed`, `busy`) before any fetch and verified again after it; a failed fetch on Run now answers `no_checkout` and, as for an interval firing, records a `fetch_failed` run that counts as fired (ADR 0250 decision 6; the review changed this);
+  - a run's `timeout` cancels its job as the queue cancels any job and the run is recorded `timed_out`; runs a stopped daemon left `queued` or `running` are marked `cancelled` ("daemon stopped") at start;
+  - a daemon with no control server listening, or that can't mint a token, fails the run before it starts, with the reason on the run's record: a run without a control URL and token can't do what an automation is for (the review changed this);
+  - removing a Project deletes its automation rows, checkout and logs;
+  - `ensemblr automation` needs `--project` (no current-directory default), and a root an automation started shows "Started by automation <name>" in its chat tab's tooltip, fed by `SessionSummary.started_by_automation`;
+  - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
+- **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
+- **Known limits:** Secret rows under four bytes aren't redacted in a Project's logs (the redactor's floor, as for Workspace jobs); a fetch's error is redacted of Secret rows, not of Infisical's values; a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **ADR:** 0250, 0251.
+
+### 2026-12-20 · Project automations, daemon review fixes (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the daemon findings of the review were fixed:
+  - the settings the daemon trusts for an automation Project are the blob at the checkout's pinned revision, read through `git ls-tree` and `git cat-file` and kept in a new store table, `automation_checkout`, so a cold daemon knows the declarations without a working tree; the same migration adds `automation_enabled.invalidated` and `automation_state.failing`;
+  - disable, enable, a fetch, a run's admission, a skipped tick's write and a Project's removal all take the Project's gate, so a disable can wait behind a slow fetch (at most its 60-second timeout);
+  - a Project's removal cancels the running job and waits for it as long as the queue's cancel wait (six seconds) before it deletes rows and files;
+  - the automation's `PATH` probe keeps the login shell and carries the run's agent mark, instead of using the daemon's fallback `PATH`;
+  - a symbolic link or other non-regular settings file at the pinned revision counts as a failed fetch, not as empty settings;
+  - a Project that is enabled but has nothing verified (a store from before the table) fetches on its next tick and records no run when that fails.
+- **Why:** the review's findings 1 to 5, 8, 10 to 22 needed a choice the judgments left to the builder.
+- **How to undo:** `automation/fetch.rs`, `automation/checkout.rs`'s `adopt` and the `LOCAL` migration `MIGRATION_PINNED` in `automation/store.rs` (schema 25).
+- **ADR:** 0250.
+
+### 2026-12-20 · Project automations, second review round, daemon (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the second round's daemon findings were fixed by simplifying instead of patching each race:
+  - a Project's removal tears the automation down between its two checks: it takes the Project's gate, cancels the run that holds the Project, waits for the job's end and refuses the removal with `busy` when the end isn't confirmed within the cancel wait. The first check refuses before anything is cancelled; a removal the second check then refuses (a Workspace created meanwhile) has already cancelled that run, which the next tick doesn't start again until it is due;
+  - the automation's rows, folder and gate are removed only after the Project is out of the records; a refresh, an enable or a run that waited behind the removal finds the Project gone;
+  - a run builds its environment outside the Project's gate, racing its cancellation; under the gate it re-checks the approval and the fingerprint and spawns, together. A disable cancels a job that has no process yet;
+  - the verified settings and the approvals they invalidate are committed in one transaction, and cached only after it; a store failure is a failed fetch;
+  - a failed fetch's error is the git operation, the branch and the exit status, never git's output: nothing is redacted or cut, so the Secret rows are no longer read for it;
+  - the `symbolic-ref` and `rev-parse` lookups have the 30-second git deadline; expiry is a fetch failure;
+  - schemas 24 and 25 were never released and are one migration, schema 24; a Project with automations on and no verified settings retries its fetch at most every five minutes (the third round's entry below: it records nothing when that fails);
+  - enabling again keeps `failing`; a run's completion sets it even when its state row was reset;
+  - the settings blob is decoded as strict UTF-8 and kept untrimmed; git's metadata is trimmed;
+  - a skipped tick's or a clock-back's write is decided again against the clock read under the gate, so a tick that only waited doesn't move a newer firing back;
+  - the engine's enabled-Projects query leaves out an invalidated approval.
+- **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
+- **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
+- **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **ADR:** 0250.
+
+### 2026-12-20 · Project automations, third review round (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the third round's findings were fixed:
+  - a Project's removal checks, tears the automation down and checks again: the first check refuses a removal already known to fail before anything is cancelled, so only a refusal there guarantees that no run was cancelled; the second, made under the Project's lock after the teardown, is the only one that can refuse once a run was cancelled;
+  - a Workspace's creation records itself under the same Project lock and, if the removal won, is refused with `unknown_project` and rolled back through the existing path;
+  - a Project with automations on and no verified settings writes nothing to the store when its fetch fails: no run and no state row. The fetch error stays in memory and the list shows it; the retry waits five minutes by the daemon's monotonic clock, and re-checks under the gate that the Project exists, still has an approval and has no run going. This supersedes the second round's "records each failure as a failed run";
+  - no fetch error carries the remote: operation, branch and exit status only, the fallback ref lookups included;
+  - `failing` survives turning an automation off and on: the store keeps its state row, a disabled automation shows no last-fired time, and turning it on moves the schedule, not the flag;
+  - `ensemblr automation enable <name>` reports the refresh's fetch error whenever `<name>` isn't in the list, whatever else the cache holds.
+- **Supersedes:** the entry above on removal order and on a Project with nothing verified.
+- **Why:** the round's findings sat at the edges of the second round's changes; the "approved but nothing verified" recovery wrote rows for a Project that could be gone, and writing nothing leaves it no rows to get wrong.
+- **How to undo:** `automation/engine.rs`'s `recover`, `automation/store.rs`'s `disable`, `projects.rs`'s `remove` and `workspaces/create.rs`'s `finish`.
+- **ADR:** 0250.
+
 ### 2026-12-20 · One worktree picker for All files and Changes, one `.context/` per Workspace
 - **Decision:** the user's: All files and Changes share the panel's one worktree pick, and a child's `.context` is a link to the root's `.context/`. Chosen without the user: the picker is always an outlined, labelled button while a child is live; changing the pick resets the open folders; a child's file tree refreshes when a turn in the child ends or the root's `HEAD` moves, as its Changes does, and not on a hand edit; Go to File still searches the root, because its index covers the root's folder only; the link's target is absolute, because a Workspace with live children can't Move; `/.context` goes in the repository's `info/exclude`, shared by every worktree, and stays there after the last child ends; the daemon follows only the `.context` links it made itself, remembered at the cut and found again at start.
 - **Why:** the user could see neither a child's files nor, without finding the icon-only picker, its changes. A child's scratch files sat in its own folder until it ended, so the Orchestrator couldn't read them at the path it named.

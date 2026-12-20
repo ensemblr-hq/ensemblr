@@ -193,6 +193,18 @@ _Avoid_: Task (Concierge's term), Job
 The app-wide set of slots that every heavy command goes through, from any path.
 _Avoid_: Job queue, Build queue
 
+**Automation**:
+A command a Project's `.ensemblr/settings.toml` declares, which the daemon runs on an interval once the user turns it on for that Environment. Its "last fired" time is when it last ran or skipped a due tick. Concierge's Automation is a saved Task definition; the two never meet in one crate (ADR 0250).
+_Avoid_: Cron job, Schedule, Trigger
+
+**Automation run**:
+One run of an Automation, a Compute queue job owned by its Project. Concierge's Run is a Task.
+_Avoid_: Run, Job, Execution
+
+**Automation checkout**:
+The daemon's checkout of a Project's Base branch at its remote tip, where Automations are read and run. It is a detached worktree of the Project's own clone, never the user's checkout or a Workspace's worktree.
+_Avoid_: Automation clone, Automation worktree
+
 **Review comment**:
 A comment on a line of a Workspace's diff, written by the user, an agent or a reviewer on the Project's Forge.
 _Avoid_: Note, Annotation
@@ -290,7 +302,7 @@ The daemon's loopback server through which agents drive Ensemblr, with the same 
 _Avoid_: API, Agent API
 
 **Origin**:
-Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, or the Concierge, which is a Concierge Task whose token the Bridge token minted.
+Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, the Concierge, which is a Concierge Task whose token the Bridge token minted, or an `automation` Origin, one Automation run scoped to its Project (ADR 0251).
 _Avoid_: Caller identity, Client
 
 **Ensemblr Bridge**:

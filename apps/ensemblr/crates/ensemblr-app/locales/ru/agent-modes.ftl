@@ -90,6 +90,10 @@ agent-modes-card-you = Вы
 agent-modes-card-queued = В очереди с
 # The job card's label for the job's Workspace.
 agent-modes-card-workspace = Рабочее пространство
+# Who queued a job an automation started, in the job card's Queued by row.
+agent-modes-card-automation = Автоматизация
+# The job card's label for what an automation's job belongs to, which is no Workspace.
+agent-modes-card-belongs-to = Принадлежит
 # The job card's label for where the job runs: a Child worktree and a folder in it.
 agent-modes-card-runs-in = Где выполняется
 # The job card's label for the job's log file.

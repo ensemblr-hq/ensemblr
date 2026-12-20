@@ -45,3 +45,6 @@ tray-stop-all-ok = 停止して終了
 tray-agent-update = エージェントから更新があります。
 # A desktop notification's default action, as a server that shows actions labels it.
 tray-notification-open = 開く
+
+# What a notification says when an agent left the user a message no Concierge could take.
+tray-needs-you-notification = エージェントからメッセージがあります

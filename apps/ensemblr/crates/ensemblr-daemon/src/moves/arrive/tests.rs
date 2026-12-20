@@ -646,7 +646,7 @@ async fn a_project_with_a_move_on_its_way_in_is_not_removed() {
     apply(&world.shared, world.mv).await.unwrap();
 
     assert!(matches!(
-        crate::projects::remove(&world.shared, world.project),
+        crate::projects::remove(&world.shared, world.project).await,
         Err(ensemblr_protocol::Failure::ProjectHasWorkspaces { count: 1 })
     ));
 }
