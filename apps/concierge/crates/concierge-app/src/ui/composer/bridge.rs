@@ -95,12 +95,16 @@ impl BridgeButton {
     }
 
     /// Opens the menu, its search ready for typing, or closes it and
-    /// forgets the search.
+    /// forgets the search. Opening reads Ensemblr's Projects again, so one
+    /// added since the last read is there to pick.
     pub(crate) fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.open == open {
             return;
         }
         self.open = open;
+        if open {
+            self.links.update(cx, EnsemblrLinksModel::refresh_listed);
+        }
         let field = self.field.clone();
         // The popover is mid-event; the field changes once it's done.
         window.defer(cx, move |window, cx| {

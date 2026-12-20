@@ -146,16 +146,16 @@ connectors-ensemblr-warning = Ξεκινά και καθοδηγεί πράκτ�
 connectors-ensemblr-bridge-label = Τα μηνύματα από το Ensemblr πηγαίνουν στην
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Το μήνυμα ενός πράκτορα του Ensemblr περιμένει μέχρι να ελευθερωθεί αυτή η εργασία και μετά ξεκινά τον επόμενο γύρο της.
+connectors-ensemblr-bridge-hint = Τα μηνύματα των πρακτόρων του Ensemblr πηγαίνουν στην εργασία που ξεκίνησε ή καθοδήγησε τελευταία το δέντρο συνεδριών του πράκτορα. Η εργασία Bridge παίρνει μόνο τα υπόλοιπα, όταν είναι ελεύθερη, και ξεκινά τον επόμενο γύρο της.
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Το Concierge δεν δέχεται μηνύματα και ένας πράκτορας του Ensemblr που γράφει ενημερώνεται ότι δεν ακούει κανείς.
+connectors-ensemblr-no-bridge-hint = Τα μηνύματα των πρακτόρων του Ensemblr πηγαίνουν στην εργασία που ξεκίνησε ή καθοδήγησε τελευταία το δέντρο συνεδριών του πράκτορα. Χωρίς εργασία Bridge, ένα μήνυμα που δεν το παίρνει κανείς αποθηκεύεται στο Ensemblr ως ειδοποίηση.
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = Καμία
 
 # Under that choice.
-connectors-ensemblr-none-detail = Το Concierge δεν δέχεται μηνύματα από τους πράκτορες του Ensemblr
+connectors-ensemblr-none-detail = Απενεργοποιεί μόνο την εναλλακτική για μηνύματα που καμία εργασία δεν παίρνει
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = Εργασία που δεν εμφανίζεται εδώ
@@ -254,6 +254,9 @@ connectors-links-couldnt-read = Δεν ήταν δυνατή η ανάγνωση
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = Επανάληψη
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = Ανανέωση των έργων Ensemblr
 
 # Starts the notice when a change was refused.
 connectors-links-refused = Δεν ήταν δυνατή η αλλαγή των συνδεδεμένων έργων Ensemblr

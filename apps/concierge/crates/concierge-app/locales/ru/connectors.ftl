@@ -150,16 +150,16 @@ connectors-ensemblr-warning = Запускает агентов Ensemblr на э
 connectors-ensemblr-bridge-label = Сообщения из Ensemblr приходят в
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Сообщение агента Ensemblr ждёт, пока эта задача освободится, затем начинает её следующий ход.
+connectors-ensemblr-bridge-hint = Сообщения агентов Ensemblr приходят в задачу, которая запустила или последней направляла дерево сессий агента. Задача Bridge получает только остальные, когда свободна, и начинает свой следующий ход.
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge не принимает сообщений, а агенту Ensemblr, который пишет, сообщают, что его никто не слушает.
+connectors-ensemblr-no-bridge-hint = Сообщения агентов Ensemblr приходят в задачу, которая запустила или последней направляла дерево сессий агента. Без задачи Bridge сообщение, которое никто не принял, сохраняется в Ensemblr как уведомление.
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = Нет
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge не принимает сообщений от агентов Ensemblr
+connectors-ensemblr-none-detail = Отключает только запасной путь для сообщений, которые не принимает ни одна задача
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = Задача, которой здесь нет в списке
@@ -239,6 +239,9 @@ connectors-links-loading = Читаю проекты Ensemblr…
 connectors-links-couldnt-read = Не удалось прочитать проекты Ensemblr
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = Повторить
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = Обновить проекты Ensemblr
 # Starts the notice when a change was refused.
 connectors-links-refused = Не удалось изменить связанные проекты Ensemblr
 # Placeholder of the search field.

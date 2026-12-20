@@ -282,7 +282,7 @@ pub(super) fn quoted(text: &str, attachments: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{Held, QUOTED, dropped_notice, quoted, unsent_notice};
 
     /// Refused, cancelled and failed installs leave each queue untouched until admission reopens.
@@ -350,6 +350,20 @@ mod tests {
 
     /// Opens a temporary Task with the same actor initializer as a live Task.
     async fn waiting_actor() -> (tempfile::TempDir, super::Actor) {
+        let (folder, actor, _sender, _received) = waiting_actor_with_commands().await;
+        (folder, actor)
+    }
+
+    /// Opens a temporary Task like [`waiting_actor`] and hands back its
+    /// command channel, both ends: the actor holds only a weak sender, so
+    /// the strong one must outlive the test, and the receiver shows what
+    /// the actor asks itself to do.
+    pub(in crate::task) async fn waiting_actor_with_commands() -> (
+        tempfile::TempDir,
+        super::Actor,
+        tokio::sync::mpsc::UnboundedSender<crate::task::Command>,
+        tokio::sync::mpsc::UnboundedReceiver<crate::task::Command>,
+    ) {
         use std::sync::Arc;
         let directory = tempfile::tempdir().unwrap();
         let (store, _) =
@@ -384,14 +398,14 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let (commands, _received) = tokio::sync::mpsc::unbounded_channel();
+        let (commands, received) = tokio::sync::mpsc::unbounded_channel();
         let actor = super::super::prepare_actor(
             Arc::clone(&registry.shared),
             initial,
             commands.downgrade(),
             Arc::default(),
         );
-        (directory, actor)
+        (directory, actor, commands, received)
     }
 
     fn held(text: &str, machine: &str) -> Held {

@@ -69,6 +69,9 @@ struct Stored {
     state: Value,
     /// The Project's links.
     links: Value,
+    /// How many times Ensemblr's Projects were listed: from the second,
+    /// Docs is among them, as a Project added in Ensemblr since.
+    listed: usize,
 }
 
 /// A daemon whose Ensemblr is in `state`, listing Website and API, and
@@ -78,6 +81,7 @@ fn daemon(state: Value) -> FakeDaemon {
     let stored = Arc::new(Mutex::new(Stored {
         state,
         links: json!([{"id": "web", "name": "Website"}]),
+        listed: 0,
     }));
     FakeDaemon::start(move |request| {
         let mut stored = stored.lock().unwrap_or_else(PoisonError::into_inner);
@@ -96,10 +100,15 @@ fn daemon(state: Value) -> FakeDaemon {
                 "ensemblr_projects": stored.links,
             }]}}),
             Some("list_ensemblr_projects") => {
-                json!({"ok": {"type": "ensemblr_projects", "projects": [
-                    {"id": "web", "name": "Website"},
-                    {"id": "api", "name": "API"},
-                ]}})
+                stored.listed += 1;
+                let mut projects = vec![
+                    json!({"id": "web", "name": "Website"}),
+                    json!({"id": "api", "name": "API"}),
+                ];
+                if stored.listed > 1 {
+                    projects.push(json!({"id": "docs", "name": "Docs"}));
+                }
+                json!({"ok": {"type": "ensemblr_projects", "projects": projects}})
             }
             Some("set_ensemblr_projects")
                 if request["projects"]
@@ -333,4 +342,45 @@ fn a_task_whose_project_links_none_has_no_links_until_it_links_one(cx: &mut Test
         app.receive(ListFeed::Event(TaskListEvent::Changed(linked)), cx);
     });
     model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
+}
+
+#[gpui::test]
+fn a_project_added_in_ensemblr_shows_after_the_list_is_read_again(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+    assert_eq!(rows(&model, cx).len(), 2);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    // The rows stay while the new read is on its way.
+    assert_eq!(rows(&model, cx).len(), 2);
+    assert!(model.read_with(cx, |model, _| model.is_reading()));
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert_eq!(rows(&model, cx).len(), 3);
+    assert_eq!(rows(&model, cx)[2], row("docs", "Docs", false, false));
+}
+
+#[gpui::test]
+fn asking_to_read_again_while_a_read_runs_sends_one_request(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    model.update(cx, EnsemblrLinksModel::read_listed);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert_eq!(fake.requests("list_ensemblr_projects").len(), 2);
+}
+
+#[gpui::test]
+fn reading_again_while_ensemblr_isnt_running_asks_nothing(cx: &mut TestAppContext) {
+    let fake = daemon(json!({"kind": "not_running"}));
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+
+    assert_eq!(fake.requests("list_ensemblr_projects").len(), 0);
 }

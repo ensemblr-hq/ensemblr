@@ -237,7 +237,7 @@ fn the_picker_offers_none_then_the_unarchived_tasks_most_recent_first() {
             BridgeChoice {
                 task: None,
                 label: NONE.get().to_owned(),
-                detail: "Concierge takes no messages from Ensemblr's agents".to_owned(),
+                detail: "Turns off only the fallback for messages no Task takes".to_owned(),
             },
             BridgeChoice {
                 task: Some(id(2)),

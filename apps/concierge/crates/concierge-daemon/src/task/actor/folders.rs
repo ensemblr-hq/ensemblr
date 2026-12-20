@@ -474,7 +474,9 @@ fn narrowing(
 
 /// What another Machine's change from `was` to `now` widened, given that it
 /// narrowed nothing: a higher Access level, Grants switched on, a Folder
-/// made read and write, and a move into a Project from none.
+/// made read and write, a move into a Project from none, and a linked
+/// Ensemblr Project the Task didn't reach before, which a Harness started
+/// earlier can't steer (ADR 0083).
 fn widenings(was: &Task, now: &Task, project: Option<&Project>) -> Vec<WaitingChange> {
     let mut widened = Vec::new();
     let (before, after) = (was.access(), now.access());
@@ -502,6 +504,15 @@ fn widenings(was: &Task, now: &Task, project: Option<&Project>) -> Vec<WaitingCh
         && let Some(project) = now.project()
     {
         widened.push(WaitingChange::Project { project });
+    }
+    let shared = project.map_or(&[][..], Project::ensemblr_projects);
+    if now.own_ensemblr_projects().iter().any(|added| {
+        !was.own_ensemblr_projects()
+            .iter()
+            .chain(shared)
+            .any(|reached| reached.id() == added.id())
+    }) {
+        widened.push(WaitingChange::Connectors);
     }
     widened
 }
@@ -532,8 +543,8 @@ fn refuse_writing(
 #[cfg(test)]
 mod tests {
     use concierge_core::{
-        Access, AccessLevel, AccessLevelChange, ApprovalMode, Folder, FolderMode, Grant, ProjectId,
-        SessionId, Task, TaskId,
+        Access, AccessLevel, AccessLevelChange, ApprovalMode, EnsemblrProject, Folder, FolderMode,
+        Grant, ProjectId, SessionId, Task, TaskId,
     };
     use concierge_protocol::WaitingChange;
     use uuid::Uuid;
@@ -547,6 +558,30 @@ mod tests {
             Access::new(level),
             ApprovalMode::Auto,
         )
+    }
+
+    fn linked(id: &str) -> EnsemblrProject {
+        EnsemblrProject::new(id, id).unwrap()
+    }
+
+    #[test]
+    fn a_link_added_elsewhere_waits_for_the_turn_like_one_added_here() {
+        let was = task(AccessLevel::HomeAccess).with_ensemblr_projects(vec![linked("web")]);
+        let now = was
+            .clone()
+            .with_ensemblr_projects(vec![linked("web"), linked("api")]);
+
+        assert_eq!(widenings(&was, &now, None), vec![WaitingChange::Connectors]);
+    }
+
+    #[test]
+    fn a_link_the_task_already_reached_widens_nothing() {
+        let was = task(AccessLevel::HomeAccess).with_ensemblr_projects(vec![linked("web")]);
+        let reordered = was.clone().with_ensemblr_projects(vec![linked("web")]);
+        let narrower = was.clone().with_ensemblr_projects(Vec::new());
+
+        assert_eq!(widenings(&was, &reordered, None), Vec::new());
+        assert_eq!(widenings(&was, &narrower, None), Vec::new());
     }
 
     #[test]

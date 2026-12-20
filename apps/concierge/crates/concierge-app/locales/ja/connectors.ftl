@@ -144,16 +144,16 @@ connectors-ensemblr-warning = このコンピューター上の Ensemblr のエ�
 connectors-ensemblr-bridge-label = Ensemblr からのメッセージの送り先
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Ensemblr のエージェントからのメッセージは、このタスクが空くまで待機し、空いたら次のターンを開始します。
+connectors-ensemblr-bridge-hint = Ensemblr のエージェントからのメッセージは、そのエージェントのセッションツリーを開始した、または最後に操作したタスクに届きます。Bridge タスクは残りのメッセージだけを、空いているときに受け取り、次のターンを開始します。
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge はメッセージを受け取りません。書き込もうとした Ensemblr のエージェントには、受信先がないことが伝えられます。
+connectors-ensemblr-no-bridge-hint = Ensemblr のエージェントからのメッセージは、そのエージェントのセッションツリーを開始した、または最後に操作したタスクに届きます。Bridge タスクがない場合、誰も受け取らないメッセージは通知として Ensemblr に保存されます。
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = なし
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge は Ensemblr のエージェントからのメッセージを受け取りません
+connectors-ensemblr-none-detail = どのタスクも受け取らないメッセージの受け皿だけをオフにします
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = ここに表示されないタスク
@@ -251,6 +251,9 @@ connectors-links-couldnt-read = Ensemblr のプロジェクトを読み込めま
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = 再試行
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = Ensemblr のプロジェクトを更新
 
 # Starts the notice when a change was refused.
 connectors-links-refused = リンクした Ensemblr プロジェクトを変更できませんでした

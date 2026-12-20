@@ -19,9 +19,12 @@ use crate::wire;
 pub struct EnsemblrBridge {
     /// Whether Ensemblr can be reached.
     pub state: EnsemblrState,
-    /// The Bridge Task, or `None`: then Concierge takes no messages, and
-    /// an agent that writes to it is told nobody is listening. This
-    /// Machine's alone; it never syncs.
+    /// The Bridge Task, or `None`. A message from an Ensemblr agent goes to
+    /// the Task that started or last steered the agent's Session tree
+    /// (ADR 0253); the Bridge Task only takes the messages no such Task
+    /// takes. With `None` that fallback is off, and a message nobody takes
+    /// is saved in Ensemblr as a notification (ADR 0252). This Machine's
+    /// alone; it never syncs.
     #[serde(default, with = "wire::optional_id")]
     pub task: Option<TaskId>,
 }

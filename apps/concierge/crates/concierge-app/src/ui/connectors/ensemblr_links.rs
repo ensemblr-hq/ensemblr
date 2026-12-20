@@ -9,6 +9,7 @@
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -24,8 +25,8 @@ use gpui_component::{
 };
 
 use crate::model::connectors::ensemblr::links::{
-    FROM_PROJECT, FROM_PROJECT_NOTE, LOADING, LinkRow, NO_MATCH, NO_PROJECTS, NOT_HERE, SEARCH,
-    TRY_AGAIN, UNLINK, more_line, suggestions,
+    FROM_PROJECT, FROM_PROJECT_NOTE, LOADING, LinkRow, NO_MATCH, NO_PROJECTS, NOT_HERE, REFRESH,
+    SEARCH, TRY_AGAIN, UNLINK, more_line, suggestions,
 };
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Listing, Owner};
 use crate::ui::settings::parts::{alert, note};
@@ -163,17 +164,26 @@ impl LinkField {
                 cx,
             )
         });
+        let refresh = refresh_button(&self.links, cx);
         v_flex()
             .gap_2()
-            // Nothing left to find: every Project is linked.
-            .when(!none, |column| {
-                column.child(
-                    Input::new(&self.search)
-                        .cleanable(true)
-                        .disabled(locked)
-                        .prefix(Icon::new(IconName::Search).small()),
-                )
-            })
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    // Nothing left to find: every Project is linked.
+                    .when(!none, |row| {
+                        row.child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&self.search)
+                                    .cleanable(true)
+                                    .disabled(locked)
+                                    .prefix(Icon::new(IconName::Search).small()),
+                            ),
+                        )
+                    })
+                    .child(refresh),
+            )
             .children(list)
             .children(under)
             .into_any_element()
@@ -220,6 +230,24 @@ impl Render for LinkField {
             .children(status)
             .into_any_element()
     }
+}
+
+/// The button that reads this computer's Ensemblr Projects again, its icon
+/// turning while the read is on its way.
+fn refresh_button(model: &Entity<EnsemblrLinksModel>, cx: &App) -> Refresh {
+    let reading = model.read(cx).is_reading();
+    let model = model.downgrade();
+    Refresh::new("ensemblr-projects-refresh", reading)
+        .map(|button| {
+            button
+                .ghost()
+                .dense()
+                .accessibility_label(REFRESH)
+                .tip(REFRESH)
+        })
+        .on_click(move |_, _, cx| {
+            let _gone = model.update(cx, EnsemblrLinksModel::refresh_listed);
+        })
 }
 
 /// One link: its name, that this computer lacks it, and its remove
@@ -318,8 +346,8 @@ fn offer(
 }
 
 /// What the field says about this computer's Ensemblr Projects while
-/// Ensemblr runs: that they are on their way, that there are none, or
-/// that they couldn't be read, with Try again.
+/// Ensemblr runs: that they are on their way, that there are none, with
+/// Refresh, or that they couldn't be read, with Try again.
 fn listing_line(
     model: &Entity<EnsemblrLinksModel>,
     listing: &Listing,
@@ -328,7 +356,13 @@ fn listing_line(
 ) -> Option<AnyElement> {
     match listing {
         Listing::Reading => Some(note(LOADING, cx).into_any_element()),
-        Listing::Read if empty => Some(note(NO_PROJECTS, cx).into_any_element()),
+        Listing::Read if empty => Some(
+            h_flex()
+                .gap_3()
+                .child(note(NO_PROJECTS, cx).flex_1().min_w_0())
+                .child(refresh_button(model, cx))
+                .into_any_element(),
+        ),
         Listing::Failed(why) => {
             let model = model.downgrade();
             Some(

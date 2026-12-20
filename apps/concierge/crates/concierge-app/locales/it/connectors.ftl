@@ -146,16 +146,16 @@ connectors-ensemblr-warning = Avvia e guida gli agenti di Ensemblr su questo com
 connectors-ensemblr-bridge-label = Destinazione dei messaggi di Ensemblr
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Il messaggio di un agente Ensemblr attende che l’attività sia libera, poi avvia il turno successivo.
+connectors-ensemblr-bridge-hint = I messaggi degli agenti Ensemblr vanno all’attività che ha avviato o guidato per ultima l’albero di sessioni dell’agente. L’attività Bridge riceve solo il resto, quando è libera, e avvia il turno successivo.
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge non riceve messaggi. Agli agenti Ensemblr che scrivono viene segnalato che nessuno è in ascolto.
+connectors-ensemblr-no-bridge-hint = I messaggi degli agenti Ensemblr vanno all’attività che ha avviato o guidato per ultima l’albero di sessioni dell’agente. Senza un’attività Bridge, un messaggio che nessuno riceve viene salvato in Ensemblr come notifica.
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = Nessuna
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge non riceve messaggi dagli agenti Ensemblr
+connectors-ensemblr-none-detail = Disattiva solo l’alternativa per i messaggi che nessuna attività riceve
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = Un’attività fuori dall’elenco
@@ -255,6 +255,9 @@ connectors-links-couldnt-read = Impossibile leggere i progetti Ensemblr
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = Riprova
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = Aggiorna i progetti Ensemblr
 
 # Starts the notice when a change was refused.
 connectors-links-refused = Impossibile modificare i progetti Ensemblr collegati

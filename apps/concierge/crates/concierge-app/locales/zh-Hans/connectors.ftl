@@ -144,16 +144,16 @@ connectors-ensemblr-warning = 在本机启动和操控 Ensemblr 智能体，这�
 connectors-ensemblr-bridge-label = 将 Ensemblr 消息发送到
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Ensemblr 智能体发来的消息会等待此任务空闲，并启动下一轮。
+connectors-ensemblr-bridge-hint = Ensemblr 智能体的消息会发给启动过或最近操控过该智能体会话树的任务。Bridge 任务只接收其余的消息，在空闲时接收，并启动下一轮。
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge 不接收消息。发送消息的 Ensemblr 智能体会收到无人接收的通知。
+connectors-ensemblr-no-bridge-hint = Ensemblr 智能体的消息会发给启动过或最近操控过该智能体会话树的任务。没有 Bridge 任务时，无人接收的消息会作为通知保存在 Ensemblr 中。
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = 无
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge 不接收 Ensemblr 智能体的消息
+connectors-ensemblr-none-detail = 只关闭对无人接收消息的兜底
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = 未列出的任务
@@ -252,6 +252,9 @@ connectors-links-couldnt-read = 无法读取 Ensemblr 项目
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = 重试
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = 刷新 Ensemblr 项目
 
 # Starts the notice when a change was refused.
 connectors-links-refused = 无法更改关联的 Ensemblr 项目

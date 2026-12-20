@@ -40,6 +40,9 @@ pub(crate) const COULDNT_READ: Msg = msg("connectors-links-couldnt-read");
 /// The button that reads Ensemblr's Projects again.
 pub(crate) const TRY_AGAIN: Msg = msg("connectors-links-try-again");
 
+/// The tip of the button that reads Ensemblr's Projects again.
+pub(crate) const REFRESH: Msg = msg("connectors-links-refresh");
+
 /// What a refused change starts with.
 pub(crate) const REFUSED: Msg = msg("connectors-links-refused");
 
