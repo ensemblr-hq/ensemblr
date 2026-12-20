@@ -67,8 +67,22 @@ pub(crate) async fn issue(
         }
         Err(error) => return Err(error),
     };
+    if cache::tables(shared, account)?.projects.is_empty() {
+        super::sync::refresh(shared, account, true).await?;
+    }
     if !projects(shared, account, organization)?.contains(&task.project_id) {
         return Err(problem::shared_failure(TrackerProblem::NotFound));
     }
     Ok(task.id)
+}
+
+/// Reads metadata confined to `organization` for `account` in `shared` before truncation.
+/// # Errors
+/// Returns metadata failures or refuses an unknown organization.
+pub(crate) async fn metadata(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    organization: &str,
+) -> Result<super::super::tracker::IssueMetadata, Failure> {
+    super::port::metadata_scoped(shared, account, false, Some(organization)).await
 }

@@ -100,7 +100,7 @@ impl Default for Port {
 #[derive(Debug, Default)]
 struct Cache {
     /// The callers that listed issues.
-    listed: HashSet<String>,
+    listed: HashSet<(String, String, Option<String>)>,
     /// The accounts each team was seen in: the user's identities may share
     /// one (ADR 0111 refuses to guess between them).
     teams: HashMap<String, BTreeSet<String>>,
@@ -349,7 +349,13 @@ pub(super) async fn list_issues(
             Err(problem) => return trouble(problem, origin),
         }
     }
-    lock(&port.cache).listed.insert(caller(origin));
+    for account in &accounts {
+        lock(&port.cache).listed.insert((
+            caller(origin),
+            account.clone(),
+            organization.map(str::to_owned),
+        ));
+    }
     let rows = issues
         .into_iter()
         .map(|issue| {
@@ -522,58 +528,42 @@ pub(super) async fn create_issue(
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
     let metadata = origin.spelling.tool("linear_get_metadata");
-    let (listed, team_accounts) = {
-        let cache = lock(&port.cache);
-        (
-            cache.listed.contains(&caller(origin)),
-            cache
-                .teams
-                .get(&args.team_id)
-                .map(|seen| {
-                    seen.iter()
-                        .filter(|account| connected.contains(account))
-                        .cloned()
-                        .collect::<BTreeSet<_>>()
-                })
-                .filter(|accounts| !accounts.is_empty()),
-        )
-    };
-    if !listed {
+    if !connected.iter().any(|account| {
+        lock(&port.cache).listed.contains(&(
+            caller(origin),
+            account.clone(),
+            organization.map(str::to_owned),
+        ))
+    }) {
         return refused(format!(
             "Search for the issue first with `{}`: a duplicate can't be deleted from here.",
             origin.spelling.tool("linear_list_issues")
         ));
     }
-    let Some(accounts) = team_accounts else {
+    let account = match creation_account(port, &connected, args, &metadata) {
+        Ok(account) => account,
+        Err(reply) => return reply,
+    };
+    if !lock(&port.cache).listed.contains(&(
+        caller(origin),
+        account.clone(),
+        organization.map(str::to_owned),
+    )) {
         return refused(format!(
-            "Ensemblr doesn't know the team `{}`. Read the teams with `{metadata}` and use one \
-             of their ids.",
-            args.team_id
+            "Search for the issue first with `{}`: a duplicate can't be deleted from here.",
+            origin.spelling.tool("linear_list_issues")
         ));
+    }
+    let current = match backend.metadata(shared, &account).await {
+        Ok(metadata) => metadata,
+        Err(problem) => return trouble(problem, origin),
     };
-    let account = match (&args.account_id, accounts.len()) {
-        (Some(named), _) if accounts.contains(named) => named.clone(),
-        (Some(_), _) => {
-            let known = accounts.into_iter().collect::<Vec<_>>().join("`, `");
-            return refused(format!(
-                "The team `{}` is in the account `{known}`, not the one named. Leave \
-                 `accountId` out, or name that one.",
-                args.team_id
-            ));
-        }
-        (None, 1) => accounts.into_iter().next().unwrap_or_default(),
-        (None, _) => {
-            return refused(format!(
-                "The team `{}` is in more than one connected account. Name the `accountId` \
-                 to use.",
-                args.team_id
-            ));
-        }
-    };
+    port.seen_metadata(&account, &current);
     let state = args.state_id.as_ref().map(|state| {
-        lock(&port.cache)
+        current
             .states
-            .get(&(account.clone(), state.clone()))
+            .iter()
+            .find(|known| &known.id == state)
             .cloned()
     });
     match state {
@@ -671,19 +661,18 @@ async fn state_refusal(
     state: &str,
     origin: &Origin,
 ) -> Option<Value> {
-    let cached = || {
-        lock(&port.cache)
-            .states
-            .get(&(account.to_owned(), state.to_owned()))
-            .cloned()
-    };
-    let mut known = cached();
-    if known.is_none() {
-        if let Ok(metadata) = backend.metadata(shared, account).await {
+    let known = match backend.metadata(shared, account).await {
+        Ok(metadata) => {
+            let known = metadata
+                .states
+                .iter()
+                .find(|known| known.id == state)
+                .cloned();
             port.seen_metadata(account, &metadata);
+            known
         }
-        known = cached();
-    }
+        Err(problem) => return Some(trouble(problem, origin)),
+    };
     let metadata = origin.spelling.tool("linear_get_metadata");
     let Some(known) = known.filter(|known| {
         known.team_id == issue.team_id
@@ -781,3 +770,56 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
 /// The in-memory double the tests put behind the port.
 #[cfg(test)]
 pub(crate) mod double;
+
+/// Selects the account owning `args`' team from `connected` and `port`'s metadata cache.
+/// `metadata` names the tool to consult when selection fails.
+/// # Errors
+/// Returns a control refusal for an unknown or ambiguous team or account.
+fn creation_account(
+    port: &Port,
+    connected: &[String],
+    args: &LinearCreateIssue,
+    metadata: &str,
+) -> Result<String, Value> {
+    let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
+    let team_accounts = {
+        let cache = lock(&port.cache);
+        cache
+            .teams
+            .get(&args.team_id)
+            .map(|seen| {
+                seen.iter()
+                    .filter(|account| connected.contains(account))
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+            })
+            .filter(|accounts| !accounts.is_empty())
+    };
+    let Some(accounts) = team_accounts else {
+        return Err(refused(format!(
+            "Ensemblr doesn't know the team `{}`. Read the teams with `{metadata}` and use one \
+             of their ids.",
+            args.team_id
+        )));
+    };
+    let account = match (&args.account_id, accounts.len()) {
+        (Some(named), _) if accounts.contains(named) => named.clone(),
+        (Some(_), _) => {
+            let known = accounts.into_iter().collect::<Vec<_>>().join("`, `");
+            return Err(refused(format!(
+                "The team `{}` is in the account `{known}`, not the one named. Leave \
+                 `accountId` out, or name that one.",
+                args.team_id
+            )));
+        }
+        (None, 1) => accounts.into_iter().next().unwrap_or_default(),
+        (None, _) => {
+            return Err(refused(format!(
+                "The team `{}` is in more than one connected account. Name the `accountId` \
+                 to use.",
+                args.team_id
+            )));
+        }
+    };
+    Ok(account)
+}

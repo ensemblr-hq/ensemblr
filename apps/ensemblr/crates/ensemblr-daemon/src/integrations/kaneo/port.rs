@@ -12,10 +12,35 @@ pub(super) async fn metadata(
     id: KaneoAccountId,
     force: bool,
 ) -> Result<super::super::tracker::IssueMetadata, Failure> {
-    if force || cache::tables(shared, id)?.projects.is_empty() {
+    metadata_scoped(shared, id, force, None).await
+}
+/// Reads metadata for `id` in `shared`, filtering `organization` before applying limits.
+/// `force` requests fresh tables; returns wire and control metadata.
+/// # Errors
+/// Returns sync failures or refuses an unknown organization.
+pub(super) async fn metadata_scoped(
+    shared: &Arc<Shared>,
+    id: KaneoAccountId,
+    force: bool,
+    organization: Option<&str>,
+) -> Result<super::super::tracker::IssueMetadata, Failure> {
+    let cached = cache::tables(shared, id)?;
+    if force
+        || cached.projects.is_empty()
+        || organization.is_some_and(|org| {
+            !cached.organization_users.contains_key(org)
+                || !cached.organization_labels.contains_key(org)
+        })
+    {
         sync::refresh(shared, id, true).await?;
     }
     let tables = cache::tables(shared, id)?;
+    let tables = if let Some(organization) = organization {
+        let ids = super::control::projects(shared, id, organization)?;
+        scoped_tables(tables, &ids, organization)
+    } else {
+        tables
+    };
     let account = accounts::get(shared, id)?;
     let containers = containers(&tables);
     let control = crate::control::ops::workspace::linear::Metadata {
@@ -100,6 +125,12 @@ pub(super) async fn create(
     new: &NewIssue,
 ) -> Result<Issue, Failure> {
     let tables = cache::tables(shared, account)?;
+    validate_choices(
+        &tables,
+        &new.team_id,
+        new.assignee_id.as_deref(),
+        &new.label_ids,
+    )?;
     let status = new
         .state_id
         .as_ref()
@@ -137,6 +168,12 @@ pub(super) async fn update(
 ) -> Result<Issue, Failure> {
     let task = reads::task(shared, account, id).await?;
     let tables = cache::tables(shared, account)?;
+    validate_choices(
+        &tables,
+        &task.project_id,
+        change.assignee_id.as_deref(),
+        &[],
+    )?;
     let mut fields = serde_json::Map::new();
     if let Some(state) = &change.state_id {
         let column = tables
@@ -210,4 +247,69 @@ fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
             }
         })
         .collect::<Vec<_>>()
+}
+
+/// Validates `assignee` and `labels` against the organization owning `project` in `tables`.
+/// Returns unit when every supplied choice belongs to the selected organization.
+/// # Errors
+/// Refuses unknown projects, foreign assignees and foreign labels before any write.
+fn validate_choices(
+    tables: &cache::Tables,
+    project: &str,
+    assignee: Option<&str>,
+    labels: &[String],
+) -> Result<(), Failure> {
+    let organization = &tables
+        .projects
+        .iter()
+        .find(|p| p.id == project)
+        .ok_or(Failure::Unsupported)?
+        .workspace_id;
+    if assignee.filter(|id| !id.is_empty()).is_some_and(|id| {
+        !tables
+            .organization_users
+            .get(organization)
+            .is_some_and(|users| users.iter().any(|u| u.id == id))
+    }) || labels.iter().any(|id| {
+        !tables
+            .organization_labels
+            .get(organization)
+            .is_some_and(|labels| labels.iter().any(|l| &l.id == id))
+    }) {
+        return Err(Failure::Unsupported);
+    }
+    Ok(())
+}
+
+/// Selects `organization`'s members, labels and `ids` projects from `tables`, returning confined tables.
+fn scoped_tables(
+    tables: cache::Tables,
+    ids: &std::collections::HashSet<String>,
+    organization: &str,
+) -> cache::Tables {
+    cache::Tables {
+        projects: tables
+            .projects
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .cloned()
+            .collect(),
+        columns: tables
+            .columns
+            .iter()
+            .filter(|c| ids.contains(&c.project_id))
+            .cloned()
+            .collect(),
+        users: tables
+            .organization_users
+            .get(organization)
+            .cloned()
+            .unwrap_or_default(),
+        labels: tables
+            .organization_labels
+            .get(organization)
+            .cloned()
+            .unwrap_or_default(),
+        ..tables
+    }
 }

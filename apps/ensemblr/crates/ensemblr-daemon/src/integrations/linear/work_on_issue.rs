@@ -63,6 +63,9 @@ pub(super) async fn open(
 /// Reuses its live
 /// Workspace, or makes one in the Project selected by `work_dir` or the issue's
 /// team. Returns the Workspace id and whether it was just created.
+///
+/// # Errors
+/// Returns invalid identifiers, lookup refusals, or Workspace creation failures.
 async fn resolve(
     shared: &Arc<Shared>,
     identifier: &str,

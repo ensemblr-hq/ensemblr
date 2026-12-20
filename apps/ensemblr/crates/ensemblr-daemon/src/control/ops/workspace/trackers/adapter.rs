@@ -102,6 +102,9 @@ impl Backend {
         };
         result
             .and_then(|r| {
+                if !r.notices.is_empty() {
+                    return Err(Failure::Unsupported);
+                }
                 let projects = self
                     .projects(shared, account)
                     .map_err(|_| Failure::Unsupported)?;
@@ -195,6 +198,15 @@ impl Backend {
         shared: &Arc<Shared>,
         account: &str,
     ) -> Result<Metadata, Trouble> {
+        if let (TrackerAccountRef::Kaneo(id), Some(organization)) =
+            (self.account(shared, account)?, self.2.as_deref())
+            && self.projects(shared, account)?.is_some()
+        {
+            return crate::integrations::kaneo::control::metadata(shared, id, organization)
+                .await
+                .map(|m| m.control)
+                .map_err(|failure| trouble(&failure));
+        }
         self.0
             .metadata(shared, self.account(shared, account)?, false)
             .await

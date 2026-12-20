@@ -288,7 +288,9 @@ async fn control_writes_refuse_final_and_archived_columns() {
         assert!(
             fake.requests()[before..]
                 .iter()
-                .all(|request| !request.starts_with("PUT ") && !request.starts_with("POST "))
+                .all(|request| !request.starts_with("PUT ")
+                    && !request.starts_with("POST ")
+                    && !request.starts_with("PATCH "))
         );
     }
 }
@@ -314,6 +316,16 @@ async fn control_organization_prevents_cross_organization_reads_and_creates() {
     ]));
     fake.set("/column/foreign", json!([{"id":"foreign-todo","projectId":"foreign","name":"To do","slug":"to-do","position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"}]));
     fake.set("/task/foreign-issue", json!({"id":"foreign-issue","projectId":"foreign","number":1,"title":"Foreign","status":"to-do","priority":"high","createdAt":"x"}));
+    fake.set(
+        "/workspace/org/members",
+        json!([{"id":"own-user","name":"Own","email":"own@example.test","role":"member"}]),
+    );
+    fake.set("/workspace/other/members", json!([{"id":"foreign-user","name":"Foreign","email":"foreign@example.test","role":"member"}]));
+    fake.set(
+        "/label/workspace/org",
+        json!([{"id":"own-label","name":"Own","color":"red","createdAt":"x","updatedAt":"x"}]),
+    );
+    fake.set("/label/workspace/other", json!([{"id":"foreign-label","name":"Foreign","color":"red","createdAt":"x","updatedAt":"x"}]));
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     connect(shared, &fake).await;
@@ -336,7 +348,31 @@ async fn control_organization_prevents_cross_organization_reads_and_creates() {
             .unwrap()["status"],
         "ok"
     );
+    let metadata = call(Op::KaneoGetMetadata, json!({"organization":"org"}))
+        .await
+        .unwrap();
+    assert!(!metadata.to_string().contains("foreign-user"));
+    assert!(!metadata.to_string().contains("foreign-label"));
     let before = fake.requests().len();
+    assert_ne!(call(Op::KaneoCreateIssue, json!({"organization":"other", "teamId":"foreign", "title":"must list this organization"})).await.unwrap()["status"], "ok");
+    for input in [
+        json!({"organization":"org", "teamId":"project", "title":"foreign assignee", "assigneeId":"foreign-user"}),
+        json!({"organization":"org", "teamId":"project", "title":"foreign label", "labelIds":["foreign-label"]}),
+    ] {
+        assert_ne!(
+            call(Op::KaneoCreateIssue, input).await.unwrap()["status"],
+            "ok"
+        );
+    }
+    assert_ne!(
+        call(
+            Op::KaneoUpdateIssue,
+            json!({"organization":"org", "issueId":"issue", "assigneeId":"foreign-user"})
+        )
+        .await
+        .unwrap()["status"],
+        "ok"
+    );
     assert_eq!(
         call(
             Op::KaneoGetIssue,
@@ -358,6 +394,121 @@ async fn control_organization_prevents_cross_organization_reads_and_creates() {
     assert!(
         fake.requests()[before..]
             .iter()
-            .all(|request| !request.starts_with("PUT ") && !request.starts_with("POST "))
+            .all(|request| !request.starts_with("PUT ")
+                && !request.starts_with("POST ")
+                && !request.starts_with("PATCH "))
+    );
+}
+
+/// Verifies a first control detail read warms metadata before checking its organization.
+#[tokio::test]
+async fn control_cold_issue_read_resolves_its_organization() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    assert_eq!(
+        control::issue(&fixture.shared, account, "org", "issue")
+            .await
+            .unwrap(),
+        "issue"
+    );
+}
+
+/// Verifies a state cached as open cannot be written after metadata marks it final.
+#[tokio::test]
+async fn control_cached_open_state_is_revalidated_after_sync() {
+    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_core::modes::SessionModes;
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    let origin = fixture.root(SessionModes::OFF);
+    let call = |op, input| {
+        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
+            panic!("workspace operation");
+        };
+        crate::control::ops::workspace::run(shared, &origin, parsed)
+    };
+    assert_eq!(
+        call(Op::KaneoGetMetadata, json!({"organization":"org"}))
+            .await
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        call(Op::KaneoListIssues, json!({"organization":"org"}))
+            .await
+            .unwrap()["status"],
+        "ok"
+    );
+    fake.set("/column/project", json!([{"id":"todo","projectId":"project","name":"To do","slug":"to-do","position":0,"isFinal":true,"createdAt":"x","updatedAt":"x"}]));
+    sync::refresh(shared, account, true).await.unwrap();
+    let before = fake.requests().len();
+    for (op, input) in [
+        (
+            Op::KaneoCreateIssue,
+            json!({"organization":"org", "teamId":"project", "title":"no", "stateId":"todo"}),
+        ),
+        (
+            Op::KaneoUpdateIssue,
+            json!({"organization":"org", "issueId":"issue", "title":"no", "stateId":"todo"}),
+        ),
+    ] {
+        assert_ne!(call(op, input).await.unwrap()["status"], "ok");
+    }
+    assert!(
+        fake.requests()[before..]
+            .iter()
+            .all(|request| request.starts_with("GET "))
+    );
+}
+
+/// Verifies a failed list never grants permission to create in its organization.
+#[tokio::test]
+async fn control_failed_list_does_not_authorize_creation() {
+    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_core::modes::SessionModes;
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    connect(shared, &fake).await;
+    let origin = fixture.root(SessionModes::OFF);
+    let call = |op, input| {
+        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
+            panic!("workspace operation");
+        };
+        crate::control::ops::workspace::run(shared, &origin, parsed)
+    };
+    assert_eq!(
+        call(Op::KaneoGetMetadata, json!({"organization":"org"}))
+            .await
+            .unwrap()["status"],
+        "ok"
+    );
+    fake.set("/project", json!({"broken":"response"}));
+    assert_ne!(
+        call(
+            Op::KaneoListIssues,
+            json!({"organization":"org", "refresh":true})
+        )
+        .await
+        .unwrap()["status"],
+        "ok"
+    );
+    let before = fake.requests().len();
+    assert_ne!(
+        call(
+            Op::KaneoCreateIssue,
+            json!({"organization":"org", "teamId":"project", "title":"no"})
+        )
+        .await
+        .unwrap()["status"],
+        "ok"
+    );
+    assert!(
+        fake.requests()[before..]
+            .iter()
+            .all(|request| request.starts_with("GET "))
     );
 }

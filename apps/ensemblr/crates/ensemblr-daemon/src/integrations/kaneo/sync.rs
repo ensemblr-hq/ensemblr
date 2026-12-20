@@ -146,28 +146,32 @@ async fn metadata_steps(
     let account = accounts::get(shared, id)?;
     while let Some(organization) = account.organizations.get(p.organization) {
         if !p.members_ready {
-            tables.users.extend(
-                call::request::<Vec<_>>(
-                    shared,
-                    id,
-                    "GET",
-                    &format!("/workspace/{}/members", call::segment(&organization.id)),
-                    None,
-                )
-                .await?,
-            );
-            p.members_ready = true;
-        }
-        tables.labels.extend(
-            call::request::<Vec<_>>(
+            let members = call::request::<Vec<ensemblr_kaneo::model::Member>>(
                 shared,
                 id,
                 "GET",
-                &format!("/label/workspace/{}", call::segment(&organization.id)),
+                &format!("/workspace/{}/members", call::segment(&organization.id)),
                 None,
             )
-            .await?,
-        );
+            .await?;
+            tables
+                .organization_users
+                .insert(organization.id.clone(), members.clone());
+            tables.users.extend(members);
+            p.members_ready = true;
+        }
+        let labels = call::request::<Vec<ensemblr_kaneo::model::Label>>(
+            shared,
+            id,
+            "GET",
+            &format!("/label/workspace/{}", call::segment(&organization.id)),
+            None,
+        )
+        .await?;
+        tables
+            .organization_labels
+            .insert(organization.id.clone(), labels.clone());
+        tables.labels.extend(labels);
         p.organization += 1;
         p.members_ready = false;
     }

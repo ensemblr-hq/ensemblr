@@ -186,18 +186,18 @@ impl TrackerAccounts for Implementation {
                         KaneoAccountState::Unreachable => Some(TrackerProblem::Unreachable),
                     }
                 };
-                if let Some(problem) = failure
-                    && !matches!(
-                        problem,
-                        TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
-                    )
-                {
+                if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
                         account: account.id.into(),
                         organization_name: account.address.clone(),
                         problem,
                     });
-                    continue;
+                    if !matches!(
+                        problem,
+                        TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
+                    ) {
+                        continue;
+                    }
                 }
                 let tables = cache::tables(shared, account.id)?;
                 for task in cache::tasks(shared, account.id)? {

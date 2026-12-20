@@ -35,6 +35,11 @@ impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for KaneoRequest<T> {
         let fields = fields
             .as_object()
             .ok_or_else(|| <D::Error as serde::de::Error>::custom("Expected an object."))?;
+        if fields.contains_key("projectId") {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "Use teamId for the Kaneo numbering project; projectId is unsupported.",
+            ));
+        }
         let body = serde_json::Value::Object(
             fields
                 .iter()
@@ -60,13 +65,41 @@ pub type KaneoCreateIssue = KaneoRequest<LinearCreateIssue>;
 /// Kaneo `UpdateIssue` with shared limits.
 pub type KaneoUpdateIssue = KaneoRequest<LinearUpdateIssue>;
 
+/// Adapts the shared `schema` for Kaneo descriptions and supported fields, returning an independent value.
+pub(crate) fn kaneo_schema(schema: serde_json::Value) -> serde_json::Value {
+    match schema {
+        serde_json::Value::String(text) => serde_json::Value::String(
+            text.replace("Linear", "Kaneo")
+                .replace("linear_", "kaneo_")
+                .replace("The team, from", "The numbering project, from")
+                .replace("One team's issues.", "One numbering project's issues."),
+        ),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(kaneo_schema).collect())
+        }
+        serde_json::Value::Object(fields) => serde_json::Value::Object(
+            fields
+                .into_iter()
+                .filter(|(key, _)| key != "projectId")
+                .map(|(key, value)| (key, kaneo_schema(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod kaneo_tests {
     use crate::{Op, args};
     use serde_json::json;
 
+    /// Verifies organization, schema choices and shared write limits for Kaneo calls.
     #[test]
     fn kaneo_requires_an_organization_and_reuses_write_limits() {
+        let schema = args::schema(Op::KaneoCreateIssue);
+        assert!(!schema.to_string().contains("Linear"));
+        assert!(schema["properties"].get("projectId").is_none());
+        assert!(args::parse(Op::KaneoCreateIssue, json!({"organization":"org", "teamId":"project", "title":"ok", "projectId":"ignored"})).is_err());
         assert!(args::parse(Op::KaneoGetIssue, json!({"issueId":"1"})).is_err());
         assert!(args::parse(Op::KaneoUpdateIssue, json!({"organization":"org", "issueId":"1", "title":"ok", "pullRequestUrl":"https://example.test/pr/1"})).is_err());
         for (op, input) in [
