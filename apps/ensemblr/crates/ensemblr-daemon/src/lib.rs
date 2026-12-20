@@ -38,6 +38,13 @@
 //!   keeps its parts' state: the keyring, Secret rows and Infisical
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
 //!   Backlog's Tracker issues (Builder C).
+//!
+//! The crate's `recursion_limit` is 256, not rustc's default 128: on Linux,
+//! laying out the futures that hold `ops::handle` went past 128 once the
+//! automation handlers joined it (phase 31). Boxing the router cut the depth
+//! on macOS by about 20; the limit covers Linux, where it wasn't measured.
+
+#![recursion_limit = "256"]
 
 #[cfg(target_os = "linux")]
 mod appimage_cleanup;
