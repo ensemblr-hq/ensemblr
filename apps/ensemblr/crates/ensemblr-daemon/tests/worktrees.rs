@@ -688,7 +688,6 @@ async fn a_context_that_cannot_move_keeps_the_child_folder_after_a_merge() {
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
     old_style_context(&folder);
-    // A real I/O failure, not a link: the folder can't be written to.
     let parent = world.root.join(".context/worktrees");
     fs::create_dir_all(&parent).unwrap();
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o500)).unwrap();
@@ -714,7 +713,6 @@ async fn a_linked_root_context_is_never_written_through() {
     world.merge(summary.id).await.unwrap();
 
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
-    // The child's `.context/` went to the archive folder instead (next test).
     assert!(!folder.exists());
 }
 

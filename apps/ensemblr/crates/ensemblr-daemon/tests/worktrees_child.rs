@@ -212,15 +212,6 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
         )
         .await
         .unwrap();
-    let ignored = world
-        .client
-        .ignored_paths_in(
-            world.workspace,
-            Some(child.id),
-            vec![path("ignored-in-child.txt"), path("child-only.md")],
-        )
-        .await
-        .unwrap();
     let in_root_ignored = world
         .client
         .ignored_paths(world.workspace, vec![path("ignored-in-child.txt")])
@@ -230,7 +221,6 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
     assert!(names(&in_child).contains(&"child-only.md".to_owned()));
     assert!(!names(&in_root).contains(&"child-only.md".to_owned()));
     assert_eq!(read.text.as_deref(), Some("from the child\n"));
-    assert_eq!(ignored, [path("ignored-in-child.txt")]);
     assert_eq!(in_root_ignored, []);
     world.daemon.shutdown().await;
 }
@@ -454,4 +444,31 @@ async fn the_diff_tool_reads_a_child_by_its_id_and_the_merge_tool_names_it() {
     assert!(merged["rootBranch"].as_str().is_some(), "{merged}");
     assert_eq!(merged["filesChanged"], 1);
     world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_copies_ignored_files_but_leaves_the_roots_context_alone() {
+    let fixture = Fixture::new();
+    let root = fixture.root.clone();
+    fs::write(root.join(".git/info/exclude"), ".context/\n").unwrap();
+    fs::create_dir_all(root.join(".context")).unwrap();
+    fs::write(root.join(".context/note.txt"), "the root's\n").unwrap();
+    fs::write(
+        root.join(".worktreeinclude"),
+        "secret.txt\n.context/note.txt\n",
+    )
+    .unwrap();
+    let world = world(fixture, false).await;
+
+    let (_, folder) = world.cut("feature").await;
+
+    assert_eq!(
+        fs::read_to_string(folder.join("secret.txt")).unwrap(),
+        "secret\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".context/note.txt")).unwrap(),
+        "the root's\n"
+    );
+    world.daemon.shutdown().await;
 }

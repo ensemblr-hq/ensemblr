@@ -287,7 +287,11 @@ impl Client {
         workspace: WorkspaceId,
         paths: Vec<RepoPath>,
     ) -> Result<Vec<RepoPath>, ClientError> {
-        self.ignored_paths_in(workspace, None, paths).await
+        let request = ReviewRequest::IgnoredPaths { workspace, paths };
+        match self.review(request).await? {
+            ReviewResponse::Ignored { paths } => Ok(paths),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Returns the regular files among `paths` (up to 500) in `workspace`'s root worktree.

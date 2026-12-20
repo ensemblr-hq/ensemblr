@@ -369,18 +369,14 @@ async fn directories_and_conflicts(
             })
             .await?,
         },
-        ReviewRequest::IgnoredPaths {
-            workspace,
-            paths,
-            worktree,
-        } => {
+        ReviewRequest::IgnoredPaths { workspace, paths } => {
             if paths.len() > MOST_PATHS {
                 return Err(Failure::InvalidRequest {
                     field: "paths".to_owned(),
                 });
             }
             ReviewResponse::Ignored {
-                paths: blocking_at(shared, workspace, worktree, move |repo, _, _| {
+                paths: blocking_at(shared, workspace, None, move |repo, _, _| {
                     let mut ignores = read::Ignores::new(repo)?;
                     Ok(paths
                         .into_iter()
@@ -549,7 +545,6 @@ pub(crate) fn observe(
             .last
             .retain(|(of, source), _| *of != workspace || followed.contains(source));
     }
-    // A commit doesn't change.
     let moving: Vec<DiffSource> = followed
         .into_iter()
         .filter(|source| !matches!(source, DiffSource::Commit { .. }))

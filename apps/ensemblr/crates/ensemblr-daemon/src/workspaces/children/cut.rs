@@ -26,6 +26,17 @@ struct Root {
     taken: Vec<String>,
 }
 
+/// Cuts a Child worktree named `name` from `workspace`'s root worktree and
+/// records it, run by `cut_by` when a Session cut it.
+///
+/// Refusals before git adds anything leave nothing of ours to clean. A failed
+/// add is cleaned up outside the Project's git lock, as `teardown::remove`
+/// takes that lock itself.
+///
+/// # Errors
+///
+/// A [`Failure`] when the root can't be cut from, the folder exists, git
+/// refuses or the event can't be recorded.
 pub(super) async fn cut(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -51,7 +62,6 @@ pub(super) async fn cut(
     let added = {
         let git_lock = shared.state.project_lock(root.project);
         let _git = git_lock.lock().await;
-        // Refusals before git adds anything leave nothing of ours to clean.
         prepare(&root, &folder, &branch)?;
         cli::worktree_add_child(
             &shared.config,
@@ -63,7 +73,6 @@ pub(super) async fn cut(
         .await
     };
     if added.is_err() {
-        // Outside the lock: `remove` takes the Project's git lock itself.
         teardown::remove(shared, gone(&root, &folder, &branch), true).await;
     }
     added?;
@@ -167,7 +176,7 @@ async fn copy_in(shared: &Shared, root: &Root, folder: &Path) {
                 committed,
                 ..layers
             };
-            copy_files::copy_in(shared, &checkout, folder, &copy_layers).await;
+            copy_files::copy_in_child(shared, &checkout, folder, &copy_layers).await;
         }
         Err(failure) => tracing::warn!(%failure, "couldn't read the layers for a Child worktree"),
     }

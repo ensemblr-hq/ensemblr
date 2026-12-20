@@ -124,9 +124,6 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The paths, at most 500.
         paths: Vec<RepoPath>,
-        /// The Child worktree to read instead of the root (ADR 0205, 0248).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        worktree: Option<WorktreeId>,
     },
     /// Which of the paths name regular files in the selected worktree → `existing`.
     ExistingFiles {

@@ -77,6 +77,9 @@ fn trusted_context(child: &Path, link: &Path) -> Option<PathBuf> {
 /// (`InvalidInput`), so the answer is inside the canonical worktree. The one
 /// exception is a Child worktree's own `.context`, the link the daemon made
 /// to the root's (ADR 0249): the answer is then inside the root's `.context/`.
+///
+/// Each component is made first, then looked at: a directory another Session
+/// made a moment ago is used, and a link is refused either way.
 pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Result<PathBuf> {
     let base = fs::canonicalize(worktree)?;
     let mut dir = base.clone();
@@ -85,8 +88,6 @@ pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Res
             return Err(refused(relative));
         };
         dir.push(name);
-        // Made first, then looked at: one another Session made a moment ago
-        // is used, and a link is refused either way.
         match DirBuilder::new().mode(mode).create(&dir) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {

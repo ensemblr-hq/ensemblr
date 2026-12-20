@@ -359,6 +359,9 @@ async fn read(
 }
 
 /// A file's diff, with the picture to draw for a changed image.
+///
+/// Only the worktree's side is a file to draw; a commit's is a blob. A child
+/// worktree's picture draws only when this app shares the daemon's disk.
 async fn read_diff(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
@@ -368,9 +371,8 @@ async fn read_diff(
     have: Vec<ContentHash>,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
-    // Only the worktree's side is a file to draw; a commit's is a blob. A
-    // child worktree's folder isn't the one the picture is resolved in.
-    let on_disk = worktree.is_none() && !matches!(source, DiffSource::Commit { .. });
+    let on_disk = (worktree.is_none() || client.socket().is_some())
+        && !matches!(source, DiffSource::Commit { .. });
     let diff = client
         .read_file_diff_in(workspace, worktree, source, path.clone(), have)
         .await?;
@@ -409,8 +411,14 @@ fn workspace_path_where(file: &FileRef, test: fn(&str) -> bool) -> Option<RepoPa
 
 /// A file's text in `worktree`, a Child worktree of `workspace`, or in its
 /// root worktree for `None`, with its picture and the folder its Markdown
-/// reads from. A child's file has neither picture nor mirrored images here:
-/// only the root's folder is resolved on this Machine.
+/// reads from. A child's file draws its picture only when this app shares the
+/// daemon's disk (a local socket); against a remote daemon it has neither
+/// picture nor mirrored images, as only the root's folder is resolved here.
+///
+/// A picture is drawn from where it is on this Machine: asked as a path the
+/// daemon resolves, it answers with that too. Its bytes come from the
+/// daemon's Machine, as the file it asked about: the worktree's, or the
+/// outside one.
 async fn read_file(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
@@ -418,11 +426,9 @@ async fn read_file(
     file: FileRef,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
-    let on_disk = worktree.is_none();
+    let on_disk = worktree.is_none() || client.socket().is_some();
     let markdown = workspace_path_where(&file, language::is_markdown);
     let image_path = workspace_path_where(&file, language::is_image).filter(|_| on_disk);
-    // A picture is drawn from where it is on this Machine: asked as a path
-    // the daemon resolves, it answers with that too.
     let file = match (&image_path, file) {
         (Some(path), _) => FileRef::External {
             path: PathBuf::from(path.as_str()),
@@ -433,8 +439,6 @@ async fn read_file(
         FileRef::Workspace { path } => language::is_image(path.as_str()),
         FileRef::External { path } => language::is_image(&path.to_string_lossy()),
     };
-    // The picture's bytes come from the daemon's Machine, as the file it
-    // asked about: the worktree's, or the outside one.
     let pictured = match &image_path {
         Some(path) => FileRef::Workspace { path: path.clone() },
         None => file.clone(),

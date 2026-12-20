@@ -361,7 +361,6 @@ fn every_early_review_request_reads_back_as_it_was_written() {
             ReviewRequest::IgnoredPaths {
                 workspace,
                 paths: vec![RepoPath::parse(".context/plan.md").unwrap()],
-                worktree: None,
             },
             ReviewRequest::ExistingFiles {
                 workspace,
