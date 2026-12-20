@@ -84,9 +84,9 @@ integrations-trackers-picker-create = 워크스페이스 만들기
 # Its cancel button.
 integrations-trackers-picker-cancel = 취소
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 이 저장소에 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+integrations-trackers-picker-empty = 이 저장소에 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 이 저장소에 조건에 맞는 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+integrations-trackers-picker-no-match = 이 저장소에 조건에 맞는 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 먼저 프로젝트를 여세요.
 # How many issues the picker lists.

@@ -21,7 +21,7 @@ pub(crate) fn view(view: View) -> &'static str {
         View::Workspace => tr("shell-view-workspace"),
         View::Board => tr("shell-view-board"),
         View::History => tr("shell-view-history"),
-        View::Linear => tr("shell-view-linear"),
+        View::Issues => tr("shell-view-issues"),
         View::Cutover => tr("shell-view-cutover"),
         View::Settings(_) => tr("shell-view-settings"),
         View::Onboarding => tr("shell-view-onboarding"),

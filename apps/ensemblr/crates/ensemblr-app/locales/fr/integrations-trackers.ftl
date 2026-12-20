@@ -114,9 +114,9 @@ integrations-trackers-picker-create = Créer l'espace de travail
 # Its cancel button.
 integrations-trackers-picker-cancel = Annuler
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Linear.
+integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Linear.
+integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ouvrez d'abord un projet.
 # How many issues the picker lists.

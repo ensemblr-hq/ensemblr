@@ -141,7 +141,7 @@ chat-composer-earlier-chats = 이전 채팅
 chat-composer-open-attachment = { $name } 열기
 # A folder chip's tooltip: a click shows it in the file manager.
 chat-composer-reveal-attachment = 파일 관리자에서 { $name } 보기
-# A Linear issue chip's tooltip: a click opens it in the Linear view.
+# A Linear issue chip's tooltip: a click opens it in the Issues view.
 chat-composer-open-in-linear = Linear에서 { $name } 열기
 # A GitHub issue or pull request chip's tooltip.
 chat-composer-open-in-browser = 브라우저에서 { $name } 열기

@@ -18,7 +18,8 @@ use crate::strings::onboarding as words;
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
     let shown = onboarding.app().read(cx);
-    let linear = shown.linear();
+    let linear = shown.issues();
+    let sign_in = shown.linear();
     let connected = gate(Step::Linear, report)
         || linear.info.as_ref().is_some_and(|info| {
             info.linear
@@ -30,8 +31,8 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     });
     let enabled = linear.has_client_id()
         && linear.has_secret_store()
-        && !linear.sign_in_starting
-        && linear.sign_in.is_none();
+        && !sign_in.sign_in_starting
+        && sign_in.sign_in.is_none();
     let control = if connected {
         pill(words::CONNECTED.get(), Tone::Good, cx)
     } else {

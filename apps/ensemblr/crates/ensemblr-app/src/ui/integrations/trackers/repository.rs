@@ -34,7 +34,7 @@ const AVATAR: f32 = 16.;
 pub(super) enum Target {
     /// A Backlog issue, which the Projects in its `takers` take.
     Backlog(TrackerKey),
-    /// A Linear issue the Linear view asked a Workspace for, which several
+    /// A Linear issue the Issues view asked a Workspace for, which several
     /// of `projects` take: the daemon's refusal named them.
     Linear {
         /// The account that read it.
@@ -56,7 +56,7 @@ pub(crate) struct RepositoryChoice {
 }
 
 impl RepositoryChoice {
-    /// Ends the Linear view's opening mark of the issue when the dialog goes
+    /// Ends the Issues view's opening mark of the issue when the dialog goes
     /// without a Create: Cancel, Escape or a click outside. `cx` updates the
     /// app.
     fn closed(&mut self, cx: &mut App) {
@@ -417,14 +417,14 @@ mod tests {
                 app.work_on_linear_issue(account, "ENG-1".to_owned(), handle, cx);
             });
         });
-        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
 
         let row = |n| format!("choose-repository-{}", project_id(n)).leak() as &'static str;
         crate::ui::chat::view::tests::settle(window, |cx| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.debug_bounds(row(1)).is_some()
         });
-        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
         assert!(window.debug_bounds(row(3)).is_some());
         assert!(window.debug_bounds(row(2)).is_none());
         assert_eq!(asked_linear(&fake).len(), 1, "only the first ask");
@@ -464,12 +464,12 @@ mod tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.debug_bounds(row).is_some()
         });
-        window.update(|_, cx| assert!(app.read(cx).linear().is_opening(account, "ENG-1")));
+        window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account, "ENG-1")));
 
         window.simulate_keystrokes("escape");
         crate::ui::chat::view::tests::settle(window, |cx| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            cx.update(|_, cx| !app.read(cx).linear().is_opening(account, "ENG-1"))
+            cx.update(|_, cx| !app.read(cx).issues().is_opening(account, "ENG-1"))
         });
         assert_eq!(asked_linear(&fake).len(), 1, "no second ask");
     }

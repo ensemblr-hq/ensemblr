@@ -84,9 +84,9 @@ integrations-trackers-picker-create = ワークスペースを作成
 # Its cancel button.
 integrations-trackers-picker-cancel = キャンセル
 # Its list with nothing in it.
-integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
+integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
+integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
 # How many issues the picker lists.

@@ -104,7 +104,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             ready_over(super::board::board_drag(ch, w, cx), cx)
         }),
         scene("updates-notice-linear", |ch, w, cx| {
-            ready_over(super::integrations_linear::linear_view(ch, w, cx), cx)
+            ready_over(super::issues_view::issues_view(ch, w, cx), cx)
         }),
         scene("updates-notice-conflict", |ch, w, cx| {
             ready_over(super::review::conflict(ch, w, cx), cx)

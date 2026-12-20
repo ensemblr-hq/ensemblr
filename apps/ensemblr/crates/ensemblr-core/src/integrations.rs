@@ -30,6 +30,15 @@ ensemblr_base::id! {
 
 crate::id::as_string!(LinearAccountId, InfisicalAccountId, SignInId);
 
+/// The id of a Tracker account on this Machine. It is Linear's account id
+/// until a second Tracker lands, and serializes as that id does.
+pub type IssueAccountId = LinearAccountId;
+
+/// The id of the container that numbers an issue (a Linear team). It is
+/// Linear's team id until a second Tracker lands, and serializes as that id
+/// does.
+pub type ContainerId = LinearTeamId;
+
 /// A Tracker account local to this Machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "tracker", content = "account", rename_all = "snake_case")]

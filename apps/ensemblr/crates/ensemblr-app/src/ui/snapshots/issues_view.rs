@@ -7,9 +7,9 @@
 )]
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
-    IssueState as WorkflowState, KeyringProblem, KeyringState, LinearAccountInfo,
-    LinearAccountState, LinearNamed, LinearProblem, LinearTeam,
+    AccountFailure, ContainerChoice, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
+    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearProblem,
+    NamedChoice, StateChoice,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
@@ -21,7 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::View;
-use crate::model::linear::{KnownTeam, LinearModel, LinkedIssue, OpenIssue};
+use crate::model::issues::{IssuesModel, KnownTeam, LinkedIssue, OpenIssue};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -36,11 +36,11 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
-        scene("linear-view", linear_view),
-        scene("linear-editor", linear_editor),
-        scene("linear-view-empty-issue", linear_view_empty_issue),
-        scene("linear-view-search", linear_view_search),
-        scene("linear-view-search-empty", linear_view_search_empty),
+        scene("issues-view", issues_view),
+        scene("issues-editor", issues_editor),
+        scene("issues-view-empty-issue", issues_view_empty_issue),
+        scene("issues-view-search", issues_view_search),
+        scene("issues-view-search-empty", issues_view_search_empty),
         scene("workspace-secrets-notice", workspace_secrets_notice),
         scene("integrations-linear-confirm", integrations_confirm),
         scene("workspace-linked-issue", linked_issue),
@@ -131,8 +131,8 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
 }
 
 /// Returns the distinct ID of the TSC team in `account`'s organization.
-fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::LinearTeamId {
-    ensemblr_core::integrations::LinearTeamId::new(format!("team-tsc-{}", account.url_key))
+fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::ContainerId {
+    ensemblr_core::integrations::ContainerId::new(format!("team-tsc-{}", account.url_key))
 }
 
 /// Linear's view model for the scenes: two accounts, their issues, and the
@@ -143,7 +143,7 @@ fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::LinearTe
     clippy::too_many_lines,
     reason = "the scene's data, one literal after another"
 )]
-pub(crate) fn fixture(editing: bool) -> LinearModel {
+pub(crate) fn fixture(editing: bool) -> IssuesModel {
     let acme = account(1, LinearAccountState::Connected);
     let acme_id = acme.id;
     let northstar = account(2, LinearAccountState::ReconnectRequired);
@@ -179,17 +179,17 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
         },
-        teams: vec![LinearTeam {
+        containers: vec![ContainerChoice {
             id: team_id(&acme),
             key: "TSC".to_owned(),
             name: "Desktop".to_owned(),
             states: vec![
-                WorkflowState {
+                StateChoice {
                     id: "started".to_owned(),
                     name: "In Progress".to_owned(),
                     state: Some(IssueState::Started),
                 },
-                WorkflowState {
+                StateChoice {
                     id: "completed".to_owned(),
                     name: "Done".to_owned(),
                     state: Some(IssueState::Completed),
@@ -206,13 +206,13 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
                 name: "Alex Chen".to_owned(),
             },
         ],
-        projects: vec![LinearNamed {
+        projects: vec![NamedChoice {
             id: "project".to_owned(),
             name: "Ensemblr Next".to_owned(),
         }],
         labels: Vec::new(),
     };
-    LinearModel {
+    IssuesModel {
         known_teams: [&acme, &northstar]
             .into_iter()
             .map(|account| {
@@ -243,12 +243,12 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
         open: Some(open),
         metadata: [(acme_id, metadata)].into(),
         editing,
-        ..LinearModel::default()
+        ..IssuesModel::default()
     }
 }
 
 fn main_with(
-    model: LinearModel,
+    model: IssuesModel,
     view: View,
     chrome: Chrome,
     window: &mut Window,
@@ -256,7 +256,7 @@ fn main_with(
 ) -> (AnyView, gpui::Entity<AppState>) {
     let app = cx.new(|_| crowded());
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(model, cx);
+        app.set_issues_fixture(model, cx);
         app.show(view, cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
@@ -264,43 +264,43 @@ fn main_with(
     (main.into(), app)
 }
 
-/// The Linear view with an issue open, in `chrome`, in `window` through
+/// The Issues view with an issue open, in `chrome`, in `window` through
 /// `cx`.
-pub(super) fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_with(fixture(false), View::Linear, chrome, window, cx).0
+pub(super) fn issues_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_with(fixture(false), View::Issues, chrome, window, cx).0
 }
 
 /// A search narrowing the list, with Linear's answer still on its way:
 /// Refresh's icon turns.
-fn linear_view_search(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+fn issues_view_search(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = fixture(false);
     "flake".clone_into(&mut model.search);
     model.refreshing = true;
     // Closed, so the list shows at every window size.
     model.detail = None;
     model.open = None;
-    main_with(model, View::Linear, chrome, window, cx).0
+    main_with(model, View::Issues, chrome, window, cx).0
 }
 
 /// A search nothing matches: the list says so, with the way to clear it.
-fn linear_view_search_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+fn issues_view_search_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = fixture(false);
     "billing export".clone_into(&mut model.search);
     model.detail = None;
     model.open = None;
-    main_with(model, View::Linear, chrome, window, cx).0
+    main_with(model, View::Issues, chrome, window, cx).0
 }
 
 /// An issue with no description and no comments, after a Workspace's
 /// launch reported a Secrets link no Machine Identity reads: the Issues
 /// view shows no Secrets banner.
-fn linear_view_empty_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+fn issues_view_empty_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = fixture(false);
     if let Some(detail) = model.detail.as_mut() {
         detail.description = None;
         detail.comments.clear();
     }
-    let (view, app) = main_with(model, View::Linear, chrome, window, cx);
+    let (view, app) = main_with(model, View::Issues, chrome, window, cx);
     secrets_notice(&app, cx);
     view
 }
@@ -324,17 +324,17 @@ fn secrets_notice(app: &gpui::Entity<AppState>, cx: &mut App) {
     });
 }
 
-/// Returns the editor and its immediate-change label inside the Linear view.
+/// Returns the editor and its immediate-change label inside the Issues view.
 /// `chrome`, `window` and `cx` are the scene's rendering context.
-fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+fn issues_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = fixture(true);
     let team = model
         .detail
         .as_ref()
         .and_then(|detail| detail.issue.container.as_ref())
-        .map(|team| LinearTeamId::new(team.id.clone()));
+        .map(|team| ensemblr_core::integrations::ContainerId::new(team.id.clone()));
     model.set_team(team);
-    main_with(model, View::Linear, chrome, window, cx).0
+    main_with(model, View::Issues, chrome, window, cx).0
 }
 
 fn integrations_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
@@ -343,7 +343,7 @@ fn integrations_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     let app = cx.new(|_| crowded());
     Prefs::offline(&app, cx);
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(model, cx);
+        app.set_issues_fixture(model, cx);
         app.show(View::Settings(Route::to(Pane::Integrations)), cx);
     });
     let layout = cx.new(|_| Layout::in_memory());

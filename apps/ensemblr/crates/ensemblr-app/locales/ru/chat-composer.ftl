@@ -141,7 +141,7 @@ chat-composer-earlier-chats = Прежние чаты
 chat-composer-open-attachment = Открыть { $name }
 # A folder chip's tooltip: a click shows it in the file manager.
 chat-composer-reveal-attachment = Показать { $name } в файловом менеджере
-# A Linear issue chip's tooltip: a click opens it in the Linear view.
+# A Linear issue chip's tooltip: a click opens it in the Issues view.
 chat-composer-open-in-linear = Открыть { $name } в Linear
 # A GitHub issue or pull request chip's tooltip.
 chat-composer-open-in-browser = Открыть { $name } в браузере

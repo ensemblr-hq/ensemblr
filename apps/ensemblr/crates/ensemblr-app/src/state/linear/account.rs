@@ -5,8 +5,8 @@ use ensemblr_client::ClientError;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use gpui::{AnyWindowHandle, Context};
 
-use super::upsert_account;
 use crate::state::app::AppState;
+use crate::state::issues::upsert_account;
 use crate::strings::failures;
 
 impl AppState {
@@ -36,7 +36,7 @@ impl AppState {
         };
         self.linear.sign_in_starting = true;
         self.linear.reconnect_organization = organization;
-        self.linear.failure = None;
+        self.issues.failure = None;
         let started = io.run({
             let client = client.clone();
             async move { client.linear_sign_in().await }
@@ -50,7 +50,7 @@ impl AppState {
                     let _gone = this.update(cx, |app, cx| {
                         app.linear.sign_in_starting = false;
                         app.linear.reconnect_organization = None;
-                        app.linear.failure = Some(failures::of(&error).clone());
+                        app.issues.failure = Some(failures::of(&error).clone());
                         cx.notify();
                     });
                     return;
@@ -73,12 +73,12 @@ impl AppState {
                 app.linear.reconnect_organization = None;
                 match answer {
                     Ok(account) => {
-                        app.linear.failure = None;
-                        upsert_account(&mut app.linear, account);
+                        app.issues.failure = None;
+                        upsert_account(&mut app.issues, account);
                     }
-                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                    Err(error) => app.issues.failure = Some(failures::of(&error).clone()),
                 }
-                app.refresh_linear(cx);
+                app.refresh_issues(cx);
                 cx.notify();
             });
         })
@@ -100,7 +100,7 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             if let Err(error) = asked.await.unwrap_or(Err(ClientError::Disconnected)) {
                 let _gone = this.update(cx, |app, cx| {
-                    app.linear.failure = Some(failures::of(&error).clone());
+                    app.issues.failure = Some(failures::of(&error).clone());
                     cx.notify();
                 });
             }
@@ -118,7 +118,7 @@ impl AppState {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
-        self.linear.failure = None;
+        self.issues.failure = None;
         let asked = io.run({
             let client = client.clone();
             async move { client.linear_sign_out(account).await }
@@ -128,10 +128,10 @@ impl AppState {
             let _gone = this.update(cx, |app, cx| {
                 match answer {
                     Ok(info) => {
-                        app.linear.failure = None;
-                        app.linear.set_info(info);
+                        app.issues.failure = None;
+                        app.issues.set_info(info);
                     }
-                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                    Err(error) => app.issues.failure = Some(failures::of(&error).clone()),
                 }
                 cx.notify();
             });

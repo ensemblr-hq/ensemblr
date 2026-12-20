@@ -1,4 +1,4 @@
-//! Opens Workspaces from Linear's custom script (ADR 0229) or the Linear view.
+//! Opens Workspaces from Linear's custom script (ADR 0229) or the Issues view.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -19,7 +19,7 @@ use crate::shared::Shared;
 use crate::{control, settings, workspaces};
 
 /// Opens Linear's `identifier` on `shared`, using `work_dir` as a Project hint.
-/// A request from the Linear view names its `account` and gets its result directly.
+/// A request from the Issues view names its `account` and gets its result directly.
 /// A script request also broadcasts its result and reports whether an app received it.
 pub(super) async fn open(
     shared: &Arc<Shared>,

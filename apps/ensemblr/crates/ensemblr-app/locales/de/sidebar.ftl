@@ -15,9 +15,9 @@ sidebar-filter-placeholder = Projekte und Workspaces filtern
 sidebar-board = Board
 # History.
 sidebar-history = Verlauf
-# The Issues view, while a Linear account is connected.
+# The Issues view, while a tracker account is connected.
 # Same as English.
-sidebar-linear = Linear
+sidebar-issues = Issues
 # Needs you.
 sidebar-needs-you = Wartet auf Sie
 # The pinned group's header.

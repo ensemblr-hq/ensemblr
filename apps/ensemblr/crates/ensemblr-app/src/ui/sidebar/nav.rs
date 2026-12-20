@@ -124,7 +124,7 @@ pub(super) fn top(
         })
 }
 
-/// Board, History, Linear while an account is connected, and, while any
+/// Board, History, Issues while an account is connected, and, while any
 /// waits, Needs you.
 pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let view = app.view();
@@ -151,12 +151,12 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             ShowHistory.boxed_clone(),
             cx,
         ))
-        .when(app.linear().connected(), |nav| {
+        .when(app.issues().connected(), |nav| {
             nav.child(nav_row(
-                "nav-linear",
-                Icon::default().path("icons/linear.svg"),
-                words::LINEAR.get(),
-                (view == View::Linear, live),
+                "nav-issues",
+                Icon::default().path("icons/circle-dot.svg"),
+                words::ISSUES.get(),
+                (view == View::Issues, live),
                 ShowLinear.boxed_clone(),
                 cx,
             ))

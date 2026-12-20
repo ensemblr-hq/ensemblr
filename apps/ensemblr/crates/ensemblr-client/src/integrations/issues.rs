@@ -35,7 +35,7 @@ fn detail(response: IntegrationsResponse) -> Result<IssueDetail, ClientError> {
 }
 
 impl Client {
-    /// The Linear view's list, merged across accounts.
+    /// The Issues view's list, merged across accounts.
     ///
     /// # Errors
     ///

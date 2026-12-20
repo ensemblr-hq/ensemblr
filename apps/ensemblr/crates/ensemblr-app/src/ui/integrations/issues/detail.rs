@@ -4,7 +4,7 @@
 //! foot writes what changed.
 
 use ensemblr_client::integrations::{IssueDetail, IssuePatch};
-use ensemblr_core::integrations::LinearAccountId;
+use ensemblr_core::integrations::IssueAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -21,17 +21,17 @@ use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
-    EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title, tag,
+    EditorFields, IssuesView, READING, description_of, labelled, pickers, quiet, section_title, tag,
 };
 use crate::model::issue_mark::{of_issue, state_label};
-use crate::model::linear::LinearModel;
+use crate::model::issues::IssuesModel;
 use crate::strings::integrations::linear as words;
 use crate::strings::integrations::trackers;
 
 /// How tall the description's editor starts: it edits at reading length.
 const DESCRIPTION_EDITOR: f32 = 220.;
 
-impl LinearView {
+impl IssuesView {
     /// The reading pane: the issue in `model`, its description and comments;
     /// while editing, the title and description are fields in place, made in
     /// `window` through `cx`. Returns the pane.
@@ -42,7 +42,7 @@ impl LinearView {
     /// issue reads in the answers' column, centred in a wide pane.
     pub(super) fn detail(
         &mut self,
-        model: &LinearModel,
+        model: &IssuesModel,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -182,12 +182,12 @@ impl LinearView {
     /// issue, New Workspace otherwise.
     pub(super) fn workspace_button(
         &self,
-        account: LinearAccountId,
+        account: IssueAccountId,
         identifier: &str,
         cx: &App,
     ) -> (&'static str, bool) {
         let app = self.app.read(cx);
-        if app.linear().is_opening(account, identifier) {
+        if app.issues().is_opening(account, identifier) {
             return (trackers::CREATING.get(), true);
         }
         let holds = app.live_linear_workspace(account, identifier).is_some();
@@ -205,7 +205,7 @@ impl LinearView {
     /// holds, with the pictures Linear's uploads hold.
     fn description_view(
         &mut self,
-        model: &LinearModel,
+        model: &IssuesModel,
         detail: &IssueDetail,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -248,7 +248,7 @@ impl LinearView {
         let metadata = detail
             .issue
             .account
-            .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
+            .and_then(|account| self.app.read(cx).issues().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
         let pickers = h_flex()
             .debug_selector(|| "linear-properties".to_owned())
@@ -291,9 +291,9 @@ impl LinearView {
     ) -> AnyElement {
         let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
         // A refused Save says why here, by the button that tries again.
-        let failure = self.app.read(cx).linear().failure.clone().map(|why| {
+        let failure = self.app.read(cx).issues().failure.clone().map(|why| {
             h_flex()
-                .debug_selector(|| "linear-editor-failure".to_owned())
+                .debug_selector(|| "issues-editor-failure".to_owned())
                 .flex_1()
                 .min_w_0()
                 .gap_2()
@@ -310,7 +310,7 @@ impl LinearView {
             .justify_end()
             .children(failure)
             .child(
-                Button::new("linear-editor-cancel")
+                Button::new("issues-editor-cancel")
                     .ghost()
                     .dense()
                     .label(words::CANCEL)
@@ -319,7 +319,7 @@ impl LinearView {
                     }),
             )
             .child(
-                Button::new("linear-editor-save")
+                Button::new("issues-editor-save")
                     .primary_action(true, cx)
                     .dense()
                     .label(words::SAVE)
@@ -432,7 +432,7 @@ fn save_edits(
     description: &Entity<TextareaState>,
     cx: &mut App,
 ) {
-    let Some(was) = app.read(cx).linear().detail.as_ref().map(Original::of) else {
+    let Some(was) = app.read(cx).issues().detail.as_ref().map(Original::of) else {
         return;
     };
     let title = title.read(cx).value().to_string();

@@ -37,11 +37,12 @@ use serde::{Deserialize, Serialize};
 
 pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use info::{
-    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
-    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject, IntegrationsInfo,
-    IssueComment, IssueDetail, IssueMetadata, IssuePatch, IssueState, KeyringProblem, KeyringState,
-    LinearAccountInfo, LinearAccountState, LinearFilter, LinearNamed, LinearProblem, LinearScope,
-    LinearTeam, LinkOrigin, SecretRow, SourceFreshness, SourceProblem, TrackerSource,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
+    InfisicalProject, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
+    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearFilter,
+    LinearProblem, LinearScope, LinkOrigin, NamedChoice, SecretRow, SourceFreshness, SourceProblem,
+    StateChoice, TrackerSource,
 };
 
 /// A phase 14 request. The comment on each names its answer and its
@@ -64,7 +65,7 @@ pub enum IntegrationsRequest {
         identifier: String,
         /// A checkout or worktree that identifies the preferred Project.
         work_dir: Option<PathBuf>,
-        /// The account selected in the Linear view, when the request came from there.
+        /// The account selected in the Issues view, when the request came from there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<LinearAccountId>,
     },
@@ -153,7 +154,7 @@ pub enum IntegrationsRequest {
         /// The account.
         account: LinearAccountId,
     },
-    /// The Linear view's list, from the cache → `Integrations(Issues)`
+    /// The Issues view's list, from the cache → `Integrations(Issues)`
     /// (B).
     #[serde(rename = "linear_issues")]
     Issues {

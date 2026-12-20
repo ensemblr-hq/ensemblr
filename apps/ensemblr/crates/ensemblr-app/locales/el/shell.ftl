@@ -11,7 +11,7 @@ shell-view-board = Πίνακας εργασιών
 shell-view-history = Ιστορικό
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
-shell-view-linear = Linear
+shell-view-issues = Ζητήματα
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
 shell-view-cutover = Έλεγχος
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.

@@ -322,7 +322,7 @@ async fn install(
         .is_some_and(|previous| previous.viewer_id != row.viewer_id);
     if replacing_viewer {
         accounts::prepare_replacement(shared, account).map_err(|error| {
-            tracing::warn!(%error, "couldn't clear the previous Linear viewer's cache");
+            tracing::warn!(%error, "couldn't clear the previous Issues viewer's cache");
             Failure::Internal
         })?;
         sync::forget(shared, account);

@@ -260,11 +260,8 @@ fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestA
     cx.update(|cx| Prefs::offline(&app, cx));
     app.update(cx, |app, cx| {
         app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
-        app.set_linear_fixture(
-            crate::ui::snapshots::integrations_linear::fixture(false),
-            cx,
-        );
-        app.show(View::Linear, cx);
+        app.set_issues_fixture(crate::ui::snapshots::issues_view::fixture(false), cx);
+        app.show(View::Issues, cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
     let (_, window) = cx.add_window_view(|window, cx| {
@@ -337,7 +334,7 @@ fn no_toast_is_placed_before_the_views_fixed_top_has_drawn(cx: &mut TestAppConte
     let main = main.unwrap();
     window.run_until_parked();
 
-    for view in [View::History, View::Linear] {
+    for view in [View::History, View::Issues] {
         let before = window.update(|window, cx| {
             app.update(cx, |app, cx| app.show(view, cx));
             main.update(cx, |main, cx| main.centre_header(window, cx))

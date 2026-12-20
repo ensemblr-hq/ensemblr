@@ -25,7 +25,7 @@ impl IntegrationsCtx {
     /// selected Workspace's detail.
     pub(crate) fn of(app: &AppState, cx: &App) -> Self {
         Self {
-            linear_client_id: app.linear().has_client_id(),
+            linear_client_id: app.issues().has_client_id(),
             linked_issue: app.linked_issue(cx).is_some(),
             issue_selected: app.view() == crate::model::View::Board
                 && app.trackers.backlog.selected_issue().is_some(),
@@ -39,15 +39,15 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::IntegrationsCtx;
-    use crate::model::linear::{LinearModel, LinkedIssue};
+    use crate::model::issues::{IssuesModel, LinkedIssue};
     use crate::state::app::AppState;
 
     #[gpui::test]
     fn live_facts_come_from_the_feed_and_selected_workspace(cx: &mut TestAppContext) {
         let app = cx.new(|_| AppState::offline());
         app.update(cx, |app, cx| {
-            app.set_linear_fixture(
-                LinearModel {
+            app.set_issues_fixture(
+                IssuesModel {
                     info: Some(IntegrationsInfo {
                         keyring: KeyringState::Memory,
                         linear_client_id: true,
@@ -59,7 +59,7 @@ mod tests {
                         title: "Live context".to_owned(),
                         url: "https://example.com/issues/14".to_owned(),
                     }),
-                    ..LinearModel::default()
+                    ..IssuesModel::default()
                 },
                 cx,
             );

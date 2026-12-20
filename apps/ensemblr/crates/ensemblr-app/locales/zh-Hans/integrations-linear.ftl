@@ -51,11 +51,11 @@ integrations-linear-issues = 事项
 # Reset filters.
 integrations-linear-reset-filters = 重置筛选条件
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = 从 Linear 重新加载事项
+integrations-linear-refresh = 重新加载事项
 # The search box's placeholder: what it searches.
 integrations-linear-search = 搜索标题或编号
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = 正在搜索 Linear…
+integrations-linear-searching = 正在搜索事项…
 # The empty search's way out.
 integrations-linear-clear-search = 清除搜索
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = 编辑事项
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = 在 Linear 中打开
 # Loading.
-integrations-linear-loading = 正在加载 Linear 事项…
+integrations-linear-loading = 正在加载事项…
 # Empty.
-integrations-linear-empty = 没有符合这些筛选条件的 Linear 事项。
+integrations-linear-empty = 没有符合这些筛选条件的事项。
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = 返回事项列表
 # Pick.
@@ -214,7 +214,7 @@ integrations-linear-script-done = 脚本已安装。请在 Linear 设置中启�
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 已连接的 Linear 组织中没有 { $identifier }。
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请在 Linear 视图中选择事项所属的组织，然后点击「{ integrations-linear-new-workspace }」。
+integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请在事项视图中选择事项所属的组织，然后点击「{ integrations-linear-new-workspace }」。
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }。请在 Linear 中选择接收该事项的项目文件夹，或在项目设置文件的 [linear] teams 中添加该事项所属的团队。
 # A toast: several Projects fit the issue, named.
@@ -228,12 +228,12 @@ integrations-linear-script-refused-other-command = Linear 的 Custom script 运�
 
 integrations-linear-open-integrations = 打开集成设置
 integrations-linear-new-workspace = 新建工作区
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = 打开工作区
 integrations-linear-apply-immediately = 更改立即生效
-integrations-linear-open-in-view = 在 Linear 视图中打开
+integrations-linear-open-in-view = 在事项视图中打开
 integrations-linear-open-in-browser = 在浏览器中打开
 integrations-linear-another-organization = 其他组织
 integrations-linear-waiting-for-organization = 请在浏览器中选择 { $organization } 以重新连接。
-integrations-linear-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在项目设置文件中用 [linear] teams 指定接收哪些团队的事项。
-integrations-linear-view-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在其中一个项目中选择工作区，然后在此重试。
+integrations-issues-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在项目设置文件中用 [linear] teams 指定接收哪些团队的事项。
+integrations-issues-view-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在其中一个项目中选择工作区，然后在此重试。

@@ -1,5 +1,5 @@
 //! Builder B's [`crate::Client`] methods: signing in to Linear and out,
-//! the Linear view's reads and edits, images, and the Integrations feed
+//! the Issues view's reads and edits, images, and the Integrations feed
 //! (`subscribe_integrations`, folding `IntegrationsUpdate::Changed` into
 //! the info and passing its notices on).
 

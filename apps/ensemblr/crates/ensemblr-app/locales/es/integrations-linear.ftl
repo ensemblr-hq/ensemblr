@@ -52,11 +52,11 @@ integrations-linear-issues = Incidencias
 # Reset filters.
 integrations-linear-reset-filters = Restablecer filtros
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Volver a cargar incidencias de Linear
+integrations-linear-refresh = Volver a cargar incidencias
 # The search box's placeholder: what it searches.
 integrations-linear-search = Buscar por título o número
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Buscando en Linear…
+integrations-linear-searching = Buscando incidencias…
 # The empty search's way out.
 integrations-linear-clear-search = Borrar búsqueda
 # The list's words when `query` matches no issue.
@@ -78,9 +78,9 @@ integrations-linear-edit-issue = Editar incidencia
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Abrir en Linear
 # Loading.
-integrations-linear-loading = Cargando incidencias de Linear…
+integrations-linear-loading = Cargando incidencias…
 # Empty.
-integrations-linear-empty = No hay incidencias de Linear que coincidan con estos filtros.
+integrations-linear-empty = No hay incidencias que coincidan con estos filtros.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = Volver a incidencias
 # Pick.
@@ -215,7 +215,7 @@ integrations-linear-script-done = Script instalado. Activa Custom script en los 
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Ninguna organización de Linear conectada tiene { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Más de una organización de Linear conectada tiene { $identifier }. En la vista de Linear, elige la organización de la incidencia y pulsa «{ integrations-linear-new-workspace }».
+integrations-linear-script-refused-ambiguous = Más de una organización de Linear conectada tiene { $identifier }. En la vista de Incidencias, elige la organización de la incidencia y pulsa «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = Ningún proyecto encaja con { $identifier }. Elige en Linear una carpeta de un proyecto que admita la incidencia o añade su equipo a [linear] teams en el archivo de ajustes del proyecto.
 # A toast: several Projects fit the issue, named.
@@ -229,12 +229,12 @@ integrations-linear-script-refused-other-command = Custom script de Linear ejecu
 
 integrations-linear-open-integrations = Abrir integraciones
 integrations-linear-new-workspace = Nuevo espacio de trabajo
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = Abrir espacio de trabajo
 integrations-linear-apply-immediately = Los cambios se aplican de inmediato
-integrations-linear-open-in-view = Abrir en la vista de Linear
+integrations-linear-open-in-view = Abrir en la vista de Incidencias
 integrations-linear-open-in-browser = Abrir en el navegador
 integrations-linear-another-organization = Otra organización
 integrations-linear-waiting-for-organization = Selecciona { $organization } en el navegador para volver a conectarla.
-integrations-linear-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. Puedes asignar incidencias con [linear] teams en el archivo de ajustes del proyecto.
-integrations-linear-view-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Selecciona un espacio de trabajo de uno de ellos y vuelve a intentarlo aquí.
+integrations-issues-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. Puedes asignar incidencias con [linear] teams en el archivo de ajustes del proyecto.
+integrations-issues-view-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Selecciona un espacio de trabajo de uno de ellos y vuelve a intentarlo aquí.

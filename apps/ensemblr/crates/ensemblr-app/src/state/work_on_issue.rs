@@ -57,7 +57,7 @@ impl AppState {
         identifier: &str,
         cx: &mut Context<'_, Self>,
     ) {
-        self.linear
+        self.issues
             .opening
             .remove(&(account, identifier.to_owned()));
         cx.notify();
@@ -72,7 +72,7 @@ impl AppState {
         identifier: &str,
     ) -> Option<(WorkspaceId, ProjectId)> {
         let organization = &self
-            .linear
+            .issues
             .info
             .as_ref()?
             .linear
@@ -126,7 +126,7 @@ impl AppState {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
-        self.linear.opening.insert((account, identifier.clone()));
+        self.issues.opening.insert((account, identifier.clone()));
         cx.notify();
         let wanted = identifier.clone();
         let first_path = checkout
@@ -330,7 +330,7 @@ pub(crate) fn refused(
 }
 
 /// Returns `failure` in the UI language from `cx`, naming Projects in `app`.
-/// `view_issue` is the identifier for a request from the Linear view.
+/// `view_issue` is the identifier for a request from the Issues view.
 fn refusal_text(
     app: &Entity<AppState>,
     failure: &Failure,

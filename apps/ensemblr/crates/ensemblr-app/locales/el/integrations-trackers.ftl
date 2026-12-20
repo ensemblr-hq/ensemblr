@@ -111,9 +111,9 @@ integrations-trackers-picker-create = Δημιουργία χώρου εργασ
 # Its cancel button.
 integrations-trackers-picker-cancel = Άκυρο
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Δεν υπάρχουν ζητήματα στο αποθετήριο που περιμένουν να ξεκινήσουν. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Linear.
+integrations-trackers-picker-empty = Δεν υπάρχουν ζητήματα στο αποθετήριο που περιμένουν να ξεκινήσουν. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Ζητημάτων.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα που να ταιριάζουν και να περιμένουν έναρξη στο αποθετήριο. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Linear.
+integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα που να ταιριάζουν και να περιμένουν έναρξη στο αποθετήριο. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Ζητημάτων.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ανοίξτε πρώτα ένα έργο.
 # How many issues the picker lists.

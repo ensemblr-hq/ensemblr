@@ -14,9 +14,9 @@ sidebar-filter-placeholder = Φιλτράρισμα έργων και χώρων
 sidebar-board = Πίνακας εργασιών
 # History.
 sidebar-history = Ιστορικό
-# The Issues view, while a Linear account is connected.
+# The Issues view, while a tracker account is connected.
 # Same as English.
-sidebar-linear = Linear
+sidebar-issues = Ζητήματα
 # Needs you.
 sidebar-needs-you = Αναμονή για εσάς
 # The pinned group's header.

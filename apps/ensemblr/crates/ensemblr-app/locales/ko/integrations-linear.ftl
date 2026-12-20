@@ -52,11 +52,11 @@ integrations-linear-issues = 이슈
 # Reset filters.
 integrations-linear-reset-filters = 필터 초기화
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Linear에서 이슈 다시 불러오기
+integrations-linear-refresh = 이슈 다시 불러오기
 # The search box's placeholder: what it searches.
 integrations-linear-search = 제목 또는 번호 검색
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Linear에서 검색 중…
+integrations-linear-searching = 이슈 검색 중…
 # The empty search's way out.
 integrations-linear-clear-search = 검색어 지우기
 # The list's words when `query` matches no issue.
@@ -78,9 +78,9 @@ integrations-linear-edit-issue = 이슈 편집
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Linear에서 열기
 # Loading.
-integrations-linear-loading = Linear 이슈 불러오는 중…
+integrations-linear-loading = 이슈 불러오는 중…
 # Empty.
-integrations-linear-empty = 이 필터에 맞는 Linear 이슈가 없어요.
+integrations-linear-empty = 이 필터에 맞는 이슈가 없어요.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = 이슈 목록으로 돌아가기
 # Pick.
@@ -215,7 +215,7 @@ integrations-linear-script-done = 스크립트가 설치되었습니다. Linear 
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 연결된 Linear 조직 중에 { $identifier }이(가) 있는 곳이 없어요.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 연결된 Linear 조직 여러 곳에 { $identifier }이(가) 있어요. Linear 보기에서 이슈의 조직을 고른 다음 ‘{ integrations-linear-new-workspace }’을 선택하세요.
+integrations-linear-script-refused-ambiguous = 연결된 Linear 조직 여러 곳에 { $identifier }이(가) 있어요. 이슈 보기에서 이슈의 조직을 고른 다음 ‘{ integrations-linear-new-workspace }’을 선택하세요.
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = { $identifier }에 맞는 프로젝트가 없어요. Linear에서 이슈를 받는 프로젝트의 폴더를 고르거나 프로젝트 설정 파일의 [linear] teams에 이슈의 팀을 추가하세요.
 # A toast: several Projects fit the issue, named.
@@ -229,12 +229,12 @@ integrations-linear-script-refused-other-command = Linear의 Custom script가 { 
 
 integrations-linear-open-integrations = 연동 설정 열기
 integrations-linear-new-workspace = 새 작업 공간
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = 작업 공간 열기
 integrations-linear-apply-immediately = 변경 사항이 즉시 적용됩니다
-integrations-linear-open-in-view = Linear 보기에서 열기
+integrations-linear-open-in-view = 이슈 보기에서 열기
 integrations-linear-open-in-browser = 브라우저에서 열기
 integrations-linear-another-organization = 다른 조직
 integrations-linear-waiting-for-organization = 다시 연결하려면 브라우저에서 { $organization }을 선택하세요.
-integrations-linear-view-refused-project = { $identifier }을(를) 받는 프로젝트에서 작업 공간을 선택한 뒤 여기서 다시 시도하세요. 프로젝트 설정 파일의 [linear] teams로 이슈를 배정할 수 있어요.
-integrations-linear-view-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. 그중 하나의 작업 공간을 선택한 뒤 여기서 다시 시도하세요.
+integrations-issues-view-refused-project = { $identifier }을(를) 받는 프로젝트에서 작업 공간을 선택한 뒤 여기서 다시 시도하세요. 프로젝트 설정 파일의 [linear] teams로 이슈를 배정할 수 있어요.
+integrations-issues-view-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. 그중 하나의 작업 공간을 선택한 뒤 여기서 다시 시도하세요.

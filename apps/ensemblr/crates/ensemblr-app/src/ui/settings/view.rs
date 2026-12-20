@@ -228,7 +228,7 @@ impl SettingsView {
             View::Workspace
             | View::Board
             | View::History
-            | View::Linear
+            | View::Issues
             | View::Cutover
             | View::Onboarding => Route::default(),
         };
