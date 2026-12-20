@@ -71,40 +71,58 @@ pub(crate) fn copy_name(account: &str) -> String {
 /// Formats optional session `expires_at` as a localized expiry line.
 pub(crate) fn expiry(expires_at: Option<i64>) -> Option<String> {
     expires_at.map(|expiry| {
-        let expiry = chrono::DateTime::from_timestamp_millis(expiry)
-            .map_or_else(|| expiry.to_string(), |date| date.to_rfc3339());
+        let expiry = chrono::DateTime::from_timestamp_millis(expiry).map_or_else(
+            || expiry.to_string(),
+            |date| {
+                use chrono::Datelike as _;
+                tr_with(
+                    "integrations-kaneo-date",
+                    &[
+                        ("year", date.year().to_string().into()),
+                        ("month", date.month().to_string().into()),
+                        ("day", date.day().to_string().into()),
+                    ],
+                )
+            },
+        );
         tr_with("integrations-kaneo-expires", &[("expiry", expiry.into())])
     })
 }
 
 /// Formats `account` addresses, health and optional expiry; returns its row subtitle.
 pub(crate) fn account_line(account: &KaneoAccountInfo) -> String {
-    let line = tr_with(
+    let refusal =
+        if let ensemblr_client::integrations::KaneoAccountState::SpecRefused { missing, floor } =
+            &account.state
+        {
+            notice(&IntegrationsNotice::KaneoSpecRefused {
+                missing: missing.clone(),
+                floor: floor.clone(),
+            })
+        } else {
+            String::new()
+        };
+    let expiry = expiry(account.expires_at).unwrap_or_default();
+    tr_with(
         "integrations-kaneo-account-line",
         &[
             (
                 "state",
                 crate::ui::integrations::kaneo::state(account).into(),
             ),
-            ("address", account.address.as_str().into()),
             ("api", account.api_address.as_str().into()),
+            ("expiry", expiry.as_str().into()),
+            ("refusal", refusal.as_str().into()),
+            (
+                "has-expiry",
+                if expiry.is_empty() { "no" } else { "yes" }.into(),
+            ),
+            (
+                "has-refusal",
+                if refusal.is_empty() { "no" } else { "yes" }.into(),
+            ),
         ],
-    );
-    let line =
-        if let ensemblr_client::integrations::KaneoAccountState::SpecRefused { missing, floor } =
-            &account.state
-        {
-            format!(
-                "{line} · {}",
-                notice(&IntegrationsNotice::KaneoSpecRefused {
-                    missing: missing.clone(),
-                    floor: floor.clone()
-                })
-            )
-        } else {
-            line
-        };
-    expiry(account.expires_at).map_or_else(|| line.clone(), |expiry| format!("{line} · {expiry}"))
+    )
 }
 
 /// Maps shared `problem` values to localized Kaneo words; returns a static message.
@@ -156,6 +174,14 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies expiry renders a date without an RFC3339 timestamp.
+    #[test]
+    fn expiry_shows_only_a_date() {
+        let line = expiry(Some(0)).unwrap();
+        assert!(line.contains("1970"));
+        assert!(!line.contains("T00:"));
+        assert_eq!(expiry(None), None);
+    }
     /// Verifies address invalid has its own words; takes no inputs and returns nothing.
     #[test]
     fn address_invalid_has_its_own_words() {

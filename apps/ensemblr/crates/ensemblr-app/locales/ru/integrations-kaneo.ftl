@@ -32,7 +32,13 @@ integrations-kaneo-close-out-skipped = Не удалось закрыть свя
 integrations-kaneo-project-key-ambiguous = Ключ соответствует нескольким проектам Kaneo. Укажите id проекта Kaneo.
 integrations-kaneo-sync-paused = Синхронизация Kaneo приостановлена из-за лимита запросов. Продолжится при следующем обновлении.
 # Same as English.
-integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
+integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+        [yes]  · { $refusal }
+       *[no] { "" }
+    }{ $has-expiry ->
+        [yes]  · { $expiry }
+       *[no] { "" }
+    }
 integrations-kaneo-expires = Сессия истекает: { $expiry }
 integrations-kaneo-copy = Копировать
 integrations-kaneo-copy-note = Данные Kaneo однократно копируются в хранилище секретов выбранного окружения.
@@ -42,3 +48,5 @@ integrations-kaneo-account-name = { $user } · { $address }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = Добавьте другое окружение, чтобы скопировать эту учётную запись.
+
+integrations-kaneo-date = { $day }/{ $month }/{ $year }

@@ -74,13 +74,13 @@ impl TrackerAccounts for Implementation {
                 local_id: TrackerAccountRef::Kaneo(a.id).to_string(),
                 owner: IssueOwner {
                     id: a.address.clone(),
-                    name: a.address,
+                    name: format!("{} · {}", a.user.name, a.address),
                 },
                 viewer: a.user,
-                state: if a.state == KaneoAccountState::Connected {
-                    TrackerAccountState::Connected
-                } else {
+                state: if a.state == KaneoAccountState::ReconnectRequired {
                     TrackerAccountState::ReconnectRequired
+                } else {
+                    TrackerAccountState::Connected
                 },
                 capabilities: capabilities(),
             })
@@ -94,7 +94,7 @@ impl TrackerAccounts for Implementation {
         let accounts = accounts::all(shared)
             .into_iter()
             .filter(|a| {
-                a.state == KaneoAccountState::Connected
+                a.state != KaneoAccountState::ReconnectRequired
                     && a.organizations
                         .iter()
                         .any(|o| o.id == reference.organization.as_str())
@@ -199,6 +199,7 @@ impl TrackerAccounts for Implementation {
                         continue;
                     }
                 }
+                let account = accounts::get(shared, account.id)?;
                 let tables = cache::tables(shared, account.id)?;
                 for task in cache::tasks(shared, account.id)? {
                     if filter
@@ -256,7 +257,11 @@ impl TrackerAccounts for Implementation {
         filter: &'a IssueFilter,
     ) -> Answer<'a, Result<Merged, Failure>> {
         Box::pin(async move {
-            let merged = self.issues(shared, filter, Some(false), true).await?;
+            let searchable = IssueFilter {
+                scope: IssueScope::Window,
+                ..filter.clone()
+            };
+            let merged = self.issues(shared, &searchable, Some(false), true).await?;
             let query = term.to_lowercase();
             Ok(Merged {
                 rows: merged
@@ -405,7 +410,7 @@ impl TrackerAccounts for Implementation {
             .filter_map(|claim| {
                 let reached = accounts
                     .iter()
-                    .filter(|a| a.state == KaneoAccountState::Connected)
+                    .filter(|a| a.state != KaneoAccountState::ReconnectRequired)
                     .any(|a| {
                         cache::tables(shared, a.id).is_ok_and(|t| {
                             t.projects

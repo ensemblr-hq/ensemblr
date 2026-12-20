@@ -32,7 +32,13 @@ integrations-kaneo-close-out-skipped = リンクされた Kaneo 課題を閉じ�
 integrations-kaneo-project-key-ambiguous = 複数の Kaneo プロジェクトがこのキーに一致します。Kaneo プロジェクト ID を指定してください。
 integrations-kaneo-sync-paused = リクエスト制限で Kaneo の同期を一時停止しました。次回の更新で再開します。
 # Same as English.
-integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
+integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+        [yes]  · { $refusal }
+       *[no] { "" }
+    }{ $has-expiry ->
+        [yes]  · { $expiry }
+       *[no] { "" }
+    }
 integrations-kaneo-expires = セッション有効期限：{ $expiry }
 integrations-kaneo-copy = コピー
 integrations-kaneo-copy-note = Kaneo の認証情報は選択した環境のシークレットストアに一度だけコピーされます。
@@ -42,3 +48,5 @@ integrations-kaneo-account-name = { $user } · { $address }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = このアカウントをコピーするには、別の環境を追加してください。
+
+integrations-kaneo-date = { $year }/{ $month }/{ $day }

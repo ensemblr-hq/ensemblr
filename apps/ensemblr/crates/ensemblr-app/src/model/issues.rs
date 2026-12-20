@@ -570,7 +570,12 @@ impl IssuesModel {
                 self.info
                     .iter()
                     .flat_map(|info| info.kaneo.iter())
-                    .map(|account| (Some(account.id.into()), account.address.clone())),
+                    .map(|account| {
+                        (
+                            Some(account.id.into()),
+                            crate::strings::integrations::kaneo::account_name(account),
+                        )
+                    }),
             )
             .collect()
     }
@@ -878,6 +883,7 @@ fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
         .then_with(|| right.updated_at.cmp(&left.updated_at))
 }
 
+/// Returns the display ordering rank of `state`.
 const fn state_rank(state: IssueState) -> u8 {
     use ensemblr_core::integrations::IssueState;
     match state {

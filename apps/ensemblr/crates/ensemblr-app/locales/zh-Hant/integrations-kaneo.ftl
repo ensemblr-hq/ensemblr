@@ -32,7 +32,13 @@ integrations-kaneo-close-out-skipped = 無法關閉連結的 Kaneo 議題。
 integrations-kaneo-project-key-ambiguous = 此鍵符合多個 Kaneo 專案。請指定 Kaneo 專案 ID。
 integrations-kaneo-sync-paused = 由於請求限制，Kaneo 同步已暫停。將在下次重新整理時繼續。
 # Same as English.
-integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
+integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+        [yes]  · { $refusal }
+       *[no] { "" }
+    }{ $has-expiry ->
+        [yes]  · { $expiry }
+       *[no] { "" }
+    }
 integrations-kaneo-expires = 工作階段到期時間：{ $expiry }
 integrations-kaneo-copy = 複製
 integrations-kaneo-copy-note = Kaneo 憑證會複製一次並保存在所選環境的金鑰儲存區中。
@@ -42,3 +48,5 @@ integrations-kaneo-account-name = { $user } · { $address }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = 請新增另一個環境以複製此帳戶。
+
+integrations-kaneo-date = { $year }/{ $month }/{ $day }

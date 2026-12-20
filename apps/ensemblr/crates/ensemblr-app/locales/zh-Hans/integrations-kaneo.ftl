@@ -32,7 +32,13 @@ integrations-kaneo-close-out-skipped = 无法关闭关联的 Kaneo 议题。
 integrations-kaneo-project-key-ambiguous = 此键匹配多个 Kaneo 项目。请指定 Kaneo 项目 ID。
 integrations-kaneo-sync-paused = 由于请求限制，Kaneo 同步已暂停。将在下次刷新时继续。
 # Same as English.
-integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
+integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+        [yes]  · { $refusal }
+       *[no] { "" }
+    }{ $has-expiry ->
+        [yes]  · { $expiry }
+       *[no] { "" }
+    }
 integrations-kaneo-expires = 会话到期时间：{ $expiry }
 integrations-kaneo-copy = 复制
 integrations-kaneo-copy-note = Kaneo 凭据会复制一次并保存在所选环境的密钥存储中。
@@ -42,3 +48,5 @@ integrations-kaneo-account-name = { $user } · { $address }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = 请添加另一个环境以复制此账户。
+
+integrations-kaneo-date = { $year }/{ $month }/{ $day }

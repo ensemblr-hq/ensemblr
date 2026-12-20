@@ -102,8 +102,28 @@ fn wording(reply: Value) -> Value {
                     let value = match (key.as_str(), value) {
                         ("message", Value::String(message)) => Value::String(
                             message
-                                .replace("Linear", "Kaneo")
-                                .replace("linear_", "kaneo_"),
+                                .split('`')
+                                .enumerate()
+                                .map(|(index, part)| {
+                                    if index % 2 == 0
+                                        || matches!(
+                                            part,
+                                            "linear_get_metadata"
+                                                | "linear_list_issues"
+                                                | "linearGetMetadata"
+                                                | "linearListIssues"
+                                        )
+                                    {
+                                        part.replace("Linear", "Kaneo")
+                                            .replace("linear_", "kaneo_")
+                                            .replace("linearGetMetadata", "kaneoGetMetadata")
+                                            .replace("linearListIssues", "kaneoListIssues")
+                                    } else {
+                                        part.to_owned()
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join("`"),
                         ),
                         (_, value) => value,
                     };
@@ -112,5 +132,20 @@ fn wording(reply: Value) -> Value {
                 .collect(),
         ),
         reply => reply,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Verifies provider wording changes leave the user's quoted column name intact.
+    #[test]
+    fn wording_preserves_column_names() {
+        let reply = super::wording(
+            serde_json::json!({"message":"Linear: Agents never move an issue to `Linear done`; use `linear_list_issues`."}),
+        );
+        assert_eq!(
+            reply["message"],
+            "Kaneo: Agents never move an issue to `Linear done`; use `kaneo_list_issues`."
+        );
     }
 }

@@ -60,7 +60,7 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
     let action = app.clone();
     rows.push(row(
         words::NAME,
-        Some(words::DESCRIPTION.into()),
+        None,
         Button::new("kaneo-connect")
             .probe("kaneo-connect")
             .icon(gpui_component::Icon::default().path("icons/kaneo.svg"))
@@ -72,9 +72,14 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
         None,
         cx,
     ));
-    settings_section(words::ACCOUNTS.get(), None, group(rows, cx), cx)
-        .probe("kaneo-accounts")
-        .into_any_element()
+    settings_section(
+        words::ACCOUNTS.get(),
+        Some(words::DESCRIPTION.get()),
+        group(rows, cx),
+        cx,
+    )
+    .probe("kaneo-accounts")
+    .into_any_element()
 }
 
 /// Renders `account` with its state and actions against `app`, using `cx` for styling.

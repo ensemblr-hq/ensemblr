@@ -74,6 +74,9 @@ impl Double {
         }
     }
 
+    /// Finds `account` in this double and returns its record.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn of(&self, account: &str) -> Result<&Account, Trouble> {
         self.accounts
             .iter()
@@ -81,12 +84,16 @@ impl Double {
             .ok_or(Trouble::NotConnected)
     }
 
+    /// Records `op`, `account` and `what` in this double’s write history.
     fn wrote(&self, op: &str, account: &str, what: &str) {
         lock(&self.writes).push((op.to_owned(), account.to_owned(), what.to_owned()));
     }
 }
 
 impl Double {
+    /// Returns issues for `account` matching optional `query` and `team`.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn issues_of(
         &self,
         account: &str,
@@ -103,6 +110,9 @@ impl Double {
             .collect())
     }
 
+    /// Returns the issue matching `issue` in `account`, if present.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn issue_of(&self, account: &str, issue: &str) -> Result<Option<Issue>, Trouble> {
         Ok(self
             .of(account)?
@@ -112,6 +122,9 @@ impl Double {
             .cloned())
     }
 
+    /// Applies `change` to `issue` in `account` and returns its copy.
+    /// # Errors
+    /// Returns `NotConnected` or `NotFound` for missing records.
     fn updated(&self, account: &str, issue: &str, change: &Change) -> Result<Issue, Trouble> {
         self.wrote("update", account, issue);
         let mut updated = self.issue_of(account, issue)?.ok_or(Trouble::NotFound)?;

@@ -17,6 +17,8 @@ pub struct LinearList {
 }
 
 /// Extracts the issue list from `response`, or returns an unexpected-response error.
+/// # Errors
+/// Returns Unexpected when the daemon answers with another response variant.
 fn list(response: IntegrationsResponse) -> Result<LinearList, ClientError> {
     match response {
         IntegrationsResponse::Issues { issues, narrowed } => Ok(LinearList { issues, narrowed }),
@@ -25,6 +27,8 @@ fn list(response: IntegrationsResponse) -> Result<LinearList, ClientError> {
 }
 
 /// Extracts the full issue from `response`, or returns an unexpected-response error.
+/// # Errors
+/// Returns Unexpected when the daemon answers with another response variant.
 fn detail(response: IntegrationsResponse) -> Result<IssueDetail, ClientError> {
     match response {
         IntegrationsResponse::Issue { detail } => Ok(*detail),

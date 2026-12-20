@@ -274,20 +274,18 @@ impl IssuesView {
                     .text_reading()
                     .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Titled)),
             )
-            // Until its pictures arrive the Markdown's own row stands for
-            // each: a second placeholder would read as a second picture.
             .when(
-                description.contains("uploads.linear.app")
-                    && model.offers(detail.issue.account, |capabilities| capabilities.assets),
+                model.offers(detail.issue.account, |capabilities| capabilities.assets),
                 |body| {
-                body.children(model.assets.values().map(|path| {
-                    img(ensemblr_ui::bounded_image::source(path.as_path()))
-                        .w_full()
-                        .max_h(px(360.))
-                        .rounded_lg()
-                        .into_any_element()
-                }))
-            })
+                    body.children(model.assets.values().map(|path| {
+                        img(ensemblr_ui::bounded_image::source(path.as_path()))
+                            .w_full()
+                            .max_h(px(360.))
+                            .rounded_lg()
+                            .into_any_element()
+                    }))
+                },
+            )
             .into_any_element()
     }
 
@@ -372,7 +370,6 @@ impl IssuesView {
         cx: &App,
     ) -> AnyElement {
         let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
-        // A refused Save says why here, by the button that tries again.
         let failure = self.app.read(cx).issues().failure.clone().map(|why| {
             h_flex()
                 .debug_selector(|| "issues-editor-failure".to_owned())
@@ -486,6 +483,7 @@ struct Original {
 }
 
 impl Original {
+    /// Copies the original title and description from `detail` for edit comparison.
     fn of(detail: &IssueDetail) -> Self {
         Self {
             title: detail.issue.title.clone(),
@@ -521,7 +519,6 @@ fn save_edits(
     let description = description.read(cx).value().to_string();
     let patch = edits(&was, title, description);
     app.update(cx, |app, cx| match patch {
-        // Leaves editing once Linear took it; refused, the editor stays.
         Some(patch) => app.save_linear_issue(patch, cx),
         None => app.edit_linear(false, cx),
     });

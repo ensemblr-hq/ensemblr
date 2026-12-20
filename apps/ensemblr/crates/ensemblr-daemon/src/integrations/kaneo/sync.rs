@@ -194,6 +194,32 @@ async fn metadata_steps(
     p.metadata_ready = true;
     Ok(())
 }
+/// Rechecks the REST contract and persists current organization membership for `id` in `shared`.
+/// # Errors
+/// Returns contract, REST, account lookup or storage failures.
+async fn refresh_memberships(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<(), Failure> {
+    check_spec(shared, id).await?;
+    let organizations: Vec<ensemblr_kaneo::model::Organization> =
+        call::request(shared, id, "GET", "/workspace", None).await?;
+    let account = accounts::get(shared, id)?;
+    accounts::save(
+        shared,
+        &ensemblr_protocol::KaneoAccountInfo {
+            organizations: organizations
+                .into_iter()
+                .map(|o| ensemblr_protocol::KaneoOrganization {
+                    id: o.id,
+                    name: o.name,
+                    slug: o.slug,
+                })
+                .collect(),
+            ..account
+        },
+        accounts::kind(shared, id)?,
+    )?;
+    Ok(())
+}
+
 /// Advances `p`'s pending full or delta read for `id` in `shared`.
 /// # Errors
 /// Returns service or storage errors, preserving pending page data for retry.
@@ -209,7 +235,7 @@ async fn run(
     if p.tables.is_none() {
         p.full = force;
         if force {
-            check_spec(shared, id).await?;
+            refresh_memberships(shared, id).await?;
         }
         let tables = cache::Tables {
             projects: call::request(shared, id, "GET", "/project", None).await?,

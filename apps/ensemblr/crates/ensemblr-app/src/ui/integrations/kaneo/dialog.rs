@@ -200,7 +200,13 @@ impl Connect {
                 move |client| async move { client.cancel_kaneo_sign_in(attempt).await },
                 cx,
                 |answer, _| {
-                    if let Err(error) = answer {
+                    if let Err(error) = answer
+                        && !matches!(&error, ensemblr_client::ClientError::Daemon(
+                            ensemblr_client::Failure::Integrations(
+                                ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. }
+                            )
+                        ))
+                    {
                         tracing::warn!(%error, "could not cancel Kaneo sign-in");
                     }
                 },
@@ -245,6 +251,7 @@ impl Connect {
                 );
             }
             Err(error) => {
+                self.attempt = None;
                 self.busy = false;
                 self.failure = Some(crate::state::ask::said(&error));
             }

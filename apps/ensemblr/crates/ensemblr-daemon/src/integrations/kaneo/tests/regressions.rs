@@ -554,3 +554,95 @@ async fn linked_issue_resolution_preserves_organization_with_duplicate_keys() {
         );
     }
 }
+
+/// Verifies a full sync replaces organization membership without reconnecting.
+#[tokio::test]
+async fn sync_refreshes_organization_membership() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    fake.set(
+        "/workspace",
+        json!([{"id":"new","name":"New","slug":"new","createdAt":"x"}]),
+    );
+    fake.set("/project", json!([{"id":"project","workspaceId":"new","slug":"KAN","name":"Project","createdAt":"x","position":0,"lastTaskNumber":1}]));
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    let row = accounts::get(&fixture.shared, account).unwrap();
+    assert_eq!(row.organizations.len(), 1);
+    assert_eq!(row.organizations[0].id, "new");
+    let listed = Implementation
+        .issues(
+            &fixture.shared,
+            &IssueFilter {
+                account: Some(account.into()),
+                ..IssueFilter::default()
+            },
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.rows.len(), 1);
+    fake.set("/project", json!([]));
+    fake.set("/workspace", json!([]));
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    assert_eq!(
+        accounts::get(&fixture.shared, account)
+            .unwrap()
+            .organizations,
+        [] as [ensemblr_protocol::KaneoOrganization; 0]
+    );
+}
+
+/// Verifies search finds every state independently of the list scope.
+#[tokio::test]
+async fn search_ignores_list_scope() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    for status in ["planned", "in-progress", "done"] {
+        fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Needle","status":status,"priority":"high","createdAt":"x"}));
+        sync::refresh(&fixture.shared, account, true).await.unwrap();
+        for scope in [
+            ensemblr_protocol::IssueScope::Unstarted,
+            ensemblr_protocol::IssueScope::Started,
+        ] {
+            let found = Implementation
+                .search(
+                    &fixture.shared,
+                    "Needle",
+                    &IssueFilter {
+                        account: Some(account.into()),
+                        scope,
+                        ..IssueFilter::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(found.rows.len(), 1, "{status} {scope:?}");
+        }
+    }
+}
+
+/// Verifies transient health does not invalidate a linked issue's account.
+#[tokio::test]
+async fn transient_health_preserves_account_resolution() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let id = connect(&fixture.shared, &fake).await;
+    let linked = Tracker::Kaneo(Box::new(KaneoIssueRef {
+        organization: KaneoOrganizationId::new("org"),
+        issue: KaneoIssueId::new("issue"),
+        key: "KAN-1".into(),
+        project: KaneoProjectId::new("project"),
+    }));
+    assert_eq!(
+        Implementation.accounts(&fixture.shared)[0].owner.name,
+        format!("User · {}", fake.endpoints.web)
+    );
+    accounts::state(&fixture.shared, id, KaneoAccountState::Unreachable).unwrap();
+    assert_eq!(
+        Implementation.account_for(&fixture.shared, &linked),
+        Some(id.into())
+    );
+}

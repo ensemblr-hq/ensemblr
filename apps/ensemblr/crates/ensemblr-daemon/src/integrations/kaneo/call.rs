@@ -118,5 +118,16 @@ async fn bytes_or_json(
 }
 /// Encodes `text` as a single safe path or query value.
 pub(super) fn segment(text: &str) -> String {
-    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+    url::form_urlencoded::byte_serialize(text.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
+}
+
+#[cfg(test)]
+mod tests {
+    /// Verifies spaces and reserved characters stay within one path segment.
+    #[test]
+    fn path_segments_use_percent_encoding() {
+        assert_eq!(super::segment("KAN 12/a+b?"), "KAN%2012%2Fa%2Bb%3F");
+    }
 }

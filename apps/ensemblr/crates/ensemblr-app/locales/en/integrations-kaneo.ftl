@@ -30,7 +30,13 @@ integrations-kaneo-narrowed = Some Kaneo accounts could not be read. Showing cac
 integrations-kaneo-close-out-skipped = The linked Kaneo issue could not be closed.
 integrations-kaneo-project-key-ambiguous = This key matches several Kaneo projects. Set a Kaneo project id.
 integrations-kaneo-sync-paused = Kaneo sync paused under the request limit. It continues at the next refresh.
-integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
+integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+        [yes]  · { $refusal }
+       *[no] { "" }
+    }{ $has-expiry ->
+        [yes]  · { $expiry }
+       *[no] { "" }
+    }
 integrations-kaneo-expires = Session expires: { $expiry }
 integrations-kaneo-copy = Copy
 integrations-kaneo-copy-note = The Kaneo credential is copied once to the selected Environment and kept in its secret store.
@@ -40,3 +46,5 @@ integrations-kaneo-account-name = { $user } · { $address }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = Add another Environment to copy this account.
+
+integrations-kaneo-date = { $month }/{ $day }/{ $year }

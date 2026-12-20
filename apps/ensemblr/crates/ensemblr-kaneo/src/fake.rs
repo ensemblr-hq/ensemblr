@@ -303,7 +303,7 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         return (StatusCode::OK, Value::Null);
     }
     if path == "/workspace" {
-        return (StatusCode::OK, json!(d.organizations));
+        return (StatusCode::OK, organizations(d));
     }
     if path.starts_with("/task/by-ticket-id/") {
         let url = url::Url::parse(&format!("http://fake{path}")).ok();
@@ -460,4 +460,12 @@ fn short_rate_limit(d: &mut Data) -> Option<(StatusCode, Value)> {
     } else {
         None
     }
+}
+
+/// Returns the overridden workspace response or the organizations seeded in `data`.
+fn organizations(data: &Data) -> Value {
+    data.resources
+        .get("/workspace")
+        .cloned()
+        .unwrap_or_else(|| json!(data.organizations))
 }

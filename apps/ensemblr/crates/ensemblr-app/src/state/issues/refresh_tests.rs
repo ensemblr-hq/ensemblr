@@ -161,6 +161,20 @@ fn harness_answering(
             (Some("integrations"), Some("linear_issues")) => list_answer.clone(),
             (Some("integrations"), Some("linear_issues_cached")) => cached_answer.clone(),
             (Some("integrations"), Some("linear_issue")) => issue_answer.clone(),
+            (Some("integrations"), Some("linear_asset")) => {
+                json!({"ok":{"type":"integrations","integrations":"asset_file","path":"/cached-kaneo.png"}})
+            }
+            (Some("integrations"), Some("linear_metadata"))
+                if request["account"]["tracker"] == "kaneo" =>
+            {
+                json!({"ok":{
+                    "type":"integrations","integrations":"linear_metadata","metadata":{
+                        "account":request["account"],"viewer":{"id":"user","name":"User"},
+                        "teams":[{"id":"empty","key":"EMPTY","name":"Empty project","states":[]}],
+                        "users":[{"id":"fresh","name":"Fresh member"}],"projects":[],"labels":[]
+                    }
+                }})
+            }
             (Some("integrations"), Some("refresh_trackers")) => freshness(),
             (Some("integrations"), Some("open_linear_issue")) => open_answer.clone(),
             _ => crate::state::fake_daemon::done(),
@@ -1057,4 +1071,92 @@ fn kaneo_colliding_detail_reads_refreshes_and_edits_keep_scope(cx: &mut TestAppC
                 .any(|r| r["integrations"] == "linear_update_issue" && r["issue"] == opaque)
         });
     }
+}
+
+/// Verifies Refresh requests choices for a Kaneo account even when it has no rows.
+#[gpui::test]
+fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
+    let harness = harness(cx, list(&[]), one(&detail("Issue", "")));
+    let id = ensemblr_core::integrations::KaneoAccountId::default();
+    harness.app.update(cx, |app, cx| {
+        let info = app.issues.info.as_mut().unwrap();
+        info.linear.clear();
+        info.kaneo = vec![ensemblr_client::integrations::KaneoAccountInfo {
+            id,
+            address: "https://kaneo.example".into(),
+            api_address: "https://kaneo.example/api".into(),
+            user: ensemblr_core::integrations::Person {
+                id: "user".into(),
+                name: "User".into(),
+            },
+            organizations: vec![],
+            state: ensemblr_client::integrations::KaneoAccountState::Connected,
+            expires_at: None,
+            capabilities: ensemblr_core::integrations::IssueCapabilities::default(),
+        }];
+        app.reload_issues(cx);
+    });
+    harness.wait_for("linear_metadata", 1, cx);
+    let request = &harness.asked("linear_metadata")[0];
+    assert_eq!(request["account"], json!({"tracker":"kaneo","account":id}));
+    assert_eq!(request["force"], true);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| app.issues.metadata.contains_key(&id.into()))
+    });
+    harness.app.read_with(cx, |app, _| {
+        let metadata = &app.issues.metadata[&id.into()];
+        assert_eq!(metadata.users[0].name, "Fresh member");
+        assert_eq!(metadata.containers[0].name, "Empty project");
+        assert_eq!(
+            app.issues.account_options()[1].1,
+            "User · https://kaneo.example"
+        );
+    });
+}
+
+/// Verifies a Kaneo Markdown image reaches the account-scoped fetch and the displayed image cache.
+#[gpui::test]
+fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
+    let id = ensemblr_core::integrations::KaneoAccountId::default();
+    let mut image_detail = detail("Image", "![private](https://kaneo.example/api/asset/image)");
+    image_detail.issue.account = Some(id.into());
+    let harness = harness(cx, list(&[]), one(&image_detail));
+    harness.app.update(cx, |app, cx| {
+        app.issues.info.as_mut().unwrap().kaneo.push(
+            ensemblr_client::integrations::KaneoAccountInfo {
+                id,
+                address: "https://kaneo.example".into(),
+                api_address: "https://kaneo.example/api".into(),
+                user: ensemblr_core::integrations::Person {
+                    id: "user".into(),
+                    name: "User".into(),
+                },
+                organizations: vec![],
+                state: ensemblr_client::integrations::KaneoAccountState::Connected,
+                expires_at: None,
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    assets: true,
+                    ..ensemblr_core::integrations::IssueCapabilities::default()
+                },
+            },
+        );
+        app.open_linear_issue(Some(id.into()), "issue".into(), cx);
+    });
+    harness.wait_for("linear_asset", 1, cx);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| !app.issues.assets.is_empty())
+    });
+    let request = &harness.asked("linear_asset")[0];
+    assert_eq!(request["account"], json!({"tracker":"kaneo","account":id}));
+    assert_eq!(request["url"], "https://kaneo.example/api/asset/image");
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.issues.assets["https://kaneo.example/api/asset/image"],
+            std::path::PathBuf::from("/cached-kaneo.png")
+        );
+    });
 }

@@ -26,6 +26,7 @@ use crate::strings::integrations;
 /// How long typing pauses before Linear is asked.
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
+/// Applies `patch` for `account` to `linear`’s visible detail while the request runs.
 fn apply_optimistic_edit(linear: &mut IssuesModel, account: IssueAccountId, patch: &IssuePatch) {
     let assignee = match patch.assignee.as_ref() {
         Some(ensemblr_client::integrations::Assignee::Nobody) => Some(None),
@@ -248,8 +249,6 @@ impl AppState {
                             }
                             IntegrationFeed::Info(info) => {
                                 app.issues.set_info(info);
-                                // A new or removed Machine Identity may fix
-                                // them; the next launch says again if not.
                                 app.secrets_notices.clear();
                             }
                             IntegrationFeed::Notice { workspace, notice } => {
@@ -335,10 +334,19 @@ impl AppState {
             .issues
             .info
             .iter()
-            .flat_map(|info| info.linear.iter().map(|account| account.id))
+            .flat_map(|info| {
+                info.linear
+                    .iter()
+                    .map(|account| IssueAccountId::from(account.id))
+                    .chain(
+                        info.kaneo
+                            .iter()
+                            .map(|account| IssueAccountId::from(account.id)),
+                    )
+            })
             .collect();
         for account in accounts {
-            self.load_issue_metadata(account.into(), force, cx);
+            self.load_issue_metadata(account, force, cx);
         }
         if !self.issues.search.is_empty() {
             self.search_issues(Duration::ZERO, cx);
@@ -371,8 +379,6 @@ impl AppState {
         self.issues.search_request = self.issues.search_request.wrapping_add(1);
         let request = self.issues.search_request;
         let query = self.issues.search.clone();
-        // The search this one supersedes won't answer: until this one starts,
-        // nothing is searching.
         self.issues.searching = false;
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
@@ -403,7 +409,6 @@ impl AppState {
                 match answer {
                     Ok(list) => app.issues.set_found(&query, list.issues),
                     Err(error) => {
-                        // The loaded rows still match; only Linear's reach is lost.
                         tracing::warn!(%error, "Linear's search could not be read");
                         app.issues.searching = false;
                     }
@@ -567,7 +572,6 @@ impl AppState {
                     Ok(metadata) => app.issues.set_metadata(account, metadata),
                     Err(error) => {
                         tracing::warn!(%error, "Linear's editor choices could not be read");
-                        // The next read of the list asks again.
                         app.issues.metadata_asked.remove(&account);
                     }
                 }
@@ -579,7 +583,6 @@ impl AppState {
 
     /// Closes the open issue, so a narrow window shows the list again.
     pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
-        // A late answer for the closed issue must not reopen it.
         self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.detail = None;
         self.issues.open = None;
@@ -724,7 +727,6 @@ impl AppState {
                 self.secrets_notices.insert(key, text);
             }
         } else {
-            // The keyring's own row in Settings shows the weaker store.
             tracing::info!(%notice, "a Secrets notice for no Workspace");
         }
     }
@@ -745,6 +747,7 @@ impl AppState {
     }
 }
 
+/// Returns unique image URLs from `detail`’s description and comments.
 fn asset_urls(detail: &IssueDetail) -> Vec<String> {
     let texts = detail
         .description
@@ -758,9 +761,10 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
         .collect()
 }
 
+/// Returns image URLs discovered in `text`; the daemon authorizes their origins.
 fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split_whitespace().filter_map(|word| {
-        let at = word.find("https://uploads.linear.app")?;
+        let at = word.find("https://").or_else(|| word.find("http://"))?;
         let (_, url) = word.split_at_checked(at)?;
         Some(
             url.trim_end_matches([')', ']', '}', '>', ',', '.', '\'', '"'])
@@ -803,15 +807,19 @@ mod save_tests;
 mod tests {
     use super::asset_urls_in;
 
+    /// Verifies image discovery accepts both trackers’ authenticated origins.
     #[test]
-    fn only_linear_upload_urls_are_picked_from_markdown() {
+    fn tracker_image_urls_are_picked_from_markdown() {
         assert_eq!(
             asset_urls_in(
                 "![graph](https://uploads.linear.app/example/graph.png) \
-                 [elsewhere](https://example.com/a.png)"
+                 ![Kaneo](https://kaneo.example/api/asset/id)"
             )
             .collect::<Vec<_>>(),
-            ["https://uploads.linear.app/example/graph.png"]
+            [
+                "https://uploads.linear.app/example/graph.png",
+                "https://kaneo.example/api/asset/id"
+            ]
         );
         assert_eq!(
             asset_urls_in("<img src=\"https://uploads.linear.app/example/two.png\">")
@@ -821,6 +829,7 @@ mod tests {
     }
 }
 
+/// Replaces `account`’s organization record in `model` when integrations are loaded.
 pub(super) fn upsert_account(model: &mut IssuesModel, account: LinearAccountInfo) {
     let Some(info) = &mut model.info else {
         return;
