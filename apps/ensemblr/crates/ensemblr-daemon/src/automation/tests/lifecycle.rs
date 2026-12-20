@@ -296,12 +296,85 @@ async fn a_workspace_created_while_the_removal_waits_is_seen_by_its_checks() {
     );
 }
 
+/// A command, for any shell, that ignores `SIGTERM`, says so by making
+/// `ready` in the checkout, and stays.
+const IGNORES_TERM: &str = "sh -c 'trap \\\"\\\" TERM; : > ready; sleep 30'";
+
+/// Waits until the run of [`IGNORES_TERM`] says its handler is in place.
+///
+/// # Arguments
+///
+/// * `fixture` - the daemon whose checkout the run executes in.
+///
+/// # Panics
+///
+/// When the run doesn't get there in 40 seconds.
+async fn wait_for_ready(fixture: &Fixture) {
+    let ready = fixture.checkout().join("ready");
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !ready.exists() {
+        assert!(Instant::now() < deadline, "the run never got ready");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_refused_for_a_live_workspace_leaves_the_automations_run_running() {
+    let fixture = Fixture::new(&one("sleep 30")).await;
+    fixture.enable_declared("job").await;
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !matches!(
+        fixture.latest("job").map(|run| run.outcome),
+        Some(RunOutcome::Running)
+    ) {
+        assert!(Instant::now() < deadline, "the run never started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let created = ops::handle(
+        &fixture.shared,
+        Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+            id: None,
+            project: fixture.project,
+            source: ensemblr_protocol::SourceRequest::DefaultBranch,
+            base: None,
+            name: Some("live".to_owned()),
+            prompt: None,
+        }),
+    )
+    .await;
+    assert!(
+        matches!(created, Ok(Response::Workspace { .. })),
+        "{created:?}"
+    );
+
+    let removed = ops::handle(
+        &fixture.shared,
+        Request::RemoveProject {
+            project: fixture.project,
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(
+            removed,
+            Err(ensemblr_protocol::Failure::ProjectHasWorkspaces { count: 1 })
+        ),
+        "{removed:?}"
+    );
+    let run = fixture.latest("job").unwrap();
+    let job = fixture.shared.automations.job_of(run.id).unwrap();
+    assert!(matches!(
+        crate::compute_queue::report(&fixture.shared, job).map(|report| report.view.state),
+        Some(ensemblr_protocol::JobState::Running { .. })
+    ));
+    assert_eq!(run.outcome, RunOutcome::Running);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removal_whose_run_does_not_end_in_time_is_refused() {
-    let fixture = Fixture::new(&one(
-        "python3 -c 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'",
-    ))
-    .await;
+    let fixture = Fixture::new(&one(IGNORES_TERM)).await;
     fixture.enable_declared("job").await;
     fixture.tick(T0 + MINUTE + 1_000).await;
     let deadline = Instant::now() + Duration::from_secs(40);
@@ -313,7 +386,7 @@ async fn a_removal_whose_run_does_not_end_in_time_is_refused() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    wait_for_ready(&fixture).await;
     let refused = crate::automation::removing_within(
         &fixture.shared,
         fixture.project,

@@ -10,8 +10,9 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::naming::{self, Taken};
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
-use ensemblr_core::{Lifecycle, ProjectId, ProjectName};
+use ensemblr_core::{Lifecycle, ProjectId, ProjectName, SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, ProjectInfo, Response};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::git::cli;
 use crate::shared::Shared;
@@ -728,23 +729,35 @@ fn register(
     Ok(Response::Project { project })
 }
 
-/// Removes `project` from `shared` and forgets its archived Workspaces and
-/// their cached pictures. Project files stay on disk.
+/// What a removal deletes, and the locks that keep it from changing.
+struct Removable {
+    /// Each archived Workspace with its Sessions.
+    archived: Vec<(WorkspaceId, Vec<SessionId>)>,
+    /// The Workspaces' operation locks.
+    held: Vec<OwnedMutexGuard<()>>,
+}
+
+/// Checks that `project` may be removed and takes its Workspaces' locks.
+/// [`remove`] runs it before the automation's teardown, so a removal these
+/// checks refuse cancels nothing, and again after it, so a Workspace
+/// created meanwhile is seen.
 ///
-/// The Project's automation is torn down first, and the removal is refused if
-/// its run can't be ended. Then the checks run, so a Workspace created while
-/// the teardown waited is seen. The automation's rows and files go, and its
-/// gate with them, only once the Project is out of the records.
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project to remove.
+///
+/// # Returns
+///
+/// The archived Workspaces and their locks.
 ///
 /// # Errors
 ///
-/// Refuses a Project with live or locked Workspaces or an incoming Move, and
-/// one whose automation run didn't end in time (`automation` `busy`). Also
-/// returns busy and storage failures.
-pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
-    let _automations = crate::automation::removing(shared, project).await?;
+/// An unknown Project, live or locked Workspaces or an incoming Move, and
+/// a Workspace another operation holds.
+fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Failure> {
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
-    let (archived, _held) = {
+    let (archived, held) = {
         let records = shared.state.records();
         if !records.projects.contains_key(&project) {
             return Err(Failure::UnknownProject { project });
@@ -783,6 +796,30 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
             .collect();
         (archived, held)
     };
+    Ok(Removable { archived, held })
+}
+
+/// Removes `project` from `shared` and forgets its archived Workspaces and
+/// their cached pictures. Project files stay on disk.
+///
+/// The checks run first, so a refused removal cancels nothing. Then the
+/// Project's automation is torn down, and the removal is refused if its run
+/// can't be ended. Then the checks run again, so a Workspace created while
+/// the teardown waited is seen. The automation's rows and files go, and its
+/// gate with them, only once the Project is out of the records.
+///
+/// # Errors
+///
+/// Refuses a Project with live or locked Workspaces or an incoming Move, and
+/// one whose automation run didn't end in time (`automation` `busy`). Also
+/// returns busy and storage failures.
+pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
+    removable(shared, project)?;
+    let _automations = crate::automation::removing(shared, project).await?;
+    let Removable {
+        archived,
+        held: _held,
+    } = removable(shared, project)?;
     for (workspace, sessions) in archived {
         crate::media::forget(shared, sessions);
         workspaces::record(
