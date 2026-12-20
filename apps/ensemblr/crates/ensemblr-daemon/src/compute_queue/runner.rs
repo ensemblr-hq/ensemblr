@@ -257,7 +257,8 @@ mod tests {
         std::fs::set_permissions(&shim, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
         let config = Config::new(Places::under(worktree.path()));
-        let path = format!("{}:/usr/bin:/bin", fake.display());
+        let inherited = std::env::var("PATH").unwrap_or_default();
+        let path = format!("{}:{inherited}:/usr/bin:/bin", fake.display());
         let env = [("PATH".into(), Some(path.into()))];
         let redactor = Redactor::none();
         let run = |shell: Option<&'static Path>| Run {

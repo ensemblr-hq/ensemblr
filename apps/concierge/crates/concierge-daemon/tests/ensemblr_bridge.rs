@@ -222,8 +222,9 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     ]);
     assert!(log.status.success(), "{}", output(&log));
     let log = String::from_utf8(log.stdout).unwrap();
-    assert!(log.contains("not-found"), "{log}");
-    assert!(log.contains("No Concierge"), "{log}");
+    assert!(log.contains("notification"), "{log}");
+    assert!(!log.contains("not-found"), "{log}");
+    assert!(!log.contains("No Concierge"), "{log}");
     ensemblr.stop();
 }
 
