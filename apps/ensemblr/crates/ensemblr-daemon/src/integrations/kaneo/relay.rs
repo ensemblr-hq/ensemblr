@@ -92,6 +92,7 @@ fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
 }
 
 /// Waits for callback `id` in `shared`, returning its secret code.
+/// Completion claims the unstopped callback under the cancellation lock before accepting its code.
 /// # Errors
 /// Returns callback, cancellation or sign-in failures.
 async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure> {
@@ -117,7 +118,15 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
         code = callback.code() => Some(code),
         _ = canceled => None,
     };
-    lock(&shared.integrations.kaneo.callbacks).remove(&id);
+    let active = lock(&shared.integrations.kaneo.callbacks)
+        .remove(&id)
+        .is_some_and(|held| !held.stopped);
+    if !active {
+        return Err(refused(
+            shared,
+            ensemblr_protocol::IntegrationsNotice::KaneoSignInCanceled,
+        ));
+    }
     match came {
         Some(Ok(code)) => Ok(Response::Integrations(
             IntegrationsResponse::KaneoCallbackCaught {

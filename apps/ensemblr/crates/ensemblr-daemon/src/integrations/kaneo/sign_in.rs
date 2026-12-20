@@ -265,6 +265,7 @@ pub(super) fn cancel(shared: &Arc<Shared>, attempt: SignInId) -> Result<Response
 }
 
 /// Waits for `attempt` in `shared`, returning the installed browser-session account.
+/// Completion claims the unstopped attempt under the cancellation lock before exchanging its code.
 /// # Errors
 /// Returns typed sign-in, callback or service failures.
 pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Response, Failure> {
@@ -297,7 +298,15 @@ pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Resp
         code = callback.code() => Some(code),
         _ = canceled => None,
     };
-    lock(&shared.integrations.kaneo.sign_ins).remove(&attempt);
+    let active = lock(&shared.integrations.kaneo.sign_ins)
+        .remove(&attempt)
+        .is_some_and(|held| !held.stopped);
+    if !active {
+        return Err(refused(
+            shared,
+            ensemblr_protocol::IntegrationsNotice::KaneoSignInCanceled,
+        ));
+    }
     let code = match came {
         Some(Ok(code)) => code,
         Some(Err(CallbackError::TimedOut)) => {

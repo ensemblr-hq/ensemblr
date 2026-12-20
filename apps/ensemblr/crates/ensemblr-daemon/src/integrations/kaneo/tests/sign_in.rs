@@ -274,3 +274,71 @@ async fn ports_busy() {
     );
     assert!(String::from_utf8_lossy(&logs.0.lock().unwrap()).contains("KaneoPortsBusy"));
 }
+
+/// Verifies an acknowledged cancellation wins when the browser code is also ready.
+#[tokio::test]
+async fn cancellation_wins_over_a_ready_browser_code() {
+    use std::future::Future as _;
+    let (_logs, logs) = capture();
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    for _ in 0..32 {
+        let (attempt, url) = start(&fixture.shared, &fake, None).await;
+        let waiting = handle(&fixture.shared, R::AwaitKaneoSignIn { attempt });
+        tokio::pin!(waiting);
+        assert!(
+            waiting
+                .as_mut()
+                .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+                .is_pending()
+        );
+        browse(url).await;
+        assert!(matches!(
+            handle(&fixture.shared, R::CancelKaneoSignIn { attempt })
+                .await
+                .unwrap(),
+            Response::Done
+        ));
+        assert!(waiting.await.is_err());
+        assert_eq!(
+            accounts::all(&fixture.shared),
+            Vec::<ensemblr_protocol::KaneoAccountInfo>::new()
+        );
+    }
+    assert!(String::from_utf8_lossy(&logs.0.lock().unwrap()).contains("KaneoSignInCanceled"));
+}
+
+/// Verifies an acknowledged relay cancellation wins when its callback code is also ready.
+#[tokio::test]
+async fn cancellation_wins_over_a_ready_relay_code() {
+    use std::future::Future as _;
+    let (_logs, logs) = capture();
+    let fixture = Fixture::with_config(|_| {}).await;
+    for _ in 0..32 {
+        let Response::Integrations(IntegrationsResponse::KaneoCallbackBound {
+            callback,
+            redirect_uri,
+            state,
+        }) = handle(&fixture.shared, R::BindKaneoCallback).await.unwrap()
+        else {
+            panic!("missing callback")
+        };
+        let waiting = handle(&fixture.shared, R::AwaitKaneoCallback { callback });
+        tokio::pin!(waiting);
+        assert!(
+            waiting
+                .as_mut()
+                .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+                .is_pending()
+        );
+        browse(format!("{redirect_uri}?state={state}&code=fake-code")).await;
+        assert!(matches!(
+            handle(&fixture.shared, R::CancelKaneoCallback { callback })
+                .await
+                .unwrap(),
+            Response::Done
+        ));
+        assert!(waiting.await.is_err());
+    }
+    assert!(String::from_utf8_lossy(&logs.0.lock().unwrap()).contains("KaneoSignInCanceled"));
+}
