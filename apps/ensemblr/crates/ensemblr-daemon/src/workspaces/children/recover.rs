@@ -21,9 +21,9 @@ use crate::git::{cli, read};
 use crate::shared::Shared;
 use crate::workspaces;
 
-/// Runs once the daemon's state is open, in the background.
+/// Runs once the daemon's state is open, in the background. Expects
+/// [`trust_links`] to have run first.
 pub(crate) fn recover(shared: &Arc<Shared>) {
-    trust_links(shared);
     let with_children: Vec<WorkspaceId> = shared
         .state
         .records()
@@ -45,9 +45,13 @@ pub(crate) fn recover(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Remembers the `.context` link of every live child before anything runs
-/// in one.
-fn trust_links(shared: &Shared) {
+/// Remembers the `.context` link of every live child. `ops::started` calls
+/// it before the Plans, Sessions and terminals that write in a child start.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's shared state, already open.
+pub(crate) fn trust_links(shared: &Shared) {
     let live: Vec<(WorkspaceId, WorktreeId)> = shared
         .state
         .records()

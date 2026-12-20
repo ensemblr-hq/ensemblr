@@ -409,7 +409,8 @@ fn workspace_path_where(file: &FileRef, test: fn(&str) -> bool) -> Option<RepoPa
 
 /// A file's text in `worktree`, a Child worktree of `workspace`, or in its
 /// root worktree for `None`, with its picture and the folder its Markdown
-/// reads from.
+/// reads from. A child's file has neither picture nor mirrored images here:
+/// only the root's folder is resolved on this Machine.
 async fn read_file(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
@@ -417,8 +418,9 @@ async fn read_file(
     file: FileRef,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
+    let on_disk = worktree.is_none();
     let markdown = workspace_path_where(&file, language::is_markdown);
-    let image_path = workspace_path_where(&file, language::is_image);
+    let image_path = workspace_path_where(&file, language::is_image).filter(|_| on_disk);
     // A picture is drawn from where it is on this Machine: asked as a path
     // the daemon resolves, it answers with that too.
     let file = match (&image_path, file) {
@@ -440,11 +442,12 @@ async fn read_file(
     let answer = client
         .read_text_in(workspace, worktree, TextRef::File { file })
         .await?;
-    let picture = match answer.resolved.clone().filter(|_| image) {
+    let picture = match answer.resolved.clone().filter(|_| image && on_disk) {
         Some(own) => localised(blobs, client, workspace, pictured, own).await,
         None => None,
     };
     let root = match markdown {
+        Some(_) if client.socket().is_none() && !on_disk => None,
         Some(path) if client.socket().is_none() => {
             let body = answer.text.as_deref().unwrap_or_default();
             mirrored(blobs, client, workspace, &path, body).await

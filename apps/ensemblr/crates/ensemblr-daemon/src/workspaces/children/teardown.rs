@@ -248,9 +248,10 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
 
 /// Drops the child's `.context` link to the root's (ADR 0249) before
 /// anything removes the folder, so nothing that does can reach the root's
-/// `.context/` through it. Only the link goes; a real directory there is
-/// [`move_context`]'s.
+/// `.context/` through it, and forgets the daemon's trust in it. Only the
+/// link goes; a real directory there is [`move_context`]'s.
 fn unlink_context(folder: &Path) {
+    crate::context_files::forget_context_link(folder);
     let link = folder.join(".context");
     if std::fs::symlink_metadata(&link).is_ok_and(|meta| meta.is_symlink())
         && let Err(error) = std::fs::remove_file(&link)

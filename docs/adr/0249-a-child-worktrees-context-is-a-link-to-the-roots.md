@@ -29,3 +29,4 @@ ADR 0207 lets a child's agent write the root's `.context/`, and ADR 0205 gives e
 - A child's `.context/tmp` and `.context/summaries/<session>.md` land in the root's. Summaries are per Session id, so they don't collide.
 - A daemon update that forgets the registry (a restart) rebuilds it from the links on disk, so a child cut before the restart keeps working.
 - A repository whose own `info/exclude` the user edits by hand keeps the `/.context` line; removing it makes merge back refuse the child until the line is back.
+- `/.context` in `info/exclude` also hides `.context` in the user's own checkout of the repository and in worktrees Ensemblr doesn't manage. Nothing removes the line.

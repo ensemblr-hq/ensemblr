@@ -52,6 +52,7 @@ fn workspace() -> WorkspaceId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()
 }
 
+/// A fixed worktree id the round-trip fixtures share.
 fn worktree() -> WorktreeId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d73".parse().unwrap()
 }

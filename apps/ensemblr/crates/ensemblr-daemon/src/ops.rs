@@ -243,6 +243,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     projects::publish_all(shared);
     workspaces::publish_all(shared);
     crate::live::started(shared);
+    workspaces::children::trust_links(shared);
     crate::plans::started(shared);
     sessions::started(shared);
     terminals::started(shared);

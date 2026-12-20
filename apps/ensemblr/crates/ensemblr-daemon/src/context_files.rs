@@ -43,6 +43,21 @@ pub(crate) fn trust_context_link(child: &Path, root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Forgets `child`'s remembered `.context` link, as its folder is removed.
+/// Nothing happens when the folder can't be resolved or none was remembered.
+///
+/// # Arguments
+///
+/// * `child` - The Child worktree's folder, still on disk.
+pub(crate) fn forget_context_link(child: &Path) {
+    if let Ok(child) = fs::canonicalize(child) {
+        CONTEXT_LINKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&child);
+    }
+}
+
 /// The root's `.context/` that `link`, the `.context` of the canonical
 /// folder `child`, leads to, when it is the link [`trust_context_link`]
 /// remembered and the root's `.context/` is still a real directory of the
@@ -173,7 +188,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
 
-    use super::{create_nofollow, dir_inside, read_capped, read_tail, trust_context_link};
+    use super::{
+        create_nofollow, dir_inside, forget_context_link, read_capped, read_tail, trust_context_link,
+    };
 
     #[test]
     fn a_dot_context_that_links_outside_is_refused_and_nothing_is_made_there() {
@@ -185,6 +202,19 @@ mod tests {
 
         assert!(made.is_err());
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_forgotten_context_link_is_no_longer_followed() {
+        let (root, child) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let context = fs::canonicalize(root.path()).unwrap().join(".context");
+        fs::create_dir(&context).unwrap();
+        symlink(&context, child.path().join(".context")).unwrap();
+        trust_context_link(child.path(), root.path()).unwrap();
+
+        forget_context_link(child.path());
+
+        assert!(dir_inside(child.path(), ".context/summaries".as_ref(), 0o755).is_err());
     }
 
     #[test]
