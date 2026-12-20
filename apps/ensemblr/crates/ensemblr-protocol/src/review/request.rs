@@ -72,6 +72,9 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// What to read.
         text: TextRef,
+        /// The Child worktree to read instead of the root (ADR 0205, 0248).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// Mark a file viewed as it is now, or take the mark off → `done`.
     SetViewed {
@@ -110,6 +113,9 @@ pub enum ReviewRequest {
         offset: u32,
         /// The most to list, at most 500.
         limit: u32,
+        /// The Child worktree to read instead of the root (ADR 0205, 0248).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// Which of `paths` git leaves out of the worktree: ignored, or under
     /// an ignored directory, and not tracked → `ignored`.
@@ -118,6 +124,9 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The paths, at most 500.
         paths: Vec<RepoPath>,
+        /// The Child worktree to read instead of the root (ADR 0205, 0248).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// Which of the paths name regular files in the selected worktree → `existing`.
     ExistingFiles {
@@ -132,10 +141,14 @@ pub enum ReviewRequest {
     /// Follow the worktree's files and folders → `files_subscribed`, then
     /// a `files` update whenever one appears, goes or is renamed outside
     /// the folders git ignores, so All files lists again. The app holds it
-    /// only while All files shows.
+    /// only while All files shows. With a `worktree`, the files of that
+    /// Child worktree instead, sent again as its changes are (ADR 0248).
     SubscribeFiles {
         /// The Workspace.
         workspace: WorkspaceId,
+        /// The Child worktree to read instead of the root (ADR 0205, 0248).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// The Workspace's conflicts → `conflicts`.
     ListConflicts {

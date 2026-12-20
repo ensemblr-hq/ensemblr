@@ -70,10 +70,10 @@ child-worktrees-reveal-pick-title = 顯示工作樹的資料夾
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = 此工作區沒有子工作樹。
 
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = 選擇要顯示的工作樹
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = 選擇要顯示其檔案和變更的工作樹
 
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = 根工作樹
 
 # The confirm before a discard: its title. $name is the Child worktree's name.

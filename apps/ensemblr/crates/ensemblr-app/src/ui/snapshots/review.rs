@@ -31,7 +31,7 @@ mod panels;
 
 use self::agents::{
     agent_id, agents, agents_closed, agents_empty, agents_worktree_one, agents_worktrees,
-    agents_worktrees_app, agents_worktrees_window, changes_worktree_picker,
+    agents_worktrees_app, agents_worktrees_window, changes_worktree_picker, files_worktree_picker,
 };
 pub(super) use self::code::conflict;
 use self::code::{diff_split, diff_toggles, diff_unified, diff_whole, markdown, picture};
@@ -123,6 +123,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("agents-worktrees", agents_worktrees),
         scene("agents-worktree-one", agents_worktree_one),
         scene("changes-worktree-picker", changes_worktree_picker),
+        scene("files-worktree-picker", files_worktree_picker),
         scene("review-files", files),
         scene("review-files-icons", files_icons),
         scene("review-changes", changes),

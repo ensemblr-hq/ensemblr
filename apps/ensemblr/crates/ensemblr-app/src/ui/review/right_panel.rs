@@ -30,7 +30,7 @@ use super::agents::AgentsTab;
 use super::changes::ChangesTab;
 use super::checks::ChecksTab;
 use super::files::FilesTab;
-use super::parts;
+use super::{parts, worktree_picker};
 use crate::model::review::PanelTab;
 use crate::model::review::strip::{
     self, COMPACT_GAP, COMPACT_PAD, Trailing, labels_fit, tools_room,
@@ -39,7 +39,6 @@ use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::focus_set::FocusSet;
-use crate::ui::review::agents::dialogs::live_children;
 use crate::ui::status_mark::TAB_ICON;
 
 /// How readily a labelled tab gives way, next to the tools' 1: so much more
@@ -117,29 +116,23 @@ impl RightPanel {
         }
     }
 
-    /// The room Changes' tools take beyond the guess while Changes shows:
-    /// a source chip's label longer than it, and the worktree picker while
-    /// the Workspace has a Child worktree.
-    fn changes_extra(&self, shown: PanelTab, source: DiffSource, cx: &App) -> f32 {
-        if shown != PanelTab::Changes {
+    /// The room the tools take beyond the guess while All files or Changes
+    /// shows: a source chip's label longer than it, and the worktree picker
+    /// while the Workspace has a Child worktree.
+    fn tools_extra(&self, shown: PanelTab, source: DiffSource, cx: &App) -> f32 {
+        if !matches!(shown, PanelTab::Changes | PanelTab::AllFiles) {
             return 0.;
         }
         let state = self.review.read(cx);
-        let chip = match source {
-            DiffSource::AllChanges | DiffSource::Commit { .. } => None,
-            DiffSource::Uncommitted => Some(words::UNCOMMITTED_SHORT.get()),
+        let chip = match (shown, source) {
+            (PanelTab::Changes, DiffSource::Uncommitted) => Some(words::UNCOMMITTED_SHORT.get()),
+            _ => None,
         };
-        let children = state
+        let picker = state
             .shown()
             .workspace
-            .map(|workspace| live_children(state.app().read(cx), workspace))
-            .unwrap_or_default();
-        let picked = state
-            .view()
-            .worktree
-            .and_then(|id| children.iter().find(|child| child.id == id))
-            .map(|child| child.name.as_str());
-        strip::changes_extra(chip, !children.is_empty(), picked)
+            .and_then(|workspace| worktree_picker::label(state, workspace, cx));
+        strip::tools_extra(chip, picker.as_deref())
     }
 
     /// What follows `tab`'s label, and its width: a count, the pull
@@ -292,7 +285,7 @@ impl Render for RightPanel {
             .iter()
             .map(|(tab, width, _)| (words::tab(*tab), *width))
             .collect();
-        let room = tools_room(shown, chip) + self.changes_extra(shown, source, cx);
+        let room = tools_room(shown, chip) + self.tools_extra(shown, source, cx);
         let labelled = labels_fit(self.width, room, &widths);
         let tabs: Vec<_> = facts
             .into_iter()

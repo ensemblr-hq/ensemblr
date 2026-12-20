@@ -62,9 +62,9 @@ child-worktrees-terminal-pick-title = ワークツリーでターミナルを開
 child-worktrees-reveal-pick-title = ワークツリーのフォルダを表示
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = このワークスペースに子ワークツリーはありません。
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = 表示するワークツリーを選択
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = ファイルと変更を表示するワークツリーを選択
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = ルート
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = { $name } を破棄しますか？

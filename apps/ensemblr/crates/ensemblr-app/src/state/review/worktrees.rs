@@ -1,5 +1,5 @@
-//! The review side of Child worktrees (phase 21, ADR 0205, 0206): which
-//! worktree Changes shows, merging one back and discarding one from the
+//! The review side of Child worktrees (phase 21, ADR 0205, 0206, 0248): which
+//! worktree Changes and All files show, merging one back and discarding one from the
 //! Agents panel or a command, and the last refusal of each merge back,
 //! which its rows' worktree mark says in its tooltip until the merge back
 //! is asked again (ADR 0208).
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{WorkspaceId, WorktreeId, WorktreeState};
-use gpui::{AnyWindowHandle, Context};
+use gpui::{AnyWindowHandle, App, Context};
 
 use super::ReviewState;
 use crate::state::app::worktrees::MergeOutcome;
@@ -31,29 +31,26 @@ impl ReviewState {
         cx.notify();
     }
 
-    /// Whether Changes shows a Child worktree, whose diff is read-only: no
-    /// Viewed marks, no comments.
+    /// Whether the panel shows a Child worktree, whose diff and files are
+    /// read-only: no Viewed marks, no comments.
     pub(crate) fn read_only(&self) -> bool {
         self.view().worktree.is_some()
     }
 
-    /// Makes Changes show `worktree` of `workspace`; `None` for the root.
+    /// Makes Changes and All files show `worktree` of `workspace`; `None` for
+    /// the root.
     pub(crate) fn pick_worktree(
         &mut self,
         workspace: WorkspaceId,
         worktree: Option<WorktreeId>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.update_view(workspace, |view| view.worktree = worktree, cx);
+        self.update_view(workspace, |view| view.show_worktree(worktree), cx);
     }
 
     /// Whether `workspace`'s picked worktree is no longer live: merged,
     /// discarded or never known.
-    pub(super) fn picked_worktree_gone(
-        &self,
-        workspace: WorkspaceId,
-        cx: &Context<'_, Self>,
-    ) -> bool {
+    pub(super) fn picked_worktree_gone(&self, workspace: WorkspaceId, cx: &App) -> bool {
         let Some(picked) = self.views.get(&workspace).and_then(|view| view.worktree) else {
             return false;
         };

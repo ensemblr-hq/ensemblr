@@ -27,6 +27,8 @@ pub(crate) enum Topic {
     ChildChanges(WorkspaceId, WorktreeId, DiffSource),
     /// A Workspace's files and folders, for All files.
     Files(WorkspaceId),
+    /// A Child worktree's files and folders, for All files (ADR 0248).
+    ChildFiles(WorkspaceId, WorktreeId),
     /// A Workspace's comments and todos.
     Review(WorkspaceId),
     /// A Workspace's Checks tab.
@@ -39,6 +41,7 @@ impl Topic {
         match self {
             Self::Changes(workspace, _)
             | Self::ChildChanges(workspace, ..)
+            | Self::ChildFiles(workspace, _)
             | Self::Files(workspace)
             | Self::Review(workspace)
             | Self::Checks(workspace) => *workspace,

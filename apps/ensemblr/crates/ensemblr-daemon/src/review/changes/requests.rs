@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::review::{ContentHash, DiffSource, ReviewEvent};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     DiscardPreview, DiscardScope, DiscardToken, Failure, FileDiff, ReviewFailure, SessionState,
     TextAnswer, TextRef,
@@ -13,7 +13,7 @@ use gix::Repository;
 
 use super::lists::Listing;
 use super::sources::{known_files, old_base, put, resolve};
-use super::{Fault, blocking, engine, files, lists, read_failed};
+use super::{Fault, blocking, blocking_at, engine, files, lists, read_failed};
 use crate::git::WorkspaceGit;
 use crate::review::records;
 use crate::shared::Shared;
@@ -51,19 +51,26 @@ pub(super) async fn read_file_diff(
     .await
 }
 
-/// `ReadText`.
+/// `ReadText`, in `worktree`, a Child worktree of `workspace`, or in its
+/// root worktree for `None`.
 pub(super) async fn read_text(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     text: TextRef,
 ) -> Result<TextAnswer, Failure> {
-    blocking(shared, workspace, move |repo, _, caches| match &text {
-        TextRef::Blob { hash } => {
-            let known = engine::text(repo, caches, *hash)?;
-            Ok(engine::answer(&known, false, None))
-        }
-        TextRef::File { file } => files::read(repo, caches, file),
-    })
+    blocking_at(
+        shared,
+        workspace,
+        worktree,
+        move |repo, _, caches| match &text {
+            TextRef::Blob { hash } => {
+                let known = engine::text(repo, caches, *hash)?;
+                Ok(engine::answer(&known, false, None))
+            }
+            TextRef::File { file } => files::read(repo, caches, file),
+        },
+    )
     .await
 }
 

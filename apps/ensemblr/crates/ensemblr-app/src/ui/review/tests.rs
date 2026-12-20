@@ -513,12 +513,21 @@ fn connected(
     cx: &mut TestAppContext,
     review: impl Fn(&Value) -> Value + Send + Sync + 'static,
 ) -> (FakeDaemon, tokio::runtime::Runtime, Entity<ReviewState>) {
+    connected_with(cx, workspace(1, 1, "Review the diff"), review)
+}
+
+/// [`connected`] with `summary` as Workspace 1.
+pub(super) fn connected_with(
+    cx: &mut TestAppContext,
+    summary: ensemblr_client::WorkspaceSummary,
+    review: impl Fn(&Value) -> Value + Send + Sync + 'static,
+) -> (FakeDaemon, tokio::runtime::Runtime, Entity<ReviewState>) {
     FakeDaemon::allow(cx);
     cx.update(ensemblr_ui::theme::init);
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => crate::state::fake_daemon::subscribed(
             &json!([serde_json::to_value(project(1, "ensemblr")).unwrap()]),
-            &json!([serde_json::to_value(workspace(1, 1, "Review the diff")).unwrap()]),
+            &json!([serde_json::to_value(&summary).unwrap()]),
         ),
         Some("review") => review(request),
         _ => done(),

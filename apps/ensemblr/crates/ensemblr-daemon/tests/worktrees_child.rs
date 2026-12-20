@@ -28,7 +28,9 @@ mod terminal_support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use ensemblr_client::{
+    Client, ClientError, Failure, FeedEvent, FileRef, NewWorkspace, SourceRequest, TextRef,
+};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{RepoPath, WorkspaceId};
@@ -170,6 +172,153 @@ async fn a_childs_diff_lists_its_commit_and_its_uncommitted_file() {
         "{:?}",
         root_list.start()
     );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
+    let world = world(Fixture::new(), false).await;
+    let (child, folder) = world.cut("feature").await;
+    fs::write(folder.join("child-only.md"), "from the child\n").unwrap();
+    fs::write(folder.join(".gitignore"), "ignored-in-child.txt\n").unwrap();
+    let names = |listing: &ensemblr_protocol::DirListing| -> Vec<String> {
+        listing
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str().to_owned())
+            .collect()
+    };
+
+    let in_child = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await
+        .unwrap();
+    let in_root = world
+        .client
+        .list_directory(world.workspace, None, 0, 500)
+        .await
+        .unwrap();
+    let read = world
+        .client
+        .read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace {
+                    path: path("child-only.md"),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let ignored = world
+        .client
+        .ignored_paths_in(
+            world.workspace,
+            Some(child.id),
+            vec![path("ignored-in-child.txt"), path("child-only.md")],
+        )
+        .await
+        .unwrap();
+    let in_root_ignored = world
+        .client
+        .ignored_paths(world.workspace, vec![path("ignored-in-child.txt")])
+        .await
+        .unwrap();
+
+    assert!(names(&in_child).contains(&"child-only.md".to_owned()));
+    assert!(!names(&in_root).contains(&"child-only.md".to_owned()));
+    assert_eq!(read.text.as_deref(), Some("from the child\n"));
+    assert_eq!(ignored, [path("ignored-in-child.txt")]);
+    assert_eq!(in_root_ignored, []);
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_is_gone_refuses_every_files_request_the_same_way() {
+    let world = world(Fixture::new(), false).await;
+    let (child, _) = world.cut("feature").await;
+    world
+        .client
+        .discard_worktree(world.workspace, child.id)
+        .await
+        .unwrap();
+
+    let listed = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await;
+    let read = world
+        .client
+        .read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace {
+                    path: path("README.md"),
+                },
+            },
+        )
+        .await;
+    let followed = world
+        .client
+        .subscribe_files_in(world.workspace, Some(child.id))
+        .await;
+
+    assert!(matches!(
+        listed,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    assert!(matches!(
+        read,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    assert!(matches!(
+        followed,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_files_feed_hears_of_a_turn_that_ends_in_it_and_the_roots_does_not() {
+    let world = world(Fixture::new(), true).await;
+    let (child, folder) = world.cut("feature").await;
+    let mut in_child = world
+        .client
+        .subscribe_files_in(world.workspace, Some(child.id))
+        .await
+        .unwrap();
+    let mut in_root = world.client.subscribe_files(world.workspace).await.unwrap();
+    fs::write(folder.join("made-in-child.txt"), "new\n").unwrap();
+
+    world
+        .client
+        .open_session(NewSession {
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: Some(ensemblr_core::message::Message::text("hi")),
+            prompt_id: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: Some(child.id),
+        })
+        .await
+        .unwrap();
+
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(20), in_child.next())
+        .await
+        .expect("the child's files feed heard nothing")
+        .unwrap();
+    assert!(matches!(
+        heard,
+        FeedEvent::Changed(()) | FeedEvent::Resubscribed(())
+    ));
+    let root = tokio::time::timeout(std::time::Duration::from_millis(500), in_root.next()).await;
+    assert!(root.is_err(), "the root's files feed moved too: {root:?}");
     world.daemon.shutdown().await;
 }
 
