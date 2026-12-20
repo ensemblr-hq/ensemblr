@@ -2647,6 +2647,7 @@ dependencies = [
 name = "ensemblr-cli"
 version = "0.3.3"
 dependencies = [
+ "chrono",
  "clap",
  "ensemblr-base",
  "ensemblr-client",

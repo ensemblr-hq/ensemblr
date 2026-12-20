@@ -6,7 +6,10 @@
 //! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is
 //! remembered in the redaction set as it goes into an environment.
 
-use ensemblr_core::WorkspaceId;
+use std::path::Path;
+
+use ensemblr_core::integrations::SecretScope;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_secrets::Secret;
 
 use crate::integrations::{infisical, local::keys};
@@ -83,8 +86,33 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
         return Layers::default();
     };
     let infisical = infisical::resolve(shared, workspace).await;
+    let rows = read_rows(shared, rows::names_for(shared, project, workspace)).await;
+    let redaction = &shared.integrations.secrets.redaction;
+    redaction.remember(workspace, &infisical);
+    redaction.remember(workspace, &rows);
+    Layers { infisical, rows }
+}
+
+/// The layers of a process of `project` that runs in `checkout` outside any
+/// Workspace, an automation's run: Infisical's link read at `checkout` as a
+/// worktree's is, and the app's and the Project's Secret rows. Never fails.
+/// The values aren't kept in the Workspaces' redaction set: the run's own
+/// redactor carries them ([`super::project_redactor`]).
+pub(crate) async fn for_project_process(
+    shared: &Shared,
+    project: ProjectId,
+    checkout: &Path,
+) -> Layers {
+    let infisical = infisical::resolve_in_checkout(shared, project, checkout).await;
+    let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
+    Layers { infisical, rows }
+}
+
+/// The values of the Secret rows `names`, in order, leaving out one whose
+/// value is missing or can't be read.
+async fn read_rows(shared: &Shared, names: Vec<(SecretScope, String)>) -> Vec<(String, Secret)> {
     let mut rows = Vec::new();
-    for (scope, name) in rows::names_for(shared, project, workspace) {
+    for (scope, name) in names {
         match shared
             .integrations
             .keyring
@@ -99,8 +127,5 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
             ),
         }
     }
-    let redaction = &shared.integrations.secrets.redaction;
-    redaction.remember(workspace, &infisical);
-    redaction.remember(workspace, &rows);
-    Layers { infisical, rows }
+    rows
 }

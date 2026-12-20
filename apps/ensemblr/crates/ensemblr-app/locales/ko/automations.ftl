@@ -1,0 +1,139 @@
+## Every word of a Project's automations (ADR 0250): the section's rows, their refusals and the lines that name an automation elsewhere.
+
+# The Automations section's title.
+automations-title = 자동화
+
+# What the section is for, under its title.
+automations-intro = 이 프로젝트의 .ensemblr/settings.toml이 선언한 명령입니다. 켜면 각각 정해진 간격으로 실행됩니다.
+
+# The Project declares no automation.
+automations-empty = 이 프로젝트는 선언한 자동화가 없습니다.
+
+# The automations are on their way.
+automations-loading = 자동화를 읽는 중…
+
+# An automation that has no run to show yet.
+automations-never-ran = 아직 실행되지 않았습니다
+
+# An automation's command changed while the section was open. $name is the automation.
+automations-notice-changed = 보는 동안 { $name }의 명령이 바뀌었습니다. 새 명령을 표시했습니다. 켜기 전에 확인하세요.
+
+# The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
+automations-fetch-error = 프로젝트의 자동화 체크아웃을 업데이트하지 못했습니다: { $reason }
+
+# How often an automation fires. $every is a span such as 15m.
+automations-every = { $every }마다
+
+# How long a run may take before it is stopped. $timeout is a span such as 1h.
+automations-timeout = { $timeout } 후 중지
+
+# State chip: the automation is off.
+automations-state-off = 꺼짐
+
+# State chip: the automation is on.
+automations-state-on = 켜짐
+
+# State chip: the declared command is not the one that was turned on.
+automations-state-changed = 변경됨
+
+# State chip: the latest run failed.
+automations-state-failing = 실패 중
+
+# Why a changed automation does not run.
+automations-changed-reason = 켠 뒤에 명령이 바뀌었습니다. 실행하려면 다시 켜세요.
+
+# When the next run is due. $span is the time from now, such as 12m.
+automations-next-due = 다음 실행: { $span } 후
+
+# A run's outcome: waiting in the Compute queue.
+automations-outcome-queued = 대기 중
+
+# A run's outcome: running now.
+automations-outcome-running = 실행 중
+
+# A run's outcome: it succeeded.
+automations-outcome-succeeded = 성공
+
+# A run's outcome: it failed.
+automations-outcome-failed = 실패
+
+# A run's outcome: it ran out of time.
+automations-outcome-timed-out = 시간 초과
+
+# A run's outcome: it was cancelled.
+automations-outcome-cancelled = 취소됨
+
+# A run's outcome: the checkout couldn't be fetched, so nothing ran.
+automations-outcome-fetch-failed = 가져오기 실패
+
+# The latest run. $outcome is its outcome, $span how long ago, such as 3h.
+automations-last-run = { $outcome } · { $span } 전
+
+# The latest run, with the code its command exited with. $outcome, $span, $code.
+automations-last-run-exit = { $outcome } · { $span } 전 · 종료 코드 { $code }
+
+# The switch's label and tooltip. $name is the automation.
+automations-switch = { $name }을(를) 정해진 간격으로 실행
+
+# Opens the latest run's log.
+automations-show-log = 로그 보기
+
+# Runs an automation now.
+automations-run-now = 지금 실행
+
+# Run now's tooltip while it can run.
+automations-run-now-go = 지금 실행하기
+
+# Run now's tooltip while the automation is off.
+automations-run-now-off = 먼저 켜세요.
+
+# Run now's tooltip while the command changed.
+automations-run-now-changed = 명령이 바뀌었습니다. 먼저 다시 켜세요.
+
+# Run now's tooltip while a run holds the Project.
+automations-run-now-busy = 실행 중인 작업이 이 프로젝트를 쓰고 있습니다. 끝날 때까지 기다리세요.
+
+# The log panel's title. $name is the automation.
+automations-log-title = { $name }의 마지막 실행
+
+# The log is on its way.
+automations-log-loading = 로그를 읽는 중…
+
+# The run wrote nothing.
+automations-log-empty = 이 실행은 아무것도 기록하지 않았습니다.
+
+# Only the end of the log is shown.
+automations-log-truncated = 로그가 잘렸습니다. 끝부분만 표시합니다.
+
+# Closes the log panel.
+automations-log-close = 닫기
+
+# What a Session an automation's run started says of its start. $name is the automation.
+automations-started-by = 자동화 { $name }이(가) 시작함
+
+# What a compute-queue job of an automation is for, in place of a Workspace's name.
+automations-job-place = 자동화 { $project }/{ $automation }
+
+# The daemon refused: no such automation. $name.
+automations-failure-unknown = 선언된 자동화 { $name }이(가) 없습니다.
+
+# The daemon refused: the automation checkout isn't ready. $reason.
+automations-failure-no-checkout = 프로젝트의 자동화 체크아웃이 준비되지 않았습니다: { $reason }
+
+# The daemon refused: the command changed since it was shown. $name.
+automations-failure-command-changed = { $name }의 명령이 표시된 뒤에 바뀌었습니다.
+
+# The daemon refused: the automation is off. $name.
+automations-failure-off = { $name }이(가) 꺼져 있습니다. 먼저 켜세요.
+
+# The daemon refused: the command changed since it was turned on. $name.
+automations-failure-changed = { $name }의 명령이 켠 뒤에 바뀌었습니다. 다시 켜세요.
+
+# The daemon refused: a run holds the Project. $running is the automation that runs.
+automations-failure-busy = { $running }의 실행이 이 프로젝트를 쓰고 있습니다. 끝날 때까지 기다리세요.
+
+# The daemon refused: no such run.
+automations-failure-unknown-run = 그 실행은 더 이상 없습니다.
+
+# The daemon refused: its store of automations failed.
+automations-failure-store-failed = Ensemblr가 자동화 상태를 읽거나 쓰지 못했습니다.

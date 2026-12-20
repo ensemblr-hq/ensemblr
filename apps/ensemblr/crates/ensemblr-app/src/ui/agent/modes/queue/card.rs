@@ -140,6 +140,7 @@ fn who_and_when(card: &Card) -> Vec<Fact> {
         QueuedBy::You => words::CARD_YOU.get().to_owned(),
         QueuedBy::Session(Some(name)) => name.clone(),
         QueuedBy::Session(None) => crate::strings::chat::tabs::NEW_CHAT.get().to_owned(),
+        QueuedBy::Automation => words::CARD_AUTOMATION.get().to_owned(),
     };
     let waited = match card.timing {
         Timing::Running { waited_ms, .. } => Some(words::span(waited_ms)),
@@ -157,14 +158,15 @@ fn who_and_when(card: &Card) -> Vec<Fact> {
     ]
 }
 
-/// The job's Workspace, where it runs and its log, those it has.
+/// The job's Workspace (or what an automation's job belongs to), where it
+/// runs and its log, those it has.
 fn where_it_runs(card: &Card) -> Vec<Fact> {
-    let place = (!card.place.is_empty()).then(|| {
-        Fact::new(
-            words::CARD_WORKSPACE.get(),
-            Value::Clamped(card.place.clone()),
-        )
-    });
+    let label = match card.queued_by {
+        QueuedBy::Automation => words::CARD_BELONGS_TO.get(),
+        QueuedBy::You | QueuedBy::Session(_) => words::CARD_WORKSPACE.get(),
+    };
+    let place =
+        (!card.place.is_empty()).then(|| Fact::new(label, Value::Clamped(card.place.clone())));
     let runs_in = words::runs_in(card.worktree.as_deref(), card.folder.as_deref())
         .map(|text| Fact::new(words::CARD_RUNS_IN.get(), Value::Text(text)));
     let log = card

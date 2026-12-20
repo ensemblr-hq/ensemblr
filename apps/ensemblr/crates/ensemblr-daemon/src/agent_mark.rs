@@ -23,7 +23,8 @@ use std::io;
 use std::path::Path;
 
 use ensemblr_control::origin::{Origin, OriginKind};
-use ensemblr_core::SessionId;
+use ensemblr_core::automation::AutomationName;
+use ensemblr_core::{ProjectId, SessionId};
 
 use crate::shared::Shared;
 
@@ -63,6 +64,31 @@ pub(crate) fn for_origin(shared: &Shared, origin: &Origin) -> (OsString, Option<
 /// The variable and its value, as an environment entry.
 pub(crate) fn for_session(shared: &Shared, session: SessionId) -> (OsString, Option<OsString>) {
     entry(&shared.config.places.socket, &format!("session:{session}"))
+}
+
+/// The mark for an automation run, and everything its process starts,
+/// issued by `shared`'s daemon: the run is an agent's, so the daemon's
+/// sockets and the `ensemblr` CLI turn it away (ADR 0237, 0251).
+///
+/// # Arguments
+///
+/// * `shared` - The daemon, whose socket the mark names.
+/// * `project` - The Project that declares the automation.
+/// * `automation` - The automation's name.
+///
+/// # Returns
+///
+/// The variable and its value, `automation:<project id>/<name>@<socket>`,
+/// as an environment entry.
+pub(crate) fn for_automation(
+    shared: &Shared,
+    project: ProjectId,
+    automation: &AutomationName,
+) -> (OsString, Option<OsString>) {
+    entry(
+        &shared.config.places.socket,
+        &format!("automation:{project}/{automation}"),
+    )
 }
 
 /// Who `origin` is, as a mark names it.

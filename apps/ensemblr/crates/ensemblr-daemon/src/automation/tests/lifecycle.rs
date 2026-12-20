@@ -1,0 +1,153 @@
+//! What happens around a run: a Project's removal, a run's move from queued
+//! to running, and Projects ticking independently of each other.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::ProjectId;
+use ensemblr_protocol::{
+    AutomationRequest, AutomationResponse, AutomationUpdate, Request, Response, RunOutcome, Update,
+};
+
+use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use crate::automation::{engine, places, store};
+use crate::hub::tests::{subscriber, updates};
+use crate::ops;
+
+/// A settings file with one automation, `job`, every minute.
+fn one(command: &str) -> String {
+    settings(&[("job", "1m", command, "30s")])
+}
+
+/// Turns `job` on in `project`, showing the command its checkout declares.
+async fn enable_in(fixture: &Fixture, project: ProjectId) {
+    let Ok(AutomationResponse::Listed(list)) = fixture
+        .request(AutomationRequest::Refresh { project })
+        .await
+    else {
+        panic!("no list");
+    };
+    let command = list.automations[0].command.clone();
+    fixture
+        .request(AutomationRequest::Enable {
+            project,
+            automation: name("job"),
+            command,
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn removing_a_project_deletes_its_automation_state_and_checkout() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    fixture.wait_ended("job").await;
+    let folder = places::project_dir(&fixture.shared.config.places, fixture.project);
+    assert!(folder.join("checkout").exists());
+    assert!(git(&fixture.users_checkout(), &["worktree", "list"]).contains("automations"));
+
+    let removed = ops::handle(
+        &fixture.shared,
+        Request::RemoveProject {
+            project: fixture.project,
+        },
+    )
+    .await;
+
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    assert!(!folder.exists());
+    let rows: i64 = fixture
+        .shared
+        .state
+        .store()
+        .read(|connection| {
+            Ok(connection.query_row(
+                "SELECT (SELECT count(*) FROM automation_enabled)
+                      + (SELECT count(*) FROM automation_state)
+                      + (SELECT count(*) FROM automation_runs)",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(rows, 0);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while git(&fixture.users_checkout(), &["worktree", "list"]).contains("automations") {
+        assert!(Instant::now() < deadline, "the registration was never pruned");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_run_shows_running_once_its_job_holds_a_slot() {
+    let fixture = Fixture::new(&one("sleep 3")).await;
+    let (subscription, mut received) = subscriber(1, 1, 64);
+    fixture.shared.live.hub.subscribe_summaries(subscription);
+    fixture.enable_declared("job").await;
+    fixture.tick(T0 + MINUTE + 1_000).await;
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pushed_running = false;
+    let mut shown_running = false;
+    while !(pushed_running && shown_running) {
+        assert!(Instant::now() < deadline, "the run never showed running");
+        fixture.shared.live.hub.flush();
+        pushed_running |= updates(&mut received).into_iter().any(|update| {
+            matches!(
+                update,
+                Update::Automation(AutomationUpdate::Changed(list))
+                    if list.automations.iter().any(|view| {
+                        view.latest.as_ref().is_some_and(|run| run.outcome == RunOutcome::Running)
+                    })
+            )
+        });
+        let view = fixture.view("job").await;
+        shown_running |= view.latest.is_some_and(|run| run.outcome == RunOutcome::Running);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    assert!(fixture.list().await.busy);
+    assert_eq!(fixture.wait_ended("job").await.outcome, RunOutcome::Succeeded);
+}
+
+#[tokio::test]
+async fn one_projects_stuck_fetch_does_not_delay_another_projects_tick() {
+    let fixture = Fixture::new(&one("echo first")).await;
+    let other = fixture.add_project("-b", &one("echo second")).await;
+    enable_in(&fixture, fixture.project).await;
+    enable_in(&fixture, other).await;
+    let (stuck_tag, stuck, healthy) = if fixture.project.to_string() < other.to_string() {
+        ("", fixture.project, other)
+    } else {
+        ("-b", other, fixture.project)
+    };
+    fixture.hang_remote(stuck_tag);
+    let shared = Arc::clone(&fixture.shared);
+    fixture.at(T0 + MINUTE + 1_000);
+
+    let ticking = tokio::spawn(async move {
+        engine::tick_once(&shared, T0 + MINUTE + 1_000).await;
+    });
+    let started = Instant::now();
+    let recorded = |project| {
+        store::latest(&fixture.shared.state.store(), project)
+            .unwrap()
+            .remove(&name("job"))
+    };
+    while recorded(healthy).is_none() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the healthy Project waited for the stuck one"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    assert!(!ticking.is_finished());
+    ticking.await.unwrap();
+    assert_eq!(
+        recorded(stuck).map(|run| run.outcome),
+        Some(RunOutcome::FetchFailed)
+    );
+}

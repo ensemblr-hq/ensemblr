@@ -50,6 +50,7 @@ mod cutover;
 mod dial;
 mod dictation;
 mod error;
+pub mod automation;
 pub mod fleet;
 mod folder;
 pub mod integrations;
@@ -128,6 +129,10 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
+};
+pub use automation::RunLog;
+pub use ensemblr_protocol::{
+    AutomationFailure, AutomationList, AutomationRunView, AutomationView, RunOutcome,
 };
 pub use error::{ClientError, Older};
 pub use review::{

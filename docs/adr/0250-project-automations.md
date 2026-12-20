@@ -49,7 +49,7 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 
 ### Six decisions
 
-1. **The automation checkout is one detached git worktree per Project, of the Project's own clone.** It lives at `<places>/automations/<project id>/checkout`, never in the user's checkout or a Workspace's worktree, and is not a second clone. The Base branch comes from the resolution `SourceRequest::DefaultBranch` uses. The daemon fetches and moves the checkout to the Base branch's remote tip only between runs, never while one is queued or running, so a run always executes the revision its declaration was read from.
+1. **The automation checkout is one detached git worktree per Project, of the Project's own clone.** It lives at `<data dir>/automations/<project id>/checkout`, never in the user's checkout or a Workspace's worktree, and is not a second clone. The Base branch comes from the resolution `SourceRequest::DefaultBranch` uses. The daemon fetches and moves the checkout to the Base branch's remote tip only between runs, never while one is queued or running, so a run always executes the revision its declaration was read from.
 
 2. **An interval-only engine in `ensemblr-daemon`, with the pure rule in `ensemblr-core`.** Ensemblr has one trigger kind, and extracting a shared clock crate would move Concierge onto it. This re-decides ADR 0021 for `every`:
    - An automation is due when `every` has passed since it last fired.
@@ -62,7 +62,7 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 
 3. **On/off state lives in the machine-local store.** It sits beside `infisical_approved`, keyed by (Project id, automation name), and holds the command's fingerprint and the enable time. It follows ADR 0189: state belongs to one Environment. Run history and the last fired time live there too, and the last fired time is written in the same transaction as the run record, as ADR 0021 does.
 
-4. **The compute queue's owner becomes `JobOwner::{Workspace(WorkspaceId), Automation { project, automation }}`.** Round-robin takes one lane per owner, and an automation's lane is its Project. Each run is a job labelled `automation <project>/<name>`, holds a slot like any heavy command, and runs with the checkout as its working directory. Its log is `<places>/automations/<project id>/runs/<run id>.log`, outside any worktree. The redactor is Project-level: the shared secrets plus the Project's Secret rows and Secrets link. At `timeout` the queue cancels the job as it cancels any job: SIGTERM, then the kill after the queue's grace.
+4. **The compute queue's owner becomes `JobOwner::{Workspace(WorkspaceId), Automation { project, automation }}`.** Round-robin takes one lane per owner, and an automation's lane is its Project. Each run is a job labelled `automation <project>/<name>`, holds a slot like any heavy command, and runs with the checkout as its working directory. Its log is `<data dir>/automations/<project id>/runs/<run id>.log`, outside any worktree. The redactor is Project-level: the shared secrets plus the Project's Secret rows and Secrets link. At `timeout` the queue cancels the job as it cancels any job: SIGTERM, then the kill after the queue's grace.
 
 5. **Retention is the last 50 runs per automation**, records and logs. The oldest go when a run is recorded.
 
@@ -85,7 +85,12 @@ The states the app shows are off, on, changed and failing, with the next due tim
 
 - A Project's declared automation does nothing until a person enables it on that Environment, and stops when its command changes.
 - The compute queue's job owner is no longer always a Workspace. The queue's wire view of a job, its panel and its log path change with it. A later change to the queue's wire is the engine builders' to list.
-- The protocol additions for listing, enabling, disabling, "Run now", logs and the job owner are the engine builders' to list when they land. ADR 0251 lists the ones that belong to the Origin.
+- The protocol additions are listed below. `PROTOCOL_VERSION` stays 77, the one raise for the whole phase. ADR 0251 lists the ones that belong to the Origin.
+  - `Request::Automation(AutomationRequest)` with `list`, `refresh`, `enable`, `disable`, `run_now` and `logs`. The answers are `Response::Automation(AutomationResponse)` (`listed`, `enabled`, `disabled`, `started`, `log`) and the refusals `Failure::Automation(AutomationFailure)` (`unknown`, `no_checkout`, `command_changed`, `off`, `changed`, `busy`, `unknown_run`, `store_failed`). They ride the socket only: the Control layer has no op that enables, disables or runs an automation.
+  - `enable` carries the command the user was shown. The daemon refuses with `command_changed` when the checkout declares another one now, so nobody enables a command they didn't see. `ensemblr automation enable` prints the command first.
+  - `Update::Automation(AutomationUpdate::Changed(AutomationList))`, pushed to summaries subscriptions whenever a Project's automations change, and `WorkspacesEvent::AutomationsChanged` in the client.
+  - `AutomationView` holds the name, command, `every`, `timeout`, state (`off`, `on`, `changed`, `failing`), enable time, last fired, next due and latest run. `AutomationRunView` holds the id, cause, outcome (`queued`, `running`, `succeeded`, `failed`, `timed_out`, `cancelled`, `fetch_failed`), times, exit code and reason.
+  - `JobView.workspace` becomes `JobView.owner: JobOwner` (`workspace`, or `automation` with its Project and name). `JobView.log` is an absolute path for an automation's run.
 - The daemon gains a scheduler that fires with no app open. ADR 0238 covers Linear's timers only and is unchanged.
 
 ## Limits

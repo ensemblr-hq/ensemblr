@@ -16,6 +16,10 @@ use crate::{
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first. Uses `shared` for daemon
 /// state and returns a response or the operation's failure.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per request: the list of what this router doesn't answer grows with each phase"
+)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -34,6 +38,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Upload(_)
         | Request::Move(_)
         | Request::Fleet(_)
+        | Request::Automation(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
@@ -225,6 +230,7 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
         Request::Upload(request) => crate::uploads::handle(shared, request).await,
         Request::Move(request) => crate::moves::handle(shared, request).await,
         Request::Fleet(request) => crate::fleet::handle(shared, request).await,
+        Request::Automation(request) => crate::automation::handle(shared, request).await,
         Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
@@ -258,6 +264,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     crate::integrations::keyring::late::started(shared);
     agent::started(shared);
     crate::control::started(shared);
+    crate::automation::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them
@@ -297,6 +304,7 @@ pub(crate) fn stopping(shared: &Shared) {
     workspaces::stop_setups(shared);
     terminals::stopping(shared);
     review::stopping(shared);
+    crate::automation::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);
 }

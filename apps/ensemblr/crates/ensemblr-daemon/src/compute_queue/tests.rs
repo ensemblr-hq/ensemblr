@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_control::Tree;
 use ensemblr_core::paths::Places;
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
 use tokio::sync::{mpsc, watch};
@@ -68,7 +68,9 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
     Job {
         view: JobView {
             id,
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
+            owner: JobOwner::Workspace {
+                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
+            },
             session,
             label: command.to_owned(),
             command: command.to_owned(),
@@ -89,13 +91,17 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         tree: session.map(Tree::Session),
         started_at: None,
         ended_at: None,
+        automation: None,
+        timed_out: false,
     }
 }
 
 /// A job of `command` in `fixture`'s live Workspace, as `submit` makes it.
 fn live_job(fixture: &Fixture, command: &str) -> Job {
     let mut job = job(&fixture.worktree, 0, None, command);
-    job.view.workspace = fixture.workspace;
+    job.view.owner = JobOwner::Workspace {
+        workspace: fixture.workspace,
+    };
     job
 }
 
@@ -229,7 +235,7 @@ async fn a_job_whose_workspace_a_move_held_meanwhile_is_refused_and_not_queued()
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let job = job(top.path(), 1, None, "true");
-    let workspace = job.view.workspace;
+    let workspace = job.view.owner.workspace().unwrap();
     // The Move began while the job's environment resolved.
     shared.state.holds().insert(
         workspace,

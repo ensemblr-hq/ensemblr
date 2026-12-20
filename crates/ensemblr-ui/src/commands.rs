@@ -24,7 +24,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, ElementId, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement, Styled as _, div, px,
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -179,12 +179,25 @@ pub fn output_box(
     empty: &'static str,
     cx: &App,
 ) -> gpui::AnyElement {
+    output_box_tracking(id, lines, empty, None, cx)
+}
+
+/// [`output_box`] whose scroll position `scroll` holds, so the caller can
+/// open it at its end, where a program's last lines say how it ended.
+pub fn output_box_tracking(
+    id: impl Into<ElementId>,
+    lines: impl IntoIterator<Item = String>,
+    empty: &'static str,
+    scroll: Option<&gpui::ScrollHandle>,
+    cx: &App,
+) -> gpui::AnyElement {
     let lines: Vec<String> = lines.into_iter().collect();
     v_flex()
         .id(id.into())
         .w_full()
         .max_h(px(OUTPUT_HEIGHT))
         .overflow_y_scroll()
+        .when_some(scroll, StatefulInteractiveElement::track_scroll)
         .px_2()
         .py_1()
         .rounded_md()

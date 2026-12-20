@@ -3,7 +3,8 @@
 //! interval once the user turns it on. This module holds the pure half:
 //! what an automation is called ([`AutomationName`]), which run of which
 //! automation a Session was started by ([`AutomationRef`]), the declaration
-//! ([`declaration`]) and the interval rule ([`interval`]). The daemon fires
+//! ([`declaration`]), the interval rule ([`interval`]) and what a row shows
+//! ([`state`]). The daemon fires
 //! them; nothing here reads a clock or a file.
 
 use std::fmt;
@@ -14,6 +15,7 @@ use crate::{AutomationRunId, ProjectId};
 
 pub mod declaration;
 pub mod interval;
+pub mod state;
 
 /// The most characters an automation's name has.
 pub const NAME_MAX: usize = 64;

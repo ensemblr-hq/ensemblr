@@ -10,6 +10,7 @@
 pub(crate) mod agent;
 pub(crate) mod app;
 pub(crate) mod appearance;
+pub(crate) mod automations;
 pub(crate) mod ask;
 pub(crate) mod blobs;
 pub(crate) mod board;

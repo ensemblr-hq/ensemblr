@@ -133,7 +133,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::Attachment { .. }
         | Failure::Agent(_)
         | Failure::Control(_)
-        | Failure::Integrations(_) => feature(failure),
+        | Failure::Integrations(_)
+        | Failure::Automation(_) => feature(failure),
         Failure::Cutover(_)
         | Failure::Blob(_)
         | Failure::Upload(_)
@@ -156,6 +157,7 @@ fn feature(failure: &Failure) -> String {
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
         Failure::Integrations(failure) => super::integrations::failure(failure),
+        Failure::Automation(failure) => super::automations::failure(failure),
         _ => any().to_owned(),
     }
 }

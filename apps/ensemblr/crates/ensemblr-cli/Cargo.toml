@@ -13,6 +13,7 @@ name = "ensemblr"
 path = "src/main.rs"
 
 [dependencies]
+chrono.workspace = true
 clap.workspace = true
 ensemblr-base.workspace = true
 ensemblr-client.workspace = true

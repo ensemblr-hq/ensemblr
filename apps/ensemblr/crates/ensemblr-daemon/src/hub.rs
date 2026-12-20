@@ -42,7 +42,7 @@ use ensemblr_core::activity::Activity;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    ChangeTotals, Dock, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
+    AutomationList, AutomationUpdate, ChangeTotals, Dock, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
     WatchState, WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::runtime::Handle;
@@ -166,6 +166,9 @@ struct Summaries {
     harnesses: bool,
     /// It has yet to hear the Fleet's list changed.
     fleet: bool,
+    /// The newest automations of each Project it has yet to hear, by
+    /// Project: a newer list replaces an older one it never got.
+    automations: BTreeMap<ProjectId, AutomationList>,
 }
 
 /// A subscriber to one Workspace's detail.
@@ -214,6 +217,7 @@ impl State {
                     || !subscriber.sessions.is_empty()
                     || subscriber.harnesses
                     || subscriber.fleet
+                    || !subscriber.automations.is_empty()
             })
             || self
                 .followers
@@ -417,6 +421,17 @@ impl Hub {
         });
     }
 
+    /// A Project's automations changed: every summaries subscriber hears the
+    /// newest list of them, and a subscriber that is behind hears only the
+    /// last one.
+    pub(crate) fn automations_changed(&self, list: &AutomationList) {
+        self.change(|state| {
+            for subscriber in &mut state.summaries {
+                subscriber.automations.insert(list.project, list.clone());
+            }
+        });
+    }
+
     /// The Fleet's list changed, by a request or by gossip: every summaries
     /// subscriber hears of it and asks for the Fleet again.
     pub(crate) fn fleet_changed(&self) {
@@ -499,6 +514,7 @@ impl Hub {
             sessions: BTreeSet::new(),
             harnesses: false,
             fleet: false,
+            automations: BTreeMap::new(),
         });
         (projects, workspaces, sessions)
     }
@@ -597,6 +613,7 @@ impl Hub {
             send_summaries(subscriber, projects, workspaces)
                 && send_harnesses(subscriber, harnesses)
                 && send_fleet(subscriber)
+                && send_automations(subscriber)
                 && send_sessions(subscriber, sessions)
         });
         for follower in &mut state.followers {
@@ -733,6 +750,32 @@ fn send_fleet(subscriber: &mut Summaries) -> bool {
     }
 }
 
+/// Sends `subscriber` the automations of the Projects that changed since it
+/// last heard, one update each. Answers whether to keep it.
+fn send_automations(subscriber: &mut Summaries) -> bool {
+    if subscriber.automations.is_empty()
+        || !subscriber.dirty.is_empty()
+        || subscriber.harnesses
+        || subscriber.fleet
+    {
+        return true;
+    }
+    while let Some((project, list)) = subscriber.automations.pop_first() {
+        match subscriber
+            .subscriber
+            .send(Update::Automation(AutomationUpdate::Changed(list.clone())))
+        {
+            Delivery::Sent => {}
+            Delivery::Full => {
+                subscriber.automations.insert(project, list);
+                return true;
+            }
+            Delivery::Closed => return false,
+        }
+    }
+    true
+}
+
 /// Sends `subscriber` the latest summary of each Session dirty for it, in
 /// one update. Answers whether to keep it.
 fn send_sessions(subscriber: &mut Summaries, feeds: &HashMap<SessionId, Arc<SessionFeed>>) -> bool {
@@ -740,6 +783,7 @@ fn send_sessions(subscriber: &mut Summaries, feeds: &HashMap<SessionId, Arc<Sess
         || !subscriber.dirty.is_empty()
         || subscriber.harnesses
         || subscriber.fleet
+        || !subscriber.automations.is_empty()
     {
         // Nothing to say, or its queue filled up with the rest.
         return true;

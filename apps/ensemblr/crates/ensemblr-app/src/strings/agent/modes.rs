@@ -124,6 +124,10 @@ pub(crate) const CARD_YOU: Msg = msg("agent-modes-card-you");
 pub(crate) const CARD_QUEUED: Msg = msg("agent-modes-card-queued");
 /// The job card's label for the job's Workspace.
 pub(crate) const CARD_WORKSPACE: Msg = msg("agent-modes-card-workspace");
+/// Who queued a job an automation started.
+pub(crate) const CARD_AUTOMATION: Msg = msg("agent-modes-card-automation");
+/// The job card's label for what an automation's job belongs to.
+pub(crate) const CARD_BELONGS_TO: Msg = msg("agent-modes-card-belongs-to");
 /// The job card's label for where the job runs.
 pub(crate) const CARD_RUNS_IN: Msg = msg("agent-modes-card-runs-in");
 /// The job card's label for the job's log file.

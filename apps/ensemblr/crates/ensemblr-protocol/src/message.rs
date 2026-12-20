@@ -7,6 +7,7 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentUpdate;
+use crate::automation::AutomationUpdate;
 use crate::control::ControlUpdate;
 use crate::failure::Failure;
 use crate::harness::HarnessInfo;
@@ -153,6 +154,9 @@ pub enum Update {
     /// A phase 14 subscription's change: the accounts, a notice, or the
     /// Backlog's Tracker issues.
     Integrations(IntegrationsUpdate),
+    /// A Project's automations changed (ADR 0250). Summaries subscriptions
+    /// get it.
+    Automation(AutomationUpdate),
     /// Phase 15's: the config and the setup checks changed.
     #[serde(untagged)]
     Settings(SettingsUpdate),

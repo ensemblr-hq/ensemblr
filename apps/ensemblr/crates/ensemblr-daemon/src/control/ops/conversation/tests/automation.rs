@@ -405,6 +405,40 @@ async fn an_automation_run_starts_a_root_orchestrator_that_records_the_run() {
 }
 
 #[tokio::test]
+async fn only_a_root_an_automation_started_shows_the_run_in_its_summary() {
+    let world = world().await;
+    let origin = automation(project(&world));
+    let args = |prompt: &str| json!({"workspaceId": world.workspace.to_string(), "prompt": prompt, "model": "fake/hello"});
+    let started = world
+        .call(&origin, Op::StartConversation, args("Say hello."))
+        .await
+        .unwrap();
+    let root = id(&started["agentSessionId"]);
+    world.settled(root).await;
+    let sub = id(&world
+        .call(
+            &world.origin(root),
+            Op::StartConversation,
+            json!({"prompt": "Help.", "model": "fake/hello"}),
+        )
+        .await
+        .unwrap()["agentSessionId"]);
+    let by_user = id(&world
+        .call(&world.origin(root), Op::StartConversation, args("Hi."))
+        .await
+        .unwrap()["agentSessionId"]);
+    let summary = |session| world.shared.live.hub.session(session).unwrap().summary();
+
+    assert_eq!(
+        summary(root).started_by_automation,
+        origin.lineage.automation
+    );
+    assert_eq!(summary(sub).started_by_automation, None);
+    assert_eq!(summary(by_user).started_by_automation, None);
+    world.close();
+}
+
+#[tokio::test]
 async fn an_automation_run_names_the_workspace_it_acts_in() {
     let world = world().await;
     let origin = automation(project(&world));
