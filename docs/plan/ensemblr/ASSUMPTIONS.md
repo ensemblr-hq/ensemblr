@@ -4217,3 +4217,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the host disk filled several times during the build. Old test binaries were deleted and local Time Machine snapshots thinned, builds ran lean (`CARGO_INCREMENTAL=0`, no debug info), and none started under 40 GB free. The user does the hands-on test of the real instance at pull request time.
 - **How to undo:** `docs/adr/0255-*.md` says how each wire step rolls back; migration 25 and `EVENT_FORMAT` 4 refuse a rollback to a daemon that predates them. The Kaneo side is `ensemblr-kaneo`, `ensemblr-daemon/src/integrations/kaneo/` and the `kaneo` modules of the app.
 - **ADR:** 0253, 0254, 0255.
+
+### 2026-12-20 · A Concierge Task that steers a Session becomes its reply target (PS-425)
+
+- **Decision:** chosen without the user: `send_follow_up` from a Concierge Task token records that Task for the target's tree root once the send is accepted, the last Task wins, and a steering brief is prefixed only when the Task changes. Only follow-ups claim a tree; reads and merges do not. Session, terminal, Bridge and automation callers record nothing.
+- **Why:** a Task steering an orchestrator it did not start never heard back; its replies went to the Bridge Task or a notification.
+- **Known limits:** the map is in memory, so a restart drops it until the next follow-up.
+- **How to undo:** remove `steer` and `steering_brief` from `bridge/started.rs` and their use in `follow_up`.
+- **ADR:** 0253.

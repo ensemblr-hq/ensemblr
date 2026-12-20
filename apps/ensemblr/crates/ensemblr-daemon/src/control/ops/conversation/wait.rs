@@ -27,6 +27,7 @@ use tokio::time::{Instant, sleep_until};
 use super::read::{self, status_word, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
+use crate::control::bridge;
 use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
@@ -392,9 +393,23 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         )));
     }
     let running = shared.control.conversations.started(target);
-    let sent = sessions::send_agent(shared, target, Message::text(args.prompt), SendHow::Steer)
+    let root = record.lineage.tree_root(target);
+    let steer = bridge::steer(
+        &shared.control.bridge.started,
+        origin,
+        root,
+        ensemblr_policy::Spelling::of(record.harness),
+    );
+    let prompt = match steer.as_ref().and_then(|steer| steer.brief.as_deref()) {
+        Some(brief) => format!("{brief}\n\n{}", args.prompt),
+        None => args.prompt,
+    };
+    let sent = sessions::send_agent(shared, target, Message::text(prompt), SendHow::Steer)
         .await
         .map_err(|failure| failed(origin, &failure))?;
+    if let Some(steer) = steer {
+        shared.control.bridge.started.record(root, steer.by);
+    }
     let (delivered, turn) = match sent {
         Response::Sent {
             disposition: Disposition::Steer,

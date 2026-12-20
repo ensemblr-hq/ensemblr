@@ -1,24 +1,27 @@
-//! Which root Sessions a Concierge Task started (phase 13's linked
-//! Projects): a root `start_conversation` opened from a Concierge Task
-//! token remembers that Task, is told so in its brief, and every
-//! `message_concierge` from its tree names the Task, so Concierge hands the
-//! message to it.
+//! Which root Sessions a Concierge Task started or last steered (phase 13's
+//! linked Projects; ADR 0253): a root `start_conversation` opened from a
+//! Concierge Task token remembers that Task and is told so in its brief, and
+//! a `send_follow_up` from a Concierge Task token makes that Task the
+//! reply target of the target's tree, telling the root so when the Task
+//! changes. Every `message_concierge` from the tree names the Task, so
+//! Concierge hands the message to it.
 //!
 //! shortcut: kept in memory for the daemon's run, so after an Ensemblr
-//! restart the tree's messages carry no Task and Concierge hands them to its
-//! Bridge Task; persist it with the Session's lineage if that matters.
+//! restart the tree's messages carry no Task until the next follow-up
+//! restores it, and Concierge hands them to its Bridge Task meanwhile;
+//! persist it with the Session's lineage if that matters.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use ensemblr_control::{Origin, Tree};
+use ensemblr_control::{Origin, OriginKind, Tree};
 use ensemblr_core::SessionId;
 use ensemblr_policy::Spelling;
 
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// The Concierge Task behind a root Session.
+/// The Concierge Task that started or last steered a root Session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StartedBy {
     /// Concierge's Task id, opaque.
@@ -27,17 +30,17 @@ pub(crate) struct StartedBy {
     pub(crate) title: String,
 }
 
-/// The roots Concierge Tasks started in this daemon run.
+/// The roots Concierge Tasks started or last steered in this daemon run.
 #[derive(Debug, Default)]
 pub(crate) struct Started(Mutex<HashMap<SessionId, StartedBy>>);
 
 impl Started {
-    /// `root` was started by `by`.
+    /// `by` started or steered `root`; the last Task to do either wins.
     pub(crate) fn record(&self, root: SessionId, by: StartedBy) {
         lock(&self.0).insert(root, by);
     }
 
-    /// The Task that started `root`, if one did.
+    /// The Task that started or last steered `root`, if one did.
     pub(crate) fn of(&self, root: SessionId) -> Option<StartedBy> {
         lock(&self.0).get(&root).cloned()
     }
@@ -64,14 +67,70 @@ pub(crate) fn brief(title: &str, spelling: Spelling) -> String {
     )
 }
 
+/// What a root a Concierge Task now steers reads before the follow-up, its
+/// tools as its Harness holds them.
+///
+/// # Arguments
+/// `title` is the Task's title; `spelling` is the root's Harness spelling.
+///
+/// # Returns
+/// The steering brief text.
+pub(crate) fn steering_brief(title: &str, spelling: Spelling) -> String {
+    format!(
+        "The Concierge Task \"{title}\" is steering you now. Report back to it with `{}` when \
+         you finish, when you are blocked and when you need a decision; your sub-agents may \
+         write to it too.",
+        spelling.tool("message_concierge")
+    )
+}
+
+/// What a follow-up from a Concierge Task does to its target's tree.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Steer {
+    /// The Task to record as the root's reply target once the message is
+    /// accepted.
+    pub(crate) by: StartedBy,
+    /// The steering brief to prefix, when the Task differs from the one
+    /// recorded for the root.
+    pub(crate) brief: Option<String>,
+}
+
+/// What `origin`'s follow-up to a tree rooted at `root` records and says.
+///
+/// # Arguments
+/// `started` is the map to read; `origin` is the caller; `root` is the
+/// target's tree root; `spelling` is the root's Harness spelling.
+///
+/// # Returns
+/// `None` for any caller that is no Concierge Task; else the Task to record
+/// and, when it differs from the recorded one, the steering brief.
+pub(crate) fn steer(
+    started: &Started,
+    origin: &Origin,
+    root: SessionId,
+    spelling: Spelling,
+) -> Option<Steer> {
+    let OriginKind::Concierge { task, title, .. } = &origin.kind else {
+        return None;
+    };
+    let changed = started.of(root).is_none_or(|known| known.task != *task);
+    Some(Steer {
+        by: StartedBy {
+            task: task.clone(),
+            title: title.clone(),
+        },
+        brief: changed.then(|| steering_brief(title, spelling)),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use ensemblr_control::OriginKind;
+    use ensemblr_control::{LeaseId, OriginKind};
     use ensemblr_core::HarnessId;
     use ensemblr_core::control::{Lineage, SpawnKind};
     use ensemblr_policy::Spelling;
 
-    use super::{Started, StartedBy, brief};
+    use super::{Started, StartedBy, brief, steer, steering_brief};
     use ensemblr_control::Origin;
 
     fn id(n: u8) -> ensemblr_core::SessionId {
@@ -120,5 +179,79 @@ mod tests {
             "{mcp}"
         );
         assert!(brief("Plan", Spelling::Bare).contains("`ensemblr_message_concierge`"));
+    }
+
+    /// A Concierge Task token's origin for `task`.
+    fn concierge(task: &str) -> Origin {
+        Origin {
+            kind: OriginKind::Concierge {
+                task: task.to_owned(),
+                title: format!("Title {task}"),
+                lease: LeaseId::from_bytes([1; 16]),
+                projects: Vec::new(),
+            },
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: Spelling::Mcp,
+        }
+    }
+
+    /// Plays one accepted follow-up from `origin` to `root`: what the
+    /// daemon does around the send.
+    fn follow_up(
+        started: &Started,
+        origin: &Origin,
+        root: ensemblr_core::SessionId,
+    ) -> Option<String> {
+        let steer = steer(started, origin, root, Spelling::Mcp)?;
+        started.record(root, steer.by);
+        steer.brief
+    }
+
+    #[test]
+    fn a_concierge_follow_up_makes_its_task_the_reply_target_of_the_whole_tree() {
+        let started = Started::default();
+        let brief = follow_up(&started, &concierge("task-1"), id(1));
+        assert!(brief.is_some_and(|text| text.contains("\"Title task-1\"")));
+        let child = Lineage::spawned(id(1), Some(&Lineage::ROOT), true, SpawnKind::Child);
+        for member in [origin(id(1), Lineage::ROOT), origin(id(2), child)] {
+            let ensemblr_control::Tree::Session(root) = member.tree() else {
+                panic!("a Session's tree");
+            };
+            assert_eq!(
+                started.of(root).map(|by| by.task),
+                Some("task-1".to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn a_second_task_replaces_the_first_and_the_same_task_is_briefed_once() {
+        let started = Started::default();
+        assert!(follow_up(&started, &concierge("task-1"), id(1)).is_some());
+        assert!(follow_up(&started, &concierge("task-1"), id(1)).is_none());
+        assert!(follow_up(&started, &concierge("task-2"), id(1)).is_some());
+        assert_eq!(
+            started.of(id(1)).map(|by| by.task),
+            Some("task-2".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_session_follow_up_records_nothing() {
+        let started = Started::default();
+        assert_eq!(
+            follow_up(&started, &origin(id(2), Lineage::ROOT), id(1)),
+            None
+        );
+        assert_eq!(started.of(id(1)), None);
+    }
+
+    #[test]
+    fn the_steering_brief_names_the_task_and_the_tool() {
+        let text = steering_brief("Plan", Spelling::Bare);
+        assert!(text.contains("\"Plan\" is steering you now"), "{text}");
+        assert!(text.contains("`ensemblr_message_concierge`"), "{text}");
     }
 }
