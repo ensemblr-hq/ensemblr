@@ -93,7 +93,7 @@ Tells the Session that started you something, with `reason` and `message`. `need
 
 Op `messageConcierge`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute. When a Concierge Task started your tree, it reaches that Task.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers `{status: "delivered", delivered: "concierge" | "notification"}`: `concierge` means Concierge took it; `notification` means it didn't, and the user sees it in Ensemblr, so put it in your final message too. A conversation may send 10 and 3 a minute; a Concierge follow-up to your tree starts the 10 over. When a Concierge Task started or steers your tree, it reaches that Task, and your sub-agents may send too.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

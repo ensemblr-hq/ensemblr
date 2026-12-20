@@ -296,12 +296,15 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
-        if let Some(by) = &started_by {
-            let recorded = shared.control.bridge.started.of(existing);
-            if recorded.as_ref().map(|starter| &starter.task) != Some(&by.task) {
-                return Err(denied(
-                    "This review belongs to another Concierge Task or its starter is unknown. Close it before opening a new review.",
-                ));
+        if let Some(by) = started_by {
+            match shared.control.bridge.started.of(existing) {
+                Some(starter) if starter.task != by.task => {
+                    return Err(denied(
+                        "This review belongs to another Concierge Task. Close it before opening a new review.",
+                    ));
+                }
+                Some(_) => {}
+                None => shared.control.bridge.started.record(existing, by),
             }
         }
         let message = format!(
@@ -352,15 +355,27 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         || "the default model".to_owned(),
         |model| format!("`{model}`"),
     );
-    let message = format!(
+    Ok(reviewed(review, false, &opened_message(origin, &on)))
+}
+
+/// What a caller reads after `start_review` opened a review on `on`: a
+/// Concierge Task steers and waits on it; a Session also holds off writing.
+fn opened_message(origin: &Origin, on: &str) -> String {
+    let wait = tool(origin, "wait_for_agents");
+    let follow_up = tool(origin, "send_follow_up");
+    if matches!(origin.kind, OriginKind::Concierge { .. }) {
+        return format!(
+            "Opened a review conversation on {on}. It is an orchestrator of its own: name it in \
+             `targets` of {wait} to wait for it, and send what it should fix to it with \
+             {follow_up}. Merge only when the user asked you to."
+        );
+    }
+    format!(
         "Opened a review conversation on {on}. It is an orchestrator of its own, not one of your \
          sub-agents: name it in `targets` of {wait} to wait for it. It reads the same worktree, so \
          hold off writing while it works. You stay the one who commits and owns the pull request; \
-         send what it should fix back to it with {follow_up}.",
-        wait = tool(origin, "wait_for_agents"),
-        follow_up = tool(origin, "send_follow_up"),
-    );
-    Ok(reviewed(review, false, &message))
+         send what it should fix back to it with {follow_up}."
+    )
 }
 
 fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {

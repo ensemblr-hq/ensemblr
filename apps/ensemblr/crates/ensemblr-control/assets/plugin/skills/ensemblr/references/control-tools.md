@@ -17,7 +17,7 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | Read its report, or audit what it ran | `ensemblr_get_last_message`, `ensemblr_read_conversation` (`stat: true` first) |
 | Learn how full a context window is | `ensemblr_get_conversation_status`, yours when you name no Session |
 | Tell the Session that started you something | `ensemblr_notify_orchestrator` |
-| Tell the user's Concierge something | `ensemblr_message_concierge`; `not-found` means no Concierge is listening, so say it in your final message |
+| Tell the user's Concierge something | `ensemblr_message_concierge`; `delivered: "notification"` means Concierge didn't take it and the user sees it in Ensemblr, so say it in your final message too |
 | Close a tab you opened | `ensemblr_close_tab` |
 | Ask the user to decide | `ensemblr_ask_user_question` |
 | Submit a plan in Plan Mode | `ensemblr_exit_plan_mode` |

@@ -15,10 +15,11 @@ use ensemblr_control::args::conversation::{
     NotifyOrchestrator, Reports, SendFollowUp, WaitForAgents, WaitMode,
 };
 use ensemblr_control::fit::{self, BRIEF_REPORT_CHARS, MAX_AGENT_PAYLOAD_CHARS};
+use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Origin, OriginKind, Reply};
-use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
+use ensemblr_core::{SessionId, SessionRecord};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{Response, SessionState};
 use serde_json::{Map, Value, json};
@@ -27,7 +28,7 @@ use tokio::time::{Instant, sleep_until};
 use super::read::{self, status_word, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
-use crate::control::bridge;
+use crate::control::{bridge, ledger};
 use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
@@ -355,6 +356,12 @@ fn take_signal(shared: &Shared, target: SessionId) -> Option<Signal> {
         .remove(&target)
 }
 
+/// Whether `origin` is a Concierge Task and `record` a root Session, which a
+/// Task may resume and reopen in any Project its token links.
+fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
+    matches!(origin.kind, OriginKind::Concierge { .. }) && record.lineage.depth == 0
+}
+
 /// `send_follow_up`: the message skips the target's queue: a turn that
 /// runs takes it as a Steer, else it starts one; a stopped sub-agent of
 /// the sender's resumes, and its closed tab opens again first
@@ -367,7 +374,8 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
     scope::writes_in(origin, workspace)?;
     let ours = origin
         .session()
-        .is_some_and(|caller| scope::own_child(&record, caller));
+        .is_some_and(|caller| scope::own_child(&record, caller))
+        || is_concierge_root(origin, &record);
     if record.closed && !ours {
         return Err(not_found(format!(
             "`{target}`'s tab is closed, and only the agent that started it can open it again. \
@@ -409,6 +417,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         .map_err(|failure| failed(origin, &failure))?;
     if let Some(steer) = steer {
         shared.control.bridge.started.record(root, steer.by);
+        ledger::reset_lifetime(shared, Spend::ConciergeMessage, &target.to_string());
     }
     let (delivered, turn) = match sent {
         Response::Sent {

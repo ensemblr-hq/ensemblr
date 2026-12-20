@@ -36,6 +36,7 @@ use crate::{ops, sessions, spawn, workspaces};
 
 mod activity;
 mod automation;
+mod concierge_steer;
 mod delegation;
 mod wait_redaction;
 mod worktree;

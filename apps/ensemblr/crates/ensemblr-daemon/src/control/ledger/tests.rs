@@ -12,7 +12,7 @@ use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 
-use super::{Ask, refund, reserve, settle, settle_with};
+use super::{Ask, refund, reserve, reset_lifetime_at, settle, settle_with};
 use crate::config::Config;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -260,5 +260,30 @@ async fn a_settle_publishes_what_replaces_the_reservation_under_the_ledgers_lock
     };
     assert!(!lock(&ledger.held).is_empty(), "a failed publish unheld");
     refund(&shared, kept);
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_reset_gives_a_session_its_message_budget_back_and_keeps_the_minutes_rows() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let messages = ask(Spend::ConciergeMessage, "session");
+    for round in 0..4 {
+        for n in 0..3 {
+            let at = T0 + round * 2 * WINDOW_MS + n;
+            if round * 3 + n >= 10 {
+                break;
+            }
+            settle(&shared, code(&shared, messages, at).unwrap());
+        }
+    }
+    let spent = T0 + 8 * WINDOW_MS;
+    assert_eq!(
+        code(&shared, messages, spent).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", spent);
+    let reservation = code(&shared, messages, spent).unwrap();
+    settle(&shared, reservation);
     shared.close();
 }

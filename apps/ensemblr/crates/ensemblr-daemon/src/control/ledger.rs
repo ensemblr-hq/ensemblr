@@ -157,6 +157,28 @@ pub(crate) fn settle_with<T, E>(
     }
 }
 
+/// Forgets the rows of `spend` for `key` older than a minute, so its
+/// lifetime budget starts over while the per-minute cap still counts the
+/// last minute's.
+pub(crate) fn reset_lifetime(shared: &Shared, spend: Spend, key: &str) {
+    reset_lifetime_at(shared, spend, key, crate::control::dispatch::spend::now());
+}
+
+/// [`reset_lifetime`] at `now` (milliseconds since the epoch).
+fn reset_lifetime_at(shared: &Shared, spend: Spend, key: &str, now: i64) {
+    let cleared = shared.state.store().local(|sql| {
+        sql.execute(
+            "DELETE FROM control_ledger WHERE kind = ?1 AND key = ?2 AND at <= ?3",
+            params![spend.kind(), key, now - WINDOW_MS],
+        )
+        .map_err(StoreError::from)?;
+        Ok(())
+    });
+    if let Err(error) = cleared {
+        tracing::warn!(%error, "couldn't reset a control-layer lifetime budget");
+    }
+}
+
 fn release(shared: &Shared, spend: Spend, key: String) {
     unhold(&mut lock(&shared.control.policy.ledger.held), spend, key);
 }

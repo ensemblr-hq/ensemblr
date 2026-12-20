@@ -4225,3 +4225,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the map is in memory, so a restart drops it until the next follow-up.
 - **How to undo:** remove `steer` and `steering_brief` from `bridge/started.rs` and their use in `follow_up`.
 - **ADR:** 0253.
+
+### 2026-12-21 · A Concierge Task resumes, re-steers and reviews the trees it reaches (PS-425)
+
+- **Decision:** chosen without the user: a Concierge origin resumes a stopped root and reopens a closed root (depth 0) but not a sub-agent; an accepted Concierge follow-up deletes the target Session's `message_concierge` ledger rows older than a minute; `start_review` adopts an open review with no recorded starter for the calling Task and gives a Task its own answer text.
+- **Why:** a Task could not steer a root after a restart or `close_tab`, the ten-message budget never came back, and a review whose starter was lost locked the Task out.
+- **Known limits:** the reset keeps the last minute's rows, so a session at ten messages inside one minute waits that minute. A review a Task opens is still sent the Review action with no brief to report back.
+- **How to undo:** `is_concierge_root` and the `ledger::reset_lifetime` call in `follow_up`; the adopt branch and `opened_message` in `spawn.rs`.
+- **ADR:** 0253.
