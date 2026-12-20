@@ -75,7 +75,10 @@ async fn removing_a_project_deletes_its_automation_state_and_checkout() {
     assert_eq!(rows, 0);
     let deadline = Instant::now() + Duration::from_secs(10);
     while git(&fixture.users_checkout(), &["worktree", "list"]).contains("automations") {
-        assert!(Instant::now() < deadline, "the registration was never pruned");
+        assert!(
+            Instant::now() < deadline,
+            "the registration was never pruned"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -104,12 +107,17 @@ async fn a_run_shows_running_once_its_job_holds_a_slot() {
             )
         });
         let view = fixture.view("job").await;
-        shown_running |= view.latest.is_some_and(|run| run.outcome == RunOutcome::Running);
+        shown_running |= view
+            .latest
+            .is_some_and(|run| run.outcome == RunOutcome::Running);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
     assert!(fixture.list().await.busy);
-    assert_eq!(fixture.wait_ended("job").await.outcome, RunOutcome::Succeeded);
+    assert_eq!(
+        fixture.wait_ended("job").await.outcome,
+        RunOutcome::Succeeded
+    );
 }
 
 #[tokio::test]
@@ -150,4 +158,86 @@ async fn one_projects_stuck_fetch_does_not_delay_another_projects_tick() {
         recorded(stuck).map(|run| run.outcome),
         Some(RunOutcome::FetchFailed)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_project_ends_its_running_job_before_deleting_the_checkout() {
+    let fixture = Fixture::new(&one("sleep 30")).await;
+    fixture.enable_declared("job").await;
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !matches!(
+        fixture.latest("job").map(|run| run.outcome),
+        Some(RunOutcome::Running)
+    ) {
+        assert!(
+            Instant::now() < deadline,
+            "the run never started: {:?}",
+            fixture.latest("job")
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let run = fixture.latest("job").unwrap().id;
+    let job = fixture.shared.automations.job_of(run).unwrap();
+    let folder = places::project_dir(&fixture.shared.config.places, fixture.project);
+
+    let removed = ops::handle(
+        &fixture.shared,
+        Request::RemoveProject {
+            project: fixture.project,
+        },
+    )
+    .await;
+
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    let state = crate::compute_queue::report(&fixture.shared, job).map(|report| report.view.state);
+    assert!(
+        !matches!(
+            state,
+            Some(
+                ensemblr_protocol::JobState::Running { .. }
+                    | ensemblr_protocol::JobState::Queued { .. }
+            )
+        ),
+        "the job was still going when the checkout went: {state:?}"
+    );
+    assert!(!folder.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_waiting_behind_a_projects_removal_never_recreates_its_checkout() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let folder = places::project_dir(&fixture.shared.config.places, fixture.project);
+    let gate = fixture.shared.automations.gate(fixture.project);
+    let held = gate.lock().await;
+    let removing = tokio::spawn({
+        let shared = Arc::clone(&fixture.shared);
+        let project = fixture.project;
+        async move { ops::handle(&shared, Request::RemoveProject { project }).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let starting = tokio::spawn({
+        let shared = Arc::clone(&fixture.shared);
+        let project = fixture.project;
+        async move {
+            crate::automation::run::start(
+                &shared,
+                project,
+                name("job"),
+                crate::automation::run::Mode::RunNow,
+                T0 + MINUTE,
+            )
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    drop(held);
+    let removed = removing.await.unwrap();
+    let started = starting.await.unwrap();
+
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    assert!(started.is_err(), "{started:?}");
+    assert!(!folder.exists(), "the waiting run recreated the checkout");
 }

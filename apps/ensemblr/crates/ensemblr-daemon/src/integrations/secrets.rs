@@ -30,7 +30,9 @@ use ensemblr_secrets::Secret;
 use super::feed;
 use crate::shared::Shared;
 
-pub(crate) use layers::{Layers, for_process, for_project_process, remember_rows};
+pub(crate) use layers::{
+    Layers, for_process, for_project_process, redact_project_text, remember_rows,
+};
 pub(crate) use redaction::{
     LiveTokens, pairs, project_redactor, redact_text, redact_with, redactor,
 };

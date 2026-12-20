@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::automation::AutomationName;
+use ensemblr_core::automation::declaration::command_fingerprint;
 use ensemblr_core::automation::interval::Span;
 use ensemblr_core::integrations::SecretScope;
 use ensemblr_core::queue::{JobId, JobOwner};
@@ -41,9 +42,31 @@ fn evidence(fixture: &Fixture) -> PathBuf {
     folder
 }
 
-/// An automation named `name` running `command`, which is cancelled after
-/// `seconds`, in the Project's checkout with a log under `fixture`.
+/// [`approved`] with the control server listening, which a run needs to
+/// start.
 fn automation(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> AutomationSubmit {
+    listening(fixture);
+    approved(fixture, name, command, seconds)
+}
+
+/// An automation named `name` running `command`, which the user turned on
+/// with that command and which is cancelled after `seconds`, in the
+/// Project's checkout with a log under `fixture`.
+fn approved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> AutomationSubmit {
+    let submit = unapproved(fixture, name, command, seconds);
+    crate::automation::store::enable(
+        &mut fixture.shared.state.store(),
+        submit.project,
+        submit.automation,
+        command_fingerprint(command),
+        0,
+    )
+    .unwrap();
+    submit
+}
+
+/// [`approved`] without the user's approval.
+fn unapproved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> AutomationSubmit {
     let project = project_of(fixture);
     let checkout = fixture
         .shared
@@ -63,6 +86,7 @@ fn automation(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> Aut
         automation: AutomationName::new(name).unwrap(),
         run,
         command: command.to_owned(),
+        settings: ensemblr_core::settings::RepoSettings::default(),
         checkout,
         timeout: Span::from_secs(seconds).unwrap(),
         log: logs.join(format!("{run}.log")),
@@ -100,7 +124,9 @@ async fn text_of(path: &Path) -> String {
 /// Starts the control server of `fixture`'s daemon, which an automation's
 /// token and URL need.
 fn listening(fixture: &Fixture) {
-    crate::control::server::started(&fixture.shared);
+    if crate::control::server::endpoint(&fixture.shared).is_none() {
+        crate::control::server::started(&fixture.shared);
+    }
 }
 
 /// Whether the control server still accepts `token`.
@@ -149,7 +175,7 @@ async fn an_automation_job_waits_in_its_projects_lane_round_robin_with_workspace
     for (label, automated) in [("A1", true), ("A2", true), ("W1", false), ("W2", false)] {
         let command = format!("echo {label} >> '{order}/order'");
         if automated {
-            let submitted = automation(&fixture, "nightly", &command, 60);
+            let submitted = automation(&fixture, &format!("nightly{label}"), &command, 60);
             waiting.push((true, submit_automation(shared, submitted).await.unwrap().id));
         } else {
             let job = submit(shared, workspace_job(label, command)).await.unwrap();
@@ -197,13 +223,21 @@ async fn a_run_gets_the_four_variables_and_the_agent_mark() {
     let variables = text_of(&evidence.join("vars")).await;
     let token = text_of(&evidence.join("token")).await;
 
-    let url = crate::control::server::endpoint(&fixture.shared).unwrap().url;
+    let url = crate::control::server::endpoint(&fixture.shared)
+        .unwrap()
+        .url;
     let socket = fixture.shared.config.places.socket.display();
     assert_eq!(
         variables,
         format!("{url}\n{project}\nnightly\nautomation:{project}/{name}@{socket}\n")
     );
-    assert_eq!(job.owner, JobOwner::Automation { project, automation: name });
+    assert_eq!(
+        job.owner,
+        JobOwner::Automation {
+            project,
+            automation: name
+        }
+    );
     assert_eq!(job.label, format!("automation {project}/{name}"));
     assert_eq!(job.session, None);
     assert_eq!(job.log, log.to_string_lossy());
@@ -324,10 +358,7 @@ async fn timeout_kills_the_run_and_marks_it_timed_out() {
 async fn a_user_cancel_is_not_a_timeout() {
     let fixture = Fixture::new().await;
     let evidence = evidence(&fixture);
-    let command = format!(
-        "touch '{0}/started' && exec sleep 60",
-        evidence.display()
-    );
+    let command = format!("touch '{0}/started' && exec sleep 60", evidence.display());
     let submitted = automation(&fixture, "nightly", &command, 60);
 
     let job = submit_automation(&fixture.shared, submitted).await.unwrap();
@@ -355,7 +386,10 @@ async fn wait_for_file(path: &Path) {
 async fn a_runs_log_has_secrets_redacted() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
-    shared.integrations.keyring.replace_for_tests(Store::memory());
+    shared
+        .integrations
+        .keyring
+        .replace_for_tests(Store::memory());
     crate::integrations::handle(
         shared,
         IntegrationsRequest::SetSecretRow {
@@ -383,4 +417,118 @@ async fn a_runs_log_has_secrets_redacted() {
     assert!(text.contains("key=[redacted:DEPLOY_KEY]\n"), "{text}");
     assert!(text.contains("again [redacted:DEPLOY_KEY]\n"), "{text}");
     shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_token_is_revoked_when_the_leader_exits_not_when_the_log_drains() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let folder = evidence.display();
+    let command = format!(
+        "printf %s \"$ENSEMBLR_CONTROL_TOKEN\" > '{folder}/token.tmp' && mv '{folder}/token.tmp' '{folder}/token'; (sleep 20 &) ; exit 0"
+    );
+    let submitted = automation(&fixture, "nightly", &command, 60);
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    let token = text_of(&evidence.join("token")).await;
+    timeout(Duration::from_millis(1_500), async {
+        while accepted(&fixture, &token) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the token outlived its leader while a child held the log open");
+
+    assert!(
+        matches!(
+            report(&fixture.shared, job.id).unwrap().view.state,
+            JobState::Running { .. }
+        ),
+        "the run was still draining its log"
+    );
+    ended(&fixture, job.id).await;
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_turned_off_while_it_waited_never_starts() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let command = format!("touch '{}/started'", evidence.display());
+    listening(&fixture);
+    let submitted = unapproved(&fixture, "nightly", &command, 60);
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    let end = ended(&fixture, job.id).await;
+
+    assert_eq!(end.state, JobState::Cancelled);
+    assert!(
+        end.failure
+            .is_some_and(|reason| reason.contains("turned off"))
+    );
+    assert!(!evidence.join("started").exists());
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_whose_command_changed_after_it_was_approved_never_starts() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    listening(&fixture);
+    let mut submitted = approved(&fixture, "nightly", "echo approved", 60);
+    submitted.command = format!("touch '{}/started'", evidence.display());
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    let end = ended(&fixture, job.id).await;
+
+    assert_eq!(end.state, JobState::Cancelled);
+    assert!(!evidence.join("started").exists());
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_without_a_control_server_fails_with_the_reason_before_it_starts() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let command = format!("touch '{}/started'", evidence.display());
+    crate::control::server::stopping(&fixture.shared);
+    let submitted = approved(&fixture, "nightly", &command, 60);
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    let end = ended(&fixture, job.id).await;
+
+    assert_eq!(end.state, JobState::Exited { code: None });
+    assert!(end.failure.is_some_and(|reason| reason.contains("control")));
+    assert!(!evidence.join("started").exists());
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_survives_the_queue_forgetting_the_job() {
+    let fixture = Fixture::new().await;
+    let mut config = fixture.shared.state.user_config();
+    config.policy.compute_queue.concurrency = 2;
+    fixture.shared.state.set_user_config(config);
+    let evidence = evidence(&fixture);
+    let hold = format!(
+        "while [ ! -f '{0}/go' ]; do sleep 0.05; done; exit 0",
+        evidence.display()
+    );
+    let slow = automation(&fixture, "nightly", &hold, 60);
+
+    let job = submit_automation(&fixture.shared, slow).await.unwrap();
+    let waiting = tokio::spawn({
+        let shared = std::sync::Arc::clone(&fixture.shared);
+        async move { wait_automation(&shared, job.id).await }
+    });
+    for number in 0..60 {
+        let quick = automation(&fixture, &format!("quick{number}"), "exit 0", 60);
+        let quick = submit_automation(&fixture.shared, quick).await.unwrap();
+        ended(&fixture, quick.id).await;
+    }
+    std::fs::write(evidence.join("go"), "").unwrap();
+    let end = timeout(PATIENCE, waiting).await.unwrap().unwrap().unwrap();
+
+    assert_eq!(end.state, JobState::Exited { code: Some(0) });
+    fixture.shared.close();
 }

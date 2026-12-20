@@ -45,7 +45,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 pub(crate) use link::approve;
-pub(crate) use resolve::{resolve, resolve_in_checkout};
+pub(crate) use resolve::{resolve, resolve_for_project};
 
 /// How long adding, checking or listing may take.
 const ASK_DEADLINE: Duration = Duration::from_secs(15);

@@ -88,7 +88,7 @@ pub use install::{
 };
 pub use ledger::{GroupLedger, Registration};
 pub use locate::{
-    Located, find_quickly, locate_program, login_path, user_login_environment,
+    Located, find_quickly, locate_program, login_path, login_path_with, user_login_environment,
     with_install_directories, with_local_bin,
 };
 pub use mcp::{

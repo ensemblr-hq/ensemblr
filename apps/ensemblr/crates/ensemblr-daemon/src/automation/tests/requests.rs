@@ -8,8 +8,8 @@ use ensemblr_protocol::{
     RunOutcome, Update,
 };
 
-use super::fixture::{Fixture, MINUTE, T0, name, settings};
-use crate::automation::places;
+use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use crate::automation::{fetch, places};
 use crate::hub::tests::{subscriber, updates};
 
 /// A settings file with one automation, `job`, every minute.
@@ -22,7 +22,10 @@ async fn enable_refuses_a_command_the_user_was_not_shown() {
     let fixture = Fixture::new(&one("echo shown")).await;
 
     assert_eq!(
-        fixture.enable("job", "echo something else").await.unwrap_err(),
+        fixture
+            .enable("job", "echo something else")
+            .await
+            .unwrap_err(),
         AutomationFailure::CommandChanged {
             automation: name("job")
         }
@@ -47,7 +50,10 @@ async fn enable_without_a_reachable_remote_says_there_is_no_checkout() {
 
     let refused = fixture.enable("job", "echo shown").await.unwrap_err();
 
-    assert!(matches!(refused, AutomationFailure::NoCheckout { .. }), "{refused:?}");
+    assert!(
+        matches!(refused, AutomationFailure::NoCheckout { .. }),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]
@@ -194,4 +200,256 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         panic!("{pushed:?}");
     };
     assert!(newest.busy);
+}
+
+/// Lets a spawned task run until it waits for something.
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+#[tokio::test]
+async fn disable_waits_for_the_projects_gate_so_it_cannot_land_inside_an_admission() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let gate = fixture.shared.automations.gate(fixture.project);
+    let held = gate.lock().await;
+
+    let disabling = tokio::spawn({
+        let shared = std::sync::Arc::clone(&fixture.shared);
+        let project = fixture.project;
+        async move {
+            crate::automation::handle(
+                &shared,
+                AutomationRequest::Disable {
+                    project,
+                    automation: name("job"),
+                },
+            )
+            .await
+        }
+    });
+    settle().await;
+    assert!(!disabling.is_finished(), "disable didn't wait for the gate");
+    assert_eq!(fixture.view("job").await.state, AutomationState::On);
+
+    drop(held);
+    disabling.await.unwrap().unwrap();
+
+    assert_eq!(fixture.view("job").await.state, AutomationState::Off);
+}
+
+#[tokio::test]
+async fn a_run_now_queued_behind_a_disable_is_refused_and_records_nothing() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let gate = fixture.shared.automations.gate(fixture.project);
+    let held = gate.lock().await;
+    let shared = std::sync::Arc::clone(&fixture.shared);
+    let project = fixture.project;
+    let disabling = tokio::spawn({
+        let shared = std::sync::Arc::clone(&shared);
+        async move {
+            crate::automation::handle(
+                &shared,
+                AutomationRequest::Disable {
+                    project,
+                    automation: name("job"),
+                },
+            )
+            .await
+        }
+    });
+    settle().await;
+    let running = tokio::spawn(async move {
+        crate::automation::handle(
+            &shared,
+            AutomationRequest::RunNow {
+                project,
+                automation: name("job"),
+            },
+        )
+        .await
+    });
+    settle().await;
+
+    drop(held);
+    disabling.await.unwrap().unwrap();
+    let refused = running.await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(fixture.runs("job"), 0);
+}
+
+#[tokio::test]
+async fn a_command_reverted_after_a_change_stays_changed_until_the_user_enables_it_again() {
+    let fixture = Fixture::new(&one("echo one")).await;
+    fixture.enable_declared("job").await;
+
+    fixture.merge(&one("echo two"));
+    assert_eq!(
+        fixture.refresh().await.automations[0].state,
+        AutomationState::Changed
+    );
+    fixture.merge(&one("echo one"));
+    let reverted = fixture.refresh().await;
+
+    assert_eq!(reverted.automations[0].state, AutomationState::Changed);
+    assert_eq!(
+        fixture.run_now("job").await.unwrap_err(),
+        AutomationFailure::Changed {
+            automation: name("job")
+        }
+    );
+    fixture.enable_declared("job").await;
+    assert_eq!(fixture.view("job").await.state, AutomationState::On);
+}
+
+#[tokio::test]
+async fn run_now_with_the_remote_down_records_a_failed_fetch_and_shows_failing() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture.at(T0 + 5 * MINUTE);
+    git(
+        &fixture.users_checkout(),
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+
+    let refused = fixture.run_now("job").await.unwrap_err();
+
+    assert!(
+        matches!(refused, AutomationFailure::NoCheckout { .. }),
+        "{refused:?}"
+    );
+    let run = fixture.latest("job").unwrap();
+    assert_eq!(run.outcome, RunOutcome::FetchFailed);
+    assert_eq!(
+        run.cause,
+        ensemblr_core::automation::interval::Cause::RunNow
+    );
+    assert_eq!(
+        fixture.view("job").await.last_fired_at,
+        Some(T0 + 5 * MINUTE)
+    );
+    assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
+}
+
+#[tokio::test]
+async fn a_failing_automation_stays_failing_while_a_retry_waits_or_is_cancelled() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    git(
+        &fixture.users_checkout(),
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
+
+    let retry = ensemblr_protocol::AutomationRunView {
+        id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
+        automation: name("job"),
+        cause: ensemblr_core::automation::interval::Cause::RunNow,
+        outcome: RunOutcome::Queued,
+        queued_at: T0 + 2 * MINUTE,
+        started_at: None,
+        ended_at: None,
+        exit_code: None,
+        reason: None,
+    };
+    crate::automation::run::record(&fixture.shared, fixture.project, &retry, T0 + 2 * MINUTE)
+        .unwrap_or_else(|_| panic!("record"));
+
+    assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
+}
+
+#[tokio::test]
+async fn a_fetch_error_is_capped_before_it_is_stored_or_published() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let long = "x".repeat(6_000);
+    git(
+        &fixture.users_checkout(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            &format!("/nonexistent/{long}"),
+        ],
+    );
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+
+    let run = fixture.latest("job").unwrap();
+    let reason = run.reason.unwrap();
+    assert!(
+        reason.chars().count() <= fetch::ERROR_MAX + 1,
+        "{}",
+        reason.len()
+    );
+    let shown = fixture.list().await.fetch_error.unwrap();
+    assert!(shown.chars().count() <= fetch::ERROR_MAX + 1);
+}
+
+#[tokio::test]
+async fn a_fetch_error_hides_the_projects_secret_rows() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture
+        .shared
+        .integrations
+        .keyring
+        .replace_for_tests(ensemblr_secrets::Store::memory());
+    crate::integrations::handle(
+        &fixture.shared,
+        ensemblr_protocol::IntegrationsRequest::SetSecretRow {
+            scope: ensemblr_core::integrations::SecretScope::Repository(fixture.project),
+            name: "REMOTE_KEY".to_owned(),
+            value: ensemblr_protocol::SecretValue::new("hunter2-remote-key".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    git(
+        &fixture.users_checkout(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "/nonexistent/hunter2-remote-key.git",
+        ],
+    );
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+
+    let reason = fixture.latest("job").unwrap().reason.unwrap();
+    assert!(!reason.contains("hunter2-remote-key"), "{reason}");
+    assert!(reason.contains("[redacted:REMOTE_KEY]"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_run_now_that_fetches_a_changed_command_tells_the_subscribers() {
+    let fixture = Fixture::new(&one("echo one")).await;
+    fixture.enable_declared("job").await;
+    let (subscription, mut received) = subscriber(1, 1, 16);
+    fixture.shared.live.hub.subscribe_summaries(subscription);
+    fixture.shared.live.hub.flush();
+    updates(&mut received);
+
+    fixture.merge(&one("echo two"));
+    let refused = fixture.run_now("job").await.unwrap_err();
+    fixture.shared.live.hub.flush();
+
+    assert!(
+        matches!(refused, AutomationFailure::Changed { .. }),
+        "{refused:?}"
+    );
+    let last = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Changed(list)) => Some(list),
+            _ => None,
+        })
+        .next_back()
+        .expect("the changed command was never pushed");
+    assert_eq!(last.automations[0].state, AutomationState::Changed);
+    assert_eq!(last.automations[0].command, "echo two");
 }

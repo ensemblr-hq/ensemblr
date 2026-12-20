@@ -54,14 +54,21 @@ async fn only_merged_settings_run() {
     let evil = settings(&[("job", "1m", "echo evil-command", "30s")]);
     let users = fixture.users_checkout();
     std::fs::write(users.join(".ensemblr/settings.toml"), &evil).unwrap();
-    git(&users, &["commit", "--quiet", "--all", "--message", "unpushed"]);
+    git(
+        &users,
+        &["commit", "--quiet", "--all", "--message", "unpushed"],
+    );
     std::fs::write(
         users.join(".ensemblr/settings.toml"),
         evil.replace("evil", "worse"),
     )
     .unwrap();
     let worktree = agent_workspace(&fixture).await;
-    std::fs::write(worktree.join(".ensemblr/settings.toml"), evil.replace("evil", "agent")).unwrap();
+    std::fs::write(
+        worktree.join(".ensemblr/settings.toml"),
+        evil.replace("evil", "agent"),
+    )
+    .unwrap();
 
     fixture.tick(T0 + MINUTE + 1_000).await;
     fixture.wait_ended("job").await;
@@ -141,4 +148,32 @@ async fn run_now_runs_only_an_enabled_unchanged_automation() {
         }
     );
     assert_eq!(fixture.runs("job"), 1);
+}
+
+#[tokio::test]
+async fn a_settings_file_merged_as_a_symbolic_link_is_refused_and_declares_nothing() {
+    let fixture = Fixture::new(&settings(&[("job", "1m", "echo hello", "30s")])).await;
+    fixture.enable_declared("job").await;
+    let seed = fixture.temp.path().join("seed");
+    let file = seed.join(".ensemblr/settings.toml");
+    std::fs::rename(&file, seed.join("elsewhere.toml")).unwrap();
+    std::os::unix::fs::symlink("../elsewhere.toml", &file).unwrap();
+    git(&seed, &["add", "--all"]);
+    git(&seed, &["commit", "--quiet", "--message", "link"]);
+    git(&seed, &["push", "--quiet", "origin", "main"]);
+
+    let list = fixture.refresh().await;
+
+    assert!(
+        list.fetch_error
+            .as_deref()
+            .is_some_and(|error| error.contains("regular file")),
+        "{:?}",
+        list.fetch_error
+    );
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    assert_eq!(
+        fixture.latest("job").unwrap().outcome,
+        RunOutcome::FetchFailed
+    );
 }

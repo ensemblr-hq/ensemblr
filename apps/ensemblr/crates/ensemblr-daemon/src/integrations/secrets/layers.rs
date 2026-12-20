@@ -6,8 +6,6 @@
 //! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is
 //! remembered in the redaction set as it goes into an environment.
 
-use std::path::Path;
-
 use ensemblr_core::integrations::SecretScope;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_secrets::Secret;
@@ -93,19 +91,45 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
     Layers { infisical, rows }
 }
 
-/// The layers of a process of `project` that runs in `checkout` outside any
-/// Workspace, an automation's run: Infisical's link read at `checkout` as a
-/// worktree's is, and the app's and the Project's Secret rows. Never fails.
-/// The values aren't kept in the Workspaces' redaction set: the run's own
-/// redactor carries them ([`super::project_redactor`]).
+/// The layers of a process of `project` that runs outside any Workspace, an
+/// automation's run: Infisical's link as `worktree_link`, the one in the
+/// checkout's verified settings, which is distrusted as a worktree's is, and
+/// the app's and the Project's Secret rows. Never fails. The values aren't
+/// kept in the Workspaces' redaction set: the run's own redactor carries
+/// them ([`super::project_redactor`]).
 pub(crate) async fn for_project_process(
     shared: &Shared,
     project: ProjectId,
-    checkout: &Path,
+    worktree_link: Option<ensemblr_core::settings::Infisical>,
 ) -> Layers {
-    let infisical = infisical::resolve_in_checkout(shared, project, checkout).await;
+    let infisical = infisical::resolve_for_project(shared, project, worktree_link).await;
     let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
     Layers { infisical, rows }
+}
+
+/// `text` with the values of `project`'s Secret rows and the daemon's live
+/// tokens replaced by `[redacted:NAME]`: for text stored or shown about a
+/// Project outside any run, such as a failed fetch's error. Infisical isn't
+/// asked, which would wait on the network: its values are redacted in a
+/// run's own log.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project whose secrets are taken out.
+/// * `text` - the text to clean.
+///
+/// # Returns
+///
+/// `text` with each secret's value replaced by `[redacted:NAME]`.
+pub(crate) async fn redact_project_text(shared: &Shared, project: ProjectId, text: &str) -> String {
+    let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
+    let layers = Layers {
+        infisical: Vec::new(),
+        rows,
+    };
+    let redactor = super::redaction::project_redactor(shared, &layers, &[]);
+    super::redaction::redact_with(&redactor, text).0
 }
 
 /// The values of the Secret rows `names`, in order, leaving out one whose

@@ -9,14 +9,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::automation::interval::{Cause, Decision, decide};
+use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
 
-use super::checkout::{self, CheckoutError};
+use super::checkout::CheckoutError;
 use super::store::{self, Ended};
-use super::{Cached, places, view};
+use super::{fetch, places, view};
 use crate::compute_queue::{
     AutomationEnd, AutomationSubmit, report, submit_automation, wait_automation,
 };
@@ -28,13 +28,12 @@ const RUNNING_POLL: Duration = Duration::from_millis(100);
 /// What starts a run, and what it may assume.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Mode {
-    /// The interval says it is due: `since` is when it last fired or was
-    /// enabled. The fetch may find the declaration changed, so the engine
-    /// decides again once it has fetched.
+    /// The interval says it is due. The tick decided on what it read before
+    /// the Project's gate and the fetch, so the run decides again under the
+    /// gate, with the last-fired time as it is then and the interval the
+    /// fetch found; `cause` is only what a failed fetch is recorded with.
     Interval {
-        /// When it last fired, or was enabled if it never has.
-        since: i64,
-        /// Why it fires.
+        /// Why it fired, as the tick saw it.
         cause: Cause,
     },
     /// The user pressed Run now.
@@ -67,8 +66,8 @@ pub(crate) enum Refused {
     Changed,
     /// A fetch moved `every`, and it is no longer due.
     NotDue,
-    /// The fetch failed. An interval firing records it as a failed run; Run
-    /// now only reports it.
+    /// The fetch failed; it is recorded as a failed run that counts as fired,
+    /// whatever started it.
     Fetch(String),
     /// The store couldn't be read or written; the daemon's log says why.
     Store,
@@ -77,9 +76,12 @@ pub(crate) enum Refused {
 }
 
 /// Starts a run of `automation` of `project` if everything allows it:
-/// the Project is idle, the user has it on, the checkout is fetched, the
-/// command is the one they approved and, for an interval firing, it is still
-/// due after the fetch.
+/// the Project is idle, the user has it on, it is due (an interval firing),
+/// the checkout is fetched, the command is the one they approved and, for an
+/// interval firing, it is still due with the interval the fetch found. Every
+/// check reads the store under the Project's gate, which the engine's tick
+/// does not hold while it decides, so a run recorded, an automation turned
+/// off or its clock moved meanwhile is seen.
 ///
 /// # Arguments
 ///
@@ -101,40 +103,48 @@ pub(crate) async fn start(
 ) -> Result<AutomationRunView, Refused> {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    let enabled = {
+    if !shared.state.records().projects.contains_key(&project) {
+        return Err(Refused::Unknown);
+    }
+    let since = {
         let store = shared.state.store();
         if let Some((running, _)) = store::active(&store, project).map_err(logged)? {
             return Err(Refused::Busy { running });
         }
-        store::enabled(&store, project)
+        let enabled = approval(&store, project, automation)?;
+        store::last_fired(&store, project)
             .map_err(logged)?
-            .remove(&automation)
-            .ok_or(Refused::Off)?
+            .get(&automation)
+            .copied()
+            .unwrap_or(enabled.enabled_at)
     };
-    if let Err(error) = fetch(shared, project).await {
-        return Err(fetch_failed(shared, project, automation, mode, now, &error));
-    }
-    let declared = shared
-        .automations
-        .cached(shared, project)
-        .declared
-        .and_then(|declared| declared.get(&automation).cloned())
-        .ok_or(Refused::Unknown)?;
-    if declared.fingerprint() != enabled.fingerprint {
-        return Err(Refused::Changed);
-    }
-    if let Mode::Interval { since, .. } = mode
-        && !matches!(
-            decide(declared.every, since, now, false),
-            Decision::Due { .. }
-        )
+    let known = shared.automations.cached(shared, project).declared;
+    if matches!(mode, Mode::Interval { .. })
+        && let Some(known) = known.as_deref().and_then(|known| known.get(&automation))
+        && due(known.every, since, now).is_none()
     {
         return Err(Refused::NotDue);
     }
+    if let Err(error) = fetch::refresh(shared, project).await {
+        return Err(fetch_failed(shared, project, automation, mode, now, &error));
+    }
+    let enabled = approval(&shared.state.store(), project, automation)?;
+    let cached = shared.automations.cached(shared, project);
+    let declared = cached
+        .declared
+        .and_then(|declared| declared.get(&automation).cloned())
+        .ok_or(Refused::Unknown)?;
+    if enabled.invalidated || declared.fingerprint() != enabled.fingerprint {
+        return Err(Refused::Changed);
+    }
+    let cause = match mode {
+        Mode::RunNow => Cause::RunNow,
+        Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
+    };
     let run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation,
-        cause: mode.cause(),
+        cause,
         outcome: RunOutcome::Queued,
         queued_at: now,
         started_at: None,
@@ -148,6 +158,9 @@ pub(crate) async fn start(
         automation,
         run: run.id,
         command: declared.command,
+        settings: cached
+            .settings
+            .map_or_else(Default::default, |known| (*known).clone()),
         checkout: places::checkout_dir(&shared.config.places, project),
         timeout: declared.timeout,
         log: places::run_log(&shared.config.places, project, run.id),
@@ -160,7 +173,8 @@ pub(crate) async fn start(
     match submit_automation(shared, submit).await {
         Ok(job) => {
             if let JobState::Running { started_at } = job.state
-                && let Err(error) = store::mark_running(&mut shared.state.store(), run.id, started_at)
+                && let Err(error) =
+                    store::mark_running(&mut shared.state.store(), run.id, started_at)
             {
                 tracing::warn!(%project, %error, "couldn't mark an automation run as running");
             }
@@ -176,35 +190,63 @@ pub(crate) async fn start(
     }
 }
 
-/// Fetches `project`'s checkout and caches what it declares, or the error.
+/// What the user approved for `automation`, or [`Refused::Off`].
+///
+/// # Arguments
+///
+/// * `store` - the store to read.
+/// * `project` - the Project.
+/// * `automation` - the automation.
 ///
 /// # Errors
 ///
-/// The [`CheckoutError`] of the fetch.
-async fn fetch(shared: &Shared, project: ProjectId) -> Result<(), CheckoutError> {
-    match checkout::refresh(shared, project).await {
-        Ok(_) => {
-            shared.automations.put_cached(
-                project,
-                Cached {
-                    declared: checkout::declared(shared, project).map(Arc::new),
-                    fetch_error: None,
-                },
-            );
-            Ok(())
-        }
-        Err(error) => {
-            shared
-                .automations
-                .put_fetch_error(shared, project, Some(error.0.clone()));
-            Err(error)
-        }
+/// [`Refused::Off`] when it isn't on, [`Refused::Store`] when the store fails.
+fn approval(
+    store: &crate::store::Store,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Result<store::Enabled, Refused> {
+    store::enabled(store, project)
+        .map_err(logged)?
+        .remove(&automation)
+        .ok_or(Refused::Off)
+}
+
+/// Why an interval of `every` that last fired at `since` fires at `now`, if
+/// it does.
+///
+/// # Arguments
+///
+/// * `every` - the interval.
+/// * `since` - when it last fired or was turned on.
+/// * `now` - the time.
+///
+/// # Returns
+///
+/// The cause, or `None` when it isn't due.
+fn due(every: Span, since: i64, now: i64) -> Option<Cause> {
+    match decide(every, since, now, false) {
+        Decision::Due { cause } => Some(cause),
+        _ => None,
     }
 }
 
-/// The outcome of a failed fetch: an interval firing records a
-/// `fetch_failed` run that counts as fired and runs nothing; Run now only
-/// reports the error.
+/// Records a failed fetch as a `fetch_failed` run that counts as fired and
+/// runs nothing, whatever started it, and answers the refusal that carries
+/// the error.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation whose run was to start.
+/// * `mode` - what started it.
+/// * `now` - the time.
+/// * `error` - the fetch's error.
+///
+/// # Returns
+///
+/// [`Refused::Fetch`] with the error, or the refusal that stopped it being recorded.
 fn fetch_failed(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -213,10 +255,6 @@ fn fetch_failed(
     now: i64,
     error: &CheckoutError,
 ) -> Refused {
-    if matches!(mode, Mode::RunNow) {
-        view::push(shared, project);
-        return Refused::Fetch(error.0.clone());
-    }
     let run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation,
@@ -261,6 +299,15 @@ pub(super) fn record(
     clippy::needless_pass_by_value,
     reason = "a map_err adapter receives the error by value"
 )]
+/// Logs a store error and answers [`Refused::Store`].
+///
+/// # Arguments
+///
+/// * `error` - the store's error.
+///
+/// # Returns
+///
+/// The refusal.
 fn logged(error: crate::store::StoreError) -> Refused {
     tracing::warn!(%error, "the automation store failed");
     Refused::Store
@@ -357,6 +404,7 @@ pub(super) fn ended_of(end: Option<AutomationEnd>, now: i64) -> Ended {
         JobState::Exited { code } => code,
         _ => None,
     };
+    let failure = end.failure.clone();
     let (outcome, reason) = if end.timed_out {
         (RunOutcome::TimedOut, Some("timeout".to_owned()))
     } else {
@@ -375,7 +423,7 @@ pub(super) fn ended_of(end: Option<AutomationEnd>, now: i64) -> Ended {
         started_at: end.started_at,
         finished_at: end.ended_at.unwrap_or(now),
         exit_code,
-        reason,
+        reason: reason.or(failure),
     }
 }
 

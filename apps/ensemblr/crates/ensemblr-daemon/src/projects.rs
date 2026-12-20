@@ -735,7 +735,7 @@ fn register(
 ///
 /// Refuses a Project with live or locked Workspaces or an incoming Move.
 /// Also returns busy and storage failures.
-pub(crate) fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
+pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
     let (archived, _held) = {
         let records = shared.state.records();
@@ -776,6 +776,7 @@ pub(crate) fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Respons
             .collect();
         (archived, held)
     };
+    let _automations = crate::automation::removing(shared, project).await;
     for (workspace, sessions) in archived {
         crate::media::forget(shared, sessions);
         workspaces::record(

@@ -11,7 +11,6 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::future::Future;
-use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ensemblr_core::integrations::InfisicalAccountId;
@@ -65,13 +64,14 @@ pub(crate) async fn resolve(shared: &Shared, workspace: WorkspaceId) -> Vec<(Str
     resolve_found(shared, link::find(shared, workspace), Some(workspace)).await
 }
 
-/// The variables Infisical gives an automation run of `project` in
-/// `checkout`: the link is read there as a worktree's is, so a project nobody
-/// approved is ignored (ADR 0175, 0251). Empty when `project` is unknown.
-pub(crate) async fn resolve_in_checkout(
+/// The variables Infisical gives an automation run of `project`: the link
+/// is `worktree_link`, the `[infisical]` of the checkout's verified
+/// settings, trusted as a worktree's is, so a project nobody approved is
+/// ignored (ADR 0175, 0251). Empty when `project` is unknown.
+pub(crate) async fn resolve_for_project(
     shared: &Shared,
     project: ProjectId,
-    checkout: &Path,
+    worktree_link: Option<ensemblr_core::settings::Infisical>,
 ) -> Vec<(String, Secret)> {
     let root = shared
         .state
@@ -84,7 +84,7 @@ pub(crate) async fn resolve_in_checkout(
     };
     resolve_found(
         shared,
-        link::find_in(shared, project, &root, checkout, None),
+        link::find_in(shared, project, &root, worktree_link, None),
         None,
     )
     .await
@@ -103,7 +103,11 @@ async fn resolve_found(
     let account = match link::account_for(shared, found.project, &found.link) {
         AccountMatch::Chosen { account } | AccountMatch::Matched { account } => account,
         AccountMatch::None | AccountMatch::Ambiguous { .. } => {
-            feed::notice(shared, workspace, IntegrationsNotice::InfisicalNoAccountForLink);
+            feed::notice(
+                shared,
+                workspace,
+                IntegrationsNotice::InfisicalNoAccountForLink,
+            );
             return Vec::new();
         }
     };

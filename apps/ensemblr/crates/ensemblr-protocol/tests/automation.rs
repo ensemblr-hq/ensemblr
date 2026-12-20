@@ -17,6 +17,15 @@ use serde_json::Value;
 
 const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 
+/// Serializes `value`, reads it back and checks it equals `value`.
+///
+/// # Arguments
+///
+/// * `value` - what to round-trip.
+///
+/// # Returns
+///
+/// The JSON `value` serialized to.
 fn round_trip<T>(value: &T) -> Value
 where
     T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
@@ -27,14 +36,29 @@ where
     json
 }
 
+/// The Project id the tests use.
+///
+/// # Returns
+///
+/// The id.
 fn project() -> ProjectId {
     ID.parse().unwrap()
 }
 
+/// The automation name the tests use.
+///
+/// # Returns
+///
+/// The name.
 fn name() -> AutomationName {
     AutomationName::new("factory-dispatch").unwrap()
 }
 
+/// A run for the round-trip tests.
+///
+/// # Returns
+///
+/// The view.
 fn run() -> AutomationRunView {
     AutomationRunView {
         id: ID.parse::<AutomationRunId>().unwrap(),
@@ -49,6 +73,11 @@ fn run() -> AutomationRunView {
     }
 }
 
+/// An automation list for the round-trip tests.
+///
+/// # Returns
+///
+/// The list.
 fn list() -> AutomationList {
     AutomationList {
         project: project(),

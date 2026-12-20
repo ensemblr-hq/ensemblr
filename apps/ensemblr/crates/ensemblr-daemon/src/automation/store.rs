@@ -7,7 +7,7 @@
 //! transaction ([`record_run`]), as ADR 0021 does for schedules, so a crash
 //! can't leave a run without its firing or a firing without its run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -51,6 +51,22 @@ CREATE INDEX automation_runs_by_automation
     ON automation_runs (project, automation, queued_at, id);
 ";
 
+/// The tables' second step: whether a fetch ever saw an approved command
+/// change, whether an automation's runs are failing, and the settings the
+/// automation checkout last verified, so a restart knows the declarations
+/// without reading a working tree a run may have edited.
+pub(crate) const MIGRATION_PINNED: &str = r"
+ALTER TABLE automation_enabled ADD COLUMN invalidated INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE automation_state ADD COLUMN failing INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE automation_checkout (
+    project TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    settings TEXT NOT NULL
+) STRICT;
+";
+
 /// How many runs of one automation the store retains, records and logs.
 pub(crate) const KEEP_RUNS: usize = 50;
 
@@ -64,11 +80,18 @@ const RUN_COLUMNS: &str =
 
 /// What the user approved when they turned an automation on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`enabled_at` is the store's column and the view's field"
+)]
 pub(crate) struct Enabled {
     /// The SHA-256 of the command they were shown.
     pub(crate) fingerprint: [u8; 32],
     /// When they turned it on, in milliseconds since the Unix epoch.
     pub(crate) enabled_at: i64,
+    /// A fetch saw the declared command differ from the approved one; only
+    /// turning it on again clears it, whatever the declaration says since.
+    pub(crate) invalidated: bool,
 }
 
 /// A run row as SQLite holds it, before its text columns are parsed.
@@ -199,7 +222,7 @@ pub(crate) fn enable(
             "INSERT INTO automation_enabled (project, automation, fingerprint, enabled_at)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (project, automation)
-             DO UPDATE SET fingerprint = ?3, enabled_at = ?4",
+             DO UPDATE SET fingerprint = ?3, enabled_at = ?4, invalidated = 0",
             params![
                 project.to_string(),
                 automation.as_str(),
@@ -247,18 +270,20 @@ pub(crate) fn enabled(
 ) -> Result<BTreeMap<AutomationName, Enabled>, StoreError> {
     store.read(|connection| {
         let mut query = connection.prepare_cached(
-            "SELECT automation, fingerprint, enabled_at FROM automation_enabled WHERE project = ?1",
+            "SELECT automation, fingerprint, enabled_at, invalidated
+             FROM automation_enabled WHERE project = ?1",
         )?;
         let rows = query.query_map(params![project.to_string()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Vec<u8>>(1)?,
                 row.get::<_, i64>(2)?,
+                row.get::<_, bool>(3)?,
             ))
         })?;
         let mut found = BTreeMap::new();
         for row in rows {
-            let (name, fingerprint, enabled_at) = row?;
+            let (name, fingerprint, enabled_at, invalidated) = row?;
             let fingerprint = <[u8; 32]>::try_from(fingerprint.as_slice())
                 .map_err(|_| corrupt("fingerprint", &name))?;
             found.insert(
@@ -266,10 +291,117 @@ pub(crate) fn enabled(
                 Enabled {
                     fingerprint,
                     enabled_at,
+                    invalidated,
                 },
             );
         }
         Ok(found)
+    })
+}
+
+/// Records that a fetch saw `automation`'s declared command differ from the
+/// approved one, so it stays changed until it is enabled again. Nothing
+/// happens when it is off.
+///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `project` - the Project.
+/// * `automation` - the automation whose command changed.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn invalidate(
+    store: &mut Store,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "UPDATE automation_enabled SET invalidated = 1 WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str()],
+        )?;
+        Ok(())
+    })
+}
+
+/// The automations of `project` whose runs are failing: a run failed, or
+/// its fetch did, and none has succeeded since.
+///
+/// # Arguments
+///
+/// * `store` - the store to read.
+/// * `project` - the Project.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn failing(
+    store: &Store,
+    project: ProjectId,
+) -> Result<BTreeSet<AutomationName>, StoreError> {
+    store.read(|connection| {
+        let mut query = connection.prepare_cached(
+            "SELECT automation FROM automation_state WHERE project = ?1 AND failing = 1",
+        )?;
+        let rows = query.query_map(params![project.to_string()], |row| row.get::<_, String>(0))?;
+        rows.map(|row| name_of(&row?)).collect()
+    })
+}
+
+/// What the automation checkout last verified: the revision it was at and
+/// the settings file at that revision.
+///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `project` - the Project.
+/// * `revision` - the commit the checkout was at.
+/// * `settings` - the settings file's text at that commit.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn put_checkout(
+    store: &mut Store,
+    project: ProjectId,
+    revision: &str,
+    settings: &str,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "INSERT INTO automation_checkout (project, revision, settings) VALUES (?1, ?2, ?3)
+             ON CONFLICT (project) DO UPDATE SET revision = ?2, settings = ?3",
+            params![project.to_string(), revision, settings],
+        )?;
+        Ok(())
+    })
+}
+
+/// The revision and the settings text the checkout last verified, if it
+/// ever was fetched.
+///
+/// # Arguments
+///
+/// * `store` - the store to read.
+/// * `project` - the Project.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails.
+pub(crate) fn checkout(
+    store: &Store,
+    project: ProjectId,
+) -> Result<Option<(String, String)>, StoreError> {
+    store.read(|connection| {
+        Ok(connection
+            .query_row(
+                "SELECT revision, settings FROM automation_checkout WHERE project = ?1",
+                params![project.to_string()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?)
     })
 }
 
@@ -280,10 +412,8 @@ pub(crate) fn enabled(
 /// A [`StoreError`] when the read fails or a row is corrupt.
 pub(crate) fn enabled_projects(store: &Store) -> Result<Vec<ProjectId>, StoreError> {
     store.read(|connection| {
-        let mut query =
-            connection.prepare_cached(
-            "SELECT DISTINCT project FROM automation_enabled ORDER BY project",
-        )?;
+        let mut query = connection
+            .prepare_cached("SELECT DISTINCT project FROM automation_enabled ORDER BY project")?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|row| {
             let text = row?;
@@ -391,11 +521,19 @@ pub(crate) fn record_run(
             ],
         )?;
         upsert_last_fired(sql, project, run.automation, fired_at)?;
+        if run.outcome == RunOutcome::FetchFailed {
+            sql.execute(
+                "UPDATE automation_state SET failing = 1 WHERE project = ?1 AND automation = ?2",
+                params![project.to_string(), run.automation.as_str()],
+            )?;
+        }
         prune(sql, project, run.automation)
     })
 }
 
-/// Deletes `automation`'s runs but the newest [`KEEP_RUNS`]; the ids deleted.
+/// Deletes `automation`'s runs but the newest [`KEEP_RUNS`], newest by the
+/// order they were recorded in, never by their clock; a queued or running
+/// run is never deleted, whatever its place. The ids deleted.
 fn prune(
     connection: &Connection,
     project: ProjectId,
@@ -406,8 +544,9 @@ fn prune(
          WHERE id IN (
              SELECT id FROM automation_runs
              WHERE project = ?1 AND automation = ?2
-             ORDER BY queued_at DESC, id DESC
+             ORDER BY rowid DESC
              LIMIT -1 OFFSET ?3)
+           AND outcome NOT IN ('queued', 'running')
          RETURNING id",
     )?;
     let rows = query.query_map(
@@ -465,6 +604,19 @@ pub(crate) fn finish_run(
                 ended.reason,
             ],
         )?;
+        let failing = match ended.outcome {
+            RunOutcome::Succeeded => Some(false),
+            RunOutcome::Failed | RunOutcome::TimedOut | RunOutcome::FetchFailed => Some(true),
+            RunOutcome::Queued | RunOutcome::Running | RunOutcome::Cancelled => None,
+        };
+        if let Some(failing) = failing {
+            sql.execute(
+                "UPDATE automation_state SET failing = ?2
+                 WHERE (project, automation) =
+                     (SELECT project, automation FROM automation_runs WHERE id = ?1)",
+                params![run.to_string(), failing],
+            )?;
+        }
         Ok(())
     })
 }
@@ -489,7 +641,8 @@ pub(crate) fn mark_running(
     })
 }
 
-/// The newest run of each automation of `project` that has one.
+/// The newest run of each automation of `project` that has one, newest by
+/// the order the runs were recorded in.
 ///
 /// # Errors
 ///
@@ -504,7 +657,7 @@ pub(crate) fn latest(
              WHERE project = ?1 AND NOT EXISTS (
                  SELECT 1 FROM automation_runs AS later
                  WHERE later.project = newest.project AND later.automation = newest.automation
-                   AND (later.queued_at, later.id) > (newest.queued_at, newest.id))"
+                   AND later.rowid > newest.rowid)"
         );
         let runs = runs_where(connection, &sql, params![project.to_string()])?;
         Ok(runs.into_iter().map(|run| (run.automation, run)).collect())
@@ -526,7 +679,7 @@ pub(crate) fn run(
         let sql = format!(
             "SELECT {RUN_COLUMNS} FROM automation_runs
              WHERE project = ?1 AND automation = ?2 AND (?3 IS NULL OR id = ?3)
-             ORDER BY queued_at DESC, id DESC LIMIT 1"
+             ORDER BY rowid DESC LIMIT 1"
         );
         let runs = runs_where(
             connection,
@@ -556,7 +709,7 @@ pub(crate) fn active(
             .query_row(
                 "SELECT automation, id FROM automation_runs
                  WHERE project = ?1 AND outcome IN ('queued', 'running')
-                 ORDER BY queued_at, id LIMIT 1",
+                 ORDER BY rowid LIMIT 1",
                 params![project.to_string()],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
@@ -575,7 +728,12 @@ pub(crate) fn active(
 /// A [`StoreError`] when the transaction fails; nothing is deleted then.
 pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), StoreError> {
     store.local(|sql| {
-        for table in ["automation_enabled", "automation_state", "automation_runs"] {
+        for table in [
+            "automation_enabled",
+            "automation_state",
+            "automation_runs",
+            "automation_checkout",
+        ] {
             sql.execute(
                 &format!("DELETE FROM {table} WHERE project = ?1"),
                 params![project.to_string()],

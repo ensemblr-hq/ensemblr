@@ -27,6 +27,15 @@ use crate::state::lock;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Opens a daemon whose places are under `top`.
+///
+/// # Arguments
+///
+/// * `top` - the folder the daemon's places go under.
+///
+/// # Returns
+///
+/// The daemon's state.
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
@@ -93,6 +102,7 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         ended_at: None,
         automation: None,
         timed_out: false,
+        failure: None,
     }
 }
 
@@ -105,6 +115,16 @@ fn live_job(fixture: &Fixture, command: &str) -> Job {
     job
 }
 
+/// `job`'s state in `shared`'s queue.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `job` - the job, which the queue must hold.
+///
+/// # Returns
+///
+/// Its state.
 fn state(shared: &Shared, job: JobId) -> JobState {
     lock(&shared.agent.queue.inner)
         .jobs

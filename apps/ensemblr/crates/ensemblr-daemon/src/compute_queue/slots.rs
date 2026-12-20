@@ -65,18 +65,46 @@ mod tests {
     struct Job(Lane, JobState);
 
     impl Slotted for Job {
+        /// The lane this test job waits in.
+        ///
+        /// # Returns
+        ///
+        /// The lane it was built with.
         fn lane(&self) -> Lane {
             self.0
         }
+        /// The state this test job is in.
+        ///
+        /// # Returns
+        ///
+        /// The state it was built with.
         fn state(&self) -> JobState {
             self.1
         }
     }
 
+    /// A Workspace lane named by `n`.
+    ///
+    /// # Arguments
+    ///
+    /// * `n` - the number its id is made from.
+    ///
+    /// # Returns
+    ///
+    /// The lane.
     fn workspace(n: u128) -> Lane {
         Lane::Workspace(WorkspaceId::from_uuid(uuid::Uuid::from_u128(n)))
     }
 
+    /// A Project lane named by `n`.
+    ///
+    /// # Arguments
+    ///
+    /// * `n` - the number its id is made from.
+    ///
+    /// # Returns
+    ///
+    /// The lane.
     fn project(n: u128) -> Lane {
         Lane::Project(ProjectId::from_uuid(uuid::Uuid::from_u128(n)))
     }

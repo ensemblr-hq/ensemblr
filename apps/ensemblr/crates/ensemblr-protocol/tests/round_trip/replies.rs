@@ -267,6 +267,15 @@ fn every_create_from_response_reads_back_as_it_was_written() {
     );
 }
 
+/// The tag an `Update` serializes under.
+///
+/// # Arguments
+///
+/// * `update` - the update.
+///
+/// # Returns
+///
+/// Its `type` tag.
 const fn update_tag(update: &Update) -> &'static str {
     match update {
         Update::ProjectChanged { .. } => "project_changed",
