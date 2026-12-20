@@ -50,6 +50,7 @@ pub(crate) fn quit_with_agents(sessions: u32) -> (String, String) {
 /// for the user.
 pub(crate) fn needs_you(why: NeedsYou) -> &'static str {
     match why {
+        NeedsYou::Notification => tr("tray-needs-you-notification"),
         NeedsYou::Approval => tr("tray-needs-you-approval"),
         NeedsYou::Question => tr("tray-needs-you-question"),
         NeedsYou::Password => tr("tray-needs-you-password"),

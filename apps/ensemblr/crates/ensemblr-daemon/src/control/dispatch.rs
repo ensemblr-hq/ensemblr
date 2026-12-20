@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use ensemblr_control::policy::{self, decide_spelled};
 use ensemblr_control::{
-    Audience, Code, Dispatch, Envelope, Op, OpArgs, Origin, Pending, Reply, Verdict,
+    Audience, Code, Dispatch, Envelope, OpArgs, Origin, Pending, Reply, Verdict,
 };
 use ensemblr_core::WorkspaceId;
 
@@ -92,7 +92,8 @@ fn audience(shared: &Shared, origin: &Origin) -> Audience {
     }
 }
 
-/// One call, from the decision to the handler's answer.
+/// Runs `args` for `origin` against `shared`, from policy through reservation to the reply.
+/// Returns the handler's result or the policy, scope, confirmation or guardrail refusal.
 async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
     let op = args.op();
     if let OpArgs::Workspace(ensemblr_control::args::workspace::Args::UpdateAppSettings(input)) =
@@ -116,11 +117,6 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
     };
     scope::check(origin, &args)?;
     linked::check(shared, origin, &args)?;
-    // Nobody to read it: refused before the guardrails count it, so it's
-    // free (ADR 0124).
-    if op == Op::MessageConcierge && !super::bridge::listening(shared) {
-        return Err(super::bridge::nobody());
-    }
     let mut spent = spend::reserve(shared, origin, op)?;
     let asked = async {
         for kind in asks {

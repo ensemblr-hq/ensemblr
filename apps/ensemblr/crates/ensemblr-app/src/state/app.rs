@@ -110,6 +110,10 @@ pub(crate) enum Ask {
 /// The app's state.
 #[derive(Default)]
 pub(crate) struct AppState {
+    /// The unread messages agents left the user (ADR 0252).
+    notifications: crate::model::notifications::Notifications,
+    /// Why the last clear of a notification failed, until a list arrives.
+    notification_failure: Option<String>,
     /// One connection per Environment: the own one, and each saved one
     /// (phase 19). The window-wide reads (`client`, `connection`, `store`)
     /// are the own Environment's.
@@ -780,6 +784,7 @@ mod dock;
 #[cfg(any(test, feature = "ui-snapshots"))]
 mod fixtures;
 mod fold;
+mod notifications;
 mod request;
 mod switching;
 #[cfg(test)]

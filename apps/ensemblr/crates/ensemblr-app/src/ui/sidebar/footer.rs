@@ -99,6 +99,7 @@ pub(super) fn footer(
                 .min_w_0()
                 .gap_1()
                 .child(popover)
+                .children(super::inbox::bell(sidebar, app, cx))
                 .children(super::globe::globe(sidebar, app, cx)),
         )
         .child(h_flex().flex_none().child(settings).child(shortcuts))

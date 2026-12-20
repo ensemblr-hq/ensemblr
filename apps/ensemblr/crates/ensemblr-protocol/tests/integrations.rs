@@ -194,7 +194,7 @@ fn work_on_issue_control_events_round_trip() {
             &json!({"type": "control", "control": "work_on_issue", "update": update}),
         );
         wire_round_trip::<Response>(&json!({
-            "type": "control", "control": "subscribed", "pending": [], "work_on_issue": update
+            "type": "control", "control": "subscribed", "pending": [], "notifications": [], "work_on_issue": update
         }));
     }
 
@@ -206,6 +206,7 @@ fn work_on_issue_control_events_round_trip() {
         response,
         Response::Control(ControlResponse::Subscribed {
             pending: Vec::new(),
+            notifications: Vec::new(),
             work_on_issue: None,
         })
     );

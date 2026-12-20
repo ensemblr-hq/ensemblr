@@ -110,6 +110,7 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
             frame.id,
             Response::Control(ControlResponse::Subscribed {
                 pending: vec![confirmation(1)],
+                notifications: vec![],
                 work_on_issue: Some(WorkOnIssue::Opened {
                     workspace: workspace_id(),
                     seed: true,
@@ -182,4 +183,66 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
         ]
     );
     assert_eq!(feed.pending(), [confirmation(2)]);
+}
+
+/// Verifies unread replay, live snapshots and the request used when the user opens a notification.
+#[tokio::test]
+async fn concierge_notifications_replay_update_and_clear() {
+    let daemon = FakeDaemon::bind();
+    let notice = ensemblr_protocol::ConciergeNotification {
+        id: "notice-1".into(),
+        workspace: workspace_id(),
+        session: None,
+        reason: "need_decision".into(),
+        message: "Review this result".into(),
+    };
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        peer.respond(
+            frame.id,
+            Response::Control(ControlResponse::Subscribed {
+                pending: vec![],
+                notifications: vec![notice.clone()],
+                work_on_issue: None,
+            }),
+        )
+        .await;
+        let clear = peer.request().await;
+        assert_eq!(
+            clear.request,
+            Request::Control(ControlRequest::ClearConciergeNotification {
+                id: notice.id.clone()
+            })
+        );
+        peer.respond(clear.id, Response::Done).await;
+        peer.update(
+            frame.id,
+            Update::Control(ControlUpdate::Notifications {
+                notifications: vec![],
+            }),
+        )
+        .await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        let mut feed = client.subscribe_control().await.unwrap();
+        assert_eq!(feed.notifications(), std::slice::from_ref(&notice));
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::Notifications(vec![notice.clone()])
+        );
+        client
+            .clear_concierge_notification(notice.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::Notifications(vec![])
+        );
+        assert_eq!(feed.notifications(), []);
+        client
+    };
+    let (_peer, _client) = within(async { tokio::join!(server, client) }).await;
 }

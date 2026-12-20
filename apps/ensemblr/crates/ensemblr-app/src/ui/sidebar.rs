@@ -12,6 +12,7 @@ pub(crate) mod environments;
 mod footer;
 mod globe;
 mod header_actions;
+mod inbox;
 mod keys;
 pub(crate) mod menu;
 pub(crate) mod nav;
@@ -78,6 +79,8 @@ pub(crate) struct Sidebar {
     /// shows while the keyboard is on it.
     row_focus: keys::RowFocus,
     health_open: bool,
+    /// The message bell's popover is open.
+    inbox_open: bool,
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
@@ -182,6 +185,7 @@ impl Sidebar {
             focus: cx.focus_handle(),
             row_focus: keys::RowFocus::default(),
             health_open: false,
+            inbox_open: false,
             menu: None,
             menu_for: None,
             environments_open: false,
@@ -384,7 +388,7 @@ impl Sidebar {
     /// popover's top, then the sidebar's chrome down to the footer.
     fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
         let (top, bottom) = (self.popover_top?, self.bottom.get()?);
-        if !(self.health_open || self.environments_open) {
+        if !(self.health_open || self.environments_open || self.inbox_open) {
             return None;
         }
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
@@ -448,6 +452,20 @@ impl Sidebar {
             self.environments_open = open;
             if open {
                 self.health_open = false;
+                self.inbox_open = false;
+            }
+            self.popover_top = None;
+            cx.notify();
+        }
+    }
+
+    /// Opens or closes the message bell's popover; one popover is open at a time.
+    pub(crate) fn set_inbox_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if self.inbox_open != open {
+            self.inbox_open = open;
+            if open {
+                self.health_open = false;
+                self.environments_open = false;
             }
             self.popover_top = None;
             cx.notify();
@@ -460,6 +478,7 @@ impl Sidebar {
             self.health_open = open;
             if open {
                 self.environments_open = false;
+                self.inbox_open = false;
             }
             self.popover_top = None;
             cx.notify();

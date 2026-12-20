@@ -3,8 +3,8 @@
 //! layout): the control file, private and beside the socket, rotated at
 //! every start and gone at a clean stop; the Bridge token's six ops; a
 //! Concierge Task token driving `/mcp` as the Concierge, inside the
-//! Projects its Task links; and an agent's `message_concierge`, refused
-//! with nobody polling and delivered to a poller played by the test, naming
+//! Projects its Task links; and an agent's `message_concierge`, persisted as a
+//! notification with nobody polling and delivered to a poller played by the test, naming
 //! the Task whose orchestrator wrote it. Every body is built and read with
 //! `ensemblr_bridge`, as Concierge's daemon does. No Concierge daemon is
 //! started, and nothing reaches the user's own.
@@ -464,20 +464,32 @@ async fn the_concierges_settings_ops_leave_out_and_refuse_the_concierge_section(
     world.shutdown().await;
 }
 
+/// Verifies an unlistened message replays until opened and an acknowledged message reaches Concierge.
+/// The test opens the Bridge poll before sending the second message so it can be delivered.
 #[tokio::test(flavor = "multi_thread")]
-async fn message_concierge_is_not_found_with_nobody_polling_and_delivered_to_a_poller() {
+async fn message_concierge_is_a_notification_with_nobody_polling_and_delivered_to_a_poller() {
     let world = World::new(control_fake(), None).await;
     let file = control_file(&world);
     let agent = endpoint(&world).await;
     let message = json!({"reason": "blocked", "message": "The rate limit tests need a key."});
 
-    let refused = control::refused(&agent, "messageConcierge", &message).await;
-    assert_eq!(refused.0, "not-found");
-    assert!(
-        refused.1.contains("No Concierge is listening"),
-        "{}",
-        refused.1
+    let notified = control::invoke(&agent, "messageConcierge", &message).await;
+    assert_eq!(notified["ok"], true, "{notified}");
+    assert_eq!(
+        notified["result"],
+        json!({"status": "delivered", "delivered": "notification"})
     );
+    let feed = world.client.subscribe_control().await.unwrap();
+    let [notice] = feed.notifications() else {
+        panic!("one notification");
+    };
+    assert_eq!(notice.message, "The rate limit tests need a key.");
+    assert_eq!(notice.workspace, world.workspace);
+    world
+        .client
+        .clear_concierge_notification(notice.id.clone())
+        .await
+        .unwrap();
 
     let poll = |acks: Vec<Ack>| {
         let file = file.clone();
@@ -491,7 +503,6 @@ async fn message_concierge_is_not_found_with_nobody_polling_and_delivered_to_a_p
         }
     };
     let open = tokio::spawn(poll(Vec::new()));
-    // The poll must be open before the agent writes: nothing waits for one.
     tokio::time::sleep(Duration::from_millis(300)).await;
     let sending = {
         let agent = agent.clone();
@@ -519,7 +530,19 @@ async fn message_concierge_is_not_found_with_nobody_polling_and_delivered_to_a_p
     let next = tokio::spawn(poll(vec![ack]));
     let answered = timeout(PATIENCE, sending).await.unwrap().unwrap();
     assert_eq!(answered["ok"], true, "{answered}");
-    assert_eq!(answered["result"], json!({"status": "delivered"}));
+    assert_eq!(
+        answered["result"],
+        json!({"status": "delivered", "delivered": "concierge"})
+    );
+    assert_eq!(
+        world
+            .client
+            .subscribe_control()
+            .await
+            .unwrap()
+            .notifications(),
+        []
+    );
     next.abort();
     world.shutdown().await;
 }

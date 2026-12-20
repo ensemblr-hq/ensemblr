@@ -4120,3 +4120,12 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the two-interval threshold and the 64-character cap are guesses. A skipped tick delays the next run by a full interval from the skip. Retention drops logs with their runs.
 - **How to undo:** `ensemblr-core`'s automation module, the daemon's automation engine, checkout and store migration, `compute_queue.rs`'s owner, and `ensemblr-control`'s Origin, policy and registry; a day or two for each of the engine and the Origin.
 - **ADR:** 0250, 0251.
+
+### 2026-12-20 · Undelivered Concierge messages remain in Ensemblr (phase 31, PS-424)
+
+- **Decision:** chosen without the user: ADR 0252 replaces the no-listener refusal with a machine-local persisted unread notification, also used for negative or missing acknowledgements. Successful Bridge delivery stays on its existing path; a full mailbox stays refused.
+- **Decision:** a notification is acknowledged by opening it, across all connected apps. Opening the Workspace alone does not clear it. Its needs-you mark remains while any notification there is unread.
+- **Why:** a headless Environment must retain an agent's request until a user can open an app. App memory alone cannot provide that.
+- **Known limits:** notifications do not sync between Environments. A late Concierge acknowledgement after the wait expires does not retract the fallback.
+- **How to undo:** revert the notification protocol, daemon persistence and fallback, and app presentation together; restore ADR 0124's early refusal.
+- **ADR:** 0252.

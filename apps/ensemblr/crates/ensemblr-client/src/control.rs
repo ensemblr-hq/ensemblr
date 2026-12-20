@@ -8,15 +8,35 @@ use std::fmt;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{
-    ControlRequest, ControlResponse, ControlStatus, ControlUpdate, FocusTarget,
-    PendingConfirmation, Request, Response, Update, WorkOnIssue,
+    ConciergeNotification, ControlRequest, ControlResponse, ControlStatus, ControlUpdate,
+    FocusTarget, PendingConfirmation, Request, Response, Update, WorkOnIssue,
 };
 
 use crate::client::Client;
 use crate::error::ClientError;
 use crate::subscription::{Live, reopen};
 
+/// The opened subscription and its initial confirmations, Linear result and unread messages.
+type ControlSnapshot = (
+    Live,
+    Vec<PendingConfirmation>,
+    Option<WorkOnIssue>,
+    Vec<ConciergeNotification>,
+);
+
 impl Client {
+    /// Clears notification `id` after the user opens it, returning success once it is saved.
+    ///
+    /// # Errors
+    ///
+    /// Returns a connection or persistence error when the notification cannot be cleared.
+    pub async fn clear_concierge_notification(&self, id: String) -> Result<(), ClientError> {
+        self.done(Request::Control(
+            ControlRequest::ClearConciergeNotification { id },
+        ))
+        .await
+    }
+
     /// Answers a confirmation an agent's call waits on.
     ///
     /// # Errors
@@ -56,12 +76,14 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_control(&self) -> Result<ControlFeed, ClientError> {
-        let (live, pending, work_on_issue) = open_control(self).await?;
+        let (live, pending, work_on_issue, notifications) = open_control(self).await?;
         Ok(ControlFeed {
             client: self.clone(),
             live: Some(live),
             pending,
             work_on_issue,
+            replay_notifications: !notifications.is_empty(),
+            notifications,
         })
     }
 }
@@ -69,6 +91,8 @@ impl Client {
 /// What the control subscription says next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlEvent {
+    /// Every unread persisted notification, on replay and after changes.
+    Notifications(Vec<ConciergeNotification>),
     /// The confirmations waiting changed: all of them, oldest first.
     Confirmations(Vec<PendingConfirmation>),
     /// An agent asked the app to bring something forward.
@@ -93,6 +117,8 @@ pub struct ControlFeed {
     live: Option<Live>,
     pending: Vec<PendingConfirmation>,
     work_on_issue: Option<WorkOnIssue>,
+    notifications: Vec<ConciergeNotification>,
+    replay_notifications: bool,
 }
 
 impl fmt::Debug for ControlFeed {
@@ -105,6 +131,12 @@ impl fmt::Debug for ControlFeed {
 }
 
 impl ControlFeed {
+    /// Returns every unread notification in this feed's latest snapshot, oldest first.
+    #[must_use]
+    pub fn notifications(&self) -> &[ConciergeNotification] {
+        &self.notifications
+    }
+
     /// The confirmations waiting, oldest first.
     #[must_use]
     pub fn pending(&self) -> &[PendingConfirmation] {
@@ -119,6 +151,9 @@ impl ControlFeed {
     /// A [`ClientError`] that waiting won't fix, such as another protocol
     /// version.
     pub async fn next(&mut self) -> Result<ControlEvent, ClientError> {
+        if std::mem::take(&mut self.replay_notifications) {
+            return Ok(ControlEvent::Notifications(self.notifications.clone()));
+        }
         if let Some(update) = self.work_on_issue.take() {
             return Ok(ControlEvent::WorkOnIssue(update));
         }
@@ -128,6 +163,10 @@ impl ControlFeed {
                     continue;
                 };
                 match update {
+                    ControlUpdate::Notifications { notifications } => {
+                        self.notifications.clone_from(&notifications);
+                        return Ok(ControlEvent::Notifications(notifications));
+                    }
                     ControlUpdate::ConfirmationPending { confirmation } => {
                         self.pending.retain(|held| held.id != confirmation.id);
                         self.pending.push(confirmation);
@@ -151,30 +190,32 @@ impl ControlFeed {
             self.live = None;
             return Ok(ControlEvent::Disconnected);
         }
-        let (live, pending, work_on_issue) = reopen(|| open_control(&self.client)).await?;
+        let (live, pending, work_on_issue, notifications) =
+            reopen(|| open_control(&self.client)).await?;
         self.live = Some(live);
         self.pending.clone_from(&pending);
         self.work_on_issue = work_on_issue;
+        self.notifications = notifications;
+        self.replay_notifications = true;
         Ok(ControlEvent::Resubscribed(pending))
     }
 }
 
 /// Subscribes through `client` and returns the live feed, waiting confirmations,
-/// and any held Linear update.
-async fn open_control(
-    client: &Client,
-) -> Result<(Live, Vec<PendingConfirmation>, Option<WorkOnIssue>), ClientError> {
-    let (live, (pending, work_on_issue)) = client
+/// any held Linear update and unread notifications, or a connection/daemon error.
+async fn open_control(client: &Client) -> Result<ControlSnapshot, ClientError> {
+    let (live, (pending, work_on_issue, notifications)) = client
         .open_subscription(
             Request::Control(ControlRequest::Subscribe),
             |response| match response {
                 Response::Control(ControlResponse::Subscribed {
                     pending,
                     work_on_issue,
-                }) => Some((pending, work_on_issue)),
+                    notifications,
+                }) => Some((pending, work_on_issue, notifications)),
                 _ => None,
             },
         )
         .await?;
-    Ok((live, pending, work_on_issue))
+    Ok((live, pending, work_on_issue, notifications))
 }

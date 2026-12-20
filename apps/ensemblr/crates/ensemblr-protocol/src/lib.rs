@@ -80,9 +80,9 @@ pub use chat_tab::{
     SEARCH_MAX, SavedSummary,
 };
 pub use control::{
-    ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
-    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
-    WorkOnIssue,
+    ConciergeNotification, ConfirmationKind, ControlFailure, ControlRequest, ControlResponse,
+    ControlStatus, ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
+    SettingChange, WorkOnIssue,
 };
 pub use cutover::{
     CutoverApplyProblem, CutoverClaim, CutoverEvidenceProblem, CutoverFailure, CutoverOffer,

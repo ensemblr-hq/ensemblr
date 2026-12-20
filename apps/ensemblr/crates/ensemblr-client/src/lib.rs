@@ -111,8 +111,8 @@ pub use ensemblr_protocol::{
     TextRef,
 };
 pub use ensemblr_protocol::{
-    ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
-    OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
+    ConciergeNotification, ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate,
+    FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
 };
 pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

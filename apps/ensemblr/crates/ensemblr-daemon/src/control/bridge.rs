@@ -8,8 +8,10 @@
 //! agents' messages by long poll; `message_concierge` posts to the same
 //! mailbox ([`deliver`]), naming the Task whose root started the sender's
 //! tree ([`started`]).
-//! Everything lives in memory for the daemon's run, so a restart rotates
-//! every token and drops every waiting message.
+//! The mailbox and tokens live in memory for the daemon's run, so a restart
+//! rotates every token and drops waiting Bridge messages. Failed deliveries
+//! become machine-local unread notifications through `control::notifications`
+//! (ADR 0252), which survive restarts.
 
 mod deliver;
 mod file;
@@ -22,7 +24,7 @@ use std::sync::Mutex;
 use ensemblr_bridge::ControlFile;
 use ensemblr_control::bridge::Mailbox;
 
-pub(crate) use self::deliver::{listening, message_concierge, nobody};
+pub(crate) use self::deliver::message_concierge;
 pub(crate) use self::ops::run;
 pub(crate) use self::started::{StartedBy, brief, task_of};
 use super::server;

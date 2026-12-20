@@ -2652,6 +2652,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
+ "ensemblr-fake-harness",
  "ensemblr-protocol",
  "portable-pty",
  "rustix",

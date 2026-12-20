@@ -98,6 +98,7 @@ pub(crate) fn mark_name(name: MarkName) -> &'static str {
         MarkName::NeedsAnswer => tr("sidebar-mark-name-needs-answer"),
         MarkName::NeedsPassword => tr("sidebar-mark-name-needs-password"),
         MarkName::NeedsReview => tr("sidebar-mark-name-needs-review"),
+        MarkName::NeedsNotification => tr("sidebar-mark-name-needs-notification"),
         MarkName::Failed(failure) => failed(failure),
         MarkName::Finished => tr("sidebar-mark-name-finished"),
     }
