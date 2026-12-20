@@ -193,10 +193,29 @@ mod tests {
 
     use super::{SessionFacts, busy_from};
 
+    /// A test id made from `n`.
+    ///
+    /// # Arguments
+    ///
+    /// * `n` - the number the id is made from.
+    ///
+    /// # Returns
+    ///
+    /// The id.
     fn id(n: u128) -> uuid::Uuid {
         uuid::Uuid::from_u128(n)
     }
 
+    /// A terminal of `kind` in `state` for the busy checks.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - what the terminal is.
+    /// * `state` - how it stands.
+    ///
+    /// # Returns
+    ///
+    /// Its info.
     fn terminal(kind: TerminalKind, state: TerminalState) -> TerminalInfo {
         TerminalInfo {
             id: TerminalId::from_uuid(id(40)),
@@ -211,6 +230,17 @@ mod tests {
         }
     }
 
+    /// A queue job of `workspace` in `state`, started by `session` if any.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - the Workspace that owns it.
+    /// * `session` - the Session that queued it, if one did.
+    /// * `state` - how it stands.
+    ///
+    /// # Returns
+    ///
+    /// Its view.
     fn job(workspace: WorkspaceId, session: Option<SessionId>, state: JobState) -> JobView {
         JobView {
             id: ensemblr_core::queue::JobId::from_uuid(id(30)),

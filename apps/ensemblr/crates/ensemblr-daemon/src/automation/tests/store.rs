@@ -1,8 +1,8 @@
 //! The store: its migration, the transaction that writes a run with its
 //! firing, retention and the sweep a restarted daemon makes.
 
-use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::AutomationRunId;
+use ensemblr_core::automation::interval::Cause;
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
 
 use super::fixture::{Fixture, T0, name, settings};
@@ -24,6 +24,11 @@ fn a_run(queued_at: i64, outcome: RunOutcome) -> AutomationRunView {
     }
 }
 
+/// A daemon whose Project declares one automation, `job`.
+///
+/// # Returns
+///
+/// The fixture.
 async fn fixture() -> Fixture {
     Fixture::new(&settings(&[("job", "1m", "echo hello", "30s")])).await
 }
@@ -43,12 +48,19 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
         })
         .unwrap();
     let version: u32 = opened
-        .read(|connection| Ok(connection.pragma_query_value(None, "user_version", |row| row.get(0))?))
+        .read(|connection| {
+            Ok(connection.pragma_query_value(None, "user_version", |row| row.get(0))?)
+        })
         .unwrap();
 
     assert_eq!(
         tables,
-        ["automation_enabled", "automation_runs", "automation_state"]
+        [
+            "automation_checkout",
+            "automation_enabled",
+            "automation_runs",
+            "automation_state"
+        ]
     );
     assert_eq!(version, SCHEMA_VERSION);
 }
@@ -77,8 +89,11 @@ async fn retention_keeps_the_last_50_runs_and_their_logs() {
     let runs: Vec<_> = (0..55)
         .map(|index| a_run(T0 + index, RunOutcome::Succeeded))
         .collect();
-    std::fs::create_dir_all(places::runs_dir(&fixture.shared.config.places, fixture.project))
-        .unwrap();
+    std::fs::create_dir_all(places::runs_dir(
+        &fixture.shared.config.places,
+        fixture.project,
+    ))
+    .unwrap();
     for run in &runs {
         let log = places::run_log(&fixture.shared.config.places, fixture.project, run.id);
         std::fs::write(log, "log").unwrap();
@@ -120,4 +135,99 @@ async fn runs_left_running_by_a_stopped_daemon_are_marked_cancelled() {
     assert_eq!(found.outcome, RunOutcome::Cancelled);
     assert_eq!(found.reason.as_deref(), Some(store::STOPPED_REASON));
     assert_eq!(found.ended_at, Some(T0 + 500));
+}
+
+#[tokio::test]
+async fn retention_and_latest_follow_the_order_runs_were_recorded_not_the_clock() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    for index in 0..50 {
+        let run = a_run(T0 + 1_000 + index, RunOutcome::Succeeded);
+        store::record_run(&mut guard, fixture.project, &run, run.queued_at).unwrap();
+    }
+    let earlier = a_run(T0, RunOutcome::Queued);
+
+    let pruned = store::record_run(&mut guard, fixture.project, &earlier, T0).unwrap();
+
+    assert_eq!(pruned.len(), 1);
+    assert!(!pruned.contains(&earlier.id), "the new run was pruned");
+    let latest = store::latest(&guard, fixture.project).unwrap();
+    assert_eq!(latest[&name("job")].id, earlier.id);
+    assert_eq!(
+        store::active(&guard, fixture.project)
+            .unwrap()
+            .map(|(_, run)| run),
+        Some(earlier.id)
+    );
+}
+
+#[tokio::test]
+async fn retention_never_deletes_a_queued_or_running_run() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let waiting = a_run(T0, RunOutcome::Queued);
+    store::record_run(&mut guard, fixture.project, &waiting, T0).unwrap();
+    for index in 1..=60 {
+        let run = a_run(T0 + index, RunOutcome::Succeeded);
+        store::record_run(&mut guard, fixture.project, &run, run.queued_at).unwrap();
+    }
+
+    assert_eq!(
+        store::active(&guard, fixture.project)
+            .unwrap()
+            .map(|(_, run)| run),
+        Some(waiting.id)
+    );
+}
+
+#[tokio::test]
+async fn failing_stays_until_a_run_succeeds_whatever_runs_come_between() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let failed = a_run(T0, RunOutcome::FetchFailed);
+    store::record_run(&mut guard, fixture.project, &failed, T0).unwrap();
+    assert!(
+        store::failing(&guard, fixture.project)
+            .unwrap()
+            .contains(&name("job"))
+    );
+
+    let retry = a_run(T0 + 1, RunOutcome::Queued);
+    store::record_run(&mut guard, fixture.project, &retry, T0 + 1).unwrap();
+    let cancelled = run::ended_of(None, T0 + 2);
+    store::finish_run(&mut guard, retry.id, &cancelled).unwrap();
+    assert_eq!(cancelled.outcome, RunOutcome::Cancelled);
+    assert!(
+        store::failing(&guard, fixture.project)
+            .unwrap()
+            .contains(&name("job")),
+        "a cancelled retry doesn't clear it"
+    );
+
+    let good = a_run(T0 + 3, RunOutcome::Queued);
+    store::record_run(&mut guard, fixture.project, &good, T0 + 3).unwrap();
+    let ended = store::Ended {
+        outcome: RunOutcome::Succeeded,
+        started_at: None,
+        finished_at: T0 + 4,
+        exit_code: Some(0),
+        reason: None,
+    };
+    store::finish_run(&mut guard, good.id, &ended).unwrap();
+
+    assert!(store::failing(&guard, fixture.project).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_invalidation_stays_until_the_user_enables_the_automation_again() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
+    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+
+    store::invalidate(&mut guard, fixture.project, name("job")).unwrap();
+    assert!(store::enabled(&guard, fixture.project).unwrap()[&name("job")].invalidated);
+
+    store::enable(&mut guard, fixture.project, name("job"), approved, T0 + 1).unwrap();
+    assert!(!store::enabled(&guard, fixture.project).unwrap()[&name("job")].invalidated);
 }

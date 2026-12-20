@@ -15,7 +15,7 @@ use ensemblr_protocol::{
 };
 
 use super::run::{self, Mode, Refused};
-use super::{Cached, checkout, places, store, view};
+use super::{checkout, fetch, places, store, view};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -47,7 +47,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: AutomationRequest) -> 
         AutomationRequest::Disable {
             project,
             automation,
-        } => disable(shared, project, automation),
+        } => disable(shared, project, automation).await,
         AutomationRequest::RunNow {
             project,
             automation,
@@ -58,7 +58,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: AutomationRequest) -> 
             run,
         } => logs(shared, project, automation, run),
     };
-    answer.map(Response::Automation).map_err(Failure::Automation)
+    answer
+        .map(Response::Automation)
+        .map_err(Failure::Automation)
 }
 
 /// The Project `request` is about.
@@ -88,6 +90,15 @@ fn ensure_project(shared: &Shared, project: ProjectId) -> Result<(), Failure> {
     clippy::needless_pass_by_value,
     reason = "a map_err adapter receives the error by value"
 )]
+/// Logs a store error and answers the refusal the user sees.
+///
+/// # Arguments
+///
+/// * `error` - the store's error.
+///
+/// # Returns
+///
+/// [`AutomationFailure::StoreFailed`].
 fn store_failed(error: StoreError) -> AutomationFailure {
     tracing::warn!(%error, "the automation store failed");
     AutomationFailure::StoreFailed
@@ -111,34 +122,9 @@ async fn refresh(
         .map_err(store_failed)?
         .is_none()
     {
-        fetch_into_cache(shared, project).await;
+        drop(fetch::refresh(shared, project).await);
     }
-    view::push(shared, project);
     list(shared, project)
-}
-
-/// Fetches the checkout and caches what it declares, or the fetch's error;
-/// the declaration stays as the last good fetch left it when this one fails.
-/// The caller holds the Project's gate.
-async fn fetch_into_cache(shared: &Shared, project: ProjectId) -> Option<String> {
-    match checkout::refresh(shared, project).await {
-        Ok(_) => {
-            shared.automations.put_cached(
-                project,
-                Cached {
-                    declared: checkout::declared(shared, project).map(Arc::new),
-                    fetch_error: None,
-                },
-            );
-            None
-        }
-        Err(error) => {
-            shared
-                .automations
-                .put_fetch_error(shared, project, Some(error.0.clone()));
-            Some(error.0)
-        }
-    }
 }
 
 /// What the checkout declares for `automation`, as the cache holds it.
@@ -171,7 +157,10 @@ async fn enable(
             .map_err(store_failed)?
             .is_none();
         let error = if idle {
-            fetch_into_cache(shared, project).await
+            fetch::refresh(shared, project)
+                .await
+                .err()
+                .map(|error| error.0)
         } else {
             None
         };
@@ -194,6 +183,7 @@ async fn enable(
             now,
         )
         .map_err(store_failed)?;
+        shared.automations.wake_engine();
     }
     view::push(shared, project);
     one(shared, project, automation).map(|automation| AutomationResponse::Enabled {
@@ -201,17 +191,52 @@ async fn enable(
     })
 }
 
-/// `Disable`: turns `automation` off. A run going finishes.
-fn disable(
+/// `Disable`: turns `automation` off, under the Project's gate so it can't
+/// land between a run's checks and its record. Its queued job is cancelled;
+/// a run going finishes.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to turn off.
+///
+/// # Errors
+///
+/// An [`AutomationFailure`] when the store fails or the checkout doesn't declare it.
+async fn disable(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
 ) -> Result<AutomationResponse, AutomationFailure> {
-    store::disable(&mut shared.state.store(), project, automation).map_err(store_failed)?;
+    {
+        let gate = shared.automations.gate(project);
+        let _held = gate.lock().await;
+        store::disable(&mut shared.state.store(), project, automation).map_err(store_failed)?;
+        cancel_queued(shared, project, automation);
+    }
     view::push(shared, project);
     one(shared, project, automation).map(|automation| AutomationResponse::Disabled {
         automation: Box::new(automation),
     })
+}
+
+/// Cancels the job of `automation`'s run if that run still waits for a
+/// slot. The caller holds the Project's gate.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation turned off.
+fn cancel_queued(shared: &Arc<Shared>, project: ProjectId, automation: AutomationName) {
+    let active = store::active(&shared.state.store(), project).ok().flatten();
+    let job = active
+        .filter(|(running, _)| *running == automation)
+        .and_then(|(_, run)| shared.automations.job_of(run));
+    if let Some(job) = job {
+        crate::compute_queue::cancel_queued(shared, job);
+    }
 }
 
 /// `automation` as it stands, or [`AutomationFailure::Unknown`] when the
@@ -261,7 +286,7 @@ fn check_runnable(
     let approved = approved
         .get(&automation)
         .ok_or(AutomationFailure::Off { automation })?;
-    if approved.fingerprint != declared.fingerprint() {
+    if approved.invalidated || approved.fingerprint != declared.fingerprint() {
         return Err(AutomationFailure::Changed { automation });
     }
     match active {

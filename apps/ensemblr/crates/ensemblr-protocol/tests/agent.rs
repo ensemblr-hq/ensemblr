@@ -52,6 +52,11 @@ fn plan() -> PlanRecord {
     }
 }
 
+/// A queue job view for the round-trip tests.
+///
+/// # Returns
+///
+/// The view.
 fn job() -> JobView {
     JobView {
         id: id::<JobId>(0x70),

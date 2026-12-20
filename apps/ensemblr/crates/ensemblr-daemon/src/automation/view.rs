@@ -2,10 +2,10 @@
 //! checkout's declarations, the store's on/off rows and runs, and the state
 //! they come to (ADR 0250).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ensemblr_core::ProjectId;
 use ensemblr_core::AutomationName;
+use ensemblr_core::ProjectId;
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::state::state_of;
 use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
@@ -25,6 +25,7 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 /// * `declared` - what the checkout declares.
 /// * `enabled` - what the user approved, if they turned it on.
 /// * `last_fired_at` - when it last fired.
+/// * `failing` - a run failed and none has succeeded since.
 /// * `latest` - its newest run.
 ///
 /// # Returns
@@ -36,12 +37,14 @@ pub(crate) fn automation_view(
     declared: &Automation,
     enabled: Option<Enabled>,
     last_fired_at: Option<i64>,
+    failing: bool,
     latest: Option<AutomationRunView>,
 ) -> AutomationView {
     let state = state_of(
         declared.fingerprint(),
         enabled.map(|approved| approved.fingerprint),
-        latest.as_ref().is_some_and(|run| run.outcome.failed()),
+        enabled.is_some_and(|approved| approved.invalidated),
+        failing,
     );
     let since = last_fired_at.or(enabled.map(|approved| approved.enabled_at));
     AutomationView {
@@ -73,20 +76,24 @@ pub(crate) fn automation_view(
 /// A [`StoreError`] when the store can't be read.
 pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList, StoreError> {
     let cached = shared.automations.cached(shared, project);
-    let (enabled, fired, latest, active) = {
+    let (enabled, fired, failing, latest, active) = {
         let store = shared.state.store();
         (
             store::enabled(&store, project)?,
             store::last_fired(&store, project)?,
+            store::failing(&store, project)?,
             store::latest(&store, project)?,
             store::active(&store, project)?,
         )
     };
     Ok(AutomationList {
         project,
-        automations: cached.declared.as_deref().map_or_else(Vec::new, |declared| {
-            views(declared, &enabled, &fired, &latest)
-        }),
+        automations: cached
+            .declared
+            .as_deref()
+            .map_or_else(Vec::new, |declared| {
+                views(declared, &enabled, &fired, &failing, &latest)
+            }),
         busy: active.is_some(),
         fetch_error: cached
             .fetch_error
@@ -117,6 +124,7 @@ fn views(
     declared: &BTreeMap<AutomationName, Automation>,
     enabled: &BTreeMap<AutomationName, Enabled>,
     fired: &BTreeMap<AutomationName, i64>,
+    failing: &BTreeSet<AutomationName>,
     latest: &BTreeMap<AutomationName, AutomationRunView>,
 ) -> Vec<AutomationView> {
     let mut views: Vec<AutomationView> = declared
@@ -127,6 +135,7 @@ fn views(
                 automation,
                 enabled.get(name).copied(),
                 fired.get(name).copied(),
+                failing.contains(name),
                 latest.get(name).cloned(),
             )
         })

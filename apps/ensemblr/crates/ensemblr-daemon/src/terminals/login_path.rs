@@ -27,11 +27,32 @@ impl LoginPaths {
     /// `worktree`'s `PATH` as `shell` sets it up, asked until one is found
     /// and then remembered; callers that come meanwhile share the attempt,
     /// a miss included.
+    #[cfg(test)]
     pub(super) async fn get(&self, shell: &Path, worktree: &Path) -> Option<OsString> {
+        self.get_with(shell, worktree, &[]).await
+    }
+
+    /// [`Self::get`] with `extra` set in the login shell's environment.
+    ///
+    /// # Arguments
+    ///
+    /// * `shell` - the login shell.
+    /// * `worktree` - the folder to ask in.
+    /// * `extra` - variables set in the shell's environment.
+    ///
+    /// # Returns
+    ///
+    /// The `PATH`, or `None` when the shell wouldn't say.
+    pub(super) async fn get_with(
+        &self,
+        shell: &Path,
+        worktree: &Path,
+        extra: &[(OsString, OsString)],
+    ) -> Option<OsString> {
         let cell = Arc::clone(lock(&self.found).entry(worktree.to_owned()).or_default());
         let path = cell
             .get_or_init(|| async {
-                let path = ensemblr_harness::login_path(shell, worktree, LIMIT).await;
+                let path = ensemblr_harness::login_path_with(shell, worktree, LIMIT, extra).await;
                 if path.is_none() {
                     tracing::warn!(
                         worktree = %worktree.display(),
@@ -66,9 +87,32 @@ impl LoginPaths {
 /// `worktree`'s login-shell `PATH`, unless this daemon runs none of the
 /// user's own startup files.
 pub(super) async fn get(shared: &Shared, worktree: &Path) -> Option<OsString> {
+    get_with(shared, worktree, &[]).await
+}
+
+/// [`get`] with `extra` set in the login shell's environment: an
+/// automation's agent mark, so what its startup files run is marked.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `worktree` - the folder to ask in.
+/// * `extra` - variables set in the shell's environment.
+///
+/// # Returns
+///
+/// The `PATH`, or `None` when the daemon runs no startup files or the shell wouldn't say.
+pub(super) async fn get_with(
+    shared: &Shared,
+    worktree: &Path,
+    extra: &[(OsString, OsString)],
+) -> Option<OsString> {
     let terminals = &shared.terminals;
     if !terminals.capture {
         return None;
     }
-    terminals.paths.get(&terminals.login_shell, worktree).await
+    terminals
+        .paths
+        .get_with(&terminals.login_shell, worktree, extra)
+        .await
 }

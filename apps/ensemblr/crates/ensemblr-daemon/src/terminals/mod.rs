@@ -40,7 +40,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -110,6 +110,13 @@ pub(crate) struct Terminals {
 }
 
 impl Terminals {
+    /// The absolute shell scripts run in: the first of [`SCRIPT_SHELLS`]
+    /// that exists. An automation's command runs in it too. Takes nothing
+    /// and returns the shell's path.
+    pub(crate) fn script_shell(&self) -> &Path {
+        &self.script_shell
+    }
+
     /// None yet; [`started`] brings back the ones the daemon kept.
     pub(crate) fn new(config: &Config) -> Self {
         Self {

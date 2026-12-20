@@ -4,8 +4,11 @@
 //!
 //! - [`places`]: where the checkout and the run logs are.
 //! - [`store`]: what is on, when each last fired, each run's record.
-//! - [`checkout`]: the detached worktree every run executes in and the
-//!   declaration is read from.
+//! - [`checkout`]: the detached worktree every run executes in; its
+//!   declarations are read from the settings blob at the revision it is
+//!   pinned to, never from its working tree.
+//! - [`fetch`]: a fetch under the Project's gate, what it caches and
+//!   persists, and the approvals it invalidates.
 //! - [`engine`]: the tick that decides what is due, and the run's life.
 //! - [`ops`]: the socket's requests: list, refresh, enable, disable, run now
 //!   and logs. The Control layer has no op for any of them (security rule 1).
@@ -13,13 +16,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::queue::JobId;
-use ensemblr_core::{AutomationRunId, ProjectId};
 use ensemblr_core::automation::declaration::Automation;
-use ensemblr_core::AutomationName;
-use tokio::sync::Mutex as AsyncMutex;
+use ensemblr_core::queue::JobId;
+use ensemblr_core::settings::RepoSettings;
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 use tokio::task::JoinHandle;
 
 use crate::shared::Shared;
@@ -27,6 +31,7 @@ use crate::state::lock;
 
 pub(crate) mod checkout;
 pub(crate) mod engine;
+pub(crate) mod fetch;
 pub(crate) mod ops;
 pub(crate) mod places;
 pub(crate) mod run;
@@ -46,6 +51,11 @@ type Now = Arc<dyn Fn() -> i64 + Send + Sync>;
 struct Clock(Mutex<Now>);
 
 impl fmt::Debug for Clock {
+    /// Writes `Clock`: the function inside it has no text form.
+    ///
+    /// # Errors
+    ///
+    /// A formatter error when `formatter` can't be written.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Clock")
     }
@@ -57,6 +67,9 @@ impl fmt::Debug for Clock {
 pub(crate) struct Cached {
     /// The declared automations; `None` while the Project has no checkout.
     pub(crate) declared: Option<Arc<BTreeMap<AutomationName, Automation>>>,
+    /// The whole settings file at the verified revision: what a run's
+    /// environment, its Infisical link and the next Base branch read.
+    pub(crate) settings: Option<Arc<RepoSettings>>,
     /// The last fetch's error, when the last fetch failed.
     pub(crate) fetch_error: Option<String>,
 }
@@ -70,9 +83,16 @@ pub(crate) struct Automations {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     jobs: Mutex<BTreeMap<AutomationRunId, JobId>>,
     in_flight: Mutex<BTreeSet<ProjectId>>,
+    on: AtomicBool,
+    wake: Arc<Notify>,
 }
 
 impl Default for Automations {
+    /// An engine that reads the wall clock and holds nothing yet.
+    ///
+    /// # Returns
+    ///
+    /// The state.
     fn default() -> Self {
         Self {
             clock: Clock(Mutex::new(Arc::new(system_now))),
@@ -81,6 +101,8 @@ impl Default for Automations {
             tasks: Mutex::default(),
             jobs: Mutex::default(),
             in_flight: Mutex::default(),
+            on: AtomicBool::new(false),
+            wake: Arc::default(),
         }
     }
 }
@@ -113,20 +135,15 @@ impl Automations {
         Arc::clone(lock(&self.gates).entry(project).or_default())
     }
 
-    /// The declaration cached for `project`, read from its checkout the
-    /// first time it is asked for.
+    /// The declaration cached for `project`, read from the settings its
+    /// checkout last verified, which the store keeps, the first time it is
+    /// asked for.
     pub(crate) fn cached(&self, shared: &Shared, project: ProjectId) -> Cached {
         if let Some(found) = lock(&self.cache).get(&project) {
             return found.clone();
         }
-        let loaded = Cached {
-            declared: checkout::declared(shared, project).map(Arc::new),
-            fetch_error: None,
-        };
-        lock(&self.cache)
-            .entry(project)
-            .or_insert(loaded)
-            .clone()
+        let loaded = checkout::load_pinned(shared, project);
+        lock(&self.cache).entry(project).or_insert(loaded).clone()
     }
 
     /// Caches what the checkout declares after a fetch, and that fetch's
@@ -137,7 +154,12 @@ impl Automations {
 
     /// Records that the last fetch of `project`'s checkout failed with
     /// `error`, or succeeded when `None`, leaving the declaration as it was.
-    pub(crate) fn put_fetch_error(&self, shared: &Shared, project: ProjectId, error: Option<String>) {
+    pub(crate) fn put_fetch_error(
+        &self,
+        shared: &Shared,
+        project: ProjectId,
+        error: Option<String>,
+    ) {
         let mut current = self.cached(shared, project);
         current.fetch_error = error;
         self.put_cached(project, current);
@@ -182,6 +204,31 @@ impl Automations {
         lock(&self.gates).remove(&project);
     }
 
+    /// Says the engine has something to look at: an automation was turned
+    /// on, or one already is. Takes and returns nothing.
+    pub(crate) fn wake_engine(&self) {
+        self.on.store(true, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+
+    /// Says no automation is on, until [`Self::wake_engine`]. The caller
+    /// reads the store again after it, so a turn-on that lands meanwhile
+    /// isn't lost.
+    pub(crate) fn engine_idle(&self) {
+        self.on.store(false, Ordering::SeqCst);
+    }
+
+    /// The notification the engine parks on, for a loop that holds the
+    /// daemon's state only weakly.
+    pub(crate) fn wake_handle(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
+    }
+
+    /// Whether an automation may be on.
+    pub(crate) fn engine_wanted(&self) -> bool {
+        self.on.load(Ordering::SeqCst)
+    }
+
     /// Ends the engine's loop and every run's watcher.
     pub(crate) fn abort_tasks(&self) {
         for task in lock(&self.tasks).drain(..) {
@@ -200,7 +247,41 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     engine::start(shared);
 }
 
-/// Runs as a Project is removed: cancels the run that holds it, deletes its
+/// Takes the Project's gate for its removal, so no run is admitted and no
+/// fetch recreates its checkout meanwhile, and ends the run that holds the
+/// Project: cancels its job and waits, a few seconds at most, for the
+/// process to go. The caller keeps the guard until the Project is out of
+/// the records, after which an admission that waited for the gate finds the
+/// Project gone.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project being removed.
+///
+/// # Returns
+///
+/// The gate's guard.
+pub(crate) async fn removing(shared: &Arc<Shared>, project: ProjectId) -> OwnedMutexGuard<()> {
+    let guard = shared.automations.gate(project).lock_owned().await;
+    let active = store::active(&shared.state.store(), project).ok().flatten();
+    let job = active.and_then(|(_, run)| shared.automations.job_of(run));
+    if let Some(job) = job {
+        if let Err(failure) = crate::compute_queue::cancel(shared, job) {
+            tracing::info!(%project, ?failure, "couldn't cancel a removed Project's run");
+        }
+        let ended = crate::compute_queue::wait(shared, job);
+        if tokio::time::timeout(crate::compute_queue::CANCEL_WAIT, ended)
+            .await
+            .is_err()
+        {
+            tracing::warn!(%project, "a removed Project's run is still going");
+        }
+    }
+    guard
+}
+
+/// Runs as a Project is removed, with [`removing`]'s guard held: deletes its
 /// automation rows and its `automations/<project id>` folder, and prunes the
 /// checkout's registration from the Project's clone, which stays on disk.
 /// Nothing is pushed: the Project is gone for every subscriber.
@@ -215,7 +296,6 @@ pub(crate) fn project_removed(
     project: ProjectId,
     clone: Option<std::path::PathBuf>,
 ) {
-    cancel_active(shared, project);
     if let Err(error) = store::drop_project(&mut shared.state.store(), project) {
         tracing::warn!(%project, %error, "couldn't delete a removed Project's automation rows");
     }
@@ -229,17 +309,6 @@ pub(crate) fn project_removed(
     if let (Some(clone), Ok(runtime)) = (clone, tokio::runtime::Handle::try_current()) {
         let shared = Arc::clone(shared);
         runtime.spawn(async move { checkout::prune(&shared.config, &clone).await });
-    }
-}
-
-/// Cancels the job of the run that holds `project`, if one does.
-fn cancel_active(shared: &Arc<Shared>, project: ProjectId) {
-    let active = store::active(&shared.state.store(), project).ok().flatten();
-    let job = active.and_then(|(_, run)| shared.automations.job_of(run));
-    if let Some(job) = job
-        && let Err(failure) = crate::compute_queue::cancel(shared, job)
-    {
-        tracing::info!(%project, ?failure, "couldn't cancel a removed Project's run");
     }
 }
 

@@ -26,7 +26,7 @@ timeout = "10m"
 
 ### The run environment
 
-A run gets the Project's Secret rows and Secrets link, as every compute-queue job of the Project does, plus:
+The environment is built from the settings blob at the verified revision, and the login shell that asks for `PATH` carries the agent mark, so nothing an automation starts runs unmarked. The command runs in the same absolute shell run scripts use. A run gets the Project's Secret rows and Secrets link, as every compute-queue job of the Project does, plus:
 
 | Variable | Value |
 | --- | --- |
@@ -41,8 +41,8 @@ A run gets the Project's Secret rows and Secrets link, as every compute-queue jo
 A repository's settings file is edited by agents, so a declaration runs nothing by itself. Each rule gets a test named after it.
 
 1. **Off until the user turns it on.** A declared automation runs only after the user enables it for that Project on that Environment, from Settings or with `ensemblr automation enable` over the daemon socket. ADR 0237 closes that socket to marked processes, so an agent can't enable one. The Control layer has no op that enables, disables or runs an automation.
-2. **A changed command turns itself off.** Enabling records the SHA-256 fingerprint of `command`. When the checkout's `command` no longer matches, the automation is off, and shows why, until the user enables it again. A change to `every` or `timeout` keeps it on.
-3. **Only merged settings run.** The declaration is read from the automation checkout at the Base branch's remote tip, never from the user's checkout or a Workspace's. An agent's unmerged edit to `.ensemblr/settings.toml` changes nothing. The checkout's `[infisical]` block is trusted as a worktree's is (ADR 0175).
+2. **A changed command turns itself off.** Enabling records the SHA-256 fingerprint of `command`. When a fetch finds that the declared `command` no longer matches, the daemon stores that the approval is invalidated, and the automation is off, and shows why, until the user enables it again: reverting the command doesn't turn it back on. A change to `every` or `timeout` keeps it on. A run that waited for a slot is checked against the approval again as it launches, so one turned off or changed meanwhile never starts.
+3. **Only merged settings run.** The declaration is read as a bounded regular blob at the revision the checkout was moved to, through git (`git ls-tree`, then `git cat-file`), never from a working tree: not the user's checkout, not a Workspace's and not the automation checkout's own, which a run may have edited. A symbolic link or any other non-regular entry is refused as a failed fetch. The one parse serves the declarations, the run's environment, its `[infisical]` block (trusted as a worktree's is, ADR 0175) and the next Base branch, which comes from the trusted layers and the previous verified revision's committed settings. The daemon keeps the blob's text in the store, so a restart knows the declarations without a working tree. An agent's unmerged edit to `.ensemblr/settings.toml` changes nothing.
 4. **The Origin is scoped to its Project.** An op that reaches another Project's Workspace or Project answers `denied-scope`.
 5. **The job carries the agent mark.** The run and everything it starts carry `ENSEMBLR_AGENT`, so the `ensemblr` CLI and both daemon sockets refuse it, and it reaches Ensemblr only through the Control layer.
 6. **Run now runs only an enabled, unchanged automation.** "Run now" on an automation that is off, or whose command changed, is refused with the reason and the enable command.
@@ -64,9 +64,9 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 
 4. **The compute queue's owner becomes `JobOwner::{Workspace(WorkspaceId), Automation { project, automation }}`.** Round-robin takes one lane per owner, and an automation's lane is its Project. Each run is a job labelled `automation <project>/<name>`, holds a slot like any heavy command, and runs with the checkout as its working directory. Its log is `<data dir>/automations/<project id>/runs/<run id>.log`, outside any worktree. The redactor is Project-level: the shared secrets plus the Project's Secret rows and Secrets link. At `timeout` the queue cancels the job as it cancels any job: SIGTERM, then the kill after the queue's grace.
 
-5. **Retention is the last 50 runs per automation**, records and logs. The oldest go when a run is recorded.
+5. **Retention is the last 50 runs per automation**, records and logs. The oldest go when a run is recorded, oldest by the order the runs were recorded in, never by their clock, and a queued or running run is never deleted.
 
-6. **A failed fetch records a failed run and runs nothing.** The run names the fetch error, counts as fired, and the automation's state is `failing` until a run succeeds.
+6. **A failed fetch records a failed run and runs nothing.** It holds for an interval firing, for Run now and for a checkout that can't be recovered. The run names the fetch error, redacted of the Project's Secret rows and cut to 2,000 characters, counts as fired, and the automation's state is `failing`, a flag the store keeps, until a run succeeds: a retry that is queued or cancelled doesn't clear it.
 
 The states the app shows are off, on, changed and failing, with the next due time and the latest run. Settings lists the automations the checkout declares for the Environment it is editing, with the command shown in full beside the enable switch.
 
@@ -96,4 +96,7 @@ The states the app shows are off, on, changed and failing, with the next due tim
 ## Limits
 
 - A run's log is kept for the last 50 runs only.
+- Values under four bytes in a Project's Secret rows are not redacted in its logs, as in a Workspace job's: the redactor keeps its floor so the short values it would mangle in every line stay readable.
+- A fetch's error is redacted of the Project's Secret rows only, not of Infisical's values, which would need the network.
+- A run needs the Control server: with none listening, or no token to mint, the run fails before it starts and its record says why.
 - The 64-character name cap and the two-interval catch-up threshold are our choices, logged in `docs/plan/ensemblr/ASSUMPTIONS.md`.

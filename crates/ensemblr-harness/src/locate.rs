@@ -241,6 +241,7 @@ async fn run_login_shell(
     cwd: Option<&Path>,
     script: &str,
     limit: Duration,
+    extra: &[(OsString, OsString)],
 ) -> Option<Vec<u8>> {
     let mut command = Command::new(shell);
     command
@@ -252,6 +253,7 @@ async fn run_login_shell(
         .kill_on_drop(true);
     crate::without_inherited_ensemblr(&mut command);
     ensemblr_base::appimage::scrub(command.as_std_mut());
+    command.envs(extra.iter().map(|(name, value)| (name, value)));
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
@@ -297,7 +299,7 @@ async fn login_shell_environment(
     let start = format!("{ENVIRONMENT_MARKER}{id}_START__");
     let end = format!("{ENVIRONMENT_MARKER}{id}_END__");
     let script = format!("echo {start}; env -0; echo {end}");
-    let stdout = run_login_shell(shell, None, &script, limit).await?;
+    let stdout = run_login_shell(shell, None, &script, limit, &[]).await?;
     let environment = between_markers(&stdout, &start, &end)
         .map(parse_environment)
         .unwrap_or_default();
@@ -311,7 +313,7 @@ async fn login_shell_environment(
 /// within `limit`. The fallback for when [`login_shell_environment`] gets
 /// nothing.
 async fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
-    shell_path(shell, None, limit).await
+    shell_path(shell, None, limit, &[]).await
 }
 
 /// The `PATH` the user's login shell sets up in `cwd`, where `.nvmrc`,
@@ -319,12 +321,53 @@ async fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
 /// within `limit`: what Ensemblr's terminals run scripts with. Nothing it
 /// prints but the `PATH` is kept.
 pub async fn login_path(shell: &Path, cwd: &Path, limit: Duration) -> Option<OsString> {
-    shell_path(shell, Some(cwd), limit).await
+    login_path_with(shell, cwd, limit, &[]).await
 }
 
-async fn shell_path(shell: &Path, cwd: Option<&Path>, limit: Duration) -> Option<OsString> {
+/// [`login_path`] with `extra` set in the shell's environment, after the
+/// inherited `ENSEMBLR_*` variables are removed: what an automation's
+/// `PATH` probe carries so a startup file's `ensemblr` call is marked as the
+/// agent's it is.
+///
+/// # Arguments
+///
+/// * `shell` - the login shell.
+/// * `cwd` - the folder to ask in.
+/// * `limit` - how long the shell gets.
+/// * `extra` - the variables to set in its environment.
+///
+/// # Returns
+///
+/// The `PATH` it prints, or `None` if it won't say within `limit`.
+pub async fn login_path_with(
+    shell: &Path,
+    cwd: &Path,
+    limit: Duration,
+    extra: &[(OsString, OsString)],
+) -> Option<OsString> {
+    shell_path(shell, Some(cwd), limit, extra).await
+}
+
+/// Runs the login shell for its `PATH`.
+///
+/// # Arguments
+///
+/// * `shell` - the login shell.
+/// * `cwd` - the folder to start it in, if any.
+/// * `limit` - how long it gets.
+/// * `extra` - variables set in its environment.
+///
+/// # Returns
+///
+/// The `PATH` it printed, or `None`.
+async fn shell_path(
+    shell: &Path,
+    cwd: Option<&Path>,
+    limit: Duration,
+    extra: &[(OsString, OsString)],
+) -> Option<OsString> {
     let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
-    let stdout = run_login_shell(shell, cwd, &script, limit).await?;
+    let stdout = run_login_shell(shell, cwd, &script, limit, extra).await?;
     let path = between_markers(&stdout, MARKER, MARKER)
         .map(<[u8]>::trim_ascii)
         .filter(|path| !path.is_empty())
@@ -431,7 +474,7 @@ mod tests {
 
     use super::{
         MARKER, SHELL_TIMEOUT, appended, between_markers, fallback_directories, find_executable,
-        login_environment, login_path, login_shell_environment, login_shell_path,
+        login_environment, login_path, login_path_with, login_shell_environment, login_shell_path,
         parse_environment, with_directory_of, with_local_bin, with_path,
     };
 
@@ -759,6 +802,27 @@ mod tests {
         let expected = folder.canonicalize().unwrap().join("bin");
         assert_eq!(path.as_deref(), Some(expected.as_os_str()));
         assert_eq!(shell.runs(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_login_path_probe_carries_the_variables_it_is_given_and_no_inherited_mark() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("worktree");
+        fs::create_dir(&folder).unwrap();
+        let shell = CountingShell::new(
+            root.path(),
+            &format!("printf '%s\\n' {MARKER} \"${{ENSEMBLR_AGENT:-none}}\" {MARKER}"),
+        );
+        let mark = [(
+            OsString::from("ENSEMBLR_AGENT"),
+            OsString::from("automation:p/a@sock"),
+        )];
+
+        let marked = login_path_with(&shell.path, &folder, SHELL_TIMEOUT, &mark).await;
+        let plain = login_path(&shell.path, &folder, SHELL_TIMEOUT).await;
+
+        assert_eq!(marked.as_deref(), Some(OsStr::new("automation:p/a@sock")));
+        assert_eq!(plain.as_deref(), Some(OsStr::new("none")));
     }
 
     #[tokio::test]

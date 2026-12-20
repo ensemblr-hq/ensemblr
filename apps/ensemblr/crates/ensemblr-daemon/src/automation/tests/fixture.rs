@@ -329,6 +329,7 @@ impl Fixture {
 }
 
 impl Drop for Fixture {
+    /// Closes the daemon the fixture holds.
     fn drop(&mut self) {
         self.shared.close();
     }
@@ -341,16 +342,27 @@ fn make_repo(top: &Path, tag: &str, settings: &str) {
     let seed = top.join(format!("seed{tag}"));
     std::fs::create_dir_all(&remote).unwrap();
     std::fs::create_dir_all(&seed).unwrap();
-    git(&remote, &["init", "--bare", "--quiet", "--initial-branch", "main"]);
+    git(
+        &remote,
+        &["init", "--bare", "--quiet", "--initial-branch", "main"],
+    );
     git(&seed, &["init", "--quiet", "--initial-branch", "main"]);
-    git(&seed, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(
+        &seed,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
     write_settings(&seed, settings);
     git(&seed, &["add", "."]);
     git(&seed, &["commit", "--quiet", "--message", "first"]);
     git(&seed, &["push", "--quiet", "origin", "main"]);
     git(
         top,
-        &["clone", "--quiet", remote.to_str().unwrap(), &format!("repo{tag}")],
+        &[
+            "clone",
+            "--quiet",
+            remote.to_str().unwrap(),
+            &format!("repo{tag}"),
+        ],
     );
 }
 

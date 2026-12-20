@@ -60,25 +60,26 @@ pub(super) fn find(shared: &Shared, workspace: WorkspaceId) -> Option<Found> {
         let checkout = records.projects.get(&project)?.place.path.clone();
         (project, checkout, entry.place.path.clone())
     };
-    find_in(shared, project, &checkout, &worktree, Some(workspace))
+    let worktree_link = settings::read(&worktree).settings.infisical;
+    find_in(shared, project, &checkout, worktree_link, Some(workspace))
 }
 
-/// The link a process of `project` running in `worktree` gets: `worktree`'s
-/// `[infisical]` when it names a project the Project's `checkout` links or
-/// the user linked through Ensemblr, else `checkout`'s. A Workspace's
-/// worktree and an automation's checkout are both such a `worktree`, so
-/// both are distrusted alike (ADR 0175, 0251). `workspace` is whose
+/// The link a process of `project` running in a worktree gets, whose
+/// `[infisical]` is `worktree_link`: it when it names a project the Project's
+/// `checkout` links or the user linked through Ensemblr, else `checkout`'s.
+/// A Workspace's worktree and an automation's checkout are both such a
+/// worktree, so both are distrusted alike (ADR 0175, 0251). `workspace` is whose
 /// worktree it is, `None` for an automation's, whose refusal is logged on
 /// every run.
 pub(super) fn find_in(
     shared: &Shared,
     project: ProjectId,
     checkout: &Path,
-    worktree: &Path,
+    worktree_link: Option<Link>,
     workspace: Option<WorkspaceId>,
 ) -> Option<Found> {
     let from_checkout = in_checkout(shared, project, checkout);
-    let Some(link) = settings::read(worktree).settings.infisical else {
+    let Some(link) = worktree_link else {
         return from_checkout;
     };
     let checkout_names_it = from_checkout
@@ -93,10 +94,11 @@ pub(super) fn find_in(
     }
     match workspace {
         Some(workspace)
-            if shared
-                .integrations
-                .infisical
-                .first_ignored(workspace, &link.project_id, &site(&link)) =>
+            if shared.integrations.infisical.first_ignored(
+                workspace,
+                &link.project_id,
+                &site(&link),
+            ) =>
         {
             tracing::warn!(
                 %workspace,
@@ -396,7 +398,14 @@ mod tests {
             "a worktree's unapproved link is ignored"
         );
         assert!(
-            find_in(shared, project, &root, checkout.path(), None).is_none(),
+            find_in(
+                shared,
+                project,
+                &root,
+                crate::settings::read(checkout.path()).settings.infisical,
+                None
+            )
+            .is_none(),
             "so is an automation checkout's"
         );
 
@@ -409,7 +418,13 @@ mod tests {
             project_name: None,
         };
         approve(shared, fixture.workspace, &link).unwrap();
-        let approved = find_in(shared, project, &root, checkout.path(), None);
+        let approved = find_in(
+            shared,
+            project,
+            &root,
+            crate::settings::read(checkout.path()).settings.infisical,
+            None,
+        );
 
         assert_eq!(
             approved.map(|found| found.link.project_id),

@@ -24,6 +24,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr, is_scrubbed};
+use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
@@ -98,9 +99,12 @@ pub(crate) struct ProjectEnvironment {
 
 /// The environment of an automation run of `project` in `checkout`: what a
 /// Workspace's processes get ([`environment_in`]) with the Project's Secret
-/// rows and Secrets link and no Workspace layer. `checkout` stands where a
-/// worktree does: its settings, and its `[infisical]` under ADR 0175's
-/// distrust, are read there.
+/// rows and Secrets link and no Workspace layer. `committed` stands for a
+/// worktree's settings: the settings blob at the revision the checkout was
+/// verified at, one parse that the run's variables, its `[infisical]` under
+/// ADR 0175's distrust and everything else it reads share; the checkout's
+/// working tree, which a run may have edited, is never read. `mark` is the
+/// run's agent mark, which the login shell that probes `PATH` carries too.
 ///
 /// # Errors
 ///
@@ -109,9 +113,12 @@ pub(crate) async fn project_environment(
     shared: &Shared,
     project: ProjectId,
     checkout: &Path,
+    committed: RepoSettings,
+    mark: &Var,
 ) -> Result<ProjectEnvironment, Failure> {
-    let layers = settings::layer_data(shared, project, settings::read(checkout).settings)?;
-    let secrets = secrets::for_project_process(shared, project, checkout).await;
+    let infisical = committed.infisical.clone();
+    let layers = settings::layer_data(shared, project, committed)?;
+    let secrets = secrets::for_project_process(shared, project, infisical).await;
     let variables = layered(
         Layers {
             infisical: secrets.infisical.clone(),
@@ -120,9 +127,16 @@ pub(crate) async fn project_environment(
         crate::sessions::launch::plain_variables(&layers),
     );
     let home = &shared.config.harness_homes.home;
-    let login = unless_set(&variables, || login_path::get(shared, checkout))
-        .await
-        .map(|path| ensemblr_harness::with_local_bin(&path, home));
+    let probe: Vec<(OsString, OsString)> = mark
+        .1
+        .iter()
+        .map(|value| (mark.0.clone(), value.clone()))
+        .collect();
+    let login = unless_set(&variables, || {
+        login_path::get_with(shared, checkout, &probe)
+    })
+    .await
+    .map(|path| ensemblr_harness::with_local_bin(&path, home));
     let fallback = ensemblr_harness::with_local_bin(&shared.config.path, home);
     let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
     let env = build(&variables, login, &fallback, agent, Vec::new());

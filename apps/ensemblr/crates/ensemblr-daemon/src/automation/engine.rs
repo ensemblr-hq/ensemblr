@@ -2,12 +2,17 @@
 //! attached, that ticks and runs what is due.
 //!
 //! It re-decides ADR 0021 for `every`. Any number of missed ticks fire once,
-//! at the first tick after the daemon starts or the Machine wakes (cause
-//! `catch-up`). A clock that went back fires nothing and moves the last-fired
-//! time back to now. A tick that falls due while one of the Project's runs is
-//! queued or running is skipped, logged and consumed: the last-fired time
-//! moves to now, so it isn't retried at once. One run of a Project holds it
-//! against every other automation of that Project.
+//! at the first tick after the daemon starts, which comes at once, or the
+//! Machine wakes (cause `catch-up`). A clock that went back fires nothing and
+//! moves the last-fired time back to now. A tick that falls due while one of
+//! the Project's runs is queued or running is skipped, logged and consumed:
+//! the last-fired time moves to now, so it isn't retried at once. One run of
+//! a Project holds it against every other automation of that Project.
+//!
+//! A tick decides on what it reads without the Project's gate, so it only
+//! chooses what to try: whatever writes (a run, a skipped tick) decides again
+//! under the gate, from the store as it is then. With no automation on the
+//! loop sleeps until one is turned on.
 //!
 //! The due rule itself is [`ensemblr_core::automation::interval::decide`].
 
@@ -19,11 +24,11 @@ use ensemblr_core::automation::interval::{Decision, decide};
 use ensemblr_core::automation::state::{AutomationState, state_of};
 use ensemblr_core::{AutomationName, ProjectId};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::MissedTickBehavior;
 
 use super::run::{self, Mode, Refused};
 use super::store::{self, Enabled};
-use super::{checkout, view};
+use super::{fetch, view};
 use crate::shared::Shared;
 
 /// How often the engine looks at the Projects with an automation turned on.
@@ -39,6 +44,9 @@ pub(crate) const TICK: Duration = Duration::from_secs(30);
 /// * `shared` - the daemon's state.
 pub(super) fn start(shared: &Arc<Shared>) {
     sweep(shared);
+    if store::enabled_projects(&shared.state.store()).is_ok_and(|projects| !projects.is_empty()) {
+        shared.automations.wake_engine();
+    }
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         let task = runtime.spawn(run_loop(Arc::downgrade(shared), TICK));
         shared.automations.track(task);
@@ -55,22 +63,32 @@ pub(super) fn sweep(shared: &Shared) {
                 tracing::info!(%project, "an automation run was left by a stopped daemon: cancelled");
             }
         }
-        Err(error) => tracing::warn!(%error, "couldn't cancel the automation runs a stopped daemon left"),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't cancel the automation runs a stopped daemon left");
+        }
     }
 }
 
-/// Ticks every `tick` until the daemon is gone. The first tick comes one
-/// `tick` after it starts.
+/// Ticks every `tick` until the daemon is gone, the first at once, so a
+/// Project overdue when the daemon starts fires without waiting a tick. It
+/// parks while no automation is on, and wakes when one is turned on.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state, weak so the loop alone never keeps it open.
 /// * `tick` - the time between ticks.
 pub(super) async fn run_loop(shared: Weak<Shared>, tick: Duration) {
-    let mut ticks = tokio::time::interval_at(Instant::now() + tick, tick);
+    let mut ticks = tokio::time::interval(tick);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut running = JoinSet::new();
     loop {
+        let Some(wake) = shared
+            .upgrade()
+            .map(|shared| shared.automations.wake_handle())
+        else {
+            return;
+        };
+        park(&shared, &wake).await;
         ticks.tick().await;
         let Some(shared) = shared.upgrade() else {
             return;
@@ -78,6 +96,24 @@ pub(super) async fn run_loop(shared: Weak<Shared>, tick: Duration) {
         while running.try_join_next().is_some() {}
         let now = shared.automations.now();
         spawn_ticks(&shared, now, &mut running);
+    }
+}
+
+/// Returns once an automation may be on. Holds the daemon's state only for
+/// the checks, never while it sleeps.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state, weak.
+/// * `wake` - what [`super::Automations::wake_engine`] notifies.
+async fn park(shared: &Weak<Shared>, wake: &tokio::sync::Notify) {
+    loop {
+        match shared.upgrade() {
+            Some(shared) if shared.automations.engine_wanted() => return,
+            Some(_) => {}
+            None => return,
+        }
+        wake.notified().await;
     }
 }
 
@@ -100,13 +136,18 @@ pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
 /// on whose last tick is over; a Project still in its last tick, stuck on a
 /// fetch say, is left to it, so its fetches don't pile up.
 fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
+    shared.automations.engine_idle();
     let projects = match store::enabled_projects(&shared.state.store()) {
         Ok(projects) => projects,
         Err(error) => {
             tracing::warn!(%error, "couldn't read which Projects have automations on");
+            shared.automations.wake_engine();
             return;
         }
     };
+    if !projects.is_empty() {
+        shared.automations.wake_engine();
+    }
     for project in projects {
         if !shared.automations.claim_tick(project) {
             tracing::info!(%project, "its last tick is still going: this one is left out");
@@ -130,6 +171,7 @@ struct Claim {
 }
 
 impl Drop for Claim {
+    /// Gives the Project's tick claim back.
     fn drop(&mut self) {
         self.shared.automations.release_tick(self.project);
     }
@@ -161,54 +203,111 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
     }
 }
 
-/// One Project's tick: decides each turned-on automation in name order and
-/// fires at most one, since a run holds the whole Project.
+/// One Project's tick: decides each turned-on automation in name order. A
+/// run holds the whole Project, so the ones decided after a firing one are
+/// skipped. Each is decided from the store and the declarations as they are
+/// when its turn comes, since the one before may have fetched or fired.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `now` - the time, in milliseconds since the Unix epoch.
 async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
-    let Some(facts) = facts(shared, project) else {
+    let Some(first) = facts(shared, project) else {
         return;
     };
-    let mut cached = shared.automations.cached(shared, project);
-    if cached.declared.is_none() && !facts.busy {
+    if shared
+        .automations
+        .cached(shared, project)
+        .declared
+        .is_none()
+        && !first.busy
+    {
         refetch(shared, project).await;
-        cached = shared.automations.cached(shared, project);
     }
-    let Some(declared) = cached.declared else {
-        return;
-    };
-    let mut names: Vec<AutomationName> = facts.enabled.keys().copied().collect();
+    let mut names: Vec<AutomationName> = first.enabled.keys().copied().collect();
     names.sort_by(|first, second| first.as_str().cmp(second.as_str()));
-    let mut busy = facts.busy;
     for name in names {
+        let Some(facts) = facts(shared, project) else {
+            return;
+        };
+        let Some(declared) = shared.automations.cached(shared, project).declared else {
+            return;
+        };
         let (Some(automation), Some(approved)) = (declared.get(&name), facts.enabled.get(&name))
         else {
             continue;
         };
-        if state_of(automation.fingerprint(), Some(approved.fingerprint), false)
-            == AutomationState::Changed
+        if state_of(
+            automation.fingerprint(),
+            Some(approved.fingerprint),
+            approved.invalidated,
+            false,
+        ) == AutomationState::Changed
         {
             continue;
         }
-        let since = facts.fired.get(&name).copied().unwrap_or(approved.enabled_at);
-        match decide(automation.every, since, now, busy) {
+        let since = facts
+            .fired
+            .get(&name)
+            .copied()
+            .unwrap_or(approved.enabled_at);
+        match decide(automation.every, since, now, facts.busy) {
             Decision::NotDue { .. } => {}
             Decision::ClockBack => {
                 tracing::info!(%project, automation = %name, "the clock went back: nothing fires");
-                consume(shared, project, name, now);
+                consume(shared, project, name, now).await;
             }
             Decision::Skipped => {
                 tracing::info!(%project, automation = %name, "skipped: a run of this Project is still going");
-                consume(shared, project, name, now);
+                consume(shared, project, name, now).await;
             }
             Decision::Due { cause } => {
-                busy = true;
-                fire(shared, project, name, Mode::Interval { since, cause }, now).await;
+                fire(shared, project, name, Mode::Interval { cause }, now).await;
             }
         }
     }
 }
 
-/// Moves `automation`'s last-fired time to `now` without a run.
-fn consume(shared: &Shared, project: ProjectId, automation: AutomationName, now: i64) {
+/// Moves `automation`'s last-fired time to `now` without a run, under the
+/// Project's gate and only if it is still on and still has that to consume:
+/// a Run now or a turn-off since the tick read the store leaves it alone.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation whose tick is consumed.
+/// * `now` - the time to move its last-fired time to.
+async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName, now: i64) {
+    let gate = shared.automations.gate(project);
+    let _held = gate.lock().await;
+    let Some(facts) = facts(shared, project) else {
+        return;
+    };
+    let Some(approved) = facts.enabled.get(&automation) else {
+        return;
+    };
+    let Some(declared) = shared
+        .automations
+        .cached(shared, project)
+        .declared
+        .and_then(|declared| declared.get(&automation).cloned())
+    else {
+        return;
+    };
+    let since = facts
+        .fired
+        .get(&automation)
+        .copied()
+        .unwrap_or(approved.enabled_at);
+    if !matches!(
+        decide(declared.every, since, now, facts.busy),
+        Decision::ClockBack | Decision::Skipped
+    ) {
+        return;
+    }
     if let Err(error) = store::set_last_fired(&mut shared.state.store(), project, automation, now) {
         tracing::warn!(%project, %error, "couldn't move an automation's last-fired time");
         return;
@@ -217,6 +316,14 @@ fn consume(shared: &Shared, project: ProjectId, automation: AutomationName, now:
 }
 
 /// Starts the run and logs why it didn't happen.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to run.
+/// * `mode` - what starts it.
+/// * `now` - the time, in milliseconds since the Unix epoch.
 async fn fire(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -225,33 +332,38 @@ async fn fire(
     now: i64,
 ) {
     match run::start(shared, project, automation, mode, now).await {
-        Ok(started) => tracing::info!(%project, %automation, run = %started.id, "an automation run was queued"),
+        Ok(started) => {
+            tracing::info!(%project, %automation, run = %started.id, "an automation run was queued");
+        }
         Err(Refused::Changed) => {
             tracing::info!(%project, %automation, "its command changed: it stays off until enabled again");
             view::push(shared, project);
         }
-        Err(refused) => tracing::info!(%project, %automation, ?refused, "no automation run was started"),
+        Err(refused) => {
+            tracing::info!(%project, %automation, ?refused, "no automation run was started");
+        }
     }
 }
 
-/// Makes the checkout of a Project that has automations on but no checkout,
-/// under the Project's gate.
+/// Makes the checkout of a Project that has automations on but nothing
+/// verified yet, under the Project's gate.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
 async fn refetch(shared: &Shared, project: ProjectId) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    if checkout::exists(shared, project) {
+    if shared
+        .automations
+        .cached(shared, project)
+        .declared
+        .is_some()
+    {
         return;
     }
-    match checkout::refresh(shared, project).await {
-        Ok(_) => shared.automations.put_cached(
-            project,
-            super::Cached {
-                declared: checkout::declared(shared, project).map(Arc::new),
-                fetch_error: None,
-            },
-        ),
-        Err(error) => shared
-            .automations
-            .put_fetch_error(shared, project, Some(error.0)),
+    if let Err(error) = fetch::refresh(shared, project).await {
+        tracing::info!(%project, %error, "couldn't fetch the automation checkout");
     }
 }

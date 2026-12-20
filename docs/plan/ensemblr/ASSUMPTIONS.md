@@ -4138,13 +4138,26 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - "last fired" is when the run is recorded (queued), in the same transaction as the run record, so a failed fetch counts as fired;
   - `refresh` (and `enable`) fetch an idle Project's checkout so Settings shows the merged declaration; a Project with a run going is listed from its last fetch;
   - `enable` carries the command the user was shown and is refused with `command_changed` when the checkout declares another now; enabling resets the interval, so the first run comes one `every` after;
-  - Run now is refused (`off`, `changed`, `busy`) before any fetch and verified again after it; a failed fetch on Run now answers `no_checkout` and records no run;
+  - Run now is refused (`off`, `changed`, `busy`) before any fetch and verified again after it; a failed fetch on Run now answers `no_checkout` and, as for an interval firing, records a `fetch_failed` run that counts as fired (ADR 0250 decision 6; the review changed this);
   - a run's `timeout` cancels its job as the queue cancels any job and the run is recorded `timed_out`; runs a stopped daemon left `queued` or `running` are marked `cancelled` ("daemon stopped") at start;
-  - a daemon with no control server listening starts a run without `ENSEMBLR_CONTROL_URL` and `ENSEMBLR_CONTROL_TOKEN`, as it does a Session;
+  - a daemon with no control server listening, or that can't mint a token, fails the run before it starts, with the reason on the run's record: a run without a control URL and token can't do what an automation is for (the review changed this);
   - removing a Project deletes its automation rows, checkout and logs;
   - `ensemblr automation` needs `--project` (no current-directory default), and a root an automation started shows "Started by automation <name>" in its chat tab's tooltip, fed by `SessionSummary.started_by_automation`;
   - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
 - **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
-- **Known limits:** a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
-- **How to undo:** `ensemblr-daemon/src/automation/`, the store migration (schema 24), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **Known limits:** Secret rows under four bytes aren't redacted in a Project's logs (the redactor's floor, as for Workspace jobs); a fetch's error is redacted of Secret rows, not of Infisical's values; a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
 - **ADR:** 0250, 0251.
+
+### 2026-12-20 · Project automations, daemon review fixes (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the daemon findings of the review were fixed:
+  - the settings the daemon trusts for an automation Project are the blob at the checkout's pinned revision, read through `git ls-tree` and `git cat-file` and kept in a new store table, `automation_checkout`, so a cold daemon knows the declarations without a working tree; the same migration adds `automation_enabled.invalidated` and `automation_state.failing`;
+  - disable, enable, a fetch, a run's admission, a skipped tick's write and a Project's removal all take the Project's gate, so a disable can wait behind a slow fetch (at most its 60-second timeout);
+  - a Project's removal cancels the running job and waits for it as long as the queue's cancel wait (six seconds) before it deletes rows and files;
+  - the automation's `PATH` probe keeps the login shell and carries the run's agent mark, instead of using the daemon's fallback `PATH`;
+  - a symbolic link or other non-regular settings file at the pinned revision counts as a failed fetch, not as empty settings;
+  - a Project that is enabled but has nothing verified (a store from before the table) fetches on its next tick and records no run when that fails.
+- **Why:** the review's findings 1 to 5, 8, 10 to 22 needed a choice the judgments left to the builder.
+- **How to undo:** `automation/fetch.rs`, `automation/checkout.rs`'s `adopt` and the `LOCAL` migration `MIGRATION_PINNED` in `automation/store.rs` (schema 25).
+- **ADR:** 0250.

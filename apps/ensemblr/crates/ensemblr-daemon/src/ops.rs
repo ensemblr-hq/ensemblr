@@ -177,7 +177,7 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
             repository,
             destination,
         } => projects::clone_hosted(shared, host, repository, destination, &|_| {}).await,
-        Request::RemoveProject { project } => projects::remove(shared, project),
+        Request::RemoveProject { project } => projects::remove(shared, project).await,
         Request::SetPersonalSetting { project, setting } => {
             projects::set_personal(shared, project, setting)
         }

@@ -73,6 +73,11 @@ mod tests {
 
     use super::*;
 
+    /// A Project id and a run id for the tests.
+    ///
+    /// # Returns
+    ///
+    /// The two ids.
     fn ids() -> (ProjectId, AutomationRunId) {
         (
             ProjectId::from_uuid(uuid::Uuid::from_u128(1)),

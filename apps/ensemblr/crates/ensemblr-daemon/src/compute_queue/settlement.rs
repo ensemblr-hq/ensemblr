@@ -9,7 +9,7 @@ use ensemblr_protocol::{JobState, PastOutcome, PastRun};
 use rustix::process::Signal;
 use tokio::sync::watch;
 
-use super::{CANCEL_GRACE, Job, changed, history, prune, pump, runner};
+use super::{CANCEL_GRACE, Finished, Job, changed, history, prune, pump, runner};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -17,7 +17,8 @@ use crate::state::lock;
 /// It frees the slot after exit and the log wait, recording cancellation when `cancelling`
 /// turned before exit. Registering the group runs alongside the wait so a slow ledger write
 /// cannot delay a cancellation signal. A `timeout` that passes first cancels the job the
-/// same way and marks it timed out. An automation's token goes the moment either happens.
+/// same way and marks it timed out. An automation's token goes the moment its process is
+/// gone, however it went, before the group is registered or the log drained.
 pub(super) fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
@@ -34,6 +35,7 @@ pub(super) fn watch_exit(
                 super::automation::revoke(&shared, job);
             })
             .await;
+            super::automation::revoke(&shared, job);
             let ended_at = chrono::Utc::now().timestamp_millis();
             if let Some(shared) = shared.upgrade()
                 && let Some(known) = lock(&shared.agent.queue.inner)
@@ -67,7 +69,7 @@ pub(super) fn watch_exit(
 /// Ends a queued job that could not start or was cancelled, with its final state and time.
 pub(super) fn finish_unstarted(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
     finish(job, outcome, ended_at);
-    job.ended.send_replace(Some(job.view.state));
+    job.ended.send_replace(Some(Finished::of(job)));
 }
 
 /// Sets `job`'s final state from `outcome` at `ended_at` and discards its process sampler.
@@ -99,16 +101,19 @@ pub(super) async fn finish_running(
             super::automation::release_token(shared, run.run);
         }
         finish(known, outcome, ended_at);
-        known.started_at.zip(history::key(known)).map(|(start, key)| {
-            (
-                key,
-                PastRun {
-                    outcome,
-                    duration_ms: ended_at.saturating_sub(start).max(0),
-                    ended_at,
-                },
-            )
-        })
+        known
+            .started_at
+            .zip(history::key(known))
+            .map(|(start, key)| {
+                (
+                    key,
+                    PastRun {
+                        outcome,
+                        duration_ms: ended_at.saturating_sub(start).max(0),
+                        ended_at,
+                    },
+                )
+            })
     };
     pump(shared);
     changed(shared);
@@ -120,7 +125,7 @@ pub(super) async fn finish_running(
         let mut inner = lock(&shared.agent.queue.inner);
         if let Some(known) = inner.jobs.iter_mut().find(|known| known.view.id == job) {
             known.history_row = row;
-            known.ended.send_replace(Some(known.view.state));
+            known.ended.send_replace(Some(Finished::of(known)));
         }
         prune(&mut inner);
     }
