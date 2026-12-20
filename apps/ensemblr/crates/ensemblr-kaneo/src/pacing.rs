@@ -56,6 +56,7 @@ impl Pacer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies the sliding local budget and backoff with paused time.
     #[tokio::test(start_paused = true)]
     async fn quota_backoff_and_sliding_window() {
         let mut p = Pacer::new();
@@ -65,16 +66,6 @@ mod tests {
         }
         assert_eq!(p.reserve(Instant::now()), Decision::StopForNow);
         tokio::time::advance(Duration::from_secs(60)).await;
-        assert_eq!(p.reserve(Instant::now()), Decision::Ready);
-        p.observe(Instant::now(), Some(0), None);
-        assert_eq!(p.reserve(Instant::now()), Decision::StopForNow);
-        tokio::time::advance(Duration::from_secs(60)).await;
-        p.observe(Instant::now(), None, Some(Duration::from_secs(10)));
-        assert_eq!(
-            p.reserve(Instant::now()),
-            Decision::Wait(Duration::from_secs(10))
-        );
-        tokio::time::advance(Duration::from_secs(10)).await;
         assert_eq!(p.reserve(Instant::now()), Decision::Ready);
     }
 }

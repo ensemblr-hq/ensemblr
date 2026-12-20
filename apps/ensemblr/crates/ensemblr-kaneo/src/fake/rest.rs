@@ -15,7 +15,13 @@ pub(super) fn serve(
     let clean = path.split('?').next().unwrap_or(path);
     if method == "POST" && clean.starts_with("/task/") {
         let id = format!("task-{}", d.resources.len());
-        let mut task = body.unwrap_or_else(|| json!({}));
+        let mut task = json!({"title":"Issue","priority":"no-priority","status":"planned","position":0,"number":null,"userId":null,"description":null,"startDate":null,"dueDate":null,"createdAt":"2026-01-01T00:00:00Z"});
+        if let (Some(target), Some(fields)) = (
+            task.as_object_mut(),
+            body.and_then(|v| v.as_object().cloned()),
+        ) {
+            target.extend(fields);
+        }
         task["id"] = json!(id);
         task["projectId"] = json!(clean.trim_start_matches("/task/"));
         d.resources.insert(format!("/task/{id}"), task.clone());
@@ -25,9 +31,24 @@ pub(super) fn serve(
         let mut comment = body.unwrap_or_else(|| json!({}));
         comment["taskId"] = json!(clean.trim_start_matches("/comment/"));
         comment["id"] = json!(format!("comment-{}", d.requests.len()));
+        comment["type"] = json!("comment");
+        comment["createdAt"] = json!("2026-01-01T00:00:00Z");
+        comment["updatedAt"] = comment["createdAt"].clone();
+        comment["userId"] = json!("user");
+        for field in [
+            "externalUserName",
+            "externalUserAvatar",
+            "externalSource",
+            "externalUrl",
+            "eventData",
+        ] {
+            comment[field] = Value::Null;
+        }
         let list = d.resources.entry(clean.into()).or_insert_with(|| json!([]));
         if let Some(list) = list.as_array_mut() {
-            list.push(comment.clone());
+            let mut listed = comment.clone();
+            listed["user"] = json!({"name":"User","image":null});
+            list.push(listed);
         }
         return (StatusCode::OK, comment);
     }
@@ -35,38 +56,32 @@ pub(super) fn serve(
         && clean.ends_with("/task")
         && matches!(method, "PUT" | "DELETE")
     {
-        let label = clean
-            .trim_start_matches("/label/")
-            .trim_end_matches("/task");
-        let task = body
-            .as_ref()
-            .and_then(|v| v["taskId"].as_str())
-            .unwrap_or_default();
-        let key = format!("/label/task/{task}");
-        let mut labels = d
-            .resources
-            .get(&key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        labels.retain(|v| v["id"] != label);
-        if method == "PUT" {
-            labels.push(json!({"id":label,"name":label,"color":"#ffffff"}));
-        }
-        d.resources.insert(key, json!(labels));
-        return (StatusCode::OK, json!({"success":true}));
+        return write_label(d, method, clean, body.as_ref());
     }
     if let Some(value) = d.resources.get(clean) {
         return (StatusCode::OK, value.clone());
     }
+    if clean == "/search" {
+        let query = url::Url::parse(&format!("http://fake{path}"))
+            .ok()
+            .and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "q")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .unwrap_or_default();
+        return (
+            StatusCode::OK,
+            json!({"results":[],"totalCount":0,"searchQuery":query}),
+        );
+    }
     if clean == "/project"
-        || clean == "/search"
         || clean.ends_with("/members")
         || clean.starts_with("/column/")
         || clean.starts_with("/label/")
         || clean.starts_with("/comment/")
     {
-        (StatusCode::OK, json!([]));
+        return (StatusCode::OK, json!([]));
     }
     (
         StatusCode::NOT_FOUND,
@@ -150,4 +165,44 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         StatusCode::OK,
         json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":tasks.iter().filter(|t|t["status"]=="planned").collect::<Vec<_>>(),"archivedTasks":tasks.iter().filter(|t|t["status"]=="archived").collect::<Vec<_>>()},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit),"relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1,"revision":d.now.to_string()}}),
     )
+}
+
+/// Attaches or detaches a label using the request body and stored label, returning its wire record.
+fn write_label(
+    d: &mut Data,
+    method: &str,
+    clean: &str,
+    body: Option<&Value>,
+) -> (StatusCode, Value) {
+    let label = clean
+        .trim_start_matches("/label/")
+        .trim_end_matches("/task");
+    let mut record=d.resources.get(&format!("/label/{label}")).cloned().unwrap_or_else(||json!({"id":label,"name":label,"color":"#ffffff","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","taskId":null,"workspaceId":null}));
+    let task = if method == "PUT" {
+        body.as_ref().and_then(|v| v["taskId"].as_str())
+    } else {
+        record["taskId"].as_str()
+    }
+    .unwrap_or_default()
+    .to_owned();
+    let key = format!("/label/task/{task}");
+    let mut labels = d
+        .resources
+        .get(&key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    labels.retain(|v| v["id"] != label);
+    record["taskId"] = if method == "PUT" {
+        json!(task)
+    } else {
+        Value::Null
+    };
+    if method == "PUT" {
+        labels.push(record.clone());
+    }
+    d.resources.insert(key, json!(labels));
+    d.resources
+        .insert(format!("/label/{label}"), record.clone());
+    (StatusCode::OK, record)
 }

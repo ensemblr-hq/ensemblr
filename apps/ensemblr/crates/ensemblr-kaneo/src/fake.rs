@@ -33,6 +33,7 @@ struct Data {
     last: u64,
     count: u32,
     expired: bool,
+    assets: HashMap<String, Vec<u8>>,
     clients: HashMap<String, Vec<String>>,
     codes: HashMap<String, (String, String, String)>,
 }
@@ -79,6 +80,14 @@ impl FakeKaneo {
     /// Selects the signed-in user response.
     pub fn sign_in_to(&self, user: Value) {
         self.set("/user/me", user);
+    }
+    /// Seeds binary asset `bytes` under the supplied resource `id`.
+    pub fn asset(&self, id: &str, bytes: Vec<u8>) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .assets
+            .insert(format!("/asset/{id}"), bytes);
     }
     /// Seeds a REST response at a relative API path.
     pub fn set(&self, path: &str, value: Value) {
@@ -134,7 +143,7 @@ impl FakeKaneo {
     pub fn describe(&self, id: &str, description: &str) {
         self.set(
             &format!("/task/{id}/description"),
-            json!({"description":description}),
+            json!({"content":description,"version":"1","nextOffset":null}),
         );
     }
     /// Adds a comment fixture to a task's comment list.
@@ -223,16 +232,28 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
     } else {
         route(&mut d, &method, &path, body)
     };
-    let remaining = 100u32.saturating_sub(d.count).to_string();
-    (
-        status,
-        [
-            ("X-RateLimit-Remaining", remaining),
-            ("Retry-After", "60".into()),
-        ],
-        axum::Json(value),
-    )
-        .into_response()
+    let mut response = if status == StatusCode::OK && path.starts_with("/asset/") {
+        let bytes = d.assets.get(&path).cloned().unwrap_or_default();
+        (
+            status,
+            [("Content-Type", "application/octet-stream")],
+            bytes,
+        )
+            .into_response()
+    } else {
+        (status, axum::Json(value)).into_response()
+    };
+    if let Ok(value) = 100u32.saturating_sub(d.count).to_string().parse() {
+        response
+            .headers_mut()
+            .insert("X-RateLimit-Remaining", value);
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        response
+            .headers_mut()
+            .insert("Retry-After", axum::http::HeaderValue::from_static("60"));
+    }
+    response
 }
 /// Applies fake clock, failure and resource semantics to a REST operation.
 fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -271,6 +292,9 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         );
     }
     d.count += 1;
+    if d.assets.contains_key(path) {
+        return (StatusCode::OK, Value::Null);
+    }
     if path == "/workspace" {
         return (StatusCode::OK, json!(d.organizations));
     }
@@ -378,6 +402,8 @@ fn oauth_route(d: &mut Data, path: &str, body: Option<Value>) -> (StatusCode, Va
 
 /// Validates the public client redirect and stores one S256 authorization grant.
 /// Returns the redirect URI containing state and code, or a safe refusal.
+/// # Errors
+/// Returns `Address`, `Malformed` or `Unauthorized` for invalid authorization inputs.
 fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoError> {
     let url = url::Url::parse(authorize_url).map_err(|_| crate::KaneoError::Address)?;
     let pairs: HashMap<_, _> = url.query_pairs().into_owned().collect();

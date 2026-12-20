@@ -24,6 +24,9 @@ impl Token {
 }
 
 impl fmt::Debug for Token {
+    /// Writes a redacted token marker to the supplied formatter.
+    /// # Errors
+    /// Returns the formatter's write error if the marker cannot be written.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Token(..)")
     }
@@ -33,6 +36,7 @@ impl fmt::Debug for Token {
 mod tests {
     use super::Token;
 
+    /// Verifies Debug never includes the token value.
     #[test]
     fn a_tokens_debug_shows_none_of_it() {
         let token = Token::new("lin_oauth_secret".to_owned());

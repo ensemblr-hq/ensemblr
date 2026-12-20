@@ -110,6 +110,7 @@ pub enum KaneoError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies address validation and credential redaction.
     #[test]
     fn addresses_and_secrets() {
         for address in [

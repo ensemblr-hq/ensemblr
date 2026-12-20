@@ -229,7 +229,6 @@ async fn callback(
     } else {
         settle.refused_page
     };
-    // The waiter may have gone; the page is the same either way.
     let _gone = sender.send(outcome);
     settle.done.notify_one();
     page(StatusCode::OK, shown)

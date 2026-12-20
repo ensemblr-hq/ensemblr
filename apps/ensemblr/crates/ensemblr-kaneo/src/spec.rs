@@ -98,10 +98,12 @@ pub fn check(spec: &serde_json::Value) -> Result<(), KaneoError> {
     let missing: Vec<_> = REQUIRED
         .iter()
         .filter(|op| {
-            paths
-                .get(op.path)
-                .and_then(|p| p.get(op.method.to_ascii_lowercase()))
-                .is_none()
+            !paths.iter().any(|(path, methods)| {
+                same_template(op.path, path)
+                    && methods
+                        .get(op.method.to_ascii_lowercase())
+                        .is_some_and(serde_json::Value::is_object)
+            })
         })
         .map(|op| format!("{} {}", op.method, op.path))
         .collect();
@@ -114,9 +116,28 @@ pub fn check(spec: &serde_json::Value) -> Result<(), KaneoError> {
         })
     }
 }
+/// Compares entire path segments, treating whole template parameters as unnamed slots.
+fn same_template(required: &str, actual: &str) -> bool {
+    let left: Vec<_> = required.split('/').collect();
+    let right: Vec<_> = actual.split('/').collect();
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(a, b)| *a == b || parameter(a) && parameter(b))
+}
+/// Reports whether a path segment consists of one nonempty template parameter.
+fn parameter(segment: &str) -> bool {
+    segment.starts_with('{')
+        && segment.ends_with('}')
+        && segment.len() > 2
+        && !segment[1..segment.len() - 1].contains(['{', '}'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies the exact required surface, dropped operations and unreadable specs.
     #[test]
     fn required_surface() {
         let mut paths = serde_json::Map::new();

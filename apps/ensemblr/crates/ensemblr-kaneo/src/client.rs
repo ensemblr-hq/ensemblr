@@ -49,7 +49,7 @@ pub async fn request<T: DeserializeOwned + Send + 'static>(
     path: &str,
     body: Option<Value>,
 ) -> Result<Answer<T>, KaneoError> {
-    request_body(endpoints, credential, method, path, body.map(Body::Json)).await
+    decode(&request_body(endpoints, credential, method, path, body.map(Body::Json)).await?)
 }
 /// Sends a standards-compliant OAuth form, decoding its response.
 /// # Errors
@@ -62,7 +62,7 @@ pub async fn form<T: DeserializeOwned + Send + 'static>(
     let encoded = form_urlencoded::Serializer::new(String::new())
         .extend_pairs(fields.iter().copied())
         .finish();
-    request_body(endpoints, None, "POST", path, Some(Body::Form(encoded))).await
+    decode(&request_body(endpoints, None, "POST", path, Some(Body::Form(encoded))).await?)
 }
 enum Body {
     Json(Value),
@@ -71,13 +71,13 @@ enum Body {
 /// Sends a bounded encoded body and preserves response pacing headers.
 /// # Errors
 /// Returns typed transport, HTTP or decoding errors without response messages.
-async fn request_body<T: DeserializeOwned + Send + 'static>(
+async fn request_body(
     endpoints: &Endpoints,
     credential: Option<&Credential>,
     method: &str,
     path: &str,
     body: Option<Body>,
-) -> Result<Answer<T>, KaneoError> {
+) -> Result<Answer<Vec<u8>>, KaneoError> {
     if !path.starts_with('/') || path.starts_with("//") || path.contains("..") {
         return Err(KaneoError::Address);
     }
@@ -127,19 +127,9 @@ async fn request_body<T: DeserializeOwned + Send + 'static>(
             .limit(20 * 1024 * 1024)
             .read_to_vec()
             .map_err(|_| KaneoError::Transport)?;
-        match status {
-            401 => return Err(KaneoError::Unauthorized),
-            404 => return Err(KaneoError::NotFound),
-            429 => return Err(KaneoError::RateLimited { retry_after }),
-            200..=299 => {}
-            status => {
-                let _error: Option<ApiError> = serde_json::from_slice(&bytes).ok();
-                return Err(KaneoError::Http { status });
-            }
-        }
-        let data = serde_json::from_slice(&bytes).map_err(|_| KaneoError::Malformed)?;
+        check_status(status, retry_after, &bytes)?;
         Ok(Answer {
-            data,
+            data: bytes,
             remaining,
             retry_after,
         })
@@ -214,4 +204,85 @@ pub async fn delete<T: DeserializeOwned + Send + 'static>(
     body: Option<Value>,
 ) -> Result<Answer<T>, KaneoError> {
     request(endpoints, Some(credential), "DELETE", path, body).await
+}
+
+/// Decodes a JSON answer while preserving its response headers.
+/// # Errors
+/// Returns `Malformed` for a payload outside the requested response shape.
+fn decode<T: DeserializeOwned>(answer: &Answer<Vec<u8>>) -> Result<Answer<T>, KaneoError> {
+    Ok(Answer {
+        data: serde_json::from_slice(&answer.data).map_err(|_| KaneoError::Malformed)?,
+        remaining: answer.remaining,
+        retry_after: answer.retry_after,
+    })
+}
+/// Reads authenticated binary data at `path`, retaining rate-limit metadata.
+/// # Errors
+/// Returns typed HTTP, malformed-error-envelope or transport errors.
+pub async fn get_bytes(
+    endpoints: &Endpoints,
+    credential: &Credential,
+    path: &str,
+) -> Result<Answer<Vec<u8>>, KaneoError> {
+    request_body(endpoints, Some(credential), "GET", path, None).await
+}
+/// Validates each error envelope before mapping its HTTP status, discarding untrusted text.
+/// # Errors
+/// Returns `Malformed` for unreadable envelopes, otherwise the typed service failure.
+fn check_status(
+    status: u16,
+    retry_after: Option<Duration>,
+    bytes: &[u8],
+) -> Result<(), KaneoError> {
+    if (200..=299).contains(&status) {
+        return Ok(());
+    }
+    let _envelope: ApiError = serde_json::from_slice(bytes).map_err(|_| KaneoError::Malformed)?;
+    Err(match status {
+        401 => KaneoError::Unauthorized,
+        404 => KaneoError::NotFound,
+        429 => KaneoError::RateLimited { retry_after },
+        status => KaneoError::Http { status },
+    })
+}
+#[cfg(test)]
+mod envelope_tests {
+    use super::*;
+    /// Verifies all error statuses validate both fields and never expose either in diagnostics.
+    #[test]
+    fn error_envelopes_are_validated_without_leaking_text() {
+        for status in [401, 404, 429, 500] {
+            let body = br#"{"message":"private-value","code":"private-code"}"#;
+            let error = check_status(status, Some(Duration::from_secs(3)), body).unwrap_err();
+            assert!(!format!("{error:?} {error}").contains("private"));
+            for malformed in [
+                b"not json".as_slice(),
+                br#"{"message":"only"}"#,
+                br#"{"message":2,"code":"bad"}"#,
+            ] {
+                assert_eq!(
+                    check_status(status, None, malformed),
+                    Err(KaneoError::Malformed)
+                );
+            }
+        }
+        assert_eq!(
+            check_status(401, None, br#"{"message":"x","code":"UNAUTHORIZED"}"#),
+            Err(KaneoError::Unauthorized)
+        );
+        assert_eq!(
+            check_status(404, None, br#"{"message":"x","code":"NOT_FOUND"}"#),
+            Err(KaneoError::NotFound)
+        );
+        assert_eq!(
+            check_status(
+                429,
+                Some(Duration::from_secs(3)),
+                br#"{"message":"x","code":"RATE_LIMITED"}"#
+            ),
+            Err(KaneoError::RateLimited {
+                retry_after: Some(Duration::from_secs(3))
+            })
+        );
+    }
 }
