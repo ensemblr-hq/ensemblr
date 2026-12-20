@@ -1,10 +1,10 @@
 # Linear and Kaneo are Tracker accounts behind one seam
 
-Amended by [ADR 0250](0250-shared-tracker-account-fields-keep-linears-wire-form.md) for shared account fields and wire compatibility.
+Amended by [ADR 0255](0255-shared-tracker-account-fields-keep-linears-wire-form.md) for shared account fields and wire compatibility.
 
 Amends [ADR 0111](0111-the-control-layer-moves-into-the-daemon-and-keeps-its-tools-origins-and-guardrails.md) for the agent tools and [ADR 0238](0238-refresh-linear-while-it-is-visible.md) for the view it refreshes.
 
-The user wants Kaneo at parity with Linear: accounts, the Backlog, Workspaces created from an issue, close-out, `#` links, the agent tools and their directive, Setup, the wizard, the CLI and the in-app view. ADR 0249 says how Kaneo is reached. Linear today runs through every layer as its own path, about 12k lines without tests across `ensemblr-linear`, the daemon, the protocol, the client, the CLI and the app. Only two seams are traits: close-out's `LinkedIssueCloser`, and the control port's `Backend`, which speaks Linear's words (organizations, teams, workflow-state types). GitHub and GitLab issues reach the Backlog through shared enums and their forge's CLI, and have no accounts, cache, view, tools or directive.
+The user wants Kaneo at parity with Linear: accounts, the Backlog, Workspaces created from an issue, close-out, `#` links, the agent tools and their directive, Setup, the wizard, the CLI and the in-app view. ADR 0254 says how Kaneo is reached. Linear today runs through every layer as its own path, about 12k lines without tests across `ensemblr-linear`, the daemon, the protocol, the client, the CLI and the app. Only two seams are traits: close-out's `LinkedIssueCloser`, and the control port's `Backend`, which speaks Linear's words (organizations, teams, workflow-state types). GitHub and GitLab issues reach the Backlog through shared enums and their forge's CLI, and have no accounts, cache, view, tools or directive.
 
 ## Decision
 

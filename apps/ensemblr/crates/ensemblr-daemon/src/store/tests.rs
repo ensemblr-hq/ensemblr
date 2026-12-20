@@ -193,7 +193,10 @@ fn a_batch_of_timeline_entries_reads_back_in_order() {
 #[test]
 fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let before = 20;
+    let before = MIGRATIONS
+        .iter()
+        .position(|migration| *migration == crate::review::LOCAL_FORGE)
+        .unwrap();
     for migration in &MIGRATIONS[..before] {
         connection.execute_batch(migration).unwrap();
     }
@@ -251,23 +254,29 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     assert_eq!(old, 0);
 }
 
-/// Opens schema 22 through the normal store migration, preserving existing identities.
+/// Opens the schema before Kaneo's migration through the normal store migration, preserving existing identities.
 #[test]
 fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("store.sqlite");
     let connection = rusqlite::Connection::open(&path).unwrap();
-    for migration in &MIGRATIONS[..22] {
+    let before = MIGRATIONS
+        .iter()
+        .position(|migration| *migration == crate::integrations::kaneo::MIGRATION)
+        .unwrap();
+    for migration in &MIGRATIONS[..before] {
         connection.execute_batch(migration).unwrap();
     }
     connection.execute("INSERT INTO linear_accounts(id,organization_id,organization_name,url_key,viewer_id,viewer_name,access_expires_at,state,added_at) VALUES('00000000-0000-0000-0000-000000000001','org','Existing organization','existing','viewer','Existing viewer',42,'connected',1)",[]).unwrap();
-    connection.pragma_update(None, "user_version", 22).unwrap();
+    connection
+        .pragma_update(None, "user_version", u32::try_from(before).unwrap())
+        .unwrap();
     drop(connection);
     let store = Store::open(&path).unwrap();
     store
         .read(|db| {
             let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-            assert_eq!(version, 23);
+            assert_eq!(version, u32::try_from(before).unwrap() + 1);
             for table in ["kaneo_accounts", "kaneo_metadata", "kaneo_issues"] {
                 let count: i64 =
                     db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {

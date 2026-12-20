@@ -1,5 +1,6 @@
 //! The Concierge's reach (phase 13's linked Projects): a Concierge Task
-//! token reaches only the Ensemblr Projects its Task links. Before a
+//! token reaches only the Ensemblr Projects its Task links, and an
+//! automation run's token only its own Project (ADR 0251). Before a
 //! handler runs, [`check`] finds the Project of every Workspace,
 //! conversation, chat tab or Project a call names and refuses one outside
 //! them with `denied-scope`; a terminal's is checked where its id is
@@ -16,7 +17,8 @@ use super::scope;
 use crate::shared::Shared;
 
 /// Whether `origin` reaches `project`: always, but for a Concierge Task
-/// token whose Task doesn't link it.
+/// token whose Task doesn't link it and an automation run's token of
+/// another Project.
 pub(crate) fn reaches(origin: &Origin, project: ProjectId) -> bool {
     origin
         .linked()
@@ -28,7 +30,7 @@ pub(crate) fn reaches(origin: &Origin, project: ProjectId) -> bool {
 ///
 /// # Errors
 ///
-/// `denied-scope`, naming the Project and the way out.
+/// `denied-scope`, naming the way out.
 pub(super) fn check(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
     if origin.linked().is_none() {
         return Ok(());
@@ -37,7 +39,7 @@ pub(super) fn check(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(
         return project_within(shared, origin, project);
     }
     let workspaces = scope::named(args)
-        .and_then(|named| named.trim().parse::<WorkspaceId>().ok())
+        .and_then(scope::parse_workspace)
         .into_iter()
         .chain(sessions(args).filter_map(|session| home(shared, session)));
     for workspace in workspaces {
@@ -66,19 +68,33 @@ pub(crate) fn within(
     project.map_or(Ok(()), |project| project_within(shared, origin, project))
 }
 
+/// Passes when `origin` reaches `project`, and else refuses with
+/// `denied-scope`. The message names no Project of the caller's outside
+/// reach, so the refusal tells nothing about it.
+///
+/// # Errors
+///
+/// `denied-scope`.
 fn project_within(shared: &Shared, origin: &Origin, project: ProjectId) -> Result<(), Envelope> {
     if reaches(origin, project) {
         return Ok(());
+    }
+    if origin.automation().is_some() {
+        return Err(Envelope::new(
+            Code::DeniedScope,
+            "That isn't the Project of this automation run, and a run reaches only its own. \
+             Leave `projectId` out, or say in the run's output what the other Project needs.",
+        ));
     }
     let records = shared.state.records();
     let Some(entry) = records.projects.get(&project) else {
         return Ok(());
     };
+    let name = entry.project.name.as_str();
     Err(Envelope::new(
         Code::DeniedScope,
         format!(
-            "{} isn't linked to this Concierge Task. Ask the user to link it in Concierge.",
-            entry.project.name.as_str()
+            "{name} isn't linked to this Concierge Task. Ask the user to link it in Concierge."
         ),
     ))
 }
@@ -87,7 +103,7 @@ fn project_within(shared: &Shared, origin: &Origin, project: ProjectId) -> Resul
 fn named_project(args: &OpArgs) -> Option<ProjectId> {
     match args {
         OpArgs::Workspace(workspace::Args::CreateWorkspace(args)) => {
-            args.project_id.trim().parse().ok()
+            args.project_id.as_deref()?.trim().parse().ok()
         }
         _ => None,
     }

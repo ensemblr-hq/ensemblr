@@ -8,6 +8,7 @@ use ensemblr_core::followup::Disposition;
 
 use crate::activity::BackgroundOutput;
 use crate::agent::AgentResponse;
+use crate::automation::AutomationResponse;
 use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
@@ -223,6 +224,8 @@ pub enum Response {
     Move(MoveResponse),
     /// An answer about the Fleet (ADR 0195).
     Fleet(FleetResponse),
+    /// An answer about a Project's automations (ADR 0250).
+    Automation(AutomationResponse),
     /// A folder's contents (ADR 0193).
     Folder(FolderListing),
     /// The daemon's log, oldest line first.

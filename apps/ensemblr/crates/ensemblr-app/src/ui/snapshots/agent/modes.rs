@@ -339,7 +339,9 @@ pub(super) fn queue_job(
         id: JobId::from_uuid(uuid::Uuid::from_u128(
             0x0197_0000_0000_7000_8000_0000_0000_0000 + n,
         )),
-        workspace: workspace_id(workspace),
+        owner: ensemblr_core::queue::JobOwner::Workspace {
+            workspace: workspace_id(workspace),
+        },
         session: None,
         label: label.to_owned(),
         command: command.to_owned(),

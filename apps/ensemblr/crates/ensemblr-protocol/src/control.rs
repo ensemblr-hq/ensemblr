@@ -39,6 +39,11 @@ pub enum ControlRequest {
     /// Where the control server stands, for diagnostics and the bench →
     /// `Control(Status)`. Never a token.
     Status,
+    /// Marks the persisted notification `id` as opened → `Done`; idempotent.
+    ClearConciergeNotification {
+        /// The notification's stable id.
+        id: String,
+    },
 }
 
 impl ControlRequest {
@@ -193,6 +198,9 @@ pub enum ControlResponse {
     Subscribed {
         /// They, oldest first.
         pending: Vec<PendingConfirmation>,
+        /// Every unread Concierge fallback notification, oldest first.
+        #[serde(default)]
+        notifications: Vec<ConciergeNotification>,
         /// The recent Linear issue update held for the next subscriber.
         #[serde(default)]
         work_on_issue: Option<WorkOnIssue>,
@@ -208,6 +216,11 @@ pub enum ControlResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "control", rename_all = "snake_case")]
 pub enum ControlUpdate {
+    /// The full unread notification snapshot, including after a clear.
+    Notifications {
+        /// Every unread Concierge fallback notification, oldest first.
+        notifications: Vec<ConciergeNotification>,
+    },
     /// A confirmation waits.
     ConfirmationPending {
         /// It.
@@ -230,6 +243,21 @@ pub enum ControlUpdate {
         /// The result to show in the app.
         update: WorkOnIssue,
     },
+}
+
+/// A persisted message that could not reach a selected Concierge Task (ADR 0252).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConciergeNotification {
+    /// Stable id used when the user opens it.
+    pub id: String,
+    /// The sender's Workspace.
+    pub workspace: WorkspaceId,
+    /// The sender's Session, absent for a terminal Origin.
+    pub session: Option<SessionId>,
+    /// The original message's reason, in its control-wire spelling.
+    pub reason: String,
+    /// The original message's text.
+    pub message: String,
 }
 
 /// The result of opening an issue from Linear's custom script.

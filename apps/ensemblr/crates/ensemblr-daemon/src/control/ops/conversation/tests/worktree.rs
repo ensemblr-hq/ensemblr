@@ -43,6 +43,7 @@ fn manager_in(world: &World, root: SessionId, worktree: WorktreeId) -> SessionId
         depth: 1,
         delegation: Delegation::Ensemblr,
         spawn: Some(SpawnKind::Child),
+        automation: None,
     };
     let event = WorkspaceEvent::SessionOpened {
         session,

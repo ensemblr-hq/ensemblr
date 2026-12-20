@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = Tocca a te: una domanda
 sidebar-mark-name-needs-password = Tocca a te: una password
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = Tocca a te: un piano da rivedere
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = Tocca a te: un agente ha lasciato un messaggio
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Terminato, da leggere
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

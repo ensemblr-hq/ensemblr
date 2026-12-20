@@ -15,10 +15,10 @@ use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
 ///
-/// Phase 30 adds Kaneo messages and neutral account selectors at version 79;
-/// legacy Linear messages retain their serialized fields and tags.
-/// Version 83 adds account- and organization-scoped Kaneo link resolution returning opaque ids.
-const RECORDED: (u32, u64) = (84, 0xeb12_e275_8b05_02be);
+/// Phase 30 adds Kaneo messages, neutral account selectors, account- and
+/// organization-scoped link resolution and the tracker problem cases at
+/// version 79; legacy Linear messages retain their serialized fields and tags.
+const RECORDED: (u32, u64) = (79, 0x9d51_9321_6614_7fdd);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

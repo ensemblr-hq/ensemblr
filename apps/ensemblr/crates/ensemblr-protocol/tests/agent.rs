@@ -14,7 +14,7 @@ use ensemblr_core::links::LinkProblem;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanRecord, PlanState};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, AttachmentProblem, CheckpointInfo,
@@ -52,10 +52,17 @@ fn plan() -> PlanRecord {
     }
 }
 
+/// A queue job view for the round-trip tests.
+///
+/// # Returns
+///
+/// The view.
 fn job() -> JobView {
     JobView {
         id: id::<JobId>(0x70),
-        workspace: id::<WorkspaceId>(0x6f),
+        owner: JobOwner::Workspace {
+            workspace: id::<WorkspaceId>(0x6f),
+        },
         session: Some(id::<SessionId>(0x71)),
         label: "cargo test".to_owned(),
         command: "cargo test -p ensemblr-policy".to_owned(),

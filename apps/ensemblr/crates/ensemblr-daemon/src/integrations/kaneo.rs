@@ -22,7 +22,7 @@ use ensemblr_protocol::{Failure, IntegrationsRequest, Response};
 pub(crate) use implementation::Implementation;
 use std::{collections::HashMap, sync::Arc};
 
-/// Local-only identities, metadata and issue cache; appended after schema 22.
+/// Local-only identities, metadata and issue cache; appended after schema 24.
 pub(crate) const MIGRATION: &str = "
 CREATE TABLE kaneo_accounts (id TEXT PRIMARY KEY, address TEXT NOT NULL, user_id TEXT NOT NULL, info TEXT NOT NULL, kind TEXT NOT NULL, UNIQUE(address, user_id)) STRICT;
 CREATE TABLE kaneo_metadata (account TEXT PRIMARY KEY REFERENCES kaneo_accounts(id) ON DELETE CASCADE, data TEXT NOT NULL) STRICT;

@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::automation::AutomationName;
+use crate::automation::declaration::Automation;
 use crate::diagnostics::Diagnostic;
 use crate::forge::ForgeSetting;
 
@@ -51,6 +53,9 @@ pub struct RepoSettings {
     pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
     /// `[prompts]`.
     pub prompts: Prompts,
+    /// `[automations.<name>]`: commands the daemon runs on an interval once
+    /// the user turns them on (ADR 0250).
+    pub automations: BTreeMap<AutomationName, Automation>,
 }
 
 /// `[git]`.

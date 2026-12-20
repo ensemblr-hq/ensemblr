@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = Ждёт вас: вопрос
 sidebar-mark-name-needs-password = Ждёт вас: пароль
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = Ждёт вас: план на проверку
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = Ждёт вас: сообщение от агента
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Завершено, не прочитано
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

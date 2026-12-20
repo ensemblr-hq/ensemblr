@@ -3,6 +3,7 @@
 //! 10), the close-out (test 9), the directive and `getLinkedIssue`.
 
 mod audit;
+mod identify;
 mod paging;
 mod relay;
 mod seam;

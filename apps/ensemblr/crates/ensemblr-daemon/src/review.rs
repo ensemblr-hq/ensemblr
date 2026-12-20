@@ -233,12 +233,18 @@ pub(crate) async fn subscribe(
         ReviewRequest::SubscribeChanges {
             workspace, source, ..
         } => changes::subscribe(shared, workspace, source, subscriber).await?,
-        ReviewRequest::SubscribeFiles { workspace } => {
-            workspaces::git(shared, workspace)?;
-            shared
-                .review
-                .feeds
-                .follow(feeds::Topic::Files(workspace), subscriber);
+        ReviewRequest::SubscribeFiles {
+            workspace,
+            worktree,
+        } => {
+            let topic = if let Some(worktree) = worktree {
+                workspaces::children::git(shared, workspace, worktree)?;
+                feeds::Topic::ChildFiles(workspace, worktree)
+            } else {
+                workspaces::git(shared, workspace)?;
+                feeds::Topic::Files(workspace)
+            };
+            shared.review.feeds.follow(topic, subscriber);
             ReviewResponse::FilesSubscribed
         }
         ReviewRequest::SubscribeReview { workspace } => {

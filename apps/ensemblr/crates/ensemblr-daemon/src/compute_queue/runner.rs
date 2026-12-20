@@ -7,7 +7,7 @@
 //! before it reaches the log, so neither the log nor a tail an agent reads
 //! carries one.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::path::Path;
@@ -45,6 +45,12 @@ pub(super) struct Run<'a> {
     /// What its output loses on the way to the log.
     pub(super) redactor: &'a Redactor,
     pub(super) niceness: u8,
+    /// An automation run's log, an absolute path outside any worktree that
+    /// is made, or truncated, here; `None` for the worktree's own log.
+    pub(super) log: Option<&'a Path>,
+    /// The absolute shell to run the command in, as a run script is; `None`
+    /// runs `sh`, found on the job's own `PATH`.
+    pub(super) shell: Option<&'a Path>,
 }
 
 /// A job that started.
@@ -56,11 +62,36 @@ pub(super) struct Started {
     pub(super) copied: Option<oneshot::Receiver<()>>,
 }
 
-/// Starts `run`: the process leads its own group.
+/// Starts `run`: the process leads its own group. A worktree's log goes in
+/// a `.context/` that is a real folder: one an agent made a link refuses the
+/// job's log.
+///
+/// With a redactor the output goes through a copying thread, which sends its
+/// completion signal without caring whether anybody still waits for it: the
+/// job may have been forgotten. With no pane nothing can answer a prompt, so
+/// the process runs with the quieting variables and doesn't get to ask.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `run` - what to run, where, with which environment and priority.
+///
+/// # Returns
+///
+/// The process and, when the output is redacted, the signal that its log is
+/// complete.
+///
+/// # Errors
+///
+/// An [`io::Error`] when the log can't be made, the output pipe or its
+/// thread can't be set up, or the process can't be spawned.
 pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
-    // A `.context/` an agent made a link refuses the job's log.
-    let directory = context_files::dir_inside(run.worktree, Path::new(LOG_DIR), 0o777)?;
-    let log = context_files::create_nofollow(&directory.join(format!("{}.log", run.job)))?;
+    let log = if let Some(path) = run.log {
+        context_files::create_nofollow(path)?
+    } else {
+        let directory = context_files::dir_inside(run.worktree, Path::new(LOG_DIR), 0o777)?;
+        context_files::create_nofollow(&directory.join(format!("{}.log", run.job)))?
+    };
     let (stdout, stderr, copied) = if run.redactor.is_empty() {
         (Stdio::from(log.try_clone()?), Stdio::from(log), None)
     } else {
@@ -71,7 +102,6 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
             .name("queue-log".to_owned())
             .spawn(move || {
                 copy(reader, log, redactor);
-                // Nobody waits once the job was forgotten.
                 let _waited = done.send(());
             })?;
         (
@@ -84,7 +114,8 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
     command
         .arg("-n")
         .arg(run.niceness.to_string())
-        .args(["sh", "-c", run.command])
+        .arg(run.shell.map_or(OsStr::new("sh"), Path::as_os_str))
+        .args(["-c", run.command])
         .current_dir(run.cwd)
         .stdout(stdout)
         .stderr(stderr)
@@ -95,7 +126,6 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
             None => command.env_remove(name),
         };
     }
-    // With no pane nothing can answer a prompt, so it doesn't get to ask.
     command.envs(crate::spawn::QUIET);
     let child = command.spawn()?;
     Ok(Started { child, copied })
@@ -130,6 +160,8 @@ fn copy(mut output: io::PipeReader, mut log: File, mut redactor: Redactor) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use ensemblr_core::paths::Places;
     use ensemblr_core::queue::JobId;
 
@@ -151,6 +183,8 @@ mod tests {
             env: &[("ENSEMBLR_QUEUE_TEST".into(), Some("set".into()))],
             redactor: &Redactor::none(),
             niceness: 10,
+            log: None,
+            shell: None,
         };
 
         let status = start(&config, &run).unwrap().child.wait().await.unwrap();
@@ -176,6 +210,8 @@ mod tests {
             env: &[("API_KEY".into(), Some("sk-live-123".into()))],
             redactor: &redactor,
             niceness: 10,
+            log: None,
+            shell: None,
         };
 
         let mut started = start(&config, &run).unwrap();
@@ -202,9 +238,61 @@ mod tests {
             env: &[],
             redactor: &Redactor::none(),
             niceness: 10,
+            log: None,
+            shell: None,
         };
 
         assert!(start(&config, &run).is_err());
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_given_shell_runs_the_command_whatever_sh_the_jobs_path_finds_first() {
+        let worktree = tempfile::tempdir().unwrap();
+        let fake = worktree.path().join("bin");
+        std::fs::create_dir(&fake).unwrap();
+        let marker = worktree.path().join("fake-ran");
+        let shim = fake.join("sh");
+        std::fs::write(&shim, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&shim, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let config = Config::new(Places::under(worktree.path()));
+        let inherited = std::env::var("PATH").unwrap_or_default();
+        let path = format!("{}:{inherited}:/usr/bin:/bin", fake.display());
+        let env = [("PATH".into(), Some(path.into()))];
+        let redactor = Redactor::none();
+        let run = |shell: Option<&'static Path>| Run {
+            job: JobId::from_uuid(uuid::Uuid::from_u128(9)),
+            command: "exit 4",
+            cwd: worktree.path(),
+            worktree: worktree.path(),
+            env: &env,
+            redactor: &redactor,
+            niceness: 10,
+            log: None,
+            shell,
+        };
+
+        let absolute = start(&config, &run(Some(Path::new("/bin/sh"))))
+            .unwrap()
+            .child
+            .wait()
+            .await
+            .unwrap();
+
+        assert_eq!(absolute.code(), Some(4));
+        assert!(!marker.exists(), "the project's own sh ran");
+
+        start(&config, &run(None))
+            .unwrap()
+            .child
+            .wait()
+            .await
+            .unwrap();
+
+        assert!(
+            marker.exists(),
+            "without a shell the job's own PATH picks sh"
+        );
     }
 }

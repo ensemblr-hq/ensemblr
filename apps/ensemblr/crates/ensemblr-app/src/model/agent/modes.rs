@@ -6,10 +6,9 @@
 use std::collections::HashMap;
 
 use ensemblr_client::{JobState, JobView, SessionDetail, SessionState};
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::PlanState;
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
@@ -131,8 +130,8 @@ pub(crate) enum Waiting {
 pub(crate) struct QueueRow {
     /// The job.
     pub(crate) id: JobId,
-    /// Its Workspace.
-    pub(crate) workspace: WorkspaceId,
+    /// Who it runs for: a Workspace, or a Project's automation.
+    pub(crate) owner: JobOwner,
     /// What it is called.
     pub(crate) label: String,
     /// The command line it runs, without the whitespace around it; what the
@@ -141,8 +140,9 @@ pub(crate) struct QueueRow {
     /// The command line exactly as it was queued: what Copy puts on the
     /// clipboard.
     pub(crate) command_line: String,
-    /// Its Workspace's name, or nothing when the store doesn't know it;
-    /// with the Machine's after it where the app has several.
+    /// Its Workspace's name, or `automation <Project>/<name>` for an
+    /// automation's job, and nothing when the store doesn't know the
+    /// Workspace; with the Machine's after it where the app has several.
     pub(crate) place: String,
     /// Where it stands.
     pub(crate) waiting: Waiting,
@@ -162,10 +162,53 @@ pub(crate) enum QueuedBy {
     /// A Session, by its name; `None` while it has none, or the store
     /// doesn't know it.
     Session(Option<String>),
+    /// An automation of a Project, which owns no Workspace and has no Session.
+    Automation,
+}
+
+/// What a job's row says it is for: its Workspace's name, or for an
+/// automation's job `automation <Project>/<name>`, which names no Workspace
+/// and links to none.
+///
+/// # Arguments
+///
+/// * `owner` - Who the job runs for.
+/// * `store` - The summaries that name the Workspace or the Project.
+///
+/// Returns the text, empty when the store doesn't know a Workspace owner.
+fn place(owner: &JobOwner, store: &Store) -> String {
+    match owner {
+        JobOwner::Workspace { workspace } => store
+            .workspaces
+            .get(workspace)
+            .map(|workspace| workspace.name.to_string())
+            .unwrap_or_default(),
+        JobOwner::Automation {
+            project,
+            automation,
+        } => crate::strings::automations::job_place(
+            &store
+                .project(*project)
+                .map(|project| project.name.to_string())
+                .unwrap_or_default(),
+            automation.as_str(),
+        ),
+    }
 }
 
 /// The panel's rows: the running jobs first, by when they started, then
-/// the queued ones by their place. Jobs that ended have left the queue.
+/// the queued ones by their place. Jobs that ended have left the queue. An
+/// automation's job is titled from the catalogue; a Workspace job keeps the
+/// label the user or the Session gave it.
+///
+/// # Arguments
+///
+/// * `jobs` - The daemon's jobs.
+/// * `store` - The summaries that name each job's place and Session.
+///
+/// # Returns
+///
+/// The rows, in the order the panel shows them.
 pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
     let mut rows: Vec<QueueRow> = jobs
         .iter()
@@ -177,26 +220,33 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
             };
             Some(QueueRow {
                 id: job.id,
-                workspace: job.workspace,
-                label: job.label.clone(),
+                owner: job.owner,
+                label: match &job.owner {
+                    JobOwner::Automation { automation, .. } => {
+                        crate::strings::automations::job_title(automation.as_str())
+                    }
+                    JobOwner::Workspace { .. } => job.label.clone(),
+                },
                 command: job.command.trim().to_owned(),
                 command_line: job.command.clone(),
-                place: store
-                    .workspaces
-                    .get(&job.workspace)
-                    .map(|workspace| workspace.name.to_string())
-                    .unwrap_or_default(),
+                place: place(&job.owner, store),
                 waiting,
                 log: job.log.clone(),
-                queued_by: job.session.map_or(QueuedBy::You, |session| {
-                    QueuedBy::Session(
-                        store
-                            .sessions
-                            .get(&session)
-                            .and_then(|summary| summary.name.clone())
-                            .filter(|name| !name.trim().is_empty()),
-                    )
-                }),
+                queued_by: job.session.map_or_else(
+                    || match job.owner {
+                        JobOwner::Automation { .. } => QueuedBy::Automation,
+                        JobOwner::Workspace { .. } => QueuedBy::You,
+                    },
+                    |session| {
+                        QueuedBy::Session(
+                            store
+                                .sessions
+                                .get(&session)
+                                .and_then(|summary| summary.name.clone())
+                                .filter(|name| !name.trim().is_empty()),
+                        )
+                    },
+                ),
                 queued_at: job.queued_at,
             })
         })
@@ -215,19 +265,31 @@ mod tests {
     use ensemblr_client::{JobState, JobView, SessionDetail, SessionState, SessionSummary};
     use ensemblr_core::modes::SessionModes;
     use ensemblr_core::plan::{PlanRecord, PlanState};
-    use ensemblr_core::queue::JobId;
-    use ensemblr_core::{HarnessId, SessionId};
+    use ensemblr_core::queue::{JobId, JobOwner};
+    use ensemblr_core::{AutomationName, HarnessId, SessionId};
 
     use super::{CARD_LINES, ComposerModes, QueuedBy, Review, Waiting, body, clamped, rows};
     use crate::model::chat::TabKey;
     use crate::model::chat::draft::Draft;
     use crate::model::workspaces::Store;
-    use crate::model::workspaces::testing::workspace_id;
+    use crate::model::workspaces::testing::{project, project_id, workspace_id};
 
+    /// A Workspace job numbered `n` in `state`.
+    ///
+    /// # Arguments
+    ///
+    /// * `n` - A number its id and log path are made from.
+    /// * `state` - Where it stands.
+    ///
+    /// # Returns
+    ///
+    /// The job.
     fn job(n: u128, state: JobState) -> JobView {
         JobView {
             id: JobId::from_uuid(uuid::Uuid::from_u128(n)),
-            workspace: workspace_id(1),
+            owner: JobOwner::Workspace {
+                workspace: workspace_id(1),
+            },
             session: None,
             label: format!("job {n}"),
             command: "cargo test".to_owned(),
@@ -256,6 +318,49 @@ mod tests {
             shown,
             [Waiting::Running(50), Waiting::Queued(1), Waiting::Queued(2)]
         );
+    }
+
+    #[test]
+    fn the_queue_panel_labels_an_automation_job() {
+        let mut store = Store::default();
+        store.projects.insert(project_id(1), project(1, "ensemblr"));
+        let owner = JobOwner::Automation {
+            project: project_id(1),
+            automation: AutomationName::new("nightly").expect("a valid name"),
+        };
+        let jobs = [JobView {
+            owner,
+            ..job(1, JobState::Queued { position: 1 })
+        }];
+
+        let shown = rows(&jobs, &store);
+
+        assert_eq!(shown[0].owner, owner);
+        assert_eq!(shown[0].place, "automation ensemblr/nightly");
+    }
+
+    #[test]
+    fn an_automation_jobs_title_comes_from_the_catalogue_not_the_daemons_label() {
+        let owner = JobOwner::Automation {
+            project: project_id(1),
+            automation: AutomationName::new("nightly").expect("a valid name"),
+        };
+        let jobs = [JobView {
+            owner,
+            label: "automation ensemblr/nightly".to_owned(),
+            ..job(1, JobState::Queued { position: 1 })
+        }];
+
+        let shown = rows(&jobs, &Store::default());
+
+        assert_eq!(shown[0].label, "automation nightly");
+    }
+
+    #[test]
+    fn a_workspace_jobs_label_is_kept_as_given() {
+        let jobs = [job(7, JobState::Queued { position: 1 })];
+
+        assert_eq!(rows(&jobs, &Store::default())[0].label, "job 7");
     }
 
     #[test]

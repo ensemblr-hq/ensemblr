@@ -1,4 +1,4 @@
-//! Kaneo's columns, directive targets and repository claims (ADR 0249).
+//! Kaneo's columns, directive targets and repository claims (ADR 0254).
 use super::IssueState;
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +73,7 @@ impl KaneoStates {
 mod tests {
     use super::*;
 
-    /// Verifies slugs and custom final columns follow adr 0249; takes no inputs and returns nothing.
+    /// Verifies slugs and custom final columns follow adr 0254; takes no inputs and returns nothing.
     #[test]
     fn slugs_and_custom_final_columns_follow_adr_0249() {
         for (slug, final_column, expected) in [

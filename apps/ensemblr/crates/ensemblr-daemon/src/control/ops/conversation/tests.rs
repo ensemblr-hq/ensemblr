@@ -35,6 +35,7 @@ use crate::shared::Shared;
 use crate::{ops, sessions, spawn, workspaces};
 
 mod activity;
+mod automation;
 mod delegation;
 mod wait_redaction;
 mod worktree;

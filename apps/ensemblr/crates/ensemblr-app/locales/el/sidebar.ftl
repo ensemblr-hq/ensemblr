@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = Αναμονή για εσάς: μια ερώτ
 sidebar-mark-name-needs-password = Αναμονή για εσάς: κωδικός πρόσβασης
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = Αναμονή για εσάς: σχέδιο προς αξιολόγηση
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = Αναμονή για εσάς: ένας πράκτορας άφησε μήνυμα
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Ολοκληρώθηκε, μη αναγνωσμένο
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

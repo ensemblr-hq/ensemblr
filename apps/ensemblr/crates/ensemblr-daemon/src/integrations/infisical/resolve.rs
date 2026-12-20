@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::InfisicalAccountId;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_infisical::Scope;
 use ensemblr_protocol::{AccountMatch, Failure, IntegrationsFailure, IntegrationsNotice};
 use ensemblr_secrets::{Key, Secret};
@@ -61,7 +61,43 @@ struct Kept {
 /// The variables Infisical gives a process of `workspace` launching now:
 /// none when it has no link, or no Machine Identity resolves it.
 pub(crate) async fn resolve(shared: &Shared, workspace: WorkspaceId) -> Vec<(String, Secret)> {
-    let Some(found) = link::find(shared, workspace) else {
+    resolve_found(shared, link::find(shared, workspace), Some(workspace)).await
+}
+
+/// The variables Infisical gives an automation run of `project`: the link
+/// is `worktree_link`, the `[infisical]` of the checkout's verified
+/// settings, trusted as a worktree's is, so a project nobody approved is
+/// ignored (ADR 0175, 0251). Empty when `project` is unknown.
+pub(crate) async fn resolve_for_project(
+    shared: &Shared,
+    project: ProjectId,
+    worktree_link: Option<ensemblr_core::settings::Infisical>,
+) -> Vec<(String, Secret)> {
+    let root = shared
+        .state
+        .records()
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone());
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    resolve_found(
+        shared,
+        link::find_in(shared, project, &root, worktree_link, None),
+        None,
+    )
+    .await
+}
+
+/// `found`'s variables, with notices and the names list kept for `workspace`
+/// when the process is a Workspace's.
+async fn resolve_found(
+    shared: &Shared,
+    found: Option<link::Found>,
+    workspace: Option<WorkspaceId>,
+) -> Vec<(String, Secret)> {
+    let Some(found) = found else {
         return Vec::new();
     };
     let account = match link::account_for(shared, found.project, &found.link) {
@@ -69,7 +105,7 @@ pub(crate) async fn resolve(shared: &Shared, workspace: WorkspaceId) -> Vec<(Str
         AccountMatch::None | AccountMatch::Ambiguous { .. } => {
             feed::notice(
                 shared,
-                Some(workspace),
+                workspace,
                 IntegrationsNotice::InfisicalNoAccountForLink,
             );
             return Vec::new();
@@ -88,22 +124,20 @@ pub(crate) async fn resolve(shared: &Shared, workspace: WorkspaceId) -> Vec<(Str
         Resolved::Fallback { values, since } => {
             feed::notice(
                 shared,
-                Some(workspace),
+                workspace,
                 IntegrationsNotice::InfisicalFallbackUsed { since: *since },
             );
             values.clone()
         }
         Resolved::Empty => {
-            feed::notice(
-                shared,
-                Some(workspace),
-                IntegrationsNotice::InfisicalUnavailable,
-            );
+            feed::notice(shared, workspace, IntegrationsNotice::InfisicalUnavailable);
             Vec::new()
         }
     };
-    let names = values.iter().map(|(name, _)| name.clone()).collect();
-    lock(&shared.integrations.infisical.names).insert(workspace, names);
+    if let Some(workspace) = workspace {
+        let names = values.iter().map(|(name, _)| name.clone()).collect();
+        lock(&shared.integrations.infisical.names).insert(workspace, names);
+    }
     values
 }
 

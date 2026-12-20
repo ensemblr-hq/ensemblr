@@ -138,6 +138,12 @@
 				}
 			}
 		},
+		"automations": {
+			"type": "object",
+			"description": "Commands Ensemblr runs on an interval, one block per automation, keyed by its name. An automation does nothing until you turn it on for an Environment; a changed `command` turns it off again until you do. Only the file merged on the Base branch counts.",
+			"propertyNames": { "pattern": "^[A-Za-z0-9-]{1,64}$" },
+			"additionalProperties": { "$ref": "#/$defs/automation" }
+		},
 		"infisical": {
 			"type": "object",
 			"description": "Which Infisical project this repository's secrets come from, so everyone who clones it points at the same one. Never write a credential here: each computer keeps its own Infisical sign-in, with the secret in the system keyring. The Project's Secrets settings write this block and keep any keys Ensemblr doesn't know.",
@@ -317,6 +323,30 @@
 	"$defs": {
 		"inertExecutablePath": {
 			"type": "string"
+		},
+		"automation": {
+			"type": "object",
+			"description": "One automation: a command Ensemblr runs every `every` while it is on. It runs on the Base branch's merged copy of this file and never starts while another automation run of the same Project is queued or running.",
+			"required": ["every", "command"],
+			"additionalProperties": false,
+			"properties": {
+				"every": {
+					"type": "string",
+					"pattern": "^[0-9]+[smh]$",
+					"description": "How often it runs: a whole number and s, m or h, such as `15m` or `2h`. At least 1m. Required — the block is ignored without it."
+				},
+				"command": {
+					"type": "string",
+					"minLength": 1,
+					"description": "The shell command to run. Changing it turns the automation off until you turn it on again. Required — the block is ignored without it."
+				},
+				"timeout": {
+					"type": "string",
+					"pattern": "^[0-9]+[smh]$",
+					"default": "10m",
+					"description": "How long a run may last before Ensemblr stops it. 10m when unset."
+				}
+			}
 		},
 		"runScript": {
 			"type": "object",

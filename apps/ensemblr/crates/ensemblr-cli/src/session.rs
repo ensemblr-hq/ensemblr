@@ -15,6 +15,7 @@ use ensemblr_core::attachment::Attachment;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{SessionId, ThinkingLevel};
@@ -46,6 +47,12 @@ pub(crate) enum SessionCommand {
         /// The first message.
         #[arg(short = 'm', long = "message", value_name = "TEXT")]
         message: Option<String>,
+        /// Open the Session in AFK mode, before its first turn.
+        #[arg(long, conflicts_with = "plan")]
+        afk: bool,
+        /// Open the Session in Plan Mode, before its first turn.
+        #[arg(long)]
+        plan: bool,
         /// Print the Session as JSON.
         #[arg(long)]
         json: bool,
@@ -126,6 +133,20 @@ fn thinking(word: &str) -> Result<ThinkingLevel, String> {
 }
 
 /// Carries out a `session` command.
+///
+/// # Arguments
+///
+/// * `client` - the connected daemon client.
+/// * `command` - the selected `session` subcommand.
+///
+/// # Returns
+///
+/// `Ok(())` after the command's output is written.
+///
+/// # Errors
+///
+/// A [`CliError`] when the Session or Workspace lookup fails, the daemon
+/// refuses or can't be reached, or the output can't be written.
 pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<(), CliError> {
     match command {
         SessionCommand::List { json } => {
@@ -142,6 +163,8 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
             model,
             thinking,
             message,
+            afk,
+            plan,
             json,
         } => {
             let new = NewSession {
@@ -151,7 +174,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 model,
                 thinking,
                 prompt: message.map(Message::text),
-                modes: None,
+                modes: opening_modes(afk, plan),
                 linked: Vec::new(),
                 worktree: None,
             };
@@ -181,18 +204,48 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
             before,
             limit,
             json,
-        } => {
-            let id = session.resolve(client).await?;
-            let page = client
-                .read_timeline(id, before.map(TimelineSeq), limit)
-                .await?;
-            if json {
-                out(&json::pretty(&page)?)
-            } else {
-                out(&page.entries.iter().map(entry_line).collect::<String>())
-            }
-        }
+        } => log(client, session, before, limit, json).await,
         command => act(client, command).await,
+    }
+}
+
+/// Prints one page of a Session's timeline.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `session` - The Session to read.
+/// * `before` - Only entries older than this sequence number, or `None` for the newest.
+/// * `limit` - How many entries at most.
+/// * `json` - Print the page as JSON instead of one line per entry.
+///
+/// # Errors
+///
+/// Returns the daemon's refusal, or any failure writing the page.
+async fn log(
+    client: &Client,
+    session: SessionRef,
+    before: Option<u64>,
+    limit: u32,
+    json: bool,
+) -> Result<(), CliError> {
+    let id = session.resolve(client).await?;
+    let page = client
+        .read_timeline(id, before.map(TimelineSeq), limit)
+        .await?;
+    if json {
+        out(&json::pretty(&page)?)
+    } else {
+        out(&page.entries.iter().map(entry_line).collect::<String>())
+    }
+}
+
+/// The modes a Session opens in: none unless `--afk` or `--plan` asked for one.
+const fn opening_modes(afk: bool, plan: bool) -> Option<SessionModes> {
+    if afk || plan {
+        Some(SessionModes { plan, afk })
+    } else {
+        None
     }
 }
 

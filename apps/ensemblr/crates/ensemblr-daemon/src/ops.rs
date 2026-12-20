@@ -3,6 +3,8 @@
 //! subscriptions are the connection's and `live`'s; everything else comes
 //! here (phase 4, Builder C).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
@@ -16,7 +18,37 @@ use crate::{
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first. Uses `shared` for daemon
 /// state and returns a response or the operation's failure.
-pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+///
+/// # Errors
+///
+/// The [`Failure`] the delegated operation returns.
+///
+/// The future is boxed on purpose: [`route`]'s holds the future of every
+/// request's handler, so a caller that held it inline would carry the whole
+/// daemon's chain of futures in its own layout, which the compiler's query
+/// depth limit (128) stops on Linux for a test that opens a daemon.
+pub(crate) fn handle(
+    shared: &Arc<Shared>,
+    request: Request,
+) -> Pin<Box<dyn Future<Output = Result<Response, Failure>> + Send + '_>> {
+    Box::pin(route(shared, request))
+}
+
+/// Answers `request` with the handler of its kind.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - the request.
+///
+/// # Errors
+///
+/// The operation's [`Failure`].
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per request: the list of what this router doesn't answer grows with each phase"
+)]
+async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
         | Request::Stop
@@ -34,6 +66,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Upload(_)
         | Request::Move(_)
         | Request::Fleet(_)
+        | Request::Automation(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
@@ -159,6 +192,16 @@ async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Re
 /// The answer to a request about Projects: [`handle`] routes them here, so
 /// it stays within rust-doctor's complexity. Uses `shared` to read or update
 /// daemon state, returning the response or the operation's failure.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - a request about Projects.
+///
+/// # Errors
+///
+/// The operation's [`Failure`], or [`Failure::Unsupported`] for a request that
+/// isn't about Projects.
 async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::ListProjects => Ok(projects::list(shared)),
@@ -172,7 +215,7 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
             repository,
             destination,
         } => projects::clone_hosted(shared, host, repository, destination, &|_| {}).await,
-        Request::RemoveProject { project } => projects::remove(shared, project),
+        Request::RemoveProject { project } => projects::remove(shared, project).await,
         Request::SetPersonalSetting { project, setting } => {
             projects::set_personal(shared, project, setting)
         }
@@ -225,6 +268,7 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
         Request::Upload(request) => crate::uploads::handle(shared, request).await,
         Request::Move(request) => crate::moves::handle(shared, request).await,
         Request::Fleet(request) => crate::fleet::handle(shared, request).await,
+        Request::Automation(request) => crate::automation::handle(shared, request).await,
         Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
@@ -240,9 +284,11 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
 pub(crate) fn started(shared: &Arc<Shared>) {
     crate::leftovers::sweep(shared);
     workspaces::repair_at_start(shared);
+    crate::control::notifications::restore(shared);
     projects::publish_all(shared);
     workspaces::publish_all(shared);
     crate::live::started(shared);
+    workspaces::children::trust_links(shared);
     crate::plans::started(shared);
     sessions::started(shared);
     terminals::started(shared);
@@ -257,6 +303,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     crate::integrations::keyring::late::started(shared);
     agent::started(shared);
     crate::control::started(shared);
+    crate::automation::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them
@@ -296,6 +343,7 @@ pub(crate) fn stopping(shared: &Shared) {
     workspaces::stop_setups(shared);
     terminals::stopping(shared);
     review::stopping(shared);
+    crate::automation::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);
 }

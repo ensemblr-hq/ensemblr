@@ -1,6 +1,6 @@
 # Shared Tracker account fields keep Linear's wire form
 
-Amends [ADR 0248](0248-linear-and-kaneo-are-tracker-accounts-behind-one-seam.md).
+Amends [ADR 0253](0253-linear-and-kaneo-are-tracker-accounts-behind-one-seam.md).
 
 The second implementation needs to carry a Kaneo account through the same issue
 rows, failures, filters and metadata as Linear. Phase 29 neutralized their names,
@@ -21,7 +21,7 @@ event fixtures remain frozen. No credential appears in a selector or synced even
 A synced Kaneo issue names its organization, issue, issue key and project;
 it never names the Machine's account.
 
-The protocol version rises from 78 to 79. Kaneo-specific problem cases extend
+The protocol version rises from 78 to 79, and the Kaneo additions below (the problem cases, labels, the Setup problems and the due date) all ship in that one step. Kaneo-specific problem cases extend
 `TrackerProblem`; Linear's existing variants and their wire tags stay unchanged.
 
 `KaneoConnect` also accepts defaulted credential kind and expiry fields. A normal
@@ -53,26 +53,25 @@ shared `TrackerProblem`. Instance-address refusal, asset-origin refusal, a paced
 sync pause, not-found and invalid-input cases extend that shared enum. Existing
 Linear failures and their serialized tags stay unchanged. A spec refusal uses
 `TrackerProblem::SpecRefused`; its subscription notice and account health retain
-the missing operations and supported floor. This additive path raises the
-protocol from 79 to 80 and records its fingerprint again.
+the missing operations and supported floor. This additive path is part of protocol 79 and its recorded fingerprint.
 
-The local Kaneo tables append migration 23. A daemon that only understands schema
-22 refuses the newer database. Together with event format 4, this prevents rolling
+The local Kaneo tables append migration 25, after the store's 24 migrations from phases 21 and 31. A daemon that only understands schema
+24 refuses the newer database. Together with event format 4, this prevents rolling
 back to a pre-Kaneo daemon after the store has been opened by this release.
 
 ## Issue label associations
 
-Protocol 81 adds defaulted issue-detail labels. Empty labels are omitted, keeping
+Protocol 79 adds defaulted issue-detail labels. Empty labels are omitted, keeping
 all frozen Linear detail fixtures byte-identical. Kaneo retains associations in
 its local metadata cache and returns current labels for detail reads. No new seam
 method or local schema migration is required.
 
-Protocol 82 adds the advisory Setup problems `KaneoReconnect` and
+Protocol 79 adds the advisory Setup problems `KaneoReconnect` and
 `KaneoSpecRefused`. Existing Linear messages and their frozen bytes are unchanged.
 
 ## Kaneo due dates in the Issues view
 
-Protocol 84 adds an optional `IssueDetail.due_date`. Kaneo supplies its due date;
+Protocol 79 adds an optional `IssueDetail.due_date`. Kaneo supplies its due date;
 Linear leaves it absent. The field defaults to `None` and is omitted when absent,
 so every frozen Linear detail remains byte-identical. Deferred descriptions still
 load in the daemon's detail read before the app receives its Markdown.

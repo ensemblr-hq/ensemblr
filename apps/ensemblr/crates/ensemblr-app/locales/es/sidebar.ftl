@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = Tiene una pregunta para ti
 sidebar-mark-name-needs-password = Requiere una contraseña
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = Tiene un plan para que lo revises
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = Tiene un mensaje de un agente para ti
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Finalizado, sin leer
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

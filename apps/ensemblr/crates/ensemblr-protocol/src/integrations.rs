@@ -150,6 +150,16 @@ pub enum IntegrationsRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<LinearAccountId>,
     },
+    /// Find the Linear issue an identifier names across the connected
+    /// accounts, or in `account` → `Integrations(LinearIssueResolved)`;
+    /// refused when no account has it or more than one does (ADR 0251).
+    ResolveLinearIssue {
+        /// The issue identifier.
+        identifier: String,
+        /// The account to look in; every connected one when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<LinearAccountId>,
+    },
     /// Read the custom script's state → `Integrations(LinearScript)`.
     LinearScript,
     /// Write the Ensemblr command → `Integrations(LinearScript)`.
@@ -601,6 +611,13 @@ pub enum IntegrationsResponse {
         created: bool,
         /// Whether a connected app received the script's control update.
         shown: bool,
+    },
+    /// The Linear issue an identifier names, and the account that has it.
+    LinearIssueResolved {
+        /// The account it was found through.
+        account: LinearAccountId,
+        /// Its id, as `SourceRequest::LinearIssue` takes it.
+        issue: LinearIssueId,
     },
     /// The state of Linear's custom script configuration.
     LinearScript {

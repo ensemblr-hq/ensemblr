@@ -158,8 +158,13 @@ pub(crate) async fn subscribe(
     Ok(ReviewResponse::ChangesSubscribed { list })
 }
 
-/// Sends every followed list of `worktree` again, if anyone follows one.
+/// Sends every followed list and the files of `worktree` again, to whoever
+/// follows them.
 pub(crate) async fn refresh(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
+    let files = Topic::ChildFiles(workspace, worktree);
+    if shared.review.feeds.followed(&files) {
+        shared.review.feeds.put(files, ReviewUpdate::Files);
+    }
     let followed: Vec<DiffSource> = shared
         .review
         .feeds

@@ -11,6 +11,7 @@
 pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod appearance;
+pub(crate) mod automations;
 pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
@@ -32,6 +33,7 @@ pub(crate) mod forge;
 pub(crate) mod integrations;
 pub(crate) mod moving;
 pub(crate) mod notices;
+pub(crate) mod notifications;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
@@ -61,6 +63,7 @@ ensemblr_lang::catalogue!(
         "agent-files",
         "agent-modes",
         "appearance",
+        "automations",
         "base_picker",
         "board",
         "chat",
@@ -93,6 +96,7 @@ ensemblr_lang::catalogue!(
         "integrations-trackers",
         "moving",
         "notices",
+        "notifications",
         "onboarding",
         "open_in",
         "palette",

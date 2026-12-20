@@ -1,0 +1,180 @@
+//! What the app and the CLI are shown of a Project's automations: the
+//! checkout's declarations, the store's on/off rows and runs, and the state
+//! they come to (ADR 0250).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ensemblr_core::AutomationName;
+use ensemblr_core::ProjectId;
+use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::state::state_of;
+use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
+
+use super::store::{self, Enabled};
+use crate::shared::Shared;
+use crate::store::StoreError;
+
+/// What a Project's list says while its checkout hasn't been made.
+const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
+
+/// One declared automation as the user sees it.
+///
+/// # Arguments
+///
+/// * `name` - its name.
+/// * `declared` - what the checkout declares.
+/// * `enabled` - what the user approved, if they turned it on.
+/// * `last_fired_at` - when it last fired.
+/// * `failing` - a run failed and none has succeeded since.
+/// * `latest` - its newest run.
+///
+/// # Returns
+///
+/// The view, its state worked out from the declared command's fingerprint
+/// against the approved one, and its next due time only while it runs.
+pub(crate) fn automation_view(
+    name: AutomationName,
+    declared: &Automation,
+    enabled: Option<Enabled>,
+    last_fired_at: Option<i64>,
+    failing: bool,
+    latest: Option<AutomationRunView>,
+) -> AutomationView {
+    let state = state_of(
+        declared.fingerprint(),
+        enabled.map(|approved| approved.fingerprint),
+        enabled.is_some_and(|approved| approved.invalidated),
+        failing,
+    );
+    let since = last_fired_at.or(enabled.map(|approved| approved.enabled_at));
+    AutomationView {
+        name,
+        command: declared.command.clone(),
+        every: declared.every,
+        timeout: declared.timeout,
+        state,
+        enabled_at: enabled.map(|approved| approved.enabled_at),
+        last_fired_at,
+        next_due_at: since
+            .filter(|_| state.runs())
+            .map(|since| since.saturating_add(declared.every.as_millis())),
+        latest,
+    }
+}
+
+/// `project`'s automations as they stand: the declarations of its checkout's
+/// last fetch with their state, whether a run holds the Project, and the last
+/// fetch's error.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the store can't be read.
+pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList, StoreError> {
+    let cached = shared.automations.cached(shared, project);
+    let (enabled, fired, failing, latest, active) = {
+        let store = shared.state.store();
+        (
+            store::enabled(&store, project)?,
+            store::last_fired(&store, project)?,
+            store::failing(&store, project)?,
+            store::latest(&store, project)?,
+            store::active(&store, project)?,
+        )
+    };
+    Ok(AutomationList {
+        project,
+        automations: cached
+            .declared
+            .as_deref()
+            .map_or_else(Vec::new, |declared| {
+                views(declared, &enabled, &fired, &failing, &latest)
+            }),
+        busy: active.is_some(),
+        fetch_error: cached
+            .fetch_error
+            .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
+    })
+}
+
+/// Tells every summaries subscriber how `project`'s automations stand now.
+/// A Project that has been removed gets nothing. The hub keeps only the newest
+/// list per Project for a subscriber that is behind, so the last change is
+/// never lost.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project whose automations changed.
+pub(crate) fn push(shared: &Shared, project: ProjectId) {
+    if !shared.state.records().projects.contains_key(&project) {
+        return;
+    }
+    match list(shared, project) {
+        Ok(list) => shared.live.hub.automations_changed(&list),
+        Err(error) => tracing::warn!(%project, %error, "couldn't read the automations to push"),
+    }
+}
+
+/// The views of `declared`, in name order.
+///
+/// # Arguments
+///
+/// * `declared` - what the checkout declares.
+/// * `enabled` - what the user approved, by automation.
+/// * `fired` - when each last fired; one that is off shows none.
+/// * `failing` - the automations whose runs are failing, off ones too.
+/// * `latest` - each automation's newest run.
+///
+/// # Returns
+///
+/// One view per declared automation.
+fn views(
+    declared: &BTreeMap<AutomationName, Automation>,
+    enabled: &BTreeMap<AutomationName, Enabled>,
+    fired: &BTreeMap<AutomationName, i64>,
+    failing: &BTreeSet<AutomationName>,
+    latest: &BTreeMap<AutomationName, AutomationRunView>,
+) -> Vec<AutomationView> {
+    let mut views: Vec<AutomationView> = declared
+        .iter()
+        .map(|(name, automation)| {
+            automation_view(
+                *name,
+                automation,
+                enabled.get(name).copied(),
+                enabled.get(name).and_then(|_| fired.get(name).copied()),
+                failing.contains(name),
+                latest.get(name).cloned(),
+            )
+        })
+        .collect();
+    views.sort_by(|first, second| first.name.as_str().cmp(second.name.as_str()));
+    views
+}
+
+/// One automation of `project` as it stands, if its checkout declares it.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `name` - the automation.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the store can't be read.
+pub(crate) fn one(
+    shared: &Shared,
+    project: ProjectId,
+    name: AutomationName,
+) -> Result<Option<AutomationView>, StoreError> {
+    Ok(list(shared, project)?
+        .automations
+        .into_iter()
+        .find(|view| view.name == name))
+}

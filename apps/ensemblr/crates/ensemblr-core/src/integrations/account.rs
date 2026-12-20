@@ -1,4 +1,4 @@
-//! Account selectors retain Linear's scalar wire form (ADR 0250).
+//! Account selectors retain Linear's scalar wire form (ADR 0255).
 use super::{KaneoAccountId, LinearAccountId, TrackerAccountRef};
 use serde::{Deserialize, Serialize};
 

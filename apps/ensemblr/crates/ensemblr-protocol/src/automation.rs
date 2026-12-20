@@ -1,0 +1,265 @@
+//! Project automations on the wire (ADR 0250): listing a Project's
+//! automations, turning one on or off, Run now and a run's log. They ride
+//! [`crate::Request::Automation`] (`{"type":"automation","op":"list",…}`);
+//! the answers are [`crate::Response::Automation`], a refusal is
+//! [`crate::Failure::Automation`] and the daemon pushes
+//! [`AutomationUpdate::Changed`] inside [`crate::Update::Automation`] to
+//! summaries subscriptions whenever a Project's automations change.
+//!
+//! Only the socket carries these. The Control layer has no op that
+//! enables, disables or runs an automation (ADR 0250's security rule 1).
+
+use ensemblr_core::ProjectId;
+use ensemblr_core::automation::interval::{Cause, Span};
+use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::{AutomationName, AutomationRunId};
+use serde::{Deserialize, Serialize};
+
+/// The most bytes of a run's log one `Log` answer carries; a longer log is
+/// cut to its last bytes and says so.
+pub const LOG_MAX: usize = 256 * 1024;
+
+/// A request about a Project's automations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AutomationRequest {
+    /// The automations the Project's automation checkout declares, as of its
+    /// last fetch, with their state → `Listed`.
+    List {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// Fetches the automation checkout now, when no run of the Project is
+    /// queued or running, then lists → `Listed`. Settings asks when it opens.
+    Refresh {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// Turns an automation on and records the fingerprint of `command`
+    /// → `Enabled`. `command` is the command the user was shown; the daemon
+    /// refuses with `CommandChanged` when the checkout declares another
+    /// now, so the user never enables a command they didn't see.
+    Enable {
+        /// The Project.
+        project: ProjectId,
+        /// The automation.
+        automation: AutomationName,
+        /// The command shown beside the switch or by the CLI.
+        command: String,
+    },
+    /// Turns an automation off → `Disabled`. A run going finishes.
+    Disable {
+        /// The Project.
+        project: ProjectId,
+        /// The automation.
+        automation: AutomationName,
+    },
+    /// Queues a run now, whatever the interval → `Started`. Only an enabled,
+    /// unchanged automation runs, and only while none of the Project's runs
+    /// is queued or running.
+    RunNow {
+        /// The Project.
+        project: ProjectId,
+        /// The automation.
+        automation: AutomationName,
+    },
+    /// A run's record and its log, redacted → `Log`: the named run's, or
+    /// the latest when `run` is `None`.
+    Logs {
+        /// The Project.
+        project: ProjectId,
+        /// The automation.
+        automation: AutomationName,
+        /// The run; `None` for the latest.
+        run: Option<AutomationRunId>,
+    },
+}
+
+/// How a run stands or ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    /// Its job waits for a slot.
+    Queued,
+    /// Its job runs.
+    Running,
+    /// The command exited with code 0.
+    Succeeded,
+    /// The command exited with another code or a signal.
+    Failed,
+    /// It ran past its `timeout` and the queue cancelled it.
+    TimedOut,
+    /// The user or the daemon's stop cancelled it.
+    Cancelled,
+    /// The checkout's fetch failed, so nothing ran: the run's `reason`
+    /// names the error.
+    FetchFailed,
+}
+
+impl RunOutcome {
+    /// Whether the run ended in a way that leaves the automation `failing`.
+    #[must_use]
+    pub const fn failed(self) -> bool {
+        matches!(self, Self::Failed | Self::TimedOut | Self::FetchFailed)
+    }
+
+    /// Whether the run is over.
+    #[must_use]
+    pub const fn ended(self) -> bool {
+        !matches!(self, Self::Queued | Self::Running)
+    }
+}
+
+/// One run of an automation, as the app and the CLI show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationRunView {
+    /// Its id.
+    pub id: AutomationRunId,
+    /// The automation.
+    pub automation: AutomationName,
+    /// Why it fired.
+    pub cause: Cause,
+    /// How it stands or ended.
+    pub outcome: RunOutcome,
+    /// When it was recorded, in milliseconds since the Unix epoch.
+    pub queued_at: i64,
+    /// When its command started.
+    pub started_at: Option<i64>,
+    /// When it ended.
+    pub ended_at: Option<i64>,
+    /// The command's exit code; `None` while it runs, after a signal and
+    /// for a failed fetch.
+    pub exit_code: Option<i32>,
+    /// Why it didn't run or didn't finish: the fetch error, or `timeout`.
+    pub reason: Option<String>,
+}
+
+/// One automation the Project's checkout declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationView {
+    /// Its name.
+    pub name: AutomationName,
+    /// The command, in full.
+    pub command: String,
+    /// How often it runs.
+    pub every: Span,
+    /// How long a run may last.
+    pub timeout: Span,
+    /// Off, on, changed or failing.
+    pub state: AutomationState,
+    /// When the user enabled it, in milliseconds since the Unix epoch.
+    pub enabled_at: Option<i64>,
+    /// When it last fired.
+    pub last_fired_at: Option<i64>,
+    /// When it falls due next; `None` unless it runs.
+    pub next_due_at: Option<i64>,
+    /// Its latest run.
+    pub latest: Option<AutomationRunView>,
+}
+
+/// What a Project's automations are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationList {
+    /// The Project.
+    pub project: ProjectId,
+    /// Its automations, by name.
+    pub automations: Vec<AutomationView>,
+    /// One of the Project's runs is queued or running, so Run now is
+    /// refused and a due tick is skipped.
+    pub busy: bool,
+    /// The Project's automation checkout hasn't been fetched yet, or the
+    /// last fetch failed: `automations` is what the last good fetch held.
+    pub fetch_error: Option<String>,
+}
+
+/// An answer about a Project's automations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum AutomationResponse {
+    /// The Project's automations.
+    Listed(AutomationList),
+    /// The automation is on.
+    Enabled {
+        /// It, as it is now.
+        automation: Box<AutomationView>,
+    },
+    /// The automation is off.
+    Disabled {
+        /// It, as it is now.
+        automation: Box<AutomationView>,
+    },
+    /// A run was queued.
+    Started {
+        /// The run.
+        run: AutomationRunView,
+    },
+    /// A run and its log.
+    Log {
+        /// The run.
+        run: AutomationRunView,
+        /// The log, redacted; only its last [`LOG_MAX`] bytes when longer.
+        text: String,
+        /// `text` is the end of a longer log.
+        truncated: bool,
+    },
+}
+
+/// A Project's automations changed: pushed to summaries subscriptions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "automation", rename_all = "snake_case")]
+pub enum AutomationUpdate {
+    /// The Project's automations, as they are now.
+    Changed(AutomationList),
+}
+
+/// Why an automation request was refused: a code (ADR 0115).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(tag = "problem", rename_all = "snake_case")]
+pub enum AutomationFailure {
+    /// The checkout declares no such automation.
+    #[error("no automation {automation} is declared")]
+    Unknown {
+        /// The name.
+        automation: AutomationName,
+    },
+    /// The Project has no automation checkout yet: it hasn't been fetched,
+    /// or its Base branch can't be reached.
+    #[error("the Project's automation checkout isn't ready: {reason}")]
+    NoCheckout {
+        /// Why, as the fetch said.
+        reason: String,
+    },
+    /// The command the user saw is not the one the checkout declares now.
+    /// Enabling again shows the new one.
+    #[error("{automation}'s command changed since it was shown")]
+    CommandChanged {
+        /// The automation.
+        automation: AutomationName,
+    },
+    /// Run now needs the automation on.
+    #[error("{automation} is off: enable it first")]
+    Off {
+        /// The automation.
+        automation: AutomationName,
+    },
+    /// Run now needs an unchanged command: it was changed since it was
+    /// enabled and stays off until enabled again.
+    #[error("{automation}'s command changed since it was enabled: enable it again")]
+    Changed {
+        /// The automation.
+        automation: AutomationName,
+    },
+    /// One of the Project's runs is queued or running.
+    #[error("a run of {running} holds this Project: wait until it ends")]
+    Busy {
+        /// The automation whose run holds the Project.
+        running: AutomationName,
+    },
+    /// No such run, or it was pruned past the last 50.
+    #[error("no such run")]
+    UnknownRun,
+    /// The run's record or log couldn't be read or written; the daemon's
+    /// log says why.
+    #[error("the automation's store couldn't be read or written")]
+    StoreFailed,
+}

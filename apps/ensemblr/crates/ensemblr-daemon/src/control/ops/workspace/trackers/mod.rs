@@ -216,6 +216,7 @@ fn caller(origin: &Origin) -> String {
             Tree::Workspace(run) => run,
             Tree::Concierge(task) => format!("concierge:{task}"),
             Tree::Bridge => "bridge".to_owned(),
+            Tree::Automation(run) => format!("automation:{run}"),
         },
         |session| session.to_string(),
     )

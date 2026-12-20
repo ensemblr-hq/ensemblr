@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use ensemblr_client::{Client, JobState, JobView, PlanAnswer};
 use ensemblr_core::modes::{ModeChange, SessionModes};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 
 use super::{ModeWord, PlanCommand, QueueCommand};
 use crate::refs::SessionRef;
@@ -112,7 +112,18 @@ fn job_id(typed: &str) -> Result<JobId, CliError> {
         .map_err(|_| CliError::Usage(format!("{typed} isn't a job's id; see ensemblr queue list")))
 }
 
-/// The jobs, one a line: id, where it stands, its label.
+/// Whose a job is: `workspace <id>`, or `automation <project>/<name>`.
+fn owner_text(owner: &JobOwner) -> String {
+    match owner {
+        JobOwner::Workspace { workspace } => format!("workspace {workspace}"),
+        JobOwner::Automation {
+            project,
+            automation,
+        } => format!("automation {project}/{automation}"),
+    }
+}
+
+/// The jobs, one a line: id, where it stands, whose it is, its label.
 fn job_table(jobs: &[JobView]) -> String {
     let mut table = String::new();
     for job in jobs {
@@ -125,8 +136,9 @@ fn job_table(jobs: &[JobView]) -> String {
         };
         let _infallible = writeln!(
             table,
-            "{}  {state:<12}  {}",
+            "{}  {state:<12}  {}  {}",
             job.id,
+            owner_text(&job.owner),
             crate::render::visible(&job.label)
         );
     }
@@ -138,7 +150,7 @@ mod tests {
     use ensemblr_client::{JobState, JobView};
     use ensemblr_core::WorkspaceId;
     use ensemblr_core::modes::SessionModes;
-    use ensemblr_core::queue::JobId;
+    use ensemblr_core::queue::{JobId, JobOwner};
 
     use super::{job_id, job_table, modes_text};
 
@@ -148,9 +160,11 @@ mod tests {
             id: "0190f0e2-6c1e-7b1a-9f00-0000000000d1"
                 .parse::<JobId>()
                 .unwrap(),
-            workspace: "0190f0e2-6c1e-7b1a-9f00-0000000000a1"
-                .parse::<WorkspaceId>()
-                .unwrap(),
+            owner: JobOwner::Workspace {
+                workspace: "0190f0e2-6c1e-7b1a-9f00-0000000000a1"
+                    .parse::<WorkspaceId>()
+                    .unwrap(),
+            },
             session: None,
             label: "cargo test".to_owned(),
             command: "cargo test --workspace".to_owned(),

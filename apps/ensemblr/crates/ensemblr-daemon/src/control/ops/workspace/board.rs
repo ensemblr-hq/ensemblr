@@ -7,15 +7,15 @@ use std::sync::Arc;
 
 use ensemblr_control::args::workspace::{
     Args, CreateWorkspace, GetWorkspaceStatus, MergeMethod, MergePullRequest, SetWorkspaceStatus,
-    Status,
+    Status, WorkspaceSource,
 };
 use ensemblr_control::envelope::Code;
 use ensemblr_control::fit::MAX_AGENT_PAYLOAD_CHARS;
-use ensemblr_control::{Envelope, Origin, Reply};
+use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::review::merge::{MergeOrigin, MergeOutcome};
 use ensemblr_core::{BoardColumn, Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    Failure, FocusTarget, NewWorkspace, Response, ReviewFailure, SourceRequest,
+    Failure, FocusTarget, IntegrationsFailure, NewWorkspace, Response, ReviewFailure, SourceRequest,
 };
 use serde_json::{Value, json};
 
@@ -23,6 +23,7 @@ use super::failed;
 use crate::control::dispatch::linked::reaches;
 use crate::control::dispatch::scope::target;
 use crate::control::feed;
+use crate::integrations::linear::work_on_issue;
 use crate::shared::Shared;
 
 /// Routes the board's ops; `None` for any other.
@@ -59,27 +60,34 @@ const fn column(status: Status) -> BoardColumn {
     }
 }
 
-/// Creates and focuses a Workspace in `shared` from the Concierge `origin`
-/// and its `args`. Returns the Workspace id, name and branch, or a tool error.
-/// The creation future is boxed because it exceeds Clippy's 16 KiB limit.
+/// Creates a Workspace in `shared` from the Concierge's or an automation
+/// run's `origin` and its `args`, and focuses it for the Concierge. Returns
+/// the Workspace id, name and branch, or a tool error. The creation future
+/// is boxed because it exceeds Clippy's 16 KiB limit.
 pub(super) async fn create_workspace(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &CreateWorkspace,
 ) -> Reply {
-    let Ok(project) = args.project_id.parse::<ProjectId>() else {
-        return Err(no_project(origin, &args.project_id));
-    };
-    if !shared.state.records().projects.contains_key(&project) {
-        return Err(no_project(origin, &args.project_id));
+    if args.source.is_some() && origin.automation().is_none() {
+        return Err(Envelope::new(
+            Code::InvalidArgs,
+            "`source` is an automation run's to pass. Leave it out; use `baseBranch` to start \
+             from another branch.",
+        ));
     }
+    let project = project_of(origin, args.project_id.as_deref())?;
+    if !shared.state.records().projects.contains_key(&project) {
+        return Err(no_project(origin, &project.to_string()));
+    }
+    let (source, base) = source_of(shared, args).await?;
     let created = Box::pin(crate::workspaces::create(
         shared,
         NewWorkspace {
             id: None,
             project,
-            source: SourceRequest::DefaultBranch,
-            base: args.base_branch.clone(),
+            source,
+            base,
             name: Some(args.name.trim().to_owned()),
             prompt: None,
         },
@@ -87,7 +95,9 @@ pub(super) async fn create_workspace(
     .await;
     match created {
         Ok(Response::Workspace { summary, .. }) => {
-            feed::focus(shared, summary.id, FocusTarget::Workspace);
+            if origin.automation().is_none() {
+                feed::focus(shared, summary.id, FocusTarget::Workspace);
+            }
             Ok(json!({
                 "workspaceId": summary.id.to_string(),
                 "name": summary.name.to_string(),
@@ -104,7 +114,94 @@ pub(super) async fn create_workspace(
             Code::NotFound,
             "The base branch isn't there. Leave `baseBranch` out to start from the Project's.",
         )),
+        Err(
+            failure @ (Failure::PullRequestNotFound { .. }
+            | Failure::IssueNotFound { .. }
+            | Failure::Integrations(_)),
+        ) => Err(Envelope::new(Code::NotFound, failure.to_string())),
         Err(failure) => Err(failed("Creating the workspace", &failure)),
+    }
+}
+
+/// The Project a `create_workspace` acts in: the one it names, or an
+/// automation run's own.
+fn project_of(origin: &Origin, named: Option<&str>) -> Result<ProjectId, Envelope> {
+    match (named, &origin.kind) {
+        (Some(text), _) => text
+            .trim()
+            .parse::<ProjectId>()
+            .map_err(|_| no_project(origin, text)),
+        (None, OriginKind::Automation { project, .. }) => Ok(*project),
+        (None, _) => Err(Envelope::new(
+            Code::InvalidArgs,
+            format!(
+                "Name the `projectId`, from `{}`.",
+                origin.spelling.tool("list_projects")
+            ),
+        )),
+    }
+}
+
+/// Where the new Workspace's branch comes from, as the protocol says it,
+/// and the base branch to cut it from: `args`' `source`, or its
+/// `baseBranch` alone. A Linear identifier is resolved across the connected
+/// accounts, and none or more than one refuses.
+async fn source_of(
+    shared: &Arc<Shared>,
+    args: &CreateWorkspace,
+) -> Result<(SourceRequest, Option<String>), Envelope> {
+    let Some(source) = &args.source else {
+        return Ok((SourceRequest::DefaultBranch, args.base_branch.clone()));
+    };
+    Ok(match source {
+        WorkspaceSource::Base { base } => (SourceRequest::DefaultBranch, base.clone()),
+        WorkspaceSource::Branch { branch } => (
+            SourceRequest::Branch {
+                name: branch.trim().to_owned(),
+                duplicate: false,
+            },
+            None,
+        ),
+        WorkspaceSource::PullRequest { number } => {
+            (SourceRequest::PullRequest { number: *number }, None)
+        }
+        WorkspaceSource::ForgeIssue { number } => (
+            SourceRequest::Issue {
+                repo: None,
+                number: *number,
+            },
+            None,
+        ),
+        WorkspaceSource::LinearIssue { identifier } => {
+            let found = work_on_issue::identify(shared, identifier.trim(), None)
+                .await
+                .map_err(|failure| linear_failed(identifier, &failure))?;
+            (
+                SourceRequest::LinearIssue {
+                    account: found.account,
+                    issue: found.issue,
+                },
+                None,
+            )
+        }
+    })
+}
+
+/// What a failed Linear lookup of `identifier` tells the caller.
+fn linear_failed(identifier: &str, failure: &Failure) -> Envelope {
+    match failure {
+        Failure::Integrations(IntegrationsFailure::LinearIssueAmbiguous { .. }) => Envelope::new(
+            Code::InvalidArgs,
+            format!(
+                "{identifier} is in more than one connected Linear account, so Ensemblr can't \
+                 tell which to use. Name the branch or pull request with `source` instead."
+            ),
+        ),
+        Failure::Integrations(
+            IntegrationsFailure::LinearIssueNotFound { .. }
+            | IntegrationsFailure::LinearNotConnected,
+        ) => Envelope::new(Code::NotFound, failure.to_string()),
+        failure => failed("Looking up the Linear issue", failure),
     }
 }
 

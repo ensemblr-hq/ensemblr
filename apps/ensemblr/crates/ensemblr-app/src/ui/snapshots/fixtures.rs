@@ -133,6 +133,9 @@ fn last_line(n: u128, mark: Mark) -> &'static str {
         Mark::NeedsYou {
             why: NeedsYou::Plan,
         } => "Plan ready: move the queue into the daemon",
+        Mark::NeedsYou {
+            why: NeedsYou::Notification,
+        } => "Left you a message: the release needs your call",
         Mark::Failed {
             failure: TurnFailure::RateLimit { .. },
         } => "Rate limited until 14:05",
@@ -296,6 +299,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 problem: None,
                 continue_at: None,
                 unresponsive_since: None,
+                started_by_automation: None,
             })
         })
         .collect()

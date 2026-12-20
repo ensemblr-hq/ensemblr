@@ -2,14 +2,14 @@
 
 - Linear: [PS-422](https://linear.app/soldunov-dev/issue/PS-422), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 14](phase-14-integrations.md), [phase 24](phase-24-languages.md), [phase 26](phase-26-linear-work-on-issue.md), [phase 27](phase-27-forge-seam-and-pr-latency.md), [phase 28](phase-28-gitlab.md)
-- ADRs: 0248, with 0104, 0108, 0111, 0113, 0121, 0125, 0148, 0191, 0212, 0238, 0239
+- ADRs: 0253, with 0104, 0108, 0111, 0113, 0121, 0125, 0148, 0191, 0212, 0238, 0239
 - Crates: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-daemon`, `ensemblr-control`, `ensemblr-policy` (tests only), `ensemblr-cli`, `ensemblr-app`, `ensemblr-ui` (strings only)
 
 ## Goal
 
 Linear is the only Tracker account Ensemblr has, and it runs through every layer as its own path: about 12k lines without tests across `ensemblr-linear`, the daemon, the protocol, the client, the CLI and the app. Only two of its seams are traits, and one of those (the control port's `Backend`) speaks Linear's words. Phase 30 adds Kaneo at the same depth. Copying Linear's path would double the code and every later fix.
 
-This phase extracts the seam first (ADR 0248), then moves Linear onto it with no change in behaviour:
+This phase extracts the seam first (ADR 0253), then moves Linear onto it with no change in behaviour:
 
 1. One daemon seam for what a Tracker account has and a forge doesn't: accounts and their credentials, the cache and its sync, issue reads and search, metadata, comments, create and update, close-out, the agent directive and the Setup check.
 2. Linear implements it. Every consumer (the Backlog, create-from, the control tools, close-out, the directive, Setup) calls the seam, not Linear.
@@ -19,7 +19,7 @@ Kaneo is not in this phase. After it lands, `Tracker::Kaneo` and the rest of pha
 
 ## Decisions
 
-The user decided these on 2026-12-20, in the grilling session that produced ADR 0248 and 0249:
+The user decided these on 2026-12-20, in the grilling session that produced ADR 0253 and 0254:
 
 1. Kaneo comes at full parity with Linear, in two phases. This one is the seam.
 2. Linear's behaviour doesn't change. Its fake server and the tests built on it guard the move.

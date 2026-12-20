@@ -59,19 +59,31 @@ pub(super) async fn open(
     ))
 }
 
-/// Looks up `identifier` in the named `account`, or across `shared`'s accounts.
-/// Reuses its live
-/// Workspace, or makes one in the Project selected by `work_dir` or the issue's
-/// team. Returns the Workspace id and whether it was just created.
+/// A Linear issue found by its identifier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Identified {
+    /// The account it was found through.
+    pub(crate) account: LinearAccountId,
+    /// Its id.
+    pub(crate) issue: LinearIssueId,
+    /// Its team.
+    pub(crate) team: TeamRef,
+}
+
+/// Finds the issue `identifier` names in the named `account`, or across
+/// `shared`'s connected accounts: the one place an identifier is resolved,
+/// for the script, the Linear view and an automation run's `createWorkspace`
+/// (ADR 0251).
 ///
 /// # Errors
-/// Returns invalid identifiers, lookup refusals, or Workspace creation failures.
-async fn resolve(
+///
+/// A [`Failure::Integrations`] saying why: no account connected, no account
+/// has the issue, or more than one does.
+pub(crate) async fn identify(
     shared: &Arc<Shared>,
     identifier: &str,
-    work_dir: Option<&Path>,
     account: Option<LinearAccountId>,
-) -> Result<(WorkspaceId, bool), Failure> {
+) -> Result<Identified, Failure> {
     if identifier.trim().is_empty() {
         return Err(Failure::InvalidRequest {
             field: "identifier".to_owned(),
@@ -90,7 +102,34 @@ async fn resolve(
         tracing::error!(%error, "Linear lookup returned an invalid account id");
         Failure::Internal
     })?;
-    let issue = LinearIssueId::new(found.id);
+    Ok(Identified {
+        account,
+        issue: LinearIssueId::new(found.id),
+        team: TeamRef {
+            id: LinearTeamId::new(found.team_id),
+            key: found.team_key,
+        },
+    })
+}
+
+/// Looks up `identifier` in the named `account`, or across `shared`'s accounts.
+/// Reuses its live
+/// Workspace, or makes one in the Project selected by `work_dir` or the issue's
+/// team. Returns the Workspace id and whether it was just created.
+///
+/// # Errors
+/// Returns invalid identifiers, lookup refusals, or Workspace creation failures.
+async fn resolve(
+    shared: &Arc<Shared>,
+    identifier: &str,
+    work_dir: Option<&Path>,
+    account: Option<LinearAccountId>,
+) -> Result<(WorkspaceId, bool), Failure> {
+    let Identified {
+        account,
+        issue,
+        team,
+    } = identify(shared, identifier, account).await?;
     let _opening = shared.integrations.linear.opening.lock().await;
     let row = accounts::get(shared, account).ok_or(Failure::Integrations(
         IntegrationsFailure::UnknownLinearAccount { account },
@@ -98,10 +137,6 @@ async fn resolve(
     if let Some(workspace) = existing(shared, &row.organization, &issue) {
         return Ok((workspace, false));
     }
-    let team = TeamRef {
-        id: LinearTeamId::new(found.team_id),
-        key: found.team_key,
-    };
     let project = select_project(shared, identifier, work_dir, &team)?;
     let response = Box::pin(workspaces::create(
         shared,

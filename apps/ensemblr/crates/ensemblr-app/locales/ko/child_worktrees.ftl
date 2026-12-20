@@ -70,10 +70,10 @@ child-worktrees-reveal-pick-title = 워크트리 폴더 표시
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = 이 워크스페이스에 하위 워크트리가 없어요.
 
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = 표시할 워크트리 선택
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = 파일과 변경 사항을 표시할 워크트리 선택
 
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = 루트
 
 # The confirm before a discard: its title. $name is the Child worktree's name.

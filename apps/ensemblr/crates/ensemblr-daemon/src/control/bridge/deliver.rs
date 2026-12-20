@@ -1,11 +1,7 @@
-//! `message_concierge` (ADR 0124): an agent's message to the Concierge
-//! daemon, posted to the mailbox with its sender read from its token's
-//! origin, never from its arguments, and with the Concierge Task that
-//! started its tree, if one did. With nobody listening the call is
-//! `not-found` and keeps nothing; otherwise it answers once Concierge
-//! acknowledges the message, or fails after the wait for that runs out.
-//! The guardrails (10 a Session, 3 a minute) are the dispatcher's: a
-//! refusal here refunds them, a failed delivery keeps them.
+//! Concierge delivery with a persisted notification fallback (ADR 0252).
+//! Only mailbox-full and persistence failures refund the dispatcher's guardrails.
+
+use std::sync::Arc;
 
 use ensemblr_bridge::ops::{PENDING_MAX, Sender};
 use ensemblr_control::args::conversation::{ConciergeReason, MessageConcierge};
@@ -15,33 +11,27 @@ use serde_json::json;
 
 use crate::shared::Shared;
 
-/// What a caller is told when no Concierge listens.
-const NOBODY: &str =
-    "No Concierge is listening, so nobody would read this. Put it in your last message instead.";
-
-/// Whether a Concierge is listening now.
-pub(crate) fn listening(shared: &Shared) -> bool {
-    shared.control.bridge.mailbox.listening()
-}
-
-/// The `not-found` a caller gets when no Concierge listens.
-pub(crate) fn nobody() -> Envelope {
-    Envelope::new(Code::NotFound, NOBODY)
-}
-
-/// Posts `args` from `origin` and waits for what became of it.
+/// Posts `args` from `origin` through `shared` and returns the sink that accepted it.
+/// Returns a control failure if the sender is unknown, the mailbox is full or persistence fails.
 pub(crate) async fn message_concierge(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     origin: &Origin,
     args: MessageConcierge,
 ) -> Reply {
-    let sender = sender(shared, origin).ok_or_else(|| {
+    let (workspace, sender) = sender(shared, origin).ok_or_else(|| {
         Envelope::new(
             Code::NotFound,
             "Your workspace isn't recorded, so Concierge couldn't tell who wrote. Put it in your \
              last message instead.",
         )
     })?;
+    let notification = ensemblr_protocol::ConciergeNotification {
+        id: uuid::Uuid::now_v7().to_string(),
+        workspace,
+        session: origin.session(),
+        reason: word(args.reason).to_owned(),
+        message: args.message.clone(),
+    };
     let posted = shared
         .control
         .bridge
@@ -54,9 +44,17 @@ pub(crate) async fn message_concierge(
         )
         .await;
     match posted {
-        Ok(Outcome::Delivered) => Ok(json!({ "status": "delivered" })),
-        Ok(Outcome::Failed(reason)) => Ok(json!({ "status": "failed", "reason": reason })),
-        Err(Refused::NotListening) => Err(nobody()),
+        Ok(Outcome::Delivered) => Ok(json!({ "status": "delivered", "delivered": "concierge" })),
+        Ok(Outcome::Failed(_)) | Err(Refused::NotListening) => {
+            super::super::notifications::persist(shared, &notification).map_err(|error| {
+                tracing::error!(%error, "could not persist Concierge notification");
+                Envelope::new(
+                    Code::Internal,
+                    "Ensemblr could not save the notification. Try again.",
+                )
+            })?;
+            Ok(json!({ "status": "delivered", "delivered": "notification" }))
+        }
         Err(Refused::Full) => Err(Envelope::new(
             Code::DeniedRate,
             format!(
@@ -79,8 +77,9 @@ const fn word(reason: ConciergeReason) -> &'static str {
 }
 
 /// Who `origin` is, as Concierge shows it: its Workspace and Project, and
-/// its Session for a Session's token. `None` when they aren't recorded.
-fn sender(shared: &Shared, origin: &Origin) -> Option<Sender> {
+/// its Session for a Session's token. Returns the resolved Workspace id alongside
+/// the Bridge sender, or `None` when `shared` has no record for `origin`.
+fn sender(shared: &Shared, origin: &Origin) -> Option<(ensemblr_core::WorkspaceId, Sender)> {
     let records = shared.state.records();
     let entry = records.workspaces.get(&origin.workspace?)?;
     let workspace = &entry.workspace;
@@ -89,12 +88,15 @@ fn sender(shared: &Shared, origin: &Origin) -> Option<Sender> {
     let title = session
         .and_then(|session| workspace.sessions.get(&session))
         .and_then(|record| record.name.clone());
-    Some(Sender {
-        workspace_id: workspace.id.to_string(),
-        workspace_name: workspace.name.to_string(),
-        project_id: workspace.project.to_string(),
-        project_name: project.project.name.as_str().to_owned(),
-        session_id: session.map(|session| session.to_string()),
-        session_title: title,
-    })
+    Some((
+        workspace.id,
+        Sender {
+            workspace_id: workspace.id.to_string(),
+            workspace_name: workspace.name.to_string(),
+            project_id: workspace.project.to_string(),
+            project_name: project.project.name.as_str().to_owned(),
+            session_id: session.map(|session| session.to_string()),
+            session_title: title,
+        },
+    ))
 }

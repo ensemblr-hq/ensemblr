@@ -102,7 +102,7 @@ pub(crate) struct Create {
     /// Its Project: a name, an id, or the start of an id.
     pub(crate) project: ProjectRef,
     /// Adopt this branch, or with --duplicate cut a new one from it.
-    #[arg(long, value_name = "BRANCH", conflicts_with_all = ["pr", "issue"])]
+    #[arg(long, value_name = "BRANCH", conflicts_with_all = ["pr", "issue", "linear"])]
     pub(crate) branch: Option<String>,
     /// Cut a new branch from --branch's tip, which it merges back into,
     /// instead of adopting it.
@@ -113,12 +113,16 @@ pub(crate) struct Create {
         long,
         visible_alias = "mr",
         value_name = "NUMBER",
-        conflicts_with = "issue"
+        conflicts_with_all = ["issue", "linear"]
     )]
     pub(crate) pr: Option<u64>,
     /// Cut a branch for a forge issue number or a connected Kaneo issue link.
-    #[arg(long, value_name = "NUMBER|URL")]
+    #[arg(long, value_name = "NUMBER|URL", conflicts_with = "linear")]
     pub(crate) issue: Option<String>,
+    /// Cut a branch for this Linear issue, such as `TSC-419`, found across
+    /// the connected Linear accounts.
+    #[arg(long, value_name = "IDENTIFIER")]
+    pub(crate) linear: Option<String>,
     /// Its Base branch, instead of the source's or the Project's.
     #[arg(long, value_name = "BRANCH")]
     pub(crate) base: Option<String>,
@@ -168,16 +172,21 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
         duplicate,
         pr,
         issue,
+        linear,
         base,
         name,
         prompt,
         json,
     } = arguments;
-    let source = match (branch, pr, issue) {
-        (Some(name), _, _) => SourceRequest::Branch { name, duplicate },
-        (None, Some(number), _) => SourceRequest::PullRequest { number },
-        (None, None, Some(input)) => issue_source::source(client, &input).await?,
-        (None, None, None) => SourceRequest::DefaultBranch,
+    let source = match (branch, pr, issue, linear) {
+        (Some(name), ..) => SourceRequest::Branch { name, duplicate },
+        (None, Some(number), ..) => SourceRequest::PullRequest { number },
+        (None, None, Some(input), _) => issue_source::source(client, &input).await?,
+        (None, None, None, Some(identifier)) => {
+            let (account, issue) = client.resolve_linear_issue(identifier, None).await?;
+            SourceRequest::LinearIssue { account, issue }
+        }
+        (None, None, None, None) => SourceRequest::DefaultBranch,
     };
     let new = NewWorkspace {
         id: None,

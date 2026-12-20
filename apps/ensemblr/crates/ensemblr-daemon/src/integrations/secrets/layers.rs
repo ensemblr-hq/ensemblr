@@ -6,7 +6,8 @@
 //! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is
 //! remembered in the redaction set as it goes into an environment.
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::integrations::SecretScope;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_secrets::Secret;
 
 use crate::integrations::{infisical, local::keys};
@@ -23,6 +24,53 @@ pub(crate) struct Layers {
     pub(crate) rows: Vec<(String, Secret)>,
 }
 
+/// A Secret row's value couldn't be read from the keyring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RowsUnavailable;
+
+/// Puts `workspace`'s stored Secret rows into the redaction set, as a
+/// launch does, but fails when one can't be read: a reader that must not
+/// answer unredacted (an automation run's `list_tabs`) can't use
+/// [`for_process`], which leaves such a value out. A row with no value is
+/// skipped; a Workspace the daemon doesn't know has none.
+///
+/// # Errors
+///
+/// [`RowsUnavailable`] when the keyring fails on any row.
+pub(crate) async fn remember_rows(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<(), RowsUnavailable> {
+    let project = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.project);
+    let Some(project) = project else {
+        return Ok(());
+    };
+    let mut rows = Vec::new();
+    for (scope, name) in rows::names_for(shared, project, workspace) {
+        match shared
+            .integrations
+            .keyring
+            .get(&keys::secret_row(scope, &name))
+            .await
+        {
+            Ok(Some(value)) => rows.push((name, value)),
+            Ok(None) => {}
+            Err(_) => return Err(RowsUnavailable),
+        }
+    }
+    shared
+        .integrations
+        .secrets
+        .redaction
+        .remember(workspace, &rows);
+    Ok(())
+}
+
 /// The layers of a process `workspace` launches now. Never fails: a value
 /// that can't be had is left out, with a notice for Infisical's.
 pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Layers {
@@ -36,8 +84,34 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
         return Layers::default();
     };
     let infisical = infisical::resolve(shared, workspace).await;
+    let rows = read_rows(shared, rows::names_for(shared, project, workspace)).await;
+    let redaction = &shared.integrations.secrets.redaction;
+    redaction.remember(workspace, &infisical);
+    redaction.remember(workspace, &rows);
+    Layers { infisical, rows }
+}
+
+/// The layers of a process of `project` that runs outside any Workspace, an
+/// automation's run: Infisical's link as `worktree_link`, the one in the
+/// checkout's verified settings, which is distrusted as a worktree's is, and
+/// the app's and the Project's Secret rows. Never fails. The values aren't
+/// kept in the Workspaces' redaction set: the run's own redactor carries
+/// them ([`super::project_redactor`]).
+pub(crate) async fn for_project_process(
+    shared: &Shared,
+    project: ProjectId,
+    worktree_link: Option<ensemblr_core::settings::Infisical>,
+) -> Layers {
+    let infisical = infisical::resolve_for_project(shared, project, worktree_link).await;
+    let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
+    Layers { infisical, rows }
+}
+
+/// The values of the Secret rows `names`, in order, leaving out one whose
+/// value is missing or can't be read.
+async fn read_rows(shared: &Shared, names: Vec<(SecretScope, String)>) -> Vec<(String, Secret)> {
     let mut rows = Vec::new();
-    for (scope, name) in rows::names_for(shared, project, workspace) {
+    for (scope, name) in names {
         match shared
             .integrations
             .keyring
@@ -52,8 +126,5 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
             ),
         }
     }
-    let redaction = &shared.integrations.secrets.redaction;
-    redaction.remember(workspace, &infisical);
-    redaction.remember(workspace, &rows);
-    Layers { infisical, rows }
+    rows
 }

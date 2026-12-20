@@ -60,8 +60,26 @@ pub(super) fn find(shared: &Shared, workspace: WorkspaceId) -> Option<Found> {
         let checkout = records.projects.get(&project)?.place.path.clone();
         (project, checkout, entry.place.path.clone())
     };
-    let from_checkout = in_checkout(shared, project, &checkout);
-    let Some(link) = settings::read(&worktree).settings.infisical else {
+    let worktree_link = settings::read(&worktree).settings.infisical;
+    find_in(shared, project, &checkout, worktree_link, Some(workspace))
+}
+
+/// The link a process of `project` running in a worktree gets, whose
+/// `[infisical]` is `worktree_link`: it when it names a project the Project's
+/// `checkout` links or the user linked through Ensemblr, else `checkout`'s.
+/// A Workspace's worktree and an automation's checkout are both such a
+/// worktree, so both are distrusted alike (ADR 0175, 0251). `workspace` is whose
+/// worktree it is, `None` for an automation's, whose refusal is logged on
+/// every run.
+pub(super) fn find_in(
+    shared: &Shared,
+    project: ProjectId,
+    checkout: &Path,
+    worktree_link: Option<Link>,
+    workspace: Option<WorkspaceId>,
+) -> Option<Found> {
+    let from_checkout = in_checkout(shared, project, checkout);
+    let Some(link) = worktree_link else {
         return from_checkout;
     };
     let checkout_names_it = from_checkout
@@ -74,16 +92,26 @@ pub(super) fn find(shared: &Shared, workspace: WorkspaceId) -> Option<Found> {
             origin: LinkOrigin::Committed,
         });
     }
-    if shared
-        .integrations
-        .infisical
-        .first_ignored(workspace, &link.project_id, &site(&link))
-    {
-        tracing::warn!(
-            %workspace,
+    match workspace {
+        Some(workspace)
+            if shared.integrations.infisical.first_ignored(
+                workspace,
+                &link.project_id,
+                &site(&link),
+            ) =>
+        {
+            tracing::warn!(
+                %workspace,
+                project_id = %link.project_id,
+                "ignoring the Workspace's [infisical] link: its project was never linked through Ensemblr"
+            );
+        }
+        Some(_) => {}
+        None => tracing::warn!(
+            %project,
             project_id = %link.project_id,
-            "ignoring the Workspace's [infisical] link: its project was never linked through Ensemblr"
-        );
+            "ignoring the automation checkout's [infisical] link: its project was never linked through Ensemblr"
+        ),
     }
     from_checkout
 }
@@ -337,7 +365,74 @@ pub(super) fn dismiss(shared: &Shared, project: ProjectId) -> Result<Response, F
 
 #[cfg(test)]
 mod tests {
-    use super::{CLI_CONFIG, read_cli_config};
+    use ensemblr_core::settings::Infisical as Link;
+
+    use super::{CLI_CONFIG, approve, find, find_in, read_cli_config};
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+
+    /// Writes a settings file in `folder` linking Infisical's project `project_id`.
+    fn write_link(folder: &std::path::Path, project_id: &str) {
+        std::fs::create_dir_all(folder.join(".ensemblr")).unwrap();
+        std::fs::write(
+            folder.join(".ensemblr/settings.toml"),
+            format!("[infisical]\nproject_id = \"{project_id}\"\nenvironment = \"dev\"\n"),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_checkouts_infisical_block_is_distrusted_like_a_worktrees() {
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let (project, root) = {
+            let records = shared.state.records();
+            let project = records.workspaces[&fixture.workspace].workspace.project;
+            (project, records.projects[&project].place.path.clone())
+        };
+        let checkout = tempfile::tempdir().unwrap();
+        write_link(checkout.path(), "proj-unapproved");
+        write_link(&fixture.worktree, "proj-unapproved");
+
+        assert!(
+            find(shared, fixture.workspace).is_none(),
+            "a worktree's unapproved link is ignored"
+        );
+        assert!(
+            find_in(
+                shared,
+                project,
+                &root,
+                crate::settings::read(checkout.path()).settings.infisical,
+                None
+            )
+            .is_none(),
+            "so is an automation checkout's"
+        );
+
+        let link = Link {
+            project_id: "proj-unapproved".to_owned(),
+            environment: "dev".to_owned(),
+            path: None,
+            recursive: None,
+            site_url: None,
+            project_name: None,
+        };
+        approve(shared, fixture.workspace, &link).unwrap();
+        let approved = find_in(
+            shared,
+            project,
+            &root,
+            crate::settings::read(checkout.path()).settings.infisical,
+            None,
+        );
+
+        assert_eq!(
+            approved.map(|found| found.link.project_id),
+            Some("proj-unapproved".to_owned()),
+            "the user's approval trusts the checkout's link too"
+        );
+        shared.close();
+    }
 
     #[test]
     fn a_cli_config_is_read_from_the_checkout() {

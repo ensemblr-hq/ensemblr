@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::activity::GoalChange;
 use crate::agent::AgentRequest;
+use crate::automation::AutomationRequest;
 use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
@@ -555,6 +556,9 @@ pub enum Request {
     /// `FleetRequest` says which answer each gets. Members send them to each
     /// other over the Fleet as they do on the socket.
     Fleet(FleetRequest),
+    /// A Project's automations (ADR 0250): `AutomationRequest` says which
+    /// answer each gets.
+    Automation(AutomationRequest),
     /// The contents of a folder on this Environment's disk, for the folder
     /// browser (ADR 0193) → `Folder`.
     ListFolder {

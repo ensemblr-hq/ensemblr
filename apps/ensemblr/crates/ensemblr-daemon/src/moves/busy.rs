@@ -72,7 +72,7 @@ fn busy_from(
     let mut labels = BTreeSet::new();
     for job in jobs
         .iter()
-        .filter(|job| job.workspace == workspace && job_live(job))
+        .filter(|job| job.owner.workspace() == Some(workspace) && job_live(job))
     {
         match job.session {
             // A Session's job is part of its turn.
@@ -193,10 +193,29 @@ mod tests {
 
     use super::{SessionFacts, busy_from};
 
+    /// A test id made from `n`.
+    ///
+    /// # Arguments
+    ///
+    /// * `n` - the number the id is made from.
+    ///
+    /// # Returns
+    ///
+    /// The id.
     fn id(n: u128) -> uuid::Uuid {
         uuid::Uuid::from_u128(n)
     }
 
+    /// A terminal of `kind` in `state` for the busy checks.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - what the terminal is.
+    /// * `state` - how it stands.
+    ///
+    /// # Returns
+    ///
+    /// Its info.
     fn terminal(kind: TerminalKind, state: TerminalState) -> TerminalInfo {
         TerminalInfo {
             id: TerminalId::from_uuid(id(40)),
@@ -211,10 +230,21 @@ mod tests {
         }
     }
 
+    /// A queue job of `workspace` in `state`, started by `session` if any.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - the Workspace that owns it.
+    /// * `session` - the Session that queued it, if one did.
+    /// * `state` - how it stands.
+    ///
+    /// # Returns
+    ///
+    /// Its view.
     fn job(workspace: WorkspaceId, session: Option<SessionId>, state: JobState) -> JobView {
         JobView {
             id: ensemblr_core::queue::JobId::from_uuid(id(30)),
-            workspace,
+            owner: ensemblr_core::queue::JobOwner::Workspace { workspace },
             session,
             label: "cargo test".to_owned(),
             command: "cargo test".to_owned(),

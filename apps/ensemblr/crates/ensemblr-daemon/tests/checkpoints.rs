@@ -311,7 +311,10 @@ async fn pruning_keeps_the_newest_200_and_leaves_unknown_ids_alone() {
         git(&worktree, &["update-ref", name, &head]);
     }
 
-    let (_, follow) = first_turn(&world, "go").await;
+    let (_, mut follow) = first_turn(&world, "go").await;
+    follow
+        .until(|view| taken(view).first().copied().flatten().is_some())
+        .await;
 
     let newest = ref_name(world.workspace, taken(&follow.view)[0].unwrap());
     let count = |prefix: &str| {

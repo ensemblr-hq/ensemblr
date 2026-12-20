@@ -7,6 +7,7 @@
 //! row and the pickers.
 
 mod actions;
+mod automations;
 mod environment;
 pub(crate) mod git;
 mod scripts;
@@ -55,9 +56,7 @@ pub(super) fn pane(
 fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) -> AnyView {
     match pane {
         Pane::RepoGit => cx.new(|cx| git::GitPane::new(state, window, cx)).into(),
-        Pane::RepoScripts => cx
-            .new(|cx| scripts::ScriptsPane::new(state, window, cx))
-            .into(),
+        Pane::RepoScripts => scripts_page(state, window, cx),
         Pane::RepoSettingsFile => cx
             .new(|cx| settings_file::SettingsFilePane::new(state, cx))
             .into(),
@@ -68,6 +67,38 @@ fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut A
         _ => cx
             .new(|cx| environment::EnvironmentPane::new(state, window, cx))
             .into(),
+    }
+}
+
+/// The Scripts page: the scripts pane over the Project's Automations
+/// section, which reads the automation checkout, not a Workspace's file.
+fn scripts_page(state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, project) = {
+        let settings = state.read(cx);
+        (settings.app().clone(), settings.project())
+    };
+    let scripts = cx.new(|cx| scripts::ScriptsPane::new(state, window, cx));
+    let automations = cx.new(|cx| automations::AutomationsSection::new(app, project, cx));
+    cx.new(|_| ScriptsPage {
+        scripts,
+        automations,
+    })
+    .into()
+}
+
+/// The Scripts page's two parts, one over the other.
+struct ScriptsPage {
+    scripts: Entity<scripts::ScriptsPane>,
+    automations: Entity<automations::AutomationsSection>,
+}
+
+impl gpui::Render for ScriptsPage {
+    /// The scripts pane, then the Automations section.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl gpui::IntoElement {
+        column(vec![
+            self.scripts.clone().into_any_element(),
+            self.automations.clone().into_any_element(),
+        ])
     }
 }
 

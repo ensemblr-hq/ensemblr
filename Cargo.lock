@@ -2649,11 +2649,13 @@ dependencies = [
 name = "ensemblr-cli"
 version = "0.3.3"
 dependencies = [
+ "chrono",
  "clap",
  "ensemblr-base",
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
+ "ensemblr-fake-harness",
  "ensemblr-protocol",
  "portable-pty",
  "rustix",

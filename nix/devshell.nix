@@ -16,6 +16,7 @@
   cargo-deny,
   cargo-llvm-cov,
   actionlint,
+  curl,
   gh,
   jq,
   just,
@@ -66,6 +67,9 @@ let
     # A real `sshd` and `ssh-keygen` on loopback for `ensemblr daemon pipe`'s
     # tests, and the `ssh` the app runs (ADR 0193).
     openssh
+    # The automation end-to-end test's script calls the Control server with
+    # it, so it never depends on the host's `curl` or `python3`.
+    curl
   ];
 
   # GPUI opens these with dlopen at runtime, so linking alone does not find

@@ -4,17 +4,20 @@
 //! seam (`JobCard::set_detail`).
 
 use ensemblr_client::{JobState, JobView};
-use ensemblr_core::queue::JobId;
+use ensemblr_core::AutomationName;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::super::Chromes;
 use super::super::chat::fixtures;
 use super::super::fixtures::SELECTED;
+use super::super::repo_settings::PROJECT;
 use super::super::surface::{Driver, Surface};
+use super::super::{Chromes, Scene};
 use super::modes::{queue_job, queue_shown};
 use crate::model::agent::job_card::{Detail, History, Outcome, PastRun, Usage};
+use crate::model::workspaces::testing::project_id;
 use crate::state::agent::job_card::JobCard;
 
 /// How long the pointer rests: the card opens, and a tip shows, half a
@@ -138,11 +141,81 @@ fn cancelled() -> Detail {
     }
 }
 
+/// What the daemon says of an automation's job: no worktree, a typical
+/// duration of 1:20 and a last run that passed.
+fn automation_detail() -> Detail {
+    Detail {
+        history: history(80_000, Outcome::Exited(Some(0)), 77_000, 15 * 60_000),
+        usage: Some(Usage {
+            cpu_percent: Some(240.),
+            rss_bytes: 2 << 30,
+            processes: 5,
+        }),
+        ..Detail::default()
+    }
+}
+
 /// The daemon's answer for job `n` arrives.
 fn arrive(d: &mut Driver<'_>, n: u128, detail: Detail) {
     d.in_window("the daemon's detail arrives", move |_, cx| {
         JobCard::of(cx).update(cx, |card, cx| card.set_detail(job_id(n), detail, cx));
     });
+}
+
+/// Job `n` of the scenes' queue as the automation `name` of the concierge
+/// Project started it: it owns no Workspace, so it has no worktree.
+#[expect(clippy::expect_used, reason = "a fixture spells its values right")]
+fn automation_job(n: u128, name: &str, command: &str, state: JobState) -> JobView {
+    JobView {
+        owner: JobOwner::Automation {
+            project: project_id(PROJECT),
+            automation: AutomationName::new(name).expect("a valid automation name"),
+        },
+        ..queue_job(n, SELECTED, name, command, state)
+    }
+}
+
+/// The queue with automations in it: one running for 1:42, one queued
+/// behind it, and a Session's own job queued last.
+fn automation_jobs() -> Vec<JobView> {
+    vec![
+        automation_job(
+            1,
+            "test-sweep",
+            "nix develop -c cargo nextest run --workspace --no-fail-fast",
+            JobState::Running {
+                started_at: fixtures::NOW - 102_000,
+            },
+        ),
+        automation_job(
+            2,
+            "dependency-audit",
+            "nix develop -c cargo deny check advisories licenses bans sources",
+            JobState::Queued { position: 1 },
+        ),
+        queue_job(
+            3,
+            SELECTED,
+            "cargo clippy --all-targets",
+            "cargo clippy --all-targets -- -D warnings",
+            JobState::Queued { position: 2 },
+        ),
+    ]
+}
+
+/// The window with the automations' queue in the sidebar.
+fn automation_build(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    queue_shown(automation_jobs(), chrome, window, cx)
+}
+
+/// The sidebar's queue holding two automations' jobs and a Session's.
+pub(super) fn scenes() -> Vec<Scene> {
+    vec![Scene {
+        name: "queue-automation-panel",
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build: automation_build,
+    }]
 }
 
 /// Every scene that hovers a row of the queue.
@@ -197,6 +270,17 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("compute-job-0-cancel");
             d.wait(REST);
         }),
+        Surface {
+            name: "queue-automation-card",
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: automation_build,
+            act: Some(|d| {
+                d.hover("compute-job-0");
+                d.wait(REST);
+                arrive(d, 1, automation_detail());
+            }),
+        },
         Surface {
             name: "queue-card-narrow",
             sizes: &NARROW,

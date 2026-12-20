@@ -87,6 +87,30 @@ pub(crate) fn redactor(shared: &Shared, workspace: WorkspaceId) -> Redactor {
     Redactor::with(pairs(shared, Some(workspace)))
 }
 
+/// The streaming redactor an automation run starts with: every value its
+/// environment got from `layers`, and each `(name, value)` of `tokens`,
+/// such as the run's live control token, each by name, longest first. A
+/// value under [`SHORTEST`] bytes is skipped, as everywhere else.
+pub(crate) fn project_redactor(
+    shared: &Shared,
+    layers: &super::Layers,
+    tokens: &[(String, Vec<u8>)],
+) -> Redactor {
+    let mut pairs = shared.live_tokens(None);
+    pairs.extend(tokens.iter().cloned());
+    pairs.extend(
+        layers
+            .infisical
+            .iter()
+            .chain(&layers.rows)
+            .map(|(name, value)| (name.clone(), value.as_bytes().to_vec())),
+    );
+    pairs.retain(|(_, value)| value.len() >= SHORTEST);
+    pairs.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+    pairs.dedup_by(|a, b| a.1 == b.1);
+    Redactor::with(pairs)
+}
+
 /// `text` with every value of `workspace` (every Workspace's for `None`)
 /// replaced by `[redacted:NAME]`, and whether anything was.
 pub(crate) fn redact_text(

@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = À traiter : une question
 sidebar-mark-name-needs-password = À traiter : un mot de passe
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = À traiter : un plan à relire
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = À traiter : un agent a laissé un message
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Terminé, non lu
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

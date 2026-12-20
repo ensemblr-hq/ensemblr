@@ -132,7 +132,7 @@ async fn kaneo_account_contract() {
     );
     assert!(fake.requests().iter().any(|r| r == "GET /label/task/issue"));
 }
-/// Verifies API priority values against the independent ADR 0249 table.
+/// Verifies API priority values against the independent ADR 0254 table.
 #[tokio::test]
 async fn priorities_follow_the_common_scale() {
     let fake = fake().await;

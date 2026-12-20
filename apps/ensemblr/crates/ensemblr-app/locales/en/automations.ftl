@@ -1,0 +1,142 @@
+## Every word of a Project's automations (ADR 0250): the section's rows, their refusals and the lines that name an automation elsewhere.
+
+# The Automations section's title.
+automations-title = Automations
+
+# What the section is for, under its title.
+automations-intro = Commands this Project's .ensemblr/settings.toml declares. Each one runs on its interval once you turn it on.
+
+# The Project declares no automation.
+automations-empty = This Project declares no automations.
+
+# The automations are on their way.
+automations-loading = Reading the automations…
+
+# An automation that has no run to show yet.
+automations-never-ran = Hasn't run yet
+
+# An automation's command changed while the section was open. $name is the automation.
+automations-notice-changed = { $name }'s command changed while you were looking. The new command is shown; check it before you turn it on.
+
+# The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
+automations-fetch-error = The Project's automation checkout couldn't be updated: { $reason }
+
+# How often an automation fires. $every is a span such as 15m.
+automations-every = Every { $every }
+
+# How long a run may take before it is stopped. $timeout is a span such as 1h.
+automations-timeout = Stops after { $timeout }
+
+# State chip: the automation is off.
+automations-state-off = Off
+
+# State chip: the automation is on.
+automations-state-on = On
+
+# State chip: the declared command is not the one that was turned on.
+automations-state-changed = Changed
+
+# State chip: the latest run failed.
+automations-state-failing = Failing
+
+# Why a changed automation does not run.
+automations-changed-reason = The command changed since you turned it on. Turn it on again to run it.
+
+# When the next run is due. $span is the time from now, such as 12m.
+automations-next-due = Next run in { $span }
+
+# A run's outcome: waiting in the Compute queue.
+automations-outcome-queued = Queued
+
+# A run's outcome: running now.
+automations-outcome-running = Running
+
+# A run's outcome: it succeeded.
+automations-outcome-succeeded = Succeeded
+
+# A run's outcome: it failed.
+automations-outcome-failed = Failed
+
+# A run's outcome: it ran out of time.
+automations-outcome-timed-out = Timed out
+
+# A run's outcome: it was cancelled.
+automations-outcome-cancelled = Cancelled
+
+# A run's outcome: the checkout couldn't be fetched, so nothing ran.
+automations-outcome-fetch-failed = Fetch failed
+
+# The latest run. $outcome is its outcome, $span how long ago, such as 3h.
+automations-last-run = { $outcome } { $span } ago
+
+# The latest run, with the code its command exited with. $outcome, $span, $code.
+automations-last-run-exit = { $outcome } { $span } ago · exit { $code }
+
+# The switch's label and tooltip. $name is the automation.
+automations-switch = Run { $name } on its interval
+
+# Opens the latest run's log.
+automations-show-log = Show log
+
+# Runs an automation now.
+automations-run-now = Run now
+
+# Run now's tooltip while it can run.
+automations-run-now-go = Run it now
+
+# Run now's tooltip while the automation is off.
+automations-run-now-off = Turn it on first.
+
+# Run now's tooltip while the command changed.
+automations-run-now-changed = Its command changed. Turn it on again first.
+
+# Run now's tooltip while a run holds the Project.
+automations-run-now-busy = A run holds this Project. Wait until it ends.
+
+# The log panel's title. $name is the automation.
+automations-log-title = Latest run of { $name }
+
+# The log is on its way.
+automations-log-loading = Reading the log…
+
+# The run wrote nothing.
+automations-log-empty = The run wrote nothing.
+
+# Only the end of the log is shown.
+automations-log-truncated = The log is cut: only its end is shown.
+
+# Closes the log panel.
+automations-log-close = Close
+
+# What a Session an automation's run started says of its start. $name is the automation.
+automations-started-by = Started by automation { $name }
+
+# What a compute-queue job of an automation is for, in place of a Workspace's name.
+automations-job-place = automation { $project }/{ $automation }
+
+# The title of a compute-queue job of an automation, in place of the label a Workspace job carries.
+automations-job-title = automation { $automation }
+
+# The daemon refused: no such automation. $name.
+automations-failure-unknown = No automation { $name } is declared.
+
+# The daemon refused: the automation checkout isn't ready. $reason.
+automations-failure-no-checkout = The Project's automation checkout isn't ready: { $reason }
+
+# The daemon refused: the command changed since it was shown. $name.
+automations-failure-command-changed = { $name }'s command changed since it was shown.
+
+# The daemon refused: the automation is off. $name.
+automations-failure-off = { $name } is off. Turn it on first.
+
+# The daemon refused: the command changed since it was turned on. $name.
+automations-failure-changed = { $name }'s command changed since you turned it on. Turn it on again.
+
+# The daemon refused: a run holds the Project. $running is the automation that runs.
+automations-failure-busy = A run of { $running } holds this Project. Wait until it ends.
+
+# The daemon refused: no such run.
+automations-failure-unknown-run = That run no longer exists.
+
+# The daemon refused: its store of automations failed.
+automations-failure-store-failed = Ensemblr couldn't read or write the automations' state.

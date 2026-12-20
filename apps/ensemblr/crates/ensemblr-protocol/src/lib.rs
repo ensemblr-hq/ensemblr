@@ -35,6 +35,7 @@
 
 mod activity;
 mod agent;
+mod automation;
 mod blob;
 mod chat_tab;
 mod control;
@@ -72,6 +73,10 @@ pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
     JobDetail, JobHistory, JobState, JobUsage, JobView, PastOutcome, PastRun, PlanAnswer,
 };
+pub use automation::{
+    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
+    AutomationUpdate, AutomationView, LOG_MAX, RunOutcome,
+};
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
 };
@@ -80,9 +85,9 @@ pub use chat_tab::{
     SEARCH_MAX, SavedSummary,
 };
 pub use control::{
-    ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
-    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
-    WorkOnIssue,
+    ConciergeNotification, ConfirmationKind, ControlFailure, ControlRequest, ControlResponse,
+    ControlStatus, ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
+    SettingChange, WorkOnIssue,
 };
 pub use cutover::{
     CutoverApplyProblem, CutoverClaim, CutoverEvidenceProblem, CutoverFailure, CutoverOffer,

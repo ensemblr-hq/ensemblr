@@ -306,7 +306,7 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 23] = [
+const MIGRATIONS: [&str; 25] = [
     LOG_V1,
     LOCAL_V1,
     LOCAL_V2,
@@ -332,6 +332,8 @@ const MIGRATIONS: [&str; 23] = [
     // Phase 27: both forges' repositories and Backlog issues (ADR 0239).
     crate::review::LOCAL_FORGE,
     crate::integrations::local::LOCAL_FORGE,
+    crate::control::notifications::MIGRATION,
+    crate::automation::store::MIGRATION,
     crate::integrations::kaneo::MIGRATION,
 ];
 

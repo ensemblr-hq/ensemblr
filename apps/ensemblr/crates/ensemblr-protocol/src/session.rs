@@ -14,7 +14,9 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TimelineSeq, TurnFailure};
-use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
+use ensemblr_core::{
+    AutomationRef, BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -96,6 +98,11 @@ pub struct SessionSummary {
     /// is Not responding. Absent outside that live status.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unresponsive_since: Option<i64>,
+    /// The automation run that started it, for a root Session an automation
+    /// opened (ADR 0251); `None` for one the user opened and for a
+    /// sub-agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by_automation: Option<AutomationRef>,
 }
 
 /// A Continue at reset armed on a Session.
@@ -165,6 +172,7 @@ impl SessionSummary {
             problem: None,
             continue_at: None,
             unresponsive_since: None,
+            started_by_automation: None,
         }
     }
 
@@ -222,6 +230,10 @@ pub enum SessionState {
 
 /// One change to a Session, for its subscribers. A frame carries a list
 /// of them, in order; consecutive appends to one block arrive merged.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the summary variant is the rare one and boxing it would change every constructor"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionChange {

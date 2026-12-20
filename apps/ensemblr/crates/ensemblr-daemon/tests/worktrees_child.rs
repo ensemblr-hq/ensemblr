@@ -28,7 +28,9 @@ mod terminal_support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use ensemblr_client::{
+    Client, ClientError, Failure, FeedEvent, FileRef, NewWorkspace, SourceRequest, TextRef,
+};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{RepoPath, WorkspaceId};
@@ -36,7 +38,7 @@ use ensemblr_daemon::Daemon;
 use ensemblr_protocol::{NewSession, WorktreeSummary};
 use serde_json::json;
 use support::sessions::World as SessionWorld;
-use support::{Fixture, git};
+use support::{Fixture, git, git_out};
 
 /// A daemon, a client and a Workspace.
 struct World {
@@ -174,6 +176,143 @@ async fn a_childs_diff_lists_its_commit_and_its_uncommitted_file() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
+    let world = world(Fixture::new(), false).await;
+    let (child, folder) = world.cut("feature").await;
+    fs::write(folder.join("child-only.md"), "from the child\n").unwrap();
+    fs::write(folder.join(".gitignore"), "ignored-in-child.txt\n").unwrap();
+    let names = |listing: &ensemblr_protocol::DirListing| -> Vec<String> {
+        listing
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str().to_owned())
+            .collect()
+    };
+
+    let in_child = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await
+        .unwrap();
+    let in_root = world
+        .client
+        .list_directory(world.workspace, None, 0, 500)
+        .await
+        .unwrap();
+    let read = world
+        .client
+        .read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace {
+                    path: path("child-only.md"),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let in_root_ignored = world
+        .client
+        .ignored_paths(world.workspace, vec![path("ignored-in-child.txt")])
+        .await
+        .unwrap();
+
+    assert!(names(&in_child).contains(&"child-only.md".to_owned()));
+    assert!(!names(&in_root).contains(&"child-only.md".to_owned()));
+    assert_eq!(read.text.as_deref(), Some("from the child\n"));
+    assert_eq!(in_root_ignored, []);
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_is_gone_refuses_every_files_request_the_same_way() {
+    let world = world(Fixture::new(), false).await;
+    let (child, _) = world.cut("feature").await;
+    world
+        .client
+        .discard_worktree(world.workspace, child.id)
+        .await
+        .unwrap();
+
+    let listed = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await;
+    let read = world
+        .client
+        .read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace {
+                    path: path("README.md"),
+                },
+            },
+        )
+        .await;
+    let followed = world
+        .client
+        .subscribe_files_in(world.workspace, Some(child.id))
+        .await;
+
+    assert!(matches!(
+        listed,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    assert!(matches!(
+        read,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    assert!(matches!(
+        followed,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_files_feed_hears_of_a_turn_that_ends_in_it_and_the_roots_does_not() {
+    let world = world(Fixture::new(), true).await;
+    let (child, folder) = world.cut("feature").await;
+    let mut in_child = world
+        .client
+        .subscribe_files_in(world.workspace, Some(child.id))
+        .await
+        .unwrap();
+    let mut in_root = world.client.subscribe_files(world.workspace).await.unwrap();
+    fs::write(folder.join("made-in-child.txt"), "new\n").unwrap();
+
+    world
+        .client
+        .open_session(NewSession {
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: Some(ensemblr_core::message::Message::text("hi")),
+            prompt_id: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: Some(child.id),
+        })
+        .await
+        .unwrap();
+
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(20), in_child.next())
+        .await
+        .expect("the child's files feed heard nothing")
+        .unwrap();
+    assert!(matches!(
+        heard,
+        FeedEvent::Changed(()) | FeedEvent::Resubscribed(())
+    ));
+    let root = tokio::time::timeout(std::time::Duration::from_millis(500), in_root.next()).await;
+    assert!(root.is_err(), "the root's files feed moved too: {root:?}");
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_shell_started_in_a_child_runs_there_and_is_gone_after_merge_back() {
     let (fixture, _) = terminal_support::fixture("");
     let world = world(fixture, false).await;
@@ -305,4 +444,46 @@ async fn the_diff_tool_reads_a_child_by_its_id_and_the_merge_tool_names_it() {
     assert!(merged["rootBranch"].as_str().is_some(), "{merged}");
     assert_eq!(merged["filesChanged"], 1);
     world.shutdown().await;
+}
+
+/// The folder of the Workspace's root worktree: the one worktree of the
+/// checkout at `checkout` that is not the checkout itself.
+fn workspace_root_folder(checkout: &Path) -> PathBuf {
+    let own = fs::canonicalize(checkout).unwrap();
+    git_out(checkout, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|folder| fs::canonicalize(folder).is_ok_and(|real| real != own))
+        .expect("the Workspace has a root worktree")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_copies_ignored_files_but_never_writes_into_the_roots_context() {
+    let fixture = Fixture::new();
+    let root = fixture.root.clone();
+    fs::write(root.join(".git/info/exclude"), ".context/\n").unwrap();
+    fs::create_dir_all(root.join(".context")).unwrap();
+    fs::write(root.join(".context/note.txt"), "the checkout's\n").unwrap();
+    fs::write(
+        root.join(".worktreeinclude"),
+        "secret.txt\n.context/note.txt\n",
+    )
+    .unwrap();
+    let world = world(fixture, false).await;
+    let workspace_context = workspace_root_folder(&root).join(".context");
+    fs::create_dir_all(&workspace_context).unwrap();
+    fs::remove_file(workspace_context.join("note.txt")).ok();
+
+    let (_, folder) = world.cut("feature").await;
+
+    assert_eq!(
+        fs::read_to_string(folder.join("secret.txt")).unwrap(),
+        "secret\n"
+    );
+    assert!(
+        !workspace_context.join("note.txt").exists(),
+        "the cut wrote the checkout's note into the root's .context"
+    );
+    world.daemon.shutdown().await;
 }

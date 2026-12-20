@@ -158,6 +158,7 @@ pub(crate) async fn handle(
         request @ (R::LinearScript
         | R::SetUpLinearScript { .. }
         | R::OpenLinearIssue { .. }
+        | R::ResolveLinearIssue { .. }
         | R::LinearSignIn { .. }
         | R::FinishLinearSignIn { .. }
         | R::BindLinearCallback

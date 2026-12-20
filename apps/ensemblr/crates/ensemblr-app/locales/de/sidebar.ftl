@@ -83,6 +83,8 @@ sidebar-mark-name-needs-answer = Wartet auf Sie: eine Frage
 sidebar-mark-name-needs-password = Wartet auf Sie: ein Passwort
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = Wartet auf Sie: ein Plan zum Prüfen
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = Wartet auf Sie: ein Agent hat eine Nachricht hinterlassen
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = Fertig, ungelesen
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

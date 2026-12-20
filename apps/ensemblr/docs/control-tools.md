@@ -40,16 +40,16 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `afkMode` | boolean | no | Start it with AFK on (the Concierge only). |
+| `afkMode` | boolean | no | Start it with AFK on (the Concierge and automation runs only). |
 | `chatTabId` | string | no | An empty chat tab from `spawn_chat_tab` to start it in. |
 | `model` | string | no | The model id, from `list_models`; inherited when left out. |
 | `peer` | boolean | no | Start a peer orchestrator rather than a sub-agent; needs `title`. |
-| `planMode` | boolean | no | Start it in Plan Mode (the Concierge only). |
+| `planMode` | boolean | no | Start it in Plan Mode (the Concierge and automation runs only). |
 | `prompt` | string | yes | What the new conversation is asked to do. |
 | `thinkingLevel` | string | no | A thinking level on the model's own ladder. |
 | `title` | string | no | The chat tab's title. |
 | `wait` | boolean | no | Wait for its first report before answering. |
-| `workspaceId` | string | no | The Workspace to start it in (the Concierge only). |
+| `workspaceId` | string | no | The Workspace to start it in (the Concierge and automation runs only). |
 | `worktree` | string | no | The worktree to start it in (ADR 0206): `"new"`, with `worktreeName`, cuts a Child worktree from the Workspace's HEAD; the id of a live child opens it there. Left out, it opens in your own worktree. Only an Orchestrator (depth 0) may pass it; a sub-agent that does is refused with `denied-scope`. |
 | `worktreeName` | string | no | The new Child worktree's name; with `worktree: "new"` only. |
 
@@ -277,9 +277,10 @@ Creates a Workspace in a Project (`projectId`) and brings it to the front. Give 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `baseBranch` | string | no | The branch to start from; the Project's base when left out. |
+| `baseBranch` | string | no | The branch to start from; the Project's base when left out. Not with `source`. |
 | `name` | string | yes | The Workspace's name in plain words, such as `Fix login redirect`. The branch is derived from the name. |
-| `projectId` | string | yes | The Project, from `list_projects`. |
+| `projectId` | string | no | The Project, from `list_projects`. An automation run leaves it out: it is the run's own Project. |
+| `source` | object | no | Where the Workspace's branch comes from (an automation run's): the Project's base, an existing branch, a pull request, a Linear issue or a forge issue. Left out, it is the Project's base. Not with `baseBranch`. |
 
 ### `ensemblr_set_workspace_status`
 
@@ -397,7 +398,7 @@ Names your Workspace and its branch once. Pass a branch-style `name` of at most 
 | --- | --- | --- | --- |
 | `name` | string | yes | A branch-style name, at most 120 characters. The Workspace's name uses the last segment written as words. |
 | `userRequested` | boolean | no | The user asked for this name, so it replaces one already set. |
-| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge and an automation run, which have none of their own, name one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_set_summary`
 
@@ -498,7 +499,7 @@ Opens your Workspace's review Session over your change, as the Review button doe
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `title` | string | no | The review tab's title. |
-| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge and an automation run, which have none of their own, name one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_linear_list_issues`
 

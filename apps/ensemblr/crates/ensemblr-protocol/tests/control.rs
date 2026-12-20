@@ -74,6 +74,7 @@ fn every_control_request_is_tagged_control() {
 fn every_answer_update_and_code_reads_back() {
     round_trip(&Response::Control(ControlResponse::Subscribed {
         pending: vec![pending()],
+        notifications: Vec::new(),
         work_on_issue: None,
     }));
     round_trip(&Response::Control(ControlResponse::Status {

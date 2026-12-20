@@ -76,8 +76,9 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 25 | The apps update themselves, and Ensemblr 0.2 updates into Ensemblr | TSC-407 | In Review | ADR 0218–0224. Built and reviewed. The Linux and macOS signoffs, the PR and the draft release are next. Folds in TSC-333. |
 | 27 | The forge seam, and pull request status without the wait | to be created | Todo | ADR 0239–0241; work package 1, alone |
 | 28 | GitLab, at parity with GitHub | to be created | Todo | ADR 0242; work packages 2–5 in parallel after 27 |
-| 29 | The Tracker seam, and the Issues view | PS-422 | In Review | ADR 0248, 0250; built: Linear runs on `TrackerAccounts`, the Linear view is the Issues view with an account filter; protocol 77 and 78 |
-| 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0248–0250; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 84, `EVENT_FORMAT` 4, migration 23; hands-on test and signoffs open |
+| 29 | The Tracker seam, and the Issues view | PS-422 | In Review | ADR 0253, 0255; built: Linear runs on `TrackerAccounts`, the Linear view is the Issues view with an account filter; protocol 79 |
+| 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0253–0255; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 79, `EVENT_FORMAT` 4, migration 25; hands-on test and signoffs open |
+| 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
 
 ## Blockers
 
@@ -108,13 +109,21 @@ Found while planning or building, to fix in a later phase. Remove a line when it
   - Merge back, discard and archive hold their locks through the slow folder delete. Measure with the bench, then rename to a trash folder and delete outside the lock.
   - A writer admitted just before a child's teardown (a terminal start, a queued job) can still write after its last snapshot. It needs an "ending" child state checked where writers are admitted.
   - Merge back says the child is gone even when teardown kept its folder.
-- Phase 21, left by its Builders: a child's Changes refreshes on turns and root ref moves, not on a hand edit in the child. The child header's five actions have no overflow menu at the narrowest Agents width. `getSessionBrief` has no worktree block. The `design-taste-frontend` pass was replaced by the GPUI Kit design guides, because the skill builds web pages.
+- Child worktrees, left on 2026-12-20 (ADR 0248): Go to File searches the root even while All files shows a child; it needs a file index per child. A child's pictures and mirrored Markdown images resolve against the root when the daemon is remote.
+- Child worktrees, council round 3 (2026-12-20): the cut's `.context` copy filter compares case-sensitively, so on a case-insensitive APFS volume a copy pattern matching `.Context/` adds files to the root's `.context/` through the link. It never overwrites one.
+- Phase 21, left by its Builders: a child's Changes and its All files refresh on turns and root ref moves, not on a hand edit in the child. The child header's five actions have no overflow menu at the narrowest Agents width. `getSessionBrief` has no worktree block. The `design-taste-frontend` pass was replaced by the GPUI Kit design guides, because the skill builds web pages.
 
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
 - 2026-12-21 · Phases 29 and 30 · built on `psoldunov/kaneo-integration-plan`: the seam and the Issues view, then `ensemblr-oauth`, `ensemblr-kaneo`, the daemon's Kaneo side, agent tools and the app. The live check against `kaneo.almostalways.dev` passed (read-only). Gates were nextest per changed crate, clippy and fmt; the code council ran two rounds and its round 2 blockers were fixed without a third review. `just signoff`, `just linux-signoff` and the hands-on test are open.
+- 2026-12-20 20:30 · Phase 21 (TSC-411), amended · council review of PR #264, three rounds, Claude `opus` and Codex `gpt-6.1-sol` (8 and 7, then 9 and 9, then 9 and 9 out of 10): a child's picture draws on a shared disk, a cut never copies into the root's `.context/`, `IgnoredPaths` keeps no worktree, body comments moved into doc comments (dfc06b54); the `.context` copy test now fails without its filter (9066f32a).
+- 2026-12-20 17:45 · Phase 21 (TSC-411), amended · All files and Changes share one worktree picker, protocol 77 (aa5ddcf4, ADR 0248); a child's `.context` is a link to the root's (30633ea7, ADR 0249); review fixes (0329ffff, 4e36dcf0). `just linux-check` green on BigTasty (11145 tests). `just check` on BigMac: every gate green, 11015 of 11016 tests, the one failure `fleet::tests::silent_sockets_from_one_address_leave_the_handshake_slots_to_the_others` passes alone (a load flake, Fleet code untouched). Scenes `files-worktree-picker` and `changes-worktree-picker` rendered. `just bench` not run.
+
+- 2026-12-20 · Phase 31 (PS-424) · W3: built the engine (interval-only, 30 s tick, catch-up, clock-back, one run per Project), the automation checkout, the store migration (schema 24), the compute queue's `JobOwner`, the run's environment, token and mark, the Project redactor, the `Request::Automation` family, `ensemblr automation …`, `ensemblr workspace create --linear`, the app's automations section and `SessionSummary.started_by_automation`. Security rules 1 to 6 and the end-to-end test named in the phase file have tests. `PROTOCOL_VERSION` stays 78. Not run: `just check`, `just signoff`.
+
+- 2026-12-20 · Phase 31 (PS-424) · wrote ADR 0250 (Project automations) and ADR 0251 (the `automation` Origin), `phase-31-project-automations.md`, the glossary's Automation, Automation run and Automation checkout, and the `[automations.*]` section of the skill's `settings-toml.md`. ADR 0252 (`messageConcierge` without a Concierge) is another builder's. No code yet; not committed, no `just check` run. Protocol goes 76 to 77 with the Origin.
 
 - 2026-12-11 · Phases 27 and 28 (plan) · mapped the GitHub integration file by file and `glab`'s equivalents; wrote phase 27 (forge seam, the login shell's forge variables, faster pull request status) and phase 28 (GitLab through `glab`), ADRs 0239 to 0242, the glossary's Forges section and the user's decisions in `ASSUMPTIONS.md`; docs only, no build run
 

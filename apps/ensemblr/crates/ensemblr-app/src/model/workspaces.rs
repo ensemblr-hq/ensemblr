@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary,
+    WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -20,6 +21,13 @@ pub(crate) struct Store {
     pub(crate) workspaces: BTreeMap<WorkspaceId, WorkspaceSummary>,
     pub(crate) sessions: BTreeMap<SessionId, SessionSummary>,
     pub(crate) harnesses: Vec<HarnessInfo>,
+    /// Each Project's automations, as the daemon last pushed them; a
+    /// Project's list is absent until one of its automations changes.
+    pub(crate) automations: BTreeMap<ProjectId, AutomationList>,
+    /// How many times the subscription started over, across the Stores
+    /// merged here: a view that read something the daemon pushes while it
+    /// was away reads it again when this moves.
+    pub(crate) resubscriptions: u64,
 }
 
 impl Store {
@@ -57,6 +65,16 @@ impl Store {
         self.sessions
             .values()
             .filter(move |session| session.workspace == workspace)
+    }
+
+    /// How many times the subscription started over.
+    pub(crate) const fn resubscriptions(&self) -> u64 {
+        self.resubscriptions
+    }
+
+    /// `project`'s automations, as the daemon last pushed them.
+    pub(crate) fn automations(&self, project: ProjectId) -> Option<&AutomationList> {
+        self.automations.get(&project)
     }
 
     /// Every Harness, as the daemon last probed it.
@@ -143,6 +161,9 @@ pub(crate) enum Changed {
     Structure,
     /// Sessions or Harnesses: the footer and the counts.
     Other,
+    /// One Project's automations: the open Automations section, and
+    /// nothing else.
+    Automations(ProjectId),
 }
 
 impl Store {
@@ -161,6 +182,8 @@ impl Store {
         };
         for (at, store) in stores.iter().enumerate() {
             merged.projects.extend(store.projects.clone());
+            merged.automations.extend(store.automations.clone());
+            merged.resubscriptions += store.resubscriptions;
             merged.workspaces.extend(
                 store
                     .workspaces
@@ -182,7 +205,17 @@ impl Store {
         merged
     }
 
-    /// Holds `everything` instead of what it held.
+    /// Holds `everything` instead of what it held, and forgets every
+    /// Project's pushed automations: a push may have been missed while the
+    /// subscription was down, so the next one must count as new.
+    ///
+    /// # Arguments
+    ///
+    /// * `everything` - What the daemon now says exists.
+    ///
+    /// # Returns
+    ///
+    /// What changed, for the views to redo.
     pub(crate) fn reset(&mut self, everything: Everything) -> Changed {
         let next = Self {
             revision: self.revision,
@@ -202,6 +235,8 @@ impl Store {
                 .map(|session| (session.id, session))
                 .collect(),
             harnesses: everything.harnesses,
+            automations: BTreeMap::new(),
+            resubscriptions: self.resubscriptions,
         };
         if next == *self {
             return Changed::Nothing;
@@ -216,6 +251,14 @@ impl Store {
     /// Folds one event of the summaries subscription in. A dropped
     /// connection changes nothing here: the store keeps what it last knew
     /// until the subscription starts over.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event to fold in.
+    ///
+    /// # Returns
+    ///
+    /// What changed, for the views to redo.
     pub(crate) fn apply(&mut self, event: WorkspacesEvent) -> Changed {
         let changed = match event {
             WorkspacesEvent::ProjectChanged(project) => {
@@ -259,7 +302,7 @@ impl Store {
                     Changed::Other
                 }
             }
-            // The app asks for the Fleet itself; the Store holds none of it.
+            WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
             WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
@@ -267,18 +310,34 @@ impl Store {
                 sessions,
                 harnesses,
             } => {
-                return self.reset(Everything {
+                let changed = self.reset(Everything {
                     projects,
                     workspaces,
                     sessions,
                     harnesses,
                 });
+                self.resubscriptions += 1;
+                if changed == Changed::Nothing {
+                    self.revision += 1;
+                    return Changed::Other;
+                }
+                return changed;
             }
         };
         if changed != Changed::Nothing {
             self.revision += 1;
         }
         changed
+    }
+
+    /// One Project's new automations, kept for the views that show them.
+    fn automations_changed(&mut self, list: AutomationList) -> Changed {
+        let project = list.project;
+        if self.automations.get(&project) == Some(&list) {
+            return Changed::Nothing;
+        }
+        self.automations.insert(project, list);
+        Changed::Automations(project)
     }
 
     /// One Workspace's new summary: in place when only what its row shows
@@ -417,7 +476,9 @@ mod tests {
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 
-    use super::testing::{project, workspace, workspace_id};
+    use ensemblr_client::AutomationList;
+
+    use super::testing::{project, project_id, workspace, workspace_id};
     use super::{Changed, Everything, Store};
 
     fn store() -> Store {
@@ -431,6 +492,64 @@ mod tests {
             ..Everything::default()
         });
         store
+    }
+
+    #[test]
+    fn an_automations_push_is_kept_and_a_repeat_changes_nothing() {
+        let mut store = store();
+        let revision = store.revision();
+        let list = AutomationList {
+            project: project_id(1),
+            automations: Vec::new(),
+            busy: true,
+            fetch_error: None,
+        };
+
+        let first = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
+        let again = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
+
+        assert_eq!(first, Changed::Automations(project_id(1)));
+        assert_eq!(again, Changed::Nothing);
+        assert_eq!(store.automations(project_id(1)), Some(&list));
+        assert_eq!(store.revision(), revision + 1);
+    }
+
+    #[test]
+    fn a_resubscription_forgets_the_pushed_automations() {
+        let mut store = store();
+        store.apply(WorkspacesEvent::AutomationsChanged(AutomationList {
+            project: project_id(1),
+            automations: Vec::new(),
+            busy: false,
+            fetch_error: None,
+        }));
+        store.apply(WorkspacesEvent::Resubscribed {
+            projects: store.projects.values().cloned().collect(),
+            workspaces: store.workspaces.values().cloned().collect(),
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        });
+        assert_eq!(store.automations(project_id(1)), None);
+    }
+
+    #[test]
+    fn a_resubscription_is_counted_even_when_nothing_else_changed() {
+        let mut store = store();
+        let again = Everything {
+            projects: store.projects.values().cloned().collect(),
+            workspaces: store.workspaces.values().cloned().collect(),
+            ..Everything::default()
+        };
+
+        let result = store.apply(WorkspacesEvent::Resubscribed {
+            projects: again.projects,
+            workspaces: again.workspaces,
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        });
+
+        assert_ne!(result, Changed::Nothing);
+        assert_eq!(store.resubscriptions(), 1);
     }
 
     #[test]

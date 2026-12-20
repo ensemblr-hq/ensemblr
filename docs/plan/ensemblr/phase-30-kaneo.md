@@ -2,7 +2,7 @@
 
 - Linear: [PS-423](https://linear.app/soldunov-dev/issue/PS-423), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 29](phase-29-tracker-seam.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md), [phase 24](phase-24-languages.md)
-- ADRs: 0249 and 0248, with 0103, 0104, 0107, 0111, 0113, 0121, 0125, 0148, 0191, 0193, 0212, 0238
+- ADRs: 0254 and 0253, with 0103, 0104, 0107, 0111, 0113, 0121, 0125, 0148, 0191, 0193, 0212, 0238
 - Crates: new `ensemblr-oauth` and `ensemblr-kaneo` (both in `apps/ensemblr/crates/`), then `ensemblr-linear` (imports from the first), `ensemblr-core`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-daemon`, `ensemblr-control`, `ensemblr-policy`, `ensemblr-cli`, `ensemblr-app`, `ensemblr-ui`
 - Kaneo reference: `usekaneo/kaneo` at `961b6695` (v2.53.0), its OpenAPI spec `apps/docs/openapi.json` and its docs in `apps/docs/`. Ensemblr's floor is v2.29.3.
 
@@ -17,18 +17,18 @@ Everything Ensemblr does with Linear works with Kaneo, on Kaneo's cloud and on i
 - the Issues view reads and edits them;
 - `[kaneo] projects` scopes a repository, Setup warns when nothing reaches it, the wizard has one Trackers step, and `ensemblr kaneo` works from the terminal.
 
-Phase 29's seam carries it. This phase writes Kaneo's client, its implementation of the seam and the Kaneo parts of the UI. No new seam method appears; one that is needed stops the work and amends ADR 0248.
+Phase 29's seam carries it. This phase writes Kaneo's client, its implementation of the seam and the Kaneo parts of the UI. No new seam method appears; one that is needed stops the work and amends ADR 0253.
 
 ## Decisions
 
-The user decided these on 2026-12-20, in the grilling session that produced ADR 0248 and 0249:
+The user decided these on 2026-12-20, in the grilling session that produced ADR 0253 and 0254:
 
-1. Full parity with Linear (ADR 0248). The exception is Linear's Work on issue script, which has no Kaneo counterpart.
-2. A Kaneo account is one user of one Kaneo instance, and reaches every Kaneo organization that user belongs to (ADR 0249).
+1. Full parity with Linear (ADR 0253). The exception is Linear's Work on issue script, which has no Kaneo counterpart.
+2. A Kaneo account is one user of one Kaneo instance, and reaches every Kaneo organization that user belongs to (ADR 0254).
 3. Sign-in is an API key or the OAuth 2.1 browser sign-in Kaneo serves for MCP clients. Not the device flow.
 4. The user enters the address they open Kaneo at, with Kaneo's cloud prefilled and an optional API address. https, except `localhost` and loopback.
 5. Ensemblr checks the instance's OpenAPI spec at connect and on every full sync, not its version. The floor is v2.29.3.
-6. Kaneo's columns map onto core's issue states by slug (ADR 0249's table). Close-out moves the issue to its Kaneo project's first final column.
+6. Kaneo's columns map onto core's issue states by slug (ADR 0254's table). Close-out moves the issue to its Kaneo project's first final column.
 7. A repository names Kaneo projects in `[kaneo] projects`, unset meaning every issue the account reaches.
 8. Refresh follows ADR 0238 under Kaneo's 100 requests a minute. No WebSocket.
 9. A Kaneo account can be copied to another Environment, and a browser sign-in for a remote Environment relays through the app's.
@@ -79,7 +79,7 @@ A mechanism only (ADR 0104): accounts, the cache, merging and every rule are the
 - `setup`: `CheckId::Kaneo`, `CheckProblem::KaneoNotConnected` and `KaneoUnreachable { project }`. Warning only, never a block.
 - `config` and `settings`: `kaneo_projects: Vec<KaneoProjectClaim>` from `[kaneo] projects`, each an entry that is a key (case-insensitive) or an id. `team_claims` and `takers` grow a Kaneo arm.
 - `message`: the composer's `ReferenceKind::KaneoIssue`.
-- `KaneoStates`: the slug-to-state map of ADR 0249 (`planned` backlog, `to-do` unstarted, `in-progress` and `in-review` started, `done` completed, `archived` canceled, any other column completed when final and started otherwise), and the directive's targets (`in-progress`, else the first started column by position; `in-review` where the project has it). Pure functions with their tests.
+- `KaneoStates`: the slug-to-state map of ADR 0254 (`planned` backlog, `to-do` unstarted, `in-progress` and `in-review` started, `done` completed, `archived` canceled, any other column completed when final and started otherwise), and the directive's targets (`in-progress`, else the first started column by position; `in-review` where the project has it). Pure functions with their tests.
 - Link parsing in `kaneo_links`: from an instance's web address, `<web>/<organization slug>/task/<KEY-N>[/<title>]` and `<web>/dashboard/workspace/<id>/project/<id>/task/<id>`, ignoring query and fragment. A link whose address matches no connected account stays an `IssueLink` (`Tracker::Other`).
 - Schemas: `[kaneo] projects` in `apps/ensemblr/schemas/settings.schema.json`, new to the copy from 0.2 (ADR 0107, as `git.forge` was in phase 27).
 
@@ -105,7 +105,7 @@ Every new field is `#[serde(default)]`, and every new variant is one an older pe
   - `cache.rs` and `sync.rs`: `kaneo_issues`, `kaneo_metadata` and `tracker_sources` rows `kaneo:<account>`. The full sync lists each claimed Kaneo project in turn, 100 a page, and stops with `KaneoSyncPaused` when the pacer says to, resuming at the next refresh from where it stopped. A delta refresh re-reads the projects whose `pagination.revision` moved.
   - `reads.rs`, `comments.rs`, `assets.rs`, `close_out.rs`, `directive.rs`, `port.rs`: as Linear's, on `KaneoStates`.
   - `problem.rs`.
-- Close-out (ADR 0249): move the Linked issue to its Kaneo project's first final column by position. An issue already in a final column is left alone. No account gives the `KaneoCloseOutSkipped` notice. Ensemblr doesn't ask whether Kaneo's own integration is on.
+- Close-out (ADR 0254): move the Linked issue to its Kaneo project's first final column by position. An issue already in a final column is left alone. No account gives the `KaneoCloseOutSkipped` notice. Ensemblr doesn't ask whether Kaneo's own integration is on.
 - The directive tells the agent to read the issue first, move it to `in-progress` (or the first started column), take it, comment when settled and move it to `in-review` where the project has that column.
 - Seam consumers gain a Kaneo arm only where they match on the enums: `trackers/backlog.rs` (`started()`, takers, `KaneoProjectKeyAmbiguous`), `trackers/seed.rs` (`kaneo_source`, refused when `[kaneo] projects` doesn't take the issue; `link()` to `AttachmentKind::KaneoIssue`), `workspaces/create.rs` (`SourceRequest::KaneoIssue`), `review/merge.rs`'s `closer()`, `setup/checks.rs`, and the CLI's `issues` printer.
 - `integrations/local.rs` and `keyring.rs`: the new tables and key names.
@@ -127,7 +127,7 @@ Every new field is `#[serde(default)]`, and every new variant is one an older pe
 
 ## What each part does
 
-### `EVENT_FORMAT` and rollback (ADR 0249's open item)
+### `EVENT_FORMAT` and rollback (ADR 0254's open item)
 
 `Tracker::Kaneo` is a new variant inside `Source::Issue`, which is synced in the event log (ADR 0113). The daemon's `EVENT_FORMAT` is 3 (`apps/ensemblr/crates/ensemblr-daemon/src/lib.rs:128`). The package that adds the variant:
 
@@ -176,9 +176,9 @@ Either way the decision and the test result go in `ASSUMPTIONS.md`.
 
 ## As built
 
-- **Names.** Step 0 renamed `LinearScope`, `LinearProblem`, `LinearFilter` and `LinearAccountState` to `IssueScope`, `TrackerProblem`, `TrackerFilter` and `TrackerAccountState`. `IntegrationsFailure::Tracker` carries `TrackerProblem`. ADR 0250 amends ADR 0248: shared account fields carry either tracker's id, Linear's scalar wire form stays, and Kaneo selectors are tagged. `IssueAccountId` aliases `TrackerAccountRef`; `ContainerId` and `KaneoProjectClaim` are opaque strings.
-- **Rollback.** An older daemon fails on a Kaneo Workspace event, so `EVENT_FORMAT` is 4. The store's migration 23 adds the Kaneo accounts; the release notes say a daemon older than this release can't reopen the store.
-- **Protocol.** The final `PROTOCOL_VERSION` is 84: 79 the Kaneo contracts, 80 the extended `TrackerProblem`, 81 `IssueDetail.labels`, 82 the two Setup problems, 83 a fix after the first build, 84 `IssueDetail.due_date`.
+- **Names.** Step 0 renamed `LinearScope`, `LinearProblem`, `LinearFilter` and `LinearAccountState` to `IssueScope`, `TrackerProblem`, `TrackerFilter` and `TrackerAccountState`. `IntegrationsFailure::Tracker` carries `TrackerProblem`. ADR 0255 amends ADR 0253: shared account fields carry either tracker's id, Linear's scalar wire form stays, and Kaneo selectors are tagged. `IssueAccountId` aliases `TrackerAccountRef`; `ContainerId` and `KaneoProjectClaim` are opaque strings.
+- **Rollback.** An older daemon fails on a Kaneo Workspace event, so `EVENT_FORMAT` is 4. The store's migration 25 adds the Kaneo accounts; the release notes say a daemon older than this release can't reopen the store.
+- **Protocol.** The final `PROTOCOL_VERSION` is 79, one step above master's 78: the Kaneo contracts, the extended `TrackerProblem`, `IssueDetail.labels`, the two Setup problems and `IssueDetail.due_date` are one version. While the branch was built the number climbed to 84 in six steps; merging master (phases 21 and 31, protocol 78) folded them into 79.
 - **Sign-in.** `KaneoConnect` also carries a defaulted `kind` and `expires_at`, so a copied browser session isn't imported as a non-expiring API key. A cancel, a timeout and a denial each have a notice and share the `PermissionDenied` failure code.
 - **Backlog.** With no repository claim, every reachable project counts; a claim narrows it. Final and archived are read from the cached column's final flag.
 - **Agent tools.** `teamId` stays the numbering-project field of the shared request, and the organization is required on all six tools. `getLinkedIssue` stays Linear-only.
@@ -212,7 +212,7 @@ Then, once, from the root Session: merge the child worktrees back, `just check` 
   - a connect with a key and a connect with a browser sign-in, an instance on a second address, a refused spec, an unreachable instance and an expired token (Reconnect required);
   - the seam suite from phase 29, parameterized by implementation, now running on Kaneo too;
   - a full sync that stops at the pacer and resumes at the next refresh without losing rows, and a delta refresh of only the projects whose revision moved;
-  - `KaneoStates` over every slug in ADR 0249's table, a project with a custom final column, and a project with no `in-review`;
+  - `KaneoStates` over every slug in ADR 0254's table, a project with a custom final column, and a project with no `in-review`;
   - the Backlog with `[kaneo] projects` set, unset, and with a key shared by two projects (ambiguous notice, then pinned by id);
   - a Workspace from a Kaneo issue: the seed, the directive's moves, the Linked issue, and a close-out to the first final column, one already final left alone, and no account giving the notice;
   - the relay for a remote Environment, and Copy sign-in for both kinds, with no credential in logs (a test greps the captured logs);
@@ -251,7 +251,7 @@ Then, once, from the root Session: merge the child worktrees back, `just check` 
 - **A 30-day token with no refresh.** A browser sign-in lapses and needs the user again. The account row shows the expiry date, and Reconnect required is the same state a refused key reaches.
 - **The web address isn't discoverable.** A wrong address still connects, because the API works, but links open in the wrong place and pasted links don't match. The dialog says what the field is for and the account row shows both addresses.
 - **Labels cost calls.** The board list has none, so labels come from two more endpoints per organization. They are fetched on demand for the detail pane and in bulk once per sync, inside the budget.
-- **`TrackerIssue` carries Linear's shapes** (phase 29). A Kaneo field that doesn't fit is an amendment to ADR 0248, not a quiet extra field.
+- **`TrackerIssue` carries Linear's shapes** (phase 29). A Kaneo field that doesn't fit is an amendment to ADR 0253, not a quiet extra field.
 - **The `EVENT_FORMAT` step may block rollback.** If the format moves, a daemon can't roll back past this release. The release notes say so.
 - **Conflicts between packages.** The seam consumers in the daemon are package 2's alone. `locales/*/` is package 5's alone, except `control_calls.ftl`, which package 3 appends to at the end of the file.
 
