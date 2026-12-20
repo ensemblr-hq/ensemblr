@@ -392,8 +392,7 @@ mod tests {
         let said = describe(&AutomationFailure::Off { automation: name }, project);
 
         assert!(
-            said.contains("ensemblr automation enable --project")
-                && said.contains(" -- nightly"),
+            said.contains("ensemblr automation enable --project") && said.contains(" -- nightly"),
             "{said}"
         );
     }

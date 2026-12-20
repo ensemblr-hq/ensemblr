@@ -69,13 +69,13 @@ pub use activity::{
     BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
     SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
 };
-pub use automation::{
-    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationUpdate, AutomationView, LOG_MAX, RunOutcome,
-};
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
     JobDetail, JobHistory, JobState, JobUsage, JobView, PastOutcome, PastRun, PlanAnswer,
+};
+pub use automation::{
+    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
+    AutomationUpdate, AutomationView, LOG_MAX, RunOutcome,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,

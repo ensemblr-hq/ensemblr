@@ -42,8 +42,8 @@ use ensemblr_core::activity::Activity;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AutomationList, AutomationUpdate, ChangeTotals, Dock, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
-    WatchState, WorkspaceDetail, WorkspaceSummary,
+    AutomationList, AutomationUpdate, ChangeTotals, Dock, FileChange, HarnessInfo, ProjectInfo,
+    RequestId, SessionSummary, Update, WatchState, WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::runtime::Handle;
 use tokio::time::Instant;

@@ -74,7 +74,9 @@ fn refusal(rig: &Rig, name: &str) -> String {
 
 /// The text of `value`, which must be a string.
 fn text(value: &Value) -> &str {
-    value.as_str().unwrap_or_else(|| panic!("not a string: {value}"))
+    value
+        .as_str()
+        .unwrap_or_else(|| panic!("not a string: {value}"))
 }
 
 /// The environment `session`'s Bash dump shows, as an endpoint of the control
@@ -113,7 +115,10 @@ async fn endpoint_of(client: &Client, session: SessionId) -> Endpoint {
 async fn a_headless_daemon_runs_the_dispatch_automation_on_its_interval() {
     let rig = Rig::new().await;
     rig.enable().await;
-    assert!(rig.latest().await.is_none(), "nothing runs before it is due");
+    assert!(
+        rig.latest().await.is_none(),
+        "nothing runs before it is due"
+    );
 
     rig.fire_on_the_interval().await;
     let run = rig.wait_ended().await;
@@ -167,7 +172,10 @@ async fn the_run_calls_the_five_ops_and_reads_the_contracts_fields() {
     };
     created("03-create-base");
     assert_eq!(text(&created("04-create-branch")["branch"]), "feature");
-    assert_eq!(text(&created("05-create-pull-request")["branch"]), "pr-head");
+    assert_eq!(
+        text(&created("05-create-pull-request")["branch"]),
+        "pr-head"
+    );
     created("06-create-linear-issue");
     created("07-create-forge-issue");
     assert_eq!(refusal(&rig, "08-create-other-project"), "denied-scope");
@@ -190,9 +198,15 @@ async fn the_run_calls_the_five_ops_and_reads_the_contracts_fields() {
     let first = text(&tab["firstPrompt"]);
     assert!(first.chars().count() <= FIRST_PROMPT_MAX, "{first}");
     assert!(first.contains("[redacted:"), "{first}");
-    assert!(!first.contains(&token[..16]), "a prefix of the token is left");
+    assert!(
+        !first.contains(&token[..16]),
+        "a prefix of the token is left"
+    );
 
-    assert_eq!(refusal(&rig, "12-set-workspace-status"), "denied-permission");
+    assert_eq!(
+        refusal(&rig, "12-set-workspace-status"),
+        "denied-permission"
+    );
     rig.shutdown().await;
 }
 
@@ -263,7 +277,11 @@ async fn the_runs_token_is_refused_after_it_ends() {
         .automation_log(rig.project, Rig::name(), Some(run.id))
         .await
         .unwrap();
-    assert!(log.text.contains("dispatch finished with token"), "{}", log.text);
+    assert!(
+        log.text.contains("dispatch finished with token"),
+        "{}",
+        log.text
+    );
     assert!(log.text.contains("[redacted:"), "{}", log.text);
     assert!(!log.text.contains(&token), "the token is in the log");
     rig.shutdown().await;

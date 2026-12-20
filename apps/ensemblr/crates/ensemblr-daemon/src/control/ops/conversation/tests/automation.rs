@@ -246,7 +246,10 @@ async fn a_workspace_secret_row_only_in_the_store_is_redacted_from_first_prompt_
         .unwrap()
         .to_owned();
     assert_eq!(cut, format!("{}[re", "a".repeat(497)));
-    assert!(!cut.contains('W'), "no prefix of the secret survives: {cut}");
+    assert!(
+        !cut.contains('W'),
+        "no prefix of the secret survives: {cut}"
+    );
     world.close();
 }
 

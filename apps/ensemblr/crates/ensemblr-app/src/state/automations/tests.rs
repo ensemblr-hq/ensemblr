@@ -111,11 +111,16 @@ fn asked(fake: &FakeDaemon, op: &str) -> Vec<Value> {
 
 #[gpui::test]
 fn opening_refreshes_the_automation_checkout_and_shows_its_list(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::Off)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::Off)],
+        false,
+    );
     let answer = listed(&shown);
     let (_runtime, fake, _app, automations) = connected(move |_| answer.clone(), cx);
 
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     assert_eq!(asked(&fake, "refresh").len(), 1);
     automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&shown)));
@@ -134,7 +139,9 @@ fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     automations.update(cx, |this, cx| {
         this.enable(name("nightly"), "just nightly".to_owned(), cx);
@@ -155,7 +162,10 @@ fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::Off)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::Off)],
+        false,
+    );
     let moved = list(
         vec![view("nightly", "just nightly --fast", AutomationState::Off)],
         false,
@@ -170,12 +180,16 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     automations.update(cx, |this, cx| {
         this.enable(name("nightly"), "just nightly".to_owned(), cx);
     });
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.changed().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.changed().is_some())
+    });
 
     assert_eq!(asked(&fake, "list").len(), 1, "the list is read again");
     automations.read_with(cx, |this, _| {
@@ -190,12 +204,20 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_automations_changed_update_refreshes_the_open_list(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        false,
+    );
     let answer = listed(&shown);
     let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
-    let busy = list(vec![view("nightly", "just nightly", AutomationState::On)], true);
+    let busy = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        true,
+    );
     app.update(cx, |app, cx| {
         app.receive(
             Feed::Event(WorkspacesEvent::AutomationsChanged(busy.clone())),
@@ -208,7 +230,10 @@ fn an_automations_changed_update_refreshes_the_open_list(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_refused_run_now_shows_the_daemons_reason_and_reads_the_list_again(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], true);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        true,
+    );
     let (listing, busy) = (
         listed(&shown),
         refusal("busy", &json!({"running": "weekly"})),
@@ -220,22 +245,32 @@ fn a_refused_run_now_shows_the_daemons_reason_and_reads_the_list_again(cx: &mut 
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     automations.update(cx, |this, cx| this.run_now(name("nightly"), cx));
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.failure().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.failure().is_some())
+    });
     wait_until(cx, |_| !asked(&fake, "list").is_empty());
 
     automations.read_with(cx, |this, _| {
         let reason = this.failure().expect("the refusal is kept");
         assert!(reason.contains("weekly"), "{reason}");
-        assert_ne!(reason, crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected));
+        assert_ne!(
+            reason,
+            crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected)
+        );
     });
 }
 
 #[gpui::test]
 fn the_latest_runs_log_is_read_and_its_truncation_kept(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        false,
+    );
     let listing = listed(&shown);
     let run = json!({
         "id": to_json(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1))),
@@ -252,7 +287,9 @@ fn the_latest_runs_log_is_read_and_its_truncation_kept(cx: &mut TestAppContext) 
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
     wait_until(cx, |cx| {
@@ -276,7 +313,10 @@ fn a_section_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut T
 
     automations.read_with(cx, |this, _| {
         assert!(!this.pending());
-        assert!(this.failure().is_some(), "a request that never left isn't dropped silently");
+        assert!(
+            this.failure().is_some(),
+            "a request that never left isn't dropped silently"
+        );
     });
 }
 
@@ -314,7 +354,10 @@ fn with_latest(id: u128) -> AutomationView {
 
 #[gpui::test]
 fn a_persistent_store_failure_is_read_once_and_then_shown_not_retried(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        false,
+    );
     let (listing, broken) = (listed(&shown), refusal("store_failed", &json!({})));
     let (_runtime, fake, _app, automations) = connected(
         move |request| match request["op"].as_str() {
@@ -323,23 +366,34 @@ fn a_persistent_store_failure_is_read_once_and_then_shown_not_retried(cx: &mut T
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
 
     automations.update(cx, |this, cx| this.run_now(name("nightly"), cx));
     wait_until(cx, |_| !asked(&fake, "list").is_empty());
     std::thread::sleep(std::time::Duration::from_millis(300));
     cx.run_until_parked();
 
-    assert_eq!(asked(&fake, "list").len(), 1, "one recovery read, no retry loop");
+    assert_eq!(
+        asked(&fake, "list").len(),
+        1,
+        "one recovery read, no retry loop"
+    );
     automations.read_with(cx, |this, _| assert!(this.failure().is_some()));
 }
 
 #[gpui::test]
 fn a_resubscription_reads_the_open_projects_automations_again(cx: &mut TestAppContext) {
-    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        false,
+    );
     let answer = listed(&shown);
     let (_runtime, fake, app, automations) = connected(move |_| answer.clone(), cx);
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
     assert_eq!(asked(&fake, "list").len(), 0);
 
     app.update(cx, |app, cx| {
@@ -374,9 +428,13 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
         },
         cx,
     );
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
     automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
-    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.log_run.is_some()));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.log_run.is_some())
+    });
 
     ask.store(2, std::sync::atomic::Ordering::SeqCst);
     let next = list(vec![with_latest(2)], false);
@@ -388,7 +446,9 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| {
             this.log_run
-                == Some(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(2)))
+                == Some(ensemblr_core::AutomationRunId::from_uuid(
+                    uuid::Uuid::from_u128(2),
+                ))
         })
     });
 }

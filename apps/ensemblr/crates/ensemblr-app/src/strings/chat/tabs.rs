@@ -87,8 +87,10 @@ pub(crate) fn label(summary: Option<&SessionSummary>) -> &str {
 /// of Harness · model · level · context; a root an automation started
 /// says so first among the facts.
 pub(crate) fn tooltip(summary: &SessionSummary) -> String {
-    let facts = crate::model::automations::started_by(summary)
-        .map_or_else(|| facts_line(summary), |started| format!("{started}\n{}", facts_line(summary)));
+    let facts = crate::model::automations::started_by(summary).map_or_else(
+        || facts_line(summary),
+        |started| format!("{started}\n{}", facts_line(summary)),
+    );
     let Some(said) = crate::model::chat::tabs::said(summary) else {
         return facts;
     };
