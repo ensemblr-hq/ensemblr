@@ -113,6 +113,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-12-20 17:45 · Phase 21 (TSC-411), amended · All files and Changes share one worktree picker, protocol 77 (aa5ddcf4, ADR 0248); a child's `.context` is a link to the root's (30633ea7, ADR 0249); review fixes (0329ffff, 4e36dcf0). `just linux-check` green on BigTasty (11145 tests). `just check` on BigMac: every gate green, 11015 of 11016 tests, the one failure `fleet::tests::silent_sockets_from_one_address_leave_the_handshake_slots_to_the_others` passes alone (a load flake, Fleet code untouched). Scenes `files-worktree-picker` and `changes-worktree-picker` rendered. `just bench` not run.
 - 2026-12-11 · Phases 27 and 28 (plan) · mapped the GitHub integration file by file and `glab`'s equivalents; wrote phase 27 (forge seam, the login shell's forge variables, faster pull request status) and phase 28 (GitLab through `glab`), ADRs 0239 to 0242, the glossary's Forges section and the user's decisions in `ASSUMPTIONS.md`; docs only, no build run
 
 - 2026-11-29 05:45 · Phase 24 (TSC-414) · second layout pass (a7a7cd24): seven layout fixes and eleven shortened strings, English renders byte-identical; council rounds 3 to 5 fixed (5fa47c45, 2fdbe089, 40302d2d, 6f2654e9). `just check` green on macOS at 40302d2d (9,694 tests). Not run: a Linux build, `just bench`, `just mac-signoff`.
