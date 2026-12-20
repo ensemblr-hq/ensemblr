@@ -6,11 +6,12 @@ mod pickers;
 mod strip;
 
 use ensemblr_client::integrations::{IssueDetail, LinearScope};
-use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
+use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, segmented};
 use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -88,6 +89,8 @@ pub(crate) struct IssuesView {
     revealed: u64,
     /// The toolbar's filters, which scroll sideways.
     strip: FilterStrip,
+    /// The account filter's keyboard focus: one Tab stop for its segments.
+    account_focus: RadioFocus,
     _app: Subscription,
 }
 
@@ -120,11 +123,14 @@ impl IssuesView {
     /// issue's actions. None until each of those has drawn. A toast floats
     /// below it.
     pub(crate) fn top_height(&self, width: f32, cx: &App) -> Option<f32> {
-        let open = self.app.read(cx).issues().detail.is_some();
-        let under = if list_shown(width, open) {
+        let model = self.app.read(cx).issues();
+        let open = model.detail.is_some();
+        let under = if !list_shown(width, open) {
+            self.back_top.height()? + self.head_top.height()?
+        } else if model.offers_in_view(|capabilities| capabilities.search) {
             self.search_top.height()?
         } else {
-            self.back_top.height()? + self.head_top.height()?
+            0.
         };
         Some(self.top.height()? + under)
     }
@@ -163,6 +169,7 @@ impl IssuesView {
             list_scroll: UniformListScrollHandle::new(),
             revealed: 0,
             strip: FilterStrip::new(cx),
+            account_focus: RadioFocus::new(cx),
             _app: subscription,
         }
     }
@@ -266,6 +273,7 @@ impl IssuesView {
             .flex_none()
             .px_3()
             .py_2()
+            .debug_selector(|| "issues-search".to_owned())
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.on_escape(window, cx);
             }))
@@ -284,7 +292,7 @@ impl IssuesView {
     ///
     /// The filters sit in a strip that scrolls sideways, so a language whose
     /// filter words run long never pushes the actions off the window.
-    fn toolbar(&self, model: &IssuesModel, compact: bool, cx: &App) -> AnyElement {
+    fn toolbar(&self, model: &IssuesModel, compact: bool, window: &Window, cx: &App) -> AnyElement {
         let app = self.app.clone();
         let reload = self.app.clone();
         let reset_layout = self.layout.clone();
@@ -302,13 +310,21 @@ impl IssuesView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(self.strip.render([
-                self.account_filter(model).into_any_element(),
-                self.team_filter(model).into_any_element(),
-                self.scope_filter(model).into_any_element(),
-                self.state_filter(model).into_any_element(),
-                self.assignee_filter(model).into_any_element(),
-            ]))
+            .child(
+                self.strip.render([
+                    model
+                        .offers_account_filter()
+                        .then(|| self.account_filter(model, window, cx)),
+                    model
+                        .offers_in_view(|capabilities| capabilities.container_filter)
+                        .then(|| self.team_filter(model).into_any_element()),
+                    Some(self.scope_filter(model).into_any_element()),
+                    Some(self.state_filter(model).into_any_element()),
+                    model
+                        .offers_in_view(|capabilities| capabilities.assignee_filter)
+                        .then(|| self.assignee_filter(model).into_any_element()),
+                ]),
+            )
             .child(
                 Button::new("linear-reset")
                     .ghost()
@@ -347,13 +363,42 @@ impl IssuesView {
         }
     }
 
-    fn account_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        pickers::picker(
-            "linear-account-filter",
-            model.account_label().to_owned(),
-            model.account_options(),
-            Some(model.filter.account),
-            self.setter(AppState::set_issues_account),
+    /// The account filter: every account's issues, or one account's, as
+    /// segments of one track. Picking the one chosen writes nothing.
+    ///
+    /// `window` and `cx` are the ones the toolbar draws in.
+    fn account_filter(&self, model: &IssuesModel, window: &Window, cx: &App) -> AnyElement {
+        let (accounts, choices): (Vec<_>, Vec<_>) = model
+            .account_options()
+            .into_iter()
+            .map(|(account, label)| {
+                let choice = Choice {
+                    label: label.into(),
+                    detail: SharedString::default(),
+                    enabled: true,
+                };
+                (account, choice)
+            })
+            .unzip();
+        let chosen = model.account_position();
+        let pick = self.setter(AppState::set_issues_account);
+        segmented(
+            Radios {
+                id: "issues-account-filter",
+                focus: &self.account_focus,
+                chosen: Some(chosen),
+                locked: false,
+            },
+            choices,
+            move |index, _, cx| {
+                if index != chosen
+                    && let Some(account) = accounts.get(index)
+                {
+                    pick(*account, cx);
+                }
+            },
+            window,
+            cx,
         )
     }
 
@@ -422,7 +467,11 @@ impl IssuesView {
             .p_6()
             .text_body()
             .text_color(cx.theme().muted_foreground)
-            .child(div().text_center().child(words::no_match(&model.search)))
+            .child(
+                div()
+                    .text_center()
+                    .child(words::no_match(model.search_text())),
+            )
             .child(
                 Button::new("linear-clear-search")
                     .outline()
@@ -449,10 +498,13 @@ impl IssuesView {
             .child(
                 v_flex()
                     .size_full()
-                    .child({
-                        let row = Self::search_row(search, cx);
-                        self.search_top.measure(row, cx)
-                    })
+                    .when(
+                        model.offers_in_view(|capabilities| capabilities.search),
+                        |column| {
+                            let row = Self::search_row(search, cx);
+                            column.child(self.search_top.measure(row, cx))
+                        },
+                    )
                     .child(div().flex_1().min_h_0().child(self.list(model, cx))),
             )
             .into_any_element()
@@ -466,7 +518,7 @@ impl IssuesView {
             return quiet(words::LOADING.get(), cx);
         }
         if issues.is_empty() {
-            return if model.search.is_empty() {
+            return if model.search_text().is_empty() {
                 quiet(words::EMPTY.get(), cx)
             } else {
                 Self::no_match(model, cx)
@@ -592,7 +644,7 @@ impl Render for IssuesView {
                     .child(failure)
             });
         let top = v_flex()
-            .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
+            .child(self.toolbar(&model, width < SIDE_BY_SIDE, window, cx))
             .children(failure)
             .children(self.notice(&model, cx));
         v_flex()
@@ -666,20 +718,24 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
             row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .child(
-            h_flex().items_center().child(mark).child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_body()
-                    .font_weight(if selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(cx.theme().foreground)
-                    .child(issue.title.clone()),
-            ),
+            h_flex()
+                .items_center()
+                .child(mark)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_body()
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(cx.theme().foreground)
+                        .child(issue.title.clone()),
+                )
+                .child(account_mark(issue, muted)),
         )
         .child(
             h_flex()
@@ -707,6 +763,30 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
         .w_full()
         .px_2()
         .child(tile)
+        .into_any_element()
+}
+
+/// The mark of the account `issue` belongs to, at the row's end: the
+/// tracker's icon, which Linear's accounts draw as Linear's.
+fn account_mark(issue: &TrackerIssue, ink: gpui::Hsla) -> AnyElement {
+    let icon = match issue.key.source() {
+        IssueSource::Linear => Icon::default().path("icons/linear.svg"),
+        IssueSource::Github => {
+            crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Github))
+        }
+        IssueSource::Gitlab => {
+            crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Gitlab))
+        }
+    };
+    div()
+        .id(SharedString::from(format!(
+            "issue-account-mark-{}",
+            issue.identifier
+        )))
+        .flex_none()
+        .pl_2()
+        .text_color(ink)
+        .child(icon.small())
         .into_any_element()
 }
 
@@ -858,5 +938,7 @@ fn description_of(detail: &IssueDetail) -> Option<&str> {
         .filter(|text| !text.trim().is_empty())
 }
 
+#[cfg(test)]
+mod filter_tests;
 #[cfg(test)]
 mod tests;

@@ -100,7 +100,6 @@ integrations-linear-not-connected = Δεν έχει συνδεθεί κανέν�
 # All organizations.
 integrations-linear-all-organizations = Όλοι οι οργανισμοί
 # Organization.
-integrations-linear-organization = Οργανισμός
 # All teams.
 integrations-linear-all-teams = Όλες οι ομάδες
 # Team.

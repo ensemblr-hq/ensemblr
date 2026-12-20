@@ -100,7 +100,6 @@ integrations-linear-not-connected = 接続している Linear アカウントは
 # All organizations.
 integrations-linear-all-organizations = すべての組織
 # Organization.
-integrations-linear-organization = 組織
 # All teams.
 integrations-linear-all-teams = すべてのチーム
 # Team.

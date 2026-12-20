@@ -112,6 +112,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.issues.set_account(account);
+        cx.notify();
         self.refresh_issues(cx);
     }
 

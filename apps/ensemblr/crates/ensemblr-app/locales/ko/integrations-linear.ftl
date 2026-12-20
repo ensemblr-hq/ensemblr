@@ -101,7 +101,6 @@ integrations-linear-not-connected = 연결된 Linear 계정이 없어요.
 # All organizations.
 integrations-linear-all-organizations = 모든 조직
 # Organization.
-integrations-linear-organization = 조직
 # All teams.
 integrations-linear-all-teams = 모든 팀
 # Team.

@@ -104,7 +104,16 @@ impl IssuesView {
                         body.child(self.editor_foot(title, description, cx))
                     }),
             )
-            .child(comments(detail, cx))
+            .when(
+                model.offers(detail.issue.account, |capabilities| capabilities.comments),
+                |pane| {
+                    pane.child(
+                        div()
+                            .debug_selector(|| "issues-comments".to_owned())
+                            .child(comments(detail, cx)),
+                    )
+                },
+            )
             .into_any_element()
     }
 
@@ -229,7 +238,10 @@ impl IssuesView {
             )
             // Until its pictures arrive the Markdown's own row stands for
             // each: a second placeholder would read as a second picture.
-            .when(description.contains("uploads.linear.app"), |body| {
+            .when(
+                description.contains("uploads.linear.app")
+                    && model.offers(detail.issue.account, |capabilities| capabilities.assets),
+                |body| {
                 body.children(model.assets.values().map(|path| {
                     img(ensemblr_ui::bounded_image::source(path.as_path()))
                         .w_full()
@@ -250,26 +262,52 @@ impl IssuesView {
             .account
             .and_then(|account| self.app.read(cx).issues().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
+        let account = detail.issue.account;
+        let model = self.app.read(cx).issues();
+        let state = model.offers(account, |capabilities| capabilities.update_state);
+        let assignee = model.offers(account, |capabilities| capabilities.update_assignee);
+        let priority = model.offers(account, |capabilities| capabilities.update_priority);
+        if !(state || assignee || priority) {
+            return div().into_any_element();
+        }
         let pickers = h_flex()
             .debug_selector(|| "linear-properties".to_owned())
             .flex_wrap()
             .gap_x_6()
             .gap_y_3()
-            .child(labelled(
-                words::STATE.get(),
-                pickers::state(&self.app, detail, metadata),
-                cx,
-            ))
-            .child(labelled(
-                words::ASSIGNEE.get(),
-                pickers::assignee(&self.app, detail, metadata),
-                cx,
-            ))
-            .child(labelled(
-                words::PRIORITY.get(),
-                pickers::priority(&self.app, detail.issue.priority),
-                cx,
-            ));
+            .when(state, |row| {
+                row.child(
+                    div()
+                        .debug_selector(|| "issues-edit-state".to_owned())
+                        .child(labelled(
+                            words::STATE.get(),
+                            pickers::state(&self.app, detail, metadata),
+                            cx,
+                        )),
+                )
+            })
+            .when(assignee, |row| {
+                row.child(
+                    div()
+                        .debug_selector(|| "issues-edit-assignee".to_owned())
+                        .child(labelled(
+                            words::ASSIGNEE.get(),
+                            pickers::assignee(&self.app, detail, metadata),
+                            cx,
+                        )),
+                )
+            })
+            .when(priority, |row| {
+                row.child(
+                    div()
+                        .debug_selector(|| "issues-edit-priority".to_owned())
+                        .child(labelled(
+                            words::PRIORITY.get(),
+                            pickers::priority(&self.app, detail.issue.priority),
+                            cx,
+                        )),
+                )
+            });
         v_flex()
             .pt_3()
             .gap_1()

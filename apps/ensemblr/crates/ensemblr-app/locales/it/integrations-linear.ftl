@@ -101,7 +101,6 @@ integrations-linear-not-connected = Nessun account Linear connesso.
 # All organizations.
 integrations-linear-all-organizations = Tutte le organizzazioni
 # Organization.
-integrations-linear-organization = Organizzazione
 # All teams.
 integrations-linear-all-teams = Tutti i team
 # Team.

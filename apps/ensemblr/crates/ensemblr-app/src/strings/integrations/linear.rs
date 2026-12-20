@@ -176,7 +176,6 @@ pub(crate) const ACCOUNTS_LINE: Msg = msg("integrations-linear-accounts-line");
 pub(crate) const NOT_CONNECTED: Msg = msg("integrations-linear-not-connected");
 
 pub(crate) const ALL_ORGANIZATIONS: Msg = msg("integrations-linear-all-organizations");
-pub(crate) const ORGANIZATION: Msg = msg("integrations-linear-organization");
 pub(crate) const ALL_TEAMS: Msg = msg("integrations-linear-all-teams");
 pub(crate) const TEAM: Msg = msg("integrations-linear-team");
 pub(crate) const ANY_ASSIGNEE: Msg = msg("integrations-linear-any-assignee");

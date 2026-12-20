@@ -101,7 +101,6 @@ integrations-linear-not-connected = Ни один аккаунт Linear не п�
 # All organizations.
 integrations-linear-all-organizations = Все организации
 # Organization.
-integrations-linear-organization = Организация
 # All teams.
 integrations-linear-all-teams = Все команды
 # Team.

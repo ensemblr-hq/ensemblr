@@ -745,3 +745,150 @@ fn an_account_that_must_sign_in_again_loses_its_rows_and_detail_but_keeps_its_fi
     model.set_info(info_of(&[(1, ReconnectRequired)]));
     assert!(!model.any_connected());
 }
+
+/// Two connected accounts, `first` and `second`, each holding `capabilities`.
+///
+/// Returns the model holding them and their ids.
+fn two_accounts(
+    first: ensemblr_core::integrations::IssueCapabilities,
+    second: ensemblr_core::integrations::IssueCapabilities,
+) -> (
+    IssuesModel,
+    ensemblr_core::integrations::IssueAccountId,
+    ensemblr_core::integrations::IssueAccountId,
+) {
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    };
+
+    let held = |n: u128, capabilities| LinearAccountInfo {
+        capabilities,
+        id: ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n)),
+        organization: LinearOrganizationId::new(format!("org-{n}")),
+        organization_name: format!("Org {n}"),
+        url_key: format!("org-{n}"),
+        viewer_id: String::new(),
+        viewer_name: String::new(),
+        state: LinearAccountState::Connected,
+    };
+    let (a, b) = (held(1, first), held(2, second));
+    let ids = (a.id, b.id);
+    let model = IssuesModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            linear: vec![a, b],
+            infisical: Vec::new(),
+        }),
+        ..IssuesModel::default()
+    };
+    (model, ids.0, ids.1)
+}
+
+/// Every capability on.
+fn all_on() -> ensemblr_core::integrations::IssueCapabilities {
+    ensemblr_core::integrations::IssueCapabilities {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    }
+}
+
+/// One test per capability bool: an account with it off doesn't offer it,
+/// one with it on does, and the list of every account offers it while any
+/// account does.
+macro_rules! capability_follows_the_account {
+    ($($name:ident: $field:ident),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            let off = ensemblr_core::integrations::IssueCapabilities {
+                $field: false,
+                ..all_on()
+            };
+            let (model, on_id, off_id) = two_accounts(all_on(), off);
+            let read = |capabilities: &ensemblr_core::integrations::IssueCapabilities| {
+                capabilities.$field
+            };
+            assert!(model.offers(Some(on_id), read));
+            assert!(!model.offers(Some(off_id), read));
+            assert!(model.offers(None, read), "one account offers it");
+
+            let (both_off, _, _) = two_accounts(off, off);
+            assert!(!both_off.offers(None, read), "no account offers it");
+        }
+    )*};
+}
+
+capability_follows_the_account! {
+    the_label_filter_follows_the_account: label_filter,
+    the_assignee_filter_follows_the_account: assignee_filter,
+    the_search_follows_the_account: search,
+    creating_follows_the_account: create,
+    changing_the_state_follows_the_account: update_state,
+    the_container_filter_follows_the_account: container_filter,
+    changing_the_assignee_follows_the_account: update_assignee,
+    changing_the_priority_follows_the_account: update_priority,
+    comments_follow_the_account: comments,
+    assets_follow_the_account: assets,
+}
+
+#[test]
+fn the_account_filter_shows_from_two_accounts() {
+    let (two, _, _) = two_accounts(all_on(), all_on());
+    assert!(two.offers_account_filter());
+    let mut one = two.clone();
+    if let Some(info) = one.info.as_mut() {
+        info.linear.truncate(1);
+    }
+    assert!(!one.offers_account_filter());
+    assert!(!IssuesModel::default().offers_account_filter());
+}
+
+#[test]
+fn choosing_an_account_narrows_the_rows_to_it() {
+    let (mut model, first, second) = two_accounts(all_on(), all_on());
+    let mut mine = issue("ENG-1", "2026-03-01T00:00:00Z");
+    mine.account = Some(first);
+    let mut theirs = issue("ENG-2", "2026-04-01T00:00:00Z");
+    theirs.account = Some(second);
+    model.set_list(vec![mine, theirs], Vec::new());
+    assert_eq!(model.shown().len(), 2, "every account's issues by default");
+
+    model.set_account(Some(second));
+    let identifiers: Vec<_> = model
+        .shown()
+        .iter()
+        .map(|row| row.identifier.clone())
+        .collect();
+    assert_eq!(identifiers, ["ENG-2"]);
+    assert_eq!(model.account_position(), 2);
+    model.set_account(None);
+    assert_eq!(model.shown().len(), 2);
+}
+
+#[test]
+fn an_account_that_cannot_search_or_filter_by_assignee_leaves_those_unapplied() {
+    use super::AssigneeFilter;
+
+    let off = ensemblr_core::integrations::IssueCapabilities {
+        search: false,
+        assignee_filter: false,
+        ..all_on()
+    };
+    let (mut model, _, second) = two_accounts(all_on(), off);
+    let mut row = issue("ENG-1", "2026-03-01T00:00:00Z");
+    row.account = Some(second);
+    model.set_list(vec![row], Vec::new());
+    model.set_account(Some(second));
+    model.set_search("nothing like it");
+    model.assignee = AssigneeFilter::Me;
+    assert_eq!(model.shown().len(), 1, "neither control is there to clear");
+    assert_eq!(model.search_text(), "");
+}

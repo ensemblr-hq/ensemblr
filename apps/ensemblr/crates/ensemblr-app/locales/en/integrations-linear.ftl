@@ -99,7 +99,6 @@ integrations-linear-not-connected = No Linear account is connected.
 # All organizations.
 integrations-linear-all-organizations = All organizations
 # Organization.
-integrations-linear-organization = Organization
 # All teams.
 integrations-linear-all-teams = All teams
 # Team.

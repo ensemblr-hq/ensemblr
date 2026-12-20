@@ -21,7 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::View;
-use crate::model::issues::{IssuesModel, KnownTeam, LinkedIssue, OpenIssue};
+use crate::model::issues::{IssuesModel, IssuesSaved, KnownTeam, LinkedIssue, OpenIssue};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -37,6 +37,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("issues-view", issues_view),
+        scene("issues-view-one-account", issues_view_one_account),
+        scene("issues-view-two-accounts", issues_view_two_accounts),
+        scene("issues-view-account-narrowed", issues_view_account_narrowed),
         scene("issues-editor", issues_editor),
         scene("issues-view-empty-issue", issues_view_empty_issue),
         scene("issues-view-search", issues_view_search),
@@ -254,14 +257,110 @@ fn main_with(
     window: &mut Window,
     cx: &mut App,
 ) -> (AnyView, gpui::Entity<AppState>) {
+    main_saved(model, IssuesSaved::default(), view, chrome, window, cx)
+}
+
+/// `main_with`, the Issues view's filters restored from `saved`, as the
+/// layout file would hold them.
+fn main_saved(
+    model: IssuesModel,
+    saved: IssuesSaved,
+    view: View,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> (AnyView, gpui::Entity<AppState>) {
     let app = cx.new(|_| crowded());
     app.update(cx, |app, cx| {
         app.set_issues_fixture(model, cx);
         app.show(view, cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|layout| layout.issues = saved, cx);
+    });
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     (main.into(), app)
+}
+
+/// What the stand-in second account can do: it has no label or assignee
+/// filter, no priority, comments or creating, as a tracker with less to
+/// offer would.
+const fn stand_in_capabilities() -> ensemblr_core::integrations::IssueCapabilities {
+    ensemblr_core::integrations::IssueCapabilities {
+        label_filter: false,
+        assignee_filter: false,
+        search: true,
+        create: false,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: false,
+        comments: false,
+        assets: true,
+    }
+}
+
+/// `fixture` with both accounts connected, nothing left out, and the
+/// second account the stand-in implementation. `open` is the index of the
+/// issue open in the pane.
+fn two_accounts(open: usize) -> IssuesModel {
+    let mut model = fixture(false);
+    if let Some(info) = model.info.as_mut() {
+        for account in &mut info.linear {
+            account.state = LinearAccountState::Connected;
+        }
+        if let Some(second) = info.linear.get_mut(1) {
+            second.capabilities = stand_in_capabilities();
+        }
+    }
+    model.narrowed.clear();
+    if let (Some(issue), Some(detail)) = (model.issues.get(open), model.detail.as_mut()) {
+        model.open = Some(OpenIssue {
+            account: issue.account,
+            identifier: issue.identifier.clone(),
+        });
+        detail.issue = issue.clone();
+    }
+    model
+}
+
+/// One account: the account filter has nothing to choose, so it is not drawn.
+fn issues_view_one_account(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = two_accounts(0);
+    if let Some(info) = model.info.as_mut() {
+        info.linear.truncate(1);
+    }
+    let kept = model
+        .info
+        .as_ref()
+        .and_then(|info| info.linear.first().map(|a| a.id));
+    model.issues.retain(|issue| issue.account == kept);
+    main_with(model, View::Issues, chrome, window, cx).0
+}
+
+/// Two accounts, every account's issues: the account filter at All, and
+/// each row with its account's mark.
+fn issues_view_two_accounts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_with(two_accounts(0), View::Issues, chrome, window, cx).0
+}
+
+/// Two accounts, the stand-in's alone: its rows, and the controls it can't
+/// serve gone from the toolbar and from its open issue.
+fn issues_view_account_narrowed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = two_accounts(1);
+    let second = model
+        .info
+        .as_ref()
+        .and_then(|info| info.linear.get(1).map(|account| account.id));
+    let saved = IssuesSaved {
+        filter: ensemblr_client::integrations::LinearFilter {
+            account: second,
+            ..ensemblr_client::integrations::LinearFilter::default()
+        },
+        ..IssuesSaved::default()
+    };
+    main_saved(model, saved, View::Issues, chrome, window, cx).0
 }
 
 /// The Issues view with an issue open, in `chrome`, in `window` through

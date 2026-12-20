@@ -100,7 +100,6 @@ integrations-linear-not-connected = 尚未連線至任何 Linear 帳號。
 # All organizations.
 integrations-linear-all-organizations = 所有組織
 # Organization.
-integrations-linear-organization = 組織
 # All teams.
 integrations-linear-all-teams = 所有團隊
 # Team.

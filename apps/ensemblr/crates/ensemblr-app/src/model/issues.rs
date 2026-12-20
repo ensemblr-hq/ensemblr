@@ -11,7 +11,7 @@ use ensemblr_client::integrations::{
     LinearFilter, LinearScope,
 };
 use ensemblr_core::integrations::{
-    ContainerId, IssueAccountId, IssueState, Person, TrackerIssue, TrackerKey,
+    ContainerId, IssueAccountId, IssueCapabilities, IssueState, Person, TrackerIssue, TrackerKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -541,6 +541,67 @@ impl IssuesModel {
             .collect()
     }
 
+    /// Whether the account filter shows: it has two accounts to choose
+    /// between, and with one it would only repeat the title.
+    pub(crate) fn offers_account_filter(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| info.linear.len() > 1)
+    }
+
+    /// Where the account filter stands in [`Self::account_options`].
+    pub(crate) fn account_position(&self) -> usize {
+        self.account_options()
+            .iter()
+            .position(|(account, _)| *account == self.filter.account)
+            .unwrap_or(0)
+    }
+
+    /// Whether `account` can do what `capability` reads off its
+    /// [`IssueCapabilities`]. No account meant, the list of every account:
+    /// whether any account can. An account that isn't known yet is taken
+    /// to, as [`Self::allows`] takes it to be allowed.
+    ///
+    /// # Arguments
+    ///
+    /// * `account` - The account whose rows the control is for, or none for every account's.
+    /// * `capability` - Reads one bool off the account's capabilities.
+    pub(crate) fn offers(
+        &self,
+        account: Option<IssueAccountId>,
+        capability: fn(&IssueCapabilities) -> bool,
+    ) -> bool {
+        let Some(info) = &self.info else {
+            return true;
+        };
+        match account {
+            Some(wanted) => info
+                .linear
+                .iter()
+                .find(|held| held.id == wanted)
+                .is_none_or(|held| capability(&held.capabilities)),
+            None => {
+                info.linear.is_empty()
+                    || info
+                        .linear
+                        .iter()
+                        .any(|held| capability(&held.capabilities))
+            }
+        }
+    }
+
+    /// [`Self::offers`] for the list the account filter shows now.
+    pub(crate) fn offers_in_view(&self, capability: fn(&IssueCapabilities) -> bool) -> bool {
+        self.offers(self.filter.account, capability)
+    }
+
+    /// What the search box holds, while the list's accounts can search.
+    pub(crate) fn search_text(&self) -> &str {
+        if self.offers_in_view(|capabilities| capabilities.search) {
+            &self.search
+        } else {
+            ""
+        }
+    }
+
     /// Picks the organization filter; the team filter starts again.
     pub(crate) fn set_account(&mut self, account: Option<IssueAccountId>) {
         self.filter.account = account;
@@ -553,19 +614,6 @@ impl IssuesModel {
         self.found = None;
         self.searching = false;
         self.search_request = self.search_request.wrapping_add(1);
-    }
-
-    /// The organization filter's compact label.
-    pub(crate) fn account_label(&self) -> &str {
-        let Some(selected) = self.filter.account else {
-            return words::ALL_ORGANIZATIONS.get();
-        };
-        self.info
-            .as_ref()
-            .and_then(|info| info.linear.iter().find(|account| account.id == selected))
-            .map_or(words::ORGANIZATION.get(), |account| {
-                account.organization_name.as_str()
-            })
     }
 
     /// The team filter's choices: every team of the chosen organization (or
@@ -670,7 +718,7 @@ impl IssuesModel {
     fn hits(&self) -> &[TrackerIssue] {
         self.found
             .as_ref()
-            .filter(|found| found.query == self.search)
+            .filter(|found| !self.search_text().is_empty() && found.query == self.search)
             .map(|found| found.issues.as_slice())
             .unwrap_or_default()
     }
@@ -718,16 +766,25 @@ impl IssuesModel {
     /// for them.
     fn filtered_rows<'a>(&self, merged: &[&'a TrackerIssue]) -> Vec<&'a TrackerIssue> {
         let hits: HashSet<&TrackerKey> = self.hits().iter().map(|hit| &hit.key).collect();
+        let search = self.search_text();
+        let assignee = if self.offers_in_view(|capabilities| capabilities.assignee_filter) {
+            self.assignee
+        } else {
+            AssigneeFilter::All
+        };
         merged
             .iter()
             .copied()
             .filter(|issue| {
-                self.search.is_empty()
-                    || hits.contains(&issue.key)
-                    || matches_search(&self.search, issue)
+                search.is_empty() || hits.contains(&issue.key) || matches_search(search, issue)
+            })
+            .filter(|issue| {
+                self.filter
+                    .account
+                    .is_none_or(|account| issue.account == Some(account))
             })
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
-            .filter(|issue| match self.assignee {
+            .filter(|issue| match assignee {
                 AssigneeFilter::All => true,
                 AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
                     issue.account.is_some_and(|id| {
