@@ -121,6 +121,15 @@ fn commit(folder: &std::path::Path, file: &str, text: &str) {
     git(folder, &["commit", "--quiet", "--message", file]);
 }
 
+/// Makes the child's `.context` a real folder holding `report.md`, as a
+/// child cut before ADR 0249 has it.
+fn old_style_context(folder: &std::path::Path) {
+    let context = folder.join(".context");
+    let _link = fs::remove_file(&context);
+    fs::create_dir_all(&context).unwrap();
+    fs::write(context.join("report.md"), "findings\n").unwrap();
+}
+
 fn refusal(result: Result<Response, Failure>) -> MergeRefusal {
     match result {
         Err(Failure::MergeRefused { refusal }) => refusal,
@@ -506,8 +515,7 @@ async fn merging_back_moves_the_childs_context_under_the_roots() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
 
     world.merge(summary.id).await.unwrap();
 
@@ -679,8 +687,7 @@ async fn a_context_that_cannot_move_keeps_the_child_folder_after_a_merge() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
     // A real I/O failure, not a link: the folder can't be written to.
     let parent = world.root.join(".context/worktrees");
     fs::create_dir_all(&parent).unwrap();
@@ -697,8 +704,7 @@ async fn a_linked_root_context_is_never_written_through() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
     let outside = world.fixture.root.join("outside");
     fs::create_dir_all(&outside).unwrap();
     let context = world.root.join(".context");
@@ -843,8 +849,7 @@ async fn a_context_never_lands_on_a_name_something_occupies() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
     let parent = world.root.join(".context/worktrees");
     let (first, second) = (
         parent.join("feature"),
@@ -873,8 +878,7 @@ async fn a_linked_root_context_gets_the_childs_context_in_the_archive_folder() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
     let outside = world.fixture.root.join("outside");
     fs::create_dir_all(&outside).unwrap();
     let context = world.root.join(".context");
@@ -904,8 +908,7 @@ async fn an_occupied_archive_fallback_name_is_left_alone() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
-    fs::create_dir_all(folder.join(".context")).unwrap();
-    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    old_style_context(&folder);
     let outside = world.fixture.root.join("outside");
     fs::create_dir_all(&outside).unwrap();
     let context = world.root.join(".context");
@@ -933,4 +936,56 @@ async fn an_occupied_archive_fallback_name_is_left_alone() {
         .join(format!("{workspace}--feature-{}", summary.id))
         .join(".context/report.md");
     assert_eq!(fs::read_to_string(landed).unwrap(), "findings\n");
+}
+
+#[tokio::test]
+async fn a_cut_links_the_childs_context_to_the_roots_and_git_ignores_the_link() {
+    let world = world().await;
+    let (_, folder) = world.cut("feature").await;
+
+    let link = folder.join(".context");
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        fs::canonicalize(&world.root).unwrap().join(".context")
+    );
+    fs::write(link.join("notes.md"), "from the child\n").unwrap();
+    assert_eq!(
+        fs::read_to_string(world.root.join(".context/notes.md")).unwrap(),
+        "from the child\n"
+    );
+    assert_eq!(git_out(&folder, &["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn merging_back_with_a_context_link_keeps_the_roots_context_files() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+
+    world.merge(summary.id).await.unwrap();
+
+    assert!(!folder.exists());
+    assert_eq!(
+        fs::read_to_string(world.root.join(".context/report.md")).unwrap(),
+        "findings\n"
+    );
+    assert!(!world.root.join(".context/worktrees/feature").exists());
+}
+
+#[tokio::test]
+async fn discarding_with_a_context_link_keeps_the_roots_context_files() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    fs::write(folder.join("loose.txt"), "unsaved\n").unwrap();
+
+    world.discard(summary.id).await.unwrap();
+
+    assert!(!folder.exists());
+    assert_eq!(
+        fs::read_to_string(world.root.join(".context/report.md")).unwrap(),
+        "findings\n"
+    );
 }

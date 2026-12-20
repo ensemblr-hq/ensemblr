@@ -130,3 +130,46 @@ async fn a_child_writes_the_roots_context_and_is_refused_the_root_even_through_a
     assert!(!asked_or_refused, "{:?}", follow.kinds());
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_writes_through_its_own_context_link_without_asking() {
+    let mut config = fake(50.0);
+    let mut scripts = (*config.scripts).clone();
+    scripts.insert("write-link".to_owned(), writes(".context/notes.md"));
+    config.scripts = std::sync::Arc::new(scripts);
+    let world = World::new(config, None).await;
+    let root = root(&world).await;
+    let cut = world
+        .client
+        .cut_worktree(world.workspace, "feature".to_owned())
+        .await
+        .unwrap();
+    let child = cut.summary.path.clone().unwrap();
+    assert_eq!(
+        fs::canonicalize(child.join(".context")).unwrap(),
+        fs::canonicalize(root.join(".context")).unwrap()
+    );
+
+    let session = open(&world, cut.summary.id, "write-link").await;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| {
+            view.entries.iter().any(|entry| {
+                matches!(
+                    entry.kind,
+                    EntryKind::ToolResult { .. }
+                        | EntryKind::ToolRefused { .. }
+                        | EntryKind::ApprovalRequested { .. }
+                )
+            })
+        })
+        .await;
+    let asked_or_refused = follow.kinds().into_iter().any(|kind| {
+        matches!(
+            kind,
+            EntryKind::ToolRefused { .. } | EntryKind::ApprovalRequested { .. }
+        )
+    });
+    assert!(!asked_or_refused, "{:?}", follow.kinds());
+    world.shutdown().await;
+}

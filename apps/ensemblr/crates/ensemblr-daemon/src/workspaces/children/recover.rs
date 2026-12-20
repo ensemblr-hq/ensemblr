@@ -23,6 +23,7 @@ use crate::workspaces;
 
 /// Runs once the daemon's state is open, in the background.
 pub(crate) fn recover(shared: &Arc<Shared>) {
+    trust_links(shared);
     let with_children: Vec<WorkspaceId> = shared
         .state
         .records()
@@ -42,6 +43,31 @@ pub(crate) fn recover(shared: &Arc<Shared>) {
         }
     });
     shared.state.keep_task(task.abort_handle());
+}
+
+/// Remembers the `.context` link of every live child before anything runs
+/// in one.
+fn trust_links(shared: &Shared) {
+    let live: Vec<(WorkspaceId, WorktreeId)> = shared
+        .state
+        .records()
+        .workspaces
+        .iter()
+        .flat_map(|(id, entry)| {
+            entry
+                .workspace
+                .children
+                .values()
+                .filter(|child| child.state == WorktreeState::Live)
+                .map(|child| (*id, child.id))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (workspace, worktree) in live {
+        if let Ok(located) = locate(shared, workspace, worktree) {
+            super::context_link::trust(&located.root, &located.folder);
+        }
+    }
 }
 
 async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
