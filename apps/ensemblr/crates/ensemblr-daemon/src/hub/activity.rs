@@ -44,7 +44,8 @@ impl State {
 
     /// Folds `workspace`'s Activity again: its open Sessions, then each of
     /// its terminals waiting at a password prompt, as Needs you (phase 9).
-    /// Its summary is dirty for every summaries subscriber if it changed.
+    /// An unread notification keeps its Needs you mark until opened. Its summary
+    /// is dirty for every summaries subscriber if the folded Activity changed.
     pub(super) fn refold(&mut self, workspace: WorkspaceId) {
         let Some(facts) = self.workspaces.get_mut(&workspace) else {
             return;
@@ -75,7 +76,17 @@ impl State {
                 unread: false,
                 last_line: prompt,
             });
-        let activity = fold(sessions.chain(prompts));
+        let notifications = facts
+            .notification
+            .as_deref()
+            .map(|message| SessionActivity {
+                mark: Mark::NeedsYou {
+                    why: NeedsYou::Notification,
+                },
+                unread: true,
+                last_line: message,
+            });
+        let activity = fold(sessions.chain(prompts).chain(notifications));
         if facts.activity == activity {
             return;
         }

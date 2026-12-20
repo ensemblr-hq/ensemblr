@@ -6,7 +6,8 @@
 //!
 //! A Concierge is *listening* while a poll is open, and for
 //! [`GRACE_MS`] after one ends, since its next poll is on its way. A
-//! message posted while nobody listens is refused and kept nowhere. Once
+//! message posted while nobody listens is refused by this mailbox; the daemon
+//! persists a notification instead (ADR 0252). Once
 //! posted it waits, [`PENDING_MAX`] at most including handed-over but
 //! unacknowledged messages. A poll receives at most [`TAKE_MAX`], oldest
 //! first; an unacknowledged batch is redelivered before new pending messages.
@@ -47,7 +48,7 @@ pub enum Outcome {
 /// Why a message wasn't posted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
-    /// No Concierge is listening: `not-found`, and nothing is kept.
+    /// No Concierge is listening; the daemon persists a fallback notification (ADR 0252).
     NotListening,
     /// [`PENDING_MAX`] messages wait already: `denied-rate`.
     Full,

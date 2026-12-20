@@ -15,6 +15,7 @@ use ensemblr_core::attachment::Attachment;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{SessionId, ThinkingLevel};
@@ -46,6 +47,12 @@ pub(crate) enum SessionCommand {
         /// The first message.
         #[arg(short = 'm', long = "message", value_name = "TEXT")]
         message: Option<String>,
+        /// Open the Session in AFK mode, before its first turn.
+        #[arg(long, conflicts_with = "plan")]
+        afk: bool,
+        /// Open the Session in Plan Mode, before its first turn.
+        #[arg(long)]
+        plan: bool,
         /// Print the Session as JSON.
         #[arg(long)]
         json: bool,
@@ -142,6 +149,8 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
             model,
             thinking,
             message,
+            afk,
+            plan,
             json,
         } => {
             let new = NewSession {
@@ -151,7 +160,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 model,
                 thinking,
                 prompt: message.map(Message::text),
-                modes: None,
+                modes: (afk || plan).then_some(SessionModes { plan, afk }),
                 linked: Vec::new(),
                 worktree: None,
             };

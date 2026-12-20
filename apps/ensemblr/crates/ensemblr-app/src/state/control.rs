@@ -203,11 +203,20 @@ impl Confirmations {
     fn receive_from(&mut self, source: Source, event: ControlEvent, cx: &mut Context<'_, Self>) {
         let held = match event {
             ControlEvent::Confirmations(pending) | ControlEvent::Resubscribed(pending) => pending,
-            ControlEvent::Disconnected => Vec::new(),
+            ControlEvent::Disconnected => {
+                if source.is_some() {
+                    self.show_notifications(source, Vec::new(), cx);
+                }
+                Vec::new()
+            }
             ControlEvent::WorkOnIssue(update) => {
                 if source.is_none() {
                     cx.emit(update);
                 }
+                return;
+            }
+            ControlEvent::Notifications(all) => {
+                self.show_notifications(source, all, cx);
                 return;
             }
             ControlEvent::Focus { workspace, target } => {
@@ -234,6 +243,27 @@ impl Confirmations {
             self.pending = pending;
             cx.notify();
         }
+    }
+
+    /// Hands `source`'s daemon's whole unread notification list to the
+    /// app's state: initial, after every change, and on reconnect. Another
+    /// Environment's list is dropped when its feed ends, since a daemon the
+    /// app can't reach can't be asked to clear anything; this computer's stays
+    /// until its next list.
+    fn show_notifications(
+        &mut self,
+        source: Source,
+        all: Vec<ensemblr_client::ConciergeNotification>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(app) = self.app.clone() else {
+            return;
+        };
+        let all: Vec<_> = all
+            .into_iter()
+            .map(|wire| crate::model::notifications::Notification::from_wire(source, wire))
+            .collect();
+        app.update(cx, |app, cx| app.notifications_reset(source, all, cx));
     }
 
     /// The client of the daemon that holds `confirmation`.
@@ -322,15 +352,19 @@ async fn subscribe(client: &Client) -> Option<ControlFeed> {
     }
 }
 
-/// Hands on every event: the confirmations waiting at the start, then each
+/// Hands on every event: the unread notifications and the confirmations
+/// waiting at the start, then each
 /// change and focus request.
 async fn pump(client: &Client, sender: &UnboundedSender<ControlEvent>) {
     let Some(mut feed) = subscribe(client).await else {
         return;
     };
     if sender
-        .send(ControlEvent::Confirmations(feed.pending().to_vec()))
+        .send(ControlEvent::Notifications(feed.notifications().to_vec()))
         .is_err()
+        || sender
+            .send(ControlEvent::Confirmations(feed.pending().to_vec()))
+            .is_err()
     {
         return;
     }
@@ -500,17 +534,19 @@ mod tests {
             // Long enough for the first subscribe to fail and sleep.
             tokio::time::sleep(Duration::from_millis(200)).await;
             commands.send(()).expect("the daemon thread listens");
+            let notifications = events.recv().await;
             let event = events.recv().await;
             pump.abort();
-            (event, commands)
+            (notifications, event, commands)
         };
-        let (event, commands) = tokio::time::timeout(Duration::from_secs(20), run)
+        let (notifications, event, commands) = tokio::time::timeout(Duration::from_secs(20), run)
             .await
             .expect("the pump subscribes again in time");
         drop(commands);
         daemon.join().expect("the daemon thread ends");
         let _removed = std::fs::remove_file(&path);
 
+        assert_eq!(notifications, Some(ControlEvent::Notifications(Vec::new())));
         assert_eq!(event, Some(ControlEvent::Confirmations(Vec::new())));
     }
 }

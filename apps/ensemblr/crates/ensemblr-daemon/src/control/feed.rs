@@ -68,15 +68,18 @@ struct Follower {
 
 impl Follower {
     /// Sends `update` after whatever waits before it. Whether the app is
-    /// still there.
+    /// still there. Pending notification snapshots coalesce to preserve the newest unread state.
     fn push(&mut self, update: ControlUpdate) -> bool {
+        if matches!(&update, ControlUpdate::Notifications { .. }) {
+            self.backlog
+                .retain(|held| !matches!(held, ControlUpdate::Notifications { .. }));
+        }
         if let ControlUpdate::ConfirmationResolved { confirmation } = &update
             && let Some(at) = self.backlog.iter().position(|held| {
                 matches!(held, ControlUpdate::ConfirmationPending { confirmation: pending }
                     if pending.id == *confirmation)
             })
         {
-            // It never went out, so neither need its end.
             self.backlog.remove(at);
             return self.drain();
         }
@@ -85,6 +88,11 @@ impl Follower {
                 .backlog
                 .iter()
                 .position(|held| matches!(held, ControlUpdate::Focus { .. }))
+                .or_else(|| {
+                    self.backlog
+                        .iter()
+                        .position(|held| !matches!(held, ControlUpdate::Notifications { .. }))
+                })
                 .unwrap_or(0);
             self.backlog.remove(oldest);
         }
@@ -109,8 +117,16 @@ impl Follower {
 }
 
 /// Registers `subscriber` with `shared` and returns the pending confirmations.
-/// Only a `local` subscriber receives a held Linear update.
-pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber, local: bool) -> Response {
+/// Only a `local` subscriber receives a held Linear update. The result includes every
+/// unread notification; returns an internal failure when the local store cannot be read.
+pub(crate) fn subscribe(
+    shared: &Arc<Shared>,
+    subscriber: Subscriber,
+    local: bool,
+) -> Result<Response, Failure> {
+    let _serial = lock(&shared.control.notifications);
+    let notifications = super::notifications::unread(shared)
+        .map_err(|error| super::notifications::failed(&error))?;
     let mut inner = lock(&shared.control.policy.feed.inner);
     let pending = inner
         .waiting
@@ -131,10 +147,11 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber, local: boo
     } else {
         None
     };
-    Response::Control(ControlResponse::Subscribed {
+    Ok(Response::Control(ControlResponse::Subscribed {
         pending,
+        notifications,
         work_on_issue,
-    })
+    }))
 }
 
 /// Ends a control subscription. Whether `subscription` was one.
@@ -266,7 +283,7 @@ pub(crate) fn pending(shared: &Shared) -> Vec<PendingConfirmation> {
 /// Sends `update` to eligible followers of `shared` and returns whether any
 /// accepted it. Linear updates go only to local followers and are held if
 /// no local follower accepts them.
-fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
+pub(super) fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
     let mut inner = lock(&shared.control.policy.feed.inner);
     let linear = matches!(update, ControlUpdate::WorkOnIssue { .. });
     let mut followed = false;
@@ -428,6 +445,7 @@ mod tests {
     }
 
     /// Checks that a Fleet app still receives focus and confirmation updates.
+    /// Verifies a Fleet subscriber gets pending confirmations and can answer them.
     #[tokio::test]
     async fn a_fleet_app_sees_what_waits_and_the_answer_reaches_the_call() {
         let temp = tempfile::tempdir().unwrap();
@@ -442,7 +460,7 @@ mod tests {
         let first = raise(&shared, pending(1));
         let Response::Control(ControlResponse::Subscribed {
             pending: before, ..
-        }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox), false)
+        }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox), false).unwrap()
         else {
             panic!("subscribed");
         };

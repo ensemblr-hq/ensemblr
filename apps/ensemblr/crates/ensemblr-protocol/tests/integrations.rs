@@ -200,6 +200,7 @@ fn work_on_issue_control_events_round_trip() {
         response,
         Response::Control(ControlResponse::Subscribed {
             pending: Vec::new(),
+            notifications: Vec::new(),
             work_on_issue: None,
         })
     );

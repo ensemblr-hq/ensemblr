@@ -30,6 +30,8 @@ pub(crate) enum MarkName {
     NeedsPassword,
     /// Needs you, for a plan's review (phase 11).
     NeedsReview,
+    /// Needs you, for a message an agent left that no Concierge took (ADR 0252).
+    NeedsNotification,
     /// Failed, and why.
     Failed(TurnFailure),
     /// Finished, unread.
@@ -117,6 +119,9 @@ pub(crate) const fn name(mark: &Mark) -> MarkName {
         Mark::NeedsYou {
             why: NeedsYou::Plan,
         } => MarkName::NeedsReview,
+        Mark::NeedsYou {
+            why: NeedsYou::Notification,
+        } => MarkName::NeedsNotification,
         Mark::Failed { failure } => MarkName::Failed(*failure),
         Mark::Finished => MarkName::Finished,
     }
