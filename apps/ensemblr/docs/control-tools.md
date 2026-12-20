@@ -638,7 +638,7 @@ Requires the owning `organization`. Comments on a Kaneo issue (`issueId`) with `
 
 Op `kaneoCreateIssue`. Gate: write. Withheld from sub-agents.
 
-Requires the owning `organization`. Files a Kaneo issue in numbering project `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4), `projectId` and `stateId`. Search with `ensemblr_kaneo_list_issues` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `ensemblr_kaneo_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+Requires the owning `organization`. Files a Kaneo issue in numbering project `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4) and `stateId`. Search with `ensemblr_kaneo_list_issues` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `ensemblr_kaneo_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
