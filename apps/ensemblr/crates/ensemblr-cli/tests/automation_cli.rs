@@ -372,12 +372,12 @@ async fn automation_enable_on_a_project_that_never_fetched_discovers_through_ref
     let daemon = scripted(
         &socket,
         answer_with(|request| match request {
-            Request::Automation(AutomationRequest::List { .. }) => ok(AutomationResponse::Listed(
-                AutomationList {
+            Request::Automation(AutomationRequest::List { .. }) => {
+                ok(AutomationResponse::Listed(AutomationList {
                     automations: Vec::new(),
                     ..list(view(AutomationState::Off, None))
-                },
-            )),
+                }))
+            }
             Request::Automation(AutomationRequest::Refresh { .. }) => ok(
                 AutomationResponse::Listed(list(view(AutomationState::Off, None))),
             ),
@@ -394,7 +394,11 @@ async fn automation_enable_on_a_project_that_never_fetched_discovers_through_ref
     .await;
 
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(stdout(&output).contains("nightly is on"), "{}", stdout(&output));
+    assert!(
+        stdout(&output).contains("nightly is on"),
+        "{}",
+        stdout(&output)
+    );
     let seen = daemon.await.unwrap();
     assert!(
         seen.iter().any(|request| matches!(

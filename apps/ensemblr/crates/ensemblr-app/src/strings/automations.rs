@@ -159,7 +159,10 @@ pub(crate) fn job_place(project: &str, automation: &str) -> String {
 
 /// The title of a compute-queue job of the automation `automation`.
 pub(crate) fn job_title(automation: &str) -> String {
-    tr_with("automations-job-title", &[("automation", automation.into())])
+    tr_with(
+        "automations-job-title",
+        &[("automation", automation.into())],
+    )
 }
 
 /// Why the daemon refused an automation request, in words.

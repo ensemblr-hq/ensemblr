@@ -9,7 +9,7 @@
 use std::future::Future;
 
 use ensemblr_client::{
-    AutomationFailure, AutomationList, AutomationView, Client, ClientError, Failure,
+    AutomationFailure, AutomationList, AutomationView, Client, ClientError, Failure, RunOutcome,
 };
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use gpui::{Context, Entity, Subscription};
@@ -46,8 +46,9 @@ pub(crate) struct Automations {
     /// shows the new command and says so, until the user turns it on.
     changed: Option<AutomationName>,
     log: Option<OpenLog>,
-    /// The run whose log the panel shows, once it has answered.
-    log_run: Option<AutomationRunId>,
+    /// The run the panel asked for, by id, and how that run stood in the
+    /// list when it asked.
+    log_run: Option<(AutomationRunId, RunOutcome)>,
     /// Log requests made so far; an answer for any but the last is stale.
     log_requests: u64,
     /// The store's resubscription count as last seen.
@@ -58,6 +59,16 @@ pub(crate) struct Automations {
 impl Automations {
     /// `project`'s automations: the pushed list when the store has one,
     /// and the daemon's own answer to a refresh, asked at once.
+    ///
+    /// # Arguments
+    ///
+    /// * `app` - The app's state, whose store pushes arrive in.
+    /// * `project` - The Project, or `None` when none is chosen.
+    /// * `cx` - The entity's context.
+    ///
+    /// # Returns
+    ///
+    /// The entity's state.
     pub(crate) fn new(
         app: Entity<AppState>,
         project: Option<ProjectId>,
@@ -142,28 +153,30 @@ impl Automations {
         }
         if resubscriptions != self.resubscriptions {
             self.resubscriptions = resubscriptions;
+            self.adopted = None;
             self.reread(cx);
         }
     }
 
-    /// Reloads the open log when its automation's latest run is another run
-    /// than the one the panel shows.
+    /// Keeps the open log true to the list: closes it when its automation
+    /// is no longer declared, and reads it again when the latest run is
+    /// another run than the one asked for, or that run's outcome changed
+    /// (it finished).
     ///
     /// # Arguments
     ///
     /// * `cx` - The entity's context.
     fn follow_latest_run(&mut self, cx: &mut Context<'_, Self>) {
-        let (Some(open), Some(shown)) = (&self.log, self.log_run) else {
+        let (Some(open), Some(list)) = (&self.log, &self.list) else {
             return;
         };
         let automation = open.automation;
-        let latest = self
-            .list
-            .as_ref()
-            .and_then(|list| list.automations.iter().find(|view| view.name == automation))
-            .and_then(|view| view.latest.as_ref())
-            .map(|run| run.id);
-        if latest.is_some_and(|id| id != shown) {
+        let Some(declared) = list.automations.iter().find(|view| view.name == automation) else {
+            self.close_log(cx);
+            return;
+        };
+        let latest = declared.latest.as_ref().map(|run| (run.id, run.outcome));
+        if latest != self.log_run {
             self.show_log(automation, cx);
         }
     }
@@ -171,6 +184,10 @@ impl Automations {
     /// Brings the Project's automation checkout up to date and reads the
     /// list. A run holding the Project makes the daemon refuse the fetch:
     /// the list is then read as it stands.
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The entity's context.
     fn open(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
@@ -193,6 +210,12 @@ impl Automations {
     /// it. When the declared command has changed since, the daemon refuses
     /// and the list is read again: the row then shows the new command with
     /// a notice, and the user decides again.
+    ///
+    /// # Arguments
+    ///
+    /// * `automation` - The automation to turn on.
+    /// * `command` - Its command as the row shows it.
+    /// * `cx` - The entity's context.
     pub(crate) fn enable(
         &mut self,
         automation: AutomationName,
@@ -208,7 +231,10 @@ impl Automations {
                 match client.enable_automation(project, automation, command).await {
                     Err(ClientError::Daemon(Failure::Automation(
                         AutomationFailure::CommandChanged { .. },
-                    ))) => client.list_automations(project).await.map(Enabled::Changed),
+                    ))) => Ok(match client.list_automations(project).await {
+                        Ok(list) => Enabled::Changed(list),
+                        Err(error) => Enabled::Unread(error),
+                    }),
                     answer => answer.map(|view| Enabled::On(Box::new(view))),
                 }
             },
@@ -218,12 +244,21 @@ impl Automations {
                     this.list = Some(list);
                     this.changed = Some(automation);
                 }
+                Enabled::Unread(error) => {
+                    tracing::warn!(%error, "the automation list couldn't be read after a changed command");
+                    this.failure = Some(failures::of(&error));
+                }
             },
             cx,
         );
     }
 
     /// Turns `automation` off.
+    ///
+    /// # Arguments
+    ///
+    /// * `automation` - The automation to turn off.
+    /// * `cx` - The entity's context.
     pub(crate) fn disable(&mut self, automation: AutomationName, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
@@ -240,6 +275,11 @@ impl Automations {
     /// run. The daemon refuses an automation that is off or changed, or
     /// whose Project has a run going, and the section says why; the list
     /// is read again after a refusal too, so it shows what is true now.
+    ///
+    /// # Arguments
+    ///
+    /// * `automation` - The automation to run.
+    /// * `cx` - The entity's context.
     pub(crate) fn run_now(&mut self, automation: AutomationName, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
@@ -258,6 +298,10 @@ impl Automations {
     ///
     /// A failed read is shown and not retried: only requests the user made
     /// are followed by a read.
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The entity's context.
     fn reread(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
@@ -274,7 +318,14 @@ impl Automations {
         }
     }
 
-    /// Opens the panel on `automation`'s latest run and reads its log.
+    /// Opens the panel on `automation`'s latest run, asked for by its id,
+    /// and reads its log. The reply is dropped when another request was
+    /// made since.
+    ///
+    /// # Arguments
+    ///
+    /// * `automation` - The automation whose log to show.
+    /// * `cx` - The entity's context.
     pub(crate) fn show_log(&mut self, automation: AutomationName, cx: &mut Context<'_, Self>) {
         let (Some(project), Some(client)) = (self.project, self.client(cx)) else {
             return;
@@ -282,15 +333,22 @@ impl Automations {
         let Some(io) = self.app.read(cx).io().cloned() else {
             return;
         };
+        let latest = self
+            .list
+            .as_ref()
+            .and_then(|list| list.automations.iter().find(|view| view.name == automation))
+            .and_then(|view| view.latest.as_ref());
+        let asked = latest.map(|run| run.id);
+        self.log_run = latest.map(|run| (run.id, run.outcome));
         self.log = Some(OpenLog {
             automation,
             state: LogState::Loading,
         });
-        self.log_run = None;
         self.log_requests += 1;
         let request = self.log_requests;
         cx.notify();
-        let reading = io.run(async move { client.automation_log(project, automation, None).await });
+        let reading =
+            io.run(async move { client.automation_log(project, automation, asked).await });
         cx.spawn(async move |this, cx| {
             let answer = reading.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |this, cx| {
@@ -298,24 +356,24 @@ impl Automations {
                     return;
                 }
                 let state = match answer {
-                    Ok(log) => {
-                        this.log_run = Some(log.run.id);
-                        LogState::Shown {
-                            text: log.text,
-                            truncated: log.truncated,
-                        }
-                    }
+                    Ok(log) => LogState::Shown {
+                        text: log.text,
+                        truncated: log.truncated,
+                    },
                     Err(error) => LogState::Failed(failures::of(&error)),
                 };
                 this.log = Some(OpenLog { automation, state });
                 cx.notify();
-                this.follow_latest_run(cx);
             });
         })
         .detach();
     }
 
-    /// Closes the log panel.
+    /// Closes the log panel, and drops any reply still on its way.
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The entity's context.
     pub(crate) fn close_log(&mut self, cx: &mut Context<'_, Self>) {
         self.log_requests += 1;
         self.log_run = None;
@@ -325,6 +383,10 @@ impl Automations {
     }
 
     /// Puts `view`, an automation as the daemon says it is now, in the list.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - The automation as the daemon says it is.
     fn put(&mut self, view: &AutomationView) {
         if let Some(list) = &self.list {
             self.list = Some(with_view(list, view));
@@ -333,6 +395,14 @@ impl Automations {
 
     /// The client of the Environment that holds the Project, the one
     /// Settings edits (ADR 0189).
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The entity's context.
+    ///
+    /// # Returns
+    ///
+    /// The client, or `None` when there is none to ask.
     fn client(&self, cx: &Context<'_, Self>) -> Option<Client> {
         let app = self.app.read(cx);
         match self.project {
@@ -345,6 +415,12 @@ impl Automations {
     /// Runs `work` on the client on the I/O runtime; on its answer, `done`.
     /// A refusal is kept, in words, for the section to say. Nothing runs
     /// while disconnected, and the section says so.
+    ///
+    /// # Arguments
+    ///
+    /// * `work` - Builds the request from the client.
+    /// * `done` - Folds the answer into the entity.
+    /// * `cx` - The entity's context.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -359,6 +435,13 @@ impl Automations {
 
     /// [`Self::run`], with `recover` saying whether a refusal is followed by
     /// one read of the list.
+    ///
+    /// # Arguments
+    ///
+    /// * `work` - Builds the request from the client.
+    /// * `done` - Folds the answer into the entity.
+    /// * `recover` - Whether a refusal is followed by a read of the list.
+    /// * `cx` - The entity's context.
     fn send<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -402,6 +485,11 @@ impl Automations {
     /// Reads the list again after the daemon refused something about one
     /// of its automations, so the row shows the state the refusal was
     /// about, not the one it was pressed in.
+    ///
+    /// # Arguments
+    ///
+    /// * `error` - What the request failed with.
+    /// * `cx` - The entity's context.
     fn reread_after_refusal(&mut self, error: &ClientError, cx: &mut Context<'_, Self>) {
         if matches!(error, ClientError::Daemon(Failure::Automation(_))) {
             self.reread(cx);
@@ -415,6 +503,9 @@ enum Enabled {
     On(Box<AutomationView>),
     /// The declared command changed first: the list as it stands.
     Changed(AutomationList),
+    /// The declared command changed first, and reading the list failed: the
+    /// failure, shown and not retried.
+    Unread(ClientError),
 }
 
 #[cfg(test)]

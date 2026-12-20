@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary,
+    WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -204,7 +205,17 @@ impl Store {
         merged
     }
 
-    /// Holds `everything` instead of what it held.
+    /// Holds `everything` instead of what it held, and forgets every
+    /// Project's pushed automations: a push may have been missed while the
+    /// subscription was down, so the next one must count as new.
+    ///
+    /// # Arguments
+    ///
+    /// * `everything` - What the daemon now says exists.
+    ///
+    /// # Returns
+    ///
+    /// What changed, for the views to redo.
     pub(crate) fn reset(&mut self, everything: Everything) -> Changed {
         let next = Self {
             revision: self.revision,
@@ -224,7 +235,7 @@ impl Store {
                 .map(|session| (session.id, session))
                 .collect(),
             harnesses: everything.harnesses,
-            automations: self.automations.clone(),
+            automations: BTreeMap::new(),
             resubscriptions: self.resubscriptions,
         };
         if next == *self {
@@ -240,6 +251,14 @@ impl Store {
     /// Folds one event of the summaries subscription in. A dropped
     /// connection changes nothing here: the store keeps what it last knew
     /// until the subscription starts over.
+    ///
+    /// # Arguments
+    ///
+    /// * `event` - The event to fold in.
+    ///
+    /// # Returns
+    ///
+    /// What changed, for the views to redo.
     pub(crate) fn apply(&mut self, event: WorkspacesEvent) -> Changed {
         let changed = match event {
             WorkspacesEvent::ProjectChanged(project) => {
@@ -284,7 +303,6 @@ impl Store {
                 }
             }
             WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
-            // The app asks for the Fleet itself; the Store holds none of it.
             WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
@@ -494,6 +512,24 @@ mod tests {
         assert_eq!(again, Changed::Nothing);
         assert_eq!(store.automations(project_id(1)), Some(&list));
         assert_eq!(store.revision(), revision + 1);
+    }
+
+    #[test]
+    fn a_resubscription_forgets_the_pushed_automations() {
+        let mut store = store();
+        store.apply(WorkspacesEvent::AutomationsChanged(AutomationList {
+            project: project_id(1),
+            automations: Vec::new(),
+            busy: false,
+            fetch_error: None,
+        }));
+        store.apply(WorkspacesEvent::Resubscribed {
+            projects: store.projects.values().cloned().collect(),
+            workspaces: store.workspaces.values().cloned().collect(),
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        });
+        assert_eq!(store.automations(project_id(1)), None);
     }
 
     #[test]

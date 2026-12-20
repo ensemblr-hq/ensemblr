@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use ensemblr_client::{
-    AutomationFailure, AutomationRunView, AutomationView, Client, ClientError, Failure, RunOutcome,
+    AutomationFailure, AutomationList, AutomationRunView, AutomationView, Client, ClientError,
+    Failure, RunOutcome,
 };
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -96,6 +97,9 @@ pub(crate) async fn automation(
                 .refresh_automations(project)
                 .await
                 .map_err(refused(project))?;
+            if let Some(failure) = unfetched(&list, project) {
+                return Err(failure);
+            }
             if json {
                 return out(&json::pretty(&list)?);
             }
@@ -163,11 +167,8 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
         .await
         .map_err(refused(project))?;
     let Some(declared) = list.automations.iter().find(|view| view.name == name) else {
-        if let Some(reason) = list.fetch_error {
-            return Err(CliError::Failed(describe(
-                &AutomationFailure::NoCheckout { reason },
-                project,
-            )));
+        if let Some(failure) = unfetched(&list, project) {
+            return Err(failure);
         }
         return Err(CliError::Failed(describe(
             &AutomationFailure::Unknown { automation: name },
@@ -186,6 +187,24 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
         .await
         .map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))
+}
+
+/// The failure for a list that holds nothing because the checkout was never
+/// fetched: the fetch failed and no earlier fetch left declarations.
+///
+/// # Arguments
+///
+/// * `list` - The refreshed list.
+/// * `project` - The Project, named in the message.
+///
+/// # Returns
+///
+/// The failure to exit with, or `None` when the list is usable.
+fn unfetched(list: &AutomationList, project: ProjectId) -> Option<CliError> {
+    let reason = list.fetch_error.clone()?;
+    list.automations
+        .is_empty()
+        .then(|| CliError::Failed(describe(&AutomationFailure::NoCheckout { reason }, project)))
 }
 
 /// Turns a daemon refusal of an automation request into one English line,
@@ -358,7 +377,7 @@ mod tests {
 
     use ensemblr_client::{AutomationRunView, RunOutcome};
 
-    use super::{describe, run_line};
+    use super::{describe, run_line, unfetched};
 
     #[test]
     fn a_run_without_a_recorded_start_is_labelled_queued_not_started() {
@@ -392,9 +411,23 @@ mod tests {
         let said = describe(&AutomationFailure::Off { automation: name }, project);
 
         assert!(
-            said.contains("ensemblr automation enable --project")
-                && said.contains(" -- nightly"),
+            said.contains("ensemblr automation enable --project") && said.contains(" -- nightly"),
             "{said}"
         );
+    }
+
+    #[test]
+    fn a_list_of_a_never_fetched_project_whose_fetch_failed_is_a_failure() {
+        let project = "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap();
+        let mut list: ensemblr_client::AutomationList = serde_json::from_value(serde_json::json!({
+            "project": "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
+            "automations": [],
+            "busy": false,
+            "fetch_error": "remote unreachable"
+        }))
+        .unwrap();
+        assert!(unfetched(&list, project).is_some());
+        list.fetch_error = None;
+        assert!(unfetched(&list, project).is_none());
     }
 }
