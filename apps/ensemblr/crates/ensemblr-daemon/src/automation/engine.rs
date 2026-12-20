@@ -18,6 +18,7 @@ use std::time::Duration;
 use ensemblr_core::automation::interval::{Decision, decide};
 use ensemblr_core::automation::state::{AutomationState, state_of};
 use ensemblr_core::{AutomationName, ProjectId};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::run::{self, Mode, Refused};
@@ -68,24 +69,37 @@ pub(super) fn sweep(shared: &Shared) {
 pub(super) async fn run_loop(shared: Weak<Shared>, tick: Duration) {
     let mut ticks = tokio::time::interval_at(Instant::now() + tick, tick);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut running = JoinSet::new();
     loop {
         ticks.tick().await;
         let Some(shared) = shared.upgrade() else {
             return;
         };
+        while running.try_join_next().is_some() {}
         let now = shared.automations.now();
-        tick_once(&shared, now).await;
+        spawn_ticks(&shared, now, &mut running);
     }
 }
 
 /// Looks at every Project with an automation turned on and runs what is due
-/// at `now`, in milliseconds since the Unix epoch.
+/// at `now`, in milliseconds since the Unix epoch, and returns when every
+/// Project's tick is over. The Projects tick concurrently, so one stuck on a
+/// fetch delays no other.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `now` - the time.
 pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
+    let mut ticks = JoinSet::new();
+    spawn_ticks(shared, now, &mut ticks);
+    while ticks.join_next().await.is_some() {}
+}
+
+/// Starts one task into `ticks` for each Project with an automation turned
+/// on whose last tick is over; a Project still in its last tick, stuck on a
+/// fetch say, is left to it, so its fetches don't pile up.
+fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
     let projects = match store::enabled_projects(&shared.state.store()) {
         Ok(projects) => projects,
         Err(error) => {
@@ -94,7 +108,30 @@ pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
         }
     };
     for project in projects {
-        project_tick(shared, project, now).await;
+        if !shared.automations.claim_tick(project) {
+            tracing::info!(%project, "its last tick is still going: this one is left out");
+            continue;
+        }
+        let claim = Claim {
+            shared: Arc::clone(shared),
+            project,
+        };
+        ticks.spawn(async move {
+            project_tick(&claim.shared, project, now).await;
+        });
+    }
+}
+
+/// A Project's claim on its tick, given back when the tick ends or is
+/// dropped.
+struct Claim {
+    shared: Arc<Shared>,
+    project: ProjectId,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.shared.automations.release_tick(self.project);
     }
 }
 

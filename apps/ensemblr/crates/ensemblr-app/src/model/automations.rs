@@ -5,10 +5,9 @@
 //! daemon is `state::automations`, the section that draws them
 //! `ui::settings::repo::automations`.
 
-use ensemblr_client::{AutomationList, AutomationView};
+use ensemblr_client::{AutomationList, AutomationView, SessionSummary};
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::state::AutomationState;
-use ensemblr_core::control::Lineage;
 
 /// Whether Run now may be pressed for an automation, and if not, why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,16 +76,10 @@ pub(crate) fn compact_span(ms: i64) -> String {
 /// started it (ADR 0251): `Started by automation <name>`. A Session the user
 /// opened, or an agent spawned, says nothing.
 ///
-/// `lineage` is the Session's, as the daemon records it. The summaries the
-/// app folds carry no `Lineage` yet, so nothing calls this outside its
-/// tests; the badge waits for that field.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the daemon's summaries carry no Lineage yet")
-)]
-pub(crate) fn started_by(lineage: &Lineage) -> Option<String> {
-    lineage
-        .automation
+/// `summary` is the Session's, as the daemon publishes it.
+pub(crate) fn started_by(summary: &SessionSummary) -> Option<String> {
+    summary
+        .started_by_automation
         .map(|started| crate::strings::automations::started_by(started.automation.as_str()))
 }
 
@@ -158,9 +151,8 @@ mod tests {
     use ensemblr_core::automation::state::AutomationState;
 
     use super::testing::{list, view};
+    use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::AutomationRef;
-    use ensemblr_core::control::Lineage;
-
     use super::{RunNow, compact_span, run_now, started_by, with_view};
 
     #[test]
@@ -218,26 +210,38 @@ mod tests {
         assert_eq!(next.automations[1], other);
     }
 
+    /// A Session summary with nothing set.
+    fn summary() -> SessionSummary {
+        use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+        SessionSummary::new(
+            SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+            WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+            HarnessId::Fake,
+            None,
+            SessionState::Idle,
+        )
+    }
+
     #[test]
     fn a_root_an_automation_started_says_so() {
-        let lineage = Lineage {
-            automation: Some(AutomationRef {
-                project: crate::model::workspaces::testing::project_id(1),
-                automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),
-                run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
-            }),
-            ..Lineage::ROOT
-        };
+        let mut summary = summary();
+        summary.started_by_automation = Some(AutomationRef {
+            project: crate::model::workspaces::testing::project_id(1),
+            automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),
+            run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+        });
 
         assert_eq!(
-            started_by(&lineage).as_deref(),
+            started_by(&summary).as_deref(),
             Some("Started by automation factory-dispatch")
         );
     }
 
     #[test]
     fn a_root_the_user_opened_says_nothing_of_automations() {
-        assert_eq!(started_by(&Lineage::ROOT), None);
+        let summary = summary();
+
+        assert_eq!(started_by(&summary), None);
     }
 
     #[test]

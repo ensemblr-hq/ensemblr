@@ -796,6 +796,13 @@ pub(crate) fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Respons
             |sql| store::drop_project(sql, project),
         )
         .map_err(|error| workspaces::internal(&error))?;
+    let clone = shared
+        .state
+        .records()
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone());
+    crate::automation::project_removed(shared, project, clone);
     shared.state.records().projects.remove(&project);
     shared.live.hub.remove_project(project);
     crate::setup::projects_changed(shared);

@@ -7,6 +7,7 @@
 //! next tick.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::automation::interval::{Cause, Decision, decide};
 use ensemblr_core::queue::JobId;
@@ -16,8 +17,13 @@ use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
 use super::checkout::{self, CheckoutError};
 use super::store::{self, Ended};
 use super::{Cached, places, view};
-use crate::compute_queue::{AutomationEnd, AutomationSubmit, submit_automation, wait_automation};
+use crate::compute_queue::{
+    AutomationEnd, AutomationSubmit, report, submit_automation, wait_automation,
+};
 use crate::shared::Shared;
+
+/// How often a waiting run looks at whether its job holds a slot yet.
+const RUNNING_POLL: Duration = Duration::from_millis(100);
 
 /// What starts a run, and what it may assume.
 #[derive(Debug, Clone, Copy)]
@@ -274,13 +280,61 @@ fn failed_to_queue(now: i64, reason: &str) -> Ended {
 /// Watches `job` until it ends, then records how it ended and tells the
 /// subscribers.
 fn watch(shared: &Arc<Shared>, project: ProjectId, run: AutomationRunId, job: JobId) {
+    shared.automations.put_job(run, job);
     let shared_for_task = Arc::clone(shared);
     let task = tokio::spawn(async move {
-        let ended = wait_automation(&shared_for_task, job).await;
+        let ended = await_end(&shared_for_task, project, run, job).await;
+        shared_for_task.automations.take_job(run);
         let now = shared_for_task.automations.now();
         end(&shared_for_task, project, run, &ended_of(ended, now));
     });
     shared.automations.track(task);
+}
+
+/// Waits for `job` to end. Meanwhile the run is marked `running` and the
+/// subscribers are told the moment the job holds a slot, which the queue
+/// reports on [`RUNNING_POLL`]'s beat: it has no signal for a start.
+async fn await_end(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    run: AutomationRunId,
+    job: JobId,
+) -> Option<AutomationEnd> {
+    let ended = wait_automation(shared, job);
+    tokio::pin!(ended);
+    let mut watching = true;
+    loop {
+        tokio::select! {
+            result = &mut ended => return result,
+            () = tokio::time::sleep(RUNNING_POLL), if watching => {
+                watching = mark_when_running(shared, project, run, job);
+            }
+        }
+    }
+}
+
+/// Marks `run` running when its `job` does; answers whether to keep looking
+/// (the job still waits for a slot).
+fn mark_when_running(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    run: AutomationRunId,
+    job: JobId,
+) -> bool {
+    let Some(report) = report(shared, job) else {
+        return false;
+    };
+    match report.view.state {
+        JobState::Queued { .. } => true,
+        JobState::Running { started_at } => {
+            if let Err(error) = store::mark_running(&mut shared.state.store(), run, started_at) {
+                tracing::warn!(%project, %error, "couldn't mark an automation run as running");
+            }
+            view::push(shared, project);
+            false
+        }
+        JobState::Exited { .. } | JobState::Cancelled => false,
+    }
 }
 
 /// What a finished job says about its run.

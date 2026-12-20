@@ -11,11 +11,12 @@
 //!   and logs. The Control layer has no op for any of them (security rule 1).
 //! - [`view`]: what the app and the CLI are shown.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::ProjectId;
+use ensemblr_core::queue::JobId;
+use ensemblr_core::{AutomationRunId, ProjectId};
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::AutomationName;
 use tokio::sync::Mutex as AsyncMutex;
@@ -67,6 +68,8 @@ pub(crate) struct Automations {
     gates: Mutex<BTreeMap<ProjectId, Arc<AsyncMutex<()>>>>,
     cache: Mutex<BTreeMap<ProjectId, Cached>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    jobs: Mutex<BTreeMap<AutomationRunId, JobId>>,
+    in_flight: Mutex<BTreeSet<ProjectId>>,
 }
 
 impl Default for Automations {
@@ -76,6 +79,8 @@ impl Default for Automations {
             gates: Mutex::default(),
             cache: Mutex::default(),
             tasks: Mutex::default(),
+            jobs: Mutex::default(),
+            in_flight: Mutex::default(),
         }
     }
 }
@@ -97,7 +102,6 @@ impl Automations {
     }
 
     /// Replaces the clock, so a test drives the engine's time.
-    #[cfg(test)]
     pub(crate) fn set_clock(&self, now: impl Fn() -> i64 + Send + Sync + 'static) {
         *lock(&self.clock.0) = Arc::new(now);
     }
@@ -146,6 +150,38 @@ impl Automations {
         tasks.push(task);
     }
 
+    /// Remembers the compute-queue job of a run until it ends.
+    pub(crate) fn put_job(&self, run: AutomationRunId, job: JobId) {
+        lock(&self.jobs).insert(run, job);
+    }
+
+    /// Forgets the job of `run`, answering it.
+    pub(crate) fn take_job(&self, run: AutomationRunId) -> Option<JobId> {
+        lock(&self.jobs).remove(&run)
+    }
+
+    /// The job of `run`, if the queue holds it still.
+    pub(crate) fn job_of(&self, run: AutomationRunId) -> Option<JobId> {
+        lock(&self.jobs).get(&run).copied()
+    }
+
+    /// Claims the right to tick `project`: `false` while an earlier tick of
+    /// it, stuck on a fetch say, is still going.
+    pub(crate) fn claim_tick(&self, project: ProjectId) -> bool {
+        lock(&self.in_flight).insert(project)
+    }
+
+    /// Gives the claim on `project`'s tick back.
+    pub(crate) fn release_tick(&self, project: ProjectId) {
+        lock(&self.in_flight).remove(&project);
+    }
+
+    /// Forgets everything the engine holds in memory about `project`.
+    pub(crate) fn forget_project(&self, project: ProjectId) {
+        lock(&self.cache).remove(&project);
+        lock(&self.gates).remove(&project);
+    }
+
     /// Ends the engine's loop and every run's watcher.
     pub(crate) fn abort_tasks(&self) {
         for task in lock(&self.tasks).drain(..) {
@@ -162,6 +198,49 @@ impl Automations {
 /// * `shared` - the daemon's state.
 pub(crate) fn started(shared: &Arc<Shared>) {
     engine::start(shared);
+}
+
+/// Runs as a Project is removed: cancels the run that holds it, deletes its
+/// automation rows and its `automations/<project id>` folder, and prunes the
+/// checkout's registration from the Project's clone, which stays on disk.
+/// Nothing is pushed: the Project is gone for every subscriber.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project being removed.
+/// * `clone` - where its clone is, if it has a place.
+pub(crate) fn project_removed(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    clone: Option<std::path::PathBuf>,
+) {
+    cancel_active(shared, project);
+    if let Err(error) = store::drop_project(&mut shared.state.store(), project) {
+        tracing::warn!(%project, %error, "couldn't delete a removed Project's automation rows");
+    }
+    shared.automations.forget_project(project);
+    let folder = places::project_dir(&shared.config.places, project);
+    if let Err(error) = std::fs::remove_dir_all(&folder)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%project, path = %folder.display(), %error, "couldn't delete a removed Project's automation folder");
+    }
+    if let (Some(clone), Ok(runtime)) = (clone, tokio::runtime::Handle::try_current()) {
+        let shared = Arc::clone(shared);
+        runtime.spawn(async move { checkout::prune(&shared.config, &clone).await });
+    }
+}
+
+/// Cancels the job of the run that holds `project`, if one does.
+fn cancel_active(shared: &Arc<Shared>, project: ProjectId) {
+    let active = store::active(&shared.state.store(), project).ok().flatten();
+    let job = active.and_then(|(_, run)| shared.automations.job_of(run));
+    if let Some(job) = job
+        && let Err(failure) = crate::compute_queue::cancel(shared, job)
+    {
+        tracing::info!(%project, ?failure, "couldn't cancel a removed Project's run");
+    }
 }
 
 /// Runs as the daemon stops: ends the engine and the runs' watchers. The

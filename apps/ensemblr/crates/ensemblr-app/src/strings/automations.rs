@@ -141,10 +141,6 @@ pub(crate) const LOG_TRUNCATED: Msg = msg("automations-log-truncated");
 pub(crate) const LOG_CLOSE: Msg = msg("automations-log-close");
 
 /// What a Session an automation's run started says of its start.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the Lineage badge says it, which waits for the summaries to carry one")
-)]
 pub(crate) fn started_by(name: &str) -> String {
     tr_with("automations-started-by", &[("name", name.into())])
 }

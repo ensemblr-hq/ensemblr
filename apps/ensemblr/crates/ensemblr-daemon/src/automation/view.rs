@@ -95,7 +95,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
 }
 
 /// Tells every summaries subscriber how `project`'s automations stand now.
-/// The hub keeps only the newest list per Project for a subscriber that is
+/// A Project that has been removed gets nothing. The hub keeps only the newest list per Project for a subscriber that is
 /// behind, so the last change is never lost.
 ///
 /// # Arguments
@@ -103,6 +103,9 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
 /// * `shared` - the daemon's state.
 /// * `project` - the Project whose automations changed.
 pub(crate) fn push(shared: &Shared, project: ProjectId) {
+    if !shared.state.records().projects.contains_key(&project) {
+        return;
+    }
     match list(shared, project) {
         Ok(list) => shared.live.hub.automations_changed(&list),
         Err(error) => tracing::warn!(%project, %error, "couldn't read the automations to push"),

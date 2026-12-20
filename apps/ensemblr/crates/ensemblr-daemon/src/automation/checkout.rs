@@ -23,8 +23,13 @@ use crate::settings;
 use crate::shared::Shared;
 
 /// How long a fetch of the Base branch may take before the remote counts as
-/// out of reach.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+/// out of reach: a minute, and eight seconds under test so a stuck fetch can be
+/// tested.
+const FETCH_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_secs(8)
+} else {
+    Duration::from_secs(60)
+};
 
 /// How long any other git command here may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -245,6 +250,21 @@ fn declared_settings(shared: &Shared, project: ProjectId) -> ensemblr_core::sett
         settings::read(&places::checkout_dir(&shared.config.places, project)).settings
     } else {
         ensemblr_core::settings::RepoSettings::default()
+    }
+}
+
+/// Forgets the registrations of worktrees whose folders are gone in `clone`:
+/// the automation checkout of a Project that was removed. Best effort.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `clone` - the Project's clone.
+pub(crate) async fn prune(config: &Config, clone: &Path) {
+    if clone.exists()
+        && let Err(error) = git(config, clone, &["worktree", "prune"], GIT_TIMEOUT, false).await
+    {
+        tracing::info!(clone = %clone.display(), %error, "couldn't prune the clone's worktrees");
     }
 }
 

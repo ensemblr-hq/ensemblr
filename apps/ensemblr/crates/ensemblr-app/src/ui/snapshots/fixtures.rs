@@ -299,6 +299,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 problem: None,
                 continue_at: None,
                 unresponsive_since: None,
+                started_by_automation: None,
             })
         })
         .collect()

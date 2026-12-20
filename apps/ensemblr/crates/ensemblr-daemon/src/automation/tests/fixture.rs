@@ -31,6 +31,14 @@ pub(super) const MINUTE: i64 = 60_000;
 /// How long a test waits for a run to end.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// Lets a test point a remote at a program that never answers, git's `ext`
+/// transport, which is off by default.
+const EXT_ENV: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "protocol.ext.allow"),
+    ("GIT_CONFIG_VALUE_0", "always"),
+];
+
 const GIT_ENV: [(&str, &str); 6] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     ("GIT_CONFIG_NOSYSTEM", "1"),
@@ -88,22 +96,12 @@ impl Fixture {
     pub(super) async fn new(settings: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let top = temp.path();
-        let remote = top.join("remote.git");
-        let seed = top.join("seed");
-        std::fs::create_dir_all(&remote).unwrap();
-        std::fs::create_dir_all(&seed).unwrap();
-        git(&remote, &["init", "--bare", "--quiet", "--initial-branch", "main"]);
-        git(&seed, &["init", "--quiet", "--initial-branch", "main"]);
-        git(&seed, &["remote", "add", "origin", remote.to_str().unwrap()]);
-        write_settings(&seed, settings);
-        git(&seed, &["add", "."]);
-        git(&seed, &["commit", "--quiet", "--message", "first"]);
-        git(&seed, &["push", "--quiet", "origin", "main"]);
-        git(top, &["clone", "--quiet", remote.to_str().unwrap(), "repo"]);
+        make_repo(top, "", settings);
         let config = Config {
             gh: top.join("no-gh"),
             git_env: GIT_ENV
                 .iter()
+                .chain(EXT_ENV.iter())
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))
                 .collect(),
             harnesses: false,
@@ -131,6 +129,36 @@ impl Fixture {
             project: project.id,
             clock,
         }
+    }
+
+    /// Adds a second Project, with its own fake remote, whose Base branch
+    /// holds `settings`; `tag` names its folders.
+    pub(super) async fn add_project(&self, tag: &str, settings: &str) -> ProjectId {
+        make_repo(self.temp.path(), tag, settings);
+        let added = ops::handle(
+            &self.shared,
+            Request::AddProject {
+                path: self.temp.path().join(format!("repo{tag}")),
+            },
+        )
+        .await;
+        let Ok(Response::Project { project }) = added else {
+            panic!("no Project: {added:?}");
+        };
+        project.id
+    }
+
+    /// Points the clone `tag` names at a remote that never answers.
+    pub(super) fn hang_remote(&self, tag: &str) {
+        let script = self.temp.path().join("hang.sh");
+        std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let url = format!("ext::{}", script.display());
+        git(
+            &self.temp.path().join(format!("repo{tag}")),
+            &["remote", "set-url", "origin", &url],
+        );
     }
 
     /// The fake remote.
@@ -304,6 +332,26 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.shared.close();
     }
+}
+
+/// Makes the fake remote `remote<tag>.git`, seeds it with `settings` and
+/// clones it as `repo<tag>`, the user's checkout.
+fn make_repo(top: &Path, tag: &str, settings: &str) {
+    let remote = top.join(format!("remote{tag}.git"));
+    let seed = top.join(format!("seed{tag}"));
+    std::fs::create_dir_all(&remote).unwrap();
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&remote, &["init", "--bare", "--quiet", "--initial-branch", "main"]);
+    git(&seed, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&seed, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    write_settings(&seed, settings);
+    git(&seed, &["add", "."]);
+    git(&seed, &["commit", "--quiet", "--message", "first"]);
+    git(&seed, &["push", "--quiet", "origin", "main"]);
+    git(
+        top,
+        &["clone", "--quiet", remote.to_str().unwrap(), &format!("repo{tag}")],
+    );
 }
 
 /// Writes `settings` to the settings file of the repository at `dir`.

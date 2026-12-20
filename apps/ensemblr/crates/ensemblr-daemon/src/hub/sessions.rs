@@ -136,6 +136,7 @@ impl Altered {
             problem,
             continue_at,
             unresponsive_since,
+            started_by_automation,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -159,6 +160,7 @@ impl Altered {
             || problem != &before.problem
             || continue_at != &before.continue_at
             || unresponsive_since != &before.unresponsive_since
+            || started_by_automation != &before.started_by_automation
         {
             Self::Loudly
         } else if (last_line, context) != (&before.last_line, &before.context) {
@@ -205,6 +207,7 @@ impl SessionFeed {
             depth: record.lineage.depth,
             parent: record.lineage.parent.filter(|_| record.lineage.depth > 0),
             worktree: record.worktree,
+            started_by_automation: record.lineage.automation.filter(|_| record.lineage.depth == 0),
             ..SessionSummary::new(id, workspace, record.harness, record.model, state)
         };
         let detail = SessionDetail {

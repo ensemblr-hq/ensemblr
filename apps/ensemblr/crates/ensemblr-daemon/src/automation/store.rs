@@ -273,7 +273,7 @@ pub(crate) fn enabled(
     })
 }
 
-/// The Projects with at least one automation turned on.
+/// The Projects with at least one automation turned on, by id.
 ///
 /// # Errors
 ///
@@ -281,7 +281,9 @@ pub(crate) fn enabled(
 pub(crate) fn enabled_projects(store: &Store) -> Result<Vec<ProjectId>, StoreError> {
     store.read(|connection| {
         let mut query =
-            connection.prepare_cached("SELECT DISTINCT project FROM automation_enabled")?;
+            connection.prepare_cached(
+            "SELECT DISTINCT project FROM automation_enabled ORDER BY project",
+        )?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|row| {
             let text = row?;
@@ -562,6 +564,24 @@ pub(crate) fn active(
         found
             .map(|(name, id)| Ok((name_of(&name)?, id.parse().map_err(|_| corrupt("id", &id))?)))
             .transpose()
+    })
+}
+
+/// Deletes everything the store holds about `project`: what is on, when each
+/// last fired and every run. Its checkout and logs are the caller's.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the transaction fails; nothing is deleted then.
+pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), StoreError> {
+    store.local(|sql| {
+        for table in ["automation_enabled", "automation_state", "automation_runs"] {
+            sql.execute(
+                &format!("DELETE FROM {table} WHERE project = ?1"),
+                params![project.to_string()],
+            )?;
+        }
+        Ok(())
     })
 }
 
