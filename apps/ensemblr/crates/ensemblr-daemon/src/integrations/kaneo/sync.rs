@@ -184,7 +184,9 @@ async fn metadata_steps(
         );
         p.column += 1;
     }
-    cache::save_tables(shared, id, tables)?;
+    *tables = cache::save_tables(shared, id, tables)?;
+    p.revisions
+        .retain(|project, _| tables.projects.iter().any(|current| current.id == *project));
     p.metadata_ready = true;
     Ok(())
 }
@@ -218,6 +220,7 @@ async fn run(
         p.project = 0;
         p.page = 1;
         p.staged.clear();
+        p.current_revision = None;
     }
     if !p.metadata_ready {
         metadata(shared, id, p).await?;
@@ -293,7 +296,14 @@ async fn project_page(
         p.staged.push(from_board(task));
     }
     if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX)) >= page.pagination.total_pages {
-        cache::replace(shared, id, &project.id, &p.staged)?;
+        let tables = cache::replace(
+            shared,
+            id,
+            &project.id,
+            &p.staged,
+            p.tables.as_ref().ok_or(Failure::Internal)?,
+        )?;
+        p.tables = Some(tables);
         p.revisions
             .insert(project.id.clone(), p.current_revision.clone());
         p.staged.clear();

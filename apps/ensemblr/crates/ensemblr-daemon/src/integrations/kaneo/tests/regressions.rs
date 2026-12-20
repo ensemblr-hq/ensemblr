@@ -124,6 +124,26 @@ async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
         .rows;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "one");
+    fake.set("/project", json!([project("one"), project("two")]));
+    tokio::time::advance(std::time::Duration::from_secs(31)).await;
+    sync::refresh(&fixture.shared, account, false)
+        .await
+        .unwrap();
+    let restored = Implementation
+        .issues(
+            &fixture.shared,
+            &IssueFilter {
+                account: Some(account.into()),
+                ..IssueFilter::default()
+            },
+            None,
+            true,
+        )
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(restored.len(), 2);
+    assert!(restored.iter().any(|row| row.title == "two"));
 }
 /// Verifies a forced full sync remains pending when a partial delta exhausts the request budget.
 #[tokio::test(start_paused = true)]
@@ -170,4 +190,55 @@ async fn empty_registry_search_preserves_linear_not_connected() {
             ensemblr_protocol::IntegrationsFailure::LinearNotConnected
         ))
     ));
+}
+
+/// Verifies an issue removed from a full board snapshot loses its cached label associations.
+#[tokio::test]
+async fn removed_issue_rows_discard_label_associations() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let label = json!({"id":"bug","name":"Bug","color":"red","createdAt":"x","updatedAt":"x"});
+    fake.set("/label/task/issue", json!([label]));
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    let cached = Implementation
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Lookup,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(cached.labels[0].id, "bug");
+    fake.set("/task/issue",json!({"id":"issue","projectId":"project","number":1,"title":"Issue no longer on the board","status":"removed-from-board","priority":"high","createdAt":"x"}));
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    let rows = Implementation
+        .issues(
+            &fixture.shared,
+            &IssueFilter {
+                account: Some(account.into()),
+                ..IssueFilter::default()
+            },
+            None,
+            true,
+        )
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(rows.len(), 0);
+    let uncached = Implementation
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Lookup,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(uncached.labels.len(), 0);
 }

@@ -35,24 +35,57 @@ pub(super) fn tables(shared: &Shared, id: KaneoAccountId) -> Result<Tables, Fail
         |data| serde_json::from_str(&data).map_err(|_| Failure::Internal),
     )
 }
-/// Saves `tables` for `id` in `shared` atomically.
+/// Saves `tables` for `id` in `shared`, returning metadata reconciled with surviving issue rows.
 /// # Errors
 /// Returns Internal for encoding or database failures.
 pub(super) fn save_tables(
     shared: &Shared,
     id: KaneoAccountId,
     tables: &Tables,
-) -> Result<(), Failure> {
-    let data = serde_json::to_string(tables).map_err(|_| Failure::Internal)?;
-    let projects =
-        serde_json::to_string(&tables.projects.iter().map(|p| &p.id).collect::<Vec<_>>())
-            .map_err(|_| Failure::Internal)?;
-    shared.state.store().local(|sql| {
-        sql.execute("DELETE FROM kaneo_issues WHERE account=?1 AND project NOT IN (SELECT value FROM json_each(?2))",params![id.to_string(),projects])?;
-        sql.execute("INSERT INTO kaneo_metadata(account,data) VALUES(?1,?2) ON CONFLICT(account) DO UPDATE SET data=excluded.data",params![id.to_string(),data])?;
-        Ok(())
-    }).map_err(|_|Failure::Internal)
+) -> Result<Tables, Failure> {
+    shared
+        .state
+        .store()
+        .local(|sql| write_tables(sql, id, tables))
+        .map_err(|_| Failure::Internal)
 }
+
+/// Removes vanished projects and unreferenced issue labels for `id` in `sql`, returning the normalized `tables`.
+/// # Errors
+/// Returns SQL or encoding errors, rolling back all row and metadata changes together.
+fn write_tables(
+    sql: &rusqlite::Transaction<'_>,
+    id: KaneoAccountId,
+    tables: &Tables,
+) -> Result<Tables, crate::store::StoreError> {
+    let projects = serde_json::to_string(
+        &tables
+            .projects
+            .iter()
+            .map(|project| &project.id)
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|error| crate::store::StoreError::Encode(error.to_string()))?;
+    sql.execute("DELETE FROM kaneo_issues WHERE account=?1 AND project NOT IN (SELECT value FROM json_each(?2))",params![id.to_string(),projects])?;
+    let ids = sql
+        .prepare("SELECT id FROM kaneo_issues WHERE account=?1")?
+        .query_map([id.to_string()], |row| row.get::<_, String>(0))?
+        .collect::<Result<std::collections::HashSet<_>, _>>()?;
+    let normalized = Tables {
+        issue_labels: tables
+            .issue_labels
+            .iter()
+            .filter(|(issue, _)| ids.contains(*issue))
+            .map(|(issue, labels)| (issue.clone(), labels.clone()))
+            .collect(),
+        ..tables.clone()
+    };
+    let data = serde_json::to_string(&normalized)
+        .map_err(|error| crate::store::StoreError::Encode(error.to_string()))?;
+    sql.execute("INSERT INTO kaneo_metadata(account,data) VALUES(?1,?2) ON CONFLICT(account) DO UPDATE SET data=excluded.data",params![id.to_string(),data])?;
+    Ok(normalized)
+}
+
 /// Reads all cached tasks for `id` in `shared`.
 /// # Errors
 /// Returns Internal for corrupt storage.
@@ -73,7 +106,7 @@ pub(super) fn tasks(shared: &Shared, id: KaneoAccountId) -> Result<Vec<Task>, Fa
         .map(|data| serde_json::from_str(&data).map_err(|_| Failure::Internal))
         .collect()
 }
-/// Writes the complete `tasks` for one `project` through `id` in `shared`.
+/// Writes complete `tasks` for one `project` through `id` in `shared`, returning reconciled `tables`.
 /// # Errors
 /// Returns Internal if encoding or the atomic replacement fails.
 pub(super) fn replace(
@@ -81,7 +114,8 @@ pub(super) fn replace(
     id: KaneoAccountId,
     project: &str,
     tasks: &[Task],
-) -> Result<(), Failure> {
+    tables: &Tables,
+) -> Result<Tables, Failure> {
     let values = tasks
         .iter()
         .map(|t| {
@@ -105,7 +139,7 @@ pub(super) fn replace(
                     params![id.to_string(), task, project, data],
                 )?;
             }
-            Ok(())
+            write_tables(sql, id, tables)
         })
         .map_err(|_| Failure::Internal)
 }
