@@ -52,6 +52,8 @@ mod tests {
 
     const ECHO_HI: &str = "56a79f3b115448072387c2480044bfa2cf8f90e4f5fddd8c943b4e051b81f80b";
 
+    /// An [`Automation`] from `every`, `command` and `timeout` as text; panics
+    /// on a span that does not parse.
     fn automation(every: &str, command: &str, timeout: &str) -> Automation {
         Automation {
             every: Span::parse(every).unwrap(),

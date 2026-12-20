@@ -46,12 +46,18 @@ fn workspace_named(args: &workspace::Args) -> Option<&str> {
     named.as_deref()
 }
 
+/// The Workspace `text` names: trimmed, then parsed. The one reading of a
+/// `workspaceId` that the policy, the Project scope and the handlers share.
+pub(crate) fn parse_workspace(text: &str) -> Option<WorkspaceId> {
+    text.trim().parse().ok()
+}
+
 /// The Workspace a call acts in, as far as the policy goes: the caller's
 /// own, or the one the Concierge or an automation run names.
 pub(super) fn workspace_of(origin: &Origin, args: &OpArgs) -> Option<WorkspaceId> {
     match origin.kind {
         OriginKind::Concierge { .. } | OriginKind::Automation { .. } => {
-            named(args).and_then(|named| named.parse().ok())
+            named(args).and_then(parse_workspace)
         }
         OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => {
             origin.workspace
@@ -113,7 +119,7 @@ pub(crate) fn target(
             )
         });
     };
-    let live = named.parse::<WorkspaceId>().ok().filter(|workspace| {
+    let live = parse_workspace(named).filter(|workspace| {
         shared
             .state
             .records()

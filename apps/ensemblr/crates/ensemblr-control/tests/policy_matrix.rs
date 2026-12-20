@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use ensemblr_control::audience::OpFacts;
-use ensemblr_control::policy::{audience, decide, listed};
+use ensemblr_control::policy::{audience, automation_gate, decide, listed};
 use ensemblr_control::table::Withheld;
 use ensemblr_control::{
     Audience, Code, ConfirmKind, LeaseId, Moment, Op, Origin, OriginKind, Verdict,
@@ -524,4 +524,28 @@ fn a_frontier_model_and_a_peer_are_refused_to_the_automation_origin_as_afk_refus
         &OpFacts::default(),
     );
     assert_eq!(write, Verdict::Allow);
+}
+
+#[test]
+fn a_forbidden_op_is_refused_for_the_automation_origin_before_its_arguments_are_parsed() {
+    let origin = Origin {
+        kind: OriginKind::Automation {
+            project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01"
+                .parse::<ProjectId>()
+                .unwrap_or_else(|_| panic!("a project id")),
+            automation: AutomationName::new("factory-dispatch")
+                .unwrap_or_else(|_| panic!("a name")),
+            run: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02"
+                .parse::<AutomationRunId>()
+                .unwrap_or_else(|_| panic!("a run id")),
+        },
+        workspace: None,
+        has_chat_tab: false,
+        spelling: Spelling::Bare,
+        ..session(Lineage::ROOT)
+    };
+    let refused = automation_gate(&origin, Op::MessageConcierge);
+    assert!(matches!(&refused, Err(envelope) if envelope.code == Code::DeniedPermission));
+    assert!(automation_gate(&origin, Op::StartConversation).is_ok());
+    assert!(automation_gate(&session(Lineage::ROOT), Op::MessageConcierge).is_ok());
 }

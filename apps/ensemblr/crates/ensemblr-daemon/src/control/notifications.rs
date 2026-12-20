@@ -19,9 +19,27 @@ CREATE TABLE concierge_notifications (
 ) STRICT;
 ";
 
-/// Reads `shared`'s unread messages in creation order; returns a store error on failure.
+/// The most unread notifications one snapshot (a subscription's replay or a
+/// live update) carries: the newest. Older unread rows stay stored and join
+/// the snapshot as newer ones are opened (ADR 0252), so the unread inbox can
+/// never outgrow the socket's frame.
+pub(crate) const MAX_SNAPSHOT_NOTIFICATIONS: usize = 200;
+
+/// The newest [`MAX_SNAPSHOT_NOTIFICATIONS`] of `notifications`, in
+/// creation order.
+fn newest(mut notifications: Vec<ConciergeNotification>) -> Vec<ConciergeNotification> {
+    let cut = notifications
+        .len()
+        .saturating_sub(MAX_SNAPSHOT_NOTIFICATIONS);
+    notifications.drain(..cut);
+    notifications
+}
+
+/// Reads `shared`'s newest unread messages, at most
+/// [`MAX_SNAPSHOT_NOTIFICATIONS`], in creation order; returns a store error
+/// on failure.
 pub(super) fn unread(shared: &Shared) -> Result<Vec<ConciergeNotification>, StoreError> {
-    shared.state.store().read(read)
+    shared.state.store().read(read).map(newest)
 }
 
 /// Reads the unread notification snapshot from `sql`, returning query or decoding failures.
@@ -87,7 +105,7 @@ pub(super) fn clear(shared: &Arc<Shared>, id: &str) -> Result<Response, Failure>
 
 /// Restores `shared`'s unread Workspace marks at startup; logs a database failure.
 pub(crate) fn restore(shared: &Arc<Shared>) {
-    match unread(shared) {
+    match shared.state.store().read(read) {
         Ok(notifications) => publish(shared, notifications, None),
         Err(error) => {
             let _failure = failed(&error);
@@ -95,7 +113,9 @@ pub(crate) fn restore(shared: &Arc<Shared>) {
     }
 }
 
-/// Publishes `notifications` through `shared` and recomputes marks, including `changed` if cleared.
+/// Publishes `notifications` (every unread one) through `shared`: marks for
+/// every Workspace, including `changed` if cleared, and a snapshot of the
+/// newest [`MAX_SNAPSHOT_NOTIFICATIONS`].
 fn publish(
     shared: &Arc<Shared>,
     notifications: Vec<ConciergeNotification>,
@@ -111,7 +131,12 @@ fn publish(
     for (workspace, message) in workspaces {
         shared.live.hub.put_notification(workspace, message);
     }
-    super::feed::broadcast(shared, &ControlUpdate::Notifications { notifications });
+    super::feed::broadcast(
+        shared,
+        &ControlUpdate::Notifications {
+            notifications: newest(notifications),
+        },
+    );
 }
 
 #[cfg(test)]

@@ -67,6 +67,22 @@ fn run_of(project: ProjectId) -> Origin {
     }
 }
 
+/// A Concierge Task's origin linking the Fixture's Project.
+fn concierge_of(fixture: &Fixture) -> Origin {
+    Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+            projects: vec![project(fixture)],
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    }
+}
+
 /// Dispatches `op` with `arguments` for `origin`.
 async fn ask(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
     dispatch(shared, origin, parsed(op, arguments)).await
@@ -168,6 +184,84 @@ async fn every_op_but_the_five_is_denied_permission_to_an_automation_run() {
 }
 
 #[tokio::test]
+async fn a_padded_workspace_id_gets_the_same_policy_as_the_trimmed_one() {
+    let fixture = Fixture::new().await;
+    let origin = run_of(project(&fixture));
+    let padded = format!(" {} ", fixture.workspace);
+    let reply = ask(
+        &fixture.shared,
+        &origin,
+        Op::StartConversation,
+        json!({"workspaceId": padded, "prompt": "Hi.", "model": "gpt-5.2-pro"}),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_frontier_model_stays_refused_to_an_automation_run_after_an_approval_elsewhere() {
+    let fixture = Fixture::new().await;
+    let origin = run_of(project(&fixture));
+    crate::state::lock(&fixture.shared.control.policy.frontier)
+        .insert((fixture.workspace, "gpt-5.2-pro".to_owned()));
+    let reply = ask(
+        &fixture.shared,
+        &origin,
+        Op::StartConversation,
+        json!({
+            "workspaceId": fixture.workspace.to_string(),
+            "prompt": "Hi.",
+            "model": " gpt-5.2-pro ",
+        }),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
+}
+
+#[tokio::test]
+async fn an_automation_run_cannot_name_a_chat_tab() {
+    let fixture = Fixture::new().await;
+    let reply = ask(
+        &fixture.shared,
+        &run_of(project(&fixture)),
+        Op::StartConversation,
+        json!({
+            "workspaceId": fixture.workspace.to_string(),
+            "prompt": "Hi.",
+            "chatTabId": "0192f2a0-7c1e-7d3a-9b4e-000000000001",
+        }),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::DeniedScope), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_foreign_workspace_is_denied_scope_without_naming_its_project() {
+    let fixture = Fixture::new().await;
+    let reply = ask(
+        &fixture.shared,
+        &run_of(stranger()),
+        Op::ListTabs,
+        json!({"workspaceId": fixture.workspace.to_string()}),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::DeniedScope), "{reply:?}");
+    let message = reply.unwrap_err().error;
+    let name = fixture
+        .shared
+        .state
+        .records()
+        .projects
+        .values()
+        .next()
+        .unwrap()
+        .project
+        .name
+        .clone();
+    assert!(!message.contains(name.as_str()), "{message}");
+}
+
+#[tokio::test]
 async fn a_frontier_model_is_refused_to_an_automation_run_with_nobody_asked() {
     let fixture = Fixture::new().await;
     let reply = ask(
@@ -262,20 +356,26 @@ async fn create_workspace_adopts_a_branch_and_refuses_one_that_is_not_there() {
 }
 
 #[tokio::test]
+async fn create_workspace_source_is_invalid_args_for_a_concierge() {
+    let fixture = Fixture::new().await;
+    let reply = ask(
+        &fixture.shared,
+        &concierge_of(&fixture),
+        Op::CreateWorkspace,
+        json!({
+            "projectId": project(&fixture).to_string(),
+            "name": "Adopt",
+            "source": {"kind": "branch", "branch": "main"},
+        }),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::InvalidArgs), "{reply:?}");
+}
+
+#[tokio::test]
 async fn a_concierge_still_names_its_project() {
     let fixture = Fixture::new().await;
-    let origin = Origin {
-        kind: OriginKind::Concierge {
-            task: "task-1".to_owned(),
-            title: "Plan".to_owned(),
-            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
-            projects: vec![project(&fixture)],
-        },
-        workspace: None,
-        lineage: Lineage::ROOT,
-        has_chat_tab: false,
-        spelling: Spelling::Mcp,
-    };
+    let origin = concierge_of(&fixture);
     let reply = ask(
         &fixture.shared,
         &origin,

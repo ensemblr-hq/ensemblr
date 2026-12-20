@@ -190,6 +190,29 @@ async fn first_prompt_is_redacted_then_cut_to_500_characters() {
 }
 
 #[tokio::test]
+async fn a_provisional_title_holding_a_secret_is_redacted_for_an_automation_run_alone() {
+    let world = world().await;
+    let secret = "SECRET-VALUE-12345";
+    remember(&world, secret);
+    let root = world
+        .root("fake/hello", None, Some(&format!("{secret} please")))
+        .await;
+    world.settled(root).await;
+
+    let seen = list(&world, &automation(project(&world))).await;
+    let title = seen["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["agentSessionId"] == root.to_string())
+        .and_then(|row| row["title"].as_str())
+        .unwrap()
+        .to_owned();
+    assert!(!title.contains("SECRET"), "{title}");
+    world.close();
+}
+
+#[tokio::test]
 async fn omitted_open_tabs_counts_what_was_cut_to_fit_and_is_an_explicit_zero_otherwise() {
     let world = world().await;
     let root = world.root("fake/hello", None, Some("Say hello.")).await;

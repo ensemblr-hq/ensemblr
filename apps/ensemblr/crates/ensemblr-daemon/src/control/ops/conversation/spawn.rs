@@ -422,12 +422,19 @@ fn review_model(shared: &Shared, caller: &Caller) -> (Option<String>, Option<Thi
 }
 
 /// A manager opens only fresh leaves: no tab of its own choosing, no
-/// peer, no modes but those it passes down.
+/// peer, no modes but those it passes down. An automation run starts only a
+/// fresh root, so it names no tab either: another caller's empty tab would
+/// carry that caller's modes and lineage, not the run's.
 fn fresh_leaves_only(
     origin: &Origin,
     args: &StartConversation,
     peer: bool,
 ) -> Result<(), Envelope> {
+    if origin.automation().is_some() && args.chat_tab_id.is_some() {
+        return Err(denied(
+            "An automation run starts a fresh conversation of its own: leave out `chatTabId`.",
+        ));
+    }
     let bent =
         peer || args.chat_tab_id.is_some() || args.plan_mode.is_some() || args.afk_mode.is_some();
     if origin.role() == Role::Manager && bent {

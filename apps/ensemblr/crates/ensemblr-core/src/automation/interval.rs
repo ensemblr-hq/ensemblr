@@ -111,12 +111,22 @@ impl fmt::Display for Span {
 }
 
 impl Serialize for Span {
+    /// Writes the span in its canonical form (`90s`, `15m`, `2h`).
+    ///
+    /// # Errors
+    ///
+    /// Whatever `serializer` fails with.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
 impl<'de> Deserialize<'de> for Span {
+    /// Reads a string and parses it as a span.
+    ///
+    /// # Errors
+    ///
+    /// The deserializer's, or the span's own problem as a custom error.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         Self::parse(&text).map_err(serde::de::Error::custom)
@@ -169,17 +179,17 @@ pub fn decide(every: Span, since_ms: i64, now_ms: i64, project_busy: bool) -> De
     if now_ms < since_ms {
         return Decision::ClockBack;
     }
-    let every_ms = every.as_millis();
-    let elapsed = now_ms.saturating_sub(since_ms);
+    let every_ms = i128::from(every.0) * 1000;
+    let elapsed = i128::from(now_ms) - i128::from(since_ms);
     if elapsed < every_ms {
         return Decision::NotDue {
-            due_at_ms: since_ms.saturating_add(every_ms),
+            due_at_ms: i64::try_from(i128::from(since_ms) + every_ms).unwrap_or(i64::MAX),
         };
     }
     if project_busy {
         return Decision::Skipped;
     }
-    let cause = if elapsed >= every_ms.saturating_mul(2) {
+    let cause = if elapsed >= every_ms * 2 {
         Cause::CatchUp
     } else {
         Cause::Interval
@@ -193,6 +203,17 @@ mod tests {
 
     const EVERY: Span = Span(900);
     const EVERY_MS: i64 = 900_000;
+
+    #[test]
+    fn a_single_saturated_interval_is_not_a_catch_up() {
+        let every = Span::parse("5000000000000000s").unwrap();
+        assert_eq!(
+            decide(every, 0, i64::MAX, false),
+            Decision::Due {
+                cause: Cause::Interval
+            }
+        );
+    }
 
     #[test]
     fn valid_spans_parse_and_display_canonically() {

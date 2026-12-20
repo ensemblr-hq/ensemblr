@@ -30,7 +30,9 @@ pub(super) async fn answer(app: &App, origin: Arc<Origin>, body: &[u8]) -> Respo
         return bad_request("`op` must name a control op, in camelCase.");
     };
     let arguments = call.remove("args").unwrap_or(Value::Null);
-    let reply = match args::parse(op, arguments) {
+    let parsed =
+        crate::policy::automation_gate(&origin, op).and_then(|()| args::parse(op, arguments));
+    let reply = match parsed {
         Ok(parsed) => run(app, origin, parsed).await,
         Err(refused) => Err(refused),
     };

@@ -6,7 +6,9 @@
 //! reservation on the ledger, the confirmation, then `super::ops::run`,
 //! and the reservation settled or refunded.
 //!
-//! The order inside [`dispatch`]: the decision (static axes, Plan Mode,
+//! The order inside [`dispatch`]: for an automation run, the five-op
+//! allowlist and then its Project scope, before anything about the target is
+//! read (ADR 0251); the decision (static axes, Plan Mode,
 //! AFK, the Permission mode, the overlays), the write scope, the
 //! Concierge's linked Projects ([`linked`]), the
 //! reservation, each confirmation (AFK approves a control write and a
@@ -96,6 +98,10 @@ fn audience(shared: &Shared, origin: &Origin) -> Audience {
 /// Returns the handler's result or the policy, scope, confirmation or guardrail refusal.
 async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
     let op = args.op();
+    if origin.automation().is_some() {
+        policy::automation_gate(origin, op)?;
+        linked::check(shared, origin, &args)?;
+    }
     if let OpArgs::Workspace(ensemblr_control::args::workspace::Args::UpdateAppSettings(input)) =
         &args
     {
@@ -109,7 +115,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
             ensemblr_policy::reason::UNREACHABLE,
         ));
     };
-    let facts = moment::facts(shared, workspace, &args);
+    let facts = moment::facts(shared, origin, workspace, &args);
     let asks = match decide_spelled(&audience, Some(&moment), op, &facts, origin.spelling) {
         Verdict::Refuse(refusal) => return Err(refusal),
         Verdict::Allow => Vec::new(),
