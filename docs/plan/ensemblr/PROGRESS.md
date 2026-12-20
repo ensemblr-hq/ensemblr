@@ -76,6 +76,8 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 25 | The apps update themselves, and Ensemblr 0.2 updates into Ensemblr | TSC-407 | In Review | ADR 0218–0224. Built and reviewed. The Linux and macOS signoffs, the PR and the draft release are next. Folds in TSC-333. |
 | 27 | The forge seam, and pull request status without the wait | to be created | Todo | ADR 0239–0241; work package 1, alone |
 | 28 | GitLab, at parity with GitHub | to be created | Todo | ADR 0242; work packages 2–5 in parallel after 27 |
+| 29 | The Tracker seam, and the Issues view | PS-422 | Todo | ADR 0248; Linear moves onto the seam with no change in behaviour, the Linear view becomes the Issues view; three packages in order |
+| 30 | Kaneo, at parity with Linear | PS-423 | Todo | ADR 0248, 0249; waits for 29; a live check first, then `ensemblr-kaneo` and the seam's Kaneo side, then four packages in parallel |
 
 ## Blockers
 

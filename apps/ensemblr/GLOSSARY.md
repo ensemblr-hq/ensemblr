@@ -259,17 +259,45 @@ _Avoid_: Login, Authentication, Auth
 
 ### Integrations
 
+**Tracker**:
+Where Tracker issues come from: Linear, Kaneo, or a Project's forge. Linear and Kaneo are reached through a Tracker account, and a forge through its own CLI.
+_Avoid_: Issue source, Issue tracker, Integration
+
+**Tracker account**:
+A Linear account or a Kaneo account.
+_Avoid_: Integration account, Tracker connection
+
+**Issues view**:
+The app's view where the user reads and edits the issues of every Tracker account.
+_Avoid_: Linear view, Kaneo view
+
 **Tracker issue**:
-An issue in Linear, GitHub or GitLab that the Board's Backlog shows until a Workspace is created from it or the user dismisses it.
-_Avoid_: Ticket, Task, Backlog item
+An issue in Linear, Kaneo, GitHub or GitLab that the Board's Backlog shows until a Workspace is created from it or the user dismisses it. What Kaneo calls a task is a Tracker issue here.
+_Avoid_: Ticket, Task, Backlog item, Kaneo task
 
 **Linked issue**:
-The Tracker issue a Workspace was created from. It names the issue's Linear organization, GitHub repository or GitLab project, never an Environment's account.
+The Tracker issue a Workspace was created from. It names the issue's Linear organization, Kaneo organization, GitHub repository or GitLab project, never an Environment's account.
 _Avoid_: Source issue, Attached issue
 
 **Linear account**:
 One Linear organization connected on one Environment. Each Environment has its own, connected there or copied to it when the user asks (ADR 0191). It isn't Concierge's Account.
 _Avoid_: Linear workspace, Linear connection
+
+**Kaneo instance**:
+One Kaneo server at its own address, either Kaneo's cloud or one that someone hosts themselves.
+_Avoid_: Kaneo server, Kaneo host
+
+**Kaneo account**:
+One user of one Kaneo instance, connected on one Environment. It reaches every Kaneo organization that user belongs to. It isn't Concierge's Account.
+_Avoid_: Kaneo connection, Kaneo login
+
+**Kaneo organization**:
+What Kaneo calls a workspace: one team's people and Kaneo projects on one Kaneo instance.
+_Avoid_: Kaneo workspace
+
+**Kaneo project**:
+One project of a Kaneo organization. Its key, such as `KAN`, numbers its issues the way a Linear team's key does. Always written with the prefix, since it is not a Project.
+_Avoid_: Kaneo board
 
 **Infisical account**:
 A Machine Identity, Infisical's name for a client id and secret, added on one Environment to read projects' secrets. It reaches another Environment only as a copy the user asks for (ADR 0191), and it isn't Concierge's Account.
