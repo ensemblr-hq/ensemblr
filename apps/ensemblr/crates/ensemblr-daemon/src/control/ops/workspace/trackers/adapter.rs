@@ -1,0 +1,223 @@
+//! Adapts the account seam to the control operations' stable reply shapes.
+use super::{Change, Issue, Metadata, NewIssue, Trouble};
+use crate::integrations::tracker::{IssueFilter, TrackerAccounts};
+use crate::shared::Shared;
+use ensemblr_core::integrations::TrackerAccountRef;
+use ensemblr_core::{Tracker, integrations::LinearIssueRef};
+use ensemblr_protocol::{Failure, IntegrationsFailure, LinearAccountState};
+use std::sync::Arc;
+
+/// The selected seam implementation, retaining the control calls' local id spelling.
+#[derive(Debug)]
+pub(crate) struct Backend(pub(crate) Arc<dyn TrackerAccounts>);
+
+impl Backend {
+    /// Lists connected local account spellings from `shared`.
+    pub(crate) fn accounts(&self, shared: &Shared) -> Vec<String> {
+        self.0
+            .accounts(shared)
+            .into_iter()
+            .filter(|a| a.state == LinearAccountState::Connected)
+            .map(|a| a.local_id)
+            .collect()
+    }
+    /// Resolves `id` in `shared` to its typed local account reference.
+    ///
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
+    fn account(&self, shared: &Shared, id: &str) -> Result<TrackerAccountRef, Trouble> {
+        self.0
+            .accounts(shared)
+            .into_iter()
+            .find(|a| a.local_id == id)
+            .map(|a| a.account)
+            .ok_or(Trouble::NotConnected)
+    }
+    /// Resolves `organization` in `shared` to its connected local spelling.
+    pub(crate) fn account_for(&self, shared: &Shared, organization: &str) -> Option<String> {
+        let tracker = Tracker::Linear(Box::new(LinearIssueRef {
+            organization: ensemblr_core::integrations::LinearOrganizationId::new(organization),
+            issue: ensemblr_core::integrations::LinearIssueId::new(""),
+            identifier: String::new(),
+            team: ensemblr_core::integrations::LinearTeamId::new(""),
+        }));
+        let found = self.0.account_for(shared, &tracker)?;
+        self.0
+            .accounts(shared)
+            .into_iter()
+            .find(|a| a.account == found)
+            .map(|a| a.local_id)
+    }
+    /// Lists `account`'s control rows in `shared`, with optional `query`, `team` and `refresh`.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn issues(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        query: Option<&str>,
+        team: Option<&str>,
+        refresh: bool,
+    ) -> Result<Vec<Issue>, Trouble> {
+        let filter = IssueFilter {
+            account: Some(self.account(shared, account)?),
+            container: team.map(str::to_owned),
+            control: true,
+            ..IssueFilter::default()
+        };
+        let result = match query {
+            Some(query) => self.0.search(shared, query, &filter).await,
+            None => self.0.issues(shared, &filter, Some(refresh), true).await,
+        };
+        result
+            .map(|r| r.control_rows)
+            .map_err(|failure| trouble(&failure))
+    }
+    /// Reads `id` through `account` in `shared`; missing issues return None.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn issue(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+    ) -> Result<Option<Issue>, Trouble> {
+        self.read(
+            shared,
+            account,
+            id,
+            crate::integrations::tracker::ReadDepth::Detail,
+        )
+        .await
+    }
+    /// Resolves `id` through `account` in `shared` without fetching comments.
+    ///
+    /// # Errors
+    /// Returns the account or implementation's typed refusal.
+    pub(crate) async fn lookup(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+    ) -> Result<Option<Issue>, Trouble> {
+        self.read(
+            shared,
+            account,
+            id,
+            crate::integrations::tracker::ReadDepth::Lookup,
+        )
+        .await
+    }
+    /// Reads `id` through `account` in `shared` at `depth`, retaining control fields.
+    ///
+    /// # Errors
+    /// Returns the account or implementation's typed refusal.
+    async fn read(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+        depth: crate::integrations::tracker::ReadDepth,
+    ) -> Result<Option<Issue>, Trouble> {
+        match self
+            .0
+            .issue(shared, Some(self.account(shared, account)?), id, depth)
+            .await
+        {
+            Ok(detail) => Ok(Some(detail.control)),
+            Err(problem) => match trouble(&problem) {
+                Trouble::NotFound => Ok(None),
+                other => Err(other),
+            },
+        }
+    }
+    /// Reads `account`'s metadata from `shared`, including upstream truncation.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn metadata(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+    ) -> Result<Metadata, Trouble> {
+        self.0
+            .metadata(shared, self.account(shared, account)?, false)
+            .await
+            .map(|m| m.control)
+            .map_err(|failure| trouble(&failure))
+    }
+    /// Posts `body` to `id` through `account` in `shared`, returning its comment id.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn comment(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+        body: &str,
+    ) -> Result<String, Trouble> {
+        self.0
+            .comment(shared, self.account(shared, account)?, id, body)
+            .await
+    }
+    /// Creates `new` through `account` in `shared`, returning the issue.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn create(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        new: &NewIssue,
+    ) -> Result<Issue, Trouble> {
+        self.0
+            .create(shared, self.account(shared, account)?, new)
+            .await
+    }
+    /// Applies `change` to `id` through `account` in `shared`, returning the issue.
+    ///
+    /// # Errors
+    /// Returns the account or implementation\'s typed refusal.
+    pub(crate) async fn update(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+        change: &Change,
+    ) -> Result<Issue, Trouble> {
+        self.0
+            .update(shared, self.account(shared, account)?, id, change)
+            .await
+    }
+}
+
+/// Converts a seam read `failure` to the stable control refusal classification.
+fn trouble(failure: &Failure) -> Trouble {
+    match failure {
+        Failure::Integrations(IntegrationsFailure::LinearNotFound { .. }) => Trouble::NotFound,
+        Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected
+            | IntegrationsFailure::LinearReconnectRequired { .. }
+            | IntegrationsFailure::UnknownLinearAccount { .. },
+        ) => Trouble::NotConnected,
+        Failure::Integrations(IntegrationsFailure::LinearPermissionDenied) => {
+            Trouble::PermissionDenied
+        }
+        Failure::Integrations(IntegrationsFailure::LinearInvalid { .. }) => Trouble::InvalidRequest,
+        Failure::Integrations(IntegrationsFailure::LinearRateLimited { reset_at_ms }) => {
+            Trouble::RateLimited {
+                retry_after_s: reset_at_ms.and_then(|reset| {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()?;
+                    let now = i64::try_from(now.as_millis()).ok()?;
+                    u64::try_from((reset - now).max(0) / 1000 + 1).ok()
+                }),
+            }
+        }
+        _ => Trouble::Network,
+    }
+}

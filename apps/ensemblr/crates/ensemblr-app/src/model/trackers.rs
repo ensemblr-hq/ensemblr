@@ -202,7 +202,12 @@ impl Filters {
 
 /// Whether `issue` is of `team`, when one is chosen.
 fn of_team(issue: &TrackerIssue, team: Option<&Team>) -> bool {
-    team.is_none_or(|team| issue.team.as_ref().is_some_and(|its| its.id == team.id))
+    team.is_none_or(|team| {
+        issue
+            .container
+            .as_ref()
+            .is_some_and(|its| its.id == team.id.as_str())
+    })
 }
 
 /// Whether `issue` is someone's `filter` keeps; `me` are the people the
@@ -347,15 +352,16 @@ pub(crate) fn assignees(issues: &[TrackerIssue]) -> Vec<Person> {
 /// Every Linear team with an issue among `issues`, once each, by label. A
 /// key two organizations share carries its organization's name.
 pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
-    let mut by_id: BTreeMap<&LinearTeamId, (&str, Option<&str>)> = BTreeMap::new();
+    let mut by_id: BTreeMap<LinearTeamId, (&str, Option<&str>)> = BTreeMap::new();
     for issue in issues {
-        if let Some(team) = &issue.team {
-            by_id
-                .entry(&team.id)
-                .or_insert((team.key.as_str(), issue.organization_name.as_deref()));
+        if let Some(team) = &issue.container {
+            by_id.entry(LinearTeamId::new(team.id.clone())).or_insert((
+                team.key.as_str(),
+                issue.owner.as_ref().map(|owner| owner.name.as_str()),
+            ));
         }
     }
-    labelled_teams(by_id)
+    labelled_teams(by_id.iter().map(|(id, labels)| (id, *labels)))
 }
 
 /// Returns `teams` sorted by label, qualifying duplicate keys with their organizations.

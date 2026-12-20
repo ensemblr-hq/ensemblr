@@ -1,4 +1,4 @@
-use ensemblr_client::integrations::LinearIssueDetail;
+use ensemblr_client::integrations::IssueDetail;
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
 };
@@ -8,8 +8,8 @@ use crate::model::linear::Saving;
 use crate::state::app::AppState;
 
 /// Issue ENG-1 titled `title`, described as `description`.
-fn detail(title: &str, description: &str) -> LinearIssueDetail {
-    LinearIssueDetail {
+fn detail(title: &str, description: &str) -> IssueDetail {
+    IssueDetail {
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("org-a"),
@@ -18,13 +18,13 @@ fn detail(title: &str, description: &str) -> LinearIssueDetail {
             identifier: "ENG-1".to_owned(),
             title: title.to_owned(),
             url: "https://linear.app/acme/issue/ENG-1".to_owned(),
-            team: None,
+            container: None,
             project_name: None,
             priority: 0,
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
-            organization_name: None,
+            owner: None,
             account: None,
             takers: Vec::new(),
             updated_at: "2026-11-07T10:00:00Z".to_owned(),

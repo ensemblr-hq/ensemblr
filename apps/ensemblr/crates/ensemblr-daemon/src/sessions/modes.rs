@@ -510,7 +510,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         mismatch: branch_notes.mismatch(),
     };
     let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
-    let preamble = crate::integrations::linear::directive(
+    let preamble = crate::integrations::tracker::TrackerRegistry::implementations()[0].directive(
         shared,
         session,
         &brief,

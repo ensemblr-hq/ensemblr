@@ -1,9 +1,8 @@
 use serde_json::json;
 
 use super::{
-    EnvNameProblem, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
-    SecretScope, TeamRef, TrackerKey, WorkflowState, completed_state, takers, team_claims,
-    valid_env_name,
+    EnvNameProblem, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId, SecretScope,
+    TeamRef, TrackerKey, takers, team_claims, valid_env_name,
 };
 use crate::{ProjectId, Tracker};
 
@@ -17,15 +16,6 @@ fn eng() -> TeamRef {
     TeamRef {
         id: LinearTeamId::new("team-uuid"),
         key: "ENG".to_owned(),
-    }
-}
-
-fn state(name: &str, kind: &str, position: f64) -> WorkflowState {
-    WorkflowState {
-        id: name.to_lowercase(),
-        name: name.to_owned(),
-        kind: kind.to_owned(),
-        position,
     }
 }
 
@@ -53,30 +43,6 @@ fn a_repository_that_names_no_team_takes_every_issue() {
         takers([(project(1), Some(&ops[..]))], &eng()),
         Vec::<ProjectId>::new()
     );
-}
-
-#[test]
-fn the_completed_state_is_done_else_the_first_completed_one() {
-    let states = [
-        state("Shipped", "completed", 2.0),
-        state("Done", "completed", 3.0),
-        state("Canceled", "canceled", 1.0),
-    ];
-    assert_eq!(completed_state(&states).unwrap().name, "Done");
-    let without_done = [
-        state("Shipped", "completed", 2.0),
-        state("Released", "completed", 1.0),
-    ];
-    assert_eq!(completed_state(&without_done).unwrap().name, "Released");
-    assert!(completed_state(&[state("Todo", "unstarted", 0.0)]).is_none());
-}
-
-#[test]
-fn only_completed_and_canceled_are_terminal_and_unknown_types_are_none() {
-    assert!(IssueState::of_linear("completed").unwrap().is_terminal());
-    assert!(IssueState::of_linear("canceled").unwrap().is_terminal());
-    assert!(!IssueState::of_linear("started").unwrap().is_terminal());
-    assert_eq!(IssueState::of_linear("paused"), None);
 }
 
 #[test]
@@ -119,4 +85,23 @@ fn the_wire_shapes_hold() {
                "identifier": "ENG-1", "team": "team"})
     );
     assert_eq!(serde_json::from_value::<Tracker>(value).unwrap(), tracker);
+}
+
+/// Checks optional container names and the old team shape; takes no inputs and returns nothing.
+#[test]
+fn a_container_preserves_its_name_and_legacy_teams_default_it() {
+    let legacy = json!({"id":"team-a", "key":"ENG"});
+    let container: super::IssueContainer = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(container.name, "");
+    assert_eq!(serde_json::to_value(&container).unwrap(), legacy);
+    let named = super::IssueContainer {
+        name: "Engineering".to_owned(),
+        ..container
+    };
+    let encoded = serde_json::to_value(&named).unwrap();
+    assert_eq!(encoded["name"], "Engineering");
+    assert_eq!(
+        serde_json::from_value::<super::IssueContainer>(encoded).unwrap(),
+        named
+    );
 }

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::Tracker;
-use ensemblr_core::integrations::{IssueState, WorkflowState, completed_state};
+use ensemblr_core::integrations::{IssueState, WorkflowState};
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
 use ensemblr_protocol::IntegrationsNotice;
 use serde_json::json;
@@ -54,7 +54,7 @@ async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
             return IssueCloseOut::Failed;
         }
     };
-    if IssueState::of_linear(&found.state.kind).is_some_and(IssueState::is_terminal) {
+    if super::mapping::of_linear(&found.state.kind).is_some_and(IssueState::is_terminal) {
         return IssueCloseOut::AlreadyDone;
     }
     let tables = match reads::tables(shared, account).await {
@@ -77,7 +77,7 @@ async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
             position: state.position,
         })
         .collect();
-    let Some(done) = completed_state(&states) else {
+    let Some(done) = super::mapping::completed_state(&states) else {
         tracing::warn!("the linked issue's team has no completed state");
         return IssueCloseOut::Failed;
     };

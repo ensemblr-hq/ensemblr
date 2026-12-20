@@ -440,6 +440,7 @@ mod tests {
         });
     }
 
+    /// Checks that a GitHub row retains its repository; takes no inputs and returns nothing.
     #[test]
     fn a_github_issue_source_keeps_its_repository() {
         let issue = TrackerIssue {
@@ -450,13 +451,13 @@ mod tests {
             identifier: "#7".to_owned(),
             title: "Fix upstream".to_owned(),
             url: "https://github.com/octocat/upstream/issues/7".to_owned(),
-            team: None,
+            container: None,
             project_name: None,
             priority: 0,
             state: IssueState::Open,
             state_name: String::new(),
             assignee: None,
-            organization_name: None,
+            owner: None,
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-27T00:00:00Z".to_owned(),

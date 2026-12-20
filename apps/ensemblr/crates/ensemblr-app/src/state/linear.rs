@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssuePatch, LinearAccountInfo,
-    LinearIssueDetail, LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch,
+    LinearAccountInfo, LinearScope,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
@@ -472,7 +472,7 @@ impl AppState {
     /// the pictures on screen.
     fn load_linear_assets(
         &mut self,
-        detail: &LinearIssueDetail,
+        detail: &IssueDetail,
         request: u64,
         fresh: bool,
         cx: &mut Context<'_, Self>,
@@ -516,7 +516,7 @@ impl AppState {
     }
 
     /// Reads the open issue's account's editor choices, once.
-    fn load_linear_metadata_of(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
+    fn load_linear_metadata_of(&mut self, detail: &IssueDetail, cx: &mut Context<'_, Self>) {
         if let Some(account) = detail.issue.account {
             self.load_linear_metadata(account, false, cx);
         }
@@ -635,8 +635,8 @@ impl AppState {
     pub(crate) fn answer_linear_edit(
         &mut self,
         request: u64,
-        previous: LinearIssueDetail,
-        answer: Result<LinearIssueDetail, ClientError>,
+        previous: IssueDetail,
+        answer: Result<IssueDetail, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.linear.edit_request != request
@@ -712,7 +712,7 @@ impl AppState {
     }
 }
 
-fn asset_urls(detail: &LinearIssueDetail) -> Vec<String> {
+fn asset_urls(detail: &IssueDetail) -> Vec<String> {
     let texts = detail
         .description
         .iter()

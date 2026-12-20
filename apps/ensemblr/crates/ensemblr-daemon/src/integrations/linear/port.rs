@@ -6,9 +6,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId,
-};
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_linear::assets::strip_signatures_in;
 use ensemblr_linear::model::{CommentCreate, Issue as Found, IssueCreate, Metadata as Tables};
 use ensemblr_linear::queries;
@@ -18,7 +16,7 @@ use serde_json::{Map, Value, json};
 use super::problem::Problem;
 use super::{accounts, cache, call, reads, sync};
 use crate::control::ops::workspace::linear::{
-    Answer, Backend, Change, Issue, IssueComment, Metadata, Named, NewIssue, Trouble, WorkflowState,
+    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Trouble, WorkflowState,
 };
 use crate::shared::Shared;
 
@@ -36,7 +34,12 @@ fn troubled(problem: Problem) -> Trouble {
 
 /// Converts `found` into the issue exposed for `account`, using `shared`
 /// for the uploads host and `names` for workflow state labels.
-fn issue(shared: &Shared, account: &str, found: &Found, names: Option<&Tables>) -> Issue {
+pub(super) fn issue(
+    shared: &Shared,
+    account: &str,
+    found: &Found,
+    names: Option<&Tables>,
+) -> Issue {
     let host = reads::uploads_host(shared);
     let state = names
         .and_then(|tables| {
@@ -88,7 +91,7 @@ fn issue(shared: &Shared, account: &str, found: &Found, names: Option<&Tables>) 
 }
 
 /// `tables` as the op's metadata.
-fn metadata(tables: &Tables) -> Metadata {
+pub(super) fn metadata(tables: &Tables) -> Metadata {
     let named = |items: &[ensemblr_linear::model::Named]| {
         items
             .iter()
@@ -107,7 +110,7 @@ fn metadata(tables: &Tables) -> Metadata {
                 team.states.nodes.iter().map(|state| WorkflowState {
                     id: state.id.clone(),
                     name: state.name.clone(),
-                    kind: IssueState::of_linear(&state.kind).map(|_| state.kind.clone()),
+                    kind: super::mapping::of_linear(&state.kind).map(|_| state.kind.clone()),
                     team_id: team.id.clone(),
                 })
             })
@@ -187,8 +190,9 @@ async fn list(
         .collect())
 }
 
-impl Backend for Daemon {
-    fn accounts(&self, shared: &Shared) -> Vec<String> {
+impl Daemon {
+    /// Lists connected local account ids in `shared`, excluding reconnection requirements.
+    pub(crate) fn accounts(shared: &Shared) -> Vec<String> {
         accounts::all(shared)
             .into_iter()
             .filter(|row| !row.reconnect)
@@ -196,14 +200,11 @@ impl Backend for Daemon {
             .collect()
     }
 
-    fn account_for(&self, shared: &Shared, organization: &str) -> Option<String> {
-        accounts::by_organization(shared, &LinearOrganizationId::new(organization))
-            .filter(|row| !row.reconnect)
-            .map(|row| row.id.to_string())
-    }
-
-    fn issues<'a>(
-        &'a self,
+    /// Reads `account`'s `query` matches in `team` from `shared`, honoring `refresh`.
+    ///
+    /// # Errors
+    /// Returns the account, network or API refusal.
+    pub(crate) fn issues<'a>(
         shared: &'a Arc<Shared>,
         account: &'a str,
         query: Option<&'a str>,
@@ -213,53 +214,8 @@ impl Backend for Daemon {
         Box::pin(list(shared, account, query, team, refresh))
     }
 
-    /// Returns one issue's list fields for account `id` and id or key `wanted`.
-    fn lookup<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        id: &'a str,
-        wanted: &'a str,
-    ) -> Answer<'a, Option<Issue>> {
-        Box::pin(async move {
-            match reads::lookup(shared, account(id)?, wanted).await {
-                Ok(found) => Ok(Some(issue(shared, id, &found, None))),
-                Err(Problem::NotFound | Problem::Invalid) => Ok(None),
-                Err(problem) => Err(troubled(problem)),
-            }
-        })
-    }
-
-    fn issue<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        id: &'a str,
-        wanted: &'a str,
-    ) -> Answer<'a, Option<Issue>> {
-        Box::pin(async move {
-            let account = account(id)?;
-            match reads::fetch_detail(shared, account, wanted).await {
-                Ok(found) => {
-                    let names = cache::metadata(shared, account).map(|(tables, _)| tables);
-                    Ok(Some(issue(shared, id, &found, names.as_ref())))
-                }
-                Err(Problem::NotFound | Problem::Invalid) => Ok(None),
-                Err(problem) => Err(troubled(problem)),
-            }
-        })
-    }
-
-    fn metadata<'a>(&'a self, shared: &'a Arc<Shared>, id: &'a str) -> Answer<'a, Metadata> {
-        Box::pin(async move {
-            let tables = reads::tables(shared, account(id)?)
-                .await
-                .map_err(troubled)?;
-            Ok(metadata(&tables))
-        })
-    }
-
     /// Comments as account `id` on issue `wanted` and returns the comment id.
-    fn comment<'a>(
-        &'a self,
+    pub(crate) fn comment<'a>(
         shared: &'a Arc<Shared>,
         id: &'a str,
         wanted: &'a str,
@@ -287,8 +243,7 @@ impl Backend for Daemon {
     }
 
     /// Files `new` as account `id` and returns the new issue.
-    fn create<'a>(
-        &'a self,
+    pub(crate) fn create<'a>(
         shared: &'a Arc<Shared>,
         id: &'a str,
         new: &'a NewIssue,
@@ -344,8 +299,11 @@ impl Backend for Daemon {
         })
     }
 
-    fn update<'a>(
-        &'a self,
+    /// Applies `change` to `wanted` through account `id` in `shared`, returning the updated issue.
+    ///
+    /// # Errors
+    /// Returns the account, transport or API refusal from the update.
+    pub(crate) fn update<'a>(
         shared: &'a Arc<Shared>,
         id: &'a str,
         wanted: &'a str,

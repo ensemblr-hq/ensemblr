@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
-    LinearComment, LinearIssueDetail, LinearProblem,
+    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, KeyringState, LinearAccountInfo,
+    LinearAccountState, LinearProblem,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
@@ -34,13 +34,13 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
         identifier: "ENG-1".to_owned(),
         title: title.to_owned(),
         url: "https://linear.app/acme/issue/ENG-1".to_owned(),
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: Some(account()),
         takers: Vec::new(),
         updated_at: updated_at.to_owned(),
@@ -48,8 +48,8 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
 }
 
 /// ENG-1 in full, with `description`.
-fn detail(title: &str, description: &str) -> LinearIssueDetail {
-    LinearIssueDetail {
+fn detail(title: &str, description: &str) -> IssueDetail {
+    IssueDetail {
         issue: issue(title, "2026-11-07T10:00:00Z"),
         state_id: "unstarted".to_owned(),
         state_name: "Todo".to_owned(),
@@ -72,7 +72,7 @@ fn list(issues: &[TrackerIssue]) -> Value {
 }
 
 /// What the daemon says to a read of one issue.
-fn one(detail: &LinearIssueDetail) -> Value {
+fn one(detail: &IssueDetail) -> Value {
     json!({"ok": {
         "type": "integrations",
         "integrations": "linear_issue",
@@ -173,6 +173,18 @@ fn harness_answering(
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    label_filter: true,
+                    assignee_filter: true,
+                    search: true,
+                    create: true,
+                    update_state: true,
+                    container_filter: true,
+                    update_assignee: true,
+                    update_priority: true,
+                    comments: true,
+                    assets: true,
+                },
                 id: account(),
                 organization: LinearOrganizationId::new("org-a"),
                 organization_name: "Acme".to_owned(),
@@ -193,7 +205,7 @@ fn harness_answering(
 
 impl Harness {
     /// Opens `detail` in the pane as a read of it would.
-    fn open(&self, detail: LinearIssueDetail, cx: &mut TestAppContext) {
+    fn open(&self, detail: IssueDetail, cx: &mut TestAppContext) {
         self.app.update(cx, |app, _| {
             app.linear.open = Some(OpenIssue {
                 account: Some(account()),
@@ -509,8 +521,8 @@ fn a_late_list_answer_does_not_end_a_read_the_user_started_since(cx: &mut TestAp
 }
 
 /// A comment by Ada with `id`.
-fn comment(id: &str) -> LinearComment {
-    LinearComment {
+fn comment(id: &str) -> IssueComment {
+    IssueComment {
         id: id.to_owned(),
         author: Some("Ada".to_owned()),
         body: "Hello".to_owned(),

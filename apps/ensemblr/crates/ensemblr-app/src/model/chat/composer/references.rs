@@ -107,7 +107,7 @@ impl Reference {
             identifier: issue.identifier.clone(),
             title: issue.title.clone(),
             url: issue.url.clone(),
-            organization: issue.organization_name.clone(),
+            organization: issue.owner.as_ref().map(|owner| owner.name.clone()),
             state: Some(issue.state),
             state_name: issue.state_name.clone(),
         }

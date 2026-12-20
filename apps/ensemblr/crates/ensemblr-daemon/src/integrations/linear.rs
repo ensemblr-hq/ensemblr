@@ -4,7 +4,7 @@
 //! `linear_issues`, synced by scope when something asks (ADR 0108). Reads
 //! merge every account and narrow on failures; a write goes to exactly
 //! one account and an ambiguous one is refused. B also brings the control
-//! port's real backend (`control::ops::workspace::linear`'s `Backend`, its
+//! port's account implementation (the Tracker account seam, its
 //! rules unchanged), the close-out's `LinkedIssueCloser`, the linked-issue
 //! directive in the per-turn preamble, and the images.
 //!
@@ -19,6 +19,9 @@
 //! (the control layer's backend), `close_out`, `directive`.
 
 mod accounts;
+mod implementation;
+mod mapping;
+pub(crate) use implementation::Implementation;
 pub(crate) mod assets;
 mod cache;
 mod call;
@@ -32,6 +35,32 @@ mod relay;
 mod script;
 mod sign_in;
 mod sync;
+/// Encodes `detail` as the unchanged protocol reply.
+///
+/// # Errors
+/// Returns `Internal` if a provider omitted its wire detail.
+fn detail_response(detail: super::tracker::IssueDetail) -> Result<Response, Failure> {
+    detail
+        .wire
+        .map(|detail| {
+            Response::Integrations(IntegrationsResponse::Issue {
+                detail: Box::new(detail),
+            })
+        })
+        .ok_or(Failure::Internal)
+}
+
+/// Encodes `metadata` as the unchanged protocol reply.
+///
+/// # Errors
+/// Returns `Internal` if a provider omitted its wire metadata.
+fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response, Failure> {
+    metadata
+        .wire
+        .map(|metadata| Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }))
+        .ok_or(Failure::Internal)
+}
+
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -55,8 +84,10 @@ use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
 pub(crate) use self::close_out::Closer;
 pub(crate) use self::directive::directive;
+use super::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state;
+use ensemblr_core::integrations::TrackerAccountRef;
 
 /// Linear's state: the sign-ins in flight, the short account-install gate,
 /// each account's token lock and call lane, the syncs in flight and when
@@ -122,32 +153,73 @@ pub(super) async fn handle(
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
-        R::LinearIssues {
+        R::Issues {
+            account,
             filter,
             force,
             quiet,
-        } => reads::issues(shared, &filter, Some(force), quiet).await,
-        R::LinearIssuesCached { filter } => reads::issues(shared, &filter, None, true).await,
-        R::LinearSearch {
+        } => super::tracker::TrackerRegistry
+            .issues(
+                shared,
+                &selected_filter(filter, account),
+                Some(force),
+                quiet,
+            )
+            .await
+            .map(list_response),
+        R::IssuesCached { account, filter } => super::tracker::TrackerRegistry
+            .issues(shared, &selected_filter(filter, account), None, true)
+            .await
+            .map(list_response),
+        R::SearchIssues {
             term,
             account,
             team,
             started,
-        } => reads::search(shared, &term, account, team.as_ref(), started).await,
-        R::LinearIssue { account, issue } => {
-            reads::issue(shared, account, &issue).await.map(|detail| {
-                Response::Integrations(IntegrationsResponse::LinearIssue {
-                    detail: Box::new(detail),
-                })
-            })
-        }
-        R::LinearMetadata { account, force } => reads::metadata(shared, account, force).await,
-        R::LinearUpdateIssue {
+        } => super::tracker::TrackerRegistry
+            .search(
+                shared,
+                &term,
+                &super::tracker::IssueFilter {
+                    account,
+                    container: team.map(|team| team.to_string()),
+                    control: false,
+                    scope: if started {
+                        LinearScope::Started
+                    } else {
+                        LinearScope::Unstarted
+                    },
+                },
+            )
+            .await
+            .map(list_response),
+        R::Issue { account, issue } => super::tracker::TrackerRegistry
+            .issue(shared, account, &issue, super::tracker::ReadDepth::Detail)
+            .await
+            .and_then(detail_response),
+        R::IssueMetadata { account, force } => super::tracker::TrackerRegistry
+            .metadata(shared, selected_account(shared, account)?, force)
+            .await
+            .and_then(metadata_response),
+        R::UpdateIssue {
             account,
             issue,
             patch,
-        } => reads::update(shared, account, &issue, &patch).await,
-        R::LinearAsset { account, url } => assets::fetch(shared, account, &url).await,
+        } => {
+            reads::update(
+                shared,
+                linear_account(selected_account(shared, account)?),
+                &issue,
+                &patch,
+            )
+            .await
+        }
+        R::IssueAsset { account, url } => {
+            super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
+                .asset(shared, selected_account(shared, account)?, &url)
+                .await
+                .map(|path| Response::Integrations(IntegrationsResponse::AssetFile { path }))
+        }
         _ => Err(Failure::Unsupported),
     }
 }
@@ -256,14 +328,11 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
 
 /// Refreshes each connected account's Unstarted scope and returns its
 /// freshness. `force` requests a full sync even if that scope is fresh.
+#[cfg(test)]
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
-    let connected: Vec<LinearAccountId> = accounts::all(shared)
-        .into_iter()
-        .filter(|row| !row.reconnect)
-        .map(|row| row.id)
-        .collect();
-    sync::each(shared, &connected, LinearScope::Unstarted, force).await;
-    freshness(shared)
+    Implementation
+        .refresh(shared, LinearScope::Unstarted, force)
+        .await
 }
 
 /// Tells the Backlog and Integrations followers about a cache change or a
@@ -349,4 +418,54 @@ fn reach(
         None => all,
     };
     Ok(wanted.into_iter().partition(|row| !row.reconnect))
+}
+
+/// Converts the seam's merged `result` into Linear's unchanged wire answer.
+fn list_response(result: super::tracker::Merged) -> Response {
+    Response::Integrations(IntegrationsResponse::Issues {
+        issues: result.rows,
+        narrowed: result.notices,
+    })
+}
+
+/// Applies `account` to `filter`, preserving the legacy nested selector otherwise.
+/// Returns the seam's issue filter.
+fn selected_filter(
+    filter: ensemblr_protocol::LinearFilter,
+    account: Option<TrackerAccountRef>,
+) -> super::tracker::IssueFilter {
+    let legacy: super::tracker::IssueFilter = filter.into();
+    super::tracker::IssueFilter {
+        account: account.or(legacy.account),
+        ..legacy
+    }
+}
+
+/// Resolves `account` against `shared`, refusing absent or ambiguous defaults.
+/// Returns the selected account or the existing Linear lookup failure.
+fn selected_account(
+    shared: &Shared,
+    account: Option<TrackerAccountRef>,
+) -> Result<TrackerAccountRef, Failure> {
+    if let Some(account) = account {
+        return Ok(account);
+    }
+    let (accounts, _) = reach(shared, None)?;
+    match accounts.as_slice() {
+        [account] => Ok(TrackerAccountRef::Linear(account.id)),
+        [] => Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected,
+        )),
+        _ => Err(Failure::Integrations(
+            IntegrationsFailure::LinearAmbiguousAccount {
+                accounts: accounts.iter().map(|account| account.id).collect(),
+            },
+        )),
+    }
+}
+
+/// Returns the Linear id held by the phase-29 `account` selector.
+fn linear_account(account: TrackerAccountRef) -> LinearAccountId {
+    let TrackerAccountRef::Linear(account) = account;
+    account
 }

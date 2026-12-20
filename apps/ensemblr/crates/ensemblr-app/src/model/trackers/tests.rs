@@ -23,16 +23,19 @@ pub(crate) fn linear(n: u32, priority: u8, updated: &str) -> TrackerIssue {
         identifier: format!("ENG-{n}"),
         title: format!("Linear issue {n}"),
         url: format!("https://linear.app/acme/issue/ENG-{n}"),
-        team: Some(TeamRef {
-            id: LinearTeamId::new("t-eng"),
-            key: "ENG".to_owned(),
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new("t-eng"),
+                key: "ENG".to_owned(),
+            }
+            .into(),
+        ),
         project_name: None,
         priority,
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
-        organization_name: Some("Acme".to_owned()),
+        owner: Some("Acme".to_owned().into()),
         account: None,
         takers: vec![project_id(1)],
         updated_at: updated.to_owned(),
@@ -49,13 +52,13 @@ pub(crate) fn github(n: u64, updated: &str) -> TrackerIssue {
         identifier: format!("#{n}"),
         title: format!("GitHub issue {n}"),
         url: format!("https://github.com/o/r/issues/{n}"),
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![project_id(2)],
         updated_at: updated.to_owned(),
@@ -124,11 +127,14 @@ fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_prio
 
 /// `issue` moved to team `id`, keyed `key`, of `organization`.
 fn of(mut issue: TrackerIssue, id: &str, key: &str, organization: &str) -> TrackerIssue {
-    issue.team = Some(TeamRef {
-        id: LinearTeamId::new(id),
-        key: key.to_owned(),
-    });
-    issue.organization_name = Some(organization.to_owned());
+    issue.container = Some(
+        TeamRef {
+            id: LinearTeamId::new(id),
+            key: key.to_owned(),
+        }
+        .into(),
+    );
+    issue.owner = Some(organization.to_owned().into());
     issue
 }
 

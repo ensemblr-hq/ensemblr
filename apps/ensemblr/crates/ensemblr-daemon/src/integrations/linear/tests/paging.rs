@@ -75,10 +75,12 @@ async fn comments_incomplete(
     shared: &std::sync::Arc<crate::shared::Shared>,
     account: ensemblr_core::integrations::LinearAccountId,
 ) -> bool {
-    let Response::Integrations(IntegrationsResponse::LinearIssue { detail }) = handle(
+    let Response::Integrations(IntegrationsResponse::Issue { detail }) = handle(
         shared,
-        R::LinearIssue {
-            account: Some(account),
+        R::Issue {
+            account: Some(ensemblr_core::integrations::TrackerAccountRef::Linear(
+                account,
+            )),
             issue: "a-1".to_owned(),
         },
     )

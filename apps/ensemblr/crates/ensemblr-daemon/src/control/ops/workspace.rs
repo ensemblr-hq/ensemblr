@@ -12,7 +12,8 @@
 
 mod board;
 mod focus;
-pub(crate) mod linear;
+pub(crate) mod trackers;
+pub(crate) use trackers as linear;
 mod review;
 mod settings;
 

@@ -7,9 +7,9 @@
 )]
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, KeyringProblem, KeyringState, LinearAccountInfo,
-    LinearAccountState, LinearComment, LinearIssueDetail, LinearMetadata, LinearNamed,
-    LinearProblem, LinearState, LinearTeam,
+    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
+    IssueState as WorkflowState, KeyringProblem, KeyringState, LinearAccountInfo,
+    LinearAccountState, LinearNamed, LinearProblem, LinearTeam,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
@@ -50,6 +50,18 @@ pub(super) fn scenes() -> Vec<Scene> {
 fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {
+        capabilities: ensemblr_core::integrations::IssueCapabilities {
+            label_filter: true,
+            assignee_filter: true,
+            search: true,
+            create: true,
+            update_state: true,
+            container_filter: true,
+            update_assignee: true,
+            update_priority: true,
+            comments: true,
+            assets: true,
+        },
         id: format!("00000000-0000-0000-0000-{n:012}").parse().unwrap(),
         organization: LinearOrganizationId::new(format!("org-{n}")),
         organization_name: organization_name.to_owned(),
@@ -89,10 +101,13 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             account.url_key,
             311_u16 + u16::from(n)
         ),
-        team: Some(TeamRef {
-            id: team_id(account),
-            key: "TSC".to_owned(),
-        }),
+        container: Some(
+            TeamRef {
+                id: team_id(account),
+                key: "TSC".to_owned(),
+            }
+            .into(),
+        ),
         project_name: Some(
             if n.is_multiple_of(2) {
                 "Desktop"
@@ -108,7 +123,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
         }),
-        organization_name: Some(account.organization_name.clone()),
+        owner: Some(account.organization_name.clone().into()),
         account: Some(account.id),
         takers: Vec::new(),
         updated_at: format!("2026-10-{n:02}T10:00:00Z"),
@@ -140,7 +155,7 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
         account: issues[0].account,
         identifier: issues[0].identifier.clone(),
     };
-    let detail = LinearIssueDetail {
+    let detail = IssueDetail {
         issue: issues[0].clone(),
         state_id: "started".to_owned(),
         state_name: "In Progress".to_owned(),
@@ -148,7 +163,7 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
             "## Goal\n\nShip the NixOS package without a separate installer.\n\n![Package graph](https://uploads.linear.app/example/graph.png)"
                 .to_owned(),
         ),
-        comments: vec![LinearComment {
+        comments: vec![IssueComment {
             id: "comment-1".to_owned(),
             author: Some("Alex Chen".to_owned()),
             body: "The module should expose both the package and service options.".to_owned(),
@@ -158,7 +173,7 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
         cycle: Some("October".to_owned()),
         branch_name: Some("ps/tsc-312-master-flake".to_owned()),
     };
-    let metadata = LinearMetadata {
+    let metadata = IssueMetadata {
         account: acme_id,
         viewer: Person {
             id: "person-1".to_owned(),
@@ -169,12 +184,12 @@ pub(crate) fn fixture(editing: bool) -> LinearModel {
             key: "TSC".to_owned(),
             name: "Desktop".to_owned(),
             states: vec![
-                LinearState {
+                WorkflowState {
                     id: "started".to_owned(),
                     name: "In Progress".to_owned(),
                     state: Some(IssueState::Started),
                 },
-                LinearState {
+                WorkflowState {
                     id: "completed".to_owned(),
                     name: "Done".to_owned(),
                     state: Some(IssueState::Completed),
@@ -316,8 +331,8 @@ fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let team = model
         .detail
         .as_ref()
-        .and_then(|detail| detail.issue.team.as_ref())
-        .map(|team| team.id.clone());
+        .and_then(|detail| detail.issue.container.as_ref())
+        .map(|team| LinearTeamId::new(team.id.clone()));
     model.set_team(team);
     main_with(model, View::Linear, chrome, window, cx).0
 }

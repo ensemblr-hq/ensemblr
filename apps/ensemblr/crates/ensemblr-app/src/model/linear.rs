@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, KeyringState, LinearAccountState, LinearFilter,
-    LinearIssueDetail, LinearMetadata, LinearScope,
+    AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, KeyringState, LinearAccountState,
+    LinearFilter, LinearScope,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue, TrackerKey,
@@ -210,11 +210,11 @@ pub(crate) struct LinearModel {
     /// Accounts a read left out.
     pub(crate) narrowed: Vec<AccountFailure>,
     /// The issue open in the detail pane.
-    pub(crate) detail: Option<LinearIssueDetail>,
+    pub(crate) detail: Option<IssueDetail>,
     /// Signature-free Linear upload URL to the daemon's private cache.
     pub(crate) assets: BTreeMap<String, PathBuf>,
     /// Editor choices by account.
-    pub(crate) metadata: BTreeMap<LinearAccountId, LinearMetadata>,
+    pub(crate) metadata: BTreeMap<LinearAccountId, IssueMetadata>,
     /// Accounts whose metadata was asked for, answered or not: it is asked
     /// for once, so the team filter lists every team.
     pub(crate) metadata_asked: BTreeSet<LinearAccountId>,
@@ -436,12 +436,13 @@ impl LinearModel {
         issues.sort_by(order);
         for team in issues.iter().filter_map(|issue| {
             issue
-                .team
+                .container
                 .as_ref()
                 .map(|team| (issue.account, team.id.clone(), team.key.clone()))
         }) {
             let (account, id, key) = team;
-            self.known_teams.insert(id, KnownTeam { account, key });
+            self.known_teams
+                .insert(LinearTeamId::new(id), KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
@@ -451,7 +452,7 @@ impl LinearModel {
     }
 
     /// Takes an account's editor choices; its teams join the team filter.
-    pub(crate) fn set_metadata(&mut self, account: LinearAccountId, metadata: LinearMetadata) {
+    pub(crate) fn set_metadata(&mut self, account: LinearAccountId, metadata: IssueMetadata) {
         for team in &metadata.teams {
             self.known_teams.insert(
                 team.id.clone(),
@@ -602,8 +603,13 @@ impl LinearModel {
                     .or_else(|| {
                         self.issues
                             .iter()
-                            .find(|issue| issue.team.as_ref().is_some_and(|team| &team.id == id))
-                            .and_then(|issue| issue.organization_name.as_deref())
+                            .find(|issue| {
+                                issue
+                                    .container
+                                    .as_ref()
+                                    .is_some_and(|team| team.id == id.as_str())
+                            })
+                            .and_then(|issue| issue.owner.as_ref().map(|owner| owner.name.as_str()))
                     });
                 (id, (team.key.as_str(), organization))
             });

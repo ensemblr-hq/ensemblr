@@ -53,7 +53,7 @@ fn table(issues: &[TrackerIssue]) -> String {
         return "The Backlog has no issues.\n".to_owned();
     }
     issues.iter().fold(String::new(), |mut text, issue| {
-        let from = issue.team.as_ref().map_or_else(
+        let from = issue.container.as_ref().map_or_else(
             || match &issue.key {
                 TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(),
                 TrackerKey::Linear { .. } => String::new(),
@@ -114,6 +114,7 @@ mod tests {
 
     use super::{failures, table};
 
+    /// Checks issue-list output and failed-source notices; takes no inputs and returns nothing.
     #[test]
     fn issues_list_one_a_line_and_a_failed_source_says_why() {
         let issue = TrackerIssue {
@@ -124,13 +125,13 @@ mod tests {
             identifier: "#4".to_owned(),
             title: "Fix it".to_owned(),
             url: "https://github.com/o/r/issues/4".to_owned(),
-            team: None,
+            container: None,
             project_name: None,
             priority: 0,
             state: IssueState::Open,
             state_name: String::new(),
             assignee: None,
-            organization_name: None,
+            owner: None,
             account: None,
             takers: Vec::new(),
             updated_at: String::new(),

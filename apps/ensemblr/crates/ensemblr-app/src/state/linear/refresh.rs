@@ -6,7 +6,7 @@
 use ensemblr_client::ClientError;
 use std::collections::BTreeSet;
 
-use ensemblr_client::integrations::{LinearComment, LinearIssueDetail, LinearList, LinearProblem};
+use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, LinearProblem};
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
@@ -235,7 +235,7 @@ impl AppState {
     /// An answer for an account that can no longer be read is dropped.
     fn take_fresh_linear_detail(
         &mut self,
-        mut fresh: LinearIssueDetail,
+        mut fresh: IssueDetail,
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
@@ -258,13 +258,13 @@ impl AppState {
 
 /// `held` and `fresh` as one list, oldest first: a comment in both is the
 /// fresh one, and one only in `held` stays.
-fn merge_comments(held: &[LinearComment], fresh: Vec<LinearComment>) -> Vec<LinearComment> {
-    let kept: Vec<LinearComment> = held
+fn merge_comments(held: &[IssueComment], fresh: Vec<IssueComment>) -> Vec<IssueComment> {
+    let kept: Vec<IssueComment> = held
         .iter()
         .filter(|comment| !fresh.iter().any(|new| new.id == comment.id))
         .cloned()
         .collect();
-    let mut merged: Vec<LinearComment> = kept.into_iter().chain(fresh).collect();
+    let mut merged: Vec<IssueComment> = kept.into_iter().chain(fresh).collect();
     merged.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     merged
 }

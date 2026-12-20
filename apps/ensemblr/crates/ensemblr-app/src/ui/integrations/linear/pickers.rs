@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::integrations::{Assignee, IssuePatch, LinearIssueDetail, LinearMetadata};
+use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use gpui::{App, Entity, IntoElement, SharedString};
@@ -63,14 +63,14 @@ fn write(app: &Entity<AppState>, patch: IssuePatch, cx: &mut App) {
 /// The issue's State: its team's states, else every team's.
 pub(super) fn state(
     app: &Entity<AppState>,
-    detail: &LinearIssueDetail,
-    metadata: Option<&LinearMetadata>,
+    detail: &IssueDetail,
+    metadata: Option<&IssueMetadata>,
 ) -> impl IntoElement {
-    let team = detail.issue.team.as_ref().map(|team| &team.id);
+    let team = detail.issue.container.as_ref().map(|team| team.id.as_str());
     let teams = metadata.map_or(&[][..], |metadata| metadata.teams.as_slice());
     let own: Vec<_> = teams
         .iter()
-        .filter(|candidate| Some(&candidate.id) == team)
+        .filter(|candidate| Some(candidate.id.as_str()) == team)
         .collect();
     let teams = if own.is_empty() {
         teams.iter().collect()
@@ -106,8 +106,8 @@ pub(super) fn state(
 /// The issue's Assignee: nobody, then the account's users.
 pub(super) fn assignee(
     app: &Entity<AppState>,
-    detail: &LinearIssueDetail,
-    metadata: Option<&LinearMetadata>,
+    detail: &IssueDetail,
+    metadata: Option<&IssueMetadata>,
 ) -> impl IntoElement {
     let users = metadata.map_or(&[][..], |metadata| metadata.users.as_slice());
     let choices: Vec<Choice<Assignee>> =
