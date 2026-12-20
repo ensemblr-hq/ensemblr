@@ -245,7 +245,9 @@ async fn call(
     let outcome = async move {
         let _registered = registered;
         let reply = async {
-            match args::parse(op, arguments) {
+            let parsed =
+                policy::automation_gate(&origin, op).and_then(|()| args::parse(op, arguments));
+            match parsed {
                 Ok(parsed) => run(&running, origin, parsed).await,
                 Err(refused) => Err(refused),
             }

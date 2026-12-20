@@ -424,6 +424,8 @@ impl Registry {
     }
 }
 
+/// The lease `origin` holds, if it is a Concierge Task token: `None` for
+/// every other kind of origin.
 fn concierge_lease(origin: &Origin) -> Option<LeaseId> {
     match origin.kind {
         OriginKind::Concierge { lease, .. } => Some(lease),

@@ -95,6 +95,7 @@ struct Reader {
 }
 
 impl Reader {
+    /// Reads the top-level `root` table into settings, noting what it skips.
     fn root(&mut self, root: &Table) -> RepoSettings {
         let mut settings = RepoSettings::default();
         for (key, item) in root {

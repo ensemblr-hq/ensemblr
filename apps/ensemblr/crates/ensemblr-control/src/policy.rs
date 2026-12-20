@@ -175,6 +175,20 @@ pub const AUTOMATION_OPS: [Op; 5] = [
     Op::StartConversation,
 ];
 
+/// Refuses an op outside [`AUTOMATION_OPS`] for an automation run's `origin`,
+/// before its arguments are parsed, so a forbidden op never answers with an
+/// argument error.
+///
+/// # Errors
+///
+/// `denied-permission`, naming the ops a run may call.
+pub fn automation_gate(origin: &Origin, op: Op) -> Result<(), Envelope> {
+    if origin.automation().is_some() && !AUTOMATION_OPS.contains(&op) {
+        return Err(automation_refusal(op, origin.spelling));
+    }
+    Ok(())
+}
+
 /// What an automation run is told for an op it may not call.
 fn automation_refusal(op: Op, spelling: Spelling) -> Envelope {
     let allowed: Vec<&str> = AUTOMATION_OPS.iter().map(|op| op.name()).collect();

@@ -75,12 +75,22 @@ impl AutomationName {
 }
 
 impl fmt::Display for AutomationName {
+    /// Writes the name as plain text.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `formatter` fails with.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
 impl fmt::Debug for AutomationName {
+    /// Writes `AutomationName("name")`.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `formatter` fails with.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "AutomationName({:?})", self.as_str())
     }
@@ -89,18 +99,33 @@ impl fmt::Debug for AutomationName {
 impl std::str::FromStr for AutomationName {
     type Err = AutomationNameProblem;
 
+    /// Parses `text` as an automation name, as [`AutomationName::new`] does.
+    ///
+    /// # Errors
+    ///
+    /// The [`AutomationNameProblem`] `new` finds.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         Self::new(text)
     }
 }
 
 impl Serialize for AutomationName {
+    /// Writes the name as a string.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `serializer` fails with.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
 impl<'de> Deserialize<'de> for AutomationName {
+    /// Reads a string and validates it as a name.
+    ///
+    /// # Errors
+    ///
+    /// The deserializer's, or the name's own problem as a custom error.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         Self::new(&text).map_err(serde::de::Error::custom)

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use ensemblr_control::args::conversation::{
     GetConversationStatus, GetLastMessage, ListTabs, ReadConversation,
 };
+use ensemblr_control::envelope::Code;
 use ensemblr_control::fit::{self, FIELD_CHARS, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Envelope, Origin, Reply};
@@ -185,9 +186,13 @@ fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> O
 /// The most characters of a Session's first message `list_tabs` shows an
 /// automation run.
 const FIRST_PROMPT_CHARS: usize = 500;
-/// How many entries from the start of a timeline are read to find the first
-/// user message.
-const FIRST_PROMPT_SCAN: u32 = 20;
+/// How many entries one read takes while the first user message is sought.
+const FIRST_PROMPT_SCAN: u32 = 100;
+
+/// What `list_tabs`' answer holds besides its rows (the `tabs` array's
+/// brackets, `omittedOpenTabs` and the `note`), in characters, kept out of
+/// the budget the rows fill.
+const ANSWER_FRAMING_CHARS: usize = 512;
 
 /// `list_tabs`: a Workspace's chat tabs, the open ones in their order, then
 /// the closed ones, newest first, as many as fit. Each row says its
@@ -230,9 +235,20 @@ pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs)
             .map(|(id, record)| (*id, record.clone()))
             .collect()
     };
-    let hidden = origin
-        .automation()
-        .map(|_| Redactor::with(secrets::pairs(shared, None)));
+    let hidden =
+        if origin.automation().is_some() {
+            secrets::remember_rows(shared, workspace).await.map_err(|_| {
+            Envelope::new(
+                Code::Internal,
+                "This Workspace's stored secrets couldn't be read, so the tabs can't be listed \
+                 without risking one in a prompt. Retry in a moment.",
+            )
+        })?;
+            Some(Redactor::with(secrets::pairs(shared, None)))
+        } else {
+            None
+        };
+    let budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(ANSWER_FRAMING_CHARS);
     let mut tabs = Vec::new();
     let mut used = 0usize;
     let mut full = false;
@@ -241,9 +257,9 @@ pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs)
         let row = if full {
             None
         } else {
-            let row = tab_row(shared, hidden.as_ref(), id, &record).await;
-            let cost = row.to_string().len();
-            (used.saturating_add(cost) <= MAX_AGENT_PAYLOAD_CHARS).then(|| {
+            let row = tab_row(shared, hidden.as_ref(), id, &record).await?;
+            let cost = row.to_string().chars().count() + 1;
+            (used.saturating_add(cost) <= budget).then(|| {
                 used += cost;
                 row
             })
@@ -276,30 +292,58 @@ pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs)
 }
 
 /// One tab as `list_tabs` lists it; `hidden` is the redactor of an
-/// automation run's call, which adds the tab's first message.
+/// automation run's call, which adds the tab's first message and redacts
+/// the title: a provisional title is the prompt's first line cut short, so
+/// it is derived again from the redacted prompt, where a secret crossing
+/// the cut can't survive.
+///
+/// # Errors
+///
+/// `internal` when the Session's timeline can't be read.
 async fn tab_row(
     shared: &Arc<Shared>,
     hidden: Option<&Redactor>,
     id: SessionId,
     record: &ensemblr_core::SessionRecord,
-) -> Value {
+) -> Result<Value, Envelope> {
+    let raw = match hidden {
+        Some(_) => first_user_prompt(shared, id).await?,
+        None => None,
+    };
+    let title = match (hidden, record.name.as_deref()) {
+        (Some(hidden), Some(name)) => {
+            let provisional = raw.as_deref().is_some_and(|text| {
+                ensemblr_core::naming::tab_title(text).as_deref() == Some(name)
+            });
+            let source = match (&raw, provisional) {
+                (Some(text), true) => secrets::redact_with(hidden, text).0,
+                _ => secrets::redact_with(hidden, name).0,
+            };
+            Some(if provisional {
+                ensemblr_core::naming::tab_title(&source).unwrap_or(source)
+            } else {
+                source
+            })
+        }
+        (_, name) => name.map(str::to_owned),
+    };
     let mut row = json!({
         "chatTabId": scope::id(id),
         "agentSessionId": scope::id(id),
-        "title": record.name,
+        "title": title,
         "status": tab_status(shared, id, record.closed),
         "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
         "running": super::running(shared, id),
         "closed": record.closed,
     });
     if let Some(hidden) = hidden {
-        scope::put(
-            &mut row,
-            "firstPrompt",
-            json!(first_prompt(shared, hidden, id).await),
-        );
+        let first = raw.map(|text| {
+            let (redacted, _) = secrets::redact_with(hidden, &text);
+            fit::head(&redacted, FIRST_PROMPT_CHARS).text
+        });
+        scope::put(&mut row, "firstPrompt", json!(first));
     }
-    row
+    Ok(row)
 }
 
 /// The word for what `session` is doing: `closed` for a closed tab, else its
@@ -315,32 +359,51 @@ fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str
         .map_or("idle", |feed| status_word(&feed.summary().state))
 }
 
-/// `session`'s first user message, redacted whole with `hidden` and only
-/// then cut to its first [`FIRST_PROMPT_CHARS`] characters: cut first, a
-/// secret crossing the cut would lose its end, no longer match, and show
-/// its start. `None` before a message was sent.
-async fn first_prompt(
+/// `session`'s first top-level user message, whole, found by reading its
+/// timeline from the start by sequence, page after page. Redacting and
+/// cutting it is the caller's: redact whole first, then cut, or a secret
+/// crossing the cut would lose its end, no longer match, and show its start.
+/// `None` only for a successful read that holds no prompt, a Session the
+/// daemon holds no timeline of (a closed tab after a restart) included.
+///
+/// # Errors
+///
+/// `internal` when a page can't be read, so a failed read never looks like
+/// an empty Session.
+async fn first_user_prompt(
     shared: &Arc<Shared>,
-    hidden: &Redactor,
     session: SessionId,
-) -> Option<String> {
-    let first = page(
-        shared,
-        session,
-        None,
-        Some(TimelineSeq(0)),
-        FIRST_PROMPT_SCAN,
-    )
-    .await?;
-    let text = first
-        .entries
-        .into_iter()
-        .find_map(|entry| match entry.kind {
-            EntryKind::UserPrompt { text, .. } => Some(text),
+) -> Result<Option<String>, Envelope> {
+    let mut after = TimelineSeq(0);
+    loop {
+        let read = Request::ReadTimeline {
+            session,
+            before: None,
+            after: Some(after),
+            limit: FIRST_PROMPT_SCAN,
+        };
+        let page = match sessions::handle(shared, read).await {
+            Ok(Response::Timeline { page }) => page,
+            Err(ensemblr_protocol::Failure::UnknownSession { .. }) => return Ok(None),
+            Ok(_) | Err(_) => {
+                tracing::warn!(%session, "couldn't read a conversation for an agent");
+                return Err(Envelope::new(
+                    Code::Internal,
+                    "A conversation's history couldn't be read. Retry in a moment.",
+                ));
+            }
+        };
+        let last = page.entries.last().map(|entry| entry.seq);
+        let found = page.entries.into_iter().find_map(|entry| match entry.kind {
+            EntryKind::UserPrompt { text, .. } if entry.parent_call.is_none() => Some(text),
             _ => None,
-        })?;
-    let (redacted, _) = secrets::redact_with(hidden, &text);
-    Some(fit::head(&redacted, FIRST_PROMPT_CHARS).text)
+        });
+        match (found, last, page.more_after) {
+            (Some(text), _, _) => return Ok(Some(text)),
+            (None, Some(last), true) => after = last,
+            (None, ..) => return Ok(None),
+        }
+    }
 }
 
 /// `get_conversation_status`: a conversation's state and how full its
@@ -615,14 +678,14 @@ async fn stat(shared: &Arc<Shared>, session: SessionId) -> Reply {
         Ok(Err(error)) => {
             tracing::error!(%session, %error, "couldn't count a conversation's entries");
             Err(Envelope::new(
-                ensemblr_control::Code::Internal,
+                Code::Internal,
                 "Ensemblr couldn't read that conversation. Retry once.",
             ))
         }
         Err(error) => {
             tracing::error!(%session, %error, "counting a conversation's entries panicked");
             Err(Envelope::new(
-                ensemblr_control::Code::Internal,
+                Code::Internal,
                 "Ensemblr couldn't read that conversation. Retry once.",
             ))
         }

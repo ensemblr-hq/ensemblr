@@ -83,6 +83,8 @@ const RELAXED: [(&str, &str); 1] = [("ensemblr_create_workspace", "projectId")];
 /// The tools phase 21 added (ADR 0206): not in Ensemblr 0.2's reference.
 const PHASE_21: [Op; 3] = [Op::ListWorktrees, Op::MergeWorktree, Op::DiscardWorktree];
 
+/// The arguments Ensemblr 0.2's reference gives `row`'s tool, with whether
+/// each is required, adjusted for the additions and relaxations since.
 fn expected(row: &Row) -> BTreeMap<String, bool> {
     let added = ADDED
         .iter()

@@ -362,3 +362,28 @@ async fn persistence_failure_cannot_commit_an_unreported_notification_or_clear()
         .unwrap();
     assert_eq!(super::unread(&fixture.shared).unwrap(), saved);
 }
+
+/// Verifies a snapshot holds only the newest unread notifications and that
+/// older ones return as newer ones are opened.
+#[tokio::test]
+async fn a_notification_snapshot_is_bounded_to_the_newest_and_older_ones_return_when_opened() {
+    let fixture = Fixture::new().await;
+    let total = super::MAX_SNAPSHOT_NOTIFICATIONS + 50;
+    for n in 0..total {
+        let notification = ensemblr_protocol::ConciergeNotification {
+            id: format!("n{n:04}"),
+            workspace: fixture.workspace,
+            session: None,
+            reason: "need_decision".to_owned(),
+            message: "Please review".to_owned(),
+        };
+        super::persist(&fixture.shared, &notification).unwrap();
+    }
+    let snapshot = super::unread(&fixture.shared).unwrap();
+    assert_eq!(snapshot.len(), super::MAX_SNAPSHOT_NOTIFICATIONS);
+    assert_eq!(snapshot[0].id, "n0050");
+    super::clear(&fixture.shared, &format!("n{:04}", total - 1)).unwrap();
+    let snapshot = super::unread(&fixture.shared).unwrap();
+    assert_eq!(snapshot.len(), super::MAX_SNAPSHOT_NOTIFICATIONS);
+    assert_eq!(snapshot[0].id, "n0049");
+}
