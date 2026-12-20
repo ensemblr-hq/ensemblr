@@ -150,3 +150,13 @@ async fn it_times_out_and_a_taken_port_is_busy() {
     );
     assert_eq!(callback.code().await, Err(CallbackError::TimedOut));
 }
+
+/// Checks that port zero allocates a usable loopback listener without a registered port.
+#[tokio::test]
+async fn any_loopback_port_can_receive_a_callback() {
+    let callback = Callback::bind(&[0], STATE.to_owned(), Duration::from_secs(30)).unwrap();
+    assert_ne!(callback.port(), 0);
+    let path = format!("/callback?code=ephemeral&state={STATE}");
+    assert_eq!(hit(callback.port(), "GET", &path, None).await.0, 200);
+    assert_eq!(callback.code().await, Ok("ephemeral".to_owned()));
+}

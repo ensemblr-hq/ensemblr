@@ -73,6 +73,8 @@ struct Settle {
     state: String,
     sender: Mutex<Option<oneshot::Sender<Result<String, CallbackError>>>>,
     done: Notify,
+    connected_page: &'static str,
+    refused_page: &'static str,
 }
 
 impl Callback {
@@ -84,6 +86,21 @@ impl Callback {
     ///
     /// `PortsBusy` when none is free.
     pub fn bind(ports: &[u16], state: String, timeout: Duration) -> Result<Self, CallbackError> {
+        Self::bind_with_pages(ports, state, timeout, CONNECTED_PAGE, REFUSED_PAGE)
+    }
+
+    /// Binds configured ports with caller-supplied constant success and refusal pages.
+    /// Inputs are the candidate ports, expected state, timeout and trusted HTML pages.
+    /// Returns the waiting callback.
+    /// # Errors
+    /// Returns `PortsBusy` when no candidate can bind.
+    pub fn bind_with_pages(
+        ports: &[u16],
+        state: String,
+        timeout: Duration,
+        connected_page: &'static str,
+        refused_page: &'static str,
+    ) -> Result<Self, CallbackError> {
         let bound = ports
             .iter()
             .find_map(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).ok())
@@ -102,6 +119,8 @@ impl Callback {
             state,
             sender: Mutex::new(Some(sender)),
             done: Notify::new(),
+            connected_page,
+            refused_page,
         });
         let router = Router::new()
             .route("/callback", any(callback))
@@ -118,7 +137,7 @@ impl Callback {
                 .with_graceful_shutdown(shutdown)
                 .await
             {
-                tracing::warn!(%error, "Linear's sign-in callback stopped");
+                tracing::warn!(%error, "sign-in callback stopped");
             }
         });
         Ok(Self {
@@ -166,6 +185,8 @@ fn page(status: StatusCode, html: &'static str) -> Response {
         .into_response()
 }
 
+/// Validates the method, navigation headers and state from one callback request.
+/// Returns a constant caller-selected page and settles the waiting code once.
 async fn callback(
     State(settle): State<Arc<Settle>>,
     method: Method,
@@ -204,11 +225,10 @@ async fn callback(
         return page(StatusCode::GONE, INVALID_PAGE);
     };
     let shown = if outcome.is_ok() {
-        CONNECTED_PAGE
+        settle.connected_page
     } else {
-        REFUSED_PAGE
+        settle.refused_page
     };
-    // The waiter may have gone; the page is the same either way.
     let _gone = sender.send(outcome);
     settle.done.notify_one();
     page(StatusCode::OK, shown)
