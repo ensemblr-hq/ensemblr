@@ -26,6 +26,11 @@ const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 /// # Returns
 ///
 /// The JSON `value` serialized to.
+///
+/// # Panics
+///
+/// When `value` doesn't serialize, its JSON doesn't read back, or what reads
+/// back differs from `value`.
 fn round_trip<T>(value: &T) -> Value
 where
     T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
@@ -41,6 +46,10 @@ where
 /// # Returns
 ///
 /// The id.
+///
+/// # Panics
+///
+/// When the fixed id text doesn't parse.
 fn project() -> ProjectId {
     ID.parse().unwrap()
 }
@@ -50,6 +59,10 @@ fn project() -> ProjectId {
 /// # Returns
 ///
 /// The name.
+///
+/// # Panics
+///
+/// When the fixed name isn't a valid automation name.
 fn name() -> AutomationName {
     AutomationName::new("factory-dispatch").unwrap()
 }
@@ -59,6 +72,10 @@ fn name() -> AutomationName {
 /// # Returns
 ///
 /// The view.
+///
+/// # Panics
+///
+/// When the fixed run id doesn't parse.
 fn run() -> AutomationRunView {
     AutomationRunView {
         id: ID.parse::<AutomationRunId>().unwrap(),

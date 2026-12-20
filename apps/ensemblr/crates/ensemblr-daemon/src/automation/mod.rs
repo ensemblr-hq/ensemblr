@@ -23,6 +23,7 @@ use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_protocol::{AutomationFailure, Failure};
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 use tokio::task::JoinHandle;
 
@@ -85,6 +86,8 @@ pub(crate) struct Automations {
     in_flight: Mutex<BTreeSet<ProjectId>>,
     on: AtomicBool,
     wake: Arc<Notify>,
+    #[cfg(test)]
+    preparation: Mutex<Option<Arc<Notify>>>,
 }
 
 impl Default for Automations {
@@ -103,6 +106,8 @@ impl Default for Automations {
             in_flight: Mutex::default(),
             on: AtomicBool::new(false),
             wake: Arc::default(),
+            #[cfg(test)]
+            preparation: Mutex::default(),
         }
     }
 }
@@ -204,6 +209,35 @@ impl Automations {
         lock(&self.gates).remove(&project);
     }
 
+    /// Makes every run's environment preparation wait until the returned
+    /// notification is sent, so a test drives what happens meanwhile.
+    ///
+    /// # Returns
+    ///
+    /// The notification that lets one waiting preparation go on.
+    #[cfg(test)]
+    pub(crate) fn hold_preparation(&self) -> Arc<Notify> {
+        let held = Arc::new(Notify::new());
+        *lock(&self.preparation) = Some(Arc::clone(&held));
+        held
+    }
+
+    /// Where a test holds a run's environment preparation; nothing in a
+    /// release build.
+    #[cfg(test)]
+    pub(crate) async fn preparation_point(&self) {
+        let held = lock(&self.preparation).clone();
+        if let Some(held) = held {
+            held.notified().await;
+        }
+    }
+
+    /// Where a test holds a run's environment preparation; nothing in a
+    /// release build.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_async, reason = "the test build waits here")]
+    pub(crate) async fn preparation_point(&self) {}
+
     /// Says the engine has something to look at: an automation was turned
     /// on, or one already is. Takes and returns nothing.
     pub(crate) fn wake_engine(&self) {
@@ -247,12 +281,14 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     engine::start(shared);
 }
 
-/// Takes the Project's gate for its removal, so no run is admitted and no
-/// fetch recreates its checkout meanwhile, and ends the run that holds the
-/// Project: cancels its job and waits, a few seconds at most, for the
-/// process to go. The caller keeps the guard until the Project is out of
-/// the records, after which an admission that waited for the gate finds the
-/// Project gone.
+/// Tears the Project's automation down before its removal checks run: takes
+/// the Project's gate, which stops every admission, fetch, enable and refresh
+/// for it, and ends the run that holds the Project. A queued job settles at
+/// once; one that is preparing its environment or waiting for the gate races
+/// the cancellation; one with a process is killed by it. It returns only once
+/// the job's end is confirmed. The caller keeps the guard until the Project
+/// is out of the records, after which a request that waited for the gate
+/// finds the Project gone.
 ///
 /// # Arguments
 ///
@@ -262,35 +298,76 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// # Returns
 ///
 /// The gate's guard.
-pub(crate) async fn removing(shared: &Arc<Shared>, project: ProjectId) -> OwnedMutexGuard<()> {
-    let guard = shared.automations.gate(project).lock_owned().await;
-    let active = store::active(&shared.state.store(), project).ok().flatten();
-    let job = active.and_then(|(_, run)| shared.automations.job_of(run));
-    if let Some(job) = job {
-        if let Err(failure) = crate::compute_queue::cancel(shared, job) {
-            tracing::info!(%project, ?failure, "couldn't cancel a removed Project's run");
-        }
-        let ended = crate::compute_queue::wait(shared, job);
-        if tokio::time::timeout(crate::compute_queue::CANCEL_WAIT, ended)
-            .await
-            .is_err()
-        {
-            tracing::warn!(%project, "a removed Project's run is still going");
-        }
-    }
-    guard
+///
+/// # Errors
+///
+/// `unknown_project` when the Project was removed while this waited for the
+/// gate; `internal` when the store can't say whether a run holds it; and
+/// [`AutomationFailure::Busy`] when the run's end isn't confirmed within
+/// [`crate::compute_queue::CANCEL_WAIT`], which refuses the removal.
+pub(crate) async fn removing(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+) -> Result<OwnedMutexGuard<()>, Failure> {
+    removing_within(shared, project, crate::compute_queue::CANCEL_WAIT).await
 }
 
-/// Runs as a Project is removed, with [`removing`]'s guard held: deletes its
-/// automation rows and its `automations/<project id>` folder, and prunes the
-/// checkout's registration from the Project's clone, which stays on disk.
-/// Nothing is pushed: the Project is gone for every subscriber.
+/// [`removing`] with the time the run gets to end spelled out.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project being removed.
-/// * `clone` - where its clone is, if it has a place.
+/// * `wait` - how long the run's end may take before the removal is refused.
+///
+/// # Returns
+///
+/// The gate's guard.
+///
+/// # Errors
+///
+/// As [`removing`].
+async fn removing_within(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    wait: std::time::Duration,
+) -> Result<OwnedMutexGuard<()>, Failure> {
+    let guard = shared.automations.gate(project).lock_owned().await;
+    if !shared.state.records().projects.contains_key(&project) {
+        return Err(Failure::UnknownProject { project });
+    }
+    let active = store::active(&shared.state.store(), project).map_err(|error| {
+        tracing::warn!(%project, %error, "couldn't read whether a run holds a Project being removed");
+        Failure::Internal
+    })?;
+    let Some((running, run)) = active else {
+        return Ok(guard);
+    };
+    let Some(job) = shared.automations.job_of(run) else {
+        return Ok(guard);
+    };
+    if let Err(failure) = crate::compute_queue::cancel(shared, job) {
+        tracing::info!(%project, ?failure, "couldn't cancel a removed Project's run");
+    }
+    let ended = crate::compute_queue::wait(shared, job);
+    if tokio::time::timeout(wait, ended).await.is_err() {
+        tracing::warn!(%project, "a removed Project's run is still going: the removal is refused");
+        return Err(Failure::Automation(AutomationFailure::Busy { running }));
+    }
+    Ok(guard)
+}
+
+/// Runs as a Project is removed, once it is out of the records and with
+/// [`removing`]'s guard still held: deletes its automation rows and its
+/// `automations/<project id>` folder, forgets its gate and its cache, and
+/// prunes the checkout's registration from the Project's clone, which stays
+/// on disk. Nothing is pushed: the Project is gone for every subscriber.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project that was removed.
+/// * `clone` - where its clone was, if it had a place.
 pub(crate) fn project_removed(
     shared: &Arc<Shared>,
     project: ProjectId,

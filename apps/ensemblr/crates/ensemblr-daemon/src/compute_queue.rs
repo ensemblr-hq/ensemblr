@@ -531,8 +531,10 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
     Ok(Response::Done)
 }
 
-/// Cancels `job` only while it still waits for a slot, and returns whether
-/// it did: one that has started is left to finish.
+/// Cancels `job` only while it has no process: while it waits for a slot, or
+/// is an automation's run that holds a slot but is still preparing its
+/// environment or waiting for its Project's gate. One whose process exists is
+/// left to finish.
 ///
 /// # Arguments
 ///
@@ -541,13 +543,16 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
 ///
 /// # Returns
 ///
-/// `true` when it was queued and is now cancelled.
-pub(crate) fn cancel_queued(shared: &Arc<Shared>, job: JobId) -> bool {
+/// `true` when it had no process and is now cancelled.
+pub(crate) fn cancel_unspawned(shared: &Arc<Shared>, job: JobId) -> bool {
     let cancelled = lock(&shared.agent.queue.inner)
         .jobs
         .iter_mut()
         .find(|known| known.view.id == job)
-        .is_some_and(|known| matches!(known.view.state, JobState::Queued { .. }) && stop(known));
+        .is_some_and(|known| {
+            let preparing = known.automation.is_some() && known.group.is_none();
+            (matches!(known.view.state, JobState::Queued { .. }) || preparing) && stop(known)
+        });
     if cancelled {
         changed(shared);
     }

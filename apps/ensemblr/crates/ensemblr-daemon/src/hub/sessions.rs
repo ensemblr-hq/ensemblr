@@ -207,7 +207,10 @@ impl SessionFeed {
             depth: record.lineage.depth,
             parent: record.lineage.parent.filter(|_| record.lineage.depth > 0),
             worktree: record.worktree,
-            started_by_automation: record.lineage.automation.filter(|_| record.lineage.depth == 0),
+            started_by_automation: record
+                .lineage
+                .automation
+                .filter(|_| record.lineage.depth == 0),
             ..SessionSummary::new(id, workspace, record.harness, record.model, state)
         };
         let detail = SessionDetail {

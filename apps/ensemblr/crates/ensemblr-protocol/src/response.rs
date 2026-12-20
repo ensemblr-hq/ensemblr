@@ -8,12 +8,12 @@ use ensemblr_core::followup::Disposition;
 
 use crate::activity::BackgroundOutput;
 use crate::agent::AgentResponse;
+use crate::automation::AutomationResponse;
 use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
-use crate::automation::AutomationResponse;
 use crate::fleet::FleetResponse;
 use crate::folder::FolderListing;
 use crate::harness::HarnessInfo;

@@ -42,7 +42,9 @@ impl LoginPaths {
     ///
     /// # Returns
     ///
-    /// The `PATH`, or `None` when the shell wouldn't say.
+    /// The `PATH`, or `None` when the shell wouldn't say. A miss is not kept,
+    /// so a later start asks again, unless another call took its place
+    /// meanwhile.
     pub(super) async fn get_with(
         &self,
         shell: &Path,
@@ -64,8 +66,6 @@ impl LoginPaths {
             .await
             .clone();
         if path.is_none() {
-            // Not kept: a later start asks again, unless another took its
-            // place meanwhile.
             let mut found = lock(&self.found);
             if found
                 .get(worktree)

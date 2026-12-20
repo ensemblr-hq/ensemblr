@@ -22,6 +22,9 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How long a job that should end at once may take to.
+const PROMPTLY: Duration = Duration::from_secs(10);
+
 /// The Project `fixture`'s Workspace belongs to.
 fn project_of(fixture: &Fixture) -> ProjectId {
     fixture
@@ -52,6 +55,10 @@ fn automation(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> Aut
 /// An automation named `name` running `command`, which the user turned on
 /// with that command and which is cancelled after `seconds`, in the
 /// Project's checkout with a log under `fixture`.
+///
+/// # Panics
+///
+/// When the approval can't be stored or the log folder can't be made.
 fn approved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> AutomationSubmit {
     let submit = unapproved(fixture, name, command, seconds);
     crate::automation::store::enable(
@@ -66,6 +73,11 @@ fn approved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> Autom
 }
 
 /// [`approved`] without the user's approval.
+///
+/// # Panics
+///
+/// When the Project is unknown, the automation's name is invalid, the span
+/// is out of range or the log folder can't be made.
 fn unapproved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> AutomationSubmit {
     let project = project_of(fixture);
     let checkout = fixture
@@ -134,6 +146,30 @@ fn accepted(fixture: &Fixture, token: &str) -> bool {
     crate::control::server::registry(&fixture.shared)
         .resolve(token)
         .is_some()
+}
+
+/// Makes the Project's automation cache declare `name` with `command`, as a
+/// fetch would, so a request about it finds it.
+///
+/// # Arguments
+///
+/// * `fixture` - the daemon.
+/// * `project` - the Project.
+/// * `name` - the automation.
+/// * `command` - its command.
+fn declare(fixture: &Fixture, project: ProjectId, name: &str, command: &str) {
+    let text = format!(
+        "[automations.{name}]\nevery = \"1m\"\ncommand = \"{command}\"\ntimeout = \"30s\"\n"
+    );
+    let parsed = ensemblr_core::settings::parse(&text);
+    fixture.shared.automations.put_cached(
+        project,
+        crate::automation::Cached {
+            declared: Some(std::sync::Arc::new(parsed.settings.automations.clone())),
+            settings: Some(std::sync::Arc::new(parsed.settings)),
+            fetch_error: None,
+        },
+    );
 }
 
 /// Waits for `job`'s end.
@@ -530,5 +566,90 @@ async fn a_result_survives_the_queue_forgetting_the_job() {
     let end = timeout(PATIENCE, waiting).await.unwrap().unwrap().unwrap();
 
     assert_eq!(end.state, JobState::Exited { code: Some(0) });
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disable_landing_while_a_job_prepares_starts_nothing() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let command = format!("touch '{}/started'", evidence.display());
+    let submitted = automation(&fixture, "nightly", &command, 60);
+    let (project, name) = (submitted.project, submitted.automation);
+    declare(&fixture, project, "nightly", &command);
+    let release = fixture.shared.automations.hold_preparation();
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    sleep(Duration::from_millis(300)).await;
+    assert!(matches!(
+        report(&fixture.shared, job.id).unwrap().view.state,
+        JobState::Running { .. }
+    ));
+    crate::automation::handle(
+        &fixture.shared,
+        ensemblr_protocol::AutomationRequest::Disable {
+            project,
+            automation: name,
+        },
+    )
+    .await
+    .unwrap();
+    release.notify_one();
+    let end = timeout(PROMPTLY, wait_automation(&fixture.shared, job.id))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(end.state, JobState::Cancelled);
+    assert!(
+        end.failure
+            .is_some_and(|reason| reason.contains("turned off"))
+    );
+    sleep(Duration::from_millis(300)).await;
+    assert!(!evidence.join("started").exists());
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_during_a_blocked_preparation_ends_the_job_unstarted() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let command = format!("touch '{}/started'", evidence.display());
+    let submitted = automation(&fixture, "nightly", &command, 60);
+    let _held = fixture.shared.automations.hold_preparation();
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    sleep(Duration::from_millis(300)).await;
+    cancel(&fixture.shared, job.id).unwrap();
+    let end = timeout(PROMPTLY, wait_automation(&fixture.shared, job.id))
+        .await
+        .expect("the cancel waited for the blocked preparation")
+        .unwrap();
+
+    assert_eq!(end.state, JobState::Cancelled);
+    assert!(!evidence.join("started").exists());
+    fixture.shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_while_a_job_waits_for_the_projects_gate_ends_it_unstarted() {
+    let fixture = Fixture::new().await;
+    let evidence = evidence(&fixture);
+    let command = format!("touch '{}/started'", evidence.display());
+    let submitted = automation(&fixture, "nightly", &command, 60);
+    let gate = fixture.shared.automations.gate(submitted.project);
+    let held = gate.lock_owned().await;
+
+    let job = submit_automation(&fixture.shared, submitted).await.unwrap();
+    sleep(Duration::from_millis(500)).await;
+    cancel(&fixture.shared, job.id).unwrap();
+    let end = timeout(PROMPTLY, wait_automation(&fixture.shared, job.id))
+        .await
+        .expect("the cancel waited for the gate")
+        .unwrap();
+    drop(held);
+
+    assert_eq!(end.state, JobState::Cancelled);
+    assert!(!evidence.join("started").exists());
     fixture.shared.close();
 }

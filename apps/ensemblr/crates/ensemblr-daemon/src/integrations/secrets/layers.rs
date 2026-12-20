@@ -107,31 +107,6 @@ pub(crate) async fn for_project_process(
     Layers { infisical, rows }
 }
 
-/// `text` with the values of `project`'s Secret rows and the daemon's live
-/// tokens replaced by `[redacted:NAME]`: for text stored or shown about a
-/// Project outside any run, such as a failed fetch's error. Infisical isn't
-/// asked, which would wait on the network: its values are redacted in a
-/// run's own log.
-///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `project` - the Project whose secrets are taken out.
-/// * `text` - the text to clean.
-///
-/// # Returns
-///
-/// `text` with each secret's value replaced by `[redacted:NAME]`.
-pub(crate) async fn redact_project_text(shared: &Shared, project: ProjectId, text: &str) -> String {
-    let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
-    let layers = Layers {
-        infisical: Vec::new(),
-        rows,
-    };
-    let redactor = super::redaction::project_redactor(shared, &layers, &[]);
-    super::redaction::redact_with(&redactor, text).0
-}
-
 /// The values of the Secret rows `names`, in order, leaving out one whose
 /// value is missing or can't be read.
 async fn read_rows(shared: &Shared, names: Vec<(SecretScope, String)>) -> Vec<(String, Secret)> {

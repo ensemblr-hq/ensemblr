@@ -36,6 +36,15 @@ const FETCH_TIMEOUT: Duration = if cfg!(test) {
 /// How long any other git command here may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a lookup of a ref may take before the fetch fails: the same
+/// deadline as any git command here, and two seconds under test so a hung
+/// lookup can be tested.
+const LOOKUP_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    GIT_TIMEOUT
+};
+
 /// The branches tried, in order, when neither a layer nor `<remote>/HEAD`
 /// names the Base branch.
 const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
@@ -113,14 +122,26 @@ fn parsed(project: ProjectId, text: &str) -> Cached {
     }
 }
 
+/// What a fetch verified: the commit, the settings file's text there and the
+/// cache that text parses to.
+#[derive(Debug)]
+pub(crate) struct Verified {
+    /// The commit the checkout is at.
+    pub(crate) revision: String,
+    /// The settings file's text at that commit, untouched.
+    pub(crate) text: String,
+    /// What it declares and sets.
+    pub(crate) cached: Cached,
+}
+
 /// Reads the settings file the checkout holds at `revision` as a bounded
-/// regular blob, and keeps it as what the Project's declarations, run
-/// environment and next Base branch come from. A symbolic link, anything
-/// else that isn't a regular file, a blob over [`SMALL_FILE_MAX`] bytes and
-/// text that isn't UTF-8 refuse the revision.
+/// regular blob. A symbolic link, anything else that isn't a regular file, a
+/// blob over [`SMALL_FILE_MAX`] bytes and bytes that aren't UTF-8 refuse the
+/// revision. Nothing is stored or cached: the caller keeps what this returns
+/// and publishes it once the store holds it.
 ///
-/// The caller holds the Project's gate, has just moved the checkout to
-/// `revision` with [`refresh`], and caches what this returns.
+/// The caller holds the Project's gate and has just moved the checkout to
+/// `revision` with [`refresh`].
 ///
 /// # Arguments
 ///
@@ -131,17 +152,19 @@ fn parsed(project: ProjectId, text: &str) -> Cached {
 /// # Errors
 ///
 /// A [`CheckoutError`] naming why the settings couldn't be read.
-pub(crate) async fn adopt(
+pub(crate) async fn verify(
     shared: &Shared,
     project: ProjectId,
     revision: &str,
-) -> Result<Cached, CheckoutError> {
+) -> Result<Verified, CheckoutError> {
     let checkout = places::checkout_dir(&shared.config.places, project);
     let text = settings_at(&shared.config, &checkout, revision).await?;
-    if let Err(error) = store::put_checkout(&mut shared.state.store(), project, revision, &text) {
-        tracing::warn!(%project, %error, "couldn't keep the automation checkout's settings");
-    }
-    Ok(parsed(project, &text))
+    let cached = parsed(project, &text);
+    Ok(Verified {
+        revision: revision.to_owned(),
+        text,
+        cached,
+    })
 }
 
 /// The text of the settings file at `revision` in the repository of
@@ -197,14 +220,15 @@ async fn settings_at(
     {
         return Err(refused("is too large"));
     }
-    git(
+    let bytes = git_bytes(
         config,
         checkout,
         &["cat-file", "blob", object],
         GIT_TIMEOUT,
         false,
     )
-    .await
+    .await?;
+    String::from_utf8(bytes).map_err(|_| refused("isn't UTF-8"))
 }
 
 /// Fetches the Base branch and moves the checkout, detached, to its remote
@@ -247,9 +271,9 @@ pub(crate) async fn refresh(
     .await
     .map_err(|error| CheckoutError(format!("couldn't fetch {remote}/{branch}: {}", error.0)))?;
     let tip = format!("refs/remotes/{remote}/{branch}");
-    let revision = cli::rev_parse(&shared.config, &clone, &tip)
+    let revision = bounded(cli::rev_parse(&shared.config, &clone, &tip))
         .await
-        .map_err(|_| CheckoutError(format!("couldn't read {remote}/{branch}")))?
+        .ok_or_else(|| CheckoutError(format!("couldn't read {remote}/{branch}")))?
         .ok_or_else(|| CheckoutError(format!("{remote} has no branch {branch}")))?;
     place(&shared.config, &clone, &checkout, &revision).await?;
     Ok(Refreshed { revision })
@@ -272,6 +296,18 @@ fn fetch_args(remote: &str, branch: &str) -> Vec<String> {
 /// Puts the checkout at `revision`: adds it as a detached worktree of `clone`
 /// when it isn't one yet, else moves its `HEAD` there, discarding what a run
 /// left in tracked files.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `clone` - the Project's clone.
+/// * `checkout` - where the automation checkout is, or goes.
+/// * `revision` - the commit to put it at.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] saying the checkout couldn't be placed and which git
+/// operation failed.
 async fn place(
     config: &Config,
     clone: &Path,
@@ -319,6 +355,21 @@ async fn place(
 /// `SourceRequest::DefaultBranch` uses, from the layers (the committed one
 /// the settings at the last verified revision, never a working tree and never
 /// the user's checkout), else `<remote>/HEAD`, else `main` or `master`.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `clone` - the Project's clone, where the refs are read.
+///
+/// # Returns
+///
+/// The remote's name and the branch.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when the Project is unknown, a ref lookup fails or
+/// runs out of time, or no Base branch is found.
 async fn base_branch(
     shared: &Shared,
     project: ProjectId,
@@ -339,9 +390,9 @@ async fn base_branch(
     if let Some(branch) = named {
         return Ok((remote, branch));
     }
-    let head = cli::remote_head(&shared.config, clone, &remote)
+    let head = bounded(cli::remote_head(&shared.config, clone, &remote))
         .await
-        .map_err(|_| CheckoutError(format!("couldn't read {remote}/HEAD")))?;
+        .ok_or_else(|| CheckoutError(format!("couldn't read {remote}/HEAD")))?;
     if let Some(branch) = head {
         return Ok((remote, branch));
     }
@@ -350,9 +401,9 @@ async fn base_branch(
             format!("refs/heads/{candidate}"),
             format!("refs/remotes/{remote}/{candidate}"),
         ] {
-            let found = cli::rev_parse(&shared.config, clone, &reference)
+            let found = bounded(cli::rev_parse(&shared.config, clone, &reference))
                 .await
-                .map_err(|_| CheckoutError(format!("couldn't read {reference}")))?;
+                .ok_or_else(|| CheckoutError(format!("couldn't read {reference}")))?;
             if found.is_some() {
                 return Ok((remote, candidate.to_owned()));
             }
@@ -378,9 +429,31 @@ pub(crate) async fn prune(config: &Config, clone: &Path) {
     }
 }
 
-/// Runs `git args` in `dir` and returns its trimmed standard output. With
-/// `quiet_prompts` it can't ask for a password or a passphrase: a key the
-/// agent doesn't hold fails instead of opening a dialog.
+/// Waits for a git lookup at most [`LOOKUP_TIMEOUT`]. Dropping the lookup
+/// kills its process.
+///
+/// # Arguments
+///
+/// * `lookup` - the lookup.
+///
+/// # Returns
+///
+/// What the lookup answered, or `None` when it failed or ran out of time.
+async fn bounded<T, E>(lookup: impl Future<Output = Result<T, E>>) -> Option<T> {
+    tokio::time::timeout(LOOKUP_TIMEOUT, lookup)
+        .await
+        .ok()
+        .and_then(Result::ok)
+}
+
+/// Runs `git args` in `dir` and returns its trimmed standard output, for git's
+/// own metadata. With `quiet_prompts` it can't ask for a password or a
+/// passphrase: a key the agent doesn't hold fails instead of opening a
+/// dialog.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] naming the operation and its exit status.
 async fn git(
     config: &Config,
     dir: &Path,
@@ -388,6 +461,38 @@ async fn git(
     timeout: Duration,
     quiet_prompts: bool,
 ) -> Result<String, CheckoutError> {
+    let bytes = git_bytes(config, dir, args, timeout, quiet_prompts).await?;
+    Ok(String::from_utf8_lossy(&bytes).trim().to_owned())
+}
+
+/// Runs `git args` in `dir` and returns its standard output as it is.
+///
+/// A failure says only the operation (the first argument) and the exit
+/// status: git's standard error can carry a credential a helper printed, so
+/// none of it is kept.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `dir` - where git runs.
+/// * `args` - git's arguments.
+/// * `timeout` - how long it may run.
+/// * `quiet_prompts` - whether it may not ask for a password.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when git can't start, runs out of time or exits
+/// non-zero.
+async fn git_bytes(
+    config: &Config,
+    dir: &Path,
+    args: &[impl AsRef<std::ffi::OsStr>],
+    timeout: Duration,
+    quiet_prompts: bool,
+) -> Result<Vec<u8>, CheckoutError> {
+    let operation = args.first().map_or_else(String::new, |first| {
+        first.as_ref().to_string_lossy().into_owned()
+    });
     let mut command = cli::git(config, dir, &[]);
     if quiet_prompts {
         command.envs([
@@ -399,16 +504,18 @@ async fn git(
     command.args(args).kill_on_drop(true);
     let output = tokio::time::timeout(timeout, command.output())
         .await
-        .map_err(|_| CheckoutError(format!("timed out after {} seconds", timeout.as_secs())))?
-        .map_err(|error| CheckoutError(format!("couldn't start git: {error}")))?;
+        .map_err(|_| {
+            CheckoutError(format!(
+                "git {operation} timed out after {} seconds",
+                timeout.as_secs()
+            ))
+        })?
+        .map_err(|error| CheckoutError(format!("couldn't start git {operation}: {error}")))?;
     if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        return Ok(output.stdout);
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let message = stderr.trim();
-    Err(CheckoutError(if message.is_empty() {
-        format!("git exited with {}", output.status)
-    } else {
-        message.to_owned()
-    }))
+    Err(CheckoutError(format!(
+        "git {operation} exited with {}",
+        output.status
+    )))
 }

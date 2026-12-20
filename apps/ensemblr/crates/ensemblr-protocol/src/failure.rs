@@ -14,12 +14,12 @@ use ensemblr_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentFailure;
+use crate::automation::AutomationFailure;
 use crate::blob::BlobFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
 use crate::cutover::CutoverFailure;
 use crate::dictation::DictationProblem;
-use crate::automation::AutomationFailure;
 use crate::fleet::FleetFailure;
 use crate::folder::FolderFailure;
 use crate::integrations::IntegrationsFailure;

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update,
-    WorkspaceDetail, WorkspaceSummary,
+    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, RequestId, SessionChange,
+    SessionSummary, SessionView, Update, WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::sync::mpsc;
 use tokio::time::sleep;

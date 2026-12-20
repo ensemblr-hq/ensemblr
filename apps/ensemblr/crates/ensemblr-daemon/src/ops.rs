@@ -164,6 +164,16 @@ async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Re
 /// The answer to a request about Projects: [`handle`] routes them here, so
 /// it stays within rust-doctor's complexity. Uses `shared` to read or update
 /// daemon state, returning the response or the operation's failure.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - a request about Projects.
+///
+/// # Errors
+///
+/// The operation's [`Failure`], or [`Failure::Unsupported`] for a request that
+/// isn't about Projects.
 async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::ListProjects => Ok(projects::list(shared)),
