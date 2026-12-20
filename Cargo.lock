@@ -2931,13 +2931,10 @@ name = "ensemblr-linear"
 version = "0.3.3"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "ensemblr-oauth",
  "form_urlencoded",
- "getrandom 0.4.3",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2969,6 +2966,22 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "ensemblr-oauth"
+version = "0.3.3"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ureq",
+ "zeroize",
 ]
 
 [[package]]

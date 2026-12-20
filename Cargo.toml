@@ -42,6 +42,7 @@ ensemblr-lang = { path = "crates/ensemblr-lang" }
 ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-media = { path = "crates/ensemblr-media" }
+ensemblr-oauth = { path = "apps/ensemblr/crates/ensemblr-oauth" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
