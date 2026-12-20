@@ -95,6 +95,10 @@ impl IssuesView {
                         head.child(self.properties(detail, cx))
                     }),
             )
+            .when(
+                detail.issue.key.source() == ensemblr_core::integrations::IssueSource::Kaneo,
+                |pane| pane.child(column().child(kaneo_properties(detail, cx))),
+            )
             .child(
                 column()
                     .gap_2()
@@ -122,6 +126,7 @@ impl IssuesView {
     fn identity(&self, detail: &IssueDetail, editing: bool, cx: &App) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
+        let issue_key = detail.issue.key.clone();
         h_flex()
             .flex_wrap()
             .gap_2()
@@ -147,6 +152,18 @@ impl IssuesView {
                         .label(label)
                         .disabled(creating)
                         .on_click(move |_, window, cx| {
+                            if matches!(
+                                issue_key,
+                                ensemblr_core::integrations::TrackerKey::Kaneo { .. }
+                            ) {
+                                crate::ui::integrations::trackers::choose(
+                                    &app,
+                                    Some(issue_key.clone()),
+                                    window,
+                                    cx,
+                                );
+                                return;
+                            }
                             app.update(cx, |app, cx| {
                                 app.work_on_linear_issue(
                                     account,
@@ -166,7 +183,15 @@ impl IssuesView {
                             .ghost()
                             .dense()
                             .icon(IconName::ExternalLink)
-                            .label(words::OPEN_IN_LINEAR)
+                            .label(
+                                if detail.issue.key.source()
+                                    == ensemblr_core::integrations::IssueSource::Kaneo
+                                {
+                                    trackers::OPEN_IN_KANEO
+                                } else {
+                                    words::OPEN_IN_LINEAR
+                                },
+                            )
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     ),
             )
@@ -280,7 +305,13 @@ impl IssuesView {
                     div()
                         .debug_selector(|| "issues-edit-state".to_owned())
                         .child(labelled(
-                            words::STATE.get(),
+                            if detail.issue.key.source()
+                                == ensemblr_core::integrations::IssueSource::Kaneo
+                            {
+                                trackers::KANEO_COLUMN.get()
+                            } else {
+                                words::STATE.get()
+                            },
                             pickers::state(&self.app, detail, metadata),
                             cx,
                         )),
@@ -518,6 +549,51 @@ fn comments(detail: &IssueDetail, cx: &App) -> AnyElement {
                 )
                 .child(div().text_reading().child(comment.body.clone()))
         }))
+        .into_any_element()
+}
+
+/// Returns the read-only Kaneo fields from `detail` with theme ink from `cx`.
+fn kaneo_properties(detail: &IssueDetail, cx: &App) -> AnyElement {
+    let fields = [
+        (
+            trackers::KANEO_DUE.get(),
+            detail
+                .due_date
+                .clone()
+                .unwrap_or_else(|| trackers::KANEO_NO_DUE.to_string()),
+        ),
+        (trackers::KANEO_COLUMN.get(), detail.state_name.clone()),
+        (
+            words::PRIORITY.get(),
+            trackers::priority(detail.issue.priority).to_owned(),
+        ),
+        (
+            words::ASSIGNEE.get(),
+            detail.issue.assignee.as_ref().map_or_else(
+                || words::UNASSIGNED.to_string(),
+                |person| person.name.clone(),
+            ),
+        ),
+        (
+            trackers::KANEO_LABELS.get(),
+            detail
+                .labels
+                .iter()
+                .map(|label| label.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    ];
+    h_flex()
+        .flex_wrap()
+        .gap_x_6()
+        .gap_y_3()
+        .debug_selector(|| "issues-kaneo-properties".to_owned())
+        .children(
+            fields
+                .into_iter()
+                .map(|(label, value)| labelled(label, div().child(value), cx)),
+        )
         .into_any_element()
 }
 

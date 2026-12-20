@@ -609,3 +609,29 @@ async fn merged_failures_narrow_once_and_recover() {
             .any(|r| r.account == Some(account.into()))
     );
 }
+
+/// Reads a due date and deferred Markdown through the account contract.
+#[tokio::test]
+async fn kaneo_due_date_and_deferred_description() {
+    let fake = fake().await;
+    fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":"to-do","priority":"high","descriptionDeferred":true,"dueDate":"2026-12-31","createdAt":"2026-01-01"}));
+    fake.set(
+        "/task/issue/description",
+        json!({"content":"## Deferred Markdown"}),
+    );
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    let detail = TrackerRegistry::account(account.into())
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Detail,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(detail.due_date.as_deref(), Some("2026-12-31"));
+    assert_eq!(detail.description.as_deref(), Some("## Deferred Markdown"));
+}

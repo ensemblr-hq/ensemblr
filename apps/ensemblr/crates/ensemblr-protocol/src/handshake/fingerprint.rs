@@ -18,7 +18,7 @@ use super::PROTOCOL_VERSION;
 /// Phase 30 adds Kaneo messages and neutral account selectors at version 79;
 /// legacy Linear messages retain their serialized fields and tags.
 /// Version 83 adds account- and organization-scoped Kaneo link resolution returning opaque ids.
-const RECORDED: (u32, u64) = (83, 0x5893_7276_6483_fbbc);
+const RECORDED: (u32, u64) = (84, 0xeb12_e275_8b05_02be);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

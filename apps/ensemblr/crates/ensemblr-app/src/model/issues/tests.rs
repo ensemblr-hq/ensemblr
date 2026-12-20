@@ -479,6 +479,7 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     assert_eq!(model.open_index(), None, "not before its detail arrives");
 
     model.detail = Some(ensemblr_client::integrations::IssueDetail {
+        due_date: None,
         issue: done,
         state_id: "done".to_owned(),
         state_name: "Done".to_owned(),
@@ -520,6 +521,7 @@ fn open_in(model: &mut IssuesModel, issue: TrackerIssue) {
         identifier: issue.identifier.clone(),
     });
     model.detail = Some(IssueDetail {
+        due_date: None,
         issue,
         state_id: String::new(),
         state_name: String::new(),
@@ -698,6 +700,7 @@ fn holding_two_accounts() -> IssuesModel {
         identifier: "ONE-1".to_owned(),
     });
     model.detail = Some(IssueDetail {
+        due_date: None,
         issue: row_of(1, "ONE-1"),
         state_id: "started".to_owned(),
         state_name: "Started".to_owned(),

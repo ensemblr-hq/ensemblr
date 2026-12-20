@@ -292,3 +292,15 @@ fn the_properties_row_goes_when_no_picker_is_left(cx: &mut TestAppContext) {
     let (_app, _layout, window) = open(cx, lacking, None);
     assert!(!shows(window, "linear-properties"));
 }
+
+/// Narrowing to Kaneo retains its issue and hides unsupported controls.
+#[gpui::test]
+fn kaneo_account_narrows_the_issue_list(cx: &mut TestAppContext) {
+    let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
+    let (app, _layout, cx) = open(cx, model, None);
+    click(cx, SECOND_SEGMENT);
+    assert_eq!(listed(&app, cx), vec!["APP-30"]);
+    assert!(!app.read_with(cx, |app, _| {
+        app.issues().offers_in_view(|caps| caps.label_filter)
+    }));
+}

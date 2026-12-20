@@ -165,6 +165,9 @@ pub enum IssueScope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "LinearIssueDetail")]
 pub struct IssueDetail {
+    /// The issue's due date, when its tracker supplies one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<String>,
     /// Labels currently attached to this issue; omitted by legacy accounts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<NamedChoice>,

@@ -122,3 +122,12 @@ integrations-trackers-picker-count = { $count } 個議題
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = 議題
+
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = 在 Kaneo 中開啟
+integrations-trackers-kaneo-column = 欄
+integrations-trackers-kaneo-labels = 標籤
+
+integrations-trackers-kaneo-due = 截止日期
+integrations-trackers-kaneo-no-due = 無截止日期

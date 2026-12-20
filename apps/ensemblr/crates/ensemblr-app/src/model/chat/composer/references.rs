@@ -333,7 +333,8 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
         Tracker::Linear(linked) => (ReferenceKind::LinearIssue, linked.identifier.clone()),
         Tracker::Github { number } => (ReferenceKind::GithubIssue, format!("#{number}")),
         Tracker::Gitlab { iid } => (ReferenceKind::GitlabIssue, format!("#{iid}")),
-        Tracker::Kaneo(_) | Tracker::Other => return None,
+        Tracker::Kaneo(linked) => (ReferenceKind::KaneoIssue, linked.key.clone()),
+        Tracker::Other => return None,
     };
     Some(Reference {
         kind,

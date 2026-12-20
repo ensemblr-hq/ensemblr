@@ -770,7 +770,8 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
 /// tracker's icon, which Linear's accounts draw as Linear's.
 fn account_mark(issue: &TrackerIssue, ink: gpui::Hsla) -> AnyElement {
     let icon = match issue.key.source() {
-        IssueSource::Linear | IssueSource::Kaneo => Icon::default().path("icons/linear.svg"),
+        IssueSource::Linear => Icon::default().path("icons/linear.svg"),
+        IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
         IssueSource::Github => {
             crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Github))
         }

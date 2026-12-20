@@ -127,3 +127,11 @@ integrations-trackers-picker-count = { $count ->
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 # Same as English.
 integrations-trackers-linked-issue-label = Issue
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Apri in Kaneo
+integrations-trackers-kaneo-column = Colonna
+integrations-trackers-kaneo-labels = Etichette
+
+integrations-trackers-kaneo-due = Scadenza
+integrations-trackers-kaneo-no-due = Nessuna scadenza

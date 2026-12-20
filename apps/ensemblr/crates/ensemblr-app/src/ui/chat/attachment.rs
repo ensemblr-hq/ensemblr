@@ -37,6 +37,8 @@ pub(crate) enum ChipClick {
     Reveal,
     /// Opens its Linear issue in the Issues view.
     Linear,
+    /// Opens its Kaneo page in the browser.
+    Kaneo,
     /// Opens its page in the browser.
     Browser,
     /// Brings its Session's tab to the front.
@@ -58,8 +60,8 @@ impl ChipClick {
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
-            AttachmentKind::KaneoIssue
-            | AttachmentKind::GithubIssue
+            AttachmentKind::KaneoIssue => Self::Kaneo,
+            AttachmentKind::GithubIssue
             | AttachmentKind::PullRequest
             | AttachmentKind::GitlabIssue
             | AttachmentKind::MergeRequest => Self::Browser,
@@ -74,6 +76,7 @@ impl ChipClick {
             Self::Preview => words::open_attachment(name),
             Self::Reveal => words::reveal_attachment(name),
             Self::Linear => words::open_in_linear(name),
+            Self::Kaneo => words::open_in_kaneo(name),
             Self::Browser => words::open_in_browser(name),
             Self::Chat => words::show_chat(name),
             Self::Terminal => words::show_terminal(name),
@@ -120,7 +123,7 @@ pub(crate) fn click(
             }
         }
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
-        ChipClick::Browser => browse(&path.to_string_lossy(), cx),
+        ChipClick::Kaneo | ChipClick::Browser => browse(&path.to_string_lossy(), cx),
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
         ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
     }
@@ -408,10 +411,7 @@ mod tests {
             ChipClick::of(AttachmentKind::LinearIssue),
             ChipClick::Linear
         );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::KaneoIssue),
-            ChipClick::Browser
-        );
+        assert_eq!(ChipClick::of(AttachmentKind::KaneoIssue), ChipClick::Kaneo);
         assert_eq!(
             ChipClick::of(AttachmentKind::GithubIssue),
             ChipClick::Browser

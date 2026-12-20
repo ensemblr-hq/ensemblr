@@ -50,6 +50,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
+        scene("composer-kaneo", kaneo_attachments),
         scene("composer-attachments", attachments),
         scene("composer-gitlab-attachments", gitlab_attachments),
         scene("composer-gitlab-references", gitlab_references),
@@ -907,4 +908,36 @@ fn summaries(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             state.update(cx, |state, cx| state.set_summaries(summaries, cx));
         }
     })
+}
+
+/// Renders a draft with a Kaneo issue chip in `chrome`, `window` and `cx`.
+fn kaneo_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "Work on APP-30 and keep the selected card visible. ";
+    let message = Message {
+        text: text.to_owned(),
+        tokens: vec![token(
+            text,
+            "APP-30",
+            file(
+                "APP-30",
+                "https://cloud.kaneo.app/dashboard/organization/org-acme/project/app/task/issue-30",
+                AttachmentKind::KaneoIssue,
+            ),
+        )],
+        tray: Vec::new(),
+    };
+    let draft = Draft {
+        cursor: text.len(),
+        message,
+        ..Draft::default()
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), Some(draft));
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
 }

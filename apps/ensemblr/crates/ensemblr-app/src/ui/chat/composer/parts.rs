@@ -75,7 +75,7 @@ const TRAY_GAP: f32 = 8.;
 /// A tray card's height: its name's row, two lines of preview, padding.
 const TRAY_CARD_HEIGHT: f32 = 84.;
 
-/// Returns the neutral issue icon for Kaneo and the matching icon for each other `kind`.
+/// Returns the tracker or file icon for attachment `kind`.
 fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
         AttachmentKind::Folder => Icon::new(IconName::Folder),
@@ -89,7 +89,8 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
         AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
-        AttachmentKind::KaneoIssue | AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
+        AttachmentKind::KaneoIssue => Icon::default().path("icons/kaneo.svg"),
+        AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
             Icon::default().path(ISSUE_MARK)
         }
         AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
@@ -714,8 +715,7 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
 /// for Linear, or the existing forge label for issues and pull requests.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
-        ReferenceKind::KaneoIssue => reference.state_name.clone().into(),
-        ReferenceKind::LinearIssue => {
+        ReferenceKind::KaneoIssue | ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
@@ -744,7 +744,8 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
     };
     let (shape, tone) = match kind {
         ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
-        ReferenceKind::KaneoIssue | ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
+        ReferenceKind::KaneoIssue => return icon("icons/kaneo.svg"),
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
             return icon(ISSUE_MARK);
         }
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {

@@ -37,6 +37,12 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("issues-view", issues_view),
+        scene("issues-view-kaneo", |c, w, x| {
+            main_with(kaneo_fixture(false), View::Issues, c, w, x).0
+        }),
+        scene("issues-view-kaneo-detail", |c, w, x| {
+            main_with(kaneo_fixture(true), View::Issues, c, w, x).0
+        }),
         scene("issues-view-one-account", issues_view_one_account),
         scene("issues-view-two-accounts", issues_view_two_accounts),
         scene("issues-view-account-narrowed", issues_view_account_narrowed),
@@ -159,6 +165,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         identifier: issues[0].identifier.clone(),
     };
     let detail = IssueDetail {
+        due_date: None,
         issue: issues[0].clone(),
         state_id: "started".to_owned(),
         state_name: "In Progress".to_owned(),
@@ -469,4 +476,66 @@ fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         title: "Install Ensemblr through the master flake".to_owned(),
     });
     main_with(model, View::Workspace, chrome, window, cx).0
+}
+
+/// Returns a mixed-account scene, opening the Kaneo detail when `detail` is true.
+pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
+    let mut model = fixture(false);
+    let mut account =
+        super::kaneo::account(ensemblr_client::integrations::KaneoAccountState::Connected);
+    account.capabilities = ensemblr_core::integrations::IssueCapabilities {
+        assignee_filter: true,
+        search: true,
+        container_filter: true,
+        ..Default::default()
+    };
+    if let Some(info) = model.info.as_mut() {
+        info.linear.truncate(1);
+        info.kaneo = vec![account.clone()];
+    }
+    let row = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("org-acme"),
+            key: "APP-30".to_owned(),
+        },
+        identifier: "APP-30".into(),
+        title: "Keep the Board responsive while issues update".into(),
+        url: "https://cloud.kaneo.app/dashboard/organization/org-acme/project/app/task/issue-30"
+            .into(),
+        account: Some(account.id.into()),
+        project_name: Some("Desktop".into()),
+        state_name: "In progress".into(),
+        ..model.issues[0].clone()
+    };
+    let issues = model
+        .issues
+        .iter()
+        .filter(|held| {
+            model.info.as_ref().is_some_and(|info| {
+                info.linear
+                    .iter()
+                    .any(|a| held.account == Some(a.id.into()))
+            })
+        })
+        .cloned()
+        .collect();
+    model.issues = issues;
+    model.issues.insert(0, row.clone());
+    model.narrowed.clear();
+    model.open = detail.then(|| OpenIssue {
+        account: row.account,
+        identifier: row.identifier.clone(),
+    });
+    model.detail = if detail {
+        model.detail.map(|held| IssueDetail {
+        due_date: Some("2026-12-31".into()),
+        issue: row, state_name: "In progress".into(),
+        description: Some("## Keep work in view\n\nRefresh issue cards without losing the selected Workspace.\n\n- Preserve keyboard focus\n- Keep the selected card visible".into()),
+        comments: vec![], labels: vec![NamedChoice { id: "label-ui".into(), name: "Interface".into() }],
+        ..held
+    })
+    } else {
+        None
+    };
+    model
 }

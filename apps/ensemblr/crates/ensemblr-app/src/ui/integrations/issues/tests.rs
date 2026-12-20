@@ -72,6 +72,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
             identifier: "ENG-50".to_owned(),
         }),
         detail: Some(ensemblr_client::integrations::IssueDetail {
+            due_date: None,
             issue: row(50),
             state_id: "started".to_owned(),
             state_name: "In Progress".to_owned(),
@@ -257,6 +258,7 @@ fn a_blank_description_is_no_description() {
         IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
     };
     let mut detail = ensemblr_client::integrations::IssueDetail {
+        due_date: None,
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("o"),

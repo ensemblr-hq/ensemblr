@@ -130,3 +130,12 @@ integrations-trackers-open-in-forge = { $forge ->
     [gitlab] GitLab で開く
    *[other] GitHub で開く
 }
+
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Kaneo で開く
+integrations-trackers-kaneo-column = 列
+integrations-trackers-kaneo-labels = ラベル
+
+integrations-trackers-kaneo-due = 期限
+integrations-trackers-kaneo-no-due = 期限なし

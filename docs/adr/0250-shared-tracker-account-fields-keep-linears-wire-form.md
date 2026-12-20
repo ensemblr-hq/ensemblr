@@ -69,3 +69,10 @@ method or local schema migration is required.
 
 Protocol 82 adds the advisory Setup problems `KaneoReconnect` and
 `KaneoSpecRefused`. Existing Linear messages and their frozen bytes are unchanged.
+
+## Kaneo due dates in the Issues view
+
+Protocol 84 adds an optional `IssueDetail.due_date`. Kaneo supplies its due date;
+Linear leaves it absent. The field defaults to `None` and is omitted when absent,
+so every frozen Linear detail remains byte-identical. Deferred descriptions still
+load in the daemon's detail read before the app receives its Markdown.

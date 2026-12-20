@@ -168,7 +168,11 @@ impl AppState {
             return None;
         };
         match tracker {
-            Tracker::Kaneo(_) => None,
+            Tracker::Kaneo(issue) => Some(LinkedIssue::Web {
+                label: issue.key.clone(),
+                url: url.clone(),
+                title: title.clone(),
+            }),
             Tracker::Linear(issue) => {
                 let account = self.issues.info.as_ref().and_then(|info| {
                     info.linear
@@ -621,10 +625,11 @@ impl AppState {
         ) else {
             return;
         };
-        let TrackerKey::Linear { issue, .. } = &detail.issue.key else {
-            return;
+        let issue = match &detail.issue.key {
+            TrackerKey::Linear { issue, .. } => issue.clone(),
+            TrackerKey::Kaneo { key, .. } => LinearIssueId::new(key),
+            TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => return,
         };
-        let issue = issue.clone();
         let previous = detail;
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
         let request = self.issues.edit_request;

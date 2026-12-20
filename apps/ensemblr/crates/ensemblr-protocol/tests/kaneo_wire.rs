@@ -115,3 +115,26 @@ fn omitted_kaneo_fields_default_to_an_unreachable_account() {
     );
     assert!(account.expires_at.is_none());
 }
+
+/// Due dates round-trip while legacy Linear detail bytes remain unchanged.
+#[test]
+fn kaneo_due_date_is_additive_to_legacy_details() {
+    let legacy =
+        include_str!("../../ensemblr-daemon/tests/fixtures/kaneo-wire/legacy-responses.jsonl")
+            .lines()
+            .find(|line| line.contains("\"integrations\":\"linear_issue\""))
+            .expect("the frozen detail exists");
+    let response: IntegrationsResponse = serde_json::from_str(legacy).unwrap();
+    assert_eq!(serde_json::to_string(&response).unwrap(), legacy);
+    let IntegrationsResponse::Issue { detail } = response else {
+        panic!("expected a detail")
+    };
+    assert_eq!(detail.due_date, None);
+    let dated = ensemblr_protocol::IssueDetail {
+        due_date: Some("2026-12-31".into()),
+        ..*detail
+    };
+    let json = serde_json::to_string(&dated).unwrap();
+    let decoded: ensemblr_protocol::IssueDetail = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.due_date.as_deref(), Some("2026-12-31"));
+}

@@ -128,3 +128,11 @@ integrations-trackers-open-in-forge = { $forge ->
     [gitlab] GitLab에서 열기
    *[other] GitHub에서 열기
 }
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Kaneo에서 열기
+integrations-trackers-kaneo-column = 열
+integrations-trackers-kaneo-labels = 라벨
+
+integrations-trackers-kaneo-due = 마감일
+integrations-trackers-kaneo-no-due = 마감일 없음

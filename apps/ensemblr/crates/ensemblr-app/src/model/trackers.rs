@@ -123,6 +123,8 @@ pub(crate) enum SourceFacet {
     All,
     /// Linear's.
     Linear,
+    /// Kaneo's.
+    Kaneo,
     /// GitHub's.
     Github,
     /// GitLab's.
@@ -273,6 +275,7 @@ pub(crate) fn shown(
         .filter(|(_, issue)| match filters.source {
             SourceFacet::All => true,
             SourceFacet::Linear => issue.key.source() == IssueSource::Linear,
+            SourceFacet::Kaneo => issue.key.source() == IssueSource::Kaneo,
             SourceFacet::Github => issue.key.source() == IssueSource::Github,
             SourceFacet::Gitlab => issue.key.source() == IssueSource::Gitlab,
         })

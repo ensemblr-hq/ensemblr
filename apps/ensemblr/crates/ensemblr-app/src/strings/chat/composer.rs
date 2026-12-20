@@ -49,6 +49,10 @@ pub(crate) fn reveal_attachment(name: &str) -> String {
 pub(crate) fn open_in_linear(name: &str) -> String {
     tr_with("chat-composer-open-in-linear", &[("name", name.into())])
 }
+/// Returns the browser action for Kaneo issue `name`.
+pub(crate) fn open_in_kaneo(name: &str) -> String {
+    tr_with("chat-composer-open-in-kaneo", &[("name", name.into())])
+}
 /// A GitHub issue's or pull request's chip's tooltip.
 pub(crate) fn open_in_browser(name: &str) -> String {
     tr_with("chat-composer-open-in-browser", &[("name", name.into())])

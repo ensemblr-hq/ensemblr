@@ -244,3 +244,5 @@ chat-composer-issue-tag = { $forge ->
     [gitlab] GitLab
    *[other] 課題
 }
+
+chat-composer-open-in-kaneo = { $name } を Kaneo で開く

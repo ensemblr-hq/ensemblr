@@ -220,6 +220,7 @@ pub(super) async fn detail(
     let control = control(&task, &row, account, &tables);
     Ok(super::super::tracker::IssueDetail {
         wire: Some(ensemblr_protocol::IssueDetail {
+            due_date: task.due_date.clone(),
             issue: row,
             state_id: control.state_id.clone(),
             state_name: tables

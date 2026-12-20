@@ -15,6 +15,8 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::h_flex;
 use gpui_component::menu::DropdownMenu as _;
 
+use gpui::prelude::FluentBuilder as _;
+
 use super::CreateFrom;
 use crate::model::create_from::LinearProject;
 use crate::state::app::AppState;
@@ -39,6 +41,7 @@ impl CreateFrom {
         let accounts = organizations(self.app.read(cx)).collect::<Vec<_>>();
         let projects = self.linear_project_choices(cx);
         let linear_project = self.linear_project(cx);
+        let offers_projects = !projects.is_empty();
         let all_organizations = crate::strings::integrations::linear::ALL_ORGANIZATIONS;
         let mut toolbar = h_flex().w_full().justify_end().gap_1();
         if accounts.len() >= 2 {
@@ -72,13 +75,15 @@ impl CreateFrom {
         )
         .collect();
         toolbar
-            .child(Self::filter_menu(
-                "create-from-linear-project",
-                IssueFilter::Project(linear_project),
-                choices,
-                words::ALL_LINEAR_PROJECTS.get(),
-                cx,
-            ))
+            .when(offers_projects, |toolbar| {
+                toolbar.child(Self::filter_menu(
+                    "create-from-linear-project",
+                    IssueFilter::Project(linear_project),
+                    choices,
+                    words::ALL_LINEAR_PROJECTS.get(),
+                    cx,
+                ))
+            })
             .child(self.refresh_issues(cx))
             .into_any_element()
     }

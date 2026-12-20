@@ -51,6 +51,7 @@ pub(crate) fn source(facet: SourceFacet) -> &'static str {
     match facet {
         SourceFacet::All => tr("integrations-trackers-source-all"),
         SourceFacet::Linear => tr("integrations-trackers-source-linear"),
+        SourceFacet::Kaneo => tr("integrations-trackers-source-kaneo"),
         SourceFacet::Github => tr("integrations-trackers-source-github"),
         SourceFacet::Gitlab => tr("integrations-trackers-source-gitlab"),
     }
@@ -150,13 +151,16 @@ pub(crate) fn banner(banner: &Banner) -> String {
             "integrations-trackers-banner-forge-failed",
             &with(Forge::Gitlab),
         ),
-        SourceProblem::Kaneo { .. } => String::new(),
+        SourceProblem::Kaneo { kaneo } => super::kaneo::problem(kaneo).to_owned(),
         SourceProblem::Linear { .. } => tr_with(
             "integrations-trackers-banner-linear",
             &[("what", what.into())],
         ),
     }
 }
+
+/// The browser action for a Kaneo issue.
+pub(crate) const OPEN_IN_KANEO: Msg = msg("integrations-trackers-open-in-kaneo");
 
 /// The names a banner folded, for its tooltip.
 pub(crate) fn banner_sources(banner: &Banner) -> String {
@@ -182,7 +186,7 @@ pub(crate) const NO_TRACKERS: Msg = msg("integrations-trackers-no-trackers");
 /// stay whole on a narrow card.
 pub(crate) fn origin(issue: &TrackerIssue) -> String {
     let (tracker, place) = match &issue.key {
-        TrackerKey::Kaneo { .. } => return String::new(),
+        TrackerKey::Kaneo { .. } => (source(SourceFacet::Kaneo), issue.project_name.as_deref()),
         TrackerKey::Linear { .. } => (
             source(SourceFacet::Linear),
             issue
@@ -267,6 +271,16 @@ pub(crate) fn picker_count(count: usize) -> String {
         &[("count", count.into())],
     )
 }
+
+/// The Kaneo column label.
+pub(crate) const KANEO_COLUMN: Msg = msg("integrations-trackers-kaneo-column");
+/// The issue's label list.
+pub(crate) const KANEO_LABELS: Msg = msg("integrations-trackers-kaneo-labels");
+
+/// The due date property of a Kaneo issue.
+pub(crate) const KANEO_DUE: Msg = msg("integrations-trackers-kaneo-due");
+/// A Kaneo issue without a due date.
+pub(crate) const KANEO_NO_DUE: Msg = msg("integrations-trackers-kaneo-no-due");
 
 #[cfg(test)]
 mod tests {

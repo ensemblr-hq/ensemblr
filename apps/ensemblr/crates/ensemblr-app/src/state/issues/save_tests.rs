@@ -10,6 +10,7 @@ use crate::state::app::AppState;
 /// Issue ENG-1 titled `title`, described as `description`.
 fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
+        due_date: None,
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("org-a"),

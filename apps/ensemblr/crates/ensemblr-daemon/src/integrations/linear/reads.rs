@@ -355,6 +355,7 @@ pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> IssueDetail {
         .collect();
     comments.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     IssueDetail {
+        due_date: None,
         issue: tracker_issue(row, found),
         state_id: found.state.id.clone(),
         state_name: found.state.name.clone(),

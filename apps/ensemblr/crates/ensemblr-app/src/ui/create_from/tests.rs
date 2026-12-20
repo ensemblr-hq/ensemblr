@@ -133,6 +133,9 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
             "name": "feature/x", "local": true, "remote": false, "default": false,
             "checked_out": false, "updated": 0,
         }]}}),
+        Some("integrations") if request["integrations"] == "resolve_kaneo_link" => {
+            json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
+        }
         Some("create_workspace") if refuse => json!({"err": {"code": "unsupported"}}),
         Some("create_workspace") => {
             let mut summary = serde_json::to_value(workspace(7, 1, "feature-x")).unwrap();
@@ -571,4 +574,47 @@ fn a_remote_alone_does_not_make_a_project_github(cx: &mut TestAppContext) {
         );
         assert_eq!(super::forge_of(&app, project_id(1), cx), None);
     });
+}
+
+/// Creates a Workspace from a Kaneo row after resolving its scoped URL.
+#[gpui::test]
+fn kaneo_row_creates_a_workspace(cx: &mut TestAppContext) {
+    let fake = creating_daemon(false);
+    let (app, dialog, window, _runtime) = on_branches(&fake, cx);
+    let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
+    let issue = model.issues[0].clone();
+    app.update(window, |app, cx| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: vec![ensemblr_core::integrations::TrackerIssue {
+                    takers: vec![project_id(1)],
+                    ..issue
+                }],
+                freshness: vec![],
+            },
+        );
+        cx.notify();
+    });
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Issues, (vec![], vec![]), 0, window, cx);
+            let key = dialog.rows[0].key.clone();
+            dialog.act(&key, false, window, cx);
+        });
+    });
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        !cx.update(gpui_component::WindowExt::has_active_dialog)
+    });
+    let asked = fake.requests("create_workspace");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["source"]["kind"], "kaneo_issue");
+    assert_eq!(asked[0]["source"]["issue"], "issue-30");
+    let resolved = fake.requests("integrations");
+    assert!(resolved.iter().any(|request| {
+        request["integrations"] == "resolve_kaneo_link"
+            && request["link"]
+                .as_str()
+                .is_some_and(|url| url.contains("organization/org-acme/project/app/task/issue-30"))
+    }));
 }

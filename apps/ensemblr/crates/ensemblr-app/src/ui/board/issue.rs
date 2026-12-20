@@ -60,7 +60,13 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 /// Issues view draws, or the forge's mark: GitHub's or GitLab's.
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     let forge = match issue.key.source() {
-        IssueSource::Linear | IssueSource::Kaneo => {
+        IssueSource::Kaneo => {
+            return gpui_component::Icon::default()
+                .path("icons/kaneo.svg")
+                .small()
+                .into_any_element();
+        }
+        IssueSource::Linear => {
             return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx);
         }
         IssueSource::Github => Forge::Github,
@@ -283,7 +289,7 @@ fn create_on_enter(
 }
 
 /// Builds the menu for `key` and `source` using `app`, `window` and `cx`.
-/// Returns the populated `menu`, omitting Kaneo's unsupported open action.
+/// Returns the populated `menu`, including the tracker’s browser action.
 fn issue_menu(
     menu: gpui_component::menu::PopupMenu,
     app: &gpui::Entity<crate::state::app::AppState>,
@@ -300,7 +306,7 @@ fn issue_menu(
     let dismiss_key = key.clone();
     let open_label = match source {
         IssueSource::Linear => Some(words::OPEN_IN_LINEAR.to_string()),
-        IssueSource::Kaneo => None,
+        IssueSource::Kaneo => Some(words::OPEN_IN_KANEO.to_string()),
         IssueSource::Github | IssueSource::Gitlab => Some(words::open_in_forge(source)),
     };
     Menu::new()
