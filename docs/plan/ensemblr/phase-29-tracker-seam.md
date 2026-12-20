@@ -30,7 +30,7 @@ The user decided these on 2026-12-20, in the grilling session that produced ADR 
 
 Decided without the user (log them in `ASSUMPTIONS.md`):
 
-- The trait's working name is `IssueTracker`, in a new `ensemblr-daemon` module `integrations/tracker.rs`. `Tracker` is taken by core's enum, and the glossary's Tracker is the concept. The builder may pick a better name and records it.
+- The trait is `TrackerAccounts`, with a `TrackerRegistry` that dispatches by account, in a new `ensemblr-daemon` module `integrations/tracker.rs`. `Tracker` is taken by core's enum, the glossary's Tracker is the concept, and `IssueTracker` is a glossary _Avoid_ word.
 - Linear's wire tags don't change. The Rust names do, and every new field is `#[serde(default)]`.
 - Linear's sign-in, relay and Work on issue script stay Linear's. The seam lists accounts and reaches their data; each tracker's connect flow differs too much to share.
 - `TrackerIssue`'s Linear-only fields (`team`, `project_name`, `priority`, `state_name`, `organization_name`) are renamed to the seam's words and keep their serialized form for Linear.
@@ -43,7 +43,7 @@ Frozen once this phase lands. Phase 30 adds variants and an implementation, and 
 
 - `integrations`:
   - `TrackerAccountRef`: one value naming a Tracker account of either tracker, `Linear(LinearAccountId)` for now. It is what the seam's callers pass instead of a Linear account id.
-  - `IssueContainer { id, key, name }` for a Linear team (and later a Kaneo project) and `IssueOwner { id, name }` for a Linear organization (and later a Kaneo organization). `TrackerIssue` carries them in place of `team`, `project_name` and `organization_name`.
+  - `IssueContainer { id, key, name }` for a Linear team (and later a Kaneo project) and `IssueOwner { id, name }` for a Linear organization (and later a Kaneo organization). `TrackerIssue` carries `container` in place of `team` and `owner` in place of `organization_name`, and keeps `project_name`: a Linear project is not the team that numbers issues, and dropping it would change the frozen fixtures.
   - `IssueState` keeps its variants. `of_linear` stays Linear's mapping; the mapping function becomes part of each implementation, not core.
   - `Priority` on `TrackerIssue` stays on Linear's 0 to 4 scale (0 none, 1 urgent, 2 high, 3 medium, 4 low). Phase 30 maps Kaneo's enum onto it.
   - `IssueCapabilities { label_filter, assignee_filter, search, create, update_state, … }`, each a bool the implementation fills. The Issues view hides a control whose capability is off. Linear sets every one.
@@ -95,6 +95,13 @@ Frozen once this phase lands. Phase 30 adds variants and an implementation, and 
 - ADR 0238's refresh keeps its rules: the app asks on window activation, on entry to the Issues view or the Board, and every 60 s while either is visible; the daemon decides whether a 5-minute-old full sync is due. The visibility test follows the new view's name.
 - The entry point and the title change. In the sidebar and the command palette the view reads "Issues", not "Linear". The command's id and shortcut keep their place in `command::TABLES`. Every message that names the view moves to the catalogue in all eleven languages (ADR 0212), and `catalogue_tests` pass.
 - Linear's icon stays on Linear's accounts and rows. The view itself uses a neutral icon. If none in `crates/ensemblr-ui/assets/icons/` fits, the builder adds one under the licence rules the other icons follow.
+
+## As built
+
+- The seam is `TrackerAccounts` and `TrackerRegistry`. Control reads that need the raw workflow state id and `truncated` get them from daemon-internal wrappers (`ReadDepth::{Lookup,Detail}`), so the protocol and core wire forms stay as they were. The trait keeps its 17 contract methods.
+- `PROTOCOL_VERSION` went from 76 to 77 for the seam and to 78 for the Issues view, which made `IssueMetadata` neutral in Rust (`containers`, `StateChoice`, `NamedChoice`) with Linear's wire bytes pinned by `issue_metadata_keeps_its_linear_wire_bytes`. `IssueAccountId` and `ContainerId` were type aliases of Linear's ids at the end of this phase; phase 30 replaced them (see its "As built").
+- The Issues view's account filter is the house `segmented` control. It is hidden with one account, narrows with two and keeps its layout slot. "Remembered per Environment" is one layout slot for this machine's Environment.
+- `LinearScope`, `LinearProblem` and the other Linear-named types the seam shares were renamed in phase 30's Step 0 (`IssueScope`, `TrackerProblem`, `TrackerFilter`, `TrackerAccountState`).
 
 ## What each part does
 

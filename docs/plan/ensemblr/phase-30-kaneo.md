@@ -85,11 +85,12 @@ A mechanism only (ADR 0104): accounts, the cache, merging and every rule are the
 
 ### Protocol (`ensemblr-protocol`)
 
-Every new field is `#[serde(default)]`, and every new variant is one an older peer never receives unless it asked for it. `PROTOCOL_VERSION` goes up by one.
+Every new field is `#[serde(default)]`, and every new variant is one an older peer never receives unless it asked for it. `PROTOCOL_VERSION` goes up by one for each additive step (see "As built").
 
 - `IntegrationsRequest`: `KaneoConnect { address, api_address, key }`, `KaneoSignIn { address, api_address, relay }`, `AwaitKaneoSignIn`, `CancelKaneoSignIn`, `BindKaneoCallback`, `AwaitKaneoCallback`, `CancelKaneoCallback`, `FinishKaneoSignIn`, `KaneoSignOut`. The phase 29 read and edit requests take `TrackerAccountRef::Kaneo` with no new variant.
-- `KaneoAccountInfo { id, address, api_address, user, organizations, state, expires_at, capabilities }`, `KaneoAccountState { Connected, ReconnectRequired, Unreachable, SpecRefused { missing, floor } }`, and `KaneoProblem`.
-- `TrackerSource::Kaneo { account }`, `SourceFacet` on the app side, and `SourceRequest::KaneoIssue { account, issue }`.
+- `KaneoAccountInfo { id, address, api_address, user, organizations, state, expires_at, capabilities }`, `KaneoAccountState { Connected, ReconnectRequired, Unreachable, SpecRefused { missing, floor } }`. Kaneo's problems are variants of the shared `TrackerProblem` (`SpecRefused` among them); there is no `KaneoProblem`.
+- `TrackerSource::Kaneo { account }`, `SourceFacet` on the app side, and `SourceRequest::KaneoIssue { account, issue }`. `IntegrationsRequest::ResolveKaneoLink { account, link }` turns a Kaneo web address into an issue reference. Setup gains the problems `CheckProblem::KaneoReconnect` and `CheckProblem::KaneoSpecRefused`.
+- `IssueDetail.due_date`, optional and omitted when `None`, and `IssueDetail.labels`.
 - `SignInRef::Kaneo { account }` and `SignInExport::Kaneo { address, api_address, credential: SecretValue }`, with `SignInExported` saying whether it was an API key or a session token and when the token expires. This extends the ADR 0191 copy, which Linear never had.
 - Notices (`codes.rs`): `KaneoAddressInvalid`, `KaneoSpecRefused`, `KaneoUnauthorized`, `KaneoUnreachable`, `KaneoRateLimited`, `KaneoSignInTimedOut`, `KaneoSignInDenied`, `KaneoSignInCanceled`, `KaneoPortsBusy`, `KaneoAssetHostRefused`, `KaneoNarrowed`, `KaneoCloseOutSkipped`, `KaneoProjectKeyAmbiguous`, `KaneoSyncPaused`.
 
@@ -172,6 +173,17 @@ Either way the decision and the test result go in `ASSUMPTIONS.md`.
 
 - Every message in the catalogue that names Kaneo is a literal id through `msg`, `tr` or `tr_with`, in all eleven languages. The new `integrations-kaneo.ftl` follows `integrations-linear.ftl`'s layout, and the messages in `control_calls.ftl`, `onboarding.ftl`, `setup.ftl`, `chat-composer.ftl` and `integrations-trackers.ftl` that name Linear get a Kaneo twin or take a tracker select.
 - Kaneo's own terms stay in the text: a "Kaneo organization" and a "Kaneo project". The UI doesn't say "Kaneo task" or "Kaneo workspace". The tracker's word for its issues is the glossary's Tracker issue.
+
+## As built
+
+- **Names.** Step 0 renamed `LinearScope`, `LinearProblem`, `LinearFilter` and `LinearAccountState` to `IssueScope`, `TrackerProblem`, `TrackerFilter` and `TrackerAccountState`. `IntegrationsFailure::Tracker` carries `TrackerProblem`. ADR 0250 amends ADR 0248: shared account fields carry either tracker's id, Linear's scalar wire form stays, and Kaneo selectors are tagged. `IssueAccountId` aliases `TrackerAccountRef`; `ContainerId` and `KaneoProjectClaim` are opaque strings.
+- **Rollback.** An older daemon fails on a Kaneo Workspace event, so `EVENT_FORMAT` is 4. The store's migration 23 adds the Kaneo accounts; the release notes say a daemon older than this release can't reopen the store.
+- **Protocol.** The final `PROTOCOL_VERSION` is 84: 79 the Kaneo contracts, 80 the extended `TrackerProblem`, 81 `IssueDetail.labels`, 82 the two Setup problems, 83 a fix after the first build, 84 `IssueDetail.due_date`.
+- **Sign-in.** `KaneoConnect` also carries a defaulted `kind` and `expires_at`, so a copied browser session isn't imported as a non-expiring API key. A cancel, a timeout and a denial each have a notice and share the `PermissionDenied` failure code.
+- **Backlog.** With no repository claim, every reachable project counts; a claim narrows it. Final and archived are read from the cached column's final flag.
+- **Agent tools.** `teamId` stays the numbering-project field of the shared request, and the organization is required on all six tools. `getLinkedIssue` stays Linear-only.
+- **Issues view.** It has had no label filter since phase 29, so the label-filter clause of the Issues item's first acceptance line wasn't built. Kaneo-only pickers hide the Linear project menu.
+- **Live check.** It ran read-only against `kaneo.almostalways.dev` and passed 19 of 19 required operations. The spec check compares the HTTP method and literal path segments, because Kaneo's pinned spec spells four parameters differently from the list above.
 
 ## Work
 
