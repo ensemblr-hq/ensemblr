@@ -63,6 +63,9 @@ pub(super) async fn open(
 /// Reuses its live
 /// Workspace, or makes one in the Project selected by `work_dir` or the issue's
 /// team. Returns the Workspace id and whether it was just created.
+///
+/// # Errors
+/// Returns invalid identifiers, lookup refusals, or Workspace creation failures.
 async fn resolve(
     shared: &Arc<Shared>,
     identifier: &str,
@@ -74,7 +77,11 @@ async fn resolve(
             field: "identifier".to_owned(),
         });
     }
-    let backend = Backend(Arc::new(crate::integrations::tracker::TrackerRegistry));
+    let backend = Backend(
+        Arc::new(crate::integrations::tracker::TrackerRegistry),
+        false,
+        None,
+    );
     let accounts = account.map_or_else(|| backend.accounts(shared), |id| vec![id.to_string()]);
     let (account, found) = lookup_issue(shared, &backend, accounts, identifier)
         .await

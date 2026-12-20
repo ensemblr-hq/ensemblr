@@ -60,7 +60,15 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 /// Issues view draws, or the forge's mark: GitHub's or GitLab's.
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     let forge = match issue.key.source() {
-        IssueSource::Linear => return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
+        IssueSource::Kaneo => {
+            return gpui_component::Icon::default()
+                .path("icons/kaneo.svg")
+                .small()
+                .into_any_element();
+        }
+        IssueSource::Linear => {
+            return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx);
+        }
         IssueSource::Github => Forge::Github,
         IssueSource::Gitlab => Forge::Gitlab,
     };
@@ -280,6 +288,8 @@ fn create_on_enter(
     })
 }
 
+/// Builds the menu for `key` and `source` using `app`, `window` and `cx`.
+/// Returns the populated `menu`, including the tracker’s browser action.
 fn issue_menu(
     menu: gpui_component::menu::PopupMenu,
     app: &gpui::Entity<crate::state::app::AppState>,
@@ -295,19 +305,20 @@ fn issue_menu(
     let dismiss_app = app.clone();
     let dismiss_key = key.clone();
     let open_label = match source {
-        IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
-        IssueSource::Github | IssueSource::Gitlab => words::open_in_forge(source),
+        IssueSource::Linear => Some(words::OPEN_IN_LINEAR.to_string()),
+        IssueSource::Kaneo => Some(words::OPEN_IN_KANEO.to_string()),
+        IssueSource::Github | IssueSource::Gitlab => Some(words::open_in_forge(source)),
     };
     Menu::new()
-        .row(
-            Row::new(open_label)
+        .rows(open_label.map(|label| {
+            Row::new(label)
                 .icon(IconName::ExternalLink)
                 .on_click(move |_, _, cx| {
                     if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
                         crate::state::trackers::open(issue, cx);
                     }
-                }),
-        )
+                })
+        }))
         .row(
             Row::new(words::CREATE_WORKSPACE)
                 .icon(IconName::Plus)

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use ensemblr_linear::fake::{Failure as FakeFailure, Issue, Recorded};
-use ensemblr_protocol::{IntegrationsResponse, LinearFilter, LinearScope, Response};
+use ensemblr_protocol::{IntegrationsResponse, IssueScope, Response, TrackerFilter};
 use serde_json::json;
 
 use super::{R, accounts, backlog, follow, handle, issue, notices, org, run, sign_in, sync, world};
@@ -17,7 +17,7 @@ async fn a_fresh_board_uses_a_paged_delta_and_removes_archived_issues() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -68,7 +68,7 @@ async fn a_large_delta_resumes_at_its_cursor_on_the_next_eligible_read() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let start = fake.requests().len();
@@ -118,7 +118,7 @@ async fn an_invalid_delta_cursor_restarts_from_the_watermark() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let timestamp = Utc::now();
@@ -154,7 +154,7 @@ async fn a_failed_resumed_read_restarts_the_next_delta_at_the_watermark() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let timestamp = Utc::now();
@@ -188,7 +188,7 @@ async fn a_full_sync_drops_an_unfinished_delta_cursor() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let timestamp = Utc::now();
@@ -201,7 +201,7 @@ async fn a_full_sync_drops_an_unfinished_delta_cursor() {
     linear::refresh(shared, false).await;
     let before = deltas(fake.requests()).len();
 
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     sync::make_delta_due(shared, account).await;
@@ -225,7 +225,7 @@ async fn a_due_full_sync_waits_for_an_unfinished_delta_range() {
     let mut cached = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
     cached.updated_at = stamp(now - Duration::from_mins(2));
     fake.seed(org("org-a", "Acme", "team-a", vec![cached.clone()]));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let mut issues = recent_issues(201, now - Duration::from_mins(1));
@@ -257,7 +257,7 @@ async fn a_delta_after_a_long_idle_spell_starts_at_the_watermark() {
     let mut row = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
     row.updated_at = (now - Duration::from_mins(30)).to_rfc3339_opts(SecondsFormat::Millis, true);
     fake.seed(org("org-a", "Acme", "team-a", vec![row.clone()]));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     assert_eq!(backlog(shared).len(), 1);
@@ -286,7 +286,7 @@ async fn a_graphql_error_on_delta_page_two_preserves_the_cache_and_watermark() {
     let account = sign_in(shared, &fake, "org-a").await;
     let initial = Utc::now() - Duration::from_secs(120);
     fake.seed(org("org-a", "Acme", "team-a", recent_issues(1, initial)));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     linear::refresh(shared, false).await;
@@ -329,7 +329,7 @@ async fn delta_since_is_bounded_and_advances_with_overlap_after_the_gap() {
         "team-a",
         recent_issues(1, now - Duration::from_secs(410)),
     ));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
 
@@ -405,10 +405,10 @@ async fn a_failed_delta_uses_the_exhausted_buckets_reset_for_local_refusals() {
     let shared = &fixture.shared;
     let acme = sign_in(shared, &fake, "org-a").await;
     let bolt = sign_in(shared, &fake, "org-b").await;
-    sync::sync(shared, acme, LinearScope::Unstarted)
+    sync::sync(shared, acme, IssueScope::Unstarted)
         .await
         .unwrap();
-    sync::sync(shared, bolt, LinearScope::Unstarted)
+    sync::sync(shared, bolt, IssueScope::Unstarted)
         .await
         .unwrap();
     let reset_at_ms = linear::now_ms() + 60_000;
@@ -417,7 +417,7 @@ async fn a_failed_delta_uses_the_exhausted_buckets_reset_for_local_refusals() {
     let mut feed = follow(shared);
 
     assert_eq!(
-        sync::each(shared, &[acme], LinearScope::Unstarted, false).await,
+        sync::each(shared, &[acme], IssueScope::Unstarted, false).await,
         [(acme, Ok(sync::ReadSource::Cache))]
     );
     assert_eq!(backlog(shared), before);
@@ -449,7 +449,7 @@ async fn commenting_uses_a_light_issue_lookup() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let mut feed = follow(shared);
@@ -506,7 +506,7 @@ async fn credential_replacement_waits_for_an_in_flight_account_reader() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let gate = accounts::credentials(shared, account);
@@ -569,20 +569,20 @@ async fn a_successful_read_of_another_account_does_not_repeat_a_narrowed_notice(
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let other = sign_in(shared, &fake, "org-b").await;
     let mut feed = follow(shared);
     fake.fail("org-a", FakeFailure::Http500);
-    let get = |account, quiet| {
+    let get = |account: ensemblr_core::integrations::LinearAccountId, quiet| {
         handle(
             shared,
             R::Issues {
                 account: None,
-                filter: LinearFilter {
-                    account: Some(account),
-                    ..LinearFilter::default()
+                filter: TrackerFilter {
+                    account: Some(account.into()),
+                    ..TrackerFilter::default()
                 },
                 force: true,
                 quiet,
@@ -607,7 +607,7 @@ async fn only_a_remote_read_clears_the_accounts_narrowed_notice() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let mut feed = follow(shared);
@@ -616,10 +616,10 @@ async fn only_a_remote_read_clears_the_accounts_narrowed_notice() {
             shared,
             R::Issues {
                 account: None,
-                filter: LinearFilter {
-                    account: Some(account),
-                    scope: LinearScope::Unstarted,
-                    ..LinearFilter::default()
+                filter: TrackerFilter {
+                    account: Some(account.into()),
+                    scope: IssueScope::Unstarted,
+                    ..TrackerFilter::default()
                 },
                 force,
                 quiet: false,
@@ -682,7 +682,7 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     let mut row = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
     row.updated_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     fake.seed(org("org-a", "Acme", "team-a", vec![row]));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     assert_eq!(backlog(shared).len(), 1);
@@ -735,7 +735,7 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
     warmed_up(&fake).await;
@@ -747,22 +747,22 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
             shared,
             R::IssuesCached {
                 account: None,
-                filter: LinearFilter {
-                    account: Some(account),
+                filter: TrackerFilter {
+                    account: Some(account.into()),
                     scope,
-                    ..LinearFilter::default()
+                    ..TrackerFilter::default()
                 },
             },
         )
     };
     let Response::Integrations(IntegrationsResponse::Issues { issues, narrowed }) =
-        read(LinearScope::Window).await.unwrap()
+        read(IssueScope::Window).await.unwrap()
     else {
         panic!("expected cached issues");
     };
     assert_eq!(issues.len(), 2);
     assert_eq!(narrowed, [] as [ensemblr_protocol::AccountFailure; 0]);
-    read(LinearScope::Started).await.unwrap();
+    read(IssueScope::Started).await.unwrap();
     assert_eq!(fake.requests().len(), start);
     assert_eq!(
         notices(&mut feed),
@@ -779,7 +779,7 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     let account = sign_in(shared, &fake, "org-a").await;
     let displaced = issue("displaced", "ENG-9", "team-a", "completed", 0);
     fake.seed(org("org-a", "Acme", "team-a", vec![displaced.clone()]));
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
     let now = Utc::now();
@@ -795,7 +795,7 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
         name: "Other".to_owned(),
     });
     fake.seed(organization);
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
 
@@ -810,7 +810,7 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     let mut newest = issue("fresh", "ENG-10", "team-a", "unstarted", 0);
     newest.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     fake.seed(org("org-a", "Acme", "team-a", vec![newest]));
-    sync::each(shared, &[account], LinearScope::Window, false).await;
+    sync::each(shared, &[account], IssueScope::Window, false).await;
     assert_eq!(cache::found(shared, account, None).len(), 250);
     assert_eq!(
         cache::found(shared, account, Some("team-alt")),
@@ -820,10 +820,10 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
         shared,
         R::IssuesCached {
             account: None,
-            filter: LinearFilter {
-                account: Some(account),
-                team: Some(ensemblr_core::integrations::LinearTeamId::new("team-alt")),
-                scope: LinearScope::Window,
+            filter: TrackerFilter {
+                account: Some(account.into()),
+                team: Some(ensemblr_core::integrations::LinearTeamId::new("team-alt").to_string()),
+                scope: IssueScope::Window,
             },
         },
     )
@@ -842,7 +842,7 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
     let first = sign_in(shared, &fake, "org-a").await;
     let second = sign_in(shared, &fake, "org-b").await;
     for account in [first, second] {
-        sync::sync(shared, account, LinearScope::Unstarted)
+        sync::sync(shared, account, IssueScope::Unstarted)
             .await
             .unwrap();
     }
@@ -851,9 +851,9 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
             shared,
             R::IssuesCached {
                 account,
-                filter: LinearFilter {
-                    scope: LinearScope::Unstarted,
-                    ..LinearFilter::default()
+                filter: TrackerFilter {
+                    scope: IssueScope::Unstarted,
+                    ..TrackerFilter::default()
                 },
             },
         )
@@ -863,8 +863,8 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
     else {
         panic!("expected issues")
     };
-    assert!(all.iter().any(|issue| issue.account == Some(first)));
-    assert!(all.iter().any(|issue| issue.account == Some(second)));
+    assert!(all.iter().any(|issue| issue.account == Some(first.into())));
+    assert!(all.iter().any(|issue| issue.account == Some(second.into())));
     let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = read(Some(
         ensemblr_core::integrations::TrackerAccountRef::Linear(second),
     ))
@@ -873,6 +873,10 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
         panic!("expected issues")
     };
     assert_eq!(issues.len(), 1);
-    assert!(issues.iter().all(|issue| issue.account == Some(second)));
+    assert!(
+        issues
+            .iter()
+            .all(|issue| issue.account == Some(second.into()))
+    );
     assert!(issues.len() < all.len());
 }

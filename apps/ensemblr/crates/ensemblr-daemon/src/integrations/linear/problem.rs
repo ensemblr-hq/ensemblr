@@ -3,7 +3,7 @@
 
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::LinearError;
-use ensemblr_protocol::{Failure, IntegrationsFailure, LinearProblem};
+use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerProblem};
 
 use crate::control::ops::workspace::linear::Trouble;
 
@@ -46,12 +46,12 @@ impl Problem {
     }
 
     /// A narrowed read's word for it.
-    pub(crate) const fn linear(self) -> LinearProblem {
+    pub(crate) const fn linear(self) -> TrackerProblem {
         match self {
-            Self::NotConnected | Self::ReconnectRequired => LinearProblem::ReconnectRequired,
-            Self::RateLimited { reset_at_ms } => LinearProblem::RateLimited { reset_at_ms },
-            Self::PermissionDenied => LinearProblem::PermissionDenied,
-            Self::Invalid | Self::NotFound | Self::Unreachable => LinearProblem::Unreachable,
+            Self::NotConnected | Self::ReconnectRequired => TrackerProblem::ReconnectRequired,
+            Self::RateLimited { reset_at_ms } => TrackerProblem::RateLimited { reset_at_ms },
+            Self::PermissionDenied => TrackerProblem::PermissionDenied,
+            Self::Invalid | Self::NotFound | Self::Unreachable => TrackerProblem::Unreachable,
         }
     }
 

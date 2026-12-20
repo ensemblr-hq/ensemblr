@@ -9,7 +9,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::model::IssuesPage;
 use ensemblr_linear::queries;
-use ensemblr_protocol::LinearScope;
+use ensemblr_protocol::IssueScope;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -63,25 +63,25 @@ pub(super) fn forget(shared: &Shared, account: LinearAccountId) {
 }
 
 /// An account's scope.
-pub(crate) type Key = (LinearAccountId, LinearScope);
+pub(crate) type Key = (LinearAccountId, IssueScope);
 
 /// How a sync went: whether the cache changed.
 pub(crate) type Outcome = Result<bool, Problem>;
 
 /// A scope's bit, its filter and its cap.
-fn shape(scope: LinearScope) -> (i64, Value, usize) {
+fn shape(scope: IssueScope) -> (i64, Value, usize) {
     match scope {
-        LinearScope::Unstarted => (
+        IssueScope::Unstarted => (
             SCOPE_UNSTARTED,
             json!({"state": {"type": {"in": ["backlog", "unstarted"]}}}),
             500,
         ),
-        LinearScope::Started => (
+        IssueScope::Started => (
             SCOPE_STARTED,
             json!({"state": {"type": {"in": ["started"]}}}),
             500,
         ),
-        LinearScope::Window => (SCOPE_WINDOW, Value::Null, usize::from(WINDOW_CAP)),
+        IssueScope::Window => (SCOPE_WINDOW, Value::Null, usize::from(WINDOW_CAP)),
     }
 }
 
@@ -97,7 +97,7 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         if self.armed {
             lock(&self.shared.integrations.linear.syncs).remove(&self.key);
-            if self.key.1 == LinearScope::Unstarted {
+            if self.key.1 == IssueScope::Unstarted {
                 crate::integrations::trackers::changed(self.shared);
             }
         }
@@ -119,18 +119,14 @@ impl Running<'_> {
 pub(super) async fn sync(
     shared: &Arc<Shared>,
     account: LinearAccountId,
-    scope: LinearScope,
+    scope: IssueScope,
 ) -> Outcome {
     one(shared, account, scope).await.0
 }
 
 /// Runs one refresh request. The bool says this call joined one that had
 /// already started.
-async fn one(
-    shared: &Arc<Shared>,
-    account: LinearAccountId,
-    scope: LinearScope,
-) -> (Outcome, bool) {
+async fn one(shared: &Arc<Shared>, account: LinearAccountId, scope: IssueScope) -> (Outcome, bool) {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
     let key = (account, scope);
     let (joined, sender) = {
@@ -155,7 +151,7 @@ async fn one(
         key,
         armed: true,
     };
-    if scope == LinearScope::Unstarted {
+    if scope == IssueScope::Unstarted {
         crate::integrations::trackers::changed(shared);
     }
     let gate = delta_state(shared, account);
@@ -164,7 +160,7 @@ async fn one(
     if outcome.is_ok() {
         delta.continuation = None;
     }
-    if scope == LinearScope::Unstarted {
+    if scope == IssueScope::Unstarted {
         let failure = outcome
             .err()
             .and_then(|problem| serde_json::to_string(&problem.linear()).ok());
@@ -179,14 +175,14 @@ async fn one(
         Some(sender) => running.publish(&sender, outcome),
         None => drop(running),
     }
-    if scope == LinearScope::Unstarted {
+    if scope == IssueScope::Unstarted {
         crate::integrations::trackers::changed(shared);
     }
     (outcome, false)
 }
 
 /// Forces a sync after any older one this request had to join.
-async fn forced(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope) -> Outcome {
+async fn forced(shared: &Arc<Shared>, account: LinearAccountId, scope: IssueScope) -> Outcome {
     let (outcome, joined) = one(shared, account, scope).await;
     if joined {
         one(shared, account, scope).await.0
@@ -198,7 +194,7 @@ async fn forced(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearSco
 /// Reads the account's scope and prunes unseen rows through the later of
 /// sync start and the newest result. A capped state scope keeps older rows.
 /// Returns whether the cache changed or the sync failed.
-async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope) -> Outcome {
+async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: IssueScope) -> Outcome {
     let (bit, filter, cap) = shape(scope);
     let started = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut seen = HashSet::new();
@@ -248,7 +244,7 @@ async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope)
         &seen,
         oldest
             .as_deref()
-            .filter(|_| !complete && scope != LinearScope::Window),
+            .filter(|_| !complete && scope != IssueScope::Window),
         upper,
     )
     .map_err(|_| Problem::Unreachable)?
@@ -262,11 +258,11 @@ async fn run(shared: &Arc<Shared>, account: LinearAccountId, scope: LinearScope)
 
 /// Whether `scope` of `account` synced within [`STALE`]. An explicit
 /// invalidation takes precedence over the Backlog's persisted timestamp.
-pub(super) fn fresh(shared: &Shared, account: LinearAccountId, scope: LinearScope) -> bool {
+pub(super) fn fresh(shared: &Shared, account: LinearAccountId, scope: IssueScope) -> bool {
     if let Some(at) = lock(&shared.integrations.linear.synced).get(&(account, scope)) {
         return at.is_some_and(|at| at.elapsed() < STALE);
     }
-    scope == LinearScope::Unstarted
+    scope == IssueScope::Unstarted
         && cache::source(shared, account)
             .0
             .is_some_and(|at| super::now_ms().saturating_sub(at) < 5 * 60 * 1000)
@@ -379,7 +375,7 @@ async fn draining(shared: &Shared, account: LinearAccountId) -> bool {
 #[cfg(test)]
 /// Makes the account's Backlog scope stale, as [`STALE`] idle minutes would.
 pub(super) fn expire(shared: &Shared, account: LinearAccountId) {
-    lock(&shared.integrations.linear.synced).insert((account, LinearScope::Unstarted), None);
+    lock(&shared.integrations.linear.synced).insert((account, IssueScope::Unstarted), None);
 }
 
 #[cfg(test)]
@@ -400,7 +396,7 @@ pub(super) async fn make_delta_due(shared: &Shared, account: LinearAccountId) {
 pub(super) async fn each(
     shared: &Arc<Shared>,
     accounts: &[LinearAccountId],
-    scope: LinearScope,
+    scope: IssueScope,
     force: bool,
 ) -> Vec<(LinearAccountId, Result<ReadSource, Problem>)> {
     let mut running = tokio::task::JoinSet::new();
@@ -436,7 +432,7 @@ mod tests {
     use std::sync::Arc;
 
     use ensemblr_core::integrations::LinearAccountId;
-    use ensemblr_protocol::LinearScope;
+    use ensemblr_protocol::IssueScope;
     use tokio::sync::watch;
 
     use super::{Problem, Running, forced};
@@ -470,7 +466,7 @@ mod tests {
 
         let gate = super::delta_state(shared, account);
         let held = gate.lock().await;
-        let syncing = Box::pin(super::sync(shared, account, LinearScope::Unstarted));
+        let syncing = Box::pin(super::sync(shared, account, IssueScope::Unstarted));
         let frame = async {
             let frame = received.recv().await.unwrap();
             let ensemblr_protocol::ServerFrame::Update {
@@ -500,7 +496,7 @@ mod tests {
         let fixture = Fixture::new().await;
         let shared = Arc::clone(&fixture.shared);
         let account: LinearAccountId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
-        let key = (account, LinearScope::Window);
+        let key = (account, IssueScope::Window);
         let (sender, receiver) = watch::channel(None);
         lock(&shared.integrations.linear.syncs).insert(key, receiver);
         let running = Running {
@@ -510,7 +506,7 @@ mod tests {
         };
         let refreshing = Arc::clone(&shared);
         let result =
-            tokio::spawn(async move { forced(&refreshing, account, LinearScope::Window).await });
+            tokio::spawn(async move { forced(&refreshing, account, IssueScope::Window).await });
         tokio::task::yield_now().await;
 
         running.publish(&sender, Ok(false));

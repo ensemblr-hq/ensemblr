@@ -44,7 +44,7 @@ pub(super) fn footer(
         // with a start picked it goes on with it, with none the setup
         // steps go on and Ready opens the app with no Project added.
         Step::Welcome => right.push(proceed(entity, true, "", cx)),
-        Step::Harness | Step::Forge | Step::Linear => {
+        Step::Harness | Step::Forge | Step::Trackers => {
             let live = wizard.can_continue(onboarding.report());
             let blocked = words::blocked(step);
             if !live {

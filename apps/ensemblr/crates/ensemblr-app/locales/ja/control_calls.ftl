@@ -598,3 +598,22 @@ control-calls-group-concierge = Concierge
 
 # A settings group the Control layer accepts, as the timeline names it.
 control-calls-group-experimental = 試験的機能
+
+control-calls-kaneo-list-issues-pending = Kaneo の課題を一覧表示中
+control-calls-kaneo-list-issues-done = Kaneo の課題を一覧表示しました
+control-calls-kaneo-list-issues-attempt = Kaneo の課題を一覧表示する
+control-calls-kaneo-get-issue-pending = Kaneo の課題を読み取り中
+control-calls-kaneo-get-issue-done = Kaneo の課題を読み取りました
+control-calls-kaneo-get-issue-attempt = Kaneo の課題を読み取る
+control-calls-kaneo-get-metadata-pending = Kaneo の設定を読み取り中
+control-calls-kaneo-get-metadata-done = Kaneo の設定を読み取りました
+control-calls-kaneo-get-metadata-attempt = Kaneo の設定を読み取る
+control-calls-kaneo-create-comment-pending = Kaneo の課題にコメント中
+control-calls-kaneo-create-comment-done = Kaneo の課題にコメントしました
+control-calls-kaneo-create-comment-attempt = Kaneo の課題にコメントする
+control-calls-kaneo-create-issue-pending = Kaneo の課題を作成中
+control-calls-kaneo-create-issue-done = Kaneo の課題を作成しました
+control-calls-kaneo-create-issue-attempt = Kaneo の課題を作成する
+control-calls-kaneo-update-issue-pending = Kaneo の課題を更新中
+control-calls-kaneo-update-issue-done = Kaneo の課題を更新しました
+control-calls-kaneo-update-issue-attempt = Kaneo の課題を更新する

@@ -163,7 +163,7 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .collect();
     (
         StatusCode::OK,
-        json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":tasks.iter().filter(|t|t["status"]=="planned").collect::<Vec<_>>(),"archivedTasks":tasks.iter().filter(|t|t["status"]=="archived").collect::<Vec<_>>()},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit),"relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1,"revision":d.now.to_string()}}),
+        json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":tasks.iter().filter(|t|t["status"]=="planned").collect::<Vec<_>>(),"archivedTasks":tasks.iter().filter(|t|t["status"]=="archived").collect::<Vec<_>>()},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit),"relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1,"revision":d.resources.get(&format!("/revision/{project}")).cloned().unwrap_or_else(||json!(d.now.to_string()))}}),
     )
 }
 

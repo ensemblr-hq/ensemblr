@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, KeyringState, LinearAccountInfo,
-    LinearAccountState, LinearProblem,
+    TrackerAccountState, TrackerProblem,
 };
 use ensemblr_core::integrations::{
     IssueAccountId, IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
@@ -47,14 +47,16 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
     }
 }
 
-/// ENG-1 in full, with `description`.
+/// Returns issue ENG-1 with the supplied `title` and `description`.
 fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
+        due_date: None,
         issue: issue(title, "2026-11-07T10:00:00Z"),
         state_id: "unstarted".to_owned(),
         state_name: "Todo".to_owned(),
         description: Some(description.to_owned()),
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -159,6 +161,20 @@ fn harness_answering(
             (Some("integrations"), Some("linear_issues")) => list_answer.clone(),
             (Some("integrations"), Some("linear_issues_cached")) => cached_answer.clone(),
             (Some("integrations"), Some("linear_issue")) => issue_answer.clone(),
+            (Some("integrations"), Some("linear_asset")) => {
+                json!({"ok":{"type":"integrations","integrations":"asset_file","path":"/cached-kaneo.png"}})
+            }
+            (Some("integrations"), Some("linear_metadata"))
+                if request["account"]["tracker"] == "kaneo" =>
+            {
+                json!({"ok":{
+                    "type":"integrations","integrations":"linear_metadata","metadata":{
+                        "account":request["account"],"viewer":{"id":"user","name":"User"},
+                        "teams":[{"id":"empty","key":"EMPTY","name":"Empty project","states":[]}],
+                        "users":[{"id":"fresh","name":"Fresh member"}],"projects":[],"labels":[]
+                    }
+                }})
+            }
             (Some("integrations"), Some("refresh_trackers")) => freshness(),
             (Some("integrations"), Some("open_linear_issue")) => open_answer.clone(),
             _ => crate::state::fake_daemon::done(),
@@ -170,6 +186,7 @@ fn harness_answering(
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     app.update(cx, |app, _| {
         app.issues.info = Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
@@ -185,13 +202,13 @@ fn harness_answering(
                     comments: true,
                     assets: true,
                 },
-                id: account(),
+                id: account().linear().unwrap(),
                 organization: LinearOrganizationId::new("org-a"),
                 organization_name: "Acme".to_owned(),
                 url_key: "acme".to_owned(),
                 viewer_id: "user-ada".to_owned(),
                 viewer_name: "Ada".to_owned(),
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
         });
@@ -376,7 +393,7 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
     let failure = AccountFailure {
         account: account(),
         organization_name: "Acme".to_owned(),
-        problem: LinearProblem::Unreachable,
+        problem: TrackerProblem::Unreachable,
     };
     harness
         .app
@@ -560,7 +577,7 @@ fn comment(id: &str) -> IssueComment {
 }
 
 /// What the daemon says to a list read that left `account` out for `problem`.
-fn list_without_account(problem: LinearProblem) -> Value {
+fn list_without_account(problem: TrackerProblem) -> Value {
     let failure = AccountFailure {
         account: account(),
         organization_name: "Acme".to_owned(),
@@ -642,7 +659,7 @@ fn a_cache_push_during_a_read_the_user_started_runs_after_its_answer(cx: &mut Te
 fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAppContext) {
     let harness = harness(
         cx,
-        list_without_account(LinearProblem::Unreachable),
+        list_without_account(TrackerProblem::Unreachable),
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
@@ -667,7 +684,7 @@ fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAp
 fn a_quiet_read_drops_the_rows_of_an_account_that_must_sign_in_again(cx: &mut TestAppContext) {
     let harness = harness(
         cx,
-        list_without_account(LinearProblem::ReconnectRequired),
+        list_without_account(TrackerProblem::ReconnectRequired),
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
@@ -765,7 +782,7 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
     let cached = list(&[issue("Shown", "2026-11-07T10:00:00Z")]);
     let harness = harness_answering(
         cx,
-        (list_without_account(LinearProblem::Unreachable), cached),
+        (list_without_account(TrackerProblem::Unreachable), cached),
         refusal(),
         opened(),
     );
@@ -799,7 +816,7 @@ fn a_cache_push_after_a_quiet_read_that_dropped_rows_keeps_them_dropped(cx: &mut
     let harness = harness_answering(
         cx,
         (
-            list_without_account(LinearProblem::ReconnectRequired),
+            list_without_account(TrackerProblem::ReconnectRequired),
             cached,
         ),
         refusal(),
@@ -835,7 +852,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
     let harness = harness(cx, list(&[]), refusal());
     harness.app.update(cx, |app, cx| {
         if let Some(info) = app.issues.info.as_mut() {
-            info.linear[0].state = LinearAccountState::ReconnectRequired;
+            info.linear[0].state = TrackerAccountState::ReconnectRequired;
         }
         app.show(View::Board, cx);
         app.set_window_active(true, cx);
@@ -848,7 +865,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
 #[gpui::test]
 fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut TestAppContext) {
     use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::integrations::{ContainerId, LinearIssueRef};
+    use ensemblr_core::integrations::LinearIssueRef;
 
     use crate::state::app::Feed;
 
@@ -860,7 +877,7 @@ fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut Tes
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: ContainerId::new("team-a"),
+            team: ensemblr_core::integrations::LinearTeamId::new("team-a"),
         }));
         app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(made)), cx);
         app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
@@ -973,4 +990,173 @@ fn work_on_harness(cx: &mut TestAppContext, open_answer: Value) -> Harness {
         .app
         .update(cx, |app, cx| app.select(workspace_id(1), cx));
     harness
+}
+
+/// Verifies both colliding Kaneo rows retain organization scope through opens, refreshes and edits.
+#[gpui::test]
+fn kaneo_colliding_detail_reads_refreshes_and_edits_keep_scope(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let mut first = detail("Acme", "Markdown");
+    let account = ensemblr_core::integrations::TrackerAccountRef::Kaneo(
+        ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(30)),
+    );
+    first.issue.account = Some(account);
+    first.issue.key = TrackerKey::Kaneo {
+        organization: ensemblr_core::integrations::KaneoOrganizationId::new("acme"),
+        key: "APP-30".into(),
+    };
+    first.issue.identifier = "APP-30".into();
+    first.issue.url = "https://kaneo.example/acme/task/APP-30".into();
+    let mut second = first.clone();
+    second.issue.key = TrackerKey::Kaneo {
+        organization: ensemblr_core::integrations::KaneoOrganizationId::new("beta"),
+        key: "APP-30".into(),
+    };
+    second.issue.title = "Beta".into();
+    second.issue.url = "https://kaneo.example/beta/task/APP-30".into();
+    let samples = [first.clone(), second.clone()];
+    let fake = FakeDaemon::start(move |request| {
+        match (request["type"].as_str(), request["integrations"].as_str()) {
+            (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+            (Some("integrations"), Some("resolve_kaneo_link")) => {
+                json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":if request["link"].as_str().unwrap().contains("/beta/") {"beta-id"} else {"acme-id"}}})
+            }
+            (Some("integrations"), Some("linear_issue" | "linear_update_issue")) => {
+                one(&samples[usize::from(request["issue"] == "beta-id")])
+            }
+            _ => crate::state::fake_daemon::done(),
+        }
+    });
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+    for (sample, opaque) in [(&first, "acme-id"), (&second, "beta-id")] {
+        app.update(cx, |app, cx| {
+            app.open_linear_issue(Some(account), sample.issue.url.clone(), cx);
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| {
+                app.issues
+                    .detail
+                    .as_ref()
+                    .is_some_and(|held| held.issue.key == sample.issue.key)
+            })
+        });
+        let before = fake
+            .requests("integrations")
+            .iter()
+            .filter(|r| r["integrations"] == "resolve_kaneo_link")
+            .count();
+        app.update(cx, AppState::refresh_open_issue);
+        wait_until(cx, |_| {
+            fake.requests("integrations")
+                .iter()
+                .filter(|r| r["integrations"] == "resolve_kaneo_link")
+                .count()
+                > before
+        });
+        app.update(cx, |app, cx| {
+            app.update_linear_issue(
+                ensemblr_client::integrations::IssuePatch {
+                    title: Some("Edited".into()),
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+        wait_until(cx, |_| {
+            fake.requests("integrations")
+                .iter()
+                .any(|r| r["integrations"] == "linear_update_issue" && r["issue"] == opaque)
+        });
+    }
+}
+
+/// Verifies Refresh requests choices for a Kaneo account even when it has no rows.
+#[gpui::test]
+fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
+    let harness = harness(cx, list(&[]), one(&detail("Issue", "")));
+    let id = ensemblr_core::integrations::KaneoAccountId::default();
+    harness.app.update(cx, |app, cx| {
+        let info = app.issues.info.as_mut().unwrap();
+        info.linear.clear();
+        info.kaneo = vec![ensemblr_client::integrations::KaneoAccountInfo {
+            id,
+            address: "https://kaneo.example".into(),
+            api_address: "https://kaneo.example/api".into(),
+            user: ensemblr_core::integrations::Person {
+                id: "user".into(),
+                name: "User".into(),
+            },
+            organizations: vec![],
+            state: ensemblr_client::integrations::KaneoAccountState::Connected,
+            expires_at: None,
+            capabilities: ensemblr_core::integrations::IssueCapabilities::default(),
+        }];
+        app.reload_issues(cx);
+    });
+    harness.wait_for("linear_metadata", 1, cx);
+    let request = &harness.asked("linear_metadata")[0];
+    assert_eq!(request["account"], json!({"tracker":"kaneo","account":id}));
+    assert_eq!(request["force"], true);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| app.issues.metadata.contains_key(&id.into()))
+    });
+    harness.app.read_with(cx, |app, _| {
+        let metadata = &app.issues.metadata[&id.into()];
+        assert_eq!(metadata.users[0].name, "Fresh member");
+        assert_eq!(metadata.containers[0].name, "Empty project");
+        assert_eq!(
+            app.issues.account_options()[1].1,
+            "User · https://kaneo.example"
+        );
+    });
+}
+
+/// Verifies a Kaneo Markdown image reaches the account-scoped fetch and the displayed image cache.
+#[gpui::test]
+fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
+    let id = ensemblr_core::integrations::KaneoAccountId::default();
+    let mut image_detail = detail("Image", "![private](https://kaneo.example/api/asset/image)");
+    image_detail.issue.account = Some(id.into());
+    let harness = harness(cx, list(&[]), one(&image_detail));
+    harness.app.update(cx, |app, cx| {
+        app.issues.info.as_mut().unwrap().kaneo.push(
+            ensemblr_client::integrations::KaneoAccountInfo {
+                id,
+                address: "https://kaneo.example".into(),
+                api_address: "https://kaneo.example/api".into(),
+                user: ensemblr_core::integrations::Person {
+                    id: "user".into(),
+                    name: "User".into(),
+                },
+                organizations: vec![],
+                state: ensemblr_client::integrations::KaneoAccountState::Connected,
+                expires_at: None,
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    assets: true,
+                    ..ensemblr_core::integrations::IssueCapabilities::default()
+                },
+            },
+        );
+        app.open_linear_issue(Some(id.into()), "issue".into(), cx);
+    });
+    harness.wait_for("linear_asset", 1, cx);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| !app.issues.assets.is_empty())
+    });
+    let request = &harness.asked("linear_asset")[0];
+    assert_eq!(request["account"], json!({"tracker":"kaneo","account":id}));
+    assert_eq!(request["url"], "https://kaneo.example/api/asset/image");
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.issues.assets["https://kaneo.example/api/asset/image"],
+            std::path::PathBuf::from("/cached-kaneo.png")
+        );
+    });
 }

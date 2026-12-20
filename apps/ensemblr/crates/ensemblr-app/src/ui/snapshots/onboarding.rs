@@ -38,7 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             forge_gitlab_only_opened,
         ),
         scene("onboarding-gitlab-ready", gitlab_ready),
-        scene("wizard-linear", linear),
+        scene("wizard-trackers", linear),
         scene("wizard-ready", ready),
     ]
 }
@@ -225,6 +225,7 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 app.set_issues_fixture(
                     IssuesModel {
                         info: Some(IntegrationsInfo {
+                            kaneo: Vec::new(),
                             keyring: KeyringState::Memory,
                             linear_client_id: true,
                             linear: Vec::new(),

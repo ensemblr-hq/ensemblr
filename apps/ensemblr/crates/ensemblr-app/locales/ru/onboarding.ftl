@@ -4,7 +4,7 @@
 onboarding-title-welcome = Добро пожаловать в Ensemblr
 onboarding-title-harness = Выберите агента
 onboarding-title-forge = Подключите Git-хостинг
-onboarding-title-linear = Подключите Linear
+onboarding-title-linear = Трекеры
 onboarding-title-ready = Готово к работе
 
 # The sentence under a step's title.
@@ -12,7 +12,7 @@ onboarding-line-welcome = Каждый агент работает в своём
 onboarding-line-harness = Ensemblr управляет программами-агентами, которыми вы уже пользуетесь. Для начала установите хотя бы одну из них и войдите в аккаунт.
 onboarding-line-forge = Ensemblr использует git, а также gh для GitHub или glab для GitLab, чтобы клонировать ваши репозитории и открывать pull request или запросы на слияние из рабочего пространства. Достаточно одного установленного хостинга с выполненным входом.
 
-onboarding-line-linear = Необязательно. Агенты смогут читать задачу, над которой работают, и менять её статус.
+onboarding-line-linear = Подключите Linear или Kaneo для работы с задачами. Это можно сделать позже.
 onboarding-line-ready = Вот что настроено. Всё это можно изменить позже в настройках.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -83,7 +83,7 @@ onboarding-not-connected = Не подключено
 onboarding-summary-harness = Агент
 onboarding-summary-forge = Git-хостинг
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Трекеры
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } готов.
@@ -104,7 +104,7 @@ onboarding-almost-ready = Почти готово
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Чтобы запустить агента, установите его и войдите в аккаунт.
 onboarding-consequence-pull-requests = Pull request и запросы на слияние не заработают, пока gh или glab не установлен и не выполнен вход.
-onboarding-consequence-issues = Рабочие пространства не будут связываться с задачами Linear.
+onboarding-consequence-issues = Рабочие пространства не будут связаны с задачами Linear или Kaneo.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Открыть

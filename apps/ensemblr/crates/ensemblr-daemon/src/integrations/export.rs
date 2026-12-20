@@ -17,12 +17,30 @@ use crate::gh;
 use crate::shared::Shared;
 
 /// Handles `request` against `shared`, returning a sign-in export or import acknowledgement.
-/// Returns a typed failure for invalid hosts, empty tokens, or unavailable CLIs.
+/// # Errors
+/// Returns a typed failure for invalid hosts, empty tokens, unavailable CLIs, expired credentials or keyring errors.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
 ) -> Result<Response, Failure> {
     match request {
+        IntegrationsRequest::ExportSignIn {
+            what: SignInRef::Kaneo { account },
+        } => {
+            let lane = super::kaneo::call::lane(shared, account);
+            let _guard = lane.lock().await;
+            let credential = super::kaneo::tokens::get(shared, account).await?;
+            let row = super::kaneo::accounts::get(shared, account)?;
+            Ok(Response::Integrations(
+                IntegrationsResponse::SignInExported(SignInExport::Kaneo {
+                    address: row.address,
+                    api_address: row.api_address,
+                    credential: SecretValue::new(credential.token().expose().to_owned()),
+                    kind: super::kaneo::accounts::kind(shared, account)?,
+                    expires_at: row.expires_at,
+                }),
+            ))
+        }
         IntegrationsRequest::ExportSignIn {
             what: SignInRef::Infisical { account },
         } => {

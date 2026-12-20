@@ -5,7 +5,7 @@ mod detail;
 mod pickers;
 mod strip;
 
-use ensemblr_client::integrations::{IssueDetail, LinearScope};
+use ensemblr_client::integrations::{IssueDetail, IssueScope};
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -278,7 +278,6 @@ impl IssuesView {
                 this.on_escape(window, cx);
             }))
             .child(
-                // The Board filter's size, and the sidebar filter's clear button.
                 Input::new(search)
                     .dense()
                     .cleanable(true)
@@ -402,6 +401,7 @@ impl IssuesView {
         )
     }
 
+    /// Builds the container picker from `model` and returns its element.
     fn team_filter(&self, model: &IssuesModel) -> impl IntoElement {
         pickers::picker(
             "linear-team-filter",
@@ -412,11 +412,12 @@ impl IssuesView {
         )
     }
 
+    /// Builds the scope picker from `model` and returns its element.
     fn scope_filter(&self, model: &IssuesModel) -> impl IntoElement {
         let scopes = [
-            LinearScope::Window,
-            LinearScope::Started,
-            LinearScope::Unstarted,
+            IssueScope::Window,
+            IssueScope::Started,
+            IssueScope::Unstarted,
         ];
         pickers::picker(
             "linear-scope-filter",
@@ -430,6 +431,7 @@ impl IssuesView {
         )
     }
 
+    /// Builds the state picker from `model` and returns its element.
     fn state_filter(&self, model: &IssuesModel) -> impl IntoElement {
         pickers::picker(
             "linear-state-filter",
@@ -440,6 +442,7 @@ impl IssuesView {
         )
     }
 
+    /// Builds the assignee picker from `model` and returns its element.
     fn assignee_filter(&self, model: &IssuesModel) -> impl IntoElement {
         pickers::picker(
             "linear-assignee",
@@ -510,6 +513,7 @@ impl IssuesView {
             .into_any_element()
     }
 
+    /// Renders `model`’s visible issues using `cx` and returns the list element.
     fn list(&self, model: &IssuesModel, cx: &mut Context<'_, Self>) -> AnyElement {
         let issues: Vec<_> = model.shown().into_iter().cloned().collect();
         let app = self.app.clone();
@@ -544,10 +548,10 @@ impl IssuesView {
     /// apply to its failure causes.
     fn notice(&self, model: &IssuesModel, cx: &App) -> Option<impl IntoElement> {
         let reconnect = model.narrowed.iter().any(|failure| {
-            failure.problem == ensemblr_client::integrations::LinearProblem::ReconnectRequired
+            failure.problem == ensemblr_client::integrations::TrackerProblem::ReconnectRequired
         });
         let retryable = model.narrowed.iter().any(|failure| {
-            failure.problem != ensemblr_client::integrations::LinearProblem::ReconnectRequired
+            failure.problem != ensemblr_client::integrations::TrackerProblem::ReconnectRequired
         });
         let retry = self.app.clone();
         model
@@ -680,11 +684,10 @@ impl Render for IssuesView {
 /// Renders `issue` using `selected`, `app` and `cx`; returns its interactive list row.
 fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &App) -> AnyElement {
     let identifier = issue.identifier.clone();
+    let reference = crate::model::issues::OpenIssue::reference(issue);
     let account = issue.account;
     let app = app.clone();
     let muted = ensemblr_ui::ink::meta(cx);
-    // Three columns that hold down the list: the state's mark, then the
-    // title over the number, then Project and organisation as quiet text.
     let place = [
         Some(
             issue
@@ -704,8 +707,6 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
         .w(px(MARK_SLOT))
         .tip(state_label(issue).to_owned())
         .child(ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx));
-    // An inset tile with no rule under it, as the sidebar's rows: the room
-    // around the words, not a line, keeps one issue from the next.
     let tile = v_flex()
         .id(SharedString::from(format!("linear-issue-{identifier}")))
         .size_full()
@@ -752,9 +753,9 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
                 .child(div().flex_1().min_w_0().truncate().child(place)),
         )
         .on_click(move |_, _, cx| {
-            let identifier = identifier.clone();
+            let reference = reference.clone();
             app.update(cx, |app, cx| {
-                app.open_linear_issue(account, identifier, cx);
+                app.open_linear_issue(account, reference, cx);
             });
         })
         .reachable();
@@ -771,6 +772,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
 fn account_mark(issue: &TrackerIssue, ink: gpui::Hsla) -> AnyElement {
     let icon = match issue.key.source() {
         IssueSource::Linear => Icon::default().path("icons/linear.svg"),
+        IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
         IssueSource::Github => {
             crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Github))
         }
@@ -798,6 +800,7 @@ const MARK_SLOT: f32 = ensemblr_ui::status_mark::SIZE + ensemblr_ui::space::INLI
 /// down the list ("TSC-1234" at the small size).
 const ID_SLOT: f32 = 64.;
 
+/// Renders `text` as a compact tag using `cx` and returns its element.
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .px_2()
@@ -810,6 +813,7 @@ fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Saves `app`’s issue filters in `layout` through `cx`.
 fn keep_filters(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
     let state = app.read(cx);
     let shown = state.issues();
@@ -829,11 +833,11 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
         .gap_1()
         .items_start()
         .child(note(label, cx))
-        // The ghost picker's words, not its padding, sit under the label.
         .child(div().ml(px(-ensemblr_ui::space::INLINE)).child(control))
         .into_any_element()
 }
 
+/// Renders `title` as a section heading and returns its element.
 fn section_title(title: &'static str) -> AnyElement {
     div()
         .text_body()
@@ -842,6 +846,7 @@ fn section_title(title: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+/// Renders centered `text` using `cx` and returns its element.
 fn quiet(text: &'static str, cx: &App) -> AnyElement {
     v_flex()
         .size_full()

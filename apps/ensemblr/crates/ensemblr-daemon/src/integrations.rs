@@ -21,6 +21,7 @@
 pub(crate) mod export;
 pub(crate) mod feed;
 pub(crate) mod infisical;
+pub(crate) mod kaneo;
 pub(crate) mod keyring;
 pub(crate) mod linear;
 pub(crate) mod local;
@@ -44,6 +45,8 @@ use crate::shared::Shared;
 /// [`IntegrationsConfig::production`]; tests point Linear at the fake.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationsConfig {
+    /// Default Kaneo instance when no address is supplied.
+    pub kaneo: ensemblr_kaneo::Endpoints,
     /// Where Linear is; `None` refuses signing in with
     /// `linear_client_id_missing`.
     pub linear: Option<ensemblr_linear::Endpoints>,
@@ -62,8 +65,10 @@ pub enum StoreChoice {
 }
 
 impl Default for IntegrationsConfig {
+    /// Returns test-safe stores and Kaneo's cloud address without starting a connection.
     fn default() -> Self {
         Self {
+            kaneo: ensemblr_kaneo::Endpoints::cloud(),
             linear: None,
             secret_store: StoreChoice::Memory,
         }
@@ -75,6 +80,7 @@ impl IntegrationsConfig {
     #[must_use]
     pub fn production() -> Self {
         Self {
+            kaneo: ensemblr_kaneo::Endpoints::cloud(),
             linear: Some(ensemblr_linear::Endpoints::production()),
             secret_store: StoreChoice::Os,
         }
@@ -90,6 +96,7 @@ pub(crate) struct Integrations {
     pub(crate) feed: feed::Feed,
     /// Linear's accounts, sign-ins, tokens and sync (B).
     pub(crate) linear: linear::Linear,
+    pub(crate) kaneo: kaneo::Kaneo,
     /// The Machine Identities' tokens and the resolutions in flight (A).
     pub(crate) infisical: infisical::Infisical,
     /// The redaction set (A).
@@ -105,6 +112,7 @@ impl Integrations {
             keyring: keyring::Keyring::new(config),
             feed: feed::Feed::default(),
             linear: linear::Linear::default(),
+            kaneo: kaneo::Kaneo::default(),
             infisical: infisical::Infisical::default(),
             secrets: secrets::Secrets::default(),
             trackers: trackers::Trackers::default(),
@@ -120,6 +128,16 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
+        request @ (R::ResolveKaneoLink { .. }
+        | R::KaneoConnect { .. }
+        | R::KaneoSignIn { .. }
+        | R::AwaitKaneoSignIn { .. }
+        | R::CancelKaneoSignIn { .. }
+        | R::BindKaneoCallback
+        | R::AwaitKaneoCallback { .. }
+        | R::CancelKaneoCallback { .. }
+        | R::FinishKaneoSignIn { .. }
+        | R::KaneoSignOut { .. }) => kaneo::handle(shared, request).await,
         R::Subscribe | R::SubscribeTrackers => Err(Failure::Unsupported),
         R::Overview => Ok(feed::overview(shared)),
         request @ (R::AcceptWeakSecretStore

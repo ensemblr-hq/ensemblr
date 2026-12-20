@@ -8,6 +8,7 @@ use ensemblr_core::integrations::IssueAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -95,6 +96,10 @@ impl IssuesView {
                         head.child(self.properties(detail, cx))
                     }),
             )
+            .when(
+                detail.issue.key.source() == ensemblr_core::integrations::IssueSource::Kaneo,
+                |pane| pane.child(column().child(kaneo_properties(detail, model.editing, cx))),
+            )
             .child(
                 column()
                     .gap_2()
@@ -122,6 +127,8 @@ impl IssuesView {
     fn identity(&self, detail: &IssueDetail, editing: bool, cx: &App) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
+        let issue_key = detail.issue.key.clone();
+        let exact_issue = detail.issue.clone();
         h_flex()
             .flex_wrap()
             .gap_2()
@@ -140,13 +147,36 @@ impl IssuesView {
                 let app = self.app.clone();
                 let identifier = detail.issue.identifier.clone();
                 let (label, creating) = self.workspace_button(account, &identifier, cx);
+                let label = if self
+                    .app
+                    .read(cx)
+                    .live_kaneo_workspace(&detail.issue, cx)
+                    .is_some()
+                {
+                    words::OPEN_WORKSPACE.get()
+                } else {
+                    label
+                };
                 row.child(
                     Button::new("linear-new-workspace")
                         .outline()
                         .dense()
                         .label(label)
+                        .tip(label)
                         .disabled(creating)
                         .on_click(move |_, window, cx| {
+                            if matches!(
+                                issue_key,
+                                ensemblr_core::integrations::TrackerKey::Kaneo { .. }
+                            ) {
+                                crate::ui::integrations::trackers::choose_issue(
+                                    &app,
+                                    &exact_issue,
+                                    window,
+                                    cx,
+                                );
+                                return;
+                            }
                             app.update(cx, |app, cx| {
                                 app.work_on_linear_issue(
                                     account,
@@ -166,7 +196,15 @@ impl IssuesView {
                             .ghost()
                             .dense()
                             .icon(IconName::ExternalLink)
-                            .label(words::OPEN_IN_LINEAR)
+                            .label(
+                                if detail.issue.key.source()
+                                    == ensemblr_core::integrations::IssueSource::Kaneo
+                                {
+                                    trackers::OPEN_IN_KANEO
+                                } else {
+                                    words::OPEN_IN_LINEAR
+                                },
+                            )
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     ),
             )
@@ -236,20 +274,18 @@ impl IssuesView {
                     .text_reading()
                     .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Titled)),
             )
-            // Until its pictures arrive the Markdown's own row stands for
-            // each: a second placeholder would read as a second picture.
             .when(
-                description.contains("uploads.linear.app")
-                    && model.offers(detail.issue.account, |capabilities| capabilities.assets),
+                model.offers(detail.issue.account, |capabilities| capabilities.assets),
                 |body| {
-                body.children(model.assets.values().map(|path| {
-                    img(ensemblr_ui::bounded_image::source(path.as_path()))
-                        .w_full()
-                        .max_h(px(360.))
-                        .rounded_lg()
-                        .into_any_element()
-                }))
-            })
+                    body.children(model.assets.values().map(|path| {
+                        img(ensemblr_ui::bounded_image::source(path.as_path()))
+                            .w_full()
+                            .max_h(px(360.))
+                            .rounded_lg()
+                            .into_any_element()
+                    }))
+                },
+            )
             .into_any_element()
     }
 
@@ -280,7 +316,13 @@ impl IssuesView {
                     div()
                         .debug_selector(|| "issues-edit-state".to_owned())
                         .child(labelled(
-                            words::STATE.get(),
+                            if detail.issue.key.source()
+                                == ensemblr_core::integrations::IssueSource::Kaneo
+                            {
+                                trackers::KANEO_COLUMN.get()
+                            } else {
+                                words::STATE.get()
+                            },
                             pickers::state(&self.app, detail, metadata),
                             cx,
                         )),
@@ -328,7 +370,6 @@ impl IssuesView {
         cx: &App,
     ) -> AnyElement {
         let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
-        // A refused Save says why here, by the button that tries again.
         let failure = self.app.read(cx).issues().failure.clone().map(|why| {
             h_flex()
                 .debug_selector(|| "issues-editor-failure".to_owned())
@@ -442,6 +483,7 @@ struct Original {
 }
 
 impl Original {
+    /// Copies the original title and description from `detail` for edit comparison.
     fn of(detail: &IssueDetail) -> Self {
         Self {
             title: detail.issue.title.clone(),
@@ -477,7 +519,6 @@ fn save_edits(
     let description = description.read(cx).value().to_string();
     let patch = edits(&was, title, description);
     app.update(cx, |app, cx| match patch {
-        // Leaves editing once Linear took it; refused, the editor stays.
         Some(patch) => app.save_linear_issue(patch, cx),
         None => app.edit_linear(false, cx),
     });
@@ -521,8 +562,86 @@ fn comments(detail: &IssueDetail, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Returns the read-only fields from `detail` using `cx`, excluding editable controls while `editing`.
+fn kaneo_properties(detail: &IssueDetail, editing: bool, cx: &App) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .gap_x_6()
+        .gap_y_3()
+        .debug_selector(|| "issues-kaneo-properties".to_owned())
+        .children(
+            kaneo_fields(detail, editing)
+                .into_iter()
+                .map(|(label, value)| {
+                    v_flex()
+                        .gap_1()
+                        .items_start()
+                        .child(super::note(label, cx))
+                        .child(div().child(value))
+                }),
+        )
+        .into_any_element()
+}
+
+/// Returns the plain fields from `detail`, omitting the three editor-controlled fields while `editing`.
+fn kaneo_fields(detail: &IssueDetail, editing: bool) -> Vec<(&'static str, String)> {
+    let fields = [
+        (
+            trackers::KANEO_DUE.get(),
+            detail
+                .due_date
+                .clone()
+                .unwrap_or_else(|| trackers::KANEO_NO_DUE.to_string()),
+        ),
+        (trackers::KANEO_COLUMN.get(), detail.state_name.clone()),
+        (
+            words::PRIORITY.get(),
+            trackers::priority(detail.issue.priority).to_owned(),
+        ),
+        (
+            words::ASSIGNEE.get(),
+            detail.issue.assignee.as_ref().map_or_else(
+                || words::UNASSIGNED.to_string(),
+                |person| person.name.clone(),
+            ),
+        ),
+        (
+            trackers::KANEO_LABELS.get(),
+            detail
+                .labels
+                .iter()
+                .map(|label| label.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    ];
+    fields
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| !editing || *index == 0 || *index == 4)
+        .map(|(_, field)| field)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    /// Verifies edit mode retains only fields that have no editor control.
+    #[test]
+    fn editing_kaneo_detail_does_not_repeat_editable_properties() {
+        let detail = crate::ui::snapshots::issues_view::kaneo_fixture(true)
+            .detail
+            .unwrap();
+        let fields = super::kaneo_fields(&detail, true);
+        assert_eq!(
+            fields.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+            vec![
+                crate::strings::integrations::trackers::KANEO_DUE.get(),
+                crate::strings::integrations::trackers::KANEO_LABELS.get()
+            ]
+        );
+        assert_eq!(super::kaneo_fields(&detail, false).len(), 5);
+    }
+
     use super::{Original, edits};
 
     fn was() -> Original {

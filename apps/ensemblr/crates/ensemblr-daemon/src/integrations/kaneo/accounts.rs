@@ -1,0 +1,117 @@
+//! Local account records; bearer values are held only by the keyring.
+use super::{Failure, KaneoAccountId, Shared, problem};
+use ensemblr_protocol::{KaneoAccountInfo, KaneoAccountState, KaneoCredentialKind};
+use rusqlite::{OptionalExtension as _, params};
+
+/// Reads local identities from `shared`, ordered by id; database failures are logged.
+pub(crate) fn all(shared: &Shared) -> Vec<KaneoAccountInfo> {
+    let read = shared.state.store().read(|db| {
+        let mut stmt = db.prepare("SELECT info FROM kaneo_accounts ORDER BY id")?;
+        let values = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        values
+            .into_iter()
+            .map(|value| {
+                serde_json::from_str(&value)
+                    .map_err(|error| crate::store::StoreError::Encode(error.to_string()))
+            })
+            .collect()
+    });
+    match read {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read Kaneo accounts");
+            Vec::new()
+        }
+    }
+}
+/// Returns the local identity for `id` from `shared`.
+/// # Errors
+/// Returns Unauthorized if the identity is absent.
+pub(crate) fn get(shared: &Shared, id: KaneoAccountId) -> Result<KaneoAccountInfo, Failure> {
+    all(shared)
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or(problem::shared_failure(
+            ensemblr_protocol::TrackerProblem::ReconnectRequired,
+        ))
+}
+/// Saves `info` and its credential `kind` in `shared` without the bearer value.
+/// # Errors
+/// Returns Internal if the local transaction fails.
+pub(super) fn save(
+    shared: &Shared,
+    info: &KaneoAccountInfo,
+    kind: KaneoCredentialKind,
+) -> Result<(), Failure> {
+    let data = serde_json::to_string(info).map_err(|_| Failure::Internal)?;
+    shared.state.store().local(|sql| {
+        sql.execute("INSERT INTO kaneo_accounts(id,address,user_id,info,kind) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET info=excluded.info, kind=excluded.kind", params![info.id.to_string(), info.address, info.user.id, data, serde_json::to_string(&kind).map_err(|error| crate::store::StoreError::Encode(error.to_string()))?])?;
+        Ok(())
+    }).map_err(|_| Failure::Internal)
+}
+/// Returns `id`'s credential kind from `shared`.
+/// # Errors
+/// Returns Internal for corrupt local storage and Unauthorized for absent accounts.
+pub(crate) fn kind(shared: &Shared, id: KaneoAccountId) -> Result<KaneoCredentialKind, Failure> {
+    let encoded = shared
+        .state
+        .store()
+        .read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT kind FROM kaneo_accounts WHERE id=?1",
+                    [id.to_string()],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?)
+        })
+        .map_err(|_| Failure::Internal)?
+        .ok_or(problem::shared_failure(
+            ensemblr_protocol::TrackerProblem::ReconnectRequired,
+        ))?;
+    serde_json::from_str(&encoded).map_err(|_| Failure::Internal)
+}
+/// Changes `id`'s health in `shared` to `state`.
+/// # Errors
+/// Returns account lookup or storage failures.
+pub(super) fn state(
+    shared: &Shared,
+    id: KaneoAccountId,
+    state: KaneoAccountState,
+) -> Result<(), Failure> {
+    let row = get(shared, id)?;
+    save(
+        shared,
+        &KaneoAccountInfo { state, ..row },
+        kind(shared, id)?,
+    )
+}
+/// Forgets `id` and its cached source in `shared`.
+/// # Errors
+/// Returns Internal if the transaction fails.
+pub(super) fn delete(shared: &Shared, id: KaneoAccountId) -> Result<(), Failure> {
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            for table in ["kaneo_issues", "kaneo_metadata", "kaneo_accounts"] {
+                let field = if table == "kaneo_accounts" {
+                    "id"
+                } else {
+                    "account"
+                };
+                sql.execute(
+                    &format!("DELETE FROM {table} WHERE {field}=?1"),
+                    [id.to_string()],
+                )?;
+            }
+            sql.execute(
+                "DELETE FROM tracker_sources WHERE source=?1",
+                [format!("kaneo:{id}")],
+            )?;
+            Ok(())
+        })
+        .map_err(|_| Failure::Internal)
+}

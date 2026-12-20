@@ -62,7 +62,7 @@ fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod tokens;
 mod work_on_issue;
 
@@ -77,8 +77,8 @@ use ensemblr_core::integrations::{
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
     AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
-    LinearAccountInfo, LinearAccountState, LinearProblem, LinearScope, Response, SourceFreshness,
-    SourceProblem, TrackerSource,
+    IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem, TrackerAccountState,
+    TrackerProblem, TrackerSource,
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
@@ -107,7 +107,7 @@ pub(crate) struct Linear {
     synced: Mutex<HashMap<sync::Key, Option<Instant>>>,
     deltas: Mutex<HashMap<LinearAccountId, Arc<AsyncMutex<sync::DeltaState>>>>,
     limited: Mutex<HashMap<LinearAccountId, i64>>,
-    narrowed: Mutex<HashSet<(LinearAccountId, LinearProblem)>>,
+    narrowed: Mutex<HashSet<(LinearAccountId, TrackerProblem)>>,
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
@@ -124,7 +124,10 @@ pub(crate) struct LinearIssueSource {
     pub(crate) team: TeamRef,
 }
 
-/// Runs Linear's `request` on `shared` and returns its response or typed refusal.
+/// Runs tracker `request` on `shared` and returns its response or typed refusal.
+///
+/// # Errors
+/// Returns the selected account's validation, authentication or service refusal.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -182,12 +185,12 @@ pub(super) async fn handle(
                 &term,
                 &super::tracker::IssueFilter {
                     account,
-                    container: team.map(|team| team.to_string()),
+                    container: team,
                     control: false,
                     scope: if started {
-                        LinearScope::Started
+                        IssueScope::Started
                     } else {
-                        LinearScope::Unstarted
+                        IssueScope::Unstarted
                     },
                 },
             )
@@ -206,13 +209,11 @@ pub(super) async fn handle(
             issue,
             patch,
         } => {
-            reads::update(
-                shared,
-                linear_account(selected_account(shared, account)?),
-                &issue,
-                &patch,
-            )
-            .await
+            let selected = selected_account(shared, account)?;
+            if let TrackerAccountRef::Kaneo(id) = selected {
+                return super::kaneo::update_user(shared, id, issue.as_str(), &patch).await;
+            }
+            reads::update(shared, linear_account(selected)?, &issue, &patch).await
         }
         R::IssueAsset { account, url } => {
             super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
@@ -311,14 +312,14 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
         .map(|row| {
             let (fetched_at, failure, failure_since) = cache::source(shared, row.id);
             let failure = if row.reconnect {
-                Some(LinearProblem::ReconnectRequired)
+                Some(TrackerProblem::ReconnectRequired)
             } else {
                 failure.and_then(|failure| serde_json::from_str(&failure).ok())
             };
             SourceFreshness {
                 source: TrackerSource::Linear { account: row.id },
                 fetched_at,
-                refreshing: running.contains(&(row.id, LinearScope::Unstarted)),
+                refreshing: running.contains(&(row.id, IssueScope::Unstarted)),
                 failure: failure.map(|linear| SourceProblem::Linear { linear }),
                 failure_since,
             }
@@ -331,7 +332,7 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
 #[cfg(test)]
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
     Implementation
-        .refresh(shared, LinearScope::Unstarted, force)
+        .refresh(shared, IssueScope::Unstarted, force)
         .await
 }
 
@@ -358,7 +359,9 @@ fn newly_narrowed(
                 .any(|failure| failure.account == *id && failure.problem != *problem)
     });
     for failure in failures {
-        changed |= previous.insert((failure.account, failure.problem));
+        if let TrackerAccountRef::Linear(account) = failure.account {
+            changed |= previous.insert((account, failure.problem));
+        }
     }
     changed
 }
@@ -380,11 +383,11 @@ pub(crate) fn check(shared: &Shared) -> CheckState {
 }
 
 /// An account's state as the wire says it.
-const fn state_of(reconnect: bool) -> LinearAccountState {
+const fn state_of(reconnect: bool) -> TrackerAccountState {
     if reconnect {
-        LinearAccountState::ReconnectRequired
+        TrackerAccountState::ReconnectRequired
     } else {
-        LinearAccountState::Connected
+        TrackerAccountState::Connected
     }
 }
 
@@ -431,7 +434,7 @@ fn list_response(result: super::tracker::Merged) -> Response {
 /// Applies `account` to `filter`, preserving the legacy nested selector otherwise.
 /// Returns the seam's issue filter.
 fn selected_filter(
-    filter: ensemblr_protocol::LinearFilter,
+    filter: ensemblr_protocol::TrackerFilter,
     account: Option<TrackerAccountRef>,
 ) -> super::tracker::IssueFilter {
     let legacy: super::tracker::IssueFilter = filter.into();
@@ -443,12 +446,21 @@ fn selected_filter(
 
 /// Resolves `account` against `shared`, refusing absent or ambiguous defaults.
 /// Returns the selected account or the existing Linear lookup failure.
+///
+/// # Errors
+/// Returns the missing or ambiguous account refusal when no unique default exists.
 fn selected_account(
     shared: &Shared,
     account: Option<TrackerAccountRef>,
 ) -> Result<TrackerAccountRef, Failure> {
     if let Some(account) = account {
         return Ok(account);
+    }
+    if accounts::all(shared).is_empty() {
+        let rows = super::kaneo::accounts::all(shared);
+        if let [row] = rows.as_slice() {
+            return Ok(row.id.into());
+        }
     }
     let (accounts, _) = reach(shared, None)?;
     match accounts.as_slice() {
@@ -465,7 +477,12 @@ fn selected_account(
 }
 
 /// Returns the Linear id held by the phase-29 `account` selector.
-fn linear_account(account: TrackerAccountRef) -> LinearAccountId {
-    let TrackerAccountRef::Linear(account) = account;
-    account
+///
+/// # Errors
+/// Returns Unsupported for a Kaneo account.
+fn linear_account(account: TrackerAccountRef) -> Result<LinearAccountId, Failure> {
+    match account {
+        TrackerAccountRef::Linear(account) => Ok(account),
+        TrackerAccountRef::Kaneo(_) => Err(Failure::Unsupported),
+    }
 }

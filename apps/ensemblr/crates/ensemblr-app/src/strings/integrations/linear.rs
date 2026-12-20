@@ -2,7 +2,7 @@
 
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsFailure, IntegrationsNotice, LinearProblem,
+    AccountFailure, IntegrationsFailure, IntegrationsNotice, TrackerProblem,
 };
 use ensemblr_lang::Msg;
 
@@ -50,12 +50,18 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
 
 /// Why an organization's issues didn't load, as the clause after its
 /// name.
-fn why(problem: LinearProblem) -> &'static str {
+fn why(problem: TrackerProblem) -> &'static str {
     match problem {
-        LinearProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
-        LinearProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
-        LinearProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),
-        LinearProblem::Unreachable => tr("integrations-linear-why-unreachable"),
+        TrackerProblem::SpecRefused
+        | TrackerProblem::AddressInvalid
+        | TrackerProblem::AssetHostRefused
+        | TrackerProblem::SyncPaused
+        | TrackerProblem::NotFound
+        | TrackerProblem::InvalidRequest => crate::strings::integrations::kaneo::problem(problem),
+        TrackerProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
+        TrackerProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
+        TrackerProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),
+        TrackerProblem::Unreachable => tr("integrations-linear-why-unreachable"),
     }
 }
 
@@ -225,8 +231,8 @@ pub(crate) const SAVE: Msg = msg("integrations-linear-save");
 pub(crate) const CANCEL: Msg = msg("integrations-linear-cancel");
 
 /// The issue window's label.
-pub(crate) fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {
-    use ensemblr_client::integrations::LinearScope as S;
+pub(crate) fn scope(scope: ensemblr_client::integrations::IssueScope) -> &'static str {
+    use ensemblr_client::integrations::IssueScope as S;
     match scope {
         S::Window => tr("integrations-linear-scope-window"),
         S::Started => tr("integrations-linear-scope-started"),
@@ -298,7 +304,7 @@ pub(crate) fn account_line(viewer: &str, state: &str, blocked: Option<&str>) -> 
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::integrations::{AccountFailure, LinearProblem};
+    use ensemblr_client::integrations::{AccountFailure, TrackerProblem};
 
     use super::{RECONNECT_REQUIRED, STORE_FIRST, account_line, narrowed};
 
@@ -323,7 +329,7 @@ mod tests {
         let failure = AccountFailure {
             account: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
             organization_name: "Northstar".to_owned(),
-            problem: LinearProblem::Unreachable,
+            problem: TrackerProblem::Unreachable,
         };
         assert_eq!(
             narrowed(&[failure]),

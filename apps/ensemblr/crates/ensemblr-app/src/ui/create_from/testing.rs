@@ -82,7 +82,7 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
 /// Two connected Linear organizations for the Issues toolbar.
 pub(crate) fn two_organizations() -> crate::model::issues::IssuesModel {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     use ensemblr_core::integrations::LinearAccountId;
 
@@ -107,11 +107,12 @@ pub(crate) fn two_organizations() -> crate::model::issues::IssuesModel {
             url_key: name.to_lowercase(),
             viewer_id: String::new(),
             viewer_name: String::new(),
-            state: LinearAccountState::Connected,
+            state: TrackerAccountState::Connected,
         })
         .collect();
     crate::model::issues::IssuesModel {
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear,

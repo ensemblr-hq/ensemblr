@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, KeyringState, LinearAccountState,
-    LinearFilter, LinearScope,
+    AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, IssueScope, KeyringState,
+    TrackerAccountState, TrackerFilter,
 };
 use ensemblr_core::integrations::{
     ContainerId, IssueAccountId, IssueCapabilities, IssueState, Person, TrackerIssue, TrackerKey,
@@ -104,7 +104,7 @@ impl StateKey {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct IssuesSaved {
-    pub(crate) filter: LinearFilter,
+    pub(crate) filter: TrackerFilter,
     pub(crate) assignee: AssigneeFilter,
     /// The state filter: one state, or every state.
     pub(crate) state: Option<StateKey>,
@@ -130,14 +130,23 @@ pub(crate) struct Found {
 pub(crate) struct OpenIssue {
     /// Its account, when this Machine knows it.
     pub(crate) account: Option<IssueAccountId>,
-    /// `TSC-326`.
+    /// A Linear identifier or an organization-scoped Kaneo issue URL.
     pub(crate) identifier: String,
 }
 
 impl OpenIssue {
+    /// Returns an organization-scoped read reference for `issue`, retaining Linear's identifier form.
+    pub(crate) fn reference(issue: &TrackerIssue) -> String {
+        if matches!(issue.key, TrackerKey::Kaneo { .. }) {
+            issue.url.clone()
+        } else {
+            issue.identifier.clone()
+        }
+    }
+
     /// Whether `issue` is this one.
     pub(crate) fn is(&self, issue: &TrackerIssue) -> bool {
-        issue.identifier == self.identifier
+        (issue.identifier == self.identifier || issue.url == self.identifier)
             && self
                 .account
                 .is_none_or(|account| issue.account == Some(account))
@@ -185,7 +194,7 @@ pub(crate) struct IssuesModel {
     /// Accounts and keyring state, as the integrations feed last said.
     pub(crate) info: Option<IntegrationsInfo>,
     /// The filters remembered for this surface.
-    pub(crate) filter: LinearFilter,
+    pub(crate) filter: TrackerFilter,
     /// This surface's own Assignee choice.
     pub(crate) assignee: AssigneeFilter,
     /// This surface's own state filter: one state's name, or every state.
@@ -277,21 +286,23 @@ impl IssuesModel {
         self.opening.contains(&(account, identifier.to_owned()))
     }
 
-    /// Whether a Linear account is on this computer, signed in or due to
-    /// sign in again: the sidebar's Linear row shows then.
+    /// Returns whether any Tracker account is known on this computer.
     pub(crate) fn connected(&self) -> bool {
         self.info
             .as_ref()
-            .is_some_and(|info| !info.linear.is_empty())
+            .is_some_and(|info| !info.linear.is_empty() || !info.kaneo.is_empty())
     }
 
-    /// Whether at least one Linear account works now: an account that must
+    /// Whether at least one Tracker account works now: an account that must
     /// sign in again is on this computer but reads nothing.
     pub(crate) fn any_connected(&self) -> bool {
         self.info.as_ref().is_some_and(|info| {
             info.linear
                 .iter()
-                .any(|account| account.state == LinearAccountState::Connected)
+                .any(|account| account.state == TrackerAccountState::Connected)
+                || info.kaneo.iter().any(|account| {
+                    account.state == ensemblr_client::integrations::KaneoAccountState::Connected
+                })
         })
     }
 
@@ -305,15 +316,23 @@ impl IssuesModel {
         };
         info.linear
             .iter()
-            .any(|held| held.id == account && held.state == LinearAccountState::Connected)
+            .any(|held| held.id == account && held.state == TrackerAccountState::Connected)
+            || info.kaneo.iter().any(|held| {
+                IssueAccountId::from(held.id) == account
+                    && held.state == ensemblr_client::integrations::KaneoAccountState::Connected
+            })
     }
 
     /// Whether the accounts are unknown yet or `account` is one of them,
     /// connected or not.
     fn has(&self, account: IssueAccountId) -> bool {
-        self.info
-            .as_ref()
-            .is_none_or(|info| info.linear.iter().any(|held| held.id == account))
+        self.info.as_ref().is_none_or(|info| {
+            info.linear.iter().any(|held| held.id == account)
+                || info
+                    .kaneo
+                    .iter()
+                    .any(|held| IssueAccountId::from(held.id) == account)
+        })
     }
 
     /// Takes the accounts the daemon reports. What belongs to an account
@@ -366,7 +385,7 @@ impl IssuesModel {
         }
     }
 
-    /// Who the user is signed in to Linear as, for "assigned to me".
+    /// Returns the signed-in people across Tracker accounts for "assigned to me".
     /// GitHub's login isn't known on this side, so its issues never match.
     pub(crate) fn me(&self) -> Vec<Person> {
         self.info
@@ -377,6 +396,12 @@ impl IssuesModel {
                 id: account.viewer_id.clone(),
                 name: account.viewer_name.clone(),
             })
+            .chain(
+                self.info
+                    .iter()
+                    .flat_map(|info| info.kaneo.iter())
+                    .map(|account| account.user.clone()),
+            )
             .collect()
     }
 
@@ -435,7 +460,7 @@ impl IssuesModel {
         }) {
             let (account, id, key) = team;
             self.known_teams
-                .insert(ContainerId::new(id), KnownTeam { account, key });
+                .insert(ContainerId::from(id), KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
@@ -479,10 +504,10 @@ impl IssuesModel {
 
     /// Resets the surface's filters without touching its selection.
     pub(crate) fn reset_filter(&mut self) {
-        self.filter = LinearFilter {
+        self.filter = TrackerFilter {
             account: None,
             team: None,
-            scope: LinearScope::Window,
+            scope: IssueScope::Window,
         };
         self.assignee = AssigneeFilter::All;
         self.state = None;
@@ -491,7 +516,7 @@ impl IssuesModel {
 
     /// Whether any filter is narrowed from its default.
     pub(crate) fn filtered(&self) -> bool {
-        self.filter != LinearFilter::default()
+        self.filter != TrackerFilter::default()
             || self.assignee != AssigneeFilter::All
             || self.state.is_some()
     }
@@ -537,14 +562,30 @@ impl IssuesModel {
     pub(crate) fn account_options(&self) -> Vec<(Option<IssueAccountId>, String)> {
         let accounts = self.info.iter().flat_map(|info| info.linear.iter());
         std::iter::once((None, words::ALL_ORGANIZATIONS.to_string()))
-            .chain(accounts.map(|account| (Some(account.id), account.organization_name.clone())))
+            .chain(
+                accounts
+                    .map(|account| (Some(account.id.into()), account.organization_name.clone())),
+            )
+            .chain(
+                self.info
+                    .iter()
+                    .flat_map(|info| info.kaneo.iter())
+                    .map(|account| {
+                        (
+                            Some(account.id.into()),
+                            crate::strings::integrations::kaneo::account_name(account),
+                        )
+                    }),
+            )
             .collect()
     }
 
     /// Whether the account filter shows: it has two accounts to choose
     /// between, and with one it would only repeat the title.
     pub(crate) fn offers_account_filter(&self) -> bool {
-        self.info.as_ref().is_some_and(|info| info.linear.len() > 1)
+        self.info
+            .as_ref()
+            .is_some_and(|info| info.linear.len() + info.kaneo.len() > 1)
     }
 
     /// Where the account filter stands in [`Self::account_options`].
@@ -572,19 +613,22 @@ impl IssuesModel {
         let Some(info) = &self.info else {
             return true;
         };
+        let accounts: Vec<_> = info
+            .linear
+            .iter()
+            .map(|held| (IssueAccountId::from(held.id), &held.capabilities))
+            .chain(
+                info.kaneo
+                    .iter()
+                    .map(|held| (IssueAccountId::from(held.id), &held.capabilities)),
+            )
+            .collect();
         match account {
-            Some(wanted) => info
-                .linear
+            Some(wanted) => accounts
                 .iter()
-                .find(|held| held.id == wanted)
-                .is_none_or(|held| capability(&held.capabilities)),
-            None => {
-                info.linear.is_empty()
-                    || info
-                        .linear
-                        .iter()
-                        .any(|held| capability(&held.capabilities))
-            }
+                .find(|(id, _)| *id == wanted)
+                .is_none_or(|(_, held)| capability(held)),
+            None => accounts.is_empty() || accounts.iter().any(|(_, held)| capability(held)),
         }
     }
 
@@ -625,11 +669,14 @@ impl IssuesModel {
             .iter()
             .filter(|(_, team)| self.filter.account.is_none_or(|a| team.account == Some(a)))
             .filter(|(_, team)| {
-                // An organization signed out since keeps no teams here.
                 team.account.is_none_or(|id| {
-                    self.info
-                        .as_ref()
-                        .is_none_or(|info| info.linear.iter().any(|account| account.id == id))
+                    self.info.as_ref().is_none_or(|info| {
+                        info.linear.iter().any(|account| account.id == id)
+                            || info
+                                .kaneo
+                                .iter()
+                                .any(|account| IssueAccountId::from(account.id) == id)
+                    })
                 })
             })
             .map(|(id, team)| {
@@ -793,6 +840,9 @@ impl IssuesModel {
                                 account.id == id
                                     && !account.viewer_id.is_empty()
                                     && account.viewer_id == person.id
+                            }) || info.kaneo.iter().any(|account| {
+                                IssueAccountId::from(account.id) == id
+                                    && account.user.id == person.id
                             })
                         })
                     })
@@ -833,6 +883,7 @@ fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
         .then_with(|| right.updated_at.cmp(&left.updated_at))
 }
 
+/// Returns the display ordering rank of `state`.
 const fn state_rank(state: IssueState) -> u8 {
     use ensemblr_core::integrations::IssueState;
     match state {

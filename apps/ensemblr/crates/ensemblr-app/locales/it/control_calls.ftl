@@ -618,3 +618,22 @@ control-calls-group-concierge = Concierge
 
 # A settings group the Control layer accepts, as the timeline names it.
 control-calls-group-experimental = Sperimentali
+
+control-calls-kaneo-list-issues-pending = Caricamento elenco issue Kaneo
+control-calls-kaneo-list-issues-done = Elenco issue Kaneo caricato
+control-calls-kaneo-list-issues-attempt = elencare le issue Kaneo
+control-calls-kaneo-get-issue-pending = Lettura issue Kaneo
+control-calls-kaneo-get-issue-done = Issue Kaneo letta
+control-calls-kaneo-get-issue-attempt = leggere l’issue Kaneo
+control-calls-kaneo-get-metadata-pending = Lettura impostazioni Kaneo
+control-calls-kaneo-get-metadata-done = Impostazioni Kaneo lette
+control-calls-kaneo-get-metadata-attempt = leggere le impostazioni di Kaneo
+control-calls-kaneo-create-comment-pending = Invio commento su issue Kaneo
+control-calls-kaneo-create-comment-done = Commento su issue Kaneo inviato
+control-calls-kaneo-create-comment-attempt = commentare un’issue Kaneo
+control-calls-kaneo-create-issue-pending = Creazione issue Kaneo
+control-calls-kaneo-create-issue-done = Issue Kaneo creata
+control-calls-kaneo-create-issue-attempt = creare un’issue Kaneo
+control-calls-kaneo-update-issue-pending = Aggiornamento issue Kaneo
+control-calls-kaneo-update-issue-done = Issue Kaneo aggiornata
+control-calls-kaneo-update-issue-attempt = aggiornare un’issue Kaneo

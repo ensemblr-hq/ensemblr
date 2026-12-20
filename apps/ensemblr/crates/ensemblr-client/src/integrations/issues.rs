@@ -1,12 +1,10 @@
 //! Issue reads and edits through the Tracker account seam.
 use crate::client::Client;
 use crate::error::ClientError;
-use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearTeamId, TrackerAccountRef, TrackerIssue,
-};
+use ensemblr_core::integrations::{LinearIssueId, TrackerAccountRef, TrackerIssue};
 use ensemblr_protocol::{
     AccountFailure, IntegrationsRequest, IntegrationsResponse, IssueDetail, IssueMetadata,
-    IssuePatch, LinearFilter,
+    IssuePatch, TrackerFilter,
 };
 use std::path::PathBuf;
 /// Linear issues merged across accounts, and the accounts left out.
@@ -19,6 +17,8 @@ pub struct LinearList {
 }
 
 /// Extracts the issue list from `response`, or returns an unexpected-response error.
+/// # Errors
+/// Returns Unexpected when the daemon answers with another response variant.
 fn list(response: IntegrationsResponse) -> Result<LinearList, ClientError> {
     match response {
         IntegrationsResponse::Issues { issues, narrowed } => Ok(LinearList { issues, narrowed }),
@@ -27,6 +27,8 @@ fn list(response: IntegrationsResponse) -> Result<LinearList, ClientError> {
 }
 
 /// Extracts the full issue from `response`, or returns an unexpected-response error.
+/// # Errors
+/// Returns Unexpected when the daemon answers with another response variant.
 fn detail(response: IntegrationsResponse) -> Result<IssueDetail, ClientError> {
     match response {
         IntegrationsResponse::Issue { detail } => Ok(*detail),
@@ -40,7 +42,7 @@ impl Client {
     /// # Errors
     ///
     /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_issues(&self, filter: LinearFilter) -> Result<LinearList, ClientError> {
+    pub async fn linear_issues(&self, filter: TrackerFilter) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, false, false).await
     }
 
@@ -51,7 +53,7 @@ impl Client {
     /// Returns the account failure reported by the daemon.
     pub async fn linear_issues_quiet(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, false, true).await
     }
@@ -63,7 +65,7 @@ impl Client {
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues_synced(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, true, false).await
     }
@@ -76,7 +78,7 @@ impl Client {
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues_cached(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         list(
             self.integrations(IntegrationsRequest::IssuesCached {
@@ -91,7 +93,7 @@ impl Client {
     /// notices. Returns the list with any narrowed account failures.
     async fn read_linear_issues(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
         force: bool,
         quiet: bool,
     ) -> Result<LinearList, ClientError> {
@@ -114,14 +116,14 @@ impl Client {
     pub async fn linear_search(
         &self,
         phrase: &str,
-        account: Option<LinearAccountId>,
-        team: Option<LinearTeamId>,
+        account: Option<TrackerAccountRef>,
+        team: Option<ensemblr_core::integrations::ContainerId>,
         started: bool,
     ) -> Result<LinearList, ClientError> {
         list(
             self.integrations(IntegrationsRequest::SearchIssues {
                 term: phrase.to_owned(),
-                account: account.map(TrackerAccountRef::Linear),
+                account,
                 team,
                 started,
             })
@@ -137,12 +139,12 @@ impl Client {
     /// `linear_ambiguous_account`, `linear_not_found`, and the rest.
     pub async fn linear_issue(
         &self,
-        account: Option<LinearAccountId>,
+        account: Option<TrackerAccountRef>,
         issue: &str,
     ) -> Result<IssueDetail, ClientError> {
         detail(
             self.integrations(IntegrationsRequest::Issue {
-                account: account.map(TrackerAccountRef::Linear),
+                account,
                 issue: issue.to_owned(),
             })
             .await?,
@@ -156,7 +158,7 @@ impl Client {
     /// `unknown_linear_account`, and Linear's.
     pub async fn linear_metadata(
         &self,
-        account: LinearAccountId,
+        account: impl Into<TrackerAccountRef>,
     ) -> Result<IssueMetadata, ClientError> {
         self.linear_metadata_with_refresh(account, false).await
     }
@@ -169,12 +171,12 @@ impl Client {
     /// Returns the account or Linear failure reported by the daemon.
     pub async fn linear_metadata_with_refresh(
         &self,
-        account: LinearAccountId,
+        account: impl Into<TrackerAccountRef>,
         force: bool,
     ) -> Result<IssueMetadata, ClientError> {
         match self
             .integrations(IntegrationsRequest::IssueMetadata {
-                account: Some(TrackerAccountRef::Linear(account)),
+                account: Some(account.into()),
                 force,
             })
             .await?
@@ -191,13 +193,13 @@ impl Client {
     /// Linear's.
     pub async fn linear_update_issue(
         &self,
-        account: LinearAccountId,
+        account: impl Into<TrackerAccountRef>,
         issue: LinearIssueId,
         patch: IssuePatch,
     ) -> Result<IssueDetail, ClientError> {
         detail(
             self.integrations(IntegrationsRequest::UpdateIssue {
-                account: Some(TrackerAccountRef::Linear(account)),
+                account: Some(account.into()),
                 issue,
                 patch,
             })
@@ -212,12 +214,12 @@ impl Client {
     /// `linear_asset_host_refused`, and Linear's.
     pub async fn linear_asset(
         &self,
-        account: LinearAccountId,
+        account: impl Into<TrackerAccountRef>,
         url: &str,
     ) -> Result<PathBuf, ClientError> {
         match self
             .integrations(IntegrationsRequest::IssueAsset {
-                account: Some(TrackerAccountRef::Linear(account)),
+                account: Some(account.into()),
                 url: url.to_owned(),
             })
             .await?

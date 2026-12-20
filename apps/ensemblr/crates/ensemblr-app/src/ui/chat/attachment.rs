@@ -37,6 +37,8 @@ pub(crate) enum ChipClick {
     Reveal,
     /// Opens its Linear issue in the Issues view.
     Linear,
+    /// Opens its Kaneo page in the browser.
+    Kaneo,
     /// Opens its page in the browser.
     Browser,
     /// Brings its Session's tab to the front.
@@ -46,7 +48,7 @@ pub(crate) enum ChipClick {
 }
 
 impl ChipClick {
-    /// What a click on a chip of `kind` does.
+    /// Returns the click action for a chip of `kind`, using the browser for Kaneo pages.
     pub(crate) const fn of(kind: AttachmentKind) -> Self {
         match kind {
             AttachmentKind::Folder => Self::Reveal,
@@ -58,6 +60,7 @@ impl ChipClick {
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
+            AttachmentKind::KaneoIssue => Self::Kaneo,
             AttachmentKind::GithubIssue
             | AttachmentKind::PullRequest
             | AttachmentKind::GitlabIssue
@@ -73,6 +76,7 @@ impl ChipClick {
             Self::Preview => words::open_attachment(name),
             Self::Reveal => words::reveal_attachment(name),
             Self::Linear => words::open_in_linear(name),
+            Self::Kaneo => words::open_in_kaneo(name),
             Self::Browser => words::open_in_browser(name),
             Self::Chat => words::show_chat(name),
             Self::Terminal => words::show_terminal(name),
@@ -119,7 +123,7 @@ pub(crate) fn click(
             }
         }
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
-        ChipClick::Browser => browse(&path.to_string_lossy(), cx),
+        ChipClick::Kaneo | ChipClick::Browser => browse(&path.to_string_lossy(), cx),
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
         ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
     }
@@ -197,6 +201,8 @@ fn is_web(url: &str) -> bool {
 /// Opens the Linear issue whose page is `url` in the Issues view, through
 /// the account of its organization; in the browser when no account here
 /// reaches it.
+///
+/// Deferred: a click may come while the app's state is being updated.
 fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let found = linear_issue(url).and_then(|(organization, identifier)| {
         let info = app.read(cx).issues().info.as_ref()?;
@@ -211,11 +217,10 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
         return;
     };
     let app = app.clone();
-    // Deferred: a click may come while the app's state is being updated.
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
             app.show(View::Issues, cx);
-            app.reveal_issue(Some(account), identifier, cx);
+            app.reveal_issue(Some(account.into()), identifier, cx);
         });
     });
 }
@@ -399,12 +404,14 @@ mod tests {
         );
     }
 
+    /// Checks click actions and tooltips for issue and review pages; takes no inputs and returns nothing.
     #[test]
     fn a_linear_issue_opens_in_linear_and_a_github_page_in_the_browser() {
         assert_eq!(
             ChipClick::of(AttachmentKind::LinearIssue),
             ChipClick::Linear
         );
+        assert_eq!(ChipClick::of(AttachmentKind::KaneoIssue), ChipClick::Kaneo);
         assert_eq!(
             ChipClick::of(AttachmentKind::GithubIssue),
             ChipClick::Browser

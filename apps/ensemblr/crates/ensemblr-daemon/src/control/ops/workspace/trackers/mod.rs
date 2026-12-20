@@ -34,15 +34,27 @@ use super::board::fit_list;
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// Routes the Linear ops; `None` for any other.
+/// Routes tracker operations for `origin` against `shared` using `args`.
+/// Returns the bounded reply, or None for another area.
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Option<Value> {
+    if let Some(reply) = kaneo::route(shared, origin, args).await {
+        return Some(reply);
+    }
     Some(match args {
-        Args::LinearListIssues(args) => list_issues(shared, origin, args).await,
-        Args::LinearGetIssue(args) => get_issue(shared, origin, args).await,
-        Args::LinearGetMetadata(args) => get_metadata(shared, origin, args).await,
-        Args::LinearCreateComment(args) => create_comment(shared, origin, args).await,
-        Args::LinearCreateIssue(args) => create_issue(shared, origin, args).await,
-        Args::LinearUpdateIssue(args) => update_issue(shared, origin, args).await,
+        Args::LinearListIssues(args) => list_issues(shared, origin, args, port(shared), None).await,
+        Args::LinearGetIssue(args) => get_issue(shared, origin, args, port(shared), None).await,
+        Args::LinearGetMetadata(args) => {
+            get_metadata(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearCreateComment(args) => {
+            create_comment(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearCreateIssue(args) => {
+            create_issue(shared, origin, args, port(shared), None).await
+        }
+        Args::LinearUpdateIssue(args) => {
+            update_issue(shared, origin, args, port(shared), None).await
+        }
         Args::GetLinkedIssue(_) => linked_issue(shared, origin).await,
         _ => return None,
     })
@@ -64,7 +76,10 @@ pub(crate) use model::*;
 pub(crate) type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Trouble>> + Send + 'a>>;
 
 mod adapter;
+mod kaneo;
+mod reply;
 pub(crate) use adapter::Backend;
+use reply::metadata_answer;
 /// The port: the backend and what the rules remember.
 #[derive(Debug)]
 pub(crate) struct Port {
@@ -85,7 +100,7 @@ impl Default for Port {
 #[derive(Debug, Default)]
 struct Cache {
     /// The callers that listed issues.
-    listed: HashSet<String>,
+    listed: HashSet<(String, String, Option<String>)>,
     /// The accounts each team was seen in: the user's identities may share
     /// one (ADR 0111 refuses to guess between them).
     teams: HashMap<String, BTreeSet<String>>,
@@ -102,7 +117,16 @@ impl Port {
 
     /// Returns the current account seam as a control adapter.
     fn backend(&self) -> Arc<Backend> {
-        Arc::new(Backend(Arc::clone(&lock(&self.backend))))
+        Arc::new(Backend(Arc::clone(&lock(&self.backend)), false, None))
+    }
+
+    /// Returns the account adapter scoped to Kaneo `organization`, or to Linear when absent.
+    fn backend_for(&self, organization: Option<&str>) -> Arc<Backend> {
+        Arc::new(Backend(
+            Arc::clone(&lock(&self.backend)),
+            organization.is_some(),
+            organization.map(str::to_owned),
+        ))
     }
 
     /// Records that `account` owns the container ids in `teams` for later guarded writes.
@@ -291,13 +315,16 @@ fn lookup_refusal(why: IssueLookupFailure, issue: &str, origin: &Origin) -> Valu
 }
 
 /// `linear_list_issues`: every account's, or one's; no descriptions.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn list_issues(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearListIssues,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
@@ -322,7 +349,13 @@ pub(super) async fn list_issues(
             Err(problem) => return trouble(problem, origin),
         }
     }
-    lock(&port.cache).listed.insert(caller(origin));
+    for account in &accounts {
+        lock(&port.cache).listed.insert((
+            caller(origin),
+            account.clone(),
+            organization.map(str::to_owned),
+        ));
+    }
     let rows = issues
         .into_iter()
         .map(|issue| {
@@ -348,13 +381,16 @@ pub(super) async fn list_issues(
 
 /// Returns the issue from `args` for `origin` through the Linear backend
 /// in `shared`. Resolves its account when needed and bounds the reply size.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn get_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearGetIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let reachable = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(reachable) => reachable,
         Err(answer) => return answer,
@@ -403,13 +439,16 @@ fn clamp(text: &str, limit: usize) -> String {
 
 /// `linear_get_metadata`: the states, teams, users, projects and labels,
 /// in that order of priority, and who each account is.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn get_metadata(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearGetMetadata,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
@@ -436,56 +475,17 @@ pub(super) async fn get_metadata(
     metadata_answer(&all, &viewer)
 }
 
-/// `all` as `linear_get_metadata` answers it, cut to the agent's payload;
-/// `truncated` when Linear or the cut left rows out.
-fn metadata_answer(all: &Metadata, viewer: &[Value]) -> Value {
-    let mut budget = MAX_AGENT_PAYLOAD_CHARS;
-    let mut cut = all.truncated;
-    let mut take = |rows: Vec<Value>| {
-        let mut kept = Vec::new();
-        for row in rows {
-            let size = row.to_string().len() + 1;
-            if size > budget {
-                cut = true;
-                break;
-            }
-            budget -= size;
-            kept.push(row);
-        }
-        kept
-    };
-    let rows = |rows: &[Named]| rows.iter().map(|row| json!(row)).collect::<Vec<_>>();
-    let states = take(all.states.iter().map(|row| json!(row)).collect());
-    let teams = take(rows(&all.teams));
-    let users = take(rows(&all.users));
-    let projects = take(rows(&all.projects));
-    let labels = take(rows(&all.labels));
-    let message = if cut {
-        "Use these ids, not names, in every Linear write. Some lists are cut: \
-         one you need may be missing; ask the user for its id."
-    } else {
-        "Use these ids, not names, in every Linear write."
-    };
-    json!({
-        "status": "ok",
-        "message": message,
-        "states": states,
-        "teams": teams,
-        "users": users,
-        "projects": projects,
-        "labels": labels,
-        "viewer": viewer,
-        "truncated": cut,
-    })
-}
-
 /// `linear_create_comment`.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn create_comment(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearCreateComment,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let backend = port(shared).backend();
+    let backend = port.backend_for(organization);
     let (account, issue) = match find_issue(
         shared,
         &backend,
@@ -512,71 +512,58 @@ pub(super) async fn create_comment(
 }
 
 /// `linear_create_issue`, after the rules.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn create_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearCreateIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let connected = backend.accounts(shared);
     if connected.is_empty() {
         return not_connected();
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
     let metadata = origin.spelling.tool("linear_get_metadata");
-    let (listed, team_accounts) = {
-        let cache = lock(&port.cache);
-        (
-            cache.listed.contains(&caller(origin)),
-            cache
-                .teams
-                .get(&args.team_id)
-                .map(|seen| {
-                    seen.iter()
-                        .filter(|account| connected.contains(account))
-                        .cloned()
-                        .collect::<BTreeSet<_>>()
-                })
-                .filter(|accounts| !accounts.is_empty()),
-        )
-    };
-    if !listed {
+    if !connected.iter().any(|account| {
+        lock(&port.cache).listed.contains(&(
+            caller(origin),
+            account.clone(),
+            organization.map(str::to_owned),
+        ))
+    }) {
         return refused(format!(
             "Search for the issue first with `{}`: a duplicate can't be deleted from here.",
             origin.spelling.tool("linear_list_issues")
         ));
     }
-    let Some(accounts) = team_accounts else {
+    let account = match creation_account(port, &connected, args, &metadata) {
+        Ok(account) => account,
+        Err(reply) => return reply,
+    };
+    if !lock(&port.cache).listed.contains(&(
+        caller(origin),
+        account.clone(),
+        organization.map(str::to_owned),
+    )) {
         return refused(format!(
-            "Ensemblr doesn't know the team `{}`. Read the teams with `{metadata}` and use one \
-             of their ids.",
-            args.team_id
+            "Search for the issue first with `{}`: a duplicate can't be deleted from here.",
+            origin.spelling.tool("linear_list_issues")
         ));
+    }
+    let current = match backend.metadata(shared, &account).await {
+        Ok(metadata) => metadata,
+        Err(problem) => return trouble(problem, origin),
     };
-    let account = match (&args.account_id, accounts.len()) {
-        (Some(named), _) if accounts.contains(named) => named.clone(),
-        (Some(_), _) => {
-            let known = accounts.into_iter().collect::<Vec<_>>().join("`, `");
-            return refused(format!(
-                "The team `{}` is in the account `{known}`, not the one named. Leave \
-                 `accountId` out, or name that one.",
-                args.team_id
-            ));
-        }
-        (None, 1) => accounts.into_iter().next().unwrap_or_default(),
-        (None, _) => {
-            return refused(format!(
-                "The team `{}` is in more than one connected account. Name the `accountId` \
-                 to use.",
-                args.team_id
-            ));
-        }
-    };
+    port.seen_metadata(&account, &current);
     let state = args.state_id.as_ref().map(|state| {
-        lock(&port.cache)
+        current
             .states
-            .get(&(account.clone(), state.clone()))
+            .iter()
+            .find(|known| &known.id == state)
             .cloned()
     });
     match state {
@@ -617,13 +604,16 @@ pub(super) async fn create_issue(
 
 /// `linear_update_issue`, after the rules: never to a completed or
 /// canceled state, nor one the cache can't classify.
+/// Uses `port` for caller memory and selects Kaneo when `organization` is present.
+/// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn update_issue(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearUpdateIssue,
+    port: &Port,
+    organization: Option<&str>,
 ) -> Value {
-    let port = port(shared);
-    let backend = port.backend();
+    let backend = port.backend_for(organization);
     let (account, issue) = match find_issue(
         shared,
         &backend,
@@ -671,19 +661,18 @@ async fn state_refusal(
     state: &str,
     origin: &Origin,
 ) -> Option<Value> {
-    let cached = || {
-        lock(&port.cache)
-            .states
-            .get(&(account.to_owned(), state.to_owned()))
-            .cloned()
-    };
-    let mut known = cached();
-    if known.is_none() {
-        if let Ok(metadata) = backend.metadata(shared, account).await {
+    let known = match backend.metadata(shared, account).await {
+        Ok(metadata) => {
+            let known = metadata
+                .states
+                .iter()
+                .find(|known| known.id == state)
+                .cloned();
             port.seen_metadata(account, &metadata);
+            known
         }
-        known = cached();
-    }
+        Err(problem) => return Some(trouble(problem, origin)),
+    };
     let metadata = origin.spelling.tool("linear_get_metadata");
     let Some(known) = known.filter(|known| {
         known.team_id == issue.team_id
@@ -781,3 +770,56 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
 /// The in-memory double the tests put behind the port.
 #[cfg(test)]
 pub(crate) mod double;
+
+/// Selects the account owning `args`' team from `connected` and `port`'s metadata cache.
+/// `metadata` names the tool to consult when selection fails.
+/// # Errors
+/// Returns a control refusal for an unknown or ambiguous team or account.
+fn creation_account(
+    port: &Port,
+    connected: &[String],
+    args: &LinearCreateIssue,
+    metadata: &str,
+) -> Result<String, Value> {
+    let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
+    let team_accounts = {
+        let cache = lock(&port.cache);
+        cache
+            .teams
+            .get(&args.team_id)
+            .map(|seen| {
+                seen.iter()
+                    .filter(|account| connected.contains(account))
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+            })
+            .filter(|accounts| !accounts.is_empty())
+    };
+    let Some(accounts) = team_accounts else {
+        return Err(refused(format!(
+            "Ensemblr doesn't know the team `{}`. Read the teams with `{metadata}` and use one \
+             of their ids.",
+            args.team_id
+        )));
+    };
+    let account = match (&args.account_id, accounts.len()) {
+        (Some(named), _) if accounts.contains(named) => named.clone(),
+        (Some(_), _) => {
+            let known = accounts.into_iter().collect::<Vec<_>>().join("`, `");
+            return Err(refused(format!(
+                "The team `{}` is in the account `{known}`, not the one named. Leave \
+                 `accountId` out, or name that one.",
+                args.team_id
+            )));
+        }
+        (None, 1) => accounts.into_iter().next().unwrap_or_default(),
+        (None, _) => {
+            return Err(refused(format!(
+                "The team `{}` is in more than one connected account. Name the `accountId` \
+                 to use.",
+                args.team_id
+            )));
+        }
+    };
+    Ok(account)
+}

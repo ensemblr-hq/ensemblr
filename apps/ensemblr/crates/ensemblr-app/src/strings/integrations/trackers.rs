@@ -51,6 +51,7 @@ pub(crate) fn source(facet: SourceFacet) -> &'static str {
     match facet {
         SourceFacet::All => tr("integrations-trackers-source-all"),
         SourceFacet::Linear => tr("integrations-trackers-source-linear"),
+        SourceFacet::Kaneo => tr("integrations-trackers-source-kaneo"),
         SourceFacet::Github => tr("integrations-trackers-source-github"),
         SourceFacet::Gitlab => tr("integrations-trackers-source-gitlab"),
     }
@@ -150,12 +151,16 @@ pub(crate) fn banner(banner: &Banner) -> String {
             "integrations-trackers-banner-forge-failed",
             &with(Forge::Gitlab),
         ),
+        SourceProblem::Kaneo { kaneo } => super::kaneo::problem(kaneo).to_owned(),
         SourceProblem::Linear { .. } => tr_with(
             "integrations-trackers-banner-linear",
             &[("what", what.into())],
         ),
     }
 }
+
+/// The browser action for a Kaneo issue.
+pub(crate) const OPEN_IN_KANEO: Msg = msg("integrations-trackers-open-in-kaneo");
 
 /// The names a banner folded, for its tooltip.
 pub(crate) fn banner_sources(banner: &Banner) -> String {
@@ -181,6 +186,7 @@ pub(crate) const NO_TRACKERS: Msg = msg("integrations-trackers-no-trackers");
 /// stay whole on a narrow card.
 pub(crate) fn origin(issue: &TrackerIssue) -> String {
     let (tracker, place) = match &issue.key {
+        TrackerKey::Kaneo { .. } => (source(SourceFacet::Kaneo), issue.project_name.as_deref()),
         TrackerKey::Linear { .. } => (
             source(SourceFacet::Linear),
             issue
@@ -216,13 +222,13 @@ pub(crate) fn origin(issue: &TrackerIssue) -> String {
 
 /// The card menu's.
 pub(crate) const OPEN_IN_LINEAR: Msg = msg("integrations-trackers-open-in-linear");
-/// The card menu's Open in GitHub or GitLab, by the issue's `source`;
-/// Linear's issues have their own ([`OPEN_IN_LINEAR`]) and read GitHub's
-/// here only because nothing asks.
+/// Returns the browser action for `source`, keeping Linear and Kaneo account actions separate from forges.
 pub(crate) fn open_in_forge(source: IssueSource) -> String {
     let forge = match source {
         IssueSource::Gitlab => Forge::Gitlab,
-        IssueSource::Github | IssueSource::Linear => Forge::Github,
+        IssueSource::Github => Forge::Github,
+        IssueSource::Linear => return OPEN_IN_LINEAR.to_string(),
+        IssueSource::Kaneo => return OPEN_IN_KANEO.to_string(),
     };
     tr_with(
         "integrations-trackers-open-in-forge",
@@ -266,8 +272,55 @@ pub(crate) fn picker_count(count: usize) -> String {
     )
 }
 
+/// The Kaneo column label.
+pub(crate) const KANEO_COLUMN: Msg = msg("integrations-trackers-kaneo-column");
+/// The issue's label list.
+pub(crate) const KANEO_LABELS: Msg = msg("integrations-trackers-kaneo-labels");
+
+/// The due date property of a Kaneo issue.
+pub(crate) const KANEO_DUE: Msg = msg("integrations-trackers-kaneo-due");
+/// A Kaneo issue without a due date.
+pub(crate) const KANEO_NO_DUE: Msg = msg("integrations-trackers-kaneo-no-due");
+
 #[cfg(test)]
 mod tests {
+    /// Verifies account Trackers retain their own browser actions instead of a forge fallback.
+    #[test]
+    fn account_tracker_browser_actions_do_not_resolve_to_a_forge() {
+        use ensemblr_core::integrations::IssueSource;
+        assert_eq!(
+            super::open_in_forge(IssueSource::Kaneo),
+            super::OPEN_IN_KANEO.to_string()
+        );
+        assert_eq!(
+            super::open_in_forge(IssueSource::Linear),
+            super::OPEN_IN_LINEAR.to_string()
+        );
+        assert_eq!(super::open_in_forge(IssueSource::Github), "Open in GitHub");
+        assert_eq!(super::open_in_forge(IssueSource::Gitlab), "Open in GitLab");
+    }
+
+    /// Verifies every empty-Backlog translation offers both Tracker accounts and both forges.
+    #[test]
+    fn empty_backlog_names_both_tracker_accounts_in_every_language() {
+        for locale in [
+            "de", "el", "en", "es", "fr", "it", "ja", "ko", "ru", "zh-Hans", "zh-Hant",
+        ] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(locale)
+                .join("integrations-trackers.ftl");
+            let catalogue = std::fs::read_to_string(path).unwrap();
+            let message = catalogue
+                .lines()
+                .find(|line| line.starts_with("integrations-trackers-no-trackers ="))
+                .unwrap();
+            for name in ["Linear", "Kaneo", "GitHub", "GitLab"] {
+                assert!(message.contains(name), "{locale} omits {name}: {message}");
+            }
+        }
+    }
+
     use ensemblr_client::integrations::SourceProblem;
     use ensemblr_core::integrations::TrackerKey;
 

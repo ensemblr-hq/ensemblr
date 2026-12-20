@@ -56,6 +56,7 @@ fn table(issues: &[TrackerIssue]) -> String {
         let from = issue.container.as_ref().map_or_else(
             || match &issue.key {
                 TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(),
+                TrackerKey::Kaneo { organization, .. } => format!("Kaneo {organization}"),
                 TrackerKey::Linear { .. } => String::new(),
             },
             |team| team.key.clone(),
@@ -82,6 +83,7 @@ fn failures(freshness: &[SourceFreshness]) -> Vec<String> {
                 | TrackerSource::Gitlab { repo, project } => {
                     repo.clone().unwrap_or_else(|| format!("Project {project}"))
                 }
+                TrackerSource::Kaneo { account } => format!("Kaneo account {account}"),
                 TrackerSource::Linear { account } => format!("Linear account {account}"),
             };
             Some(format!("{what} couldn't be read: {}", said(problem)))
@@ -102,6 +104,7 @@ fn said(problem: &SourceProblem) -> String {
         SourceProblem::GlabRateLimited => "GitLab is limiting requests",
         SourceProblem::GhFailed => "gh failed",
         SourceProblem::GlabFailed => "glab failed",
+        SourceProblem::Kaneo { .. } => "Kaneo did not answer",
         SourceProblem::Linear { .. } => "Linear didn't answer",
     }
     .to_owned()
@@ -152,6 +155,31 @@ mod tests {
             failures(&[failed]),
             ["o/r couldn't be read: gh isn't signed in (run `gh auth login`)"]
         );
+    }
+
+    /// Verifies Kaneo rows remain identifiable without container metadata.
+    #[test]
+    fn a_kaneo_source_names_its_organization() {
+        let issue = TrackerIssue {
+            key: TrackerKey::Kaneo {
+                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
+                key: "KAN-1".into(),
+            },
+            identifier: "KAN-1".into(),
+            title: "Fix it".into(),
+            url: "https://example.test/task/KAN-1".into(),
+            container: None,
+            project_name: None,
+            priority: 0,
+            state: IssueState::Unstarted,
+            state_name: String::new(),
+            assignee: None,
+            owner: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: String::new(),
+        };
+        assert_eq!(table(&[issue]), "KAN-1  Kaneo org  Fix it\n");
     }
 
     #[test]

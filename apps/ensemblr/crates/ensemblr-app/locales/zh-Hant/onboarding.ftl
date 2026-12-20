@@ -4,14 +4,14 @@
 onboarding-title-welcome = 歡迎使用 Ensemblr
 onboarding-title-harness = 選擇代理程式
 onboarding-title-forge = 連接 Git 代管平台
-onboarding-title-linear = 連線至 Linear
+onboarding-title-linear = 追蹤器
 onboarding-title-ready = 準備就緒
 
 # The sentence under a step's title.
 onboarding-line-welcome = 每個代理程式都有自己的工作區。你想怎麼開始？
 onboarding-line-harness = Ensemblr 會使用你現有的代理程式。只要安裝並登入其中一個即可。
 onboarding-line-forge = Ensemblr 使用 git，並搭配 GitHub 的 gh 或 GitLab 的 glab，來複製你的儲存庫，並從工作區建立拉取請求或合併請求。安裝並登入其中一個平台即可。
-onboarding-line-linear = 選用。代理程式可以讀取處理中的議題並更新進度。
+onboarding-line-linear = 連線 Linear 或 Kaneo 以處理議題。你也可以稍後連線。
 onboarding-line-ready = 以下是目前的設定。你之後可以在設定中變更。
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -82,7 +82,7 @@ onboarding-not-connected = 未連線
 onboarding-summary-harness = 代理程式
 onboarding-summary-forge = Git 代管平台
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = 追蹤器
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } 已就緒。
@@ -103,7 +103,7 @@ onboarding-almost-ready = 即將就緒
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = 至少要安裝並登入一個代理程式，才能開始使用。
 onboarding-consequence-pull-requests = 安裝並登入 gh 或 glab 後，才能使用拉取請求和合併請求。
-onboarding-consequence-issues = 工作區將無法連結 Linear 議題。
+onboarding-consequence-issues = 工作區將無法連結 Linear 或 Kaneo 議題。
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = 開啟

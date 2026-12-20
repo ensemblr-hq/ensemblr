@@ -8,8 +8,8 @@
 
 use ensemblr_client::integrations::{
     AccountFailure, ContainerChoice, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
-    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearProblem,
-    NamedChoice, StateChoice,
+    KeyringProblem, KeyringState, LinearAccountInfo, NamedChoice, StateChoice, TrackerAccountState,
+    TrackerProblem,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
@@ -37,6 +37,12 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("issues-view", issues_view),
+        scene("issues-view-kaneo", |c, w, x| {
+            main_with(kaneo_fixture(false), View::Issues, c, w, x).0
+        }),
+        scene("issues-view-kaneo-detail", |c, w, x| {
+            main_with(kaneo_fixture(true), View::Issues, c, w, x).0
+        }),
         scene("issues-view-one-account", issues_view_one_account),
         scene("issues-view-two-accounts", issues_view_two_accounts),
         scene("issues-view-account-narrowed", issues_view_account_narrowed),
@@ -50,7 +56,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
+fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {
         capabilities: ensemblr_core::integrations::IssueCapabilities {
@@ -106,7 +112,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
         ),
         container: Some(
             TeamRef {
-                id: team_id(account),
+                id: ensemblr_core::integrations::LinearTeamId::new(team_id(account)),
                 key: "TSC".to_owned(),
             }
             .into(),
@@ -127,7 +133,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             name: "Priya Shah".to_owned(),
         }),
         owner: Some(account.organization_name.clone().into()),
-        account: Some(account.id),
+        account: Some(account.id.into()),
         takers: Vec::new(),
         updated_at: format!("2026-10-{n:02}T10:00:00Z"),
     }
@@ -135,7 +141,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
 
 /// Returns the distinct ID of the TSC team in `account`'s organization.
 fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::ContainerId {
-    ensemblr_core::integrations::ContainerId::new(format!("team-tsc-{}", account.url_key))
+    ensemblr_core::integrations::ContainerId::from(format!("team-tsc-{}", account.url_key))
 }
 
 /// Linear's view model for the scenes: two accounts, their issues, and the
@@ -147,9 +153,9 @@ fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::Containe
     reason = "the scene's data, one literal after another"
 )]
 pub(crate) fn fixture(editing: bool) -> IssuesModel {
-    let acme = account(1, LinearAccountState::Connected);
+    let acme = account(1, TrackerAccountState::Connected);
     let acme_id = acme.id;
-    let northstar = account(2, LinearAccountState::ReconnectRequired);
+    let northstar = account(2, TrackerAccountState::ReconnectRequired);
     let northstar_id = northstar.id;
     let issues: Vec<_> = (1..=16)
         .map(|n| issue(n, if n % 2 == 0 { &northstar } else { &acme }))
@@ -159,6 +165,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         identifier: issues[0].identifier.clone(),
     };
     let detail = IssueDetail {
+        due_date: None,
         issue: issues[0].clone(),
         state_id: "started".to_owned(),
         state_name: "In Progress".to_owned(),
@@ -172,12 +179,13 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
             body: "The module should expose both the package and service options.".to_owned(),
             created_at: "2026-10-21T09:30:00Z".to_owned(),
         }],
+        labels:Vec::new(),
         comments_incomplete: false,
         cycle: Some("October".to_owned()),
         branch_name: Some("ps/tsc-312-master-flake".to_owned()),
     };
     let metadata = IssueMetadata {
-        account: acme_id,
+        account: acme_id.into(),
         viewer: Person {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
@@ -222,13 +230,14 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
                 (
                     team_id(account),
                     KnownTeam {
-                        account: Some(account.id),
+                        account: Some(account.id.into()),
                         key: "TSC".to_owned(),
                     },
                 )
             })
             .collect(),
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Unavailable {
                 problem: KeyringProblem::NoKeyring,
             },
@@ -238,13 +247,13 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         }),
         issues,
         narrowed: vec![AccountFailure {
-            account: northstar_id,
+            account: northstar_id.into(),
             organization_name: "Northstar".to_owned(),
-            problem: LinearProblem::ReconnectRequired,
+            problem: TrackerProblem::ReconnectRequired,
         }],
         detail: Some(detail),
         open: Some(open),
-        metadata: [(acme_id, metadata)].into(),
+        metadata: [(acme_id.into(), metadata)].into(),
         editing,
         ..IssuesModel::default()
     }
@@ -308,7 +317,7 @@ fn two_accounts(open: usize) -> IssuesModel {
     let mut model = fixture(false);
     if let Some(info) = model.info.as_mut() {
         for account in &mut info.linear {
-            account.state = LinearAccountState::Connected;
+            account.state = TrackerAccountState::Connected;
         }
         if let Some(second) = info.linear.get_mut(1) {
             second.capabilities = stand_in_capabilities();
@@ -334,7 +343,7 @@ fn issues_view_one_account(chrome: Chrome, window: &mut Window, cx: &mut App) ->
     let kept = model
         .info
         .as_ref()
-        .and_then(|info| info.linear.first().map(|a| a.id));
+        .and_then(|info| info.linear.first().map(|a| a.id.into()));
     model.issues.retain(|issue| issue.account == kept);
     main_with(model, View::Issues, chrome, window, cx).0
 }
@@ -352,11 +361,11 @@ fn issues_view_account_narrowed(chrome: Chrome, window: &mut Window, cx: &mut Ap
     let second = model
         .info
         .as_ref()
-        .and_then(|info| info.linear.get(1).map(|account| account.id));
+        .and_then(|info| info.linear.get(1).map(|account| account.id.into()));
     let saved = IssuesSaved {
-        filter: ensemblr_client::integrations::LinearFilter {
+        filter: ensemblr_client::integrations::TrackerFilter {
             account: second,
-            ..ensemblr_client::integrations::LinearFilter::default()
+            ..ensemblr_client::integrations::TrackerFilter::default()
         },
         ..IssuesSaved::default()
     };
@@ -431,7 +440,7 @@ fn issues_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .detail
         .as_ref()
         .and_then(|detail| detail.issue.container.as_ref())
-        .map(|team| ensemblr_core::integrations::ContainerId::new(team.id.clone()));
+        .map(|team| ensemblr_core::integrations::ContainerId::from(team.id.clone()));
     model.set_team(team);
     main_with(model, View::Issues, chrome, window, cx).0
 }
@@ -462,9 +471,71 @@ fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             .unwrap()
             .linear
             .first()
-            .map(|account| account.id),
+            .map(|account| account.id.into()),
         identifier: "TSC-312".to_owned(),
         title: "Install Ensemblr through the master flake".to_owned(),
     });
     main_with(model, View::Workspace, chrome, window, cx).0
+}
+
+/// Returns a mixed-account scene, opening the Kaneo detail when `detail` is true.
+pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
+    let mut model = fixture(false);
+    let mut account =
+        super::kaneo::account(ensemblr_client::integrations::KaneoAccountState::Connected);
+    account.capabilities = ensemblr_core::integrations::IssueCapabilities {
+        assignee_filter: true,
+        search: true,
+        container_filter: true,
+        ..Default::default()
+    };
+    if let Some(info) = model.info.as_mut() {
+        info.linear.truncate(1);
+        info.kaneo = vec![account.clone()];
+    }
+    let row = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("org-acme"),
+            key: "APP-30".to_owned(),
+        },
+        identifier: "APP-30".into(),
+        title: "Keep the Board responsive while issues update".into(),
+        url: "https://cloud.kaneo.app/dashboard/organization/org-acme/project/app/task/issue-30"
+            .into(),
+        account: Some(account.id.into()),
+        project_name: Some("Desktop".into()),
+        state_name: "In progress".into(),
+        ..model.issues[0].clone()
+    };
+    let issues = model
+        .issues
+        .iter()
+        .filter(|held| {
+            model.info.as_ref().is_some_and(|info| {
+                info.linear
+                    .iter()
+                    .any(|a| held.account == Some(a.id.into()))
+            })
+        })
+        .cloned()
+        .collect();
+    model.issues = issues;
+    model.issues.insert(0, row.clone());
+    model.narrowed.clear();
+    model.open = detail.then(|| OpenIssue {
+        account: row.account,
+        identifier: row.identifier.clone(),
+    });
+    model.detail = if detail {
+        model.detail.map(|held| IssueDetail {
+        due_date: Some("2026-12-31".into()),
+        issue: row, state_name: "In progress".into(),
+        description: Some("## Keep work in view\n\nRefresh issue cards without losing the selected Workspace.\n\n- Preserve keyboard focus\n- Keep the selected card visible".into()),
+        comments: vec![], labels: vec![NamedChoice { id: "label-ui".into(), name: "Interface".into() }],
+        ..held
+    })
+    } else {
+        None
+    };
+    model
 }

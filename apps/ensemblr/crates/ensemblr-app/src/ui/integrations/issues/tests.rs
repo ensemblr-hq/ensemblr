@@ -72,11 +72,13 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
             identifier: "ENG-50".to_owned(),
         }),
         detail: Some(ensemblr_client::integrations::IssueDetail {
+            due_date: None,
             issue: row(50),
             state_id: "started".to_owned(),
             state_name: "In Progress".to_owned(),
             description: None,
             comments: Vec::new(),
+            labels: Vec::new(),
             comments_incomplete: false,
             cycle: None,
             branch_name: None,
@@ -121,11 +123,12 @@ fn one_connected_account(
     account: ensemblr_core::integrations::IssueAccountId,
 ) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     use ensemblr_core::integrations::LinearOrganizationId;
 
     IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Memory,
         linear_client_id: true,
         linear: vec![LinearAccountInfo {
@@ -141,13 +144,13 @@ fn one_connected_account(
                 comments: true,
                 assets: true,
             },
-            id: account,
+            id: account.linear().unwrap(),
             organization: LinearOrganizationId::new("org-a"),
             organization_name: "Acme".to_owned(),
             url_key: "acme".to_owned(),
             viewer_id: "user-ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::Connected,
+            state: TrackerAccountState::Connected,
         }],
         infisical: Vec::new(),
     }
@@ -158,7 +161,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
     use ensemblr_core::integrations::{
-        ContainerId, IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+        IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     };
     use gpui::AppContext as _;
 
@@ -203,7 +206,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: ContainerId::new("team-a"),
+            team: ensemblr_core::integrations::LinearTeamId::new("team-a"),
         }));
         Feed::Event(WorkspacesEvent::WorkspaceChanged(summary))
     };
@@ -255,6 +258,7 @@ fn a_blank_description_is_no_description() {
         IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
     };
     let mut detail = ensemblr_client::integrations::IssueDetail {
+        due_date: None,
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("o"),
@@ -278,6 +282,7 @@ fn a_blank_description_is_no_description() {
         state_name: "Canceled".to_owned(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,

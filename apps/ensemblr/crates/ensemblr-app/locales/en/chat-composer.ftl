@@ -242,3 +242,4 @@ chat-composer-attach-summary = Attach the summary of “{ $title }”, saved { $
 chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence }: { $reason }
+chat-composer-open-in-kaneo = Open { $name } in Kaneo

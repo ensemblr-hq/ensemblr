@@ -78,6 +78,16 @@ const ADDED: [(&str, &str); 9] = [
 /// The tools phase 21 added (ADR 0206): not in Ensemblr 0.2's reference.
 const PHASE_21: [Op; 3] = [Op::ListWorktrees, Op::MergeWorktree, Op::DiscardWorktree];
 
+/// Kaneo tools added in phase 30, outside the frozen 0.2 contract.
+const PHASE_30: [Op; 6] = [
+    Op::KaneoListIssues,
+    Op::KaneoGetIssue,
+    Op::KaneoGetMetadata,
+    Op::KaneoCreateComment,
+    Op::KaneoCreateIssue,
+    Op::KaneoUpdateIssue,
+];
+
 fn expected(row: &Row) -> BTreeMap<String, bool> {
     let added = ADDED
         .iter()
@@ -112,10 +122,17 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     // The Ensemblr Bridge operations were added after 0.2.
     let ours: Vec<Op> = Op::ALL
         .into_iter()
-        .filter(|op| !op.def().withheld.has(Withheld::BRIDGE) && !PHASE_21.contains(op))
+        .filter(|op| {
+            !op.def().withheld.has(Withheld::BRIDGE)
+                && !PHASE_21.contains(op)
+                && !PHASE_30.contains(op)
+        })
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
-    assert_eq!(Op::ALL.len() - ours.len(), 7 + PHASE_21.len());
+    assert_eq!(
+        Op::ALL.len() - ours.len(),
+        7 + PHASE_21.len() + PHASE_30.len()
+    );
     assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);
 }

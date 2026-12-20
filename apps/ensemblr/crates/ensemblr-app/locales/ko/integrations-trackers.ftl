@@ -57,7 +57,7 @@ integrations-trackers-priority-low = 낮음
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 우선순위 없음
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 아직 이슈가 없어요. 설정에서 Linear에 연결하거나 GitHub 또는 GitLab 저장소를 추가하세요.
+integrations-trackers-no-trackers = 아직 이슈가 없어요. 설정에서 Linear 또는 Kaneo 계정을 연결하거나 GitHub 또는 GitLab 저장소를 추가하세요.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
@@ -128,3 +128,11 @@ integrations-trackers-open-in-forge = { $forge ->
     [gitlab] GitLab에서 열기
    *[other] GitHub에서 열기
 }
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Kaneo에서 열기
+integrations-trackers-kaneo-column = 열
+integrations-trackers-kaneo-labels = 라벨
+
+integrations-trackers-kaneo-due = 마감일
+integrations-trackers-kaneo-no-due = 마감일 없음

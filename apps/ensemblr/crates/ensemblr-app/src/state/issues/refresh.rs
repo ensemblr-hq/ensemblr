@@ -6,7 +6,7 @@
 use ensemblr_client::ClientError;
 use std::collections::BTreeSet;
 
-use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, LinearProblem};
+use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, TrackerProblem};
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
@@ -153,7 +153,7 @@ impl AppState {
                     .issues
                     .iter()
                     .any(|row| row.account == Some(failure.account));
-                if failure.problem == LinearProblem::ReconnectRequired || answered {
+                if failure.problem == TrackerProblem::ReconnectRequired || answered {
                     continue;
                 }
                 kept.insert(failure.account);
@@ -194,14 +194,17 @@ impl AppState {
         if self.issues.editing || self.issues.saving.is_some() {
             return;
         }
-        let (account, identifier) = (detail.issue.account, detail.issue.identifier.clone());
+        let (account, identifier) = (
+            detail.issue.account,
+            crate::model::issues::OpenIssue::reference(&detail.issue),
+        );
         let key = detail.issue.key.clone();
         self.issues.quiet_detail_request = self.issues.quiet_detail_request.wrapping_add(1);
         let quiet_request = self.issues.quiet_detail_request;
         let (detail_request, edit_request) = (self.issues.detail_request, self.issues.edit_request);
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_issue(account, &identifier).await }
+            async move { super::read_issue(&client, account, &identifier).await }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));

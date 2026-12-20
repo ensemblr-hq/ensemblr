@@ -48,9 +48,37 @@ pub(crate) fn open(
     let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), window, cx));
     let shown = view.clone();
     dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
-        (words::SIGN_IN_TITLE.into(), dialog.child(shown.clone()))
+        let copying = shown.clone();
+        (
+            words::SIGN_IN_TITLE.into(),
+            dialog
+                .on_ok(move |_, window, cx| {
+                    copying.update(cx, |view, cx| view.copy(window, cx));
+                    false
+                })
+                .child(shown.clone()),
+        )
     });
     Some(view)
+}
+
+/// Whether `app` has a reachable copy target for the currently edited Environment in `cx`.
+pub(crate) fn available(app: &Entity<AppState>, cx: &App) -> bool {
+    let choices = app.read(cx).environment_choices();
+    let editing = cx.try_global::<Editing>().and_then(|editing| editing.0);
+    header::editing(&choices, editing)
+        .is_some_and(|from| !app.read(cx).copy_targets(from.id).is_empty())
+}
+
+/// Keeps the requested account from `available`, or every sign-in without a `preferred` account.
+fn select_sign_ins(available: Vec<What>, preferred: Option<&What>) -> Vec<What> {
+    match preferred {
+        Some(What::Kaneo { account, .. }) => available
+            .into_iter()
+            .filter(|what| matches!(what,What::Kaneo { account: found,.. } if found==account))
+            .collect(),
+        _ => available,
+    }
 }
 
 /// What the dialog holds.
@@ -58,6 +86,8 @@ pub(crate) struct SignInView {
     route: Route,
     what: Vec<What>,
     chosen: usize,
+    preferred: Option<What>,
+    loaded: bool,
     /// Whether the chosen target keeps secrets in a file; `None` while the
     /// check is pending, when nothing may be copied yet.
     file_store: Option<bool>,
@@ -68,6 +98,24 @@ pub(crate) struct SignInView {
 }
 
 impl SignInView {
+    /// Selects Kaneo `account` with `label` and `expires_at`; `cx` redraws the dialog.
+    pub(crate) fn prefer_kaneo(
+        &mut self,
+        account: ensemblr_core::integrations::KaneoAccountId,
+        label: String,
+        expires_at: Option<i64>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.preferred = Some(What::Kaneo {
+            account,
+            label,
+            expires_at,
+        });
+        self.what = select_sign_ins(std::mem::take(&mut self.what), self.preferred.as_ref());
+        self.chosen = 0;
+        cx.notify();
+    }
+
     /// The dialog for `route`; `window` builds the GitLab host field, which
     /// starts as gitlab.com.
     pub(crate) fn new(route: Route, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
@@ -83,6 +131,8 @@ impl SignInView {
                 What::Linear,
             ],
             chosen: 0,
+            preferred: None,
+            loaded: false,
             file_store: None,
             what_focus: RadioFocus::new(cx),
             to_focus: RadioFocus::new(cx),
@@ -92,6 +142,7 @@ impl SignInView {
         view
     }
 
+    /// Reads the available sign-ins using `cx` and refreshes the choices.
     fn ask_sign_ins(&self, cx: &mut Context<'_, Self>) {
         let app = self.route.app.read(cx);
         let (Some(client), Some(ssh)) = (
@@ -102,12 +153,21 @@ impl SignInView {
         };
         let running = ssh.io.run(async move { copy::sign_ins(&client).await });
         cx.spawn(async move |this, cx| {
-            if let Some(Ok(found)) = running.await {
-                let _gone = this.update(cx, |this, cx| {
-                    this.what = found.what;
-                    cx.notify();
-                });
-            }
+            let found = running.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.loaded = true;
+                if let Some(Ok(found)) = found {
+                    this.what = select_sign_ins(found.what, this.preferred.as_ref());
+                    this.chosen = 0;
+                    if this.preferred.is_some() && this.what.is_empty() {
+                        this.route.error = Some(words::NO_SIGN_INS.to_string());
+                    }
+                } else {
+                    this.what = Vec::new();
+                    this.route.error = Some(words::NO_SIGN_INS.to_string());
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -146,6 +206,7 @@ impl SignInView {
         cx: &mut Context<'_, Self>,
     ) {
         self.what = what;
+        self.loaded = true;
         self.chosen = chosen;
         self.file_store = Some(file_store);
         cx.notify();
@@ -158,8 +219,10 @@ impl SignInView {
             .find(|target| Some(target.id) == self.route.selected)
     }
 
+    /// Returns the label for the selected sign-in `what`.
     fn what_name(what: &What) -> String {
         match what {
+            What::Kaneo { label, .. } => crate::strings::integrations::kaneo::copy_name(label),
             What::Gh => words::GITHUB.to_string(),
             What::Glab { host } => words::gitlab_named(host),
             What::Linear => words::LINEAR.to_string(),
@@ -169,8 +232,10 @@ impl SignInView {
 
     /// What the dialog says under the chosen sign-in: GitLab's has three
     /// notes, the others one.
+    /// Returns explanatory lines for the sign-in `what`.
     fn notes_of(what: &What) -> Vec<&'static str> {
         match what {
+            What::Kaneo { .. } => vec![crate::strings::integrations::kaneo::COPY_NOTE.get()],
             What::Gh => vec![words::GITHUB_NOTE.get()],
             What::Glab { .. } => vec![
                 words::GITLAB_NOTE.get(),
@@ -185,7 +250,12 @@ impl SignInView {
     /// The sign-in the dialog would copy: the chosen row, with the host
     /// typed in the field when it is GitLab's. `Err` carries what to tell
     /// the user when the field holds no host.
+    /// # Errors
+    /// Returns the localized validation message when a GitLab host is absent.
     fn chosen_what(&self, cx: &App) -> Result<Option<What>, &'static str> {
+        if !self.loaded {
+            return Ok(None);
+        }
         Ok(match self.what.get(self.chosen) {
             Some(What::Glab { .. }) => {
                 let typed = self.host.read(cx).value();
@@ -275,6 +345,7 @@ impl SignInView {
         cx.notify();
     }
 
+    /// Renders the confirmed sign-ins and expiry details in `window` and `cx`.
     fn what_rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let this = cx.entity().downgrade();
         let rows = self
@@ -282,7 +353,14 @@ impl SignInView {
             .iter()
             .map(|what| choices::Choice {
                 label: Self::what_name(what).into(),
-                detail: SharedString::default(),
+                detail: match what {
+                    What::Kaneo { expires_at, .. } => {
+                        crate::strings::integrations::kaneo::expiry(*expires_at)
+                            .unwrap_or_default()
+                            .into()
+                    }
+                    _ => SharedString::default(),
+                },
                 enabled: true,
             })
             .collect();
@@ -291,7 +369,7 @@ impl SignInView {
                 id: "copy-sign-in-what",
                 focus: &self.what_focus,
                 chosen: Some(self.chosen),
-                locked: self.route.busy,
+                locked: self.route.busy || self.preferred.is_some(),
             },
             rows,
             move |index, _, cx| {
@@ -334,7 +412,9 @@ impl SignInView {
                     .disabled(
                         self.route.busy
                             || self.route.selected.is_none()
-                            || self.file_store.is_none(),
+                            || self.file_store.is_none()
+                            || !self.loaded
+                            || self.what.get(self.chosen).is_none(),
                     )
                     .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
             )
@@ -458,5 +538,38 @@ mod tests {
         assert_eq!(notes.len(), 3);
         assert!(notes[1].contains("expires within hours"));
         assert!(notes[2].contains("GITLAB_TOKEN"));
+    }
+
+    /// A vanished preferred account cannot select another credential; returns nothing.
+    #[test]
+    fn kaneo_copy_missing_account_has_no_fallback() {
+        let preferred = What::Kaneo {
+            account: ensemblr_core::integrations::KaneoAccountId::default(),
+            label: "Alex".into(),
+            expires_at: Some(1_801_000_000_000),
+        };
+        assert_eq!(
+            select_sign_ins(vec![What::Gh, What::Linear], Some(&preferred)),
+            vec![]
+        );
+    }
+
+    /// Selection compares stable account ids and retains current expiry; returns nothing.
+    #[test]
+    fn kaneo_copy_uses_current_identity_and_expiry() {
+        let preferred = What::Kaneo {
+            account: ensemblr_core::integrations::KaneoAccountId::default(),
+            label: "Old name".into(),
+            expires_at: None,
+        };
+        let current = What::Kaneo {
+            account: ensemblr_core::integrations::KaneoAccountId::default(),
+            label: "Alex".into(),
+            expires_at: Some(1_801_000_000_000),
+        };
+        assert_eq!(
+            select_sign_ins(vec![What::Gh, current.clone()], Some(&preferred)),
+            vec![current]
+        );
     }
 }

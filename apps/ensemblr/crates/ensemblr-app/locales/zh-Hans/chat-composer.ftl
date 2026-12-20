@@ -243,3 +243,5 @@ chat-composer-attach-summary = 附加「{ $title }」的会话摘要，保存于
 chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence }：{ $reason }
+
+chat-composer-open-in-kaneo = 在 Kaneo 中打开 { $name }

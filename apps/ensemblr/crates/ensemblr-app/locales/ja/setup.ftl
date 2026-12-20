@@ -266,3 +266,14 @@ setup-fact-host-account-environment = { $host } の { $user }（{ $variable } �
 
 # A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
 setup-fact-git-protocol = Git プロトコル { $protocol }
+
+# Same as English.
+setup-name-kaneo = Kaneo
+setup-passed-kaneo = 接続済み
+setup-word-kaneo-reconnect = 再接続が必要
+setup-word-kaneo-spec-refused = 仕様が拒否されました
+setup-word-kaneo-unreachable = 接続できません
+setup-problem-kaneo-not-connected = Kaneo は任意です。設定 → 連携でアカウントを接続してください。
+setup-problem-kaneo-reconnect = 設定 → 連携で Kaneo アカウントを再接続してください。
+setup-problem-kaneo-spec-refused = この Kaneo インスタンスには必要な API 操作がありません。v2.29.3 以降で対応しています。
+setup-problem-kaneo-unreachable = Kaneo に接続できません。アドレスを確認して再試行してください。

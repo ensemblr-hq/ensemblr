@@ -118,11 +118,17 @@ fn outcome(op: Op, state: &CallState, result: &Value) -> CallState {
     let linear_rejected = matches!(
         op,
         Op::LinearListIssues
+            | Op::KaneoListIssues
             | Op::LinearGetIssue
+            | Op::KaneoGetIssue
             | Op::LinearGetMetadata
+            | Op::KaneoGetMetadata
             | Op::LinearCreateComment
+            | Op::KaneoCreateComment
             | Op::LinearCreateIssue
+            | Op::KaneoCreateIssue
             | Op::LinearUpdateIssue
+            | Op::KaneoUpdateIssue
     ) && matches!(
         field(result, "/status"),
         Some("failed" | "not-connected" | "not-found" | "refused")

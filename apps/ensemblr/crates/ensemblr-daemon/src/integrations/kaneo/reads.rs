@@ -1,0 +1,266 @@
+//! REST identity resolution and neutral row conversion.
+use super::{Arc, Failure, Shared, accounts, cache, call, comments, sync};
+use crate::control::ops::workspace::linear::Issue;
+use ensemblr_core::integrations::{
+    IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, KaneoStates, Person,
+    TrackerAccountRef, TrackerIssue, TrackerKey,
+};
+use ensemblr_kaneo::model::Task;
+use ensemblr_protocol::KaneoAccountInfo;
+
+/// Maps Kaneo `priority` onto the common zero-to-four scale.
+pub(super) fn priority(priority: &str) -> u8 {
+    match priority {
+        "urgent" => 1,
+        "high" => 2,
+        "medium" => 3,
+        "low" => 4,
+        _ => 0,
+    }
+}
+/// Maps a neutral `priority` to Kaneo's REST spelling.
+pub(super) fn priority_name(priority: u8) -> &'static str {
+    match priority {
+        1 => "urgent",
+        2 => "high",
+        3 => "medium",
+        4 => "low",
+        _ => "no-priority",
+    }
+}
+/// Builds a neutral row for `task`, using account `account` and cached `tables`.
+/// # Errors
+/// Returns Internal if the project or organization cannot be resolved.
+pub(super) fn row(
+    account: &KaneoAccountInfo,
+    tables: &cache::Tables,
+    task: &Task,
+) -> Result<TrackerIssue, Failure> {
+    let project = tables
+        .projects
+        .iter()
+        .find(|p| p.id == task.project_id)
+        .ok_or(Failure::Internal)?;
+    let owner = account
+        .organizations
+        .iter()
+        .find(|o| o.id == project.workspace_id)
+        .ok_or(Failure::Internal)?;
+    let column = tables.columns.iter().find(|c| {
+        c.project_id == task.project_id && (c.slug == task.status || c.id == task.status)
+    });
+    let key = format!(
+        "{}-{}",
+        project.slug.to_uppercase(),
+        task.number.unwrap_or_default()
+    );
+    let user = task.user_id.as_ref().map(|id| Person {
+        id: id.clone(),
+        name: tables
+            .users
+            .iter()
+            .find(|u| u.id == *id)
+            .map_or_else(|| id.clone(), |u| u.name.clone()),
+    });
+    Ok(TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: KaneoOrganizationId::new(&owner.id),
+            key: key.clone(),
+        },
+        identifier: key.clone(),
+        title: task.title.clone(),
+        url: format!(
+            "{}/{}/task/{}",
+            account.address,
+            call::segment(&owner.slug),
+            call::segment(&key)
+        ),
+        container: Some(IssueContainer {
+            id: project.id.clone(),
+            key: project.slug.clone(),
+            name: project.name.clone(),
+        }),
+        project_name: Some(project.name.clone()),
+        priority: priority(&task.priority),
+        state: KaneoStates::state(
+            column.map_or(task.status.as_str(), |c| c.slug.as_str()),
+            column.is_some_and(|c| c.is_final),
+        ),
+        state_name: column.map_or_else(|| task.status.clone(), |c| c.name.clone()),
+        assignee: user,
+        owner: Some(IssueOwner {
+            id: owner.id.clone(),
+            name: owner.name.clone(),
+        }),
+        account: Some(TrackerAccountRef::Kaneo(account.id)),
+        takers: Vec::new(),
+        updated_at: task.created_at.clone(),
+    })
+}
+/// Reads `id` through `account` in `shared`, resolving keys with an organization slug.
+/// # Errors
+/// Returns the lookup failure or refuses multiple organization matches.
+pub(super) async fn task(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+) -> Result<Task, Failure> {
+    match call::request(
+        shared,
+        account,
+        "GET",
+        &format!("/task/{}", call::segment(id)),
+        None,
+    )
+    .await
+    {
+        Ok(task) => return Ok(task),
+        Err(error)
+            if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let row = accounts::get(shared, account)?;
+    let mut found = Vec::new();
+    for org in row.organizations {
+        let result = call::request::<Task>(
+            shared,
+            account,
+            "GET",
+            &format!(
+                "/task/by-ticket-id/{}?workspaceSlug={}",
+                call::segment(id),
+                call::segment(&org.slug)
+            ),
+            None,
+        )
+        .await;
+        match result {
+            Ok(task) => found.push(task),
+            Err(error)
+                if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    match found.as_slice() {
+        [task] => Ok(task.clone()),
+        [] => Err(super::problem::shared_failure(
+            ensemblr_protocol::TrackerProblem::NotFound,
+        )),
+        _ => Err(Failure::InvalidRequest {
+            field: "account".into(),
+        }),
+    }
+}
+/// Converts `task` and its neutral `row` to the frozen control DTO.
+pub(super) fn control(
+    task: &Task,
+    row: &TrackerIssue,
+    account: KaneoAccountId,
+    tables: &cache::Tables,
+) -> Issue {
+    let column = tables.columns.iter().find(|c| {
+        c.project_id == task.project_id && (c.id == task.status || c.slug == task.status)
+    });
+    Issue {
+        id: task.id.clone(),
+        identifier: row.identifier.clone(),
+        title: task.title.clone(),
+        team_id: task.project_id.clone(),
+        team_key: row
+            .container
+            .as_ref()
+            .map_or_else(String::new, |p| p.key.clone()),
+        state_id: column.map_or_else(|| task.status.clone(), |c| c.id.clone()),
+        state: Some(
+            serde_json::to_value(row.state)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+        ),
+        assignee_id: task.user_id.clone(),
+        priority: row.priority,
+        url: Some(row.url.clone()),
+        account_id: TrackerAccountRef::Kaneo(account).to_string(),
+        description: task.description.clone(),
+        ..Issue::default()
+    }
+}
+/// Reads `id`'s full detail through `account` in `shared` at `depth`.
+/// # Errors
+/// Returns service or metadata interpretation failures.
+pub(super) async fn detail(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    depth: super::super::tracker::ReadDepth,
+) -> Result<super::super::tracker::IssueDetail, Failure> {
+    let mut task = task(shared, account, id).await?;
+    let mut tables = cache::tables(shared, account)?;
+    if tables.projects.is_empty() {
+        sync::refresh(shared, account, true).await?;
+        tables = cache::tables(shared, account)?;
+    }
+    let comments = if depth == super::super::tracker::ReadDepth::Detail {
+        if task.description_deferred == Some(true) {
+            let description: serde_json::Value = call::request(
+                shared,
+                account,
+                "GET",
+                &format!("/task/{}/description", call::segment(&task.id)),
+                None,
+            )
+            .await?;
+            task.description = description["content"].as_str().map(str::to_owned);
+        }
+        comments::read(shared, account, &task.id).await?
+    } else {
+        Vec::new()
+    };
+    let row = row(&accounts::get(shared, account)?, &tables, &task)?;
+    let control = control(&task, &row, account, &tables);
+    Ok(super::super::tracker::IssueDetail {
+        wire: Some(ensemblr_protocol::IssueDetail {
+            due_date: task.due_date.clone(),
+            issue: row,
+            state_id: control.state_id.clone(),
+            state_name: tables
+                .columns
+                .iter()
+                .find(|c| c.id == control.state_id)
+                .map_or_else(String::new, |c| c.name.clone()),
+            description: task.description.clone(),
+            comments,
+            labels: if depth == super::super::tracker::ReadDepth::Detail {
+                call::request::<Vec<ensemblr_kaneo::model::Label>>(
+                    shared,
+                    account,
+                    "GET",
+                    &format!("/label/task/{}", call::segment(&task.id)),
+                    None,
+                )
+                .await?
+                .into_iter()
+                .map(|l| ensemblr_protocol::NamedChoice {
+                    id: l.id,
+                    name: l.name,
+                })
+                .collect()
+            } else {
+                tables
+                    .issue_labels
+                    .get(&task.id)
+                    .into_iter()
+                    .flatten()
+                    .map(|l| ensemblr_protocol::NamedChoice {
+                        id: l.id.clone(),
+                        name: l.name.clone(),
+                    })
+                    .collect()
+            },
+            comments_incomplete: false,
+            cycle: None,
+            branch_name: None,
+        }),
+        control,
+    })
+}

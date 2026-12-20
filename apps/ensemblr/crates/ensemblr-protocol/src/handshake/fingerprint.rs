@@ -14,7 +14,11 @@ use std::path::{Path, PathBuf};
 use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
-const RECORDED: (u32, u64) = (78, 0x86e2_d7ce_34e4_8c95);
+///
+/// Phase 30 adds Kaneo messages and neutral account selectors at version 79;
+/// legacy Linear messages retain their serialized fields and tags.
+/// Version 83 adds account- and organization-scoped Kaneo link resolution returning opaque ids.
+const RECORDED: (u32, u64) = (84, 0xeb12_e275_8b05_02be);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

@@ -2557,6 +2557,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit",
  "image",
+ "markdown",
  "nucleo-matcher",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -2574,6 +2575,7 @@ dependencies = [
  "tracing-subscriber",
  "tree-sitter",
  "unicode-width",
+ "url",
  "uuid",
  "zbus",
 ]
@@ -2770,6 +2772,7 @@ dependencies = [
  "ensemblr-fleet",
  "ensemblr-harness",
  "ensemblr-infisical",
+ "ensemblr-kaneo",
  "ensemblr-linear",
  "ensemblr-log",
  "ensemblr-media",

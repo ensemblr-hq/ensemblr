@@ -10,6 +10,7 @@ use crate::state::app::AppState;
 /// Issue ENG-1 titled `title`, described as `description`.
 fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
+        due_date: None,
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("org-a"),
@@ -33,6 +34,7 @@ fn detail(title: &str, description: &str) -> IssueDetail {
         state_name: "Todo".to_owned(),
         description: Some(description.to_owned()),
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,

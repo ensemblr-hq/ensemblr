@@ -3,13 +3,13 @@
 # A step's title.
 onboarding-title-welcome = Ensemblr へようこそ
 onboarding-title-harness = エージェントを選択
-onboarding-title-linear = Linear を接続
+onboarding-title-linear = トラッカー
 onboarding-title-ready = 準備完了
 
 # The sentence under a step's title.
 onboarding-line-welcome = 各エージェントは専用のワークスペースで作業します。どのように始めますか？
 onboarding-line-harness = Ensemblr は、すでにお使いのエージェントプログラムを動かします。インストールとサインインが済んだものが 1 つあれば十分です。
-onboarding-line-linear = 任意です。エージェントは担当する課題を読み、進行を更新できます。
+onboarding-line-linear = Linear または Kaneo を接続して課題に取り組めます。後で接続することもできます。
 onboarding-line-ready = 設定状況は次のとおりです。あとから設定でいつでも変更できます。
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -76,7 +76,7 @@ onboarding-not-connected = 未接続
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = エージェント
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = トラッカー
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } の準備ができました。
@@ -91,7 +91,7 @@ onboarding-almost-ready = もうすぐ完了
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = エージェントを 1 つインストールしてサインインするまで、どのエージェントも起動できません。
 onboarding-consequence-pull-requests = gh または glab をインストールしてサインインするまで、プルリクエストとマージリクエストは使えません。
-onboarding-consequence-issues = ワークスペースは Linear の課題にリンクされません。
+onboarding-consequence-issues = ワークスペースは Linear や Kaneo の課題にリンクされません。
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = 開く

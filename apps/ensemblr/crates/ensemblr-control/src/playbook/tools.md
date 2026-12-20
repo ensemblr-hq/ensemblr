@@ -200,3 +200,21 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 
 ## listConciergeProjects
 `/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
+
+## kaneoListIssues
+Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `{tool:kaneo_get_issue}` reads one issue whole; `{tool:kaneo_get_metadata}` has the ids of teams, states, users, projects and labels.
+
+## kaneoGetIssue
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+
+## kaneoGetMetadata
+Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `teams` are numbering projects and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+
+## kaneoCreateComment
+Requires the owning `organization`. Comments on a Kaneo issue (`issueId`) with `commentBody`, at most 8000 characters. Answers `{status, message, commentId?}`. Comment for the whole of the work, not for each part of it.
+
+## kaneoCreateIssue
+Requires the owning `organization`. Files a Kaneo issue in numbering project `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4) and `stateId`. Search with `{tool:kaneo_list_issues}` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `{tool:kaneo_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+## kaneoUpdateIssue
+Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `{tool:kaneo_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.

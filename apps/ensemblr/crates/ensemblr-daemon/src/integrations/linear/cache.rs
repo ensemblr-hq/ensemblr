@@ -258,7 +258,7 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
             id: account.organization.to_string(),
             name: account.organization_name.clone(),
         }),
-        account: Some(account.id),
+        account: Some(account.id.into()),
         takers: Vec::new(),
         updated_at: row.get(11)?,
     })
@@ -335,7 +335,7 @@ pub(super) fn put_metadata(
 }
 
 /// The `linear:<account>` row of `tracker_sources`: when it last answered,
-/// how it last failed (a `LinearProblem` as JSON) and since when.
+/// how it last failed (a `TrackerProblem` as JSON) and since when.
 pub(super) fn source(
     shared: &Shared,
     account: LinearAccountId,

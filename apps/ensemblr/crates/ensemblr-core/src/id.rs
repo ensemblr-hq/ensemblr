@@ -4,6 +4,7 @@
 
 ensemblr_base::id! {
     /// Identifies a Project.
+    #[derive(Default)]
     ProjectId
 }
 
@@ -71,6 +72,7 @@ ensemblr_base::id! {
 ensemblr_base::id! {
     /// Identifies a loopback callback the app's own daemon holds for a
     /// sign-in another Environment runs.
+    #[derive(Default)]
     CallbackId
 }
 

@@ -520,6 +520,7 @@ fn declares(node: &Value, keys: impl IntoIterator<Item = impl AsRef<str>>) {
     }
 }
 
+/// Verifies model fields map to their committed settings blocks; takes no inputs and returns nothing.
 #[test]
 fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
     let schema = schema(SETTINGS);
@@ -531,6 +532,7 @@ fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
             .iter()
             .map(|field| match field.as_str() {
                 "linear_teams" => "linear",
+                "kaneo_projects" => "kaneo",
                 field => field,
             }),
     );
@@ -539,6 +541,7 @@ fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
     declares(block("scripts"), fields(&Scripts::default()));
     declares(block("prompts"), fields(&Prompts::default()));
     declares(block("linear"), ["teams"]);
+    declares(block("kaneo"), ["projects"]);
     declares(
         block("infisical"),
         fields(&Infisical {

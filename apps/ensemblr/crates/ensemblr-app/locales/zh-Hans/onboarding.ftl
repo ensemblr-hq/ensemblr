@@ -4,14 +4,14 @@
 onboarding-title-welcome = 欢迎使用 Ensemblr
 onboarding-title-harness = 选择智能体
 onboarding-title-forge = 连接 Git 托管平台
-onboarding-title-linear = 连接 Linear
+onboarding-title-linear = 跟踪器
 onboarding-title-ready = 准备就绪
 
 # The sentence under a step's title.
 onboarding-line-welcome = 每个智能体都在自己的工作区中运行。你想如何开始？
 onboarding-line-harness = Ensemblr 使用你已有的智能体程序。安装并登录其中一个即可。
 onboarding-line-forge = Ensemblr 使用 git，并配合 GitHub 的 gh 或 GitLab 的 glab，来克隆你的仓库，并从工作区创建拉取请求或合并请求。安装并登录其中一个平台即可。
-onboarding-line-linear = 这一步可跳过。连接后，智能体可以读取并更新自己负责的事项。
+onboarding-line-linear = 连接 Linear 或 Kaneo 以处理议题。你也可以稍后连接。
 onboarding-line-ready = 以下是当前设置。稍后可在设置中更改。
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -82,7 +82,7 @@ onboarding-not-connected = 未连接
 onboarding-summary-harness = 智能体
 onboarding-summary-forge = Git 托管平台
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = 跟踪器
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } 已就绪。
@@ -103,7 +103,7 @@ onboarding-almost-ready = 即将就绪
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = 请先安装并登录至少一个智能体程序，才能启动智能体。
 onboarding-consequence-pull-requests = 安装并登录 gh 或 glab 后，才能使用拉取请求和合并请求。
-onboarding-consequence-issues = 工作区将无法关联 Linear 事项。
+onboarding-consequence-issues = 工作区将无法关联 Linear 或 Kaneo 议题。
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = 打开

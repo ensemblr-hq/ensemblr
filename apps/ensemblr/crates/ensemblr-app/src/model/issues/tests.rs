@@ -68,7 +68,7 @@ fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let mut first = issue("ENG-1", "2026-03-01T00:00:00Z");
     first.container = Some(
         TeamRef {
-            id: ContainerId::new("team-eng"),
+            id: ensemblr_core::integrations::LinearTeamId::new("team-eng"),
             key: "ENG".to_owned(),
         }
         .into(),
@@ -76,7 +76,7 @@ fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let mut second = issue("OPS-1", "2026-04-01T00:00:00Z");
     second.container = Some(
         TeamRef {
-            id: ContainerId::new("team-ops"),
+            id: ensemblr_core::integrations::LinearTeamId::new("team-ops"),
             key: "OPS".to_owned(),
         }
         .into(),
@@ -98,7 +98,10 @@ fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
     let mut row = issue(identifier, "2026-03-01T00:00:00Z");
     row.container = Some(
         TeamRef {
-            id: ContainerId::new(format!("team-{}", key.to_lowercase())),
+            id: ensemblr_core::integrations::LinearTeamId::new(format!(
+                "team-{}",
+                key.to_lowercase()
+            )),
             key: key.to_owned(),
         }
         .into(),
@@ -147,7 +150,7 @@ fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
             },
             containers: ["ENG", "OPS", "QA"]
                 .map(|key| ContainerChoice {
-                    id: ContainerId::new(format!("team-{}", key.to_lowercase())),
+                    id: ContainerId::from(format!("team-{}", key.to_lowercase())),
                     key: key.to_owned(),
                     name: key.to_owned(),
                     states: Vec::new(),
@@ -236,9 +239,11 @@ fn search_hits_from_linear_join_the_list_only_for_the_query_they_answer() {
 }
 
 #[test]
+///
+/// An account from an older daemon has no id and matches no one.
 fn me_is_who_each_linear_account_is_signed_in_as() {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     let account = |viewer_id: &str| LinearAccountInfo {
         capabilities: ensemblr_core::integrations::IssueCapabilities {
@@ -259,14 +264,14 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
         url_key: "acme".to_owned(),
         viewer_id: viewer_id.to_owned(),
         viewer_name: "Ada".to_owned(),
-        state: LinearAccountState::Connected,
+        state: TrackerAccountState::Connected,
     };
     let mut model = IssuesModel::default();
     assert_eq!(model.me(), Vec::new());
     model.info = Some(IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Memory,
         linear_client_id: true,
-        // An account from an older daemon has no id and matches no one.
         linear: vec![account("user-ada"), account("")],
         infisical: Vec::new(),
     });
@@ -278,13 +283,14 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
 #[test]
 fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     use ensemblr_core::integrations::Person;
 
     use super::AssigneeFilter;
     let mut model = IssuesModel {
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
@@ -306,7 +312,7 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
                 url_key: "acme".to_owned(),
                 viewer_id: "user-ada".to_owned(),
                 viewer_name: "Ada".to_owned(),
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
         }),
@@ -454,6 +460,7 @@ fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
     assert_eq!(model.state, Some(StateKey::Named("Backlog".to_owned())));
 }
 
+/// Checks that an open issue remains visible after filters exclude it; takes no inputs.
 #[test]
 fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     use super::OpenIssue;
@@ -472,11 +479,13 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     assert_eq!(model.open_index(), None, "not before its detail arrives");
 
     model.detail = Some(ensemblr_client::integrations::IssueDetail {
+        due_date: None,
         issue: done,
         state_id: "done".to_owned(),
         state_name: "Done".to_owned(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -492,6 +501,7 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
     let mut model = IssuesModel::default();
     assert!(!model.connected());
     model.info = Some(IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Unavailable {
             problem: ensemblr_client::integrations::KeyringProblem::NoKeyring,
         },
@@ -511,11 +521,13 @@ fn open_in(model: &mut IssuesModel, issue: TrackerIssue) {
         identifier: issue.identifier.clone(),
     });
     model.detail = Some(IssueDetail {
+        due_date: None,
         issue,
         state_id: String::new(),
         state_name: String::new(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -607,7 +619,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
         owner: Some("Northstar".to_owned().into()),
         container: Some(
             TeamRef {
-                id: ContainerId::new("northstar-eng"),
+                id: ensemblr_core::integrations::LinearTeamId::new("northstar-eng"),
                 key: "ENG".to_owned(),
             }
             .into(),
@@ -619,7 +631,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
         team_keys(&model),
         ["All teams", "ENG · Acme", "ENG · Northstar"]
     );
-    model.set_team(Some(ContainerId::new("northstar-eng")));
+    model.set_team(Some(ContainerId::from("northstar-eng")));
     assert_eq!(model.team_label(), "ENG · Northstar");
 }
 
@@ -630,10 +642,11 @@ fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
 
 /// The feed's answer with each of `accounts` in the state given.
 fn info_of(
-    accounts: &[(u128, ensemblr_client::integrations::LinearAccountState)],
+    accounts: &[(u128, ensemblr_client::integrations::TrackerAccountState)],
 ) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{IntegrationsInfo, KeyringState, LinearAccountInfo};
     IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Memory,
         linear_client_id: true,
         linear: accounts
@@ -651,7 +664,9 @@ fn info_of(
                     comments: true,
                     assets: true,
                 },
-                id: account_id(*n),
+                id: ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(
+                    *n,
+                )),
                 organization: LinearOrganizationId::new(format!("org-{n}")),
                 organization_name: format!("Org {n}"),
                 url_key: format!("org-{n}"),
@@ -675,7 +690,7 @@ fn row_of(n: u128, identifier: &str) -> TrackerIssue {
 /// A model that holds a row, the detail and the filter of each account,
 /// with the open issue and the organization filter on the account 1.
 fn holding_two_accounts() -> IssuesModel {
-    use ensemblr_client::integrations::{IssueDetail, LinearAccountState::Connected};
+    use ensemblr_client::integrations::{IssueDetail, TrackerAccountState::Connected};
     let mut model = IssuesModel::default();
     model.set_info(info_of(&[(1, Connected), (2, Connected)]));
     model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
@@ -685,11 +700,13 @@ fn holding_two_accounts() -> IssuesModel {
         identifier: "ONE-1".to_owned(),
     });
     model.detail = Some(IssueDetail {
+        due_date: None,
         issue: row_of(1, "ONE-1"),
         state_id: "started".to_owned(),
         state_name: "Started".to_owned(),
         description: None,
         comments: Vec::new(),
+        labels: Vec::new(),
         comments_incomplete: false,
         cycle: None,
         branch_name: None,
@@ -699,7 +716,7 @@ fn holding_two_accounts() -> IssuesModel {
 
 #[test]
 fn an_account_that_signed_out_loses_its_rows_detail_and_filter() {
-    use ensemblr_client::integrations::LinearAccountState::Connected;
+    use ensemblr_client::integrations::TrackerAccountState::Connected;
     let mut model = holding_two_accounts();
     assert_eq!(model.issues.len(), 2);
 
@@ -724,7 +741,7 @@ fn an_account_that_signed_out_loses_its_rows_detail_and_filter() {
 
 #[test]
 fn an_account_that_must_sign_in_again_loses_its_rows_and_detail_but_keeps_its_filter() {
-    use ensemblr_client::integrations::LinearAccountState::{Connected, ReconnectRequired};
+    use ensemblr_client::integrations::TrackerAccountState::{Connected, ReconnectRequired};
     let mut model = holding_two_accounts();
 
     model.set_info(info_of(&[(1, ReconnectRequired), (2, Connected)]));
@@ -758,23 +775,24 @@ fn two_accounts(
     ensemblr_core::integrations::IssueAccountId,
 ) {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
 
     let held = |n: u128, capabilities| LinearAccountInfo {
         capabilities,
-        id: ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n)),
+        id: ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n)),
         organization: LinearOrganizationId::new(format!("org-{n}")),
         organization_name: format!("Org {n}"),
         url_key: format!("org-{n}"),
         viewer_id: String::new(),
         viewer_name: String::new(),
-        state: LinearAccountState::Connected,
+        state: TrackerAccountState::Connected,
     };
     let (a, b) = (held(1, first), held(2, second));
     let ids = (a.id, b.id);
     let model = IssuesModel {
         info: Some(IntegrationsInfo {
+            kaneo: Vec::new(),
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![a, b],
@@ -782,7 +800,7 @@ fn two_accounts(
         }),
         ..IssuesModel::default()
     };
-    (model, ids.0, ids.1)
+    (model, ids.0.into(), ids.1.into())
 }
 
 /// Every capability on.
@@ -891,4 +909,36 @@ fn an_account_that_cannot_search_or_filter_by_assignee_leaves_those_unapplied() 
     model.assignee = AssigneeFilter::Me;
     assert_eq!(model.shown().len(), 1, "neither control is there to clear");
     assert_eq!(model.search_text(), "");
+}
+
+/// Verifies a selected Kaneo URL highlights only its organization when issue keys collide.
+#[test]
+fn kaneo_open_selection_preserves_organization() {
+    let first = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("acme"),
+            key: "APP-30".into(),
+        },
+        url: "https://kaneo.example/acme/task/APP-30".into(),
+        account: Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(
+            ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(30)),
+        )),
+        ..issue("APP-30", "x")
+    };
+    let second = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("beta"),
+            key: "APP-30".into(),
+        },
+        url: "https://kaneo.example/beta/task/APP-30".into(),
+        ..first.clone()
+    };
+    for (selected, other) in [(&first, &second), (&second, &first)] {
+        let open = super::OpenIssue {
+            account: selected.account,
+            identifier: selected.url.clone(),
+        };
+        assert!(open.is(selected));
+        assert!(!open.is(other));
+    }
 }

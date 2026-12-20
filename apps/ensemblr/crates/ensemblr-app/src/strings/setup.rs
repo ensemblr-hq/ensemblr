@@ -21,6 +21,7 @@ use crate::strings::{msg, tr, tr_with};
 /// A check's name; the forge CLI checks name their forge.
 pub(crate) fn name(id: CheckId) -> String {
     match id {
+        CheckId::Kaneo => tr("setup-name-kaneo").to_owned(),
         CheckId::Config => tr("setup-name-config").to_owned(),
         CheckId::Store => tr("setup-name-store").to_owned(),
         CheckId::Root => tr("setup-name-root").to_owned(),
@@ -83,6 +84,9 @@ pub(crate) fn stand_in_state(state: &CheckState) -> &'static str {
 /// and the wizard.
 pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
+        CheckProblem::KaneoReconnect => tr("setup-word-kaneo-reconnect"),
+        CheckProblem::KaneoSpecRefused => tr("setup-word-kaneo-spec-refused"),
+        CheckProblem::KaneoUnreachable { .. } => tr("setup-word-kaneo-unreachable"),
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),
@@ -99,7 +103,9 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::GhSignedOut | CheckProblem::GlabSignedOut { .. } => {
             tr("setup-word-not-signed-in")
         }
-        CheckProblem::LinearNotConnected => tr("setup-word-not-connected"),
+        CheckProblem::KaneoNotConnected | CheckProblem::LinearNotConnected => {
+            tr("setup-word-not-connected")
+        }
         CheckProblem::LinearReconnect { .. } => tr("setup-word-linear-reconnect"),
         CheckProblem::TimedOut => tr("setup-word-timed-out"),
         CheckProblem::Exited { .. } => tr("setup-word-exited"),
@@ -145,6 +151,7 @@ pub(crate) const NEWER: Msg = msg("setup-newer");
 /// What a check that passed found, when it says nothing else.
 pub(crate) fn passed(id: CheckId) -> String {
     match id {
+        CheckId::Kaneo => tr("setup-passed-kaneo").to_owned(),
         CheckId::Config => tr("setup-passed-config").to_owned(),
         CheckId::Store => tr("setup-passed-store").to_owned(),
         CheckId::Root => tr("setup-passed-root").to_owned(),
@@ -169,7 +176,9 @@ pub(crate) fn passed(id: CheckId) -> String {
 /// What a pending check waits for.
 pub(crate) fn pending(id: CheckId) -> &'static str {
     match id {
-        CheckId::Shell | CheckId::Keyring | CheckId::Linear => tr("setup-pending-later"),
+        CheckId::Shell | CheckId::Keyring | CheckId::Linear | CheckId::Kaneo => {
+            tr("setup-pending-later")
+        }
         _ => tr("setup-pending-not-checked"),
     }
 }
@@ -259,6 +268,10 @@ fn forge_problem(problem: &CheckProblem) -> Option<String> {
 /// is not one of these.
 fn service_problem(problem: &CheckProblem) -> Option<String> {
     Some(match problem {
+        CheckProblem::KaneoNotConnected => tr("setup-problem-kaneo-not-connected").to_owned(),
+        CheckProblem::KaneoReconnect => tr("setup-problem-kaneo-reconnect").to_owned(),
+        CheckProblem::KaneoSpecRefused => tr("setup-problem-kaneo-spec-refused").to_owned(),
+        CheckProblem::KaneoUnreachable { .. } => tr("setup-problem-kaneo-unreachable").to_owned(),
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(
@@ -687,5 +700,25 @@ mod forge_tests {
             fact(&accounts),
             "sam on gitlab.com · git.acme.dev, from GITLAB_TOKEN"
         );
+    }
+}
+
+#[cfg(test)]
+mod kaneo_tests {
+    use super::*;
+    /// Verifies kaneo warning explains optional connect; takes no inputs and returns nothing.
+    #[test]
+    fn kaneo_warning_explains_optional_connect() {
+        assert!(problem(&CheckProblem::KaneoNotConnected).contains("optional"));
+    }
+    /// Verifies kaneo reconnect names the recovery; takes no inputs and returns nothing.
+    #[test]
+    fn kaneo_reconnect_names_the_recovery() {
+        assert!(problem(&CheckProblem::KaneoReconnect).contains("Reconnect"));
+    }
+    /// Verifies kaneo spec refusal names supported floor; takes no inputs and returns nothing.
+    #[test]
+    fn kaneo_spec_refusal_names_supported_floor() {
+        assert!(problem(&CheckProblem::KaneoSpecRefused).contains("v2.29.3"));
     }
 }

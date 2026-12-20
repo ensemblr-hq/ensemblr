@@ -1,6 +1,6 @@
 //! Linear accounts in Settings → Integrations.
 
-use ensemblr_client::integrations::LinearAccountState;
+use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -100,7 +100,7 @@ pub(crate) fn section(
 #[derive(Clone, Copy)]
 struct AccountRow<'a> {
     id: LinearAccountId,
-    state: LinearAccountState,
+    state: TrackerAccountState,
     organization: &'a str,
     viewer: &'a str,
     armed: Option<LinearAccountId>,
@@ -121,11 +121,11 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         blocked,
         signing_in,
     } = row_data;
-    let reconnect = state == LinearAccountState::ReconnectRequired;
+    let reconnect = state == TrackerAccountState::ReconnectRequired;
     let blocked = blocked.filter(|_| reconnect);
     let action = app.clone();
     let name = organization.to_owned();
-    let label = if state == LinearAccountState::ReconnectRequired {
+    let label = if state == TrackerAccountState::ReconnectRequired {
         words::RECONNECT
     } else if armed == Some(id) {
         words::CONFIRM_DISCONNECT
@@ -133,8 +133,8 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         words::DISCONNECT
     };
     let state_label = match state {
-        LinearAccountState::Connected => words::CONNECTED,
-        LinearAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
+        TrackerAccountState::Connected => words::CONNECTED,
+        TrackerAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
     };
     row(
         organization.to_owned(),
@@ -180,7 +180,7 @@ fn connect_row(
     let connected = model.info.as_ref().is_some_and(|info| {
         info.linear
             .iter()
-            .any(|account| account.state == LinearAccountState::Connected)
+            .any(|account| account.state == TrackerAccountState::Connected)
     });
     let reconnect = linear
         .reconnect_organization

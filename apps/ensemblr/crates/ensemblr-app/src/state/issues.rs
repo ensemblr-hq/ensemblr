@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch,
-    LinearAccountInfo, LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch, IssueScope,
+    LinearAccountInfo,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
@@ -26,6 +26,7 @@ use crate::strings::integrations;
 /// How long typing pauses before Linear is asked.
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
+/// Applies `patch` for `account` to `linear`’s visible detail while the request runs.
 fn apply_optimistic_edit(linear: &mut IssuesModel, account: IssueAccountId, patch: &IssuePatch) {
     let assignee = match patch.assignee.as_ref() {
         Some(ensemblr_client::integrations::Assignee::Nobody) => Some(None),
@@ -127,7 +128,7 @@ impl AppState {
     }
 
     /// Picks the issue window and reloads it.
-    pub(crate) fn set_issues_scope(&mut self, scope: LinearScope, cx: &mut Context<'_, Self>) {
+    pub(crate) fn set_issues_scope(&mut self, scope: IssueScope, cx: &mut Context<'_, Self>) {
         self.issues.filter.scope = scope;
         self.refresh_issues(cx);
     }
@@ -145,6 +146,10 @@ impl AppState {
 
     /// The selected Workspace's issue, resolved to this Machine's Linear
     /// account where possible.
+    ///
+    /// No connected account for this organization: an unqualified
+    /// lookup would search another one, and one to sign in again
+    /// to is refused, so open the web page.
     pub(crate) fn linked_issue(&self, cx: &App) -> Option<LinkedIssue> {
         use ensemblr_core::{Source, Tracker};
 
@@ -164,6 +169,11 @@ impl AppState {
             return None;
         };
         match tracker {
+            Tracker::Kaneo(issue) => Some(LinkedIssue::Web {
+                label: issue.key.clone(),
+                url: url.clone(),
+                title: title.clone(),
+            }),
             Tracker::Linear(issue) => {
                 let account = self.issues.info.as_ref().and_then(|info| {
                     info.linear
@@ -171,13 +181,10 @@ impl AppState {
                         .find(|account| {
                             account.organization == issue.organization
                                 && account.state
-                                    == ensemblr_client::integrations::LinearAccountState::Connected
+                                    == ensemblr_client::integrations::TrackerAccountState::Connected
                         })
                         .map(|account| account.id)
                 });
-                // No connected account for this organization: an unqualified
-                // lookup would search another one, and one to sign in again
-                // to is refused, so open the web page.
                 let Some(account) = account else {
                     return Some(LinkedIssue::Web {
                         label: issue.identifier.clone(),
@@ -186,7 +193,7 @@ impl AppState {
                     });
                 };
                 Some(LinkedIssue::Linear {
-                    account: Some(account),
+                    account: Some(account.into()),
                     identifier: issue.identifier.clone(),
                     title: title.clone(),
                 })
@@ -242,8 +249,6 @@ impl AppState {
                             }
                             IntegrationFeed::Info(info) => {
                                 app.issues.set_info(info);
-                                // A new or removed Machine Identity may fix
-                                // them; the next launch says again if not.
                                 app.secrets_notices.clear();
                             }
                             IntegrationFeed::Notice { workspace, notice } => {
@@ -279,6 +284,9 @@ impl AppState {
     /// Reads the list for the filters, and each organization's choices;
     /// `force` syncs from Linear past the daemon's caches and resets the
     /// organization's choices already requested. `cx` applies the answers.
+    ///
+    /// The team filter lists every team of every organization.
+    /// What was searched for follows the filters it is narrowed by.
     fn read_issues(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         if force {
             self.issues.metadata_asked.clear();
@@ -322,17 +330,24 @@ impl AppState {
             });
         })
         .detach();
-        // The team filter lists every team of every organization.
         let accounts: Vec<_> = self
             .issues
             .info
             .iter()
-            .flat_map(|info| info.linear.iter().map(|account| account.id))
+            .flat_map(|info| {
+                info.linear
+                    .iter()
+                    .map(|account| IssueAccountId::from(account.id))
+                    .chain(
+                        info.kaneo
+                            .iter()
+                            .map(|account| IssueAccountId::from(account.id)),
+                    )
+            })
             .collect();
         for account in accounts {
             self.load_issue_metadata(account, force, cx);
         }
-        // What was searched for follows the filters it is narrowed by.
         if !self.issues.search.is_empty() {
             self.search_issues(Duration::ZERO, cx);
         }
@@ -364,8 +379,6 @@ impl AppState {
         self.issues.search_request = self.issues.search_request.wrapping_add(1);
         let request = self.issues.search_request;
         let query = self.issues.search.clone();
-        // The search this one supersedes won't answer: until this one starts,
-        // nothing is searching.
         self.issues.searching = false;
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
@@ -396,7 +409,6 @@ impl AppState {
                 match answer {
                     Ok(list) => app.issues.set_found(&query, list.issues),
                     Err(error) => {
-                        // The loaded rows still match; only Linear's reach is lost.
                         tracing::warn!(%error, "Linear's search could not be read");
                         app.issues.searching = false;
                     }
@@ -428,7 +440,7 @@ impl AppState {
         let request = self.issues.detail_request;
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_issue(account, &identifier).await }
+            async move { read_issue(&client, account, &identifier).await }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -442,20 +454,18 @@ impl AppState {
                         app.issues.open = None;
                     }
                     Ok(detail) => {
-                        // Its account is known now, if the ask didn't know it.
                         app.issues.open = Some(OpenIssue {
                             account: detail.issue.account,
-                            identifier: detail.issue.identifier.clone(),
+                            identifier: OpenIssue::reference(&detail.issue),
                         });
                         app.issues.detail = Some(detail.clone());
                         app.load_issue_assets(&detail, request, true, cx);
                         app.load_issue_metadata_of(&detail, cx);
                     }
                     Err(error) => {
-                        // The list highlights the issue the pane still shows.
                         app.issues.open = app.issues.detail.as_ref().map(|detail| OpenIssue {
                             account: detail.issue.account,
-                            identifier: detail.issue.identifier.clone(),
+                            identifier: OpenIssue::reference(&detail.issue),
                         });
                         app.issues.failure = Some(failures::of(&error).clone());
                     }
@@ -562,7 +572,6 @@ impl AppState {
                     Ok(metadata) => app.issues.set_metadata(account, metadata),
                     Err(error) => {
                         tracing::warn!(%error, "Linear's editor choices could not be read");
-                        // The next read of the list asks again.
                         app.issues.metadata_asked.remove(&account);
                     }
                 }
@@ -574,7 +583,6 @@ impl AppState {
 
     /// Closes the open issue, so a narrow window shows the list again.
     pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
-        // A late answer for the closed issue must not reopen it.
         self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.detail = None;
         self.issues.open = None;
@@ -618,10 +626,11 @@ impl AppState {
         ) else {
             return;
         };
-        let TrackerKey::Linear { issue, .. } = &detail.issue.key else {
-            return;
+        let issue = match &detail.issue.key {
+            TrackerKey::Linear { issue, .. } => issue.clone(),
+            TrackerKey::Kaneo { .. } => LinearIssueId::new(&detail.issue.url),
+            TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => return,
         };
-        let issue = issue.clone();
         let previous = detail;
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
         let request = self.issues.edit_request;
@@ -629,7 +638,20 @@ impl AppState {
         apply_optimistic_edit(&mut self.issues, account, &patch);
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_update_issue(account, issue, patch).await }
+            async move {
+                let issue =
+                    if let ensemblr_core::integrations::TrackerAccountRef::Kaneo(id) = account {
+                        LinearIssueId::new(
+                            client
+                                .resolve_kaneo_link(id, issue.to_string())
+                                .await?
+                                .as_str(),
+                        )
+                    } else {
+                        issue
+                    };
+                client.linear_update_issue(account, issue, patch).await
+            }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -705,7 +727,6 @@ impl AppState {
                 self.secrets_notices.insert(key, text);
             }
         } else {
-            // The keyring's own row in Settings shows the weaker store.
             tracing::info!(%notice, "a Secrets notice for no Workspace");
         }
     }
@@ -726,6 +747,7 @@ impl AppState {
     }
 }
 
+/// Returns unique image URLs from `detail`’s description and comments.
 fn asset_urls(detail: &IssueDetail) -> Vec<String> {
     let texts = detail
         .description
@@ -739,18 +761,70 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
         .collect()
 }
 
+/// Returns image URLs discovered in `text`; the daemon authorizes their origins.
 fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split_whitespace().filter_map(|word| {
-        let at = word.find("https://uploads.linear.app")?;
-        let (_, url) = word.split_at_checked(at)?;
-        Some(
-            url.trim_end_matches([')', ']', '}', '>', ',', '.', '\'', '"'])
-                .to_owned(),
-        )
-    })
+    use markdown::mdast::Node;
+    let root = match markdown::to_mdast(text, &markdown::ParseOptions::gfm()) {
+        Ok(root) => root,
+        Err(error) => {
+            tracing::warn!(%error, "issue Markdown image targets could not be read");
+            return Vec::new().into_iter();
+        }
+    };
+    let mut pending = vec![&root];
+    let mut nodes = Vec::new();
+    while let Some(node) = pending.pop() {
+        nodes.push(node);
+        pending.extend(node.children().into_iter().flatten().rev());
+    }
+    nodes
+        .iter()
+        .filter_map(|node| {
+            let target = match node {
+                Node::Image(image) => Some(image.url.as_str()),
+                Node::ImageReference(image) => nodes.iter().find_map(|node| match node {
+                    Node::Definition(definition)
+                        if definition
+                            .identifier
+                            .eq_ignore_ascii_case(&image.identifier) =>
+                    {
+                        Some(definition.url.as_str())
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            }?;
+            url::Url::parse(target)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+                .map(|_| target.to_owned())
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 mod refresh;
+
+/// Reads `reference` through `account` with `client`, resolving Kaneo links before detail lookup.
+/// # Errors
+/// Returns connection, scoped resolution or detail failures.
+async fn read_issue(
+    client: &Client,
+    account: Option<IssueAccountId>,
+    reference: &str,
+) -> Result<IssueDetail, ClientError> {
+    let opaque = match account {
+        Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(id))
+            if reference.starts_with("http") =>
+        {
+            Some(client.resolve_kaneo_link(id, reference.to_owned()).await?)
+        }
+        _ => None,
+    };
+    client
+        .linear_issue(account, opaque.as_ref().map_or(reference, |id| id.as_str()))
+        .await
+}
 
 #[cfg(test)]
 mod notice_tests;
@@ -763,24 +837,37 @@ mod save_tests;
 mod tests {
     use super::asset_urls_in;
 
+    /// Verifies image discovery accepts both trackers’ authenticated origins.
     #[test]
-    fn only_linear_upload_urls_are_picked_from_markdown() {
+    fn tracker_image_urls_are_picked_from_markdown() {
         assert_eq!(
             asset_urls_in(
                 "![graph](https://uploads.linear.app/example/graph.png) \
-                 [elsewhere](https://example.com/a.png)"
+                 ![Kaneo](https://kaneo.example/api/asset/id)"
             )
             .collect::<Vec<_>>(),
-            ["https://uploads.linear.app/example/graph.png"]
+            [
+                "https://uploads.linear.app/example/graph.png",
+                "https://kaneo.example/api/asset/id"
+            ]
         );
         assert_eq!(
-            asset_urls_in("<img src=\"https://uploads.linear.app/example/two.png\">")
-                .collect::<Vec<_>>(),
-            ["https://uploads.linear.app/example/two.png"]
+            asset_urls_in("[link](https://example.test/a) https://example.test/b <img src=\"https://example.test/c\"> `![code](https://example.test/d)`").collect::<Vec<_>>(),
+            [] as [&str; 0]
+        );
+        assert_eq!(
+            asset_urls_in(
+                "![image][pic]
+
+[pic]: https://kaneo.example/api/asset/ref"
+            )
+            .collect::<Vec<_>>(),
+            ["https://kaneo.example/api/asset/ref"]
         );
     }
 }
 
+/// Replaces `account`’s organization record in `model` when integrations are loaded.
 pub(super) fn upsert_account(model: &mut IssuesModel, account: LinearAccountInfo) {
     let Some(info) = &mut model.info else {
         return;

@@ -7,6 +7,7 @@
 
 mod infisical;
 mod issues;
+mod kaneo;
 mod linear;
 mod secrets;
 
@@ -20,6 +21,11 @@ pub(crate) enum IntegrationsCommand {
     Linear {
         #[command(subcommand)]
         command: linear::LinearCommand,
+    },
+    /// Kaneo accounts connected with API keys.
+    Kaneo {
+        #[command(subcommand)]
+        command: kaneo::KaneoCommand,
     },
     /// Infisical Machine Identities: add, check, remove, list projects.
     Infisical {
@@ -35,9 +41,12 @@ pub(crate) enum IntegrationsCommand {
     Issues(issues::IssuesArgs),
 }
 
-/// Runs `command` against the daemon at `target` and returns any error.
+/// Runs `command` against the daemon at `target`, returning its output status.
+/// # Errors
+/// Returns input, connection, daemon or output failures.
 pub(crate) async fn run(target: &Target, command: IntegrationsCommand) -> Result<(), CliError> {
     match command {
+        IntegrationsCommand::Kaneo { command } => kaneo::run(target, command).await,
         IntegrationsCommand::Linear { command } => linear::run(target, command).await,
         IntegrationsCommand::Infisical { command } => {
             infisical::run(&target.connect().await?, command).await

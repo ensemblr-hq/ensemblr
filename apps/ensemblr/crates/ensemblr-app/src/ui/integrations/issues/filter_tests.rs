@@ -1,7 +1,7 @@
 //! The Issues view's account filter and the controls an account's
 //! capabilities hide, drawn in a test window.
 
-use ensemblr_client::integrations::LinearAccountState;
+use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::{IssueAccountId, IssueCapabilities};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -31,7 +31,7 @@ fn model(
     let mut model = fixture(editing);
     if let Some(info) = model.info.as_mut() {
         for (index, account) in info.linear.iter_mut().enumerate() {
-            account.state = LinearAccountState::Connected;
+            account.state = TrackerAccountState::Connected;
             edit(index, &mut account.capabilities);
         }
     }
@@ -45,7 +45,7 @@ fn model(
         .as_ref()
         .map(|info| (info.linear[0].id, info.linear[1].id))
         .expect("the fixture holds two accounts");
-    (model, ids.0, ids.1)
+    (model, ids.0.into(), ids.1.into())
 }
 
 /// Opens an Issues view over `model` in a test window.
@@ -291,4 +291,16 @@ fn the_properties_row_goes_when_no_picker_is_left(cx: &mut TestAppContext) {
     });
     let (_app, _layout, window) = open(cx, lacking, None);
     assert!(!shows(window, "linear-properties"));
+}
+
+/// Narrowing to Kaneo retains its issue and hides unsupported controls.
+#[gpui::test]
+fn kaneo_account_narrows_the_issue_list(cx: &mut TestAppContext) {
+    let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
+    let (app, _layout, cx) = open(cx, model, None);
+    click(cx, SECOND_SEGMENT);
+    assert_eq!(listed(&app, cx), vec!["APP-30"]);
+    assert!(!app.read_with(cx, |app, _| {
+        app.issues().offers_in_view(|caps| caps.label_filter)
+    }));
 }

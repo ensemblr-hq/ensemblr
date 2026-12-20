@@ -22,6 +22,8 @@ pub(crate) struct Double {
     pub(crate) accounts: Vec<Account>,
     /// Whether issue reads simulate an unavailable provider.
     pub(crate) issue_failure: bool,
+    /// Whether accounts represent Kaneo organizations.
+    pub(crate) kaneo: bool,
     /// What was written: `(op, account, issue or team)`.
     pub(crate) writes: Mutex<Vec<(String, String, String)>>,
 }
@@ -72,6 +74,9 @@ impl Double {
         }
     }
 
+    /// Finds `account` in this double and returns its record.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn of(&self, account: &str) -> Result<&Account, Trouble> {
         self.accounts
             .iter()
@@ -79,12 +84,16 @@ impl Double {
             .ok_or(Trouble::NotConnected)
     }
 
+    /// Records `op`, `account` and `what` in this double’s write history.
     fn wrote(&self, op: &str, account: &str, what: &str) {
         lock(&self.writes).push((op.to_owned(), account.to_owned(), what.to_owned()));
     }
 }
 
 impl Double {
+    /// Returns issues for `account` matching optional `query` and `team`.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn issues_of(
         &self,
         account: &str,
@@ -101,6 +110,9 @@ impl Double {
             .collect())
     }
 
+    /// Returns the issue matching `issue` in `account`, if present.
+    /// # Errors
+    /// Returns `NotConnected` for an unknown account.
     fn issue_of(&self, account: &str, issue: &str) -> Result<Option<Issue>, Trouble> {
         Ok(self
             .of(account)?
@@ -110,6 +122,9 @@ impl Double {
             .cloned())
     }
 
+    /// Applies `change` to `issue` in `account` and returns its copy.
+    /// # Errors
+    /// Returns `NotConnected` or `NotFound` for missing records.
     fn updated(&self, account: &str, issue: &str, change: &Change) -> Result<Issue, Trouble> {
         self.wrote("update", account, issue);
         let mut updated = self.issue_of(account, issue)?.ok_or(Trouble::NotFound)?;
@@ -170,13 +185,20 @@ use ensemblr_core::integrations::{IssueOwner, Person, TrackerAccountRef};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IssueComment as LinearComment, LinearAccountState, LinearScope,
-    SourceFreshness,
+    Failure, IntegrationsFailure, IssueComment as LinearComment, IssueScope, SourceFreshness,
+    TrackerAccountState,
 };
 
 impl Double {
     /// Maps the zero-based account `index` to a stable test-only reference.
-    fn reference(index: usize) -> TrackerAccountRef {
+    fn reference(&self, index: usize) -> TrackerAccountRef {
+        if self.kaneo {
+            return TrackerAccountRef::Kaneo(
+                format!("00000000-0000-0000-0000-{:012x}", index + 1)
+                    .parse()
+                    .unwrap(),
+            );
+        }
         TrackerAccountRef::Linear(
             format!("00000000-0000-0000-0000-{:012x}", index + 1)
                 .parse()
@@ -191,7 +213,7 @@ impl Double {
         self.accounts
             .iter()
             .enumerate()
-            .find(|(i, _)| Self::reference(*i) == account)
+            .find(|(i, _)| self.reference(*i) == account)
             .map(|(_, a)| a.id.as_str())
             .ok_or(Trouble::NotConnected)
     }
@@ -204,7 +226,7 @@ impl TrackerAccounts for Double {
             .iter()
             .enumerate()
             .map(|(i, a)| AccountInfo {
-                account: Self::reference(i),
+                account: self.reference(i),
                 local_id: a.id.clone(),
                 owner: IssueOwner {
                     id: a.id.clone(),
@@ -214,7 +236,7 @@ impl TrackerAccounts for Double {
                     id: a.metadata.viewer.clone().unwrap_or_default(),
                     name: String::new(),
                 },
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
                 capabilities: tracker::TrackerRegistry.capabilities(),
             })
             .collect()
@@ -234,7 +256,7 @@ impl TrackerAccounts for Double {
     fn refresh<'a>(
         &'a self,
         _shared: &'a Arc<Shared>,
-        _scope: LinearScope,
+        _scope: IssueScope,
         _force: bool,
     ) -> tracker::Answer<'a, Vec<SourceFreshness>> {
         Box::pin(ready(Vec::new()))

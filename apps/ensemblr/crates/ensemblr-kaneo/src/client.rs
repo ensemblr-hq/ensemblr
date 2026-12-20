@@ -226,9 +226,9 @@ pub async fn get_bytes(
 ) -> Result<Answer<Vec<u8>>, KaneoError> {
     request_body(endpoints, Some(credential), "GET", path, None).await
 }
-/// Validates each error envelope before mapping its HTTP status, discarding untrusted text.
+/// Maps known authentication, absence and pacing statuses independently of untrusted response text.
 /// # Errors
-/// Returns `Malformed` for unreadable envelopes, otherwise the typed service failure.
+/// Returns the typed service failure, or Malformed for an unknown status with an unreadable envelope.
 fn check_status(
     status: u16,
     retry_after: Option<Duration>,
@@ -237,7 +237,10 @@ fn check_status(
     if (200..=299).contains(&status) {
         return Ok(());
     }
-    let _envelope: ApiError = serde_json::from_slice(bytes).map_err(|_| KaneoError::Malformed)?;
+    if !matches!(status, 401 | 404 | 429) {
+        let _envelope: ApiError =
+            serde_json::from_slice(bytes).map_err(|_| KaneoError::Malformed)?;
+    }
     Err(match status {
         401 => KaneoError::Unauthorized,
         404 => KaneoError::NotFound,
@@ -262,7 +265,12 @@ mod envelope_tests {
             ] {
                 assert_eq!(
                     check_status(status, None, malformed),
-                    Err(KaneoError::Malformed)
+                    Err(match status {
+                        401 => KaneoError::Unauthorized,
+                        404 => KaneoError::NotFound,
+                        429 => KaneoError::RateLimited { retry_after: None },
+                        _ => KaneoError::Malformed,
+                    })
                 );
             }
         }

@@ -76,8 +76,8 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 25 | The apps update themselves, and Ensemblr 0.2 updates into Ensemblr | TSC-407 | In Review | ADR 0218–0224. Built and reviewed. The Linux and macOS signoffs, the PR and the draft release are next. Folds in TSC-333. |
 | 27 | The forge seam, and pull request status without the wait | to be created | Todo | ADR 0239–0241; work package 1, alone |
 | 28 | GitLab, at parity with GitHub | to be created | Todo | ADR 0242; work packages 2–5 in parallel after 27 |
-| 29 | The Tracker seam, and the Issues view | PS-422 | Todo | ADR 0248; Linear moves onto the seam with no change in behaviour, the Linear view becomes the Issues view; three packages in order |
-| 30 | Kaneo, at parity with Linear | PS-423 | Todo | ADR 0248, 0249; waits for 29; a live check first, then `ensemblr-kaneo` and the seam's Kaneo side, then four packages in parallel |
+| 29 | The Tracker seam, and the Issues view | PS-422 | In Review | ADR 0248, 0250; built: Linear runs on `TrackerAccounts`, the Linear view is the Issues view with an account filter; protocol 77 and 78 |
+| 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0248–0250; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 84, `EVENT_FORMAT` 4, migration 23; hands-on test and signoffs open |
 
 ## Blockers
 
@@ -113,6 +113,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-12-21 · Phases 29 and 30 · built on `psoldunov/kaneo-integration-plan`: the seam and the Issues view, then `ensemblr-oauth`, `ensemblr-kaneo`, the daemon's Kaneo side, agent tools and the app. The live check against `kaneo.almostalways.dev` passed (read-only). Gates were nextest per changed crate, clippy and fmt; the code council ran two rounds and its round 2 blockers were fixed without a third review. `just signoff`, `just linux-signoff` and the hands-on test are open.
 
 - 2026-12-11 · Phases 27 and 28 (plan) · mapped the GitHub integration file by file and `glab`'s equivalents; wrote phase 27 (forge seam, the login shell's forge variables, faster pull request status) and phase 28 (GitLab through `glab`), ADRs 0239 to 0242, the glossary's Forges section and the user's decisions in `ASSUMPTIONS.md`; docs only, no build run
 

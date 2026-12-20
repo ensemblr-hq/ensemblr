@@ -141,6 +141,52 @@ fn prompt(identifier: &str, title: &str) -> String {
     }
 }
 
+/// Resolves `issue` through `account` in `shared` for repository `project` and explicit `claims`.
+/// # Errors
+/// Returns lookup failures or `IssueNotTaken` when the repository does not claim its project.
+pub(crate) async fn kaneo_source(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    claims: &[String],
+    account: ensemblr_core::integrations::KaneoAccountId,
+    issue: &ensemblr_core::integrations::KaneoIssueId,
+) -> Result<LinkedSource, Failure> {
+    use crate::integrations::tracker::ReadDepth;
+    use ensemblr_core::integrations::{KaneoIssueRef, KaneoProjectId, TrackerKey};
+    let detail = TrackerRegistry::account(account.into())
+        .issue(
+            shared,
+            Some(account.into()),
+            issue.as_str(),
+            ReadDepth::Lookup,
+        )
+        .await?;
+    let row = detail.wire.ok_or(Failure::Internal)?.issue;
+    let container = row.container.ok_or(Failure::Internal)?;
+    if !crate::integrations::kaneo::claimed(shared, project, claims, &container.id, &container.key)
+    {
+        return Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken {
+            project,
+        }));
+    }
+    let TrackerKey::Kaneo { organization, key } = row.key else {
+        return Err(Failure::Internal);
+    };
+    Ok(LinkedSource {
+        prompt: format!("{} {}", row.identifier, row.title),
+        source: Source::Issue {
+            title: row.title,
+            url: row.url,
+            tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+                organization,
+                issue: ensemblr_core::integrations::KaneoIssueId::new(detail.control.id),
+                key,
+                project: KaneoProjectId::new(container.id),
+            })),
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

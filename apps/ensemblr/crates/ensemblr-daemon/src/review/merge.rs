@@ -84,7 +84,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
-        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
+        Tracker::Kaneo(_) | Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }
@@ -162,7 +162,7 @@ impl Merges {
     }
 
     /// Returns the close-out port selected by `issue`'s tracker from this registry.
-    fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
+    pub(crate) fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
         use crate::integrations::tracker::TrackerRegistry;
         #[cfg(test)]
         if let Some((github, linear)) = lock(&self.doubles).clone() {

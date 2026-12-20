@@ -105,3 +105,83 @@ fn a_container_preserves_its_name_and_legacy_teams_default_it() {
         named
     );
 }
+
+/// Verifies kaneo and linear account selectors keep distinct wire forms; takes no inputs and returns nothing.
+#[test]
+fn kaneo_and_linear_account_selectors_keep_distinct_wire_forms() {
+    use super::{KaneoAccountId, TrackerAccountRef};
+    let id = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
+    let linear: TrackerAccountRef = serde_json::from_str(&format!("\"{id}\"")).unwrap();
+    assert!(matches!(linear, TrackerAccountRef::Linear(_)));
+    assert_eq!(serde_json::to_string(&linear).unwrap(), format!("\"{id}\""));
+    let kaneo = TrackerAccountRef::Kaneo(id.parse::<KaneoAccountId>().unwrap());
+    let tagged = format!(r#"{{"tracker":"kaneo","account":"{id}"}}"#);
+    assert_eq!(serde_json::to_string(&kaneo).unwrap(), tagged);
+    assert_eq!(
+        serde_json::from_str::<TrackerAccountRef>(&tagged).unwrap(),
+        kaneo
+    );
+}
+
+/// Verifies kaneo domain variants round trip; takes no inputs and returns nothing.
+#[test]
+fn kaneo_domain_variants_round_trip() {
+    use super::{KaneoIssueId, KaneoIssueRef, KaneoOrganizationId, KaneoProjectId};
+    let issue = KaneoIssueRef {
+        organization: KaneoOrganizationId::new("org"),
+        issue: KaneoIssueId::new("issue"),
+        key: "KAN-12".into(),
+        project: KaneoProjectId::new("project"),
+    };
+    round_trip(&Tracker::Kaneo(Box::new(issue)));
+    round_trip(&TrackerKey::Kaneo {
+        organization: KaneoOrganizationId::new("org"),
+        key: "KAN-12".into(),
+    });
+    round_trip(&super::IssueSource::Kaneo);
+    round_trip(&crate::attachment::AttachmentKind::KaneoIssue);
+    round_trip(&crate::setup::CheckId::Kaneo);
+    round_trip(&crate::setup::CheckProblem::KaneoNotConnected);
+    round_trip(&crate::setup::CheckProblem::KaneoUnreachable {
+        project: "KAN".into(),
+    });
+}
+
+/// Encodes and decodes `value`, asserting that the public serde contract preserves it.
+fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug + PartialEq>(
+    value: &T,
+) {
+    let encoded = serde_json::to_string(value).unwrap();
+    assert_eq!(&serde_json::from_str::<T>(&encoded).unwrap(), value);
+}
+
+/// Verifies kaneo projects are read and the schema recognizes the block; takes no inputs and returns nothing.
+#[test]
+fn kaneo_projects_are_read_and_the_schema_recognizes_the_block() {
+    let parsed = crate::settings::parse("[kaneo]\nprojects = ['kan', 'project-uuid']\n");
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.settings.kaneo_projects, ["kan", "project-uuid"]);
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../schemas/settings.schema.json")).unwrap();
+    assert_eq!(
+        schema["properties"]["kaneo"]["properties"]["projects"]["type"],
+        "array"
+    );
+}
+
+/// Verifies kaneo claims match keys case insensitively and ids exactly; takes no inputs and returns nothing.
+#[test]
+fn kaneo_claims_match_keys_case_insensitively_and_ids_exactly() {
+    let team = super::KaneoProjectRef {
+        id: super::KaneoProjectId::new("project-id"),
+        key: "KAN".into(),
+    };
+    assert!(team_claims(&["kan".into()], &team));
+    assert!(team_claims(&["project-id".into()], &team));
+    assert!(!team_claims(&["PROJECT-ID".into()], &team));
+    let claims = ["kan".into()];
+    assert_eq!(
+        takers([(project(1), Some(&claims[..])), (project(2), None)], &team),
+        [project(1), project(2)]
+    );
+}

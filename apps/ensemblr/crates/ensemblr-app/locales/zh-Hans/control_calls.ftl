@@ -561,3 +561,22 @@ control-calls-group-concierge = Concierge
 
 # A settings group the Control layer accepts, as the timeline names it.
 control-calls-group-experimental = 实验性
+
+control-calls-kaneo-list-issues-pending = 正在列出 Kaneo 事项
+control-calls-kaneo-list-issues-done = 已列出 Kaneo 事项
+control-calls-kaneo-list-issues-attempt = 列出 Kaneo 事项
+control-calls-kaneo-get-issue-pending = 正在读取 Kaneo 事项
+control-calls-kaneo-get-issue-done = 已读取 Kaneo 事项
+control-calls-kaneo-get-issue-attempt = 读取 Kaneo 事项
+control-calls-kaneo-get-metadata-pending = 正在读取 Kaneo 设置
+control-calls-kaneo-get-metadata-done = 已读取 Kaneo 设置
+control-calls-kaneo-get-metadata-attempt = 读取 Kaneo 设置
+control-calls-kaneo-create-comment-pending = 正在 Kaneo 事项中发表评论
+control-calls-kaneo-create-comment-done = 已在 Kaneo 事项中发表评论
+control-calls-kaneo-create-comment-attempt = 在 Kaneo 事项中发表评论
+control-calls-kaneo-create-issue-pending = 正在创建 Kaneo 事项
+control-calls-kaneo-create-issue-done = 已创建 Kaneo 事项
+control-calls-kaneo-create-issue-attempt = 创建 Kaneo 事项
+control-calls-kaneo-update-issue-pending = 正在更新 Kaneo 事项
+control-calls-kaneo-update-issue-done = 已更新 Kaneo 事项
+control-calls-kaneo-update-issue-attempt = 更新 Kaneo 事项

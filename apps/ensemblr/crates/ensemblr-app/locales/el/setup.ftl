@@ -256,3 +256,14 @@ setup-owner-you = { $login } (εσείς)
 
 # A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
 setup-fact-git-protocol = Πρωτόκολλο Git { $protocol }
+
+# Same as English.
+setup-name-kaneo = Kaneo
+setup-passed-kaneo = Συνδεδεμένο
+setup-word-kaneo-reconnect = Απαιτείται επανασύνδεση
+setup-word-kaneo-spec-refused = Η προδιαγραφή απορρίφθηκε
+setup-word-kaneo-unreachable = Μη προσβάσιμο
+setup-problem-kaneo-not-connected = Το Kaneo είναι προαιρετικό. Συνδέστε λογαριασμό στις Ρυθμίσεις → Ενσωματώσεις.
+setup-problem-kaneo-reconnect = Συνδέστε ξανά τον λογαριασμό Kaneo στις Ρυθμίσεις → Ενσωματώσεις.
+setup-problem-kaneo-spec-refused = Αυτή η εγκατάσταση Kaneo δεν παρέχει τις απαιτούμενες λειτουργίες API. Υποστηρίζονται από v2.29.3.
+setup-problem-kaneo-unreachable = Δεν είναι δυνατή η πρόσβαση στο Kaneo. Ελέγξτε τη διεύθυνση και δοκιμάστε ξανά.

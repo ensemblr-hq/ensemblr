@@ -25,6 +25,7 @@ pub(crate) mod fake_daemon;
 pub(crate) mod fleet;
 pub(crate) mod folders;
 pub(crate) mod issues;
+mod kaneo;
 pub(crate) mod language;
 pub(crate) mod layout;
 pub(crate) mod linear;

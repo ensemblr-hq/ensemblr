@@ -126,7 +126,7 @@ impl OnboardingView {
             Step::Welcome => welcome::body(&entity, onboarding, cx),
             Step::Harness => harness::body(onboarding, cx),
             Step::Forge => forge::body(&entity, onboarding, cx),
-            Step::Linear => linear::body(onboarding, cx),
+            Step::Trackers => linear::body(onboarding, cx),
             Step::Ready => ready::body(onboarding, cx),
         }
     }

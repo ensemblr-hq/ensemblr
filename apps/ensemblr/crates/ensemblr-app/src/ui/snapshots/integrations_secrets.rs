@@ -129,6 +129,7 @@ fn fixture(origin: LinkOrigin) -> Fixture {
     let first = account_id(1);
     let second = account_id(2);
     let info = IntegrationsInfo {
+        kaneo: Vec::new(),
         keyring: KeyringState::Unavailable {
             problem: KeyringProblem::NoKeyring,
         },

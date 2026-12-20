@@ -103,14 +103,12 @@ const fn command(id: IntegrationsCommand, places: &'static [(MenuPlace, u8)]) ->
 /// app menu's group 2 beside the Account's, the issues' in File's group 1,
 /// and the Workspace's own in its menu's group 2.
 pub(crate) const COMMANDS: &[Command] = &[
-    // ⌘⇧L (Ctrl+Shift+L): L for Linear; no other table uses it.
     Command {
         id: CommandId::Integrations(IntegrationsCommand::ShowLinear),
         places: &[(MenuPlace::View, 12)],
         keys: Keys::Global("secondary-shift-l"),
         scope: Scope::Window,
     },
-    // ⌘F (Ctrl+F) in the Issues view: a binding, in no menu; its box handles it.
     Command {
         id: CommandId::Integrations(IntegrationsCommand::FindIssues),
         places: &[],

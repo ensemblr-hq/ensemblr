@@ -86,7 +86,10 @@ fn answer(path: PathBuf) -> Response {
 
 /// Writes `bytes` to `path`, readable by the user alone, whole or not at
 /// all.
-fn keep(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+///
+/// # Errors
+/// Returns filesystem errors if the private atomic write fails.
+pub(crate) fn keep(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -138,7 +141,7 @@ fn fill(directory: &OwnedFd, name: &str, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Removes the least recently used images past [`BUDGET`], never `kept`.
-fn evict(folder: &Path, kept: &Path) {
+pub(crate) fn evict(folder: &Path, kept: &Path) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };

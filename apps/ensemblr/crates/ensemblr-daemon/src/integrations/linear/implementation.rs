@@ -12,8 +12,8 @@ use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsResponse, IssueComment, LinearFilter, LinearScope, Response,
-    SourceFreshness,
+    Failure, IntegrationsResponse, IssueComment, IssueScope, Response, SourceFreshness,
+    TrackerFilter,
 };
 use std::sync::Arc;
 
@@ -55,7 +55,7 @@ impl TrackerAccounts for Implementation {
     fn refresh<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
-        scope: LinearScope,
+        scope: IssueScope,
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>> {
         Box::pin(async move {
@@ -100,7 +100,7 @@ impl TrackerAccounts for Implementation {
             if depth == ReadDepth::Lookup
                 && let Some(account) = account
             {
-                let account = linear_id(account);
+                let account = linear_id(account)?;
                 let found = super::reads::lookup(shared, account, id)
                     .await
                     .map_err(|problem| {
@@ -115,7 +115,8 @@ impl TrackerAccounts for Implementation {
                     control: super::port::issue(shared, &account.to_string(), &found, None),
                 });
             }
-            let (row, found) = super::reads::resolve(shared, account.map(linear_id), id).await?;
+            let (row, found) =
+                super::reads::resolve(shared, account.map(linear_id).transpose()?, id).await?;
             let names = super::cache::metadata(shared, row.id).map(|(tables, _)| tables);
             Ok(IssueDetail {
                 wire: Some(super::reads::detail(shared, &row, &found)),
@@ -137,13 +138,13 @@ impl TrackerAccounts for Implementation {
             let response = super::reads::search(
                 shared,
                 term,
-                filter.account.map(linear_id),
+                filter.account.map(linear_id).transpose()?,
                 filter
                     .container
                     .as_ref()
                     .map(ensemblr_core::integrations::LinearTeamId::new)
                     .as_ref(),
-                filter.scope == LinearScope::Started,
+                filter.scope == IssueScope::Started,
             )
             .await?;
             merged(response)
@@ -157,11 +158,12 @@ impl TrackerAccounts for Implementation {
         force: bool,
     ) -> Answer<'a, Result<IssueMetadata, Failure>> {
         Box::pin(async move {
-            match super::reads::metadata(shared, linear_id(account), force).await? {
+            let id = linear_id(account)?;
+            match super::reads::metadata(shared, linear_id(account)?, force).await? {
                 Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }) => {
-                    let tables = super::reads::tables(shared, linear_id(account))
+                    let tables = super::reads::tables(shared, linear_id(account)?)
                         .await
-                        .map_err(|problem| problem.failure(linear_id(account), ""))?;
+                        .map_err(|problem| problem.failure(id, ""))?;
                     Ok(IssueMetadata {
                         wire: Some(metadata),
                         control: super::port::metadata(&tables),
@@ -179,7 +181,7 @@ impl TrackerAccounts for Implementation {
         id: &'a str,
     ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
         Box::pin(async move {
-            let (row, found) = super::reads::resolve(shared, Some(linear_id(account)), id).await?;
+            let (row, found) = super::reads::resolve(shared, Some(linear_id(account)?), id).await?;
             Ok(super::reads::detail(shared, &row, &found).comments)
         })
     }
@@ -191,7 +193,7 @@ impl TrackerAccounts for Implementation {
         url: &'a str,
     ) -> Answer<'a, Result<std::path::PathBuf, Failure>> {
         Box::pin(async move {
-            match super::assets::fetch(shared, linear_id(account), url).await? {
+            match super::assets::fetch(shared, linear_id(account)?, url).await? {
                 Response::Integrations(IntegrationsResponse::AssetFile { path }) => Ok(path),
                 _ => Err(Failure::Unsupported),
             }
@@ -206,7 +208,15 @@ impl TrackerAccounts for Implementation {
         body: &'a str,
     ) -> Answer<'a, Result<String, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon::comment(shared, &linear_id(account).to_string(), id, body).await
+            super::port::Daemon::comment(
+                shared,
+                &linear_id(account)
+                    .map_err(|_| Trouble::NotConnected)?
+                    .to_string(),
+                id,
+                body,
+            )
+            .await
         })
     }
     /// Creates `new` through `account` in `shared`; returns the issue or a typed refusal.
@@ -217,7 +227,14 @@ impl TrackerAccounts for Implementation {
         new: &'a NewIssue,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon::create(shared, &linear_id(account).to_string(), new).await
+            super::port::Daemon::create(
+                shared,
+                &linear_id(account)
+                    .map_err(|_| Trouble::NotConnected)?
+                    .to_string(),
+                new,
+            )
+            .await
         })
     }
     /// Applies `change` to `id` through `account` in `shared`; returns the issue or a typed refusal.
@@ -229,7 +246,15 @@ impl TrackerAccounts for Implementation {
         change: &'a Change,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon::update(shared, &linear_id(account).to_string(), id, change).await
+            super::port::Daemon::update(
+                shared,
+                &linear_id(account)
+                    .map_err(|_| Trouble::NotConnected)?
+                    .to_string(),
+                id,
+                change,
+            )
+            .await
         })
     }
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
@@ -271,19 +296,23 @@ impl TrackerAccounts for Implementation {
 }
 
 /// Returns the Linear id held by the local `account` reference.
-fn linear_id(account: TrackerAccountRef) -> ensemblr_core::integrations::LinearAccountId {
-    let TrackerAccountRef::Linear(id) = account;
-    id
+///
+/// # Errors
+/// Returns Unsupported for a Kaneo account.
+fn linear_id(
+    account: TrackerAccountRef,
+) -> Result<ensemblr_core::integrations::LinearAccountId, Failure> {
+    match account {
+        TrackerAccountRef::Linear(id) => Ok(id),
+        TrackerAccountRef::Kaneo(_) => Err(Failure::Unsupported),
+    }
 }
 
 /// Converts the neutral `filter` into Linear's existing cache selection.
-fn linear_filter(filter: &IssueFilter) -> LinearFilter {
-    LinearFilter {
-        account: filter.account.map(linear_id),
-        team: filter
-            .container
-            .as_ref()
-            .map(ensemblr_core::integrations::LinearTeamId::new),
+fn linear_filter(filter: &IssueFilter) -> TrackerFilter {
+    TrackerFilter {
+        account: filter.account,
+        team: filter.container.clone(),
         scope: filter.scope,
     }
 }
@@ -314,10 +343,10 @@ async fn control_list(
     refresh: bool,
 ) -> Result<Merged, Failure> {
     let mut rows = Vec::new();
-    let accounts = filter.account.map_or_else(
-        || super::port::Daemon::accounts(shared),
-        |id| vec![linear_id(id).to_string()],
-    );
+    let accounts = match filter.account {
+        None => super::port::Daemon::accounts(shared),
+        Some(id) => vec![linear_id(id)?.to_string()],
+    };
     for id in accounts {
         rows.extend(
             super::port::Daemon::issues(shared, &id, query, filter.container.as_deref(), refresh)

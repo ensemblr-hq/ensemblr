@@ -6,6 +6,20 @@
 	"type": "object",
 	"additionalProperties": false,
 	"properties": {
+		"kaneo": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"projects": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					},
+					"description": "Kaneo project keys (case insensitive) or exact ids; unset takes every reachable project."
+				}
+			}
+		},
 		"environment_variables": {
 			"type": "object",
 			"description": "Variables for this repository's agent sessions, scripts and terminals. They win over your own variables. Names must be valid POSIX identifiers. The file is committed and Ensemblr doesn't check it for secrets, so keep them out: add them in the Project's settings or link an Infisical project.",

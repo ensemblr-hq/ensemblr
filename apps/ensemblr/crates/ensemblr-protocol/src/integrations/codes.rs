@@ -7,7 +7,8 @@ use std::path::PathBuf;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    EnvNameProblem, InfisicalAccountId, LinearAccountId, LinearOrganizationId, SignInId,
+    EnvNameProblem, InfisicalAccountId, KaneoOrganizationId, LinearAccountId, LinearOrganizationId,
+    SignInId,
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize as _;
@@ -18,6 +19,13 @@ use super::info::{AccountFailure, KeyringProblem};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum IntegrationsFailure {
+    /// A tracker refusal through the shared account seam.
+    #[error("tracker: {tracker:?}")]
+    Tracker {
+        /// The shared failure code.
+        #[serde(default = "super::info::unreachable_problem")]
+        tracker: super::info::TrackerProblem,
+    },
     /// No store will take a secret until the user accepts the weaker file
     /// store.
     #[error("no keyring answers ({keyring:?}), so the secret wasn't stored")]
@@ -181,6 +189,70 @@ pub enum IntegrationsFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "notice", rename_all = "snake_case")]
 pub enum IntegrationsNotice {
+    /// The instance address is invalid.
+    #[error("Kaneo: AddressInvalid")]
+    KaneoAddressInvalid,
+    /// Required REST operations are absent.
+    #[error("Kaneo lacks {missing:?}; supported since {floor}")]
+    KaneoSpecRefused {
+        /// Missing method/path pairs.
+        #[serde(default)]
+        missing: Vec<String>,
+        /// First supported release.
+        #[serde(default)]
+        floor: String,
+    },
+    /// The credential was refused.
+    #[error("Kaneo: Unauthorized")]
+    KaneoUnauthorized,
+    /// The instance cannot be reached.
+    #[error("Kaneo: Unreachable")]
+    KaneoUnreachable,
+    /// The instance request budget is exhausted.
+    #[error("Kaneo: RateLimited")]
+    KaneoRateLimited,
+    /// The browser sign-in timed out.
+    #[error("Kaneo: SignInTimedOut")]
+    KaneoSignInTimedOut,
+    /// The browser sign-in was refused.
+    #[error("Kaneo: SignInDenied")]
+    KaneoSignInDenied,
+    /// The browser sign-in was canceled.
+    #[error("Kaneo: SignInCanceled")]
+    KaneoSignInCanceled,
+    /// No loopback callback port could be bound.
+    #[error("Kaneo: PortsBusy")]
+    KaneoPortsBusy,
+    /// The asset address is outside the instance.
+    #[error("Kaneo: AssetHostRefused")]
+    KaneoAssetHostRefused,
+    /// Some accounts were left out of the result.
+    #[error("Kaneo: Narrowed")]
+    KaneoNarrowed {
+        /// Accounts left out of the result.
+        #[serde(default)]
+        failures: Vec<AccountFailure>,
+    },
+    /// A linked issue could not be moved.
+    #[error("Kaneo: CloseOutSkipped")]
+    KaneoCloseOutSkipped {
+        /// Organization whose linked issue could not be moved.
+        #[serde(default)]
+        organization: KaneoOrganizationId,
+    },
+    /// A repository key matches more than one Kaneo project.
+    #[error("Kaneo: ProjectKeyAmbiguous")]
+    KaneoProjectKeyAmbiguous {
+        /// Repository whose claim is ambiguous.
+        #[serde(default)]
+        project: ProjectId,
+        /// The ambiguous key.
+        #[serde(default)]
+        key: String,
+    },
+    /// The sync paused until the next refresh.
+    #[error("Kaneo: SyncPaused")]
+    KaneoSyncPaused,
     /// A merged Linear read left accounts out.
     #[error("some Linear accounts couldn't be read")]
     LinearNarrowed {
@@ -230,7 +302,7 @@ pub enum IntegrationsNotice {
 /// A secret's value on its one way down, from the app to the daemon:
 /// written once, never answered back. Its `Debug` hides it; it is wiped
 /// when dropped.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SecretValue(String);
 
