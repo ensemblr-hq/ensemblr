@@ -3,13 +3,15 @@
 //! each one's folder is. The pure rules are `ensemblr_core::worktree`'s;
 //! this module runs git and records the events.
 //!
-//! - `cut`: `git worktree add` from the root's HEAD, the copied files, the
-//!   setup script, the `Cut` record.
+//! - `cut`: `git worktree add` from the root's HEAD, the child's `.context`
+//!   link to the root's, the copied files, the setup script, the `Cut`
+//!   record.
 //! - `merge`: the five steps of ADR 0205 under the Workspace's lock.
 //! - `discard`: the snapshot under a ref, then the same teardown.
 //! - `watch`: each live child's `ahead`, `behind` and `dirty`.
 //! - `recover`: at start, finishes what a crash left half done.
 
+mod context_link;
 mod cut;
 mod discard;
 mod merge;

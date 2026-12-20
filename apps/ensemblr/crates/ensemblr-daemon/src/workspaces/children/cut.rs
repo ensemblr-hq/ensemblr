@@ -11,7 +11,7 @@ use ensemblr_core::worktree::{WorktreeEvent, WorktreeName, child_branch, child_s
 use ensemblr_core::{BranchName, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Failure, StartTerminal, TerminalFailure, WorktreeSummary};
 
-use super::{Cut, folder_of, teardown};
+use super::{Cut, context_link, folder_of, teardown};
 use crate::git::{cli, read};
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
@@ -67,8 +67,11 @@ pub(super) async fn cut(
         teardown::remove(shared, gone(&root, &folder, &branch), true).await;
     }
     added?;
-    if let Err(error) = create::write_context_ignore(&folder) {
-        tracing::warn!(%error, "couldn't keep .context/ out of git");
+    if let Err(error) = context_link::link(&root.folder, &folder) {
+        tracing::warn!(%error, "couldn't link a Child worktree's .context/ to the root's");
+        if let Err(error) = create::write_context_ignore(&folder) {
+            tracing::warn!(%error, "couldn't keep .context/ out of git");
+        }
     }
     copy_in(shared, &root, &folder).await;
     let root_uncommitted = uncommitted(&root.folder).await;

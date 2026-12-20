@@ -54,8 +54,9 @@ pub(super) async fn stop_terminals(
     crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
 }
 
-/// Keeps what a child that ends may hold, before its folder goes: its
-/// `.context/` moves to the root's `.context/worktrees/<slug>/`, and uncommitted
+/// Keeps what a child that ends may hold, before its folder goes: a
+/// `.context/` of its own, one cut before ADR 0249 made it a link to the
+/// root's, moves to the root's `.context/worktrees/<slug>/`, and uncommitted
 /// or untracked files, or commits a detached HEAD holds, are committed under
 /// `refs/ensemblr/worktrees/<id>`. Answers `false` when either failed: the
 /// caller then leaves the folder and branch in place.
@@ -226,6 +227,7 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
     let config = &shared.config;
     let git_lock = shared.state.project_lock(gone.project);
     let _held = git_lock.lock().await;
+    unlink_context(gone.folder);
     if workspaces::is_worktree(gone.folder)
         && let Err(failure) = cli::worktree_remove(config, gone.root, gone.folder).await
     {
@@ -241,6 +243,19 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
         && let Err(failure) = cli::branch_delete(config, gone.root, branch).await
     {
         tracing::warn!(%failure, %branch, "couldn't delete a Child worktree's branch");
+    }
+}
+
+/// Drops the child's `.context` link to the root's (ADR 0249) before
+/// anything removes the folder, so nothing that does can reach the root's
+/// `.context/` through it. Only the link goes; a real directory there is
+/// [`move_context`]'s.
+fn unlink_context(folder: &Path) {
+    let link = folder.join(".context");
+    if std::fs::symlink_metadata(&link).is_ok_and(|meta| meta.is_symlink())
+        && let Err(error) = std::fs::remove_file(&link)
+    {
+        tracing::warn!(%error, link = %link.display(), "couldn't unlink a Child worktree's .context");
     }
 }
 

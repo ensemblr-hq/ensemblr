@@ -241,7 +241,7 @@ A Workspace on another Environment opens over SSH in Visual Studio Code, Visual 
 
 ## Child worktrees
 
-A Workspace can also hold Child worktrees: extra worktrees cut from the root worktree's HEAD for one stream of agent work, which merge back into the root worktree's branch. They are mostly used by orchestrating agents. See [Orchestration](orchestration.md).
+A Workspace can also hold Child worktrees: extra worktrees cut from the root worktree's HEAD for one stream of agent work, which merge back into the root worktree's branch. They are mostly used by orchestrating agents. A child's `.context/` is a link to the Workspace's `.context/`, so its scratch files are the root's, at the root's path. See [Orchestration](orchestration.md).
 
 ## See also
 
