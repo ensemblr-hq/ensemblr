@@ -106,7 +106,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
   - Merge back, discard and archive hold their locks through the slow folder delete. Measure with the bench, then rename to a trash folder and delete outside the lock.
   - A writer admitted just before a child's teardown (a terminal start, a queued job) can still write after its last snapshot. It needs an "ending" child state checked where writers are admitted.
   - Merge back says the child is gone even when teardown kept its folder.
-- Phase 21, left by its Builders: a child's Changes refreshes on turns and root ref moves, not on a hand edit in the child. The child header's five actions have no overflow menu at the narrowest Agents width. `getSessionBrief` has no worktree block. The `design-taste-frontend` pass was replaced by the GPUI Kit design guides, because the skill builds web pages.
+- Child worktrees, left on 2026-12-20 (ADR 0248): Go to File searches the root even while All files shows a child; it needs a file index per child. A child's pictures and mirrored Markdown images resolve against the root when the daemon is remote.
+- Phase 21, left by its Builders: a child's Changes and its All files refresh on turns and root ref moves, not on a hand edit in the child. The child header's five actions have no overflow menu at the narrowest Agents width. `getSessionBrief` has no worktree block. The `design-taste-frontend` pass was replaced by the GPUI Kit design guides, because the skill builds web pages.
 
 ## Log
 

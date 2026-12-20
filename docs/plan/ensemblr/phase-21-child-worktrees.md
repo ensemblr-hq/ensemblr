@@ -21,6 +21,11 @@ The user's, on 2026-11-23:
 
 The rest are in ADR 0205 and 0206, and logged in `ASSUMPTIONS.md`.
 
+The user's, on 2026-12-20, after using it:
+
+5. All files and Changes share one worktree picker. It shows on both tabs while the Workspace has a live child and is labelled Root or the child's name. All files lists and opens the picked worktree's files, read-only for a child (ADR 0248).
+6. A child's `.context` is a link to the root's `.context/`, made at the cut. Every agent of the Workspace writes one folder, and nothing moves when the child ends (ADR 0249, which amends 0207).
+
 ## Work
 
 The parts run in this order. Each ends with `just check` green for both apps.
@@ -67,4 +72,5 @@ Squash merges, keeping a child after it merges, grandchildren, review comments a
 
 - An Orchestrator can cut two children with `start_conversation`, wait for both, merge both back and open one pull request, with the user watching each agent's worktree in the Agents panel.
 - `just check` passes for both apps, on Linux and macOS (`just signoff`, `just mac-signoff`), and `just bench` passes.
+- For decisions 5 and 6: the `files-worktree-picker` scene renders, and a file a child's agent writes in `.context/` shows in the root's `.context/` while the child works.
 - The sub-issue is In Review with what was done, the bench numbers, the snapshot paths and the assumptions made.
