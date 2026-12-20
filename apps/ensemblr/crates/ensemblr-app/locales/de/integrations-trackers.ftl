@@ -80,7 +80,7 @@ integrations-trackers-priority-low = Niedrig
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Keine Priorität
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Noch keine Issues. Verbinden Sie Linear in den Einstellungen oder fügen Sie ein GitHub- oder GitLab-Repository hinzu.
+integrations-trackers-no-trackers = Noch keine Issues. Verbinden Sie in den Einstellungen ein Linear- oder Kaneo-Konto oder fügen Sie ein GitHub- oder GitLab-Repository hinzu.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }

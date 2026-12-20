@@ -86,7 +86,7 @@ integrations-trackers-priority-low = Низкий
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Без приоритета
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Задач пока нет. Подключите Linear в настройках или добавьте репозиторий GitHub или GitLab.
+integrations-trackers-no-trackers = Пока нет обращений. Подключите аккаунт Linear или Kaneo в настройках либо добавьте репозиторий GitHub или GitLab.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
