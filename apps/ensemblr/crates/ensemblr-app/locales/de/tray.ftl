@@ -49,3 +49,6 @@ tray-stop-all-ok = Stoppen und beenden
 tray-agent-update = Ein Agent hat ein Update.
 # A desktop notification's default action, as a server that shows actions labels it.
 tray-notification-open = Öffnen
+
+# What a notification says when an agent left the user a message no Concierge could take.
+tray-needs-you-notification = Ein Agent hat Ihnen eine Nachricht hinterlassen

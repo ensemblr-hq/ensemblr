@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = 要対応：質問
 sidebar-mark-name-needs-password = 要対応：パスワード
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = 要対応：プランのレビュー
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = 要対応：エージェントからのメッセージ
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = 完了（未読）
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.

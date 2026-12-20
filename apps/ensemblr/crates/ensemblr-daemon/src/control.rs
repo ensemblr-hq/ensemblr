@@ -23,6 +23,7 @@ mod dispatch;
 mod feed;
 pub(crate) mod launch;
 pub(crate) mod ledger;
+pub(crate) mod notifications;
 pub(crate) mod ops;
 mod server;
 
@@ -50,6 +51,8 @@ pub(crate) struct Control {
     pub(crate) conversations: ops::conversation::Conversations,
     /// The Concierge Bridge's control file and mailbox (phase 13).
     pub(crate) bridge: bridge::Bridge,
+    /// Serializes persistence, replay registration and notification broadcasts.
+    pub(crate) notifications: std::sync::Mutex<()>,
 }
 
 /// Brings `workspace`'s Dock terminal `terminal` to the front in every app
@@ -73,6 +76,7 @@ pub(crate) fn confirming(shared: &Shared, session: SessionId) -> bool {
 /// The parts' failures; `unsupported` for `subscribe` here.
 pub(crate) fn handle(shared: &Arc<Shared>, request: &ControlRequest) -> Result<Response, Failure> {
     match *request {
+        ControlRequest::ClearConciergeNotification { ref id } => notifications::clear(shared, id),
         ControlRequest::Status => Ok(server::status(shared)),
         ControlRequest::AnswerConfirmation {
             confirmation,
@@ -95,7 +99,7 @@ pub(crate) fn subscribe(
     local: bool,
 ) -> Result<Response, Failure> {
     match request {
-        ControlRequest::Subscribe => Ok(feed::subscribe(shared, subscriber, local)),
+        ControlRequest::Subscribe => feed::subscribe(shared, subscriber, local),
         _ => Err(Failure::Unsupported),
     }
 }

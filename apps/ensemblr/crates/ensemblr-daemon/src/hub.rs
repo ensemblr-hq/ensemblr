@@ -108,6 +108,8 @@ struct Facts {
     watch: WatchState,
     /// Its agents, folded from its Sessions.
     activity: Activity,
+    /// The newest unread Concierge fallback message.
+    notification: Option<String>,
     /// Its pull request's pill (phase 10).
     pr: Option<PrPill>,
     /// Its pull request's number.
@@ -385,6 +387,16 @@ impl Hub {
             .get(&workspace)
             .map(|facts| facts.activity.clone())
             .unwrap_or_default()
+    }
+
+    /// Replaces `workspace`'s unread notification message and republishes its Activity.
+    /// `None` clears the notification mark; the output is a scheduled summary update.
+    pub(crate) fn put_notification(&self, workspace: WorkspaceId, message: Option<String>) {
+        self.change(|state| {
+            state.workspaces.entry(workspace).or_default().notification = message;
+            state.refold(workspace);
+            state.workspace_changed(workspace, true);
+        });
     }
 
     /// Every Harness, as the daemon last probed it.

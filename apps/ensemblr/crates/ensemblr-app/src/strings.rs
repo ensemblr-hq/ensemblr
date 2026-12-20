@@ -32,6 +32,7 @@ pub(crate) mod forge;
 pub(crate) mod integrations;
 pub(crate) mod moving;
 pub(crate) mod notices;
+pub(crate) mod notifications;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
@@ -92,6 +93,7 @@ ensemblr_lang::catalogue!(
         "integrations-trackers",
         "moving",
         "notices",
+        "notifications",
         "onboarding",
         "open_in",
         "palette",

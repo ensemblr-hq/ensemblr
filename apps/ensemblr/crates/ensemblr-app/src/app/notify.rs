@@ -30,7 +30,7 @@ use gpui::{App, Global};
 use super::Ensemblr;
 #[cfg(target_os = "macos")]
 use super::show_main;
-use crate::command::OpenWorkspaceById;
+use crate::command::{OpenNotification, OpenWorkspaceById};
 use crate::model::View;
 use crate::model::chat::TabKey;
 use crate::model::tray as tray_model;
@@ -80,6 +80,10 @@ pub(super) fn start(io: &Io, cx: &mut App) {
     #[cfg(target_os = "macos")]
     let (notifier, mut clicks) = Notifier::start(io, cx);
     cx.global_mut::<Ensemblr>().notifier = Some(notifier);
+    cx.on_action(|action: &OpenNotification, cx| {
+        let id = action.id.clone();
+        cx.defer(move |cx| open_notification(&id, cx));
+    });
     #[cfg(target_os = "linux")]
     cx.spawn(async move |cx| {
         while let Some(opens) = clicks.recv().await {
@@ -99,6 +103,22 @@ pub(super) fn start(io: &Io, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Opens notification `id`: asks the daemon to clear it, then shows its sender's Workspace and
+/// Session tab. One cleared in the meantime opens nothing.
+fn open_notification(id: &crate::model::notifications::NotificationId, cx: &mut App) {
+    let app = cx.global::<Ensemblr>().app.clone();
+    let target = app.update(cx, |app, cx| app.open_notification(id, cx));
+    if let Some(target) = target {
+        open(
+            Opens {
+                workspace: target.workspace,
+                session: target.session,
+            },
+            cx,
+        );
+    }
 }
 
 /// Opens `opens`: its Session's tab first, so the Workspace shows it.

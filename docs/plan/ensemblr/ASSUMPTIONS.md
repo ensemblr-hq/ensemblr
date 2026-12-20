@@ -4104,3 +4104,12 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** no deadline on a CLI that never ends the stopped turn. Dropped runs leave nothing in the history. No new UI text. If a message that waited for a stopped run can't be sent when the run ends (an update closing admission, a failed write), the whole queue stays held in its saved order, and Resume sends what the Stop held first.
 - **How to undo:** `ensemblr-harness/src/stop_hold.rs`, `sessions/actor/stop.rs`, `stop_turn` in `sessions/edit.rs` and `Moment::stopped` in `ensemblr-policy`; Concierge's `task/actor/stop.rs`.
 - **ADR:** 0247.
+
+### 2026-12-20 · Undelivered Concierge messages remain in Ensemblr (phase 31, PS-424)
+
+- **Decision:** chosen without the user: ADR 0252 replaces the no-listener refusal with a machine-local persisted unread notification, also used for negative or missing acknowledgements. Successful Bridge delivery stays on its existing path; a full mailbox stays refused.
+- **Decision:** a notification is acknowledged by opening it, across all connected apps. Opening the Workspace alone does not clear it. Its needs-you mark remains while any notification there is unread.
+- **Why:** a headless Environment must retain an agent's request until a user can open an app. App memory alone cannot provide that.
+- **Known limits:** notifications do not sync between Environments. A late Concierge acknowledgement after the wait expires does not retract the fallback.
+- **How to undo:** revert the notification protocol, daemon persistence and fallback, and app presentation together; restore ADR 0124's early refusal.
+- **ADR:** 0252.

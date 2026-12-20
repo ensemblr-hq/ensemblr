@@ -82,6 +82,8 @@ sidebar-mark-name-needs-answer = 질문에 답변 필요
 sidebar-mark-name-needs-password = 비밀번호 입력 필요
 # What a mark says to a screen reader and in its tooltip. Case: needs-review.
 sidebar-mark-name-needs-review = 계획 검토 필요
+# What a mark says to a screen reader and in its tooltip. Case: needs-notification.
+sidebar-mark-name-needs-notification = 에이전트의 메시지 확인 필요
 # What a mark says to a screen reader and in its tooltip. Case: finished.
 sidebar-mark-name-finished = 완료 · 읽지 않음
 # A Workspace mark's tooltip for a failed Session: its `session`'s name ahead of what `said` says.
