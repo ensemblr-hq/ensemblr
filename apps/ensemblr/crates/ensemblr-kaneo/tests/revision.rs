@@ -149,3 +149,22 @@ async fn fake_responses_follow_pinned_shapes() {
         bytes
     );
 }
+
+/// Verifies an oversized page number returns an empty page without terminating the handler.
+#[tokio::test]
+async fn oversized_board_page_is_empty() {
+    let fake = FakeKaneo::start().await.unwrap();
+    let credential = Credential::ApiKey(Token::new("key".into()));
+    fake.set(
+        "/task/a",
+        json!({"id":"a","title":"Issue","projectId":"p","status":"planned"}),
+    );
+    let path = format!("/task/tasks/p?page={}&limit=2", usize::MAX);
+    let answer = client::get::<Value>(&fake.endpoints, &credential, &path, None)
+        .await
+        .unwrap();
+    assert_eq!(answer.data["pagination"]["total"], 1);
+    assert_eq!(answer.data["data"]["plannedTasks"], json!([]));
+    assert_eq!(answer.data["data"]["archivedTasks"], json!([]));
+    assert_eq!(answer.data["data"]["columns"], json!([]));
+}

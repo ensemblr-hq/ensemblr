@@ -139,7 +139,7 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
     let total = tasks.len();
     let tasks: Vec<_> = tasks
         .into_iter()
-        .skip((page - 1) * limit)
+        .skip(page.saturating_sub(1).saturating_mul(limit))
         .take(limit)
         .collect();
     let columns = d
