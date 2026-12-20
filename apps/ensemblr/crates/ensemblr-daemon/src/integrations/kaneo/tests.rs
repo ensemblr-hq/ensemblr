@@ -1,5 +1,6 @@
 //! Account contract checks against the real REST mechanism and its loopback fake.
 mod regressions;
+mod sign_in;
 use super::*;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts as _, TrackerRegistry};

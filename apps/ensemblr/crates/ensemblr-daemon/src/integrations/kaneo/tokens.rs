@@ -5,7 +5,7 @@ use ensemblr_protocol::{KaneoAccountState, KaneoCredentialKind};
 /// Reads `id`'s credential from `shared`, rejecting expired sessions without a request.
 /// # Errors
 /// Returns keyring or Unauthorized failures; expiry marks Reconnect required.
-pub(super) async fn get(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<Credential, Failure> {
+pub(crate) async fn get(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<Credential, Failure> {
     let row = accounts::get(shared, id)?;
     if row.state == KaneoAccountState::ReconnectRequired
         || row

@@ -29,7 +29,7 @@ pub(crate) fn all(shared: &Shared) -> Vec<KaneoAccountInfo> {
 /// Returns the local identity for `id` from `shared`.
 /// # Errors
 /// Returns Unauthorized if the identity is absent.
-pub(super) fn get(shared: &Shared, id: KaneoAccountId) -> Result<KaneoAccountInfo, Failure> {
+pub(crate) fn get(shared: &Shared, id: KaneoAccountId) -> Result<KaneoAccountInfo, Failure> {
     all(shared)
         .into_iter()
         .find(|r| r.id == id)
@@ -54,7 +54,7 @@ pub(super) fn save(
 /// Returns `id`'s credential kind from `shared`.
 /// # Errors
 /// Returns Internal for corrupt local storage and Unauthorized for absent accounts.
-pub(super) fn kind(shared: &Shared, id: KaneoAccountId) -> Result<KaneoCredentialKind, Failure> {
+pub(crate) fn kind(shared: &Shared, id: KaneoAccountId) -> Result<KaneoCredentialKind, Failure> {
     let encoded = shared
         .state
         .store()

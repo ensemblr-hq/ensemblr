@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 /// Returns the serialized request budget for `id` in `shared`.
-pub(super) fn lane(shared: &Shared, id: KaneoAccountId) -> Arc<tokio::sync::Mutex<Pacer>> {
+pub(crate) fn lane(shared: &Shared, id: KaneoAccountId) -> Arc<tokio::sync::Mutex<Pacer>> {
     Arc::clone(
         crate::state::lock(&shared.integrations.kaneo.lanes)
             .entry(id)

@@ -2,7 +2,7 @@
 pub(crate) mod accounts;
 mod assets;
 mod cache;
-mod call;
+pub(super) mod call;
 mod close_out;
 mod comments;
 mod connect;
@@ -11,8 +11,10 @@ mod implementation;
 mod port;
 mod problem;
 mod reads;
+mod relay;
+mod sign_in;
 pub(crate) mod sync;
-mod tokens;
+pub(super) mod tokens;
 use crate::shared::Shared;
 use ensemblr_core::integrations::KaneoAccountId;
 use ensemblr_protocol::{Failure, IntegrationsRequest, Response};
@@ -31,6 +33,10 @@ pub(crate) struct Kaneo {
     lanes: std::sync::Mutex<
         HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<ensemblr_kaneo::pacing::Pacer>>>,
     >,
+    #[cfg(test)]
+    callback_ports: std::sync::Mutex<Option<Vec<u16>>>,
+    sign_ins: std::sync::Mutex<HashMap<ensemblr_core::integrations::SignInId, sign_in::Attempt>>,
+    callbacks: std::sync::Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     connecting: tokio::sync::Mutex<()>,
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,
     syncs: std::sync::Mutex<HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<sync::Progress>>>>,
@@ -73,7 +79,19 @@ pub(crate) async fn handle(
             changed(shared);
             Ok(super::feed::overview(shared))
         }
-        _ => Err(Failure::Unsupported),
+        IntegrationsRequest::KaneoSignIn {
+            address,
+            api_address,
+            relay: None,
+        } => sign_in::start(shared, &address, api_address.as_deref()).await,
+        IntegrationsRequest::KaneoSignIn {
+            address,
+            api_address,
+            relay: Some(relay),
+        } => sign_in::start_relayed(shared, relay, &address, api_address.as_deref()).await,
+        IntegrationsRequest::AwaitKaneoSignIn { attempt } => sign_in::wait(shared, attempt).await,
+        IntegrationsRequest::CancelKaneoSignIn { attempt } => sign_in::cancel(shared, attempt),
+        request => relay::handle(shared, request).await,
     }
 }
 /// Publishes account and cache changes from `shared` to subscribers.
