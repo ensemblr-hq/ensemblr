@@ -60,8 +60,37 @@ async fn linear_says_it_isnt_connected_until_an_account_is() {
     assert_eq!(linked.ok(), Some(json!({"issue": null})));
 }
 
+/// Requires each caller to list before creating, even when another caller already populated the team's cache.
 #[tokio::test]
-async fn a_new_issue_needs_a_search_first_a_known_team_and_an_open_state() {
+async fn a_new_issue_needs_a_prior_list_by_the_same_caller() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
+    let caller_a = fixture.root(SessionModes::OFF);
+    let caller_b = fixture.root(SessionModes::OFF);
+    assert_ne!(caller_a.session(), caller_b.session());
+    let listed = run(shared, &caller_a, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&listed), "ok");
+    assert_eq!(listed.unwrap()["issues"][0]["teamId"], "eng");
+    let metadata = run(shared, &caller_a, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let request = json!({"teamId":"eng", "title":"A new thing", "stateId":"eng-backlog"});
+    let refused = run(shared, &caller_b, Op::LinearCreateIssue, request.clone()).await;
+    assert_eq!(status(&refused), "refused", "{refused:?}");
+    assert!(double.writes.lock().unwrap().is_empty());
+    let listed = run(shared, &caller_b, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&listed), "ok");
+    let created = run(shared, &caller_b, Op::LinearCreateIssue, request).await;
+    assert_eq!(status(&created), "ok", "{created:?}");
+    assert_eq!(
+        *double.writes.lock().unwrap(),
+        vec![("create".to_owned(), "acme".to_owned(), "eng".to_owned())]
+    );
+}
+
+/// Refuses unknown containers, mismatched accounts and initial states that are not open.
+#[tokio::test]
+async fn a_new_issue_needs_a_known_team_matching_account_and_open_state() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
@@ -73,9 +102,6 @@ async fn a_new_issue_needs_a_search_first_a_known_team_and_an_open_state() {
         }
         new
     };
-
-    let first = run(shared, &origin, Op::LinearCreateIssue, create(None)).await;
-    assert_eq!(status(&first), "refused", "{first:?}");
 
     let listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
     assert_eq!(status(&listed), "ok");
@@ -166,30 +192,36 @@ async fn an_issue_is_never_closed_and_an_unknown_state_fails_closed() {
     assert_eq!(status(&review), "ok", "{review:?}");
 }
 
+/// Writes exactly once to the named account, covering both the first and second connected accounts.
 #[tokio::test]
 async fn a_new_issue_for_a_team_two_accounts_see_is_refused_until_one_is_named() {
-    let fixture = Fixture::new().await;
-    let shared = &fixture.shared;
-    let double = connect(
-        shared,
-        vec![
-            Double::account("personal", "eng", &["ENG-1"]),
-            Double::account("work", "eng", &["ENG-2"]),
-        ],
-    );
-    let origin = fixture.root(SessionModes::OFF);
-    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
-    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    for selected in ["personal", "work"] {
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let double = connect(
+            shared,
+            vec![
+                Double::account("personal", "eng", &["ENG-1"]),
+                Double::account("work", "eng", &["ENG-2"]),
+            ],
+        );
+        let origin = fixture.root(SessionModes::OFF);
+        let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+        let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
 
-    let unnamed = json!({"teamId": "eng", "title": "x"});
-    let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
-    assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
-    assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
+        let unnamed = json!({"teamId": "eng", "title": "x"});
+        let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+        assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
+        assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
 
-    let named = json!({"teamId": "eng", "title": "x", "accountId": "personal"});
-    let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
-    assert_eq!(status(&filed), "ok", "{filed:?}");
-    assert_eq!(double.writes.lock().unwrap()[0].1, "personal");
+        let named = json!({"teamId": "eng", "title": "x", "accountId": selected});
+        let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
+        assert_eq!(status(&filed), "ok", "{filed:?}");
+        assert_eq!(
+            *double.writes.lock().unwrap(),
+            vec![("create".to_owned(), selected.to_owned(), "eng".to_owned())]
+        );
+    }
 }
 
 #[tokio::test]
