@@ -28,5 +28,6 @@ pub(crate) mod pr_band;
 mod right_panel;
 #[cfg(test)]
 mod tests;
+pub(crate) mod worktree_picker;
 
 pub(crate) use right_panel::RightPanel;

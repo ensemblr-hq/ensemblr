@@ -170,6 +170,29 @@ const fn read_failed() -> Failure {
     }
 }
 
+/// [`blocking`] on `worktree`, a Child worktree of `workspace`, or on the
+/// root worktree for `None`.
+///
+/// # Errors
+///
+/// [`Failure::WorktreeNotFound`] for a child that isn't live.
+async fn blocking_at<T, F>(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    job: F,
+) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
+    let git = match worktree {
+        Some(child) => workspaces::children::git(shared, workspace, child)?,
+        None => workspaces::git(shared, workspace)?,
+    };
+    blocking_in(shared, workspace, git, job).await
+}
+
 /// Runs `job` on `workspace`'s repository on the blocking pool, in its
 /// turn.
 async fn blocking<T, F>(shared: &Arc<Shared>, workspace: WorkspaceId, job: F) -> Result<T, Failure>
@@ -250,8 +273,12 @@ pub(crate) async fn handle(
             })
             .await?,
         },
-        ReviewRequest::ReadText { workspace, text } => ReviewResponse::Text {
-            text: Box::new(read_text(shared, workspace, text).await?),
+        ReviewRequest::ReadText {
+            workspace,
+            text,
+            worktree,
+        } => ReviewResponse::Text {
+            text: Box::new(read_text(shared, workspace, worktree, text).await?),
         },
         ReviewRequest::SetViewed {
             workspace,
@@ -335,20 +362,25 @@ async fn directories_and_conflicts(
             dir,
             offset,
             limit,
+            worktree,
         } => ReviewResponse::Directory {
-            listing: blocking(shared, workspace, move |repo, _, _| {
+            listing: blocking_at(shared, workspace, worktree, move |repo, _, _| {
                 files::list(repo, dir.as_ref(), offset, limit)
             })
             .await?,
         },
-        ReviewRequest::IgnoredPaths { workspace, paths } => {
+        ReviewRequest::IgnoredPaths {
+            workspace,
+            paths,
+            worktree,
+        } => {
             if paths.len() > MOST_PATHS {
                 return Err(Failure::InvalidRequest {
                     field: "paths".to_owned(),
                 });
             }
             ReviewResponse::Ignored {
-                paths: blocking(shared, workspace, move |repo, _, _| {
+                paths: blocking_at(shared, workspace, worktree, move |repo, _, _| {
                     let mut ignores = read::Ignores::new(repo)?;
                     Ok(paths
                         .into_iter()
@@ -402,11 +434,7 @@ async fn existing_files(
             field: "paths".to_owned(),
         });
     }
-    let git = match worktree {
-        Some(child) => workspaces::children::git(shared, workspace, child)?,
-        None => workspaces::git(shared, workspace)?,
-    };
-    blocking_in(shared, workspace, git, move |repo, _, _| {
+    blocking_at(shared, workspace, worktree, move |repo, _, _| {
         let Some(root) = repo.workdir().map(ensemblr_core::links::lexical) else {
             return Ok(Vec::new());
         };
@@ -501,7 +529,11 @@ pub(crate) fn observe(
         .into_iter()
         .filter_map(|topic| match topic {
             Topic::Changes(_, source) => Some(source),
-            Topic::ChildChanges(..) | Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
+            Topic::ChildChanges(..)
+            | Topic::ChildFiles(..)
+            | Topic::Files(_)
+            | Topic::Review(_)
+            | Topic::Checks(_) => None,
         })
         .collect();
     {

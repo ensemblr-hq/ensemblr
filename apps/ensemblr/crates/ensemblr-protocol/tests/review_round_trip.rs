@@ -36,7 +36,7 @@ use ensemblr_core::review::{
     ChangeStatus, ChangedFile, CommentId, CommitId, ContentHash, DiffSource, LineHash, Lines,
     ReplyId, TodoId,
 };
-use ensemblr_core::{BranchName, PathProblem, RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::{BranchName, PathProblem, RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     ChangeList, ChangeTotals, ChecksView, ChecksWant, CommentView, CommitInfo, ConflictDiff,
     ConflictKind, ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview,
@@ -50,6 +50,10 @@ use serde::de::DeserializeOwned;
 
 fn workspace() -> WorkspaceId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()
+}
+
+fn worktree() -> WorktreeId {
+    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d73".parse().unwrap()
 }
 
 fn session() -> SessionId {
@@ -328,6 +332,7 @@ fn every_early_review_request_reads_back_as_it_was_written() {
                         path: PathBuf::from("~/notes/plan.md"),
                     },
                 },
+                worktree: Some(worktree()),
             },
             ReviewRequest::SetViewed {
                 workspace,
@@ -350,10 +355,12 @@ fn every_early_review_request_reads_back_as_it_was_written() {
                 dir: Some(RepoPath::parse("src").unwrap()),
                 offset: 500,
                 limit: 500,
+                worktree: Some(worktree()),
             },
             ReviewRequest::IgnoredPaths {
                 workspace,
                 paths: vec![RepoPath::parse(".context/plan.md").unwrap()],
+                worktree: None,
             },
             ReviewRequest::ExistingFiles {
                 workspace,
@@ -373,7 +380,10 @@ fn every_late_review_request_reads_back_as_it_was_written() {
     let workspace = workspace();
     check_all(
         vec![
-            ReviewRequest::SubscribeFiles { workspace },
+            ReviewRequest::SubscribeFiles {
+                workspace,
+                worktree: Some(worktree()),
+            },
             ReviewRequest::ListConflicts { workspace },
             ReviewRequest::ReadConflict {
                 workspace,
@@ -479,7 +489,13 @@ fn a_subscription_request_says_so() {
         }
         .subscribes()
     );
-    assert!(ReviewRequest::SubscribeFiles { workspace }.subscribes());
+    assert!(
+        ReviewRequest::SubscribeFiles {
+            workspace,
+            worktree: None
+        }
+        .subscribes()
+    );
     assert!(!ReviewRequest::Push { workspace }.subscribes());
 }
 

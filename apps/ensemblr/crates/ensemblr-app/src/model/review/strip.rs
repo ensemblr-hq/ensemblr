@@ -128,21 +128,18 @@ pub(crate) const fn tools_room(shown: PanelTab, chip: bool) -> f32 {
     }
 }
 
-/// The room the Changes tab's tools take beyond [`tools_room`]'s guess:
-/// what a chip `chip` reading longer than the guess adds, and the worktree
-/// picker while the Workspace has a Child worktree (`has_children`), with the
-/// name of the child `picked` when one is. Neither depends on English
-/// being the language on screen.
-pub(crate) fn changes_extra(chip: Option<&str>, has_children: bool, picked: Option<&str>) -> f32 {
+/// The room a tab's tools take beyond [`tools_room`]'s guess: what a chip
+/// `chip` reading longer than the guess adds on Changes, and the worktree
+/// picker, which All files and Changes share, while the Workspace has a Child
+/// worktree: `picker` is the label it shows, the child's name or Root. Neither
+/// depends on English being the language on screen.
+pub(crate) fn tools_extra(chip: Option<&str>, picker: Option<&str>) -> f32 {
     let chip = chip.map_or(0., |label| {
         (text_width(label) + CHIP_CHROME).min(CHIP_MOST) - CHIP_GUESS
     });
-    let worktrees = if has_children {
-        let label = picked.map_or(0., |name| text_width(name) + TIGHT);
-        (DENSE_CONTROL + label).min(CHIP_MOST) + TIGHT
-    } else {
-        0.
-    };
+    let worktrees = picker.map_or(0., |label| {
+        (DENSE_CONTROL + text_width(label) + TIGHT).min(CHIP_MOST) + TIGHT
+    });
     chip.max(0.) + worktrees
 }
 
@@ -169,7 +166,7 @@ pub(crate) fn labels_fit(width: f32, tools: f32, tabs: &[(&str, Trailing)]) -> b
 #[cfg(test)]
 mod tests {
     use super::{
-        PanelTab, Trailing, changes_extra, compact_width, full_width, labels_fit, tools_room,
+        PanelTab, Trailing, compact_width, full_width, labels_fit, tools_extra, tools_room,
     };
     use crate::model::layout::RIGHT_MIN;
     use crate::strings::review::panel::tab as name;
@@ -265,10 +262,11 @@ mod tests {
 
     #[test]
     fn a_chip_longer_than_the_guess_and_a_worktree_picker_take_room_of_their_own() {
-        assert!(changes_extra(Some("Uncommitted"), false, None).abs() < f32::EPSILON);
-        assert!(changes_extra(Some("Nicht committet"), false, None) > 0.);
-        assert!(changes_extra(None, true, None) > 0.);
-        assert!(changes_extra(None, true, Some("docs-pass")) > changes_extra(None, true, None));
-        assert!(changes_extra(Some(&"x".repeat(80)), false, None) <= 40.);
+        assert!(tools_extra(Some("Uncommitted"), None).abs() < f32::EPSILON);
+        assert!(tools_extra(Some("Nicht committet"), None) > 0.);
+        assert!(tools_extra(None, Some("Root")) > 0.);
+        assert!(tools_extra(None, Some("docs-pass")) > tools_extra(None, Some("Root")));
+        assert!(tools_extra(Some(&"x".repeat(80)), None) <= 40.);
+        assert!(tools_extra(None, None).abs() < f32::EPSILON);
     }
 }

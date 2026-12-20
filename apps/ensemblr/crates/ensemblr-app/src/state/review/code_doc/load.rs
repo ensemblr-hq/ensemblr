@@ -354,7 +354,7 @@ async fn read(
                 picture: None,
             })
         }
-        Preview::File { file, .. } => read_file(&client, workspace, file, &blobs).await,
+        Preview::File { file, .. } => read_file(&client, workspace, worktree, file, &blobs).await,
     }
 }
 
@@ -375,7 +375,7 @@ async fn read_diff(
         .read_file_diff_in(workspace, worktree, source, path.clone(), have)
         .await?;
     let picture = if on_disk && pictured(&path, &diff.new) {
-        match resolved(client, workspace, &path).await {
+        match resolved(client, workspace, worktree, &path).await {
             Some(own) => {
                 localised(
                     blobs,
@@ -407,10 +407,13 @@ fn workspace_path_where(file: &FileRef, test: fn(&str) -> bool) -> Option<RepoPa
     }
 }
 
-/// A file's text, with its picture and the folder its Markdown reads from.
+/// A file's text in `worktree`, a Child worktree of `workspace`, or in its
+/// root worktree for `None`, with its picture and the folder its Markdown
+/// reads from.
 async fn read_file(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     file: FileRef,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
@@ -434,7 +437,9 @@ async fn read_file(
         Some(path) => FileRef::Workspace { path: path.clone() },
         None => file.clone(),
     };
-    let answer = client.read_text(workspace, TextRef::File { file }).await?;
+    let answer = client
+        .read_text_in(workspace, worktree, TextRef::File { file })
+        .await?;
     let picture = match answer.resolved.clone().filter(|_| image) {
         Some(own) => localised(blobs, client, workspace, pictured, own).await,
         None => None,
@@ -444,7 +449,7 @@ async fn read_file(
             let body = answer.text.as_deref().unwrap_or_default();
             mirrored(blobs, client, workspace, &path, body).await
         }
-        Some(path) => root_of(client, workspace, &path).await,
+        Some(path) => root_of(client, workspace, worktree, &path).await,
         None => None,
     };
     Ok(Read::File {
@@ -523,30 +528,33 @@ async fn mirrored(
 /// 64 large screenshots would otherwise move gigabytes first.
 const MOST_MIRRORED_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Where `path` is on this Machine, asked as a path the daemon resolves.
+/// Where `path` of `worktree` (`None`: the root worktree) is on this
+/// Machine, asked as a path the daemon resolves.
 async fn resolved(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     path: &RepoPath,
 ) -> Option<PathBuf> {
     let file = FileRef::External {
         path: PathBuf::from(path.as_str()),
     };
     let answer = client
-        .read_text(workspace, TextRef::File { file })
+        .read_text_in(workspace, worktree, TextRef::File { file })
         .await
         .ok()?;
     answer.resolved
 }
 
-/// Where the worktree is on this Machine: the document's own path less
-/// its repository path.
+/// Where `worktree` (`None`: the root) is on this Machine: the document's
+/// own path less its repository path.
 async fn root_of(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     path: &RepoPath,
 ) -> Option<PathBuf> {
-    let resolved = resolved(client, workspace, path).await?;
+    let resolved = resolved(client, workspace, worktree, path).await?;
     let mut root = resolved.as_path();
     for _ in path.as_str().split('/') {
         root = root.parent()?;

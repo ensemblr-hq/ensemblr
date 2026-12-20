@@ -80,13 +80,7 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_files(&self, workspace: WorkspaceId) -> Result<FilesFeed, ClientError> {
-        Feed::open(
-            self,
-            ReviewRequest::SubscribeFiles { workspace },
-            |response| matches!(response, ReviewResponse::FilesSubscribed).then_some(()),
-            |update| matches!(update, ReviewUpdate::Files).then_some(()),
-        )
-        .await
+        self.subscribe_files_in(workspace, None).await
     }
 
     /// Follows `workspace`'s comments and todos.
@@ -200,13 +194,7 @@ impl Client {
         workspace: WorkspaceId,
         text: TextRef,
     ) -> Result<Box<TextAnswer>, ClientError> {
-        match self
-            .review(ReviewRequest::ReadText { workspace, text })
-            .await?
-        {
-            ReviewResponse::Text { text } => Ok(text),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.read_text_in(workspace, None, text).await
     }
 
     /// Marks `path` viewed as it is now, or takes the mark off.
@@ -284,16 +272,8 @@ impl Client {
         offset: u32,
         limit: u32,
     ) -> Result<DirListing, ClientError> {
-        let request = ReviewRequest::ListDirectory {
-            workspace,
-            dir,
-            offset,
-            limit,
-        };
-        match self.review(request).await? {
-            ReviewResponse::Directory { listing } => Ok(listing),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.list_directory_in(workspace, None, dir, offset, limit)
+            .await
     }
 
     /// Which of `paths`, at most 500, git leaves out of the worktree:
@@ -307,11 +287,7 @@ impl Client {
         workspace: WorkspaceId,
         paths: Vec<RepoPath>,
     ) -> Result<Vec<RepoPath>, ClientError> {
-        let request = ReviewRequest::IgnoredPaths { workspace, paths };
-        match self.review(request).await? {
-            ReviewResponse::Ignored { paths } => Ok(paths),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.ignored_paths_in(workspace, None, paths).await
     }
 
     /// Returns the regular files among `paths` (up to 500) in `workspace`'s root worktree.
