@@ -98,6 +98,27 @@ Which link a Workspace uses, and who sets it:
 | `infisical.site_url` | The instance's URL, for a self-hosted or EU deployment. |
 | `infisical.project_name` | The project's name, for display. |
 
+## Automations
+
+A table `[automations.<name>]` declares a command the daemon runs on an interval, with no app open. The name is 1 to 64 ASCII letters, digits and hyphens.
+
+| Key | What it does |
+| --- | --- |
+| `automations.<name>.every` | How often it runs: an integer followed by `s`, `m` or `h`, at least `1m`. Required. |
+| `automations.<name>.command` | The command, run through the same shell a run script uses. Required. |
+| `automations.<name>.timeout` | How long a run may take before it is cancelled. Same grammar as `every`; the default is `10m`. |
+
+```toml
+[automations.factory-dispatch]
+every = "15m"
+command = "node .ensemblr-factory/engine/cli.mjs dispatch --json"
+timeout = "10m"
+```
+
+A declared automation does nothing until the user enables it for the Project on that Environment, in Settings or with `ensemblr automation enable`. An agent can't enable one. Changing `command` turns the automation off until the user enables it again; changing `every` or `timeout` leaves it on.
+
+Only merged settings run. The daemon reads the file from its own checkout of the Base branch at its remote tip, so an edit on a Workspace's branch changes nothing until it is merged. A run's working directory is that checkout. It gets `ENSEMBLR_CONTROL_URL`, `ENSEMBLR_CONTROL_TOKEN`, `ENSEMBLR_PROJECT_ID` and `ENSEMBLR_AUTOMATION`, plus the Project's secrets.
+
 ## Linear
 
 | Key | What it does |

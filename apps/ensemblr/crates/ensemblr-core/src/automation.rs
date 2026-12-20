@@ -1,0 +1,146 @@
+//! Project automations (ADR 0250): a command a repository's committed
+//! `.ensemblr/settings.toml` declares, which the daemon runs on an
+//! interval once the user turns it on. This module holds the pure half:
+//! what an automation is called ([`AutomationName`]), which run of which
+//! automation a Session was started by ([`AutomationRef`]), the declaration
+//! ([`declaration`]) and the interval rule ([`interval`]). The daemon fires
+//! them; nothing here reads a clock or a file.
+
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::{AutomationRunId, ProjectId};
+
+pub mod declaration;
+pub mod interval;
+
+/// The most characters an automation's name has.
+pub const NAME_MAX: usize = 64;
+
+/// Why a string isn't an automation's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AutomationNameProblem {
+    /// The name is empty.
+    #[error("an automation's name is empty")]
+    Empty,
+    /// The name is longer than [`NAME_MAX`] characters.
+    #[error("an automation's name is at most {NAME_MAX} characters")]
+    TooLong,
+    /// The name holds something but ASCII letters, digits and hyphens.
+    #[error("an automation's name holds only letters, digits and hyphens")]
+    BadCharacter,
+}
+
+/// An automation's name, the key of its `[automations.<name>]` table:
+/// 1 to [`NAME_MAX`] ASCII letters, digits and hyphens. Held inline, so it
+/// is `Copy` and a delegation tree's lineage can carry it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct AutomationName {
+    len: u8,
+    bytes: [u8; NAME_MAX],
+}
+
+impl AutomationName {
+    /// The name `text` spells.
+    ///
+    /// # Errors
+    ///
+    /// [`AutomationNameProblem`] naming what is wrong with `text`.
+    pub fn new(text: &str) -> Result<Self, AutomationNameProblem> {
+        let raw = text.as_bytes();
+        if raw.is_empty() {
+            return Err(AutomationNameProblem::Empty);
+        }
+        if !raw.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-') {
+            return Err(AutomationNameProblem::BadCharacter);
+        }
+        let len = u8::try_from(raw.len())
+            .ok()
+            .filter(|len| usize::from(*len) <= NAME_MAX)
+            .ok_or(AutomationNameProblem::TooLong)?;
+        let mut bytes = [0; NAME_MAX];
+        bytes[..raw.len()].copy_from_slice(raw);
+        Ok(Self { len, bytes })
+    }
+
+    /// The name as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
+}
+
+impl fmt::Display for AutomationName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl fmt::Debug for AutomationName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "AutomationName({:?})", self.as_str())
+    }
+}
+
+impl std::str::FromStr for AutomationName {
+    type Err = AutomationNameProblem;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::new(text)
+    }
+}
+
+impl Serialize for AutomationName {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for AutomationName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::new(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+/// Which run of which automation started a root Session, recorded in its
+/// lineage so the app can say so (ADR 0251).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AutomationRef {
+    /// The Project that declares the automation.
+    pub project: ProjectId,
+    /// The automation's name.
+    pub automation: AutomationName,
+    /// The run that started the Session.
+    pub run: AutomationRunId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AutomationName, AutomationNameProblem, NAME_MAX};
+
+    #[test]
+    fn a_name_is_letters_digits_and_hyphens() {
+        for good in ["factory-dispatch", "A1", "-", "x".repeat(NAME_MAX).as_str()] {
+            assert_eq!(AutomationName::new(good).map(|name| name.to_string()), Ok(good.to_owned()));
+        }
+        assert_eq!(AutomationName::new(""), Err(AutomationNameProblem::Empty));
+        for bad in ["a b", "a_b", "a.b", "é", "a/b"] {
+            assert_eq!(AutomationName::new(bad), Err(AutomationNameProblem::BadCharacter), "{bad}");
+        }
+        assert_eq!(
+            AutomationName::new(&"x".repeat(NAME_MAX + 1)),
+            Err(AutomationNameProblem::TooLong)
+        );
+    }
+
+    #[test]
+    fn a_name_is_written_and_read_as_its_string() {
+        let name = AutomationName::new("factory-dispatch").unwrap_or_else(|error| panic!("{error}"));
+        let json = serde_json::to_string(&name).unwrap_or_default();
+        assert_eq!(json, "\"factory-dispatch\"");
+        assert_eq!(serde_json::from_str::<AutomationName>(&json).ok(), Some(name));
+        assert!(serde_json::from_str::<AutomationName>("\"a b\"").is_err());
+    }
+}

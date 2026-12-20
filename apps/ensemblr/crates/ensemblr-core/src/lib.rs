@@ -45,6 +45,7 @@
 pub mod activity;
 pub mod appimage;
 pub mod attachment;
+pub mod automation;
 pub mod board;
 pub mod branch;
 pub mod bundle;
@@ -101,8 +102,9 @@ pub use failure::{
     CONTINUE_MESSAGE, CancelledBy, ConnectorTrouble, ContinueBy, DETAIL_MAX, DetailSource,
     FailureDetail, Limit, StartCause, WarningSource,
 };
+pub use automation::{AutomationName, AutomationNameProblem, AutomationRef};
 pub use id::{
-    CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
+    AutomationRunId, CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
     WorkspaceId, WorktreeId,
 };
 pub use name::NameProblem;
