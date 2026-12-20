@@ -182,9 +182,19 @@ fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> O
         })
 }
 
+/// The most characters of a Session's first message `list_tabs` shows an
+/// automation run.
+const FIRST_PROMPT_CHARS: usize = 500;
+/// How many entries from the start of a timeline are read to find the first
+/// user message.
+const FIRST_PROMPT_SCAN: u32 = 20;
+
 /// `list_tabs`: a Workspace's chat tabs, the open ones in their order, then
-/// the closed ones, newest first, as many as fit.
-pub(super) fn tabs(shared: &Shared, origin: &Origin, args: &ListTabs) -> Reply {
+/// the closed ones, newest first, as many as fit. Each row says its
+/// `status`. An automation run's rows also carry the Session's
+/// `firstPrompt`, and its answer always says how many open tabs were left
+/// out (`omittedOpenTabs`), so it can tell a complete read from a cut one.
+pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs) -> Reply {
     let workspace = match &args.workspace_id {
         Some(named) => named.trim().parse::<WorkspaceId>().map_err(|_| {
             scope::invalid(format!(
@@ -220,32 +230,117 @@ pub(super) fn tabs(shared: &Shared, origin: &Origin, args: &ListTabs) -> Reply {
             .map(|(id, record)| (*id, record.clone()))
             .collect()
     };
-    let rows: Vec<Value> = listed
-        .into_iter()
-        .map(|(id, record)| {
-            json!({
-                "chatTabId": scope::id(id),
-                "agentSessionId": scope::id(id),
-                "title": record.name,
-                "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
-                "running": super::running(shared, id),
-                "closed": record.closed,
+    let hidden = origin
+        .automation()
+        .map(|_| Redactor::with(secrets::pairs(shared, None)));
+    let mut tabs = Vec::new();
+    let mut used = 0usize;
+    let mut full = false;
+    let (mut omitted, mut omitted_open) = (0usize, 0usize);
+    for (id, record) in listed {
+        let row = if full {
+            None
+        } else {
+            let row = tab_row(shared, hidden.as_ref(), id, &record).await;
+            let cost = row.to_string().len();
+            (used.saturating_add(cost) <= MAX_AGENT_PAYLOAD_CHARS).then(|| {
+                used += cost;
+                row
             })
-        })
-        .collect();
-    let (tabs, omitted) = fit::whole(rows, MAX_AGENT_PAYLOAD_CHARS, |row| row.to_string().len());
+        };
+        if let Some(row) = row {
+            tabs.push(row);
+        } else {
+            full = true;
+            omitted += 1;
+            omitted_open += usize::from(!record.closed);
+        }
+    }
     let mut answer = json!({ "tabs": tabs });
-    if !omitted.is_empty() {
+    if hidden.is_some() {
+        scope::put(&mut answer, "omittedOpenTabs", json!(omitted_open));
+    }
+    if omitted > 0 {
+        let what = if omitted_open > 0 {
+            "tabs"
+        } else {
+            "older closed tabs"
+        };
         scope::put(
             &mut answer,
             "note",
-            json!(format!(
-                "{} older closed tabs aren't listed, to fit.",
-                omitted.len()
-            )),
+            json!(format!("{omitted} {what} aren't listed, to fit.")),
         );
     }
     Ok(answer)
+}
+
+/// One tab as `list_tabs` lists it; `hidden` is the redactor of an
+/// automation run's call, which adds the tab's first message.
+async fn tab_row(
+    shared: &Arc<Shared>,
+    hidden: Option<&Redactor>,
+    id: SessionId,
+    record: &ensemblr_core::SessionRecord,
+) -> Value {
+    let mut row = json!({
+        "chatTabId": scope::id(id),
+        "agentSessionId": scope::id(id),
+        "title": record.name,
+        "status": tab_status(shared, id, record.closed),
+        "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
+        "running": super::running(shared, id),
+        "closed": record.closed,
+    });
+    if let Some(hidden) = hidden {
+        scope::put(
+            &mut row,
+            "firstPrompt",
+            json!(first_prompt(shared, hidden, id).await),
+        );
+    }
+    row
+}
+
+/// The word for what `session` is doing: `closed` for a closed tab, else its
+/// live state, `idle` when the daemon holds none.
+fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str {
+    if closed {
+        return "closed";
+    }
+    shared
+        .live
+        .hub
+        .session(session)
+        .map_or("idle", |feed| status_word(&feed.summary().state))
+}
+
+/// `session`'s first user message, redacted whole with `hidden` and only
+/// then cut to its first [`FIRST_PROMPT_CHARS`] characters: cut first, a
+/// secret crossing the cut would lose its end, no longer match, and show
+/// its start. `None` before a message was sent.
+async fn first_prompt(
+    shared: &Arc<Shared>,
+    hidden: &Redactor,
+    session: SessionId,
+) -> Option<String> {
+    let first = page(
+        shared,
+        session,
+        None,
+        Some(TimelineSeq(0)),
+        FIRST_PROMPT_SCAN,
+    )
+    .await?;
+    let text = first
+        .entries
+        .into_iter()
+        .find_map(|entry| match entry.kind {
+            EntryKind::UserPrompt { text, .. } => Some(text),
+            _ => None,
+        })?;
+    let (redacted, _) = secrets::redact_with(hidden, &text);
+    Some(fit::head(&redacted, FIRST_PROMPT_CHARS).text)
 }
 
 /// `get_conversation_status`: a conversation's state and how full its

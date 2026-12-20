@@ -7,7 +7,9 @@
 use std::fmt;
 
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{HarnessId, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{
+    AutomationName, AutomationRunId, HarnessId, ProjectId, SessionId, WorkspaceId,
+};
 use ensemblr_policy::{Role, Spelling};
 
 /// A control token.
@@ -126,6 +128,18 @@ pub enum OriginKind {
     /// daemon run, which may call only the Bridge's operations (ADR 0124 and
     /// ADR 0126).
     Bridge,
+    /// One run of a Project automation, driving Ensemblr from the command
+    /// it runs: minted when the run's process starts, revoked when the run
+    /// ends, times out or is cancelled, gone with this daemon run (ADR
+    /// 0251). It reaches only its own Project.
+    Automation {
+        /// The Project that declares the automation.
+        project: ProjectId,
+        /// The automation's name.
+        automation: AutomationName,
+        /// This run.
+        run: AutomationRunId,
+    },
 }
 
 /// Who a token stands for, fixed when it is minted.
@@ -157,6 +171,8 @@ pub enum Tree {
     Concierge(String),
     /// The Bridge, which spends no budget.
     Bridge,
+    /// One automation run: its budgets count per run (ADR 0251).
+    Automation(AutomationRunId),
 }
 
 impl Origin {
@@ -165,17 +181,31 @@ impl Origin {
     pub const fn session(&self) -> Option<SessionId> {
         match self.kind {
             OriginKind::Session { session, .. } => Some(session),
-            OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge => None,
+            OriginKind::Terminal { .. }
+            | OriginKind::Concierge { .. }
+            | OriginKind::Bridge
+            | OriginKind::Automation { .. } => None,
         }
     }
 
-    /// The Projects a Concierge Task token reaches; `None` for every other
-    /// caller, which this scope doesn't bind.
+    /// The Projects a Concierge Task token or an automation run's token
+    /// reaches; `None` for every other caller, which this scope doesn't
+    /// bind.
     #[must_use]
     pub fn linked(&self) -> Option<&[ProjectId]> {
         match &self.kind {
             OriginKind::Concierge { projects, .. } => Some(projects),
+            OriginKind::Automation { project, .. } => Some(std::slice::from_ref(project)),
             OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
+        }
+    }
+
+    /// The automation run the token stands for, if it is one.
+    #[must_use]
+    pub const fn automation(&self) -> Option<AutomationRunId> {
+        match self.kind {
+            OriginKind::Automation { run, .. } => Some(run),
+            _ => None,
         }
     }
 
@@ -188,18 +218,22 @@ impl Origin {
             OriginKind::Terminal { tree } => Tree::Workspace(tree.clone()),
             OriginKind::Concierge { task, .. } => Tree::Concierge(task.clone()),
             OriginKind::Bridge => Tree::Bridge,
+            OriginKind::Automation { run, .. } => Tree::Automation(*run),
         }
     }
 
     /// Its role for phase 11's Plan Mode denials: a terminal, the
-    /// Concierge and the Bridge act as roots; a sub-agent whose lineage
-    /// isn't proven is a leaf.
+    /// Concierge, the Bridge and an automation run act as roots; a
+    /// sub-agent whose lineage isn't proven is a leaf.
     #[must_use]
     pub const fn role(&self) -> Role {
         match (&self.kind, self.lineage.depth, self.lineage.root) {
             (OriginKind::Session { .. }, 0, _)
             | (
-                OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge,
+                OriginKind::Terminal { .. }
+                | OriginKind::Concierge { .. }
+                | OriginKind::Bridge
+                | OriginKind::Automation { .. },
                 ..,
             ) => Role::Root,
             (OriginKind::Session { .. }, 1, Some(_)) => Role::Manager,
@@ -256,5 +290,31 @@ mod tests {
         let unproven = Lineage::spawned(root, None, true, SpawnKind::Child);
         assert_eq!(origin(unproven).role(), Role::Leaf);
         assert_eq!(origin(Lineage::ROOT).role(), Role::Root);
+    }
+
+    #[test]
+    fn an_automation_runs_budgets_count_per_run_and_it_reaches_its_project_alone() {
+        let project: ensemblr_core::ProjectId =
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap();
+        let run = |n: u128| -> ensemblr_core::AutomationRunId {
+            format!("0192f2a0-7c1e-7d3a-9b4e-{n:012x}").parse().unwrap()
+        };
+        let origin = |n| Origin {
+            kind: OriginKind::Automation {
+                project,
+                automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),
+                run: run(n),
+            },
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: Spelling::Bare,
+        };
+        assert_eq!(origin(1).tree(), Tree::Automation(run(1)));
+        assert_ne!(origin(1).tree(), origin(2).tree(), "two runs, two trees");
+        assert_eq!(origin(1).role(), Role::Root);
+        assert_eq!(origin(1).linked(), Some(&[project][..]));
+        assert_eq!(origin(1).session(), None);
+        assert_eq!(origin(1).automation(), Some(run(1)));
     }
 }

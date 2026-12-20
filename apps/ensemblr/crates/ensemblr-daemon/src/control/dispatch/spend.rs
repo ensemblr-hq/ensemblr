@@ -132,13 +132,15 @@ pub(super) fn reserve<'a>(
 }
 
 /// A tree's ledger key: a Concierge Task's counts per daemon run, as a
-/// Workspace's terminals' do (ADR 0124).
+/// Workspace's terminals' do (ADR 0124); an automation run's per run (ADR
+/// 0251).
 fn key(shared: &Shared, tree: &Tree) -> String {
     match tree {
         Tree::Session(root) => root.to_string(),
         Tree::Workspace(run) => run.clone(),
         Tree::Concierge(task) => format!("concierge:{}:{task}", run_id(shared)),
         Tree::Bridge => "bridge".to_owned(),
+        Tree::Automation(run) => format!("automation:{run}"),
     }
 }
 

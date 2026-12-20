@@ -63,7 +63,8 @@ fn arguments(op: Op) -> BTreeMap<String, bool> {
 
 /// The arguments Ensemblr added to 0.2's tools: each optional, so 0.2's
 /// calls still parse.
-const ADDED: [(&str, &str); 9] = [
+const ADDED: [(&str, &str); 10] = [
+    ("ensemblr_create_workspace", "source"),
     ("ensemblr_start_conversation", "worktree"),
     ("ensemblr_start_conversation", "worktreeName"),
     ("ensemblr_get_workspace_diff", "worktreeId"),
@@ -75,6 +76,10 @@ const ADDED: [(&str, &str); 9] = [
     ("ensemblr_start_review", "workspaceId"),
 ];
 
+/// The arguments 0.2 requires that Ensemblr now takes left out: an
+/// automation run's `createWorkspace` has no `projectId` to name (ADR 0251).
+const RELAXED: [(&str, &str); 1] = [("ensemblr_create_workspace", "projectId")];
+
 /// The tools phase 21 added (ADR 0206): not in Ensemblr 0.2's reference.
 const PHASE_21: [Op; 3] = [Op::ListWorktrees, Op::MergeWorktree, Op::DiscardWorktree];
 
@@ -85,7 +90,12 @@ fn expected(row: &Row) -> BTreeMap<String, bool> {
         .map(|(_, arg)| ((*arg).to_owned(), false));
     row.args
         .iter()
-        .map(|arg| (arg.name.clone(), arg.required))
+        .map(|arg| {
+            let relaxed = RELAXED
+                .iter()
+                .any(|(tool, name)| *tool == row.name && *name == arg.name);
+            (arg.name.clone(), arg.required && !relaxed)
+        })
         .chain(added)
         .collect()
 }

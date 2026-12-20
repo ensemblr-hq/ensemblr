@@ -79,8 +79,9 @@ fn parts(audience: Audience) -> Vec<&'static str> {
     let reaches_roots = root || kind == AudienceKind::Terminal;
     let role: &[&'static str] = match kind {
         AudienceKind::Concierge => return vec![CONCIERGE],
-        // The Bridge token lists no tools and reads no playbook.
-        AudienceKind::Bridge => return Vec::new(),
+        // The Bridge token and an automation run's call `/invoke` and read no
+        // playbook.
+        AudienceKind::Bridge | AudienceKind::Automation => return Vec::new(),
         AudienceKind::Terminal => &[TERMINAL],
         AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR],
         AudienceKind::Root => &[INTRO, NATIVE_ROOT],

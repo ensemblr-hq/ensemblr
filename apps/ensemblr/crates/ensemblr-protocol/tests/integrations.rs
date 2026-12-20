@@ -126,6 +126,8 @@ fn work_on_issue_requests_and_answers_round_trip() {
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null, "account": "00000000-0000-0000-0000-000000000001"}),
         json!({"type": "integrations", "integrations": "linear_script"}),
         json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": true}),
+        json!({"type": "integrations", "integrations": "resolve_linear_issue", "identifier": "TSC-419"}),
+        json!({"type": "integrations", "integrations": "resolve_linear_issue", "identifier": "TSC-419", "account": ACCOUNT}),
     ] {
         wire_round_trip::<Request>(&wire);
     }
@@ -142,6 +144,10 @@ fn work_on_issue_requests_and_answers_round_trip() {
     wire_round_trip::<Response>(&json!({
         "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
         "created": true, "shown": false
+    }));
+    wire_round_trip::<Response>(&json!({
+        "type": "integrations", "integrations": "linear_issue_resolved", "account": ACCOUNT,
+        "issue": "issue-1"
     }));
     for kind in [
         json!({"kind": "missing"}),

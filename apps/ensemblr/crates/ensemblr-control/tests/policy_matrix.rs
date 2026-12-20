@@ -14,7 +14,9 @@ use ensemblr_control::{
     Audience, Code, ConfirmKind, LeaseId, Moment, Op, Origin, OriginKind, Verdict,
 };
 use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
-use ensemblr_core::{HarnessId, PermissionMode, SessionId};
+use ensemblr_core::{
+    AutomationName, AutomationRunId, HarnessId, PermissionMode, ProjectId, SessionId,
+};
 use ensemblr_policy::Spelling;
 
 fn id(n: u128) -> SessionId {
@@ -36,7 +38,8 @@ fn session(lineage: Lineage) -> Origin {
     }
 }
 
-/// The plan's ten audiences and phase 13's Bridge, as the matrix holds them.
+/// The plan's ten audiences, phase 13's Bridge and ADR 0251's automation run,
+/// as the matrix holds them.
 fn audiences() -> Vec<(&'static str, Audience)> {
     let root = Lineage::ROOT;
     let manager = Lineage::spawned(id(1), Some(&root), true, SpawnKind::Child);
@@ -73,6 +76,22 @@ fn audiences() -> Vec<(&'static str, Audience)> {
         spelling: Spelling::Bare,
         ..session(root)
     };
+    let automation = Origin {
+        kind: OriginKind::Automation {
+            project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01"
+                .parse::<ProjectId>()
+                .unwrap_or_else(|_| panic!("a project id")),
+            automation: AutomationName::new("factory-dispatch")
+                .unwrap_or_else(|_| panic!("a name")),
+            run: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02"
+                .parse::<AutomationRunId>()
+                .unwrap_or_else(|_| panic!("a run id")),
+        },
+        workspace: None,
+        has_chat_tab: false,
+        spelling: Spelling::Bare,
+        ..session(root)
+    };
     vec![
         ("root", audience(&session(root))),
         ("root-native", audience(&session(native))),
@@ -84,6 +103,7 @@ fn audiences() -> Vec<(&'static str, Audience)> {
         ("terminal", audience(&terminal)),
         ("concierge", audience(&concierge)),
         ("bridge", audience(&bridge)),
+        ("automation", audience(&automation)),
     ]
 }
 
@@ -307,7 +327,12 @@ fn the_concierge_holds_its_38_tools_and_none_of_the_14() {
     for (who, audience) in audiences() {
         for op in concierge_only {
             let allowed = decide(&audience, None, op, &OpFacts::default()) == Verdict::Allow;
-            assert_eq!(allowed, who == "concierge", "{who} {op:?}");
+            let automation_creates = who == "automation" && op == Op::CreateWorkspace;
+            assert_eq!(
+                allowed,
+                who == "concierge" || automation_creates,
+                "{who} {op:?}"
+            );
         }
     }
 }
@@ -377,8 +402,13 @@ fn the_bridge_holds_only_its_own_operations() {
     for (who, audience) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
         for op in bridge_ops {
             let verdict = decide(&audience, None, op, &OpFacts::default());
+            let code = if who == "automation" {
+                Code::DeniedPermission
+            } else {
+                Code::DeniedScope
+            };
             assert!(
-                matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedScope),
+                matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == code),
                 "{who} {op:?}: {verdict:?}"
             );
         }
@@ -410,4 +440,88 @@ fn native_roots_can_read_model_preferences_without_ensemblr_spawn_tools() {
         .1;
     assert!(listed(&native, Op::ListModels));
     assert!(!listed(&native, Op::StartConversation));
+}
+
+/// The five ops an automation run may call, as `/invoke` names them.
+const AUTOMATION_OPS: [Op; 5] = [
+    Op::ListModels,
+    Op::ListWorkspaces,
+    Op::CreateWorkspace,
+    Op::ListTabs,
+    Op::StartConversation,
+];
+
+#[test]
+fn the_automation_origin_calls_five_ops_and_every_other_is_denied_permission() {
+    let automation = by("automation");
+    for op in Op::ALL {
+        let verdict = decide(&automation, None, op, &OpFacts::default());
+        if AUTOMATION_OPS.contains(&op) {
+            assert_eq!(verdict, Verdict::Allow, "{op:?}");
+        } else {
+            assert!(
+                matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedPermission),
+                "{op:?}: {verdict:?}"
+            );
+        }
+    }
+    for refused in [Op::SetWorkspaceStatus, Op::MessageConcierge] {
+        let verdict = decide(&automation, None, refused, &OpFacts::default());
+        assert!(
+            matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedPermission),
+            "{refused:?}: {verdict:?}"
+        );
+    }
+    let mut listed: Vec<_> = Op::ALL
+        .into_iter()
+        .filter(|op| listed(&automation, *op))
+        .collect();
+    let mut five = AUTOMATION_OPS;
+    listed.sort();
+    five.sort();
+    assert_eq!(listed, five, "the tool list is the five");
+    assert_eq!(
+        ensemblr_control::describe::instructions(&automation, Spelling::Bare),
+        "",
+        "an automation run reads no playbook"
+    );
+}
+
+#[test]
+fn a_frontier_model_and_a_peer_are_refused_to_the_automation_origin_as_afk_refuses_them() {
+    let automation = by("automation");
+    let afk = Moment {
+        plan: false,
+        afk: true,
+        mode: PermissionMode::WorkspaceTrusted,
+    };
+    let frontier = OpFacts {
+        frontier_model: true,
+        ..OpFacts::default()
+    };
+    let peer = OpFacts {
+        peer: true,
+        ..OpFacts::default()
+    };
+    for facts in [frontier, peer] {
+        let verdict = decide(&automation, Some(&afk), Op::StartConversation, &facts);
+        assert!(
+            matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedPermission),
+            "{facts:?}: {verdict:?}"
+        );
+    }
+    let plain = decide(
+        &automation,
+        Some(&afk),
+        Op::StartConversation,
+        &OpFacts::default(),
+    );
+    assert_eq!(plain, Verdict::Allow);
+    let write = decide(
+        &automation,
+        Some(&afk),
+        Op::CreateWorkspace,
+        &OpFacts::default(),
+    );
+    assert_eq!(write, Verdict::Allow);
 }

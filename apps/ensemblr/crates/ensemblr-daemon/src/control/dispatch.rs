@@ -136,4 +136,6 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
 }
 
 #[cfg(test)]
+mod automation_tests;
+#[cfg(test)]
 mod tests;

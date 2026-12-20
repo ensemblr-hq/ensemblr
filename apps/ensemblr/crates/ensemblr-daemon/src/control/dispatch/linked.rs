@@ -1,5 +1,6 @@
 //! The Concierge's reach (phase 13's linked Projects): a Concierge Task
-//! token reaches only the Ensemblr Projects its Task links. Before a
+//! token reaches only the Ensemblr Projects its Task links, and an
+//! automation run's token only its own Project (ADR 0251). Before a
 //! handler runs, [`check`] finds the Project of every Workspace,
 //! conversation, chat tab or Project a call names and refuses one outside
 //! them with `denied-scope`; a terminal's is checked where its id is
@@ -16,7 +17,8 @@ use super::scope;
 use crate::shared::Shared;
 
 /// Whether `origin` reaches `project`: always, but for a Concierge Task
-/// token whose Task doesn't link it.
+/// token whose Task doesn't link it and an automation run's token of
+/// another Project.
 pub(crate) fn reaches(origin: &Origin, project: ProjectId) -> bool {
     origin
         .linked()
@@ -74,20 +76,23 @@ fn project_within(shared: &Shared, origin: &Origin, project: ProjectId) -> Resul
     let Some(entry) = records.projects.get(&project) else {
         return Ok(());
     };
-    Err(Envelope::new(
-        Code::DeniedScope,
+    let name = entry.project.name.as_str();
+    let message = if origin.automation().is_some() {
         format!(
-            "{} isn't linked to this Concierge Task. Ask the user to link it in Concierge.",
-            entry.project.name.as_str()
-        ),
-    ))
+            "{name} isn't the Project of this automation run, and a run reaches only its own. \
+             Leave `projectId` out, or say in the run's output what the other Project needs."
+        )
+    } else {
+        format!("{name} isn't linked to this Concierge Task. Ask the user to link it in Concierge.")
+    };
+    Err(Envelope::new(Code::DeniedScope, message))
 }
 
 /// The Project `create_workspace` names, if it parses.
 fn named_project(args: &OpArgs) -> Option<ProjectId> {
     match args {
         OpArgs::Workspace(workspace::Args::CreateWorkspace(args)) => {
-            args.project_id.trim().parse().ok()
+            args.project_id.as_deref()?.trim().parse().ok()
         }
         _ => None,
     }
