@@ -296,6 +296,9 @@ impl TrackerAccounts for Implementation {
 }
 
 /// Returns the Linear id held by the local `account` reference.
+///
+/// # Errors
+/// Returns Unsupported for a Kaneo account.
 fn linear_id(
     account: TrackerAccountRef,
 ) -> Result<ensemblr_core::integrations::LinearAccountId, Failure> {

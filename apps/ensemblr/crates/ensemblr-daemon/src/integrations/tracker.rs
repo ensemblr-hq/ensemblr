@@ -621,7 +621,10 @@ impl TrackerAccounts for Unavailable {
     ) -> Answer<'a, Result<IssueMetadata, Failure>> {
         Box::pin(async { Err(Failure::Unsupported) })
     }
-    /// Delegates the supplied inputs to the registered account implementation.
+    /// Refuses comments for the supplied account and issue in shared state.
+    ///
+    /// # Errors
+    /// Always returns Unsupported because this account has no implementation.
     fn comments<'a>(
         &'a self,
         _shared: &'a Arc<Shared>,
@@ -668,11 +671,11 @@ impl TrackerAccounts for Unavailable {
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async { Err(Trouble::NotConnected) })
     }
-    /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
+    /// Returns Failed for any supplied `issue` and `shared` state without changing the issue.
     fn close_out<'a>(&'a self, _shared: &'a Arc<Shared>, _issue: &'a LinkedIssue) -> Closing<'a> {
         Box::pin(async { ensemblr_core::review::merge::IssueCloseOut::Failed })
     }
-    /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
+    /// Returns `preamble` unchanged, ignoring `shared`, `session` and `facts` for this account.
     fn directive(
         &self,
         _shared: &Shared,

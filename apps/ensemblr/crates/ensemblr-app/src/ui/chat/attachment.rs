@@ -46,7 +46,7 @@ pub(crate) enum ChipClick {
 }
 
 impl ChipClick {
-    /// What a click on a chip of `kind` does.
+    /// Returns the click action for a chip of `kind`, using the browser for Kaneo pages.
     pub(crate) const fn of(kind: AttachmentKind) -> Self {
         match kind {
             AttachmentKind::Folder => Self::Reveal,
@@ -57,8 +57,9 @@ impl ChipClick {
             | AttachmentKind::Diff
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
-            AttachmentKind::LinearIssue | AttachmentKind::KaneoIssue => Self::Linear,
-            AttachmentKind::GithubIssue
+            AttachmentKind::LinearIssue => Self::Linear,
+            AttachmentKind::KaneoIssue
+            | AttachmentKind::GithubIssue
             | AttachmentKind::PullRequest
             | AttachmentKind::GitlabIssue
             | AttachmentKind::MergeRequest => Self::Browser,
@@ -400,11 +401,16 @@ mod tests {
         );
     }
 
+    /// Checks click actions and tooltips for issue and review pages; takes no inputs and returns nothing.
     #[test]
     fn a_linear_issue_opens_in_linear_and_a_github_page_in_the_browser() {
         assert_eq!(
             ChipClick::of(AttachmentKind::LinearIssue),
             ChipClick::Linear
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::KaneoIssue),
+            ChipClick::Browser
         );
         assert_eq!(
             ChipClick::of(AttachmentKind::GithubIssue),

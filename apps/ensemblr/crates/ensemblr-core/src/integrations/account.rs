@@ -52,6 +52,9 @@ impl From<KaneoAccountId> for TrackerAccountRef {
 }
 impl std::fmt::Display for TrackerAccountRef {
     /// Writes `self` to `f`, prefixing Kaneo ids so saved selections stay distinct.
+    ///
+    /// # Errors
+    /// Returns the formatter error if writing the selector fails.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Linear(id) => id.fmt(f),
@@ -62,6 +65,9 @@ impl std::fmt::Display for TrackerAccountRef {
 impl std::str::FromStr for TrackerAccountRef {
     type Err = ensemblr_base::ParseIdError;
     /// Reads `text` as a saved selector, returning its id or a parse error.
+    ///
+    /// # Errors
+    /// Returns a parse error when the account id is invalid.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         text.strip_prefix("kaneo:").map_or_else(
             || text.parse().map(Self::Linear),

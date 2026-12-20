@@ -75,7 +75,7 @@ const TRAY_GAP: f32 = 8.;
 /// A tray card's height: its name's row, two lines of preview, padding.
 const TRAY_CARD_HEIGHT: f32 = 84.;
 
-/// The icon an attachment's token shows.
+/// Returns the neutral issue icon for Kaneo and the matching icon for each other `kind`.
 fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
         AttachmentKind::Folder => Icon::new(IconName::Folder),
@@ -88,10 +88,8 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::ReviewThreads
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
-        AttachmentKind::LinearIssue | AttachmentKind::KaneoIssue => {
-            Icon::default().path(LINEAR_MARK)
-        }
-        AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
+        AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
+        AttachmentKind::KaneoIssue | AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
             Icon::default().path(ISSUE_MARK)
         }
         AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
@@ -712,12 +710,12 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Where a `#` row comes from and where it stands: a Linear issue's
-/// organization and its state's name, GitHub's or GitLab's and whether the
-/// issue is closed, or a pull or merge request's state.
+/// Returns a tag for `reference`: its state for Kaneo, organization and state
+/// for Linear, or the existing forge label for issues and pull requests.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
-        ReferenceKind::LinearIssue | ReferenceKind::KaneoIssue => {
+        ReferenceKind::KaneoIssue => reference.state_name.clone().into(),
+        ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
@@ -731,7 +729,7 @@ fn reference_tag(reference: &Reference) -> SharedString {
     }
 }
 
-/// A `#` row's mark, its shape the kind so colour isn't alone: Linear's
+/// Returns the mark for `kind` using theme colours from `cx`: Linear's
 /// mark, an open forge issue, or the pull or merge request's state mark
 /// (open, draft, merged, closed) in the tones the sidebar gives it
 /// (ADR 0138).
@@ -745,8 +743,10 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
             .into_any_element()
     };
     let (shape, tone) = match kind {
-        ReferenceKind::LinearIssue | ReferenceKind::KaneoIssue => return icon(LINEAR_MARK),
-        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => return icon(ISSUE_MARK),
+        ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
+        ReferenceKind::KaneoIssue | ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
+            return icon(ISSUE_MARK);
+        }
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {
             PullState::Open => (Shape::PullRequest, Tone::Idle),
             PullState::Draft => (Shape::PullRequestDraft, Tone::Idle),

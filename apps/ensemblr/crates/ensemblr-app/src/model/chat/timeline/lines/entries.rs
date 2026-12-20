@@ -371,7 +371,7 @@ pub(crate) fn inline(tokens: &[Token]) -> Vec<Range<usize>> {
 ///
 /// Read pictures aren't kept on the timeline: each shows as a chip.
 /// A link's path is its page, a Session's or a terminal's its id:
-/// the chip says its name instead.
+/// the chip says its name instead. Returns the display attachment for `attachment`.
 pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
     Attachment {
         path: attachment.path.clone(),
@@ -390,12 +390,10 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::ReviewThreads => IconName::StickyNote.into(),
             AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name).into(),
             AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText.into(),
-            AttachmentKind::LinearIssue | AttachmentKind::KaneoIssue => {
-                Glyph::Svg(composer::LINEAR_MARK)
-            }
-            AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
-                Glyph::Svg(composer::ISSUE_MARK)
-            }
+            AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
+            AttachmentKind::KaneoIssue
+            | AttachmentKind::GithubIssue
+            | AttachmentKind::GitlabIssue => Glyph::Svg(composer::ISSUE_MARK),
             AttachmentKind::PullRequest | AttachmentKind::MergeRequest => {
                 Glyph::Svg(composer::PULL_MARK)
             }

@@ -4,11 +4,11 @@ use crate::integrations::{KaneoAccountId, KaneoIssueId, KaneoOrganizationId, Kan
 /// The identity carried by either supported Kaneo link shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KaneoLink {
-    /// A ticket lookup, scoped by organization slug.
-    Ticket {
+    /// An issue key lookup, scoped by organization slug.
+    Key {
         /// URL organization slug.
         organization: String,
-        /// Ticket key.
+        /// Issue key.
         key: String,
     },
     /// The older dashboard page, carrying opaque ids.
@@ -44,7 +44,7 @@ pub fn parse(web: &str, url: &str) -> Option<KaneoLink> {
             {
                 return None;
             }
-            Some(KaneoLink::Ticket {
+            Some(KaneoLink::Key {
                 organization: (*organization).into(),
                 key: (*key).into(),
             })
@@ -89,7 +89,7 @@ mod tests {
                 "https://example.test/kaneo",
                 "https://example.test/kaneo/acme/task/KAN-12/title?x=1#note"
             ),
-            Some(KaneoLink::Ticket {
+            Some(KaneoLink::Key {
                 organization: "acme".into(),
                 key: "KAN-12".into()
             })
@@ -121,7 +121,7 @@ mod tests {
         assert!(
             parse(
                 "https://example.test",
-                "https://example.test/acme/task/not-a-ticket"
+                "https://example.test/acme/task/not-an-issue-key"
             )
             .is_none()
         );

@@ -467,6 +467,9 @@ fn selected_account(
 }
 
 /// Returns the Linear id held by the phase-29 `account` selector.
+///
+/// # Errors
+/// Returns Unsupported for a Kaneo account.
 fn linear_account(account: TrackerAccountRef) -> Result<LinearAccountId, Failure> {
     match account {
         TrackerAccountRef::Linear(account) => Ok(account),

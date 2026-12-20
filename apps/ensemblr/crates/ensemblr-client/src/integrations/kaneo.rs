@@ -209,6 +209,9 @@ impl Client {
 }
 
 /// Extracts the Kaneo account from `response`, or returns an unexpected-answer error.
+///
+/// # Errors
+/// Returns Unexpected unless the response contains a signed-in Kaneo account.
 fn kaneo_account(response: IntegrationsResponse) -> Result<KaneoAccountInfo, ClientError> {
     match response {
         IntegrationsResponse::KaneoSignedIn { account } => Ok(account),

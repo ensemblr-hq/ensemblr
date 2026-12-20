@@ -18,7 +18,7 @@ A Linear account remains a UUID string on the wire, byte for byte. A Kaneo
 account uses `{"tracker":"kaneo","account":"<uuid>"}`. Decoding also accepts
 a tagged Linear selector. Existing Linear request, response, update and Workspace
 event fixtures remain frozen. No credential appears in a selector or synced event.
-A synced Kaneo issue names its organization, issue, ticket key and project;
+A synced Kaneo issue names its organization, issue, issue key and project;
 it never names the Machine's account.
 
 The protocol version rises from 78 to 79. Kaneo-specific problem cases extend

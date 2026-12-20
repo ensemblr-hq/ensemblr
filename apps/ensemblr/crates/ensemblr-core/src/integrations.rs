@@ -205,7 +205,7 @@ pub struct KaneoIssueRef {
     pub organization: KaneoOrganizationId,
     /// Its opaque issue id.
     pub issue: KaneoIssueId,
-    /// Its ticket key, such as KAN-12.
+    /// Its issue key, such as KAN-12.
     pub key: String,
     /// Its numbering project.
     pub project: KaneoProjectId,
@@ -234,7 +234,7 @@ pub enum TrackerKey {
     Kaneo {
         /// Its organization.
         organization: KaneoOrganizationId,
-        /// Its ticket key.
+        /// Its issue key.
         key: String,
     },
     /// A Linear issue.

@@ -83,7 +83,8 @@ impl CreateFrom {
                         glyph: match issue.key.source() {
                             IssueSource::Github => crate::ui::forge_mark::forge_icon(Some(Forge::Github)),
                             IssueSource::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab)),
-                            IssueSource::Linear | IssueSource::Kaneo => Icon::default().path("icons/linear.svg"),
+                            IssueSource::Kaneo => Icon::new(gpui::assets::IconName::FileText),
+                            IssueSource::Linear => Icon::default().path("icons/linear.svg"),
                         },
                         lead: Some(issue.identifier.clone().into()),
                         title: issue.title.clone().into(),
