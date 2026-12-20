@@ -23,6 +23,10 @@ use crate::strings::automations as words;
 /// # Returns
 ///
 /// Its JSON form.
+///
+/// # Panics
+///
+/// When `value` can't be serialised.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }

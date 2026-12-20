@@ -25,6 +25,10 @@ use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
 /// # Returns
 ///
 /// Its JSON form.
+///
+/// # Panics
+///
+/// When `value` can't be serialised.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
@@ -38,6 +42,10 @@ fn to_json<T: serde::Serialize>(value: T) -> Value {
 /// # Returns
 ///
 /// The name, parsed.
+///
+/// # Panics
+///
+/// When `text` isn't a valid name.
 fn name(text: &str) -> AutomationName {
     AutomationName::new(text).expect("a valid name")
 }
@@ -66,6 +74,10 @@ fn refusal(problem: &str, fields: &Value) -> Value {
 
 /// An app on a daemon that answers automation requests through `answer`,
 /// with the Project listed, and an entity for it.
+///
+/// # Panics
+///
+/// When the runtime or the fake daemon can't start.
 fn connected(
     answer: impl Fn(&Value) -> Value + Send + Sync + 'static,
     cx: &mut TestAppContext,
@@ -346,6 +358,10 @@ fn run_json(id: u128) -> Value {
 /// # Returns
 ///
 /// The automation.
+///
+/// # Panics
+///
+/// When the run's JSON isn't a run.
 fn with_latest(id: u128) -> AutomationView {
     let mut shown = view("nightly", "just nightly", AutomationState::On);
     shown.latest = Some(serde_json::from_value(run_json(id)).expect("a run"));
@@ -433,7 +449,12 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
     });
     automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
     wait_until(cx, |cx| {
-        automations.read_with(cx, |this, _| this.log_run.is_some())
+        automations.read_with(cx, |this, _| {
+            matches!(
+                this.log().map(|open| &open.state),
+                Some(crate::model::automations::LogState::Shown { .. })
+            )
+        })
     });
 
     ask.store(2, std::sync::atomic::Ordering::SeqCst);
@@ -445,10 +466,171 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
     wait_until(cx, |_| asked(&fake, "logs").len() == 2);
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| {
-            this.log_run
+            this.log_run.map(|(id, _)| id)
                 == Some(ensemblr_core::AutomationRunId::from_uuid(
                     uuid::Uuid::from_u128(2),
                 ))
         })
     });
+}
+
+/// A daemon that answers a list with `shown` and every log read with the log
+/// of run 1.
+///
+/// # Arguments
+///
+/// * `shown` - What a list or refresh answers.
+///
+/// # Returns
+///
+/// The daemon's answer function.
+fn serving(shown: &AutomationList) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
+    let listing = listed(shown);
+    move |request| match request["op"].as_str() {
+        Some("logs") => json!({"ok": {
+            "type": "automation", "answer": "log", "run": run_json(1),
+            "text": "output\n", "truncated": false,
+        }}),
+        _ => listing.clone(),
+    }
+}
+
+#[gpui::test]
+fn the_log_panel_asks_for_the_displayed_run_by_its_id(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, automations) =
+        connected(serving(&list(vec![with_latest(7)], false)), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
+    wait_until(cx, |_| !asked(&fake, "logs").is_empty());
+    let id = to_json(ensemblr_core::AutomationRunId::from_uuid(
+        uuid::Uuid::from_u128(7),
+    ));
+    assert_eq!(asked(&fake, "logs")[0]["run"], id);
+}
+
+#[gpui::test]
+fn an_open_log_closes_when_its_automation_is_no_longer_declared(cx: &mut TestAppContext) {
+    let (_runtime, _fake, app, automations) =
+        connected(serving(&list(vec![with_latest(1)], false)), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
+    automations.read_with(cx, |this, _| assert!(this.log().is_some()));
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::AutomationsChanged(list(Vec::new(), false))),
+            cx,
+        );
+    });
+    automations.read_with(cx, |this, _| assert!(this.log().is_none()));
+}
+
+#[gpui::test]
+fn an_open_log_is_read_again_once_when_its_run_finishes(cx: &mut TestAppContext) {
+    let mut running = with_latest(1);
+    if let Some(run) = running.latest.as_mut() {
+        run.outcome = ensemblr_client::RunOutcome::Running;
+    }
+    let (_runtime, fake, app, automations) = connected(serving(&list(vec![running], false)), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
+    wait_until(cx, |_| asked(&fake, "logs").len() == 1);
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::AutomationsChanged(list(
+                vec![with_latest(1)],
+                false,
+            ))),
+            cx,
+        );
+    });
+    wait_until(cx, |_| asked(&fake, "logs").len() == 2);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(asked(&fake, "logs").len(), 2, "one reload, no loop");
+}
+
+#[gpui::test]
+fn a_push_equal_to_one_seen_before_a_resubscription_is_not_discarded(cx: &mut TestAppContext) {
+    let off = list(
+        vec![view("nightly", "just nightly", AutomationState::Off)],
+        false,
+    );
+    let on = list(
+        vec![view("nightly", "just nightly", AutomationState::On)],
+        false,
+    );
+    let (_runtime, fake, app, automations) = connected(serving(&on), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::AutomationsChanged(off.clone())),
+            cx,
+        );
+    });
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "concierge")],
+                workspaces: vec![workspace(1, 1, "scripts")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list() == Some(&on))
+    });
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::AutomationsChanged(off.clone())),
+            cx,
+        );
+    });
+    automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&off)));
+}
+
+#[gpui::test]
+fn a_failed_read_after_a_changed_command_is_shown_and_not_read_again(cx: &mut TestAppContext) {
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::Off)],
+        false,
+    );
+    let (listing, changed) = (
+        listed(&shown),
+        refusal("command_changed", &json!({"automation": "nightly"})),
+    );
+    let broken = refusal("store_failed", &json!({}));
+    let (_runtime, fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("refresh") => listing.clone(),
+            Some("enable") => changed.clone(),
+            _ => broken.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    automations.update(cx, |this, cx| {
+        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+    });
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(
+        asked(&fake, "list").len(),
+        1,
+        "one recovery read, no second"
+    );
+    automations.read_with(cx, |this, _| assert!(this.failure().is_some()));
 }
