@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -103,6 +104,52 @@ pub(crate) async fn start(
 ) -> Result<AutomationRunView, Refused> {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    let since = admitted(shared, project, automation, mode, now)?;
+    if let Err(error) = fetch::refresh(shared, project).await {
+        return Err(fetch_failed(shared, project, automation, mode, now, &error));
+    }
+    let (declared, cause) = verified(shared, project, automation, mode, since, now)?;
+    let run = AutomationRunView {
+        id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
+        automation,
+        cause,
+        outcome: RunOutcome::Queued,
+        queued_at: now,
+        started_at: None,
+        ended_at: None,
+        exit_code: None,
+        reason: None,
+    };
+    record(shared, project, &run, now)?;
+    queue(shared, project, &run, declared, now).await
+}
+
+/// The checks that come before the fetch: the Project is still there, none of
+/// its runs holds it, the user has the automation on and, for an interval
+/// firing, it is due by the declaration as last verified.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to run.
+/// * `mode` - what starts it.
+/// * `now` - the time, in milliseconds since the Unix epoch.
+///
+/// # Returns
+///
+/// When the automation last fired, or was turned on if it never did.
+///
+/// # Errors
+///
+/// [`Refused`] naming which check failed.
+fn admitted(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    automation: AutomationName,
+    mode: Mode,
+    now: i64,
+) -> Result<i64, Refused> {
     if !shared.state.records().projects.contains_key(&project) {
         return Err(Refused::Unknown);
     }
@@ -125,12 +172,41 @@ pub(crate) async fn start(
     {
         return Err(Refused::NotDue);
     }
-    if let Err(error) = fetch::refresh(shared, project).await {
-        return Err(fetch_failed(shared, project, automation, mode, now, &error));
-    }
+    Ok(since)
+}
+
+/// The checks that come after the fetch, against what it found: the
+/// automation is still declared, the command is the one the user approved and,
+/// for an interval firing, it is still due with the interval the fetch found.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the automation to run.
+/// * `mode` - what starts it.
+/// * `since` - when it last fired, or was turned on.
+/// * `now` - the time, in milliseconds since the Unix epoch.
+///
+/// # Returns
+///
+/// The declaration to run and why the run fires.
+///
+/// # Errors
+///
+/// [`Refused`] naming which check failed.
+fn verified(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    automation: AutomationName,
+    mode: Mode,
+    since: i64,
+    now: i64,
+) -> Result<(Automation, Cause), Refused> {
     let enabled = approval(&shared.state.store(), project, automation)?;
-    let cached = shared.automations.cached(shared, project);
-    let declared = cached
+    let declared = shared
+        .automations
+        .cached(shared, project)
         .declared
         .and_then(|declared| declared.get(&automation).cloned())
         .ok_or(Refused::Unknown)?;
@@ -141,26 +217,45 @@ pub(crate) async fn start(
         Mode::RunNow => Cause::RunNow,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
-    let run = AutomationRunView {
-        id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
-        automation,
-        cause,
-        outcome: RunOutcome::Queued,
-        queued_at: now,
-        started_at: None,
-        ended_at: None,
-        exit_code: None,
-        reason: None,
-    };
-    record(shared, project, &run, now)?;
+    Ok((declared, cause))
+}
+
+/// Hands a recorded run to the compute queue and starts watching its job. A
+/// queue that refuses ends the run as failed.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `run` - the run, recorded as queued.
+/// * `declared` - what it runs.
+/// * `now` - the time, in milliseconds since the Unix epoch.
+///
+/// # Returns
+///
+/// The run as recorded.
+///
+/// # Errors
+///
+/// [`Refused::Queue`] when the compute queue refused the job.
+async fn queue(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    run: &AutomationRunView,
+    declared: Automation,
+    now: i64,
+) -> Result<AutomationRunView, Refused> {
+    let settings = shared
+        .automations
+        .cached(shared, project)
+        .settings
+        .map_or_else(Default::default, |known| (*known).clone());
     let submit = AutomationSubmit {
         project,
-        automation,
+        automation: run.automation,
         run: run.id,
         command: declared.command,
-        settings: cached
-            .settings
-            .map_or_else(Default::default, |known| (*known).clone()),
+        settings,
         checkout: places::checkout_dir(&shared.config.places, project),
         timeout: declared.timeout,
         log: places::run_log(&shared.config.places, project, run.id),
@@ -180,7 +275,7 @@ pub(crate) async fn start(
             }
             watch(shared, project, run.id, job.id);
             view::push(shared, project);
-            Ok(run)
+            Ok(run.clone())
         }
         Err(failure) => {
             let reason = format!("couldn't queue the run: {failure:?}");

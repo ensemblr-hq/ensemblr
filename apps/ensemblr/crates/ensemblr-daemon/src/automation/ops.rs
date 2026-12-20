@@ -4,7 +4,9 @@
 //! for any of them, so an agent can't turn an automation on or run one
 //! (security rules 1 and 6).
 
+use std::future::Future;
 use std::io::{Read as _, Seek as _, SeekFrom};
+use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::automation::declaration::{Automation, command_fingerprint};
@@ -24,6 +26,10 @@ type Answer = Result<Response, Failure>;
 
 /// Answers `request` about a Project's automations.
 ///
+/// The future is boxed on purpose: [`route`]'s holds every handler's, down to
+/// the fetch and the compute queue, so a caller that held it inline would
+/// carry that whole chain in its layout (see `crate::ops::handle`).
+///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
@@ -33,7 +39,25 @@ type Answer = Result<Response, Failure>;
 ///
 /// A [`Failure`]: an unknown Project, or an [`AutomationFailure`] saying why
 /// the request was refused.
-pub(crate) async fn handle(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
+pub(crate) fn handle(
+    shared: &Arc<Shared>,
+    request: AutomationRequest,
+) -> Pin<Box<dyn Future<Output = Answer> + Send + '_>> {
+    Box::pin(route(shared, request))
+}
+
+/// Answers `request` with the handler of its kind.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - the request.
+///
+/// # Errors
+///
+/// A [`Failure`]: an unknown Project, or an [`AutomationFailure`] saying why
+/// the request was refused.
+async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
     let project = project_of(&request);
     ensure_project(shared, project)?;
     let answer = match request {

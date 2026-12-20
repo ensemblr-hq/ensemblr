@@ -3,6 +3,7 @@
 //! the Control layer has no such op.
 
 use std::fmt::Write as _;
+use std::future::Future;
 
 use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
@@ -91,62 +92,110 @@ pub(crate) async fn automation(
     command: AutomationCommand,
 ) -> Result<(), CliError> {
     match command {
-        AutomationCommand::List { project, json } => {
-            let project = project.project.resolve(client).await?;
-            let list = client
-                .refresh_automations(project)
-                .await
-                .map_err(refused(project))?;
-            if let Some(failure) = unfetched(&list, project) {
-                return Err(failure);
-            }
-            if json {
-                return out(&json::pretty(&list)?);
-            }
-            if let Some(error) = &list.fetch_error {
-                eprintln!("The automation checkout isn't fresh: {}", visible(error));
-            }
-            if list.busy {
-                eprintln!("A run of this Project is queued or running.");
-            }
-            out(&table(&list.automations))
-        }
+        AutomationCommand::List { project, json } => list(client, project, json).await,
         AutomationCommand::Enable { name, project } => {
             enable(client, project.project.resolve(client).await?, name).await
         }
         AutomationCommand::Disable { name, project } => {
-            let project = project.project.resolve(client).await?;
-            let view = client
-                .disable_automation(project, name)
-                .await
-                .map_err(refused(project))?;
+            let (_, view) =
+                on_project(client, project, |id| client.disable_automation(id, name)).await?;
             out(&format!("{} is off.\n", view.name))
         }
         AutomationCommand::RunNow { name, project } => {
-            let project = project.project.resolve(client).await?;
-            let run = client
-                .run_automation_now(project, name)
-                .await
-                .map_err(refused(project))?;
+            let (_, run) =
+                on_project(client, project, |id| client.run_automation_now(id, name)).await?;
             out(&format!("Queued run {} of {}.\n", run.id, run.automation))
         }
-        AutomationCommand::Log { name, project, run } => {
-            let project = project.project.resolve(client).await?;
-            let log = client
-                .automation_log(project, name, run)
-                .await
-                .map_err(refused(project))?;
-            let mut text = format!("{}\n", run_line(&log.run));
-            if log.truncated {
-                text.push_str("(the log is cut: this is its end)\n");
-            }
-            text.push_str(&log.text);
-            if !log.text.ends_with('\n') {
-                text.push('\n');
-            }
-            crate::out_document(&text)
-        }
+        AutomationCommand::Log { name, project, run } => log(client, project, name, run).await,
     }
+}
+
+/// Resolves the Project the user named and makes `call` of it, turning the
+/// daemon's refusal of an automation request into one English line.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `project` - The Project the user named.
+/// * `call` - The request to make of the Project.
+///
+/// # Returns
+///
+/// The Project and the daemon's answer.
+///
+/// # Errors
+///
+/// Returns the Project lookup's failure or the daemon's refusal.
+async fn on_project<T, F>(
+    client: &Client,
+    project: ProjectArgument,
+    call: impl FnOnce(ProjectId) -> F,
+) -> Result<(ProjectId, T), CliError>
+where
+    F: Future<Output = Result<T, ClientError>>,
+{
+    let project = project.project.resolve(client).await?;
+    let answer = call(project).await.map_err(refused(project))?;
+    Ok((project, answer))
+}
+
+/// Refreshes the checkout and prints the Project's automations.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `project` - The Project the user named.
+/// * `json` - Print the list as JSON instead of a table.
+///
+/// # Errors
+///
+/// Returns the daemon's refusal, the failure of a fetch that left nothing to
+/// list, or any failure writing the answer.
+async fn list(client: &Client, project: ProjectArgument, json: bool) -> Result<(), CliError> {
+    let (project, list) = on_project(client, project, |id| client.refresh_automations(id)).await?;
+    if let Some(failure) = unfetched(&list, project) {
+        return Err(failure);
+    }
+    if json {
+        return out(&json::pretty(&list)?);
+    }
+    if let Some(error) = &list.fetch_error {
+        eprintln!("The automation checkout isn't fresh: {}", visible(error));
+    }
+    if list.busy {
+        eprintln!("A run of this Project is queued or running.");
+    }
+    out(&table(&list.automations))
+}
+
+/// Prints a run's log under the line that describes the run.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `project` - The Project the user named.
+/// * `name` - The automation.
+/// * `run` - The run to print, or `None` for the latest.
+///
+/// # Errors
+///
+/// Returns the daemon's refusal, or any failure writing the answer.
+async fn log(
+    client: &Client,
+    project: ProjectArgument,
+    name: AutomationName,
+    run: Option<AutomationRunId>,
+) -> Result<(), CliError> {
+    let (_, log) = on_project(client, project, |id| client.automation_log(id, name, run)).await?;
+    let mut text = format!("{}\n", run_line(&log.run));
+    if log.truncated {
+        text.push_str("(the log is cut: this is its end)\n");
+    }
+    text.push_str(&log.text);
+    if !log.text.ends_with('\n') {
+        text.push('\n');
+    }
+    crate::out_document(&text)
 }
 
 /// Fetches the checkout, prints the command `name` declares, then enables exactly that command, so
@@ -160,14 +209,16 @@ pub(crate) async fn automation(
 ///
 /// # Errors
 ///
-/// Returns a refusal when `name` isn't declared or the command changed.
+/// Returns the fetch's error when it failed and `name` isn't in the list,
+/// whatever else the list holds, a refusal when `name` isn't declared, and a
+/// refusal when the command changed.
 async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Result<(), CliError> {
     let list = client
         .refresh_automations(project)
         .await
         .map_err(refused(project))?;
     let Some(declared) = list.automations.iter().find(|view| view.name == name) else {
-        if let Some(failure) = unfetched(&list, project) {
+        if let Some(failure) = fetch_failure(&list, project) {
             return Err(failure);
         }
         return Err(CliError::Failed(describe(
@@ -189,6 +240,25 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
     out(&format!("{} is on.\n", view.name))
 }
 
+/// The failure for a refresh whose fetch failed, whatever the list still
+/// holds from an earlier fetch.
+///
+/// # Arguments
+///
+/// * `list` - The refreshed list.
+/// * `project` - The Project, named in the message.
+///
+/// # Returns
+///
+/// The failure to exit with, or `None` when the fetch succeeded.
+fn fetch_failure(list: &AutomationList, project: ProjectId) -> Option<CliError> {
+    let reason = list.fetch_error.clone()?;
+    Some(CliError::Failed(describe(
+        &AutomationFailure::NoCheckout { reason },
+        project,
+    )))
+}
+
 /// The failure for a list that holds nothing because the checkout was never
 /// fetched: the fetch failed and no earlier fetch left declarations.
 ///
@@ -201,10 +271,10 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
 ///
 /// The failure to exit with, or `None` when the list is usable.
 fn unfetched(list: &AutomationList, project: ProjectId) -> Option<CliError> {
-    let reason = list.fetch_error.clone()?;
     list.automations
         .is_empty()
-        .then(|| CliError::Failed(describe(&AutomationFailure::NoCheckout { reason }, project)))
+        .then(|| fetch_failure(list, project))
+        .flatten()
 }
 
 /// Turns a daemon refusal of an automation request into one English line,

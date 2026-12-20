@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::queue::JobId;
@@ -86,6 +87,10 @@ pub(crate) struct Automations {
     in_flight: Mutex<BTreeSet<ProjectId>>,
     on: AtomicBool,
     wake: Arc<Notify>,
+    started: Instant,
+    recoveries: Mutex<BTreeMap<ProjectId, Duration>>,
+    #[cfg(test)]
+    skew: Mutex<Duration>,
     #[cfg(test)]
     preparation: Mutex<Option<Arc<Notify>>>,
 }
@@ -106,6 +111,10 @@ impl Default for Automations {
             in_flight: Mutex::default(),
             on: AtomicBool::new(false),
             wake: Arc::default(),
+            started: Instant::now(),
+            recoveries: Mutex::default(),
+            #[cfg(test)]
+            skew: Mutex::default(),
             #[cfg(test)]
             preparation: Mutex::default(),
         }
@@ -131,6 +140,37 @@ impl Automations {
     /// Replaces the clock, so a test drives the engine's time.
     pub(crate) fn set_clock(&self, now: impl Fn() -> i64 + Send + Sync + 'static) {
         *lock(&self.clock.0) = Arc::new(now);
+    }
+
+    /// How long the daemon has run, on the monotonic clock: the wall clock
+    /// moving, back or forward, doesn't move it.
+    pub(crate) fn monotonic(&self) -> Duration {
+        let elapsed = self.started.elapsed();
+        #[cfg(test)]
+        let elapsed = elapsed + *lock(&self.skew);
+        elapsed
+    }
+
+    /// Moves the monotonic clock forward by `by`, so a test waits out a
+    /// retry period.
+    #[cfg(test)]
+    pub(crate) fn advance_monotonic(&self, by: Duration) {
+        *lock(&self.skew) += by;
+    }
+
+    /// Whether the checkout of `project`, which has no verified settings, may
+    /// be fetched again: never tried, or last tried at least `every` ago on
+    /// the monotonic clock.
+    pub(crate) fn recovery_due(&self, project: ProjectId, every: Duration) -> bool {
+        lock(&self.recoveries)
+            .get(&project)
+            .is_none_or(|last| self.monotonic().saturating_sub(*last) >= every)
+    }
+
+    /// Notes that the checkout of `project` is being fetched now, for
+    /// [`Self::recovery_due`].
+    pub(crate) fn recovery_tried(&self, project: ProjectId) {
+        lock(&self.recoveries).insert(project, self.monotonic());
     }
 
     /// The Project's gate. Whoever fetches its checkout, or records and
@@ -207,6 +247,7 @@ impl Automations {
     pub(crate) fn forget_project(&self, project: ProjectId) {
         lock(&self.cache).remove(&project);
         lock(&self.gates).remove(&project);
+        lock(&self.recoveries).remove(&project);
     }
 
     /// Makes every run's environment preparation wait until the returned
@@ -281,14 +322,17 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     engine::start(shared);
 }
 
-/// Tears the Project's automation down before its removal checks run: takes
-/// the Project's gate, which stops every admission, fetch, enable and refresh
-/// for it, and ends the run that holds the Project. A queued job settles at
-/// once; one that is preparing its environment or waiting for the gate races
-/// the cancellation; one with a process is killed by it. It returns only once
-/// the job's end is confirmed. The caller keeps the guard until the Project
-/// is out of the records, after which a request that waited for the gate
-/// finds the Project gone.
+/// Tears the Project's automation down between the two checks of
+/// [`crate::projects::remove`]: the first, made before this, refuses a
+/// removal that would end a run for nothing; the second, made after, sees a
+/// Workspace created meanwhile and is the only check that can refuse once a
+/// run was ended. This takes the Project's gate, which stops every admission,
+/// fetch, enable and refresh for it, and ends the run that holds the Project.
+/// A queued job settles at once; one that is preparing its environment or
+/// waiting for the gate races the cancellation; one with a process is killed
+/// by it. It returns only once the job's end is confirmed. The caller keeps
+/// the guard until the Project is out of the records, after which a request
+/// that waited for the gate finds the Project gone.
 ///
 /// # Arguments
 ///
@@ -330,7 +374,7 @@ pub(crate) async fn removing(
 async fn removing_within(
     shared: &Arc<Shared>,
     project: ProjectId,
-    wait: std::time::Duration,
+    wait: Duration,
 ) -> Result<OwnedMutexGuard<()>, Failure> {
     let guard = shared.automations.gate(project).lock_owned().await;
     if !shared.state.records().projects.contains_key(&project) {

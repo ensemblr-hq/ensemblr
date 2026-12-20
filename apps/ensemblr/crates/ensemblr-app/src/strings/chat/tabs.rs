@@ -86,6 +86,14 @@ pub(crate) fn label(summary: Option<&SessionSummary>) -> &str {
 /// A tab's tooltip: what failed, and when a Continue at reset sends, ahead
 /// of Harness · model · level · context; a root an automation started
 /// says so first among the facts.
+///
+/// # Arguments
+///
+/// * `summary` - The Session the tab shows.
+///
+/// # Returns
+///
+/// The tooltip's lines, joined by newlines.
 pub(crate) fn tooltip(summary: &SessionSummary) -> String {
     let facts = crate::model::automations::started_by(summary).map_or_else(
         || facts_line(summary),

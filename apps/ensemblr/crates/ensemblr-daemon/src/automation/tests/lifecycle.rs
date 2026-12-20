@@ -296,6 +296,53 @@ async fn a_workspace_created_while_the_removal_waits_is_seen_by_its_checks() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_whose_creation_finishes_after_the_projects_removal_leaves_nothing_behind() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    let git_lock = fixture.shared.state.project_lock(fixture.project);
+    let held = git_lock.lock_owned().await;
+    let creating = tokio::spawn({
+        let shared = Arc::clone(&fixture.shared);
+        let project = fixture.project;
+        async move {
+            ops::handle(
+                &shared,
+                Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+                    id: None,
+                    project,
+                    source: ensemblr_protocol::SourceRequest::DefaultBranch,
+                    base: None,
+                    name: Some("late".to_owned()),
+                    prompt: None,
+                }),
+            )
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let removing = tokio::spawn({
+        let shared = Arc::clone(&fixture.shared);
+        let project = fixture.project;
+        async move { ops::handle(&shared, Request::RemoveProject { project }).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    drop(held);
+    let removed = removing.await.unwrap();
+    let created = creating.await.unwrap();
+
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    assert!(
+        matches!(
+            created,
+            Err(ensemblr_protocol::Failure::UnknownProject { .. })
+        ),
+        "{created:?}"
+    );
+    assert!(fixture.shared.state.records().workspaces.is_empty());
+    assert_eq!(fixture.rows("workspace_places"), 0);
+}
+
 /// A command, for any shell, that ignores `SIGTERM`, says so by making
 /// `ready` in the checkout, and stays.
 const IGNORES_TERM: &str = "sh -c 'trap \\\"\\\" TERM; : > ready; sleep 30'";

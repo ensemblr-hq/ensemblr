@@ -65,14 +65,19 @@ impl AutomationName {
             .filter(|len| usize::from(*len) <= NAME_MAX)
             .ok_or(AutomationNameProblem::TooLong)?;
         let mut bytes = [0; NAME_MAX];
-        bytes[..raw.len()].copy_from_slice(raw);
+        for (slot, byte) in bytes.iter_mut().zip(raw) {
+            *slot = *byte;
+        }
         Ok(Self { len, bytes })
     }
 
     /// The name as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+        self.bytes
+            .get(..usize::from(self.len))
+            .and_then(|used| std::str::from_utf8(used).ok())
+            .unwrap_or_default()
     }
 }
 

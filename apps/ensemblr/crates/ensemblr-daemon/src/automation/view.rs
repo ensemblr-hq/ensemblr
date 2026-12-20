@@ -126,8 +126,8 @@ pub(crate) fn push(shared: &Shared, project: ProjectId) {
 ///
 /// * `declared` - what the checkout declares.
 /// * `enabled` - what the user approved, by automation.
-/// * `fired` - when each last fired.
-/// * `failing` - the automations whose runs are failing.
+/// * `fired` - when each last fired; one that is off shows none.
+/// * `failing` - the automations whose runs are failing, off ones too.
 /// * `latest` - each automation's newest run.
 ///
 /// # Returns
@@ -147,7 +147,7 @@ fn views(
                 *name,
                 automation,
                 enabled.get(name).copied(),
-                fired.get(name).copied(),
+                enabled.get(name).and_then(|_| fired.get(name).copied()),
                 failing.contains(name),
                 latest.get(name).cloned(),
             )

@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use ensemblr_core::automation::interval::{Cause, Decision, decide};
+use ensemblr_core::automation::interval::{Decision, decide};
 use ensemblr_core::automation::state::{AutomationState, state_of};
 use ensemblr_core::{AutomationName, ProjectId};
 use tokio::task::JoinSet;
@@ -37,10 +37,11 @@ use crate::shared::Shared;
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
 /// How long a Project with automations on but no verified settings waits
-/// between attempts to fetch them. The settings hold each automation's `every`,
-/// so without them nothing says how soon a retry would be due; a failed attempt
-/// is recorded as a failed run of each automation, which counts as fired.
-const RECOVERY_RETRY_MS: i64 = 5 * 60 * 1_000;
+/// between attempts to fetch them, by the daemon's monotonic clock. The
+/// settings hold each automation's `every`, so without them nothing says how
+/// soon a retry would be due. A failed attempt writes nothing to the store:
+/// the list shows the fetch error, and the next attempt waits this long.
+const RECOVERY_RETRY: Duration = Duration::from_mins(5);
 
 /// Marks the runs a stopped daemon left queued or running `cancelled`, then
 /// starts the loop on the daemon's runtime, when there is one.
@@ -236,8 +237,9 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
         .declared
         .is_none()
         && !first.busy
+        && shared.automations.recovery_due(project, RECOVERY_RETRY)
     {
-        recover(shared, project, &first, now).await;
+        recover(shared, project).await;
     }
     let mut names: Vec<AutomationName> = first.enabled.keys().copied().collect();
     names.sort_by(|first, second| first.as_str().cmp(second.as_str()));
@@ -363,54 +365,41 @@ async fn fire(
 
 /// Tries to make the checkout of a Project that has automations on but no
 /// verified settings, under the Project's gate and no more often than
-/// [`RECOVERY_RETRY_MS`] after the newest firing. A failed attempt is recorded
-/// as a failed run of each of the Project's automations that stands approved:
-/// each counts as fired, and shows as failing.
+/// [`RECOVERY_RETRY`] after the last attempt, by the daemon's monotonic clock.
+/// Everything the tick read is read again under the gate: the Project may
+/// have been removed, its automations turned off, a run started or the
+/// settings verified since. A failed attempt writes nothing to the store, no
+/// run and no state row; the fetch keeps its error in memory, which the list
+/// shows.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
-/// * `facts` - what the tick read from the store.
-/// * `now` - the tick's time, in milliseconds since the Unix epoch.
-async fn recover(shared: &Arc<Shared>, project: ProjectId, facts: &Facts, now: i64) {
-    let newest = facts
-        .enabled
-        .iter()
-        .filter(|(_, approved)| !approved.invalidated)
-        .map(|(name, approved)| {
-            facts
-                .fired
-                .get(name)
-                .copied()
-                .unwrap_or(approved.enabled_at)
-        })
-        .max();
-    if newest.is_none_or(|at| now.saturating_sub(at) < RECOVERY_RETRY_MS) {
-        return;
-    }
+async fn recover(shared: &Arc<Shared>, project: ProjectId) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    let idle = store::active(&shared.state.store(), project).is_ok_and(|active| active.is_none());
-    if !idle
-        || shared
-            .automations
-            .cached(shared, project)
-            .declared
-            .is_some()
+    if !shared.state.records().projects.contains_key(&project) {
+        return;
+    }
+    let Some(facts) = facts(shared, project) else {
+        return;
+    };
+    let approved = facts.enabled.values().any(|approved| !approved.invalidated);
+    let unverified = shared
+        .automations
+        .cached(shared, project)
+        .declared
+        .is_none();
+    if !approved
+        || facts.busy
+        || !unverified
+        || !shared.automations.recovery_due(project, RECOVERY_RETRY)
     {
         return;
     }
-    let Err(error) = fetch::refresh(shared, project).await else {
-        return;
-    };
-    tracing::info!(%project, %error, "couldn't fetch the automation checkout");
-    let mode = Mode::Interval {
-        cause: Cause::Interval,
-    };
-    for (name, approved) in &facts.enabled {
-        if !approved.invalidated {
-            run::fetch_failed(shared, project, *name, mode, now, &error);
-        }
+    shared.automations.recovery_tried(project);
+    if let Err(error) = fetch::refresh(shared, project).await {
+        tracing::info!(%project, %error, "couldn't fetch the automation checkout");
     }
 }

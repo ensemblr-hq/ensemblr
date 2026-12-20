@@ -5,6 +5,9 @@
 //! and its exit status, never git's own text; and subscribers hear of every
 //! change.
 
+use std::future::Future;
+use std::pin::Pin;
+
 use ensemblr_core::{AutomationName, ProjectId};
 
 use super::checkout::{self, CheckoutError, Verified};
@@ -21,6 +24,11 @@ use crate::shared::Shared;
 /// The caller holds the Project's gate and has seen none of its runs queued
 /// or running.
 ///
+/// The future is boxed on purpose: every handler that fetches awaits it, so
+/// the fetch's own chain (`checkout`, `git`, the store) stays out of their
+/// layouts, which on Linux went past the compiler's query depth limit in the
+/// tests.
+///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
@@ -29,26 +37,31 @@ use crate::shared::Shared;
 /// # Errors
 ///
 /// The [`CheckoutError`] of the fetch or of keeping what it verified.
-pub(crate) async fn refresh(shared: &Shared, project: ProjectId) -> Result<(), CheckoutError> {
-    let before = shared.automations.cached(shared, project);
-    let kept = match checkout::refresh(shared, project).await {
-        Ok(refreshed) => keep(shared, project, &refreshed.revision).await,
-        Err(error) => Err(error),
-    };
-    let (result, invalidated) = match kept {
-        Ok(invalidated) => (Ok(()), invalidated),
-        Err(error) => {
-            shared
-                .automations
-                .put_fetch_error(shared, project, Some(error.0.clone()));
-            (Err(error), false)
+pub(crate) fn refresh(
+    shared: &Shared,
+    project: ProjectId,
+) -> Pin<Box<dyn Future<Output = Result<(), CheckoutError>> + Send + '_>> {
+    Box::pin(async move {
+        let before = shared.automations.cached(shared, project);
+        let kept = match checkout::refresh(shared, project).await {
+            Ok(refreshed) => keep(shared, project, &refreshed.revision).await,
+            Err(error) => Err(error),
+        };
+        let (result, invalidated) = match kept {
+            Ok(invalidated) => (Ok(()), invalidated),
+            Err(error) => {
+                shared
+                    .automations
+                    .put_fetch_error(shared, project, Some(error.0.clone()));
+                (Err(error), false)
+            }
+        };
+        let after = shared.automations.cached(shared, project);
+        if invalidated || shows_differently(&before, &after) {
+            view::push(shared, project);
         }
-    };
-    let after = shared.automations.cached(shared, project);
-    if invalidated || shows_differently(&before, &after) {
-        view::push(shared, project);
-    }
-    result
+        result
+    })
 }
 
 /// Verifies the checkout at `revision`, commits what it verified and the

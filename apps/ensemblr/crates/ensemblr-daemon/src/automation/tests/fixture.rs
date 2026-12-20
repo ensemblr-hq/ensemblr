@@ -340,6 +340,21 @@ impl Fixture {
             .remove(&name(automation))
     }
 
+    /// How many rows `table` holds, whatever Project they belong to.
+    pub(super) fn rows(&self, table: &str) -> i64 {
+        self.shared
+            .state
+            .store()
+            .read(|connection| {
+                Ok(
+                    connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })?,
+                )
+            })
+            .unwrap()
+    }
+
     /// How many runs of `automation` the store holds.
     pub(super) fn runs(&self, automation: &str) -> i64 {
         self.shared
