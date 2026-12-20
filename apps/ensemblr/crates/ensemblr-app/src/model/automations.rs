@@ -151,9 +151,9 @@ mod tests {
     use ensemblr_core::automation::state::AutomationState;
 
     use super::testing::{list, view};
+    use super::{RunNow, compact_span, run_now, started_by, with_view};
     use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::AutomationRef;
-    use super::{RunNow, compact_span, run_now, started_by, with_view};
 
     #[test]
     fn run_now_is_disabled_with_the_reason_while_off() {

@@ -23,6 +23,10 @@ use crate::strings::automations as words;
 /// # Returns
 ///
 /// Its JSON form.
+///
+/// # Panics
+///
+/// When `value` can't be serialised.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
@@ -79,7 +83,8 @@ fn the_section_draws_the_rows_of_the_list_the_daemon_gave(cx: &mut TestAppContex
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });
 
-    let (section, cx) = cx.add_window_view(|_, cx| AutomationsSection::new(app, Some(project_id(1)), cx));
+    let (section, cx) =
+        cx.add_window_view(|_, cx| AutomationsSection::new(app, Some(project_id(1)), cx));
     wait_until(cx, |cx| {
         section.read_with(cx, |section, cx| section.state.read(cx).list().is_some())
     });
