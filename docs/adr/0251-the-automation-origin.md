@@ -60,7 +60,7 @@ Scope is modelled on the Concierge's linked Projects (ADR 0124 and 0180). An id 
 
 The wire additions:
 
-- `PROTOCOL_VERSION` goes from 76 to 77.
+- `PROTOCOL_VERSION` goes from 77 to 78.
 - `Lineage.automation`, which reaches clients through the Session record.
 - The Control layer's `/invoke` args and answers above: `createWorkspace.source`, the optional `projectId`, `listTabs`' `status`, `firstPrompt` and `omittedOpenTabs`, and the three flags `startConversation` now takes from this Origin.
 - `IntegrationsRequest::ResolveLinearIssue` and `IntegrationsResponse::LinearIssueResolved`, which resolve an identifier to its account and issue and refuse none or several matching accounts. The CLI calls them.

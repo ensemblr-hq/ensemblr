@@ -4,7 +4,7 @@
 - Depends on: [phase 28](phase-28-gitlab.md), [phase 26](phase-26-linear-work-on-issue.md)
 - ADRs: 0250, 0251 and 0252, with 0021, 0044, 0102, 0111, 0112, 0121, 0124, 0175, 0180, 0189, 0229, 0237
 - Crates: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-control`, `ensemblr-daemon`, `ensemblr-client`, `ensemblr-cli`, `ensemblr-app`
-- Protocol: `PROTOCOL_VERSION` 76 to 77 for the Origin (part 2)
+- Protocol: `PROTOCOL_VERSION` 77 to 78 for the Origin (part 2)
 
 ## Goal
 
@@ -75,7 +75,7 @@ What was built, in the order it was built:
 
 1. ADRs 0250 and 0251 and this file, the glossary and the skill reference.
 2. `ensemblr-core`: the declaration, the interval rule, the fingerprint and the schema, pure and test-first.
-3. The `automation` Origin and its op changes, the token registry's mint and revoke, the shared Linear identifier resolver, and protocol 77.
+3. The `automation` Origin and its op changes, the token registry's mint and revoke, the shared Linear identifier resolver, and protocol 78.
 4. Part 3 and ADR 0252: the `messageConcierge` sink end to end, and `session open --afk|--plan`.
 5. The daemon's `automation` module: the engine, the automation checkout, the on/off store, the compute-queue owner, the agent mark, the run environment and the Project's redactor, and the socket's requests.
 6. The CLI's `automation` commands and `workspace create --linear`.

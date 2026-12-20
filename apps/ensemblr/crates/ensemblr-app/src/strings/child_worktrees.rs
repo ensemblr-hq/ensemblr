@@ -174,10 +174,10 @@ pub(crate) const REVEAL_PICK_TITLE: Msg = msg("child-worktrees-reveal-pick-title
 /// The pickers' note when the Workspace has no live child.
 pub(crate) const NO_CHILDREN: Msg = msg("child-worktrees-no-children");
 
-/// The Changes picker's tooltip.
+/// The worktree picker's tooltip, on All files and Changes.
 pub(crate) const PICKER_TIP: Msg = msg("child-worktrees-picker-tip");
 
-/// The Changes picker's entry and chip for the root worktree.
+/// The worktree picker's entry and label for the root worktree.
 pub(crate) const PICKER_ROOT: Msg = msg("child-worktrees-picker-root");
 
 /// What a failure of phase 21 says.

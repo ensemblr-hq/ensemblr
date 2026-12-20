@@ -3,7 +3,6 @@
 //! source picked that goes back to All changes.
 
 use ensemblr_client::DiscardScope;
-use ensemblr_core::WorktreeId;
 use ensemblr_core::review::DiffSource;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -18,14 +17,12 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex};
 
-use super::super::menus;
+use super::super::{menus, worktree_picker};
 use super::ChangesTab;
 use crate::command::review::ReviewCommand;
 use crate::model::review::changes::Grouping;
 use crate::state::review::ReviewState;
-use crate::strings::child_worktrees as worktree_words;
 use crate::strings::review::panel as words;
-use crate::ui::review::agents::dialogs::live_children;
 
 /// The widest the source chip grows before its label is cut.
 const CHIP_MOST: f32 = 160.;
@@ -46,68 +43,14 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
         h_flex()
             .min_w_0()
             .gap_1()
-            .children(worktree_picker(&review, workspace, cx))
+            .children(worktree_picker::picker(
+                "changes-worktree",
+                &review,
+                workspace,
+                cx,
+            ))
             .child(grouping_toggle(&review, workspace, grouping))
             .child(source_tool)
-            .into_any_element(),
-    )
-}
-
-/// The worktree picker: Root, the default, and each live Child worktree.
-/// It shows only while the Workspace has a child, and names the one picked
-/// (a child's changes are read-only); that name is cut when the strip runs
-/// short.
-fn worktree_picker(
-    review: &Entity<ReviewState>,
-    workspace: ensemblr_core::WorkspaceId,
-    cx: &App,
-) -> Option<AnyElement> {
-    let state = review.read(cx);
-    let children = live_children(state.app().read(cx), workspace);
-    if children.is_empty() {
-        return None;
-    }
-    let picked = state.view().worktree;
-    let named = picked.and_then(|id| children.iter().find(|child| child.id == id));
-    let label: Option<SharedString> = named.map(|child| child.name.clone().into());
-    let review = review.clone();
-    let button = Button::new("changes-worktree")
-        .probe("changes-worktree")
-        .when(label.is_some(), Button::outline)
-        .when(label.is_none(), Button::ghost)
-        .dense()
-        .max_w_full()
-        .icon(Icon::default().path("icons/git-fork.svg"))
-        .when_some(label, Button::label)
-        .tip(worktree_words::PICKER_TIP)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, window, cx| {
-            let pick = |worktree: Option<WorktreeId>| {
-                let review = review.clone();
-                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                    review.update(cx, |review, cx| {
-                        review.pick_worktree(workspace, worktree, cx);
-                    });
-                }
-            };
-            let mut menu = Menu::new().row(
-                Row::new(worktree_words::PICKER_ROOT)
-                    .checked(picked.is_none())
-                    .on_click(pick(None)),
-            );
-            for child in &children {
-                menu = menu.row(
-                    Row::new(child.name.clone())
-                        .checked(picked == Some(child.id))
-                        .on_click(pick(Some(child.id))),
-                );
-            }
-            menu.build(popup, window, cx)
-        });
-    Some(
-        div()
-            .min_w_0()
-            .max_w(px(CHIP_MOST))
-            .child(button)
             .into_any_element(),
     )
 }

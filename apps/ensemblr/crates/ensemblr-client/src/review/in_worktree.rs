@@ -4,9 +4,12 @@
 
 use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
-use ensemblr_protocol::{CommitInfo, FileDiff, ReviewRequest, ReviewResponse, ReviewUpdate};
+use ensemblr_protocol::{
+    CommitInfo, DirListing, FileDiff, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer,
+    TextRef,
+};
 
-use super::{ChangesFeed, Feed};
+use super::{ChangesFeed, Feed, FilesFeed};
 use crate::client::Client;
 use crate::error::ClientError;
 
@@ -90,6 +93,79 @@ impl Client {
         };
         match self.review(request).await? {
             ReviewResponse::FileDiff { diff } => Ok(diff),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Follows the files of `worktree`, a Child worktree of `workspace`, or
+    /// of its root worktree for `None`; hold it only while All files shows.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_files_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+    ) -> Result<FilesFeed, ClientError> {
+        Feed::open(
+            self,
+            ReviewRequest::SubscribeFiles {
+                workspace,
+                worktree,
+            },
+            |response| matches!(response, ReviewResponse::FilesSubscribed).then_some(()),
+            |update| matches!(update, ReviewUpdate::Files).then_some(()),
+        )
+        .await
+    }
+
+    /// A text read in `worktree`, a Child worktree of `workspace`, or in its
+    /// root worktree for `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn read_text_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        text: TextRef,
+    ) -> Result<Box<TextAnswer>, ClientError> {
+        let request = ReviewRequest::ReadText {
+            workspace,
+            text,
+            worktree,
+        };
+        match self.review(request).await? {
+            ReviewResponse::Text { text } => Ok(text),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// A page of `dir` (`None`: the root folder) in `worktree`, a Child
+    /// worktree of `workspace`, or in its root worktree for `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_directory_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        dir: Option<RepoPath>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<DirListing, ClientError> {
+        let request = ReviewRequest::ListDirectory {
+            workspace,
+            dir,
+            offset,
+            limit,
+            worktree,
+        };
+        match self.review(request).await? {
+            ReviewResponse::Directory { listing } => Ok(listing),
             _ => Err(ClientError::Unexpected),
         }
     }

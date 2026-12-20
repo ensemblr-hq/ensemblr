@@ -4,29 +4,103 @@
 //! component at a time and never entered through a link, and a file is
 //! opened without following a link (`O_NOFOLLOW`).
 
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use rustix::fs::OFlags;
 
+/// The Child worktrees whose `.context` is the link the daemon made to the
+/// root's (ADR 0249): the child's canonical folder, then the link's target.
+static CONTEXT_LINKS: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+/// Remembers that `child`'s `.context` is the daemon's own link to `root`'s,
+/// so [`dir_inside`] follows that one link and no other. Nothing is
+/// remembered unless the link there points exactly at the root's `.context`.
+///
+/// # Arguments
+///
+/// * `child` - The Child worktree's folder.
+/// * `root` - The root worktree's folder.
+///
+/// # Errors
+///
+/// A folder can't be resolved, or `child/.context` isn't a link to
+/// `root/.context`.
+pub(crate) fn trust_context_link(child: &Path, root: &Path) -> io::Result<()> {
+    let child = fs::canonicalize(child)?;
+    let target = fs::canonicalize(root)?.join(".context");
+    if fs::read_link(child.join(".context"))? != target {
+        return Err(refused(&child.join(".context")));
+    }
+    CONTEXT_LINKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(child, target);
+    Ok(())
+}
+
+/// Forgets `child`'s remembered `.context` link, as its folder is removed.
+/// Nothing happens when the folder can't be resolved or none was remembered.
+///
+/// # Arguments
+///
+/// * `child` - The Child worktree's folder, still on disk.
+pub(crate) fn forget_context_link(child: &Path) {
+    if let Ok(child) = fs::canonicalize(child) {
+        CONTEXT_LINKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&child);
+    }
+}
+
+/// The root's `.context/` that `link`, the `.context` of the canonical
+/// folder `child`, leads to, when it is the link [`trust_context_link`]
+/// remembered and the root's `.context/` is still a real directory of the
+/// root: a link planted there since leads somewhere else, and answers `None`.
+fn trusted_context(child: &Path, link: &Path) -> Option<PathBuf> {
+    let target = CONTEXT_LINKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(child)
+        .cloned()?;
+    (fs::read_link(link).ok()? == target && fs::canonicalize(&target).ok()? == target)
+        .then_some(target)
+}
+
 /// `relative` under `worktree`, made when missing, every component a real
 /// directory of the worktree: a link, even one to a directory, is refused
-/// (`InvalidInput`), so the answer is inside the canonical worktree.
+/// (`InvalidInput`), so the answer is inside the canonical worktree. The one
+/// exception is a Child worktree's own `.context`, the link the daemon made
+/// to the root's (ADR 0249): the answer is then inside the root's `.context/`.
+///
+/// Each component is made first, then looked at: a directory another Session
+/// made a moment ago is used, and a link is refused either way.
 pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Result<PathBuf> {
-    let mut dir = fs::canonicalize(worktree)?;
+    let base = fs::canonicalize(worktree)?;
+    let mut dir = base.clone();
     for part in relative.components() {
         let Component::Normal(name) = part else {
             return Err(refused(relative));
         };
         dir.push(name);
-        // Made first, then looked at: one another Session made a moment ago
-        // is used, and a link is refused either way.
         match DirBuilder::new().mode(mode).create(&dir) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                if !fs::symlink_metadata(&dir)?.is_dir() {
+                let metadata = fs::symlink_metadata(&dir)?;
+                let trusted = (metadata.file_type().is_symlink() && dir == base.join(".context"))
+                    .then(|| trusted_context(&base, &dir))
+                    .flatten();
+                if let Some(target) = trusted {
+                    dir = target;
+                    if !fs::symlink_metadata(&dir)?.is_dir() {
+                        return Err(refused(&dir));
+                    }
+                } else if !metadata.is_dir() {
                     return Err(refused(&dir));
                 }
             }
@@ -115,7 +189,10 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
 
-    use super::{create_nofollow, dir_inside, read_capped, read_tail};
+    use super::{
+        create_nofollow, dir_inside, forget_context_link, read_capped, read_tail,
+        trust_context_link,
+    };
 
     #[test]
     fn a_dot_context_that_links_outside_is_refused_and_nothing_is_made_there() {
@@ -126,6 +203,54 @@ mod tests {
         let made = dir_inside(worktree.path(), ".context/attachments".as_ref(), 0o755);
 
         assert!(made.is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_forgotten_context_link_is_no_longer_followed() {
+        let (root, child) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let context = fs::canonicalize(root.path()).unwrap().join(".context");
+        fs::create_dir(&context).unwrap();
+        symlink(&context, child.path().join(".context")).unwrap();
+        trust_context_link(child.path(), root.path()).unwrap();
+
+        forget_context_link(child.path());
+
+        assert!(dir_inside(child.path(), ".context/summaries".as_ref(), 0o755).is_err());
+    }
+
+    #[test]
+    fn a_childs_trusted_context_link_is_followed_to_the_roots() {
+        let (root, child) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let context = fs::canonicalize(root.path()).unwrap().join(".context");
+        fs::create_dir(&context).unwrap();
+        symlink(&context, child.path().join(".context")).unwrap();
+        trust_context_link(child.path(), root.path()).unwrap();
+
+        let made = dir_inside(child.path(), ".context/summaries".as_ref(), 0o755).unwrap();
+
+        assert_eq!(made, context.join("summaries"));
+    }
+
+    #[test]
+    fn a_context_link_nobody_trusted_or_that_moved_is_refused() {
+        let (root, child) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let outside = tempfile::tempdir().unwrap();
+        let context = fs::canonicalize(root.path()).unwrap().join(".context");
+        fs::create_dir(&context).unwrap();
+        symlink(&context, child.path().join(".context")).unwrap();
+        assert!(dir_inside(child.path(), ".context/x".as_ref(), 0o755).is_err());
+
+        trust_context_link(child.path(), root.path()).unwrap();
+        fs::remove_file(child.path().join(".context")).unwrap();
+        symlink(outside.path(), child.path().join(".context")).unwrap();
+        assert!(dir_inside(child.path(), ".context/x".as_ref(), 0o755).is_err());
+
+        fs::remove_file(child.path().join(".context")).unwrap();
+        symlink(&context, child.path().join(".context")).unwrap();
+        fs::remove_dir(&context).unwrap();
+        symlink(outside.path(), &context).unwrap();
+        assert!(dir_inside(child.path(), ".context/x".as_ref(), 0o755).is_err());
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 

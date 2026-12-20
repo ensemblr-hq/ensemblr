@@ -117,6 +117,15 @@ fn icon(command: ReviewCommand, place: ReviewPlace) -> Option<Icon> {
     }
 }
 
+/// Whether `command` attaches the row's file or diff to the chat, which
+/// reads the root's folder and so has no meaning on a child's row.
+const fn is_attach(command: ReviewCommand) -> bool {
+    matches!(
+        command,
+        ReviewCommand::AttachToChat | ReviewCommand::AttachDiffToChat
+    )
+}
+
 /// Whether `command` destroys work: its item wears the danger ink.
 const fn destroys(command: ReviewCommand) -> bool {
     matches!(
@@ -176,14 +185,17 @@ pub(crate) fn change_row(
     let viewed = viewed(review, path, cx);
     let workspace = review.read(cx).shown().workspace;
     let pick = row_pick(review, path, ReviewCommand::OpenDiff);
+    let read_only = review.read(cx).read_only();
     items(
         menu,
         ReviewPlace::ChangeRow,
         &ctx,
         &pick,
-        |_| false,
+        |command| read_only && is_attach(command),
         viewed,
-        workspace.map(|workspace| (workspace, path)),
+        workspace
+            .filter(|_| !read_only)
+            .map(|workspace| (workspace, path)),
         window,
         cx,
     )
@@ -203,12 +215,14 @@ pub(crate) fn file_row(
     let viewed = viewed(review, path, cx);
     let workspace = review.read(cx).shown().workspace;
     let pick = row_pick(review, path, ReviewCommand::OpenFile);
+    let read_only = review.read(cx).read_only();
     let skip = move |command| {
-        folder
+        (folder
             && matches!(
                 command,
                 ReviewCommand::OpenFile | ReviewCommand::KeepPreviewTabOpen
-            )
+            ))
+            || (read_only && is_attach(command))
     };
     items(
         menu,
@@ -217,7 +231,9 @@ pub(crate) fn file_row(
         &pick,
         skip,
         viewed,
-        workspace.map(|workspace| (workspace, path)),
+        workspace
+            .filter(|_| !read_only)
+            .map(|workspace| (workspace, path)),
         window,
         cx,
     )

@@ -46,15 +46,40 @@ pub(super) async fn matching(
 /// new worktree. Best effort: a file that can't be copied is logged and
 /// skipped, and creation goes on.
 pub(super) async fn copy_in(shared: &Shared, root: &Path, worktree: &Path, layers: &LayerData) {
-    let found = match matching(shared, root, worktree, root, layers).await {
+    copy_in_where(shared, root, worktree, layers, false).await;
+}
+
+/// [`copy_in`] for a Child worktree, whose `.context/` is a link to the
+/// root's: a file under `.context/` is left out, so a cut never writes into
+/// the root's scratch folder.
+pub(super) async fn copy_in_child(
+    shared: &Shared,
+    root: &Path,
+    worktree: &Path,
+    layers: &LayerData,
+) {
+    copy_in_where(shared, root, worktree, layers, true).await;
+}
+
+/// [`copy_in`], leaving out what is under `.context/` when `skip_context`.
+async fn copy_in_where(
+    shared: &Shared,
+    root: &Path,
+    worktree: &Path,
+    layers: &LayerData,
+    skip_context: bool,
+) {
+    let mut found = match matching(shared, root, worktree, root, layers).await {
         Ok(found) => found,
         Err(failure) => {
             tracing::warn!(%failure, "couldn't list the files to copy");
             return;
         }
     };
+    if skip_context {
+        found.retain(|path| !path.starts_with(".context"));
+    }
     let (root, worktree) = (root.to_owned(), worktree.to_owned());
-    // Best effort: what failed is logged, and the checkout still has it.
     let copied = tokio::task::spawn_blocking(move || {
         let _all = copy_all(&root, &worktree, &found);
     })

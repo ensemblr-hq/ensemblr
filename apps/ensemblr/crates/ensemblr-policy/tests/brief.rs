@@ -431,15 +431,14 @@ fn a_session_in_a_child_is_told_where_it_works_and_what_not_to_do() {
         );
         assert!(
             said.contains(
-                "You write only here and under the root's `.context/`; a write anywhere else in \
-                 the root or in another child is refused"
+                "You write only here and in `.context/`, which is a link to the Workspace's \
+                 `.context/`, shared with the root and every other child: name your files so \
+                 they can't collide with theirs. A write anywhere else in the root or in \
+                 another child is refused"
             ),
             "{said}"
         );
-        assert!(
-            said.contains("Your `.context/` moves to the root's `.context/worktrees/"),
-            "{said}"
-        );
+        assert!(!said.contains("moves to the root's"), "{said}");
         assert!(
             said.contains("only when you are asked to resolve a conflict"),
             "{said}"

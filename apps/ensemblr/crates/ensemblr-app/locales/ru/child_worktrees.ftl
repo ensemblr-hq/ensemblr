@@ -70,10 +70,10 @@ child-worktrees-reveal-pick-title = Показать папку worktree
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = В этом рабочем пространстве нет дочерних worktree.
 
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = Выберите worktree для показа
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = Выберите worktree, чьи файлы и изменения показывать
 
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = Корневой
 
 # The confirm before a discard: its title. $name is the Child worktree's name.
