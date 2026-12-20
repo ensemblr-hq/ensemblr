@@ -38,7 +38,7 @@ use ensemblr_daemon::Daemon;
 use ensemblr_protocol::{NewSession, WorktreeSummary};
 use serde_json::json;
 use support::sessions::World as SessionWorld;
-use support::{Fixture, git};
+use support::{Fixture, git, git_out};
 
 /// A daemon, a client and a Workspace.
 struct World {
@@ -446,19 +446,34 @@ async fn the_diff_tool_reads_a_child_by_its_id_and_the_merge_tool_names_it() {
     world.shutdown().await;
 }
 
+/// The folder of the Workspace's root worktree: the one worktree of the
+/// checkout at `checkout` that is not the checkout itself.
+fn workspace_root_folder(checkout: &Path) -> PathBuf {
+    let own = fs::canonicalize(checkout).unwrap();
+    git_out(checkout, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|folder| fs::canonicalize(folder).is_ok_and(|real| real != own))
+        .expect("the Workspace has a root worktree")
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cut_copies_ignored_files_but_leaves_the_roots_context_alone() {
+async fn a_cut_copies_ignored_files_but_never_writes_into_the_roots_context() {
     let fixture = Fixture::new();
     let root = fixture.root.clone();
     fs::write(root.join(".git/info/exclude"), ".context/\n").unwrap();
     fs::create_dir_all(root.join(".context")).unwrap();
-    fs::write(root.join(".context/note.txt"), "the root's\n").unwrap();
+    fs::write(root.join(".context/note.txt"), "the checkout's\n").unwrap();
     fs::write(
         root.join(".worktreeinclude"),
         "secret.txt\n.context/note.txt\n",
     )
     .unwrap();
     let world = world(fixture, false).await;
+    let workspace_context = workspace_root_folder(&root).join(".context");
+    fs::create_dir_all(&workspace_context).unwrap();
+    fs::remove_file(workspace_context.join("note.txt")).ok();
 
     let (_, folder) = world.cut("feature").await;
 
@@ -466,9 +481,9 @@ async fn a_cut_copies_ignored_files_but_leaves_the_roots_context_alone() {
         fs::read_to_string(folder.join("secret.txt")).unwrap(),
         "secret\n"
     );
-    assert_eq!(
-        fs::read_to_string(root.join(".context/note.txt")).unwrap(),
-        "the root's\n"
+    assert!(
+        !workspace_context.join("note.txt").exists(),
+        "the cut wrote the checkout's note into the root's .context"
     );
     world.daemon.shutdown().await;
 }
