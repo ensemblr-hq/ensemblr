@@ -1,0 +1,598 @@
+//! What this Machine keeps about Project automations (ADR 0250), in the
+//! store's local tables, which never sync: which automations the user turned
+//! on and the fingerprint of the command they approved, when each last fired,
+//! and each run's record.
+//!
+//! The last-fired time and the run record that fired it are written in one
+//! transaction ([`record_run`]), as ADR 0021 does for schedules, so a crash
+//! can't leave a run without its firing or a firing without its run.
+
+use std::collections::BTreeMap;
+
+use ensemblr_core::automation::interval::Cause;
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_protocol::{AutomationRunView, RunOutcome};
+use rusqlite::{Connection, OptionalExtension as _, Row, params};
+
+use crate::store::{Store, StoreError};
+
+/// The tables, appended to the store's migrations: what is on and approved,
+/// when each automation last fired, and every retained run.
+pub(crate) const MIGRATION: &str = r"
+CREATE TABLE automation_enabled (
+    project TEXT NOT NULL,
+    automation TEXT NOT NULL,
+    fingerprint BLOB NOT NULL,
+    enabled_at INTEGER NOT NULL,
+    PRIMARY KEY (project, automation)
+) STRICT;
+
+CREATE TABLE automation_state (
+    project TEXT NOT NULL,
+    automation TEXT NOT NULL,
+    last_fired_at INTEGER NOT NULL,
+    PRIMARY KEY (project, automation)
+) STRICT;
+
+CREATE TABLE automation_runs (
+    id TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    automation TEXT NOT NULL,
+    cause TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    queued_at INTEGER NOT NULL,
+    started_at INTEGER,
+    ended_at INTEGER,
+    exit_code INTEGER,
+    reason TEXT
+) STRICT;
+
+CREATE INDEX automation_runs_by_automation
+    ON automation_runs (project, automation, queued_at, id);
+";
+
+/// How many runs of one automation the store retains, records and logs.
+pub(crate) const KEEP_RUNS: usize = 50;
+
+/// The reason a run gets when the daemon stopped while it was queued or
+/// running.
+pub(crate) const STOPPED_REASON: &str = "daemon stopped";
+
+/// The columns of one run, in the order [`raw_run`] reads them.
+const RUN_COLUMNS: &str =
+    "id, automation, cause, outcome, queued_at, started_at, ended_at, exit_code, reason";
+
+/// What the user approved when they turned an automation on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Enabled {
+    /// The SHA-256 of the command they were shown.
+    pub(crate) fingerprint: [u8; 32],
+    /// When they turned it on, in milliseconds since the Unix epoch.
+    pub(crate) enabled_at: i64,
+}
+
+/// A run row as SQLite holds it, before its text columns are parsed.
+struct RawRun {
+    id: String,
+    automation: String,
+    cause: String,
+    outcome: String,
+    queued_at: i64,
+    started_at: Option<i64>,
+    ended_at: Option<i64>,
+    exit_code: Option<i32>,
+    reason: Option<String>,
+}
+
+/// Reads one run row laid out as [`RUN_COLUMNS`].
+fn raw_run(row: &Row<'_>) -> rusqlite::Result<RawRun> {
+    Ok(RawRun {
+        id: row.get(0)?,
+        automation: row.get(1)?,
+        cause: row.get(2)?,
+        outcome: row.get(3)?,
+        queued_at: row.get(4)?,
+        started_at: row.get(5)?,
+        ended_at: row.get(6)?,
+        exit_code: row.get(7)?,
+        reason: row.get(8)?,
+    })
+}
+
+/// A stored text that doesn't parse.
+fn corrupt(what: &str, text: &str) -> StoreError {
+    StoreError::Encode(format!("an automation run's {what} {text:?} is unknown"))
+}
+
+/// The text a [`Cause`] is stored as.
+const fn cause_text(cause: Cause) -> &'static str {
+    match cause {
+        Cause::Interval => "interval",
+        Cause::CatchUp => "catch-up",
+        Cause::RunNow => "run-now",
+    }
+}
+
+/// The cause `text` spells.
+fn cause_of(text: &str) -> Result<Cause, StoreError> {
+    match text {
+        "interval" => Ok(Cause::Interval),
+        "catch-up" => Ok(Cause::CatchUp),
+        "run-now" => Ok(Cause::RunNow),
+        other => Err(corrupt("cause", other)),
+    }
+}
+
+/// The text a [`RunOutcome`] is stored as.
+const fn outcome_text(outcome: RunOutcome) -> &'static str {
+    match outcome {
+        RunOutcome::Queued => "queued",
+        RunOutcome::Running => "running",
+        RunOutcome::Succeeded => "succeeded",
+        RunOutcome::Failed => "failed",
+        RunOutcome::TimedOut => "timed_out",
+        RunOutcome::Cancelled => "cancelled",
+        RunOutcome::FetchFailed => "fetch_failed",
+    }
+}
+
+/// The outcome `text` spells.
+fn outcome_of(text: &str) -> Result<RunOutcome, StoreError> {
+    match text {
+        "queued" => Ok(RunOutcome::Queued),
+        "running" => Ok(RunOutcome::Running),
+        "succeeded" => Ok(RunOutcome::Succeeded),
+        "failed" => Ok(RunOutcome::Failed),
+        "timed_out" => Ok(RunOutcome::TimedOut),
+        "cancelled" => Ok(RunOutcome::Cancelled),
+        "fetch_failed" => Ok(RunOutcome::FetchFailed),
+        other => Err(corrupt("outcome", other)),
+    }
+}
+
+/// The name `text` spells.
+fn name_of(text: &str) -> Result<AutomationName, StoreError> {
+    AutomationName::new(text).map_err(|_| corrupt("automation", text))
+}
+
+/// The run a [`RawRun`] holds.
+fn view_of(raw: RawRun) -> Result<AutomationRunView, StoreError> {
+    Ok(AutomationRunView {
+        id: raw.id.parse().map_err(|_| corrupt("id", &raw.id))?,
+        automation: name_of(&raw.automation)?,
+        cause: cause_of(&raw.cause)?,
+        outcome: outcome_of(&raw.outcome)?,
+        queued_at: raw.queued_at,
+        started_at: raw.started_at,
+        ended_at: raw.ended_at,
+        exit_code: raw.exit_code,
+        reason: raw.reason,
+    })
+}
+
+/// Reads every run `sql` selects with `parameters`, in the order it gives.
+fn runs_where(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<AutomationRunView>, StoreError> {
+    let mut query = connection.prepare_cached(sql)?;
+    let rows = query.query_map(parameters, raw_run)?;
+    rows.map(|row| view_of(row?)).collect()
+}
+
+/// Turns `automation` on with the approved `fingerprint`, and forgets when it
+/// last fired, so its first firing is one `every` after `enabled_at`.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn enable(
+    store: &mut Store,
+    project: ProjectId,
+    automation: AutomationName,
+    fingerprint: [u8; 32],
+    enabled_at: i64,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "INSERT INTO automation_enabled (project, automation, fingerprint, enabled_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (project, automation)
+             DO UPDATE SET fingerprint = ?3, enabled_at = ?4",
+            params![
+                project.to_string(),
+                automation.as_str(),
+                &fingerprint[..],
+                enabled_at
+            ],
+        )?;
+        sql.execute(
+            "DELETE FROM automation_state WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str()],
+        )?;
+        Ok(())
+    })
+}
+
+/// Turns `automation` off and forgets when it last fired. Its runs stay.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn disable(
+    store: &mut Store,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        for table in ["automation_enabled", "automation_state"] {
+            sql.execute(
+                &format!("DELETE FROM {table} WHERE project = ?1 AND automation = ?2"),
+                params![project.to_string(), automation.as_str()],
+            )?;
+        }
+        Ok(())
+    })
+}
+
+/// The automations of `project` the user turned on.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn enabled(
+    store: &Store,
+    project: ProjectId,
+) -> Result<BTreeMap<AutomationName, Enabled>, StoreError> {
+    store.read(|connection| {
+        let mut query = connection.prepare_cached(
+            "SELECT automation, fingerprint, enabled_at FROM automation_enabled WHERE project = ?1",
+        )?;
+        let rows = query.query_map(params![project.to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut found = BTreeMap::new();
+        for row in rows {
+            let (name, fingerprint, enabled_at) = row?;
+            let fingerprint = <[u8; 32]>::try_from(fingerprint.as_slice())
+                .map_err(|_| corrupt("fingerprint", &name))?;
+            found.insert(
+                name_of(&name)?,
+                Enabled {
+                    fingerprint,
+                    enabled_at,
+                },
+            );
+        }
+        Ok(found)
+    })
+}
+
+/// The Projects with at least one automation turned on.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn enabled_projects(store: &Store) -> Result<Vec<ProjectId>, StoreError> {
+    store.read(|connection| {
+        let mut query =
+            connection.prepare_cached("SELECT DISTINCT project FROM automation_enabled")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        rows.map(|row| {
+            let text = row?;
+            text.parse().map_err(|_| corrupt("project", &text))
+        })
+        .collect()
+    })
+}
+
+/// When each automation of `project` last fired.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn last_fired(
+    store: &Store,
+    project: ProjectId,
+) -> Result<BTreeMap<AutomationName, i64>, StoreError> {
+    store.read(|connection| {
+        let mut query = connection.prepare_cached(
+            "SELECT automation, last_fired_at FROM automation_state WHERE project = ?1",
+        )?;
+        let rows = query.query_map(params![project.to_string()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut found = BTreeMap::new();
+        for row in rows {
+            let (name, at) = row?;
+            found.insert(name_of(&name)?, at);
+        }
+        Ok(found)
+    })
+}
+
+/// Moves `automation`'s last-fired time to `at`, with no run: a skipped tick
+/// is consumed, and a clock that went back moves it back.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn set_last_fired(
+    store: &mut Store,
+    project: ProjectId,
+    automation: AutomationName,
+    at: i64,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        upsert_last_fired(sql, project, automation, at)?;
+        Ok(())
+    })
+}
+
+/// Writes `automation`'s last-fired time.
+fn upsert_last_fired(
+    connection: &Connection,
+    project: ProjectId,
+    automation: AutomationName,
+    at: i64,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO automation_state (project, automation, last_fired_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (project, automation) DO UPDATE SET last_fired_at = ?3",
+        params![project.to_string(), automation.as_str(), at],
+    )?;
+    Ok(())
+}
+
+/// Records `run` of `project` and moves its automation's last-fired time to
+/// `fired_at`, in one transaction, then deletes the automation's runs past
+/// the newest [`KEEP_RUNS`] in the same one.
+///
+/// If the run can't be written, the last-fired time stays where it was.
+///
+/// # Returns
+///
+/// The ids of the runs the retention deleted, whose log files the caller
+/// removes once the transaction is in.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the transaction fails; nothing is written then.
+pub(crate) fn record_run(
+    store: &mut Store,
+    project: ProjectId,
+    run: &AutomationRunView,
+    fired_at: i64,
+) -> Result<Vec<AutomationRunId>, StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "INSERT INTO automation_runs
+                 (id, project, automation, cause, outcome, queued_at, started_at, ended_at,
+                  exit_code, reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                run.id.to_string(),
+                project.to_string(),
+                run.automation.as_str(),
+                cause_text(run.cause),
+                outcome_text(run.outcome),
+                run.queued_at,
+                run.started_at,
+                run.ended_at,
+                run.exit_code,
+                run.reason,
+            ],
+        )?;
+        upsert_last_fired(sql, project, run.automation, fired_at)?;
+        prune(sql, project, run.automation)
+    })
+}
+
+/// Deletes `automation`'s runs but the newest [`KEEP_RUNS`]; the ids deleted.
+fn prune(
+    connection: &Connection,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Result<Vec<AutomationRunId>, StoreError> {
+    let mut query = connection.prepare_cached(
+        "DELETE FROM automation_runs
+         WHERE id IN (
+             SELECT id FROM automation_runs
+             WHERE project = ?1 AND automation = ?2
+             ORDER BY queued_at DESC, id DESC
+             LIMIT -1 OFFSET ?3)
+         RETURNING id",
+    )?;
+    let rows = query.query_map(
+        params![
+            project.to_string(),
+            automation.as_str(),
+            i64::try_from(KEEP_RUNS).unwrap_or(i64::MAX)
+        ],
+        |row| row.get::<_, String>(0),
+    )?;
+    rows.map(|row| {
+        let text = row?;
+        text.parse().map_err(|_| corrupt("id", &text))
+    })
+    .collect()
+}
+
+/// What a run came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ended {
+    /// How it ended.
+    pub(crate) outcome: RunOutcome,
+    /// When its command started.
+    pub(crate) started_at: Option<i64>,
+    /// When it ended.
+    pub(crate) finished_at: i64,
+    /// Its exit code.
+    pub(crate) exit_code: Option<i32>,
+    /// Why it didn't finish, if it didn't.
+    pub(crate) reason: Option<String>,
+}
+
+/// Writes how `run` ended.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn finish_run(
+    store: &mut Store,
+    run: AutomationRunId,
+    ended: &Ended,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "UPDATE automation_runs
+             SET outcome = ?2, started_at = COALESCE(?3, started_at), ended_at = ?4,
+                 exit_code = ?5, reason = ?6
+             WHERE id = ?1",
+            params![
+                run.to_string(),
+                outcome_text(ended.outcome),
+                ended.started_at,
+                ended.finished_at,
+                ended.exit_code,
+                ended.reason,
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+/// Marks a queued run as running, once its job has a slot.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn mark_running(
+    store: &mut Store,
+    run: AutomationRunId,
+    started_at: i64,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "UPDATE automation_runs SET outcome = 'running', started_at = ?2
+             WHERE id = ?1 AND outcome = 'queued'",
+            params![run.to_string(), started_at],
+        )?;
+        Ok(())
+    })
+}
+
+/// The newest run of each automation of `project` that has one.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn latest(
+    store: &Store,
+    project: ProjectId,
+) -> Result<BTreeMap<AutomationName, AutomationRunView>, StoreError> {
+    store.read(|connection| {
+        let sql = format!(
+            "SELECT {RUN_COLUMNS} FROM automation_runs AS newest
+             WHERE project = ?1 AND NOT EXISTS (
+                 SELECT 1 FROM automation_runs AS later
+                 WHERE later.project = newest.project AND later.automation = newest.automation
+                   AND (later.queued_at, later.id) > (newest.queued_at, newest.id))"
+        );
+        let runs = runs_where(connection, &sql, params![project.to_string()])?;
+        Ok(runs.into_iter().map(|run| (run.automation, run)).collect())
+    })
+}
+
+/// One run of `automation`: the named one, or the newest.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or the row is corrupt.
+pub(crate) fn run(
+    store: &Store,
+    project: ProjectId,
+    automation: AutomationName,
+    id: Option<AutomationRunId>,
+) -> Result<Option<AutomationRunView>, StoreError> {
+    store.read(|connection| {
+        let sql = format!(
+            "SELECT {RUN_COLUMNS} FROM automation_runs
+             WHERE project = ?1 AND automation = ?2 AND (?3 IS NULL OR id = ?3)
+             ORDER BY queued_at DESC, id DESC LIMIT 1"
+        );
+        let runs = runs_where(
+            connection,
+            &sql,
+            params![
+                project.to_string(),
+                automation.as_str(),
+                id.map(|id| id.to_string())
+            ],
+        )?;
+        Ok(runs.into_iter().next())
+    })
+}
+
+/// The automation whose run is queued or running for `project`, with the
+/// run: the one that holds the Project.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or the row is corrupt.
+pub(crate) fn active(
+    store: &Store,
+    project: ProjectId,
+) -> Result<Option<(AutomationName, AutomationRunId)>, StoreError> {
+    store.read(|connection| {
+        let found = connection
+            .query_row(
+                "SELECT automation, id FROM automation_runs
+                 WHERE project = ?1 AND outcome IN ('queued', 'running')
+                 ORDER BY queued_at, id LIMIT 1",
+                params![project.to_string()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        found
+            .map(|(name, id)| Ok((name_of(&name)?, id.parse().map_err(|_| corrupt("id", &id))?)))
+            .transpose()
+    })
+}
+
+/// Marks every run left queued or running by a daemon that stopped
+/// `cancelled`, reason [`STOPPED_REASON`]: its job is gone, so it no longer
+/// holds its Project.
+///
+/// # Returns
+///
+/// The Projects that had such a run.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the write fails.
+pub(crate) fn cancel_stale(store: &mut Store, at: i64) -> Result<Vec<ProjectId>, StoreError> {
+    store.local(|sql| {
+        let mut query = sql.prepare_cached(
+            "UPDATE automation_runs
+             SET outcome = 'cancelled', ended_at = ?1, reason = ?2
+             WHERE outcome IN ('queued', 'running')
+             RETURNING project",
+        )?;
+        let rows = query.query_map(params![at, STOPPED_REASON], |row| row.get::<_, String>(0))?;
+        let mut projects = Vec::new();
+        for row in rows {
+            let text = row?;
+            let project: ProjectId = text.parse().map_err(|_| corrupt("project", &text))?;
+            if !projects.contains(&project) {
+                projects.push(project);
+            }
+        }
+        Ok(projects)
+    })
+}

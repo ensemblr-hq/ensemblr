@@ -62,6 +62,9 @@ pub(crate) struct Shared {
     pub(crate) dictation: Arc<crate::dictation::Dictations>,
     /// This Machine's key, its Fleet's list and where it listens (ADR 0192).
     pub(crate) fleet: crate::fleet::Fleet,
+    /// Project automations: the engine's clock, gates and cached
+    /// declarations (ADR 0250).
+    pub(crate) automations: crate::automation::Automations,
     /// Serializes each apply rescan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     pub(crate) cutover: tokio::sync::Mutex<()>,
@@ -188,6 +191,7 @@ impl Shared {
             media: crate::media::Fetches::default(),
             dictation,
             fleet,
+            automations: crate::automation::Automations::default(),
             cutover: tokio::sync::Mutex::new(()),
             clone_claims: crate::projects::CloneClaims::default(),
             cutover_claim: std::sync::Mutex::default(),

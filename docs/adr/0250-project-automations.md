@@ -85,7 +85,12 @@ The states the app shows are off, on, changed and failing, with the next due tim
 
 - A Project's declared automation does nothing until a person enables it on that Environment, and stops when its command changes.
 - The compute queue's job owner is no longer always a Workspace. The queue's wire view of a job, its panel and its log path change with it. A later change to the queue's wire is the engine builders' to list.
-- The protocol additions for listing, enabling, disabling, "Run now", logs and the job owner are the engine builders' to list when they land. ADR 0251 lists the ones that belong to the Origin.
+- The protocol additions are listed below. `PROTOCOL_VERSION` stays 77, the one raise for the whole phase. ADR 0251 lists the ones that belong to the Origin.
+  - `Request::Automation(AutomationRequest)` with `list`, `refresh`, `enable`, `disable`, `run_now` and `logs`. The answers are `Response::Automation(AutomationResponse)` (`listed`, `enabled`, `disabled`, `started`, `log`) and the refusals `Failure::Automation(AutomationFailure)` (`unknown`, `no_checkout`, `command_changed`, `off`, `changed`, `busy`, `unknown_run`, `store_failed`). They ride the socket only: the Control layer has no op that enables, disables or runs an automation.
+  - `enable` carries the command the user was shown. The daemon refuses with `command_changed` when the checkout declares another one now, so nobody enables a command they didn't see. `ensemblr automation enable` prints the command first.
+  - `Update::Automation(AutomationUpdate::Changed(AutomationList))`, pushed to summaries subscriptions whenever a Project's automations change, and `WorkspacesEvent::AutomationsChanged` in the client.
+  - `AutomationView` holds the name, command, `every`, `timeout`, state (`off`, `on`, `changed`, `failing`), enable time, last fired, next due and latest run. `AutomationRunView` holds the id, cause, outcome (`queued`, `running`, `succeeded`, `failed`, `timed_out`, `cancelled`, `fetch_failed`), times, exit code and reason.
+  - `JobView.workspace` becomes `JobView.owner: JobOwner` (`workspace`, or `automation` with its Project and name). `JobView.log` is an absolute path for an automation's run.
 - The daemon gains a scheduler that fires with no app open. ADR 0238 covers Linear's timers only and is unchanged.
 
 ## Limits

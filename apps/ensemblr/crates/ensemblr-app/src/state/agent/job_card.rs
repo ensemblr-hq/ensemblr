@@ -95,7 +95,7 @@ impl JobCard {
                     let app = app.read(cx);
                     Some((
                         app.io()?.clone(),
-                        app.client_of_workspace(target.workspace)?.clone(),
+                        app.client_of_owner(&target.owner)?.clone(),
                     ))
                 });
                 let answer = if let Some((io, client)) = connection {

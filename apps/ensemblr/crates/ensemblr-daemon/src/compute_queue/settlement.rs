@@ -1,6 +1,7 @@
 //! Reaps compute jobs and records their final state.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use ensemblr_core::queue::JobId;
 use ensemblr_harness::{Registration, leftovers};
@@ -15,19 +16,24 @@ use crate::state::lock;
 /// Spawns a watcher in `shared` for the running `job`'s `child` and optional log copy `copied`.
 /// It frees the slot after exit and the log wait, recording cancellation when `cancelling`
 /// turned before exit. Registering the group runs alongside the wait so a slow ledger write
-/// cannot delay a cancellation signal.
+/// cannot delay a cancellation signal. A `timeout` that passes first cancels the job the
+/// same way and marks it timed out. An automation's token goes the moment either happens.
 pub(super) fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
     child: tokio::process::Child,
     copied: Option<tokio::sync::oneshot::Receiver<()>>,
     cancelling: watch::Receiver<bool>,
+    timeout: Option<Duration>,
 ) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
         let leader = child.id();
         let ended = async {
-            let (code, cancelled) = run_out(child, cancelling).await;
+            let (code, cancelled, timed_out) = run_out(child, cancelling, timeout, || {
+                super::automation::revoke(&shared, job);
+            })
+            .await;
             let ended_at = chrono::Utc::now().timestamp_millis();
             if let Some(shared) = shared.upgrade()
                 && let Some(known) = lock(&shared.agent.queue.inner)
@@ -36,6 +42,7 @@ pub(super) fn watch_exit(
                     .find(|known| known.view.id == job)
             {
                 known.group = None;
+                known.timed_out = timed_out;
             }
             (code, cancelled, ended_at)
         };
@@ -88,10 +95,13 @@ pub(super) async fn finish_running(
         }) else {
             return;
         };
+        if let Some(run) = &known.automation {
+            super::automation::release_token(shared, run.run);
+        }
         finish(known, outcome, ended_at);
-        known.started_at.map(|start| {
+        known.started_at.zip(history::key(known)).map(|(start, key)| {
             (
-                history::key(known),
+                key,
                 PastRun {
                     outcome,
                     duration_ms: ended_at.saturating_sub(start).max(0),
@@ -131,28 +141,44 @@ async fn register(shared: &Weak<Shared>, leader: Option<u32>) -> Option<Registra
     }
 }
 
-/// Waits for `child` to exit → its exit code, and whether it was
-/// cancelled. Once `cancelling` turns its group gets `SIGTERM`, then
+/// Waits for `child` to exit → its exit code, whether it was cancelled and
+/// whether a timeout did. Once `cancelling` turns its group gets `SIGTERM`, then
 /// `SIGKILL` if anything is left in it after [`CANCEL_GRACE`]. Only this
 /// owns the child: before the reap its pid is the group's, and after it
 /// a member outliving the leader gets the rest of the grace. While that
 /// member runs the group ID cannot be reused, so the final signal follows
 /// a check that found it.
 /// If the cancellation sender closes, waits for the child without cancelling it.
+/// A `timeout` that passes before the child exits cancels it just the same and
+/// is the third answer. `on_stop` runs once the cancellation or the timeout is
+/// decided, before the first signal goes.
 async fn run_out(
     mut child: tokio::process::Child,
     mut cancelling: watch::Receiver<bool>,
-) -> (Option<i32>, bool) {
+    timeout: Option<Duration>,
+    on_stop: impl FnOnce(),
+) -> (Option<i32>, bool, bool) {
     let code = |status: std::io::Result<std::process::ExitStatus>| {
         status.ok().and_then(|status| status.code())
     };
     let leader = child.id();
-    tokio::select! {
-        status = child.wait() => return (code(status), false),
-        asked = async { cancelling.wait_for(|cancel| *cancel).await.is_ok() } => if !asked {
-            return (code(child.wait().await), false);
-        },
-    }
+    let expired = async {
+        match timeout {
+            Some(timeout) => tokio::time::sleep(timeout).await,
+            None => std::future::pending().await,
+        }
+    };
+    let timed_out = tokio::select! {
+        status = child.wait() => return (code(status), false, false),
+        asked = async { cancelling.wait_for(|cancel| *cancel).await.is_ok() } => {
+            if !asked {
+                return (code(child.wait().await), false, false);
+            }
+            false
+        }
+        () = expired => true,
+    };
+    on_stop();
     if let Some(leader) = leader {
         crate::spawn::signal_group(leader, Signal::TERM);
     }
@@ -174,7 +200,7 @@ async fn run_out(
             crate::spawn::signal_group(leader, Signal::KILL);
         }
     }
-    (code(status), true)
+    (code(status), true, timed_out)
 }
 
 /// Whether `job` has ended: exited or cancelled.

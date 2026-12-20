@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -20,6 +20,9 @@ pub(crate) struct Store {
     pub(crate) workspaces: BTreeMap<WorkspaceId, WorkspaceSummary>,
     pub(crate) sessions: BTreeMap<SessionId, SessionSummary>,
     pub(crate) harnesses: Vec<HarnessInfo>,
+    /// Each Project's automations, as the daemon last pushed them; a
+    /// Project's list is absent until one of its automations changes.
+    pub(crate) automations: BTreeMap<ProjectId, AutomationList>,
 }
 
 impl Store {
@@ -57,6 +60,11 @@ impl Store {
         self.sessions
             .values()
             .filter(move |session| session.workspace == workspace)
+    }
+
+    /// `project`'s automations, as the daemon last pushed them.
+    pub(crate) fn automations(&self, project: ProjectId) -> Option<&AutomationList> {
+        self.automations.get(&project)
     }
 
     /// Every Harness, as the daemon last probed it.
@@ -143,6 +151,9 @@ pub(crate) enum Changed {
     Structure,
     /// Sessions or Harnesses: the footer and the counts.
     Other,
+    /// One Project's automations: the open Automations section, and
+    /// nothing else.
+    Automations(ProjectId),
 }
 
 impl Store {
@@ -161,6 +172,7 @@ impl Store {
         };
         for (at, store) in stores.iter().enumerate() {
             merged.projects.extend(store.projects.clone());
+            merged.automations.extend(store.automations.clone());
             merged.workspaces.extend(
                 store
                     .workspaces
@@ -202,6 +214,7 @@ impl Store {
                 .map(|session| (session.id, session))
                 .collect(),
             harnesses: everything.harnesses,
+            automations: self.automations.clone(),
         };
         if next == *self {
             return Changed::Nothing;
@@ -259,10 +272,9 @@ impl Store {
                     Changed::Other
                 }
             }
+            WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
             // The app asks for the Fleet itself; the Store holds none of it.
-            WorkspacesEvent::FleetChanged
-            | WorkspacesEvent::AutomationsChanged(_)
-            | WorkspacesEvent::Disconnected => Changed::Nothing,
+            WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
                 workspaces,
@@ -281,6 +293,16 @@ impl Store {
             self.revision += 1;
         }
         changed
+    }
+
+    /// One Project's new automations, kept for the views that show them.
+    fn automations_changed(&mut self, list: AutomationList) -> Changed {
+        let project = list.project;
+        if self.automations.get(&project) == Some(&list) {
+            return Changed::Nothing;
+        }
+        self.automations.insert(project, list);
+        Changed::Automations(project)
     }
 
     /// One Workspace's new summary: in place when only what its row shows
@@ -419,7 +441,9 @@ mod tests {
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 
-    use super::testing::{project, workspace, workspace_id};
+    use ensemblr_client::AutomationList;
+
+    use super::testing::{project, project_id, workspace, workspace_id};
     use super::{Changed, Everything, Store};
 
     fn store() -> Store {
@@ -433,6 +457,26 @@ mod tests {
             ..Everything::default()
         });
         store
+    }
+
+    #[test]
+    fn an_automations_push_is_kept_and_a_repeat_changes_nothing() {
+        let mut store = store();
+        let revision = store.revision();
+        let list = AutomationList {
+            project: project_id(1),
+            automations: Vec::new(),
+            busy: true,
+            fetch_error: None,
+        };
+
+        let first = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
+        let again = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
+
+        assert_eq!(first, Changed::Automations(project_id(1)));
+        assert_eq!(again, Changed::Nothing);
+        assert_eq!(store.automations(project_id(1)), Some(&list));
+        assert_eq!(store.revision(), revision + 1);
     }
 
     #[test]

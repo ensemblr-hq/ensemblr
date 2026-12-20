@@ -18,7 +18,9 @@ const NUDGE: Duration = Duration::from_millis(2);
 fn target(n: u128) -> Target {
     Target {
         job: JobId::from_uuid(uuid::Uuid::from_u128(n)),
-        workspace: workspace_id(1),
+        owner: ensemblr_core::queue::JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
     }
 }
 

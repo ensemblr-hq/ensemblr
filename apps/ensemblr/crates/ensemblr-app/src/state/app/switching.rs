@@ -11,6 +11,7 @@ use ensemblr_client::across::{self, AcrossError};
 use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
 };
+use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{EnvironmentId, Ownership, WorkspaceId};
 use gpui::{AnyWindowHandle, Context};
 
@@ -66,6 +67,18 @@ impl AppState {
     pub(crate) fn environment_mark(&self, workspace: WorkspaceId) -> Option<String> {
         self.has_several_environments()
             .then(|| environment_name(&self.environments, self.key(workspace).env))
+    }
+
+    /// The Machine a job of `owner` runs on, as [`Self::environment_mark`]
+    /// says it for a Workspace; an automation's job runs where its Project
+    /// is cloned.
+    pub(crate) fn owner_environment_mark(&self, owner: &JobOwner) -> Option<String> {
+        match owner {
+            JobOwner::Workspace { workspace } => self.environment_mark(*workspace),
+            JobOwner::Automation { project, .. } => self
+                .has_several_environments()
+                .then(|| environment_name(&self.environments, self.project_key(*project).env)),
+        }
     }
 
     /// Every Environment, This Machine first, for the footer's popover;

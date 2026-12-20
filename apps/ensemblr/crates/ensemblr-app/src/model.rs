@@ -11,6 +11,7 @@ pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod agents;
 pub(crate) mod appearance;
+pub(crate) mod automations;
 pub(crate) mod board;
 pub(crate) mod branch_picker;
 pub(crate) mod chat;

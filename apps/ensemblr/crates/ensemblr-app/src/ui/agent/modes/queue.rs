@@ -118,7 +118,7 @@ impl QueuePanel {
         // Each Machine numbers its own queue: its name tells two #1s apart.
         let rows: Vec<QueueRow> = rows(jobs, app.store())
             .into_iter()
-            .map(|row| match app.environment_mark(row.workspace) {
+            .map(|row| match app.owner_environment_mark(&row.owner) {
                 Some(machine) => QueueRow {
                     place: words::on_machine(&row.place, &machine),
                     ..row
@@ -300,7 +300,7 @@ fn job_row(
     let state_group = group.clone();
     let target = Target {
         job: row.id,
-        workspace: row.workspace,
+        owner: row.owner,
     };
     let opened = (hover.open == Some(target)).then(|| Card::of(row, &hover.fetch, now));
     let held = opened.is_some();
@@ -404,7 +404,7 @@ fn actions(
     hover: &Hover,
 ) -> gpui::Div {
     let queued = matches!(row.waiting, Waiting::Queued(_));
-    let (job, workspace, log) = (row.id, row.workspace, row.log.clone());
+    let (job, owner, log) = (row.id, row.owner, row.log.clone());
     let handle = hover.handle.clone();
     let slot = || {
         div()
@@ -418,7 +418,7 @@ fn actions(
         let app = app.clone();
         icon_button(("job-start", key), IconName::Play, words::START_NOW.get()).on_click(
             move |_, window, cx| {
-                state::start_job_now(&app, workspace, job, window.window_handle(), cx);
+                state::start_job_now(&app, owner, job, window.window_handle(), cx);
             },
         )
     });
@@ -426,11 +426,11 @@ fn actions(
         let app = app.clone();
         icon_button(("job-cancel", key), IconName::Close, words::CANCEL.get()).on_click(
             move |_, window, cx| {
-                state::cancel_job(&app, workspace, job, window.window_handle(), cx);
+                state::cancel_job(&app, owner, job, window.window_handle(), cx);
             },
         )
     };
-    let open = (!queued).then(|| {
+    let open = owner.workspace().filter(|_| !queued).map(|workspace| {
         let app = app.clone();
         icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG.get()).on_click(
             move |_, window, cx| {

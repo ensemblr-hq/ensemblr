@@ -10,7 +10,9 @@ use crate::model::workspaces::testing::workspace_id;
 fn row(waiting: Waiting) -> QueueRow {
     QueueRow {
         id: JobId::from_uuid(uuid::Uuid::from_u128(1)),
-        workspace: workspace_id(1),
+        owner: ensemblr_core::queue::JobOwner::Workspace {
+            workspace: workspace_id(1),
+        },
         label: "cargo nextest run".to_owned(),
         command: "cargo nextest run".to_owned(),
         command_line: "cargo nextest run".to_owned(),

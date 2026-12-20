@@ -45,7 +45,7 @@ pub(crate) async fn detail(shared: &Arc<Shared>, job: JobId) -> Result<JobDetail
 
 /// What a detail read needs from the queue before using the blocking pool.
 struct Snapshot {
-    key: history::Key,
+    key: Option<history::Key>,
     worktree: Option<String>,
     dir: Option<String>,
     group: Option<Arc<Group>>,
@@ -102,11 +102,15 @@ fn read_detail(
     job: JobId,
     snapshot: Snapshot,
 ) -> Result<Option<JobDetail>, Failure> {
-    let history =
-        history::read(&shared.state.store(), &snapshot.key, snapshot.before).map_err(|error| {
-            tracing::warn!(%job, %error, "couldn't read a queue job's history");
-            Failure::Internal
-        })?;
+    let history = match &snapshot.key {
+        Some(key) => {
+            history::read(&shared.state.store(), key, snapshot.before).map_err(|error| {
+                tracing::warn!(%job, %error, "couldn't read a queue job's history");
+                Failure::Internal
+            })?
+        }
+        None => ensemblr_protocol::JobHistory::default(),
+    };
     let usage = snapshot.group.as_ref().and_then(|group| group.read());
     let inner = lock(&shared.agent.queue.inner);
     let known = inner

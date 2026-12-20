@@ -1,0 +1,365 @@
+//! `ensemblr automation list|enable|disable|run-now|log`: a Project's
+//! automations (ADR 0250). Only this socket turns one on, off or runs it;
+//! the Control layer has no such op.
+
+use std::fmt::Write as _;
+
+use chrono::{DateTime, Utc};
+use clap::{Args, Subcommand};
+use ensemblr_client::{
+    AutomationFailure, AutomationRunView, AutomationView, Client, ClientError, Failure, RunOutcome,
+};
+use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+
+use crate::refs::ProjectRef;
+use crate::render::visible;
+use crate::{CliError, json, out};
+
+/// What to do with a Project's automations.
+#[derive(Debug, Subcommand)]
+pub(crate) enum AutomationCommand {
+    /// List the Project's automations: state, interval, next due and latest
+    /// run.
+    List {
+        /// The Project: a name, an id, or the start of an id.
+        #[command(flatten)]
+        project: ProjectArgument,
+        /// Print the list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Turn an automation on, showing the command it will run.
+    Enable {
+        /// The automation's name.
+        name: AutomationName,
+        /// The Project: a name, an id, or the start of an id.
+        #[command(flatten)]
+        project: ProjectArgument,
+    },
+    /// Turn an automation off. A run going finishes.
+    Disable {
+        /// The automation's name.
+        name: AutomationName,
+        /// The Project: a name, an id, or the start of an id.
+        #[command(flatten)]
+        project: ProjectArgument,
+    },
+    /// Queue a run now, whatever the interval.
+    RunNow {
+        /// The automation's name.
+        name: AutomationName,
+        /// The Project: a name, an id, or the start of an id.
+        #[command(flatten)]
+        project: ProjectArgument,
+    },
+    /// Print the latest run's log, or the named run's.
+    Log {
+        /// The automation's name.
+        name: AutomationName,
+        /// The Project: a name, an id, or the start of an id.
+        #[command(flatten)]
+        project: ProjectArgument,
+        /// A run's id, instead of the latest.
+        #[arg(long, value_name = "RUN-ID")]
+        run: Option<AutomationRunId>,
+    },
+}
+
+/// The `--project` option every automation command takes.
+#[derive(Debug, Args)]
+pub(crate) struct ProjectArgument {
+    /// The Project: a name, an id, or the start of an id.
+    #[arg(long, value_name = "PROJECT")]
+    project: ProjectRef,
+}
+
+/// Carries out an `automation` command.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `command` - What to do.
+///
+/// # Errors
+///
+/// Returns the daemon's refusal, in English with the way forward where there
+/// is one, or any failure writing the answer.
+pub(crate) async fn automation(
+    client: &Client,
+    command: AutomationCommand,
+) -> Result<(), CliError> {
+    match command {
+        AutomationCommand::List { project, json } => {
+            let project = project.project.resolve(client).await?;
+            let list = client
+                .list_automations(project)
+                .await
+                .map_err(refused(project))?;
+            if json {
+                return out(&json::pretty(&list)?);
+            }
+            if let Some(error) = &list.fetch_error {
+                eprintln!("The automation checkout isn't fresh: {}", visible(error));
+            }
+            if list.busy {
+                eprintln!("A run of this Project is queued or running.");
+            }
+            out(&table(&list.automations))
+        }
+        AutomationCommand::Enable { name, project } => {
+            enable(client, project.project.resolve(client).await?, name).await
+        }
+        AutomationCommand::Disable { name, project } => {
+            let project = project.project.resolve(client).await?;
+            let view = client
+                .disable_automation(project, name)
+                .await
+                .map_err(refused(project))?;
+            out(&format!("{} is off.\n", view.name))
+        }
+        AutomationCommand::RunNow { name, project } => {
+            let project = project.project.resolve(client).await?;
+            let run = client
+                .run_automation_now(project, name)
+                .await
+                .map_err(refused(project))?;
+            out(&format!("Queued run {} of {}.\n", run.id, run.automation))
+        }
+        AutomationCommand::Log { name, project, run } => {
+            let project = project.project.resolve(client).await?;
+            let log = client
+                .automation_log(project, name, run)
+                .await
+                .map_err(refused(project))?;
+            let mut text = format!("{}\n", run_line(&log.run));
+            if log.truncated {
+                text.push_str("(the log is cut: this is its end)\n");
+            }
+            text.push_str(&log.text);
+            if !log.text.ends_with('\n') {
+                text.push('\n');
+            }
+            crate::out_document(&text)
+        }
+    }
+}
+
+/// Prints the command `name` declares, then enables exactly that command, so
+/// the daemon refuses when it changed in between.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `project` - The Project.
+/// * `name` - The automation.
+///
+/// # Errors
+///
+/// Returns a refusal when `name` isn't declared or the command changed.
+async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Result<(), CliError> {
+    let list = client
+        .list_automations(project)
+        .await
+        .map_err(refused(project))?;
+    let Some(declared) = list.automations.iter().find(|view| view.name == name) else {
+        return Err(CliError::Failed(describe(
+            &AutomationFailure::Unknown { automation: name },
+            project,
+        )));
+    };
+    out(&format!(
+        "Enabling {}\n  command  {}\n  every    {}\n  timeout  {}\n",
+        declared.name,
+        visible(&declared.command),
+        declared.every,
+        declared.timeout
+    ))?;
+    let view = client
+        .enable_automation(project, name, declared.command.clone())
+        .await
+        .map_err(refused(project))?;
+    out(&format!("{} is on.\n", view.name))
+}
+
+/// Turns a daemon refusal of an automation request into one English line,
+/// leaving every other error as it is.
+///
+/// # Arguments
+///
+/// * `project` - The Project the request named, for the hints.
+///
+/// # Returns
+///
+/// A function for `map_err`.
+fn refused(project: ProjectId) -> impl Fn(ClientError) -> CliError {
+    move |error| match error {
+        ClientError::Daemon(Failure::Automation(failure)) => {
+            CliError::Failed(describe(&failure, project))
+        }
+        other => CliError::Client(other),
+    }
+}
+
+/// One English line for a refusal, with the command that fixes it where
+/// there is one.
+///
+/// # Arguments
+///
+/// * `failure` - What the daemon refused with.
+/// * `project` - The Project, named in the hint.
+///
+/// # Returns
+///
+/// The message.
+fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
+    let enable = |automation: &AutomationName| {
+        format!("ensemblr automation enable {automation} --project {project}")
+    };
+    match failure {
+        AutomationFailure::Unknown { automation } => format!(
+            "no automation {automation} is declared; see `ensemblr automation list --project {project}`"
+        ),
+        AutomationFailure::NoCheckout { reason } => {
+            format!(
+                "the Project's automation checkout isn't ready: {}",
+                visible(reason)
+            )
+        }
+        AutomationFailure::CommandChanged { automation } => format!(
+            "{automation}'s command changed while you were enabling it; nothing was enabled. \
+             Run `{}` again to see the new command",
+            enable(automation)
+        ),
+        AutomationFailure::Off { automation } => {
+            format!(
+                "{automation} is off; turn it on with `{}`",
+                enable(automation)
+            )
+        }
+        AutomationFailure::Changed { automation } => format!(
+            "{automation}'s command changed since it was enabled, so it stays off; \
+             review and enable it again with `{}`",
+            enable(automation)
+        ),
+        AutomationFailure::Busy { running } => {
+            format!("a run of {running} holds this Project; wait until it ends")
+        }
+        AutomationFailure::UnknownRun => {
+            "no such run; only the last 50 runs of an automation are kept".to_owned()
+        }
+        AutomationFailure::StoreFailed => {
+            "the automation's store couldn't be read or written; the daemon's log says why"
+                .to_owned()
+        }
+    }
+}
+
+/// The automations as a table: name, state, every, next due, latest run.
+///
+/// # Arguments
+///
+/// * `views` - The automations, by name.
+///
+/// # Returns
+///
+/// The text, one row each under a header; a note when there are none.
+fn table(views: &[AutomationView]) -> String {
+    if views.is_empty() {
+        return "No automations are declared in the Project's Base branch.\n".to_owned();
+    }
+    let mut text = format!(
+        "{:<24} {:<8} {:<8} {:<18} {}\n",
+        "NAME", "STATE", "EVERY", "NEXT DUE", "LATEST RUN"
+    );
+    for view in views {
+        let next = view.next_due_at.map_or_else(|| "-".to_owned(), time);
+        let latest = view
+            .latest
+            .as_ref()
+            .map_or_else(|| "-".to_owned(), run_line);
+        let _infallible = writeln!(
+            text,
+            "{:<24} {:<8} {:<8} {:<18} {}",
+            view.name,
+            state_word(view.state),
+            view.every.to_string(),
+            next,
+            latest
+        );
+    }
+    text
+}
+
+/// The word for a state.
+const fn state_word(state: AutomationState) -> &'static str {
+    match state {
+        AutomationState::Off => "off",
+        AutomationState::On => "on",
+        AutomationState::Changed => "changed",
+        AutomationState::Failing => "failing",
+    }
+}
+
+/// The word for a run's outcome.
+const fn outcome_word(outcome: RunOutcome) -> &'static str {
+    match outcome {
+        RunOutcome::Queued => "queued",
+        RunOutcome::Running => "running",
+        RunOutcome::Succeeded => "succeeded",
+        RunOutcome::Failed => "failed",
+        RunOutcome::TimedOut => "timed-out",
+        RunOutcome::Cancelled => "cancelled",
+        RunOutcome::FetchFailed => "fetch-failed",
+    }
+}
+
+/// A run in one line: its id, outcome, start and exit code.
+///
+/// # Arguments
+///
+/// * `run` - The run.
+///
+/// # Returns
+///
+/// For example `run 0192… succeeded, started 2026-12-20 14:05 UTC, exit 0`.
+fn run_line(run: &AutomationRunView) -> String {
+    let mut line = format!("{} {}", outcome_word(run.outcome), run.id);
+    let started = run.started_at.unwrap_or(run.queued_at);
+    let _infallible = write!(line, ", started {}", time(started));
+    if let Some(code) = run.exit_code {
+        let _infallible = write!(line, ", exit {code}");
+    }
+    if let Some(reason) = &run.reason {
+        let _infallible = write!(line, ", {}", visible(reason));
+    }
+    line
+}
+
+/// `millis` since the Unix epoch as `YYYY-MM-DD HH:MM UTC`.
+fn time(millis: i64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(millis).map_or_else(
+        || millis.to_string(),
+        |moment| moment.format("%Y-%m-%d %H:%M UTC").to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::AutomationFailure;
+
+    use super::describe;
+
+    #[test]
+    fn a_refusal_for_an_off_automation_says_how_to_enable_it() {
+        let project = "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap();
+        let name = "nightly".parse().unwrap();
+
+        let said = describe(&AutomationFailure::Off { automation: name }, project);
+
+        assert!(
+            said.contains("ensemblr automation enable nightly --project"),
+            "{said}"
+        );
+    }
+}

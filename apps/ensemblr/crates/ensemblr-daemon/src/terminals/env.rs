@@ -21,10 +21,10 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr, is_scrubbed};
-use ensemblr_core::{WorkspaceId, WorktreeId};
+use ensemblr_core::{ProjectId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
 use super::login_path;
@@ -84,6 +84,49 @@ pub(crate) async fn environment_in(
     let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
     let env = build(&variables, login, &fallback, agent, reserved);
     Ok((worktree, env))
+}
+
+/// The environment of an automation run and the secrets in it.
+#[derive(Debug)]
+pub(crate) struct ProjectEnvironment {
+    /// The variables to set and remove, the five reserved ones left out:
+    /// a run belongs to no Workspace.
+    pub(crate) env: Vec<Var>,
+    /// The secret layers' values, for the run's redactor.
+    pub(crate) secrets: Layers,
+}
+
+/// The environment of an automation run of `project` in `checkout`: what a
+/// Workspace's processes get ([`environment_in`]) with the Project's Secret
+/// rows and Secrets link and no Workspace layer. `checkout` stands where a
+/// worktree does: its settings, and its `[infisical]` under ADR 0175's
+/// distrust, are read there.
+///
+/// # Errors
+///
+/// `unknown_project` when the Project is gone.
+pub(crate) async fn project_environment(
+    shared: &Shared,
+    project: ProjectId,
+    checkout: &Path,
+) -> Result<ProjectEnvironment, Failure> {
+    let layers = settings::layer_data(shared, project, settings::read(checkout).settings)?;
+    let secrets = secrets::for_project_process(shared, project, checkout).await;
+    let variables = layered(
+        Layers {
+            infisical: secrets.infisical.clone(),
+            rows: secrets.rows.clone(),
+        },
+        crate::sessions::launch::plain_variables(&layers),
+    );
+    let home = &shared.config.harness_homes.home;
+    let login = unless_set(&variables, || login_path::get(shared, checkout))
+        .await
+        .map(|path| ensemblr_harness::with_local_bin(&path, home));
+    let fallback = ensemblr_harness::with_local_bin(&shared.config.path, home);
+    let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
+    let env = build(&variables, login, &fallback, agent, Vec::new());
+    Ok(ProjectEnvironment { env, secrets })
 }
 
 /// What `ask` answers, asked only when no layer sets `PATH`, even empty:

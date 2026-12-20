@@ -50,7 +50,7 @@ use ensemblr_protocol::{Failure, Response, TerminalRequest, TerminalResponse};
 use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
-pub(crate) use env::environment_in;
+pub(crate) use env::{ProjectEnvironment, environment_in, project_environment};
 pub(crate) use start::{start, start_as};
 
 /// The Child worktree `terminal` runs in; `None` for the root's.

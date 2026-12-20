@@ -72,7 +72,7 @@ fn busy_from(
     let mut labels = BTreeSet::new();
     for job in jobs
         .iter()
-        .filter(|job| job.workspace == workspace && job_live(job))
+        .filter(|job| job.owner.workspace() == Some(workspace) && job_live(job))
     {
         match job.session {
             // A Session's job is part of its turn.
@@ -214,7 +214,7 @@ mod tests {
     fn job(workspace: WorkspaceId, session: Option<SessionId>, state: JobState) -> JobView {
         JobView {
             id: ensemblr_core::queue::JobId::from_uuid(id(30)),
-            workspace,
+            owner: ensemblr_core::queue::JobOwner::Workspace { workspace },
             session,
             label: "cargo test".to_owned(),
             command: "cargo test".to_owned(),

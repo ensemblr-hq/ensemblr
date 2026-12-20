@@ -1,0 +1,263 @@
+//! The entity asks the daemon for what the section shows and keeps what the
+//! daemon pushes: the command goes as shown, a changed command is read
+//! again, a push replaces the open list, and a refusal says its reason.
+
+use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
+use ensemblr_core::AutomationName;
+use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::paths::Places;
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::{Value, json};
+
+use super::Automations;
+use crate::model::automations::testing::{list, view};
+use crate::model::workspaces::testing::{project, project_id, workspace};
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, Feed};
+use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
+
+fn to_json<T: serde::Serialize>(value: T) -> Value {
+    serde_json::to_value(value).expect("it serialises")
+}
+
+fn name(text: &str) -> AutomationName {
+    AutomationName::new(text).expect("a valid name")
+}
+
+/// The daemon's answer to a list or refresh.
+fn listed(list: &AutomationList) -> Value {
+    let mut answer = to_json(list);
+    answer["type"] = json!("automation");
+    answer["answer"] = json!("listed");
+    json!({"ok": answer})
+}
+
+/// The daemon's answer to turning `view` on.
+fn enabled(view: &AutomationView) -> Value {
+    json!({"ok": {"type": "automation", "answer": "enabled", "automation": to_json(view)}})
+}
+
+/// The daemon's refusal `problem` of an automation request, with its fields.
+fn refusal(problem: &str, fields: &Value) -> Value {
+    let mut failure = json!({"code": "automation", "problem": problem});
+    if let (Some(into), Some(from)) = (failure.as_object_mut(), fields.as_object()) {
+        into.extend(from.clone());
+    }
+    json!({"err": failure})
+}
+
+/// An app on a daemon that answers automation requests through `answer`,
+/// with the Project listed, and an entity for it.
+fn connected(
+    answer: impl Fn(&Value) -> Value + Send + Sync + 'static,
+    cx: &mut TestAppContext,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Automations>,
+) {
+    FakeDaemon::allow(cx);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(
+            &json!([to_json(project(1, "concierge"))]),
+            &json!([to_json(workspace(1, 1, "scripts"))]),
+        ),
+        Some("automation") => answer(request),
+        _ => crate::state::fake_daemon::done(),
+    });
+    let dir = std::env::temp_dir().join("ensemblr-app-test-automations");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+    });
+    let automations = cx.new(|cx| Automations::new(app.clone(), Some(project_id(1)), cx));
+    (runtime, fake, app, automations)
+}
+
+/// The requests of `op` the daemon has seen.
+fn asked(fake: &FakeDaemon, op: &str) -> Vec<Value> {
+    fake.requests("automation")
+        .into_iter()
+        .filter(|request| request["op"] == op)
+        .collect()
+}
+
+#[gpui::test]
+fn opening_refreshes_the_automation_checkout_and_shows_its_list(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::Off)], false);
+    let answer = listed(&shown);
+    let (_runtime, fake, _app, automations) = connected(move |_| answer.clone(), cx);
+
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    assert_eq!(asked(&fake, "refresh").len(), 1);
+    automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&shown)));
+}
+
+#[gpui::test]
+fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
+    let off = view("nightly", "just nightly", AutomationState::Off);
+    let on = view("nightly", "just nightly", AutomationState::On);
+    let shown = list(vec![off], false);
+    let (listing, turned_on) = (listed(&shown), enabled(&on));
+    let (_runtime, fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("enable") => turned_on.clone(),
+            _ => listing.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    automations.update(cx, |this, cx| {
+        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+    });
+    wait_until(cx, |_| !asked(&fake, "enable").is_empty());
+
+    let request = &asked(&fake, "enable")[0];
+    assert_eq!(request["project"], to_json(project_id(1)));
+    assert_eq!(request["automation"], json!("nightly"));
+    assert_eq!(request["command"], json!("just nightly"));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| {
+            this.list()
+                .is_some_and(|list| list.automations[0].state == AutomationState::On)
+        })
+    });
+}
+
+#[gpui::test]
+fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::Off)], false);
+    let moved = list(
+        vec![view("nightly", "just nightly --fast", AutomationState::Off)],
+        false,
+    );
+    let (first, second) = (listed(&shown), listed(&moved));
+    let refused = refusal("command_changed", &json!({"automation": "nightly"}));
+    let (_runtime, fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("enable") => refused.clone(),
+            Some("list") => second.clone(),
+            _ => first.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    automations.update(cx, |this, cx| {
+        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+    });
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.changed().is_some()));
+
+    assert_eq!(asked(&fake, "list").len(), 1, "the list is read again");
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.changed(), Some(name("nightly")));
+        assert_eq!(this.failure(), None, "a notice, not a refusal");
+        assert_eq!(
+            this.list().map(|list| list.automations[0].command.as_str()),
+            Some("just nightly --fast")
+        );
+    });
+}
+
+#[gpui::test]
+fn an_automations_changed_update_refreshes_the_open_list(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let answer = listed(&shown);
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    let busy = list(vec![view("nightly", "just nightly", AutomationState::On)], true);
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::AutomationsChanged(busy.clone())),
+            cx,
+        );
+    });
+
+    automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&busy)));
+}
+
+#[gpui::test]
+fn a_refused_run_now_shows_the_daemons_reason_and_reads_the_list_again(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], true);
+    let (listing, busy) = (
+        listed(&shown),
+        refusal("busy", &json!({"running": "weekly"})),
+    );
+    let (_runtime, fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("run_now") => busy.clone(),
+            _ => listing.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    automations.update(cx, |this, cx| this.run_now(name("nightly"), cx));
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.failure().is_some()));
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+
+    automations.read_with(cx, |this, _| {
+        let reason = this.failure().expect("the refusal is kept");
+        assert!(reason.contains("weekly"), "{reason}");
+        assert_ne!(reason, crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected));
+    });
+}
+
+#[gpui::test]
+fn the_latest_runs_log_is_read_and_its_truncation_kept(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let listing = listed(&shown);
+    let run = json!({
+        "id": to_json(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1))),
+        "automation": "nightly", "cause": "interval", "outcome": "succeeded",
+        "queued_at": 1, "started_at": 2, "ended_at": 3, "exit_code": 0, "reason": null,
+    });
+    let log = json!({"ok": {
+        "type": "automation", "answer": "log", "run": run, "text": "done\n", "truncated": true,
+    }});
+    let (_runtime, _fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("logs") => log.clone(),
+            _ => listing.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| {
+            this.log().is_some_and(|open| {
+                open.state
+                    == crate::model::automations::LogState::Shown {
+                        text: "done\n".to_owned(),
+                        truncated: true,
+                    }
+            })
+        })
+    });
+}
+
+#[gpui::test]
+fn a_section_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+
+    let automations = cx.new(|cx| Automations::new(app, Some(project_id(1)), cx));
+
+    automations.read_with(cx, |this, _| {
+        assert!(!this.pending());
+        assert!(this.failure().is_some(), "a request that never left isn't dropped silently");
+    });
+}

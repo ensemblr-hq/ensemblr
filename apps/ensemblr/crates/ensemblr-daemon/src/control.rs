@@ -25,7 +25,7 @@ pub(crate) mod launch;
 pub(crate) mod ledger;
 pub(crate) mod notifications;
 pub(crate) mod ops;
-mod server;
+pub(crate) mod server;
 
 pub(crate) use dispatch::spend;
 pub(crate) use feed::work_on_issue;

@@ -192,7 +192,10 @@ fn a_batch_of_timeline_entries_reads_back_in_order() {
 #[test]
 fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let before = MIGRATIONS.len() - 2;
+    let before = MIGRATIONS
+        .iter()
+        .position(|migration| *migration == crate::review::LOCAL_FORGE)
+        .unwrap();
     for migration in &MIGRATIONS[..before] {
         connection.execute_batch(migration).unwrap();
     }

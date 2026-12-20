@@ -6,7 +6,8 @@
 //! list`, `ensemblr changes|diff|comment|pr` (phase 10), `ensemblr daemon
 //! start|stop|logs`, `ensemblr config get|set|path`, `ensemblr setup`,
 //! `ensemblr diagnostics` and `ensemblr open-in`, `ensemblr
-//! mode|plan|checkpoint|link|queue` (phase 11), with `--json` on every
+//! mode|plan|checkpoint|link|queue` (phase 11), `ensemblr automation
+//! list|enable|disable|run-now|log`, with `--json` on every
 //! listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
@@ -16,6 +17,7 @@
 //! exits 1 with the code's English text (ADR 0115).
 
 mod agent;
+mod automation;
 mod config;
 mod cutover;
 mod daemon;
@@ -41,6 +43,7 @@ use ensemblr_client::{Client, ClientError, connect_or_start, daemon_program, pla
 use ensemblr_core::paths::PlacesError;
 use ensemblr_core::product::Product;
 
+use crate::automation::AutomationCommand;
 use crate::cutover::CutoverCommand;
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
@@ -118,6 +121,12 @@ enum Command {
     /// Phase 14's: linear, infisical, secrets, issues.
     #[command(flatten)]
     Integrations(integrations::IntegrationsCommand),
+    /// A Project's automations: commands its Base branch declares and the
+    /// daemon runs on an interval once you turn them on.
+    Automation {
+        #[command(subcommand)]
+        command: AutomationCommand,
+    },
     /// The Fleet of Machines this one reaches: list, remove, addresses.
     Fleet {
         #[command(subcommand)]
@@ -300,6 +309,7 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Agent(command) => agent::run(client, command).await,
         Command::Cutover(command) => cutover::run(client, command).await,
         Command::Fleet { command } => fleet::run(client, command).await,
+        Command::Automation { command } => automation::automation(client, command).await,
         Command::Review(_) | Command::Daemon { .. } | Command::Integrations(_) => Ok(()),
     }
 }

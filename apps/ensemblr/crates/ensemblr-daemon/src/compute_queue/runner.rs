@@ -45,6 +45,9 @@ pub(super) struct Run<'a> {
     /// What its output loses on the way to the log.
     pub(super) redactor: &'a Redactor,
     pub(super) niceness: u8,
+    /// An automation run's log, an absolute path outside any worktree that
+    /// is made, or truncated, here; `None` for the worktree's own log.
+    pub(super) log: Option<&'a Path>,
 }
 
 /// A job that started.
@@ -56,11 +59,16 @@ pub(super) struct Started {
     pub(super) copied: Option<oneshot::Receiver<()>>,
 }
 
-/// Starts `run`: the process leads its own group.
+/// Starts `run`: the process leads its own group. A worktree's log goes in
+/// a `.context/` that is a real folder: one an agent made a link refuses the
+/// job's log.
 pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
-    // A `.context/` an agent made a link refuses the job's log.
-    let directory = context_files::dir_inside(run.worktree, Path::new(LOG_DIR), 0o777)?;
-    let log = context_files::create_nofollow(&directory.join(format!("{}.log", run.job)))?;
+    let log = if let Some(path) = run.log {
+        context_files::create_nofollow(path)?
+    } else {
+        let directory = context_files::dir_inside(run.worktree, Path::new(LOG_DIR), 0o777)?;
+        context_files::create_nofollow(&directory.join(format!("{}.log", run.job)))?
+    };
     let (stdout, stderr, copied) = if run.redactor.is_empty() {
         (Stdio::from(log.try_clone()?), Stdio::from(log), None)
     } else {
@@ -151,6 +159,7 @@ mod tests {
             env: &[("ENSEMBLR_QUEUE_TEST".into(), Some("set".into()))],
             redactor: &Redactor::none(),
             niceness: 10,
+            log: None,
         };
 
         let status = start(&config, &run).unwrap().child.wait().await.unwrap();
@@ -176,6 +185,7 @@ mod tests {
             env: &[("API_KEY".into(), Some("sk-live-123".into()))],
             redactor: &redactor,
             niceness: 10,
+            log: None,
         };
 
         let mut started = start(&config, &run).unwrap();
@@ -202,6 +212,7 @@ mod tests {
             env: &[],
             redactor: &Redactor::none(),
             niceness: 10,
+            log: None,
         };
 
         assert!(start(&config, &run).is_err());
