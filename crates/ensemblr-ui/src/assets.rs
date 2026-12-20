@@ -22,6 +22,10 @@ use gpui::{AssetSource, Result, SharedString};
 /// for.
 const EXTRA: &[(&str, &[u8])] = &[
     (
+        "icons/kaneo.svg",
+        include_bytes!("../assets/icons/kaneo.svg"),
+    ),
+    (
         "icons/ensemblr.svg",
         include_bytes!("../assets/icons/ensemblr.svg"),
     ),

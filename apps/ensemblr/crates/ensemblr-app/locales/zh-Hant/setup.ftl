@@ -249,3 +249,14 @@ setup-owner-you = { $login }（你）
 
 # A fact under a forge CLI's check: its git protocol, https or ssh. $protocol is it in capitals.
 setup-fact-git-protocol = Git 通訊協定 { $protocol }
+
+# Same as English.
+setup-name-kaneo = Kaneo
+setup-passed-kaneo = 已連線
+setup-word-kaneo-reconnect = 需要重新連線
+setup-word-kaneo-spec-refused = 規格遭拒絕
+setup-word-kaneo-unreachable = 無法存取
+setup-problem-kaneo-not-connected = Kaneo 為選用項目。請在設定 → 整合中連線帳戶。
+setup-problem-kaneo-reconnect = 請在設定 → 整合中重新連線 Kaneo 帳戶。
+setup-problem-kaneo-spec-refused = 此 Kaneo 執行個體缺少必要的 API 操作。從 v2.29.3 起支援。
+setup-problem-kaneo-unreachable = 無法存取 Kaneo。請檢查位址後重試。

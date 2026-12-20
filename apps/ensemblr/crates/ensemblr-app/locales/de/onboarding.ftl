@@ -4,14 +4,14 @@
 onboarding-title-welcome = Willkommen bei Ensemblr
 onboarding-title-harness = Agenten wählen
 onboarding-title-forge = Git-Hoster verbinden
-onboarding-title-linear = Linear verbinden
+onboarding-title-linear = Tracker
 onboarding-title-ready = Bereit zum Start
 
 # The sentence under a step's title.
 onboarding-line-welcome = Jeder Agent arbeitet in einem eigenen Workspace. Wie möchten Sie beginnen?
 onboarding-line-harness = Ensemblr steuert die Agentenprogramme, die Sie schon nutzen. Ein installiertes und angemeldetes genügt.
 onboarding-line-forge = Ensemblr nutzt git sowie gh für GitHub oder glab für GitLab, um Ihre Repositories zu klonen und aus einem Workspace Pull- oder Merge-Requests zu öffnen. Ein installierter und angemeldeter Git-Hoster genügt.
-onboarding-line-linear = Optional. Agenten können das Issue lesen, an dem sie arbeiten, und es weiterschieben.
+onboarding-line-linear = Linear oder Kaneo für Issues verbinden. Das geht auch später.
 onboarding-line-ready = Das ist eingerichtet. Alles lässt sich später in den Einstellungen ändern.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -84,7 +84,7 @@ onboarding-not-connected = Nicht verbunden
 onboarding-summary-harness = Ein Agent
 onboarding-summary-forge = Ein Git-Hoster
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Tracker
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } ist bereit.
@@ -105,7 +105,7 @@ onboarding-almost-ready = Fast bereit
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Kein Agent startet, bis einer installiert und angemeldet ist.
 onboarding-consequence-pull-requests = Pull- und Merge-Requests funktionieren erst, wenn gh oder glab installiert und angemeldet ist.
-onboarding-consequence-issues = Workspaces verknüpfen sich nicht mit Linear-Issues.
+onboarding-consequence-issues = Workspaces werden nicht mit Linear- oder Kaneo-Issues verknüpft.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Öffnen

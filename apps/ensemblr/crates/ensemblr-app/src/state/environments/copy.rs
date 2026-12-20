@@ -52,6 +52,11 @@ pub(crate) async fn plan(from: &Client) -> Result<CopyPlan, ClientError> {
 /// A sign-in that can be copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum What {
+    /// A Kaneo credential copied without rotation.
+    Kaneo {
+        account: ensemblr_core::integrations::KaneoAccountId,
+        label: String,
+    },
     /// `gh`'s token for github.com.
     Gh,
     /// `glab`'s token for one GitLab host.
@@ -127,6 +132,10 @@ pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
         account: account.id,
         label: account.label,
     }));
+    what.extend(info.kaneo.into_iter().map(|account| What::Kaneo {
+        account: account.id,
+        label: account.address,
+    }));
     Ok(SignIns { what })
 }
 
@@ -158,6 +167,13 @@ pub(crate) async fn copy_sign_in(
     open_url: impl FnOnce(&str) + Send,
 ) -> Result<(), AcrossError> {
     match what {
+        What::Kaneo { account, .. } => {
+            let export = from
+                .export_sign_in(SignInRef::Kaneo { account: *account })
+                .await?;
+            to.import_kaneo_sign_in(export).await?;
+            Ok(())
+        }
         What::Gh => across::copy_gh(from, to).await,
         What::Glab { host } => copy_glab(from, host, to).await,
         What::Infisical { account, .. } => across::copy_infisical(from, *account, to).await,

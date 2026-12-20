@@ -9,6 +9,7 @@
 
 pub(crate) mod copy_sign_in;
 pub(crate) mod issues;
+pub(crate) mod kaneo;
 pub(crate) mod linear;
 pub(crate) mod secrets;
 pub(crate) mod trackers;

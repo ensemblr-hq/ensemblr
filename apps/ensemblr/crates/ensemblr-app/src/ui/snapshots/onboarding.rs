@@ -38,7 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             forge_gitlab_only_opened,
         ),
         scene("onboarding-gitlab-ready", gitlab_ready),
-        scene("wizard-linear", linear),
+        scene("wizard-trackers", linear),
         scene("wizard-ready", ready),
     ]
 }

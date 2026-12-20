@@ -58,6 +58,7 @@ pub(crate) struct SignInView {
     route: Route,
     what: Vec<What>,
     chosen: usize,
+    preferred: Option<What>,
     /// Whether the chosen target keeps secrets in a file; `None` while the
     /// check is pending, when nothing may be copied yet.
     file_store: Option<bool>,
@@ -68,6 +69,17 @@ pub(crate) struct SignInView {
 }
 
 impl SignInView {
+    /// Selects the Kaneo `account` and `label` when available; `cx` redraws the dialog.
+    pub(crate) fn prefer_kaneo(
+        &mut self,
+        account: ensemblr_core::integrations::KaneoAccountId,
+        label: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.preferred = Some(What::Kaneo { account, label });
+        cx.notify();
+    }
+
     /// The dialog for `route`; `window` builds the GitLab host field, which
     /// starts as gitlab.com.
     pub(crate) fn new(route: Route, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
@@ -83,6 +95,7 @@ impl SignInView {
                 What::Linear,
             ],
             chosen: 0,
+            preferred: None,
             file_store: None,
             what_focus: RadioFocus::new(cx),
             to_focus: RadioFocus::new(cx),
@@ -92,6 +105,7 @@ impl SignInView {
         view
     }
 
+    /// Reads the available sign-ins using `cx` and refreshes the choices.
     fn ask_sign_ins(&self, cx: &mut Context<'_, Self>) {
         let app = self.route.app.read(cx);
         let (Some(client), Some(ssh)) = (
@@ -104,6 +118,11 @@ impl SignInView {
         cx.spawn(async move |this, cx| {
             if let Some(Ok(found)) = running.await {
                 let _gone = this.update(cx, |this, cx| {
+                    this.chosen = this
+                        .preferred
+                        .as_ref()
+                        .and_then(|wanted| found.what.iter().position(|what| what == wanted))
+                        .unwrap_or(0);
                     this.what = found.what;
                     cx.notify();
                 });
@@ -158,8 +177,10 @@ impl SignInView {
             .find(|target| Some(target.id) == self.route.selected)
     }
 
+    /// Returns the label for the selected sign-in `what`.
     fn what_name(what: &What) -> String {
         match what {
+            What::Kaneo { label, .. } => format!("Kaneo: {label}"),
             What::Gh => words::GITHUB.to_string(),
             What::Glab { host } => words::gitlab_named(host),
             What::Linear => words::LINEAR.to_string(),
@@ -169,8 +190,10 @@ impl SignInView {
 
     /// What the dialog says under the chosen sign-in: GitLab's has three
     /// notes, the others one.
+    /// Returns explanatory lines for the sign-in `what`.
     fn notes_of(what: &What) -> Vec<&'static str> {
         match what {
+            What::Kaneo { .. } => vec![crate::strings::integrations::kaneo::COPY_NOTE.get()],
             What::Gh => vec![words::GITHUB_NOTE.get()],
             What::Glab { .. } => vec![
                 words::GITLAB_NOTE.get(),

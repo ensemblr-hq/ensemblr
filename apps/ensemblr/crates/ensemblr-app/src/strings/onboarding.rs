@@ -15,7 +15,7 @@ pub(crate) fn title(step: Step) -> String {
         Step::Welcome => tr("onboarding-title-welcome").to_owned(),
         Step::Harness => tr("onboarding-title-harness").to_owned(),
         Step::Forge => tr("onboarding-title-forge").to_owned(),
-        Step::Linear => tr("onboarding-title-linear").to_owned(),
+        Step::Trackers => tr("onboarding-title-linear").to_owned(),
         Step::Ready => tr("onboarding-title-ready").to_owned(),
     }
 }
@@ -26,7 +26,7 @@ pub(crate) fn line(step: Step) -> String {
         Step::Welcome => tr("onboarding-line-welcome").to_owned(),
         Step::Harness => tr("onboarding-line-harness").to_owned(),
         Step::Forge => tr("onboarding-line-forge").to_owned(),
-        Step::Linear => tr("onboarding-line-linear").to_owned(),
+        Step::Trackers => tr("onboarding-line-linear").to_owned(),
         Step::Ready => tr("onboarding-line-ready").to_owned(),
     }
 }
@@ -95,7 +95,7 @@ pub(crate) fn blocked(step: Step) -> String {
     match step {
         Step::Harness => tr("onboarding-blocked-harness").to_owned(),
         Step::Forge => tr("onboarding-blocked-forge").to_owned(),
-        Step::Welcome | Step::Linear | Step::Ready => String::new(),
+        Step::Welcome | Step::Trackers | Step::Ready => String::new(),
     }
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn summary(step: Step) -> String {
     match step {
         Step::Harness => tr("onboarding-summary-harness").to_owned(),
         Step::Forge => tr("onboarding-summary-forge").to_owned(),
-        Step::Linear => tr("onboarding-summary-linear").to_owned(),
+        Step::Trackers => tr("onboarding-summary-linear").to_owned(),
         Step::Welcome | Step::Ready => String::new(),
     }
 }
@@ -153,7 +153,7 @@ pub(crate) fn done(step: Step, harness: Option<&str>, forge: Option<Forge>) -> S
             tr_with("onboarding-done-harness", &[("harness", harness.into())])
         }
         (Step::Forge, _) => tr_with("onboarding-done-forge", &[forge_arg(forge)]),
-        (Step::Linear, _) => tr("onboarding-done-linear").to_owned(),
+        (Step::Trackers, _) => tr("onboarding-done-linear").to_owned(),
         _ => tr("onboarding-done-other").to_owned(),
     }
 }
@@ -201,7 +201,7 @@ mod forge_tests {
     fn the_forge_step_is_one_neutral_step_and_either_forge_is_enough() {
         assert_eq!(title(Step::Forge), "Connect a forge");
         assert!(blocked(Step::Forge).contains("gh or glab"));
-        assert_eq!(blocked(Step::Linear), "");
+        assert_eq!(blocked(Step::Trackers), "");
     }
 
     #[test]

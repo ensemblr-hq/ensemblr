@@ -3,6 +3,7 @@
 //! sends it: `secrets` (A), `linear` (B), `trackers` (C). Every code is
 //! routed here once, so a new one has to be given an owner.
 
+pub(crate) mod kaneo;
 pub(crate) mod linear;
 pub(crate) mod linear_script;
 pub(crate) mod secrets;
@@ -47,7 +48,7 @@ pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
 pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
     use IntegrationsFailure as F;
     match failure {
-        F::Tracker { .. } => tr("environments-state-unreachable").to_owned(),
+        F::Tracker { tracker } => kaneo::problem(*tracker).to_owned(),
         F::KeyringUnavailable { .. }
         | F::InfisicalInsecureUrl
         | F::InfisicalAuthFailed
@@ -111,7 +112,7 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
         | N::KaneoNarrowed { .. }
         | N::KaneoCloseOutSkipped { .. }
         | N::KaneoProjectKeyAmbiguous { .. }
-        | N::KaneoSyncPaused => String::new(),
+        | N::KaneoSyncPaused => kaneo::notice(notice),
         N::InfisicalFallbackUsed { .. }
         | N::InfisicalUnavailable
         | N::InfisicalNoAccountForLink

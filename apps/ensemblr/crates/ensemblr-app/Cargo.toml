@@ -16,7 +16,6 @@ bench = ["gpui/profiler", "dep:rustix"]
 # create AppKit's platform on the process main thread there, which a Rust
 # test worker cannot do. Normal builds leave all fixtures and test support out.
 ui-snapshots = [
-    "dep:chrono",
     "dep:image",
     "ensemblr-ui/test-support",
     "gpui/test-support",
@@ -40,7 +39,8 @@ ensemblr-ui = { workspace = true, features = ["nerd-font", "code-grammars"] }
 image = { workspace = true, optional = true }
 gpui.workspace = true
 gpui-component.workspace = true
-chrono = { workspace = true, optional = true }
+chrono.workspace = true
+url.workspace = true
 serde.workspace = true
 semver.workspace = true
 serde_json.workspace = true

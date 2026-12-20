@@ -4,14 +4,14 @@
 onboarding-title-welcome = Bienvenue dans Ensemblr
 onboarding-title-harness = Choisir un agent
 onboarding-title-forge = Connecter une forge
-onboarding-title-linear = Connecter Linear
+onboarding-title-linear = Outils de suivi
 onboarding-title-ready = Prêt à démarrer
 
 # The sentence under a step's title.
 onboarding-line-welcome = Chaque agent travaille dans son propre espace de travail. Comment voulez-vous commencer ?
 onboarding-line-harness = Ensemblr pilote les agents que vous utilisez déjà. Un seul, installé et connecté, suffit.
 onboarding-line-forge = Ensemblr utilise git, ainsi que gh pour GitHub ou glab pour GitLab, pour cloner vos dépôts et ouvrir des pull requests ou des demandes de fusion depuis un espace de travail. Une forge installée et connectée suffit.
-onboarding-line-linear = Facultatif. Les agents peuvent lire le ticket sur lequel ils travaillent et le faire avancer.
+onboarding-line-linear = Connectez Linear ou Kaneo pour travailler sur les issues. Vous pourrez le faire plus tard.
 onboarding-line-ready = Voici ce qui est configuré. Vous pourrez tout modifier plus tard dans les réglages.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -84,7 +84,7 @@ onboarding-not-connected = Non connecté
 onboarding-summary-harness = Un agent
 onboarding-summary-forge = Une forge
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Outils de suivi
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } est prêt.
@@ -105,7 +105,7 @@ onboarding-almost-ready = Presque prêt
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Aucun agent ne peut démarrer tant qu'aucun n'est installé et connecté.
 onboarding-consequence-pull-requests = Les pull requests et les demandes de fusion ne fonctionneront pas tant que gh ou glab n'est pas installé et connecté.
-onboarding-consequence-issues = Les espaces de travail ne seront pas liés aux tickets Linear.
+onboarding-consequence-issues = Les espaces de travail ne seront pas liés aux issues Linear ou Kaneo.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Ouvrir

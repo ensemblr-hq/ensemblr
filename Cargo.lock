@@ -2574,6 +2574,7 @@ dependencies = [
  "tracing-subscriber",
  "tree-sitter",
  "unicode-width",
+ "url",
  "uuid",
  "zbus",
 ]

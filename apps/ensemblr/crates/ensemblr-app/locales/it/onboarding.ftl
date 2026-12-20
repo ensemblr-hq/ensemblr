@@ -4,14 +4,14 @@
 onboarding-title-welcome = Ti diamo il benvenuto in Ensemblr
 onboarding-title-harness = Scegli un agente
 onboarding-title-forge = Collega una piattaforma Git
-onboarding-title-linear = Collega Linear
+onboarding-title-linear = Tracker
 onboarding-title-ready = Tutto pronto
 
 # The sentence under a step's title.
 onboarding-line-welcome = Ogni agente lavora nel proprio spazio di lavoro. Come vuoi iniziare?
 onboarding-line-harness = Ensemblr gestisce i programmi per agenti che già usi. Ne basta uno installato e con l’accesso effettuato.
 onboarding-line-forge = Ensemblr usa git, più gh per GitHub o glab per GitLab, per clonare i tuoi repository e aprire pull request o richieste di merge da uno spazio di lavoro. Basta una piattaforma installata e con l’accesso effettuato.
-onboarding-line-linear = Facoltativo. Gli agenti possono leggere la issue su cui lavorano e farla avanzare.
+onboarding-line-linear = Collega Linear o Kaneo per lavorare sulle issue. Puoi farlo più tardi.
 onboarding-line-ready = Ecco cosa è configurato. Puoi modificare tutto in seguito nelle impostazioni.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -82,7 +82,7 @@ onboarding-not-connected = Non connesso
 onboarding-summary-harness = Un agente
 onboarding-summary-forge = Una piattaforma Git
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Tracker
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } è pronto.
@@ -103,7 +103,7 @@ onboarding-almost-ready = Quasi pronto
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Nessun agente può avviarsi finché non ne hai uno installato e con l’accesso effettuato.
 onboarding-consequence-pull-requests = Le pull request e le richieste di merge non funzioneranno finché gh o glab non sono installati e con l’accesso effettuato.
-onboarding-consequence-issues = Gli spazi di lavoro non potranno collegarsi alle issue di Linear.
+onboarding-consequence-issues = Gli spazi di lavoro non saranno collegati alle issue Linear o Kaneo.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Apri

@@ -1,5 +1,4 @@
-//! Linear: optional. The setup check says where it stands and the same
-//! Connect action as Settings starts OAuth here.
+//! The optional Trackers step: Linear and Kaneo account rows.
 
 use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::setup::CheckId;
@@ -10,17 +9,18 @@ use gpui::{AnyElement, App, IntoElement as _, SharedString};
 use gpui_component::button::Button;
 
 use super::parts::{Tone, pill};
-use crate::model::onboarding::{Step, check, gate};
+use crate::model::onboarding::check;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
 
-/// Linear's row.
+/// Renders both Tracker rows from `onboarding` and `cx`; returns the step body.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
     let shown = onboarding.app().read(cx);
     let linear = shown.issues();
     let sign_in = shown.linear();
-    let connected = gate(Step::Linear, report)
+    let connected = check(report, CheckId::Linear)
+        .is_some_and(|c| c.state == ensemblr_core::setup::CheckState::Passed)
         || linear.info.as_ref().is_some_and(|info| {
             info.linear
                 .iter()
@@ -65,5 +65,37 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             SharedString::from,
         )
     });
-    group(vec![row(words::LINEAR, line, control, None, cx)], cx).into_any_element()
+    let app = onboarding.app().clone();
+    let kaneo_connected = check(report, CheckId::Kaneo)
+        .is_some_and(|c| c.state == ensemblr_core::setup::CheckState::Passed)
+        || linear.info.as_ref().is_some_and(|info| {
+            info.kaneo
+                .iter()
+                .any(|a| a.state == ensemblr_client::integrations::KaneoAccountState::Connected)
+        });
+    let kaneo = Button::new("wizard-connect-kaneo")
+        .outline()
+        .dense()
+        .label(crate::strings::integrations::kaneo::CONNECT)
+        .on_click(move |_, window, cx| {
+            crate::ui::integrations::kaneo::open(&app, None, window, cx);
+        });
+    group(
+        vec![
+            row(words::LINEAR, line, control, None, cx),
+            row(
+                crate::strings::integrations::kaneo::NAME,
+                None,
+                if kaneo_connected {
+                    pill(words::CONNECTED.get(), Tone::Good, cx)
+                } else {
+                    kaneo.into_any_element()
+                },
+                None,
+                cx,
+            ),
+        ],
+        cx,
+    )
+    .into_any_element()
 }

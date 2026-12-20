@@ -57,7 +57,7 @@ fn why(problem: TrackerProblem) -> &'static str {
         | TrackerProblem::AssetHostRefused
         | TrackerProblem::SyncPaused
         | TrackerProblem::NotFound
-        | TrackerProblem::InvalidRequest => "",
+        | TrackerProblem::InvalidRequest => crate::strings::integrations::kaneo::problem(problem),
         TrackerProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
         TrackerProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
         TrackerProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),

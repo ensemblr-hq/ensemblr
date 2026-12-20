@@ -1,5 +1,5 @@
 //! The first-run wizard as plain data (phase 15, Builder C): its steps
-//! (Welcome, Harness, Forge, Linear, Ready), each one's gate over the
+//! (Welcome, Harness, Forge, Trackers, Ready), each one's gate over the
 //! setup report, which are done or deferred, the start the user picked on
 //! Welcome, and what Ready says of each deferred step.
 
@@ -18,23 +18,23 @@ pub(crate) enum Step {
     /// A forge's CLI (`gh` or `glab`), installed and signed in; either is
     /// enough.
     Forge,
-    /// Linear, connected; optional.
-    Linear,
+    /// Linear or Kaneo connected; optional.
+    Trackers,
     /// What is set and what isn't, and the start picked.
     Ready,
 }
 
 impl Step {
     /// The steps with a gate, which the progress line counts.
-    pub(crate) const GATED: [Self; 3] = [Self::Harness, Self::Forge, Self::Linear];
+    pub(crate) const GATED: [Self; 3] = [Self::Harness, Self::Forge, Self::Trackers];
 
     /// The step after this one.
     pub(crate) const fn next(self) -> Self {
         match self {
             Self::Welcome => Self::Harness,
             Self::Harness => Self::Forge,
-            Self::Forge => Self::Linear,
-            Self::Linear | Self::Ready => Self::Ready,
+            Self::Forge => Self::Trackers,
+            Self::Trackers | Self::Ready => Self::Ready,
         }
     }
 
@@ -43,8 +43,8 @@ impl Step {
         match self {
             Self::Welcome | Self::Harness => Self::Welcome,
             Self::Forge => Self::Harness,
-            Self::Linear => Self::Forge,
-            Self::Ready => Self::Linear,
+            Self::Trackers => Self::Forge,
+            Self::Ready => Self::Trackers,
         }
     }
 
@@ -203,9 +203,9 @@ pub(crate) fn gate(step: Step, report: &SetupReport) -> bool {
             .iter()
             .any(|(_, check)| check.state.passes()),
         Step::Forge => passes(report, CheckId::Git) && forge_ready(report),
-        Step::Linear => {
-            check(report, CheckId::Linear).is_some_and(|check| check.state == CheckState::Passed)
-        }
+        Step::Trackers => [CheckId::Linear, CheckId::Kaneo]
+            .into_iter()
+            .any(|id| check(report, id).is_some_and(|check| check.state == CheckState::Passed)),
     }
 }
 
@@ -250,11 +250,11 @@ impl Wizard {
         }
     }
 
-    /// Continue is on: the gate passes, or the step was deferred. Linear
+    /// Continue is on: the gate passes, or the step was deferred. Trackers
     /// is optional, so Continue always is.
     pub(crate) fn can_continue(&self, report: &SetupReport) -> bool {
         match self.step {
-            Step::Linear | Step::Welcome | Step::Ready => true,
+            Step::Trackers | Step::Welcome | Step::Ready => true,
             step => gate(step, report) || self.deferred.contains(&step),
         }
     }
@@ -498,7 +498,7 @@ mod tests {
                 check.state = CheckState::Warning(CheckProblem::LinearReconnect { count: 1 });
             }
         }
-        assert!(!gate(Step::Linear, &report));
+        assert!(!gate(Step::Trackers, &report));
     }
 
     #[test]
@@ -521,7 +521,7 @@ mod tests {
     fn linear_is_optional() {
         let report = none_ready();
         let mut wizard = Wizard::new(false);
-        wizard.step = Step::Linear;
+        wizard.step = Step::Trackers;
         assert!(wizard.can_continue(&report));
         wizard.proceed(&report);
         assert_eq!(wizard.step, Step::Ready);
@@ -533,7 +533,7 @@ mod tests {
             Wizard::consequences(&codex_only()),
             [
                 (Step::Forge, Consequence::PullRequests),
-                (Step::Linear, Consequence::Issues)
+                (Step::Trackers, Consequence::Issues)
             ]
         );
         assert_eq!(Wizard::consequences(&none_ready()).len(), 3);
@@ -543,7 +543,7 @@ mod tests {
     fn the_progress_line_counts_only_gated_steps() {
         assert_eq!(Step::Welcome.number(), None);
         assert_eq!(Step::Harness.number(), Some(1));
-        assert_eq!(Step::Linear.number(), Some(3));
+        assert_eq!(Step::Trackers.number(), Some(3));
         assert_eq!(Step::Ready.number(), None);
     }
 

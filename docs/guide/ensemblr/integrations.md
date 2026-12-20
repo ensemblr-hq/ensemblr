@@ -270,3 +270,8 @@ If Concierge isn't running or the Bridge isn't turned on in Concierge, nothing h
 - [Orchestration](orchestration.md): the control layer that Linear tools and the Bridge use
 - [Terminals](terminals.md): scripts that receive secrets, and the `settings.toml` reference
 - [Environments](environments.md): **Copy Sign-in to…**, which copies a sign-in to another Environment
+
+## Kaneo
+
+[Connect a Kaneo account](kaneo.md) with an API key or a browser sign-in, and choose
+which Kaneo projects a repository takes issues from.

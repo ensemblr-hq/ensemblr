@@ -3,13 +3,13 @@
 # A step's title.
 onboarding-title-welcome = Ensemblr에 오신 것을 환영해요
 onboarding-title-harness = 에이전트 선택
-onboarding-title-linear = Linear 연결
+onboarding-title-linear = 트래커
 onboarding-title-ready = 준비 완료
 
 # The sentence under a step's title.
 onboarding-line-welcome = 각 에이전트는 별도의 워크스페이스에서 작업해요. 어떻게 시작할까요?
 onboarding-line-harness = Ensemblr는 이미 사용 중인 에이전트 프로그램을 실행해요. 하나만 설치하고 로그인하면 돼요.
-onboarding-line-linear = 선택 사항이에요. 연결하면 에이전트가 담당 이슈를 읽고 진행 상태를 바꿀 수 있어요.
+onboarding-line-linear = 이슈를 작업하려면 Linear 또는 Kaneo를 연결하세요. 나중에 할 수도 있습니다.
 onboarding-line-ready = 지금까지 마친 설정이에요. 나중에 설정에서 바꿀 수 있어요.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -76,7 +76,7 @@ onboarding-not-connected = 연결되지 않음
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = 에이전트
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = 트래커
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness }의 준비가 끝났어요.
@@ -91,7 +91,7 @@ onboarding-almost-ready = 거의 다 됐어요
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = 에이전트 하나를 설치하고 로그인해야 에이전트를 시작할 수 있어요.
 onboarding-consequence-pull-requests = gh 또는 glab을 설치하고 로그인해야 풀 리퀘스트와 병합 요청을 사용할 수 있어요.
-onboarding-consequence-issues = 워크스페이스를 Linear 이슈에 연결할 수 없어요.
+onboarding-consequence-issues = 작업 공간이 Linear 또는 Kaneo 이슈에 연결되지 않습니다.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = 열기

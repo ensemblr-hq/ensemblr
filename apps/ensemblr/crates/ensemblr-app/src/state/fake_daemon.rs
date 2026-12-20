@@ -125,6 +125,24 @@ impl FakeDaemon {
             .collect()
     }
 
+    /// Sends integrations `info` to every recorded integrations subscription; returns nothing.
+    pub(crate) fn integrations_changed(&self, info: &Value) {
+        let ids = self
+            .requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|frame| frame["request"]["integrations"] == "subscribe")
+            .map(|frame| frame["id"].clone())
+            .collect::<Vec<_>>();
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        for stream in streams.iter_mut() {
+            for id in &ids {
+                write_frame(stream, &json!({"frame":"update", "subscription":id, "update": {"type":"integrations", "integrations":"changed", "info":info}})).expect("the test feed accepts an update");
+            }
+        }
+    }
+
     /// Drops every connection, as a daemon that restarts would.
     pub(crate) fn drop_connections(&self) {
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
