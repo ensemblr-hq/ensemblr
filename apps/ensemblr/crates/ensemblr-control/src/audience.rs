@@ -28,6 +28,9 @@ pub enum AudienceKind {
     /// The Concierge daemon's Bridge token (ADR 0124): no tools listed, no
     /// playbook, and only the Bridge's operations answer it.
     Bridge,
+    /// One run of a Project automation (ADR 0251): no Workspace of its own,
+    /// five ops and nothing else, and only its own Project.
+    Automation,
 }
 
 /// The static half of who is calling: what cuts the tool list.
@@ -35,8 +38,8 @@ pub enum AudienceKind {
 pub struct Audience {
     /// Role and depth, or the kind of origin.
     pub kind: AudienceKind,
-    /// It has a chat tab: every Session does; a terminal, the Concierge and
-    /// the Bridge don't.
+    /// It has a chat tab: every Session does; a terminal, the Concierge,
+    /// the Bridge and an automation run don't.
     pub has_chat_tab: bool,
     /// How a root delegates, pinned at open; every descendant's is
     /// [`Delegation::Ensemblr`].

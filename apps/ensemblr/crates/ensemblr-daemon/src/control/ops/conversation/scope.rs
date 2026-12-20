@@ -159,8 +159,9 @@ impl Caller {
     }
 
     /// The lineage of what it spawns as `kind` in `workspace`: below it,
-    /// as `Lineage::spawned` proves; a terminal's or the Concierge's spawn
-    /// is a root of its own (they sit on no tree).
+    /// as `Lineage::spawned` proves; a terminal's, the Concierge's or an
+    /// automation run's spawn is a root of its own (they sit on no tree),
+    /// and an automation run's records which run started it.
     pub(super) fn spawns(&self, workspace: WorkspaceId, kind: SpawnKind) -> Lineage {
         match self.session {
             Some(session) => Lineage::spawned(
@@ -171,6 +172,7 @@ impl Caller {
             ),
             None => Lineage {
                 spawn: Some(SpawnKind::Peer),
+                automation: self.lineage.automation,
                 ..Lineage::ROOT
             },
         }

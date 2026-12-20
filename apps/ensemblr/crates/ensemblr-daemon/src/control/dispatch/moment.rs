@@ -13,7 +13,10 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// `origin`'s moment, acting in `workspace`: `None` when its Session or
-/// Workspace isn't recorded, so the call fails closed.
+/// Workspace isn't recorded, so the call fails closed. An automation run has
+/// nobody to confirm anything, so AFK is on for it: a control write is
+/// approved at the dispatch boundary, and a peer or a frontier model is
+/// refused (ADR 0251).
 pub(super) fn moment(
     shared: &Shared,
     origin: &Origin,
@@ -41,8 +44,15 @@ pub(super) fn moment(
         // it acts in the Workspace it names. A write with no Workspace yet,
         // such as create_workspace, uses the app default. The Bridge acts in
         // none and calls no writes.
-        OriginKind::Concierge { .. } | OriginKind::Bridge => (
-            SessionModes::OFF,
+        OriginKind::Concierge { .. } | OriginKind::Bridge | OriginKind::Automation { .. } => (
+            if matches!(origin.kind, OriginKind::Automation { .. }) {
+                SessionModes {
+                    plan: false,
+                    afk: true,
+                }
+            } else {
+                SessionModes::OFF
+            },
             workspace.and_then(mode).unwrap_or_else(|| {
                 shared
                     .state

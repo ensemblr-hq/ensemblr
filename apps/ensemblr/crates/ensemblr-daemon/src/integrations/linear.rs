@@ -35,7 +35,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod tokens;
-mod work_on_issue;
+pub(crate) mod work_on_issue;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -105,6 +105,18 @@ pub(super) async fn handle(
             work_dir,
             account,
         } => work_on_issue::open(shared, identifier, work_dir.as_deref(), account).await,
+        R::ResolveLinearIssue {
+            identifier,
+            account,
+        } => {
+            let found = work_on_issue::identify(shared, &identifier, account).await?;
+            Ok(Response::Integrations(
+                IntegrationsResponse::LinearIssueResolved {
+                    account: found.account,
+                    issue: found.issue,
+                },
+            ))
+        }
         R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
             state: script::read(&shared.config.harness_homes.home)?,
         })),

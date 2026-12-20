@@ -73,7 +73,8 @@ pub(crate) fn for_session(shared: &Shared, session: SessionId) -> (OsString, Opt
 ///
 /// # Returns
 ///
-/// `session:<id>`, `workspace:<id>` for a Workspace's shell, or `concierge`.
+/// `session:<id>`, `workspace:<id>` for a Workspace's shell, `concierge`, or
+/// `automation:<project id>/<name>` for an automation run.
 fn who(origin: &Origin) -> String {
     match &origin.kind {
         OriginKind::Session { session, .. } => format!("session:{session}"),
@@ -81,6 +82,11 @@ fn who(origin: &Origin) -> String {
             .workspace
             .map_or_else(|| "workspace".to_owned(), |id| format!("workspace:{id}")),
         OriginKind::Concierge { .. } | OriginKind::Bridge => "concierge".to_owned(),
+        OriginKind::Automation {
+            project,
+            automation,
+            ..
+        } => format!("automation:{project}/{automation}"),
     }
 }
 

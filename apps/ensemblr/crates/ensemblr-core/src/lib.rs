@@ -45,6 +45,7 @@
 pub mod activity;
 pub mod appimage;
 pub mod attachment;
+pub mod automation;
 pub mod board;
 pub mod branch;
 pub mod bundle;
@@ -92,6 +93,7 @@ pub mod timeline;
 pub mod workspace;
 pub mod worktree;
 
+pub use automation::{AutomationName, AutomationNameProblem, AutomationRef};
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::child as diagnostic_child_path;
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
@@ -102,8 +104,8 @@ pub use failure::{
     FailureDetail, Limit, StartCause, WarningSource,
 };
 pub use id::{
-    CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
-    WorkspaceId, WorktreeId,
+    AutomationRunId, CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId,
+    UploadId, WorkspaceId, WorktreeId,
 };
 pub use name::NameProblem;
 pub use permission::PermissionMode;

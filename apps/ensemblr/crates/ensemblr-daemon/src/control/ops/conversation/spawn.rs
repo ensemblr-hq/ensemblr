@@ -440,7 +440,8 @@ fn fresh_leaves_only(
 }
 
 /// The modes a spawn starts with: the caller's, which its sub-agents
-/// inherit (phase 11); the Concierge, which has none, states them.
+/// inherit (phase 11); the Concierge and an automation run, which have
+/// none, state them.
 fn modes(
     origin: &Origin,
     caller: &Caller,
@@ -450,11 +451,14 @@ fn modes(
         plan: args.plan_mode == Some(true),
         afk: args.afk_mode == Some(true),
     };
-    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
-    if !concierge && (stated.plan || stated.afk) {
+    let states_modes = matches!(
+        origin.kind,
+        OriginKind::Concierge { .. } | OriginKind::Automation { .. }
+    );
+    if !states_modes && (stated.plan || stated.afk) {
         return Err(denied(
-            "`planMode` and `afkMode` are the Concierge's to pass: what you start inherits your own \
-             modes. Leave them out.",
+            "`planMode` and `afkMode` are the Concierge's and an automation run's to pass: what you \
+             start inherits your own modes. Leave them out.",
         ));
     }
     Ok(SessionModes {
@@ -472,7 +476,10 @@ fn started_by(origin: &Origin) -> Option<StartedBy> {
             task: task.clone(),
             title: title.clone(),
         }),
-        OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
+        OriginKind::Session { .. }
+        | OriginKind::Terminal { .. }
+        | OriginKind::Bridge
+        | OriginKind::Automation { .. } => None,
     }
 }
 
@@ -501,7 +508,8 @@ struct Picked {
 }
 
 /// The model and level a spawn asked for, else the caller's (the
-/// Concierge's, which has none: the Workspace's default); a named model
+/// Concierge's or an automation run's, which have none: the Workspace's
+/// default); a named model
 /// must run on the caller's Harness unless delegating across Harnesses is
 /// on, and a named level must be on the model's ladder.
 fn pick(
@@ -512,7 +520,10 @@ fn pick(
     level: Option<&str>,
 ) -> Result<Picked, Envelope> {
     let asked = model.map(str::trim).filter(|model| !model.is_empty());
-    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
+    let concierge = matches!(
+        origin.kind,
+        OriginKind::Concierge { .. } | OriginKind::Automation { .. }
+    );
     if asked.is_none() && caller.session.is_none() && !concierge {
         return Err(invalid(format!(
             "Name a `model`: you have none of your own to pass on. {} lists them.",

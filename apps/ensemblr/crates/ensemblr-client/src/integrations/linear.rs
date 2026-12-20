@@ -121,6 +121,31 @@ impl Client {
         }
     }
 
+    /// Finds the Linear issue `identifier` names across the connected
+    /// accounts, or in `account`: the account that has it and its id, as
+    /// `SourceRequest::LinearIssue` takes them (ADR 0251).
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` when no account has the issue, more than one
+    /// does, or the request fails.
+    pub async fn resolve_linear_issue(
+        &self,
+        identifier: String,
+        account: Option<LinearAccountId>,
+    ) -> Result<(LinearAccountId, LinearIssueId), ClientError> {
+        match self
+            .integrations(IntegrationsRequest::ResolveLinearIssue {
+                identifier,
+                account,
+            })
+            .await?
+        {
+            IntegrationsResponse::LinearIssueResolved { account, issue } => Ok((account, issue)),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// Returns the path and current state of Linear’s custom script configuration.
     ///
     /// # Errors

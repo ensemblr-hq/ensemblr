@@ -4105,6 +4105,22 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** `ensemblr-harness/src/stop_hold.rs`, `sessions/actor/stop.rs`, `stop_turn` in `sessions/edit.rs` and `Moment::stopped` in `ensemblr-policy`; Concierge's `task/actor/stop.rs`.
 - **ADR:** 0247.
 
+### 2026-12-20 · Project automations and the `automation` Origin
+- **Decision:** chosen without the user, nine things:
+  - the automation checkout is one detached git worktree per Project of the Project's own clone, at `<places>/automations/<project id>/checkout`, fetched only between runs;
+  - an interval-only engine in `ensemblr-daemon`, with the interval type and due rule pure in `ensemblr-core`, re-deciding ADR 0021 for `every`;
+  - on/off state, the command's SHA-256 fingerprint, run history and the last fired time live in the machine-local store beside `infisical_approved`, keyed by (Project id, automation name);
+  - the compute queue's owner becomes `JobOwner::{Workspace, Automation { project, automation }}`, one round-robin lane per owner (an automation's lane is its Project), logs under `<places>/automations/<project id>/runs/`, and a Project-level redactor;
+  - the last 50 runs per automation are kept, records and logs;
+  - a failed fetch records a failed run naming the error, runs nothing, counts as fired and leaves the state `failing` until a run succeeds;
+  - an automation name is 1 to 64 ASCII letters, digits and hyphens; the 64 cap is ours;
+  - the `automation` Origin answers `denied-permission` for every op outside its five (the Bridge and the withheld sets answer `denied-scope`), and the policy treats its calls as AFK;
+  - a catch-up is a run started when at least two intervals have passed since the last fired time; a skipped tick (a due tick while one of the Project's runs is queued or running) counts as consumed, so the last fired time moves to now and the skip is logged once; `createWorkspace` from this Origin does not focus the Workspace in the app.
+- **Why:** the spec left the first six to the builder, and recommended the first three. A shared clock crate would move Concierge onto new code for a trigger kind Ensemblr has one of. `denied-scope` is for an id that reaches another Project, and an op the Origin has no place for is a permission problem. Nobody is there to confirm a call, so AFK's rules fit. One catch-up at two intervals keeps a single late tick from reading as a gap, and consuming a skipped tick stops one long run from logging a skip on every pass.
+- **Known limits:** the two-interval threshold and the 64-character cap are guesses. A skipped tick delays the next run by a full interval from the skip. Retention drops logs with their runs.
+- **How to undo:** `ensemblr-core`'s automation module, the daemon's automation engine, checkout and store migration, `compute_queue.rs`'s owner, and `ensemblr-control`'s Origin, policy and registry; a day or two for each of the engine and the Origin.
+- **ADR:** 0250, 0251.
+
 ### 2026-12-20 · Undelivered Concierge messages remain in Ensemblr (phase 31, PS-424)
 
 - **Decision:** chosen without the user: ADR 0252 replaces the no-listener refusal with a machine-local persisted unread notification, also used for negative or missing acknowledgements. Successful Bridge delivery stays on its existing path; a full mailbox stays refused.

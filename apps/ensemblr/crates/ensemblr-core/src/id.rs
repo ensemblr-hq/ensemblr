@@ -74,6 +74,12 @@ ensemblr_base::id! {
     CallbackId
 }
 
+ensemblr_base::id! {
+    /// Identifies one run of a Project automation (ADR 0250). The daemon
+    /// mints it (UUID v7) when the run is recorded.
+    AutomationRunId
+}
+
 /// Serde as the hyphenated lowercase string, in events and on the wire
 /// (phase 10's review ids use it too).
 macro_rules! as_string {
@@ -105,7 +111,8 @@ as_string!(
     EnvironmentId,
     UploadId,
     MoveId,
-    CallbackId
+    CallbackId,
+    AutomationRunId
 );
 
 #[cfg(test)]

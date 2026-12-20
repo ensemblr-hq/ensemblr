@@ -47,10 +47,12 @@ fn workspace_named(args: &workspace::Args) -> Option<&str> {
 }
 
 /// The Workspace a call acts in, as far as the policy goes: the caller's
-/// own, or the one the Concierge names.
+/// own, or the one the Concierge or an automation run names.
 pub(super) fn workspace_of(origin: &Origin, args: &OpArgs) -> Option<WorkspaceId> {
     match origin.kind {
-        OriginKind::Concierge { .. } => named(args).and_then(|named| named.parse().ok()),
+        OriginKind::Concierge { .. } | OriginKind::Automation { .. } => {
+            named(args).and_then(|named| named.parse().ok())
+        }
         OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => {
             origin.workspace
         }
@@ -69,7 +71,12 @@ pub(crate) fn writes(op: Op) -> bool {
 /// `denied-scope`, naming the way out.
 pub(super) fn check(origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
     let op = args.op();
-    if !writes(op) || matches!(origin.kind, OriginKind::Concierge { .. }) {
+    if !writes(op)
+        || matches!(
+            origin.kind,
+            OriginKind::Concierge { .. } | OriginKind::Automation { .. }
+        )
+    {
         return Ok(());
     }
     match (named(args), origin.workspace) {
