@@ -104,7 +104,7 @@ pub(crate) struct Taker {
     pub(crate) teams: Option<Vec<String>>,
 }
 
-/// The Backlog as the cache has it now.
+/// Returns the Backlog from `shared`'s cached issues and repository claims.
 pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let scopes = projects(shared);
     let (rows, sources, dismissed) = shared
@@ -127,6 +127,10 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
         .filter_map(|mut issue| {
+            if matches!(issue.key, TrackerKey::Kaneo { .. }) {
+                issue.takers = kaneo_takers(shared, &issue);
+                return (!issue.takers.is_empty()).then_some(issue);
+            }
             let container = issue.container.as_ref()?;
             let team = TeamRef {
                 id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
@@ -227,7 +231,7 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
     )
 }
 
-/// The issues a live Workspace was created from.
+/// Returns the issue keys a live Workspace in `shared` was created from.
 fn started(shared: &Shared) -> HashSet<TrackerKey> {
     let sources: Vec<(ProjectId, String, Tracker)> = shared
         .state
@@ -261,7 +265,11 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                     iid,
                 })
             }
-            Tracker::Kaneo(_) | Tracker::Other => None,
+            Tracker::Kaneo(issue) => Some(TrackerKey::Kaneo {
+                organization: issue.organization,
+                key: issue.key,
+            }),
+            Tracker::Other => None,
         })
         .collect()
 }
@@ -345,7 +353,10 @@ pub(crate) fn ambiguous(
 
 /// Says `linear_team_key_ambiguous` once per Project and key this run.
 pub(crate) fn say_ambiguous(shared: &Shared) {
-    let issues = TrackerRegistry::backlog(shared);
+    let issues = TrackerRegistry::backlog(shared)
+        .into_iter()
+        .filter(|issue| matches!(issue.key, TrackerKey::Linear { .. }))
+        .collect::<Vec<_>>();
     if issues.is_empty() {
         return;
     }
@@ -363,6 +374,30 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
             );
         }
     }
+}
+
+/// Returns the repository Projects in `shared` explicitly claiming `issue`'s Kaneo project.
+fn kaneo_takers(shared: &Shared, issue: &TrackerIssue) -> Vec<ProjectId> {
+    let Some(container) = &issue.container else {
+        return Vec::new();
+    };
+    shared
+        .state
+        .records()
+        .projects
+        .values()
+        .filter_map(|entry| {
+            let claims = settings::read(&entry.place.path).settings.kaneo_projects;
+            crate::integrations::kaneo::claimed(
+                shared,
+                entry.project.id,
+                &claims,
+                &container.id,
+                &container.key,
+            )
+            .then_some(entry.project.id)
+        })
+        .collect()
 }
 
 #[cfg(test)]

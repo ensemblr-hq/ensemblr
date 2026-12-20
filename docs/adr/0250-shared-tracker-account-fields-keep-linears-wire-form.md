@@ -66,3 +66,6 @@ Protocol 81 adds defaulted issue-detail labels. Empty labels are omitted, keepin
 all frozen Linear detail fixtures byte-identical. Kaneo retains associations in
 its local metadata cache and returns current labels for detail reads. No new seam
 method or local schema migration is required.
+
+Protocol 82 adds the advisory Setup problems `KaneoReconnect` and
+`KaneoSpecRefused`. Existing Linear messages and their frozen bytes are unchanged.

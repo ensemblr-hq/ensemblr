@@ -38,7 +38,7 @@ use ensemblr_protocol::{
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinSet;
 
-pub(crate) use seed::linear_source;
+pub(crate) use seed::{kaneo_source, linear_source};
 
 use crate::hub::FRAME;
 use crate::outbox::{ConnectionId, Subscriber};
@@ -128,7 +128,10 @@ pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
     let (issues, freshness) = swap(shared, Some(subscriber));
     let now = now_ms();
     let linear_stale = freshness.iter().any(|source| {
-        matches!(source.source, TrackerSource::Linear { .. }) && is_stale(source, now)
+        matches!(
+            source.source,
+            TrackerSource::Linear { .. } | TrackerSource::Kaneo { .. }
+        ) && is_stale(source, now)
     });
     let fetched = store::fetched_at(shared);
     let github_due = github_projects(shared)
@@ -222,11 +225,16 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
         }
     }
     let github = async { while runs.join_next().await.is_some() {} };
-    let ((), _linear) = tokio::join!(
+    let ((), _linear, _kaneo) = tokio::join!(
         github,
         super::tracker::TrackerRegistry::implementations()[0].refresh(
             shared,
             ensemblr_protocol::IssueScope::Unstarted,
+            force
+        ),
+        super::tracker::TrackerRegistry::implementations()[1].refresh(
+            shared,
+            ensemblr_protocol::IssueScope::Window,
             force
         )
     );

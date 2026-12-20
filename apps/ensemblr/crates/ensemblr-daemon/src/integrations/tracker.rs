@@ -266,6 +266,9 @@ impl TrackerRegistry {
     /// Reads cached backlog rows in `shared` without network access.
     pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::TrackerIssue> {
         super::linear::backlog(shared)
+            .into_iter()
+            .chain(super::kaneo::backlog(shared))
+            .collect()
     }
 
     /// Resolves `issue` in `account` for a Workspace source using `shared`.
@@ -293,7 +296,8 @@ impl TrackerRegistry {
             }
             Tracker::Github { number } => Some((AttachmentKind::GithubIssue, format!("#{number}"))),
             Tracker::Gitlab { iid } => Some((AttachmentKind::GitlabIssue, format!("#{iid}"))),
-            Tracker::Other | Tracker::Kaneo(_) => None,
+            Tracker::Kaneo(linked) => Some((AttachmentKind::KaneoIssue, linked.key.clone())),
+            Tracker::Other => None,
         }
     }
 }

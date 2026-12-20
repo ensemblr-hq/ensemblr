@@ -1,5 +1,5 @@
 //! Close-out alone may select a final column after a merge.
-use super::{Arc, Failure, Implementation, KaneoAccountId, Shared, call, changed, reads};
+use super::{Arc, Failure, Implementation, KaneoAccountId, Shared, cache, call, changed, reads};
 use crate::integrations::tracker::TrackerAccounts as _;
 use ensemblr_core::{
     Tracker,
@@ -62,7 +62,7 @@ async fn close(
         })
         .collect::<Vec<_>>();
     let target = KaneoStates::completed(&states).ok_or(Failure::Unsupported)?;
-    let _: serde_json::Value = call::request(
+    let completed: ensemblr_kaneo::model::Task = call::request(
         shared,
         account,
         "PATCH",
@@ -70,6 +70,7 @@ async fn close(
         Some(serde_json::json!({"status":target.slug})),
     )
     .await?;
+    cache::upsert(shared, account, &completed)?;
     changed(shared);
     Ok(IssueCloseOut::Closed)
 }

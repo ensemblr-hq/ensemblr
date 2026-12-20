@@ -84,7 +84,10 @@ pub(crate) fn stand_in_state(state: &CheckState) -> &'static str {
 /// and the wizard.
 pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
-        CheckProblem::KaneoNotConnected | CheckProblem::KaneoUnreachable { .. } => "",
+        CheckProblem::KaneoNotConnected
+        | CheckProblem::KaneoReconnect
+        | CheckProblem::KaneoSpecRefused
+        | CheckProblem::KaneoUnreachable { .. } => "",
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),

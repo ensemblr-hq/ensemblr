@@ -445,20 +445,20 @@ fn base_for(
 /// `repository`, using GitHub or the Project's allowed Linear `teams` as
 /// needed. Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
+///
+/// # Errors
+/// Returns invalid source selectors, repository failures or Tracker lookup refusals.
 async fn resolve(
     shared: &Arc<Shared>,
     (root, repository): (&Path, Option<&str>),
     (project, teams): (ProjectId, Option<Vec<String>>),
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
-    let resolved = |source| Resolved {
-        source,
-        base: None,
-        label: None,
-        prompt: None,
-    };
+    let resolved = unresolved_source;
     Ok(match request {
-        SourceRequest::KaneoIssue { .. } => return Err(Failure::Unsupported),
+        SourceRequest::KaneoIssue { account, issue } => {
+            resolve_kaneo(shared, project, root, account, &issue).await?
+        }
         SourceRequest::DefaultBranch => resolved(Source::DefaultBranch),
         SourceRequest::Branch { name, duplicate } => {
             let branch = BranchName::new(name.clone())
@@ -943,4 +943,36 @@ pub(super) fn write_context_ignore(worktree: &Path) -> std::io::Result<()> {
 fn io_failed(error: &std::io::Error, path: &Path) -> Failure {
     tracing::warn!(%error, path = %path.display(), "couldn't prepare a folder");
     Failure::Internal
+}
+
+/// Resolves `issue` as `account` through `shared` for repository `project` at `root`.
+/// # Errors
+/// Returns Tracker lookup failures or a repository claim refusal.
+async fn resolve_kaneo(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    root: &Path,
+    account: ensemblr_core::integrations::KaneoAccountId,
+    issue: &ensemblr_core::integrations::KaneoIssueId,
+) -> Result<Resolved, Failure> {
+    let claims = settings::read(root).settings.kaneo_projects;
+    let linked =
+        crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
+            .await?;
+    Ok(Resolved {
+        source: linked.source,
+        base: None,
+        label: None,
+        prompt: Some(linked.prompt),
+    })
+}
+
+/// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
+fn unresolved_source(source: Source) -> Resolved {
+    Resolved {
+        source,
+        base: None,
+        label: None,
+        prompt: None,
+    }
 }

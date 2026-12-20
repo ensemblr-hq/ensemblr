@@ -395,11 +395,45 @@ impl TrackerAccounts for Implementation {
     }
     /// Returns advisory Setup problems from `shared`.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
-        if accounts::all(shared).is_empty() {
-            vec![CheckProblem::KaneoNotConnected]
-        } else {
-            Vec::new()
+        let claims = repository_claims(shared);
+        let accounts = accounts::all(shared);
+        if accounts.is_empty() {
+            return vec![CheckProblem::KaneoNotConnected];
         }
+        let missing: Vec<_> = claims
+            .into_iter()
+            .filter_map(|claim| {
+                let reached = accounts
+                    .iter()
+                    .filter(|a| a.state == KaneoAccountState::Connected)
+                    .any(|a| {
+                        cache::tables(shared, a.id).is_ok_and(|t| {
+                            t.projects
+                                .iter()
+                                .any(|p| p.id == claim || p.slug.eq_ignore_ascii_case(&claim))
+                        })
+                    });
+                (!reached).then_some(CheckProblem::KaneoUnreachable { project: claim })
+            })
+            .collect();
+        if missing.is_empty() {
+            return missing;
+        }
+        {
+            if accounts
+                .iter()
+                .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
+            {
+                return vec![CheckProblem::KaneoSpecRefused];
+            }
+            if accounts
+                .iter()
+                .any(|a| a.state == KaneoAccountState::ReconnectRequired)
+            {
+                return vec![CheckProblem::KaneoReconnect];
+            }
+        }
+        missing
     }
     /// Returns Kaneo's supported controls.
     fn capabilities(&self) -> IssueCapabilities {
@@ -441,4 +475,19 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
             },
         );
     }
+}
+
+/// Returns every explicit repository Kaneo project claim stored in `shared`'s checkouts.
+fn repository_claims(shared: &Shared) -> Vec<String> {
+    shared
+        .state
+        .records()
+        .projects
+        .values()
+        .flat_map(|entry| {
+            crate::settings::read(&entry.place.path)
+                .settings
+                .kaneo_projects
+        })
+        .collect::<Vec<_>>()
 }

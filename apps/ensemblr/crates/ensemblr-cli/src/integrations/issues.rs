@@ -56,7 +56,8 @@ fn table(issues: &[TrackerIssue]) -> String {
         let from = issue.container.as_ref().map_or_else(
             || match &issue.key {
                 TrackerKey::Github { repo, .. } | TrackerKey::Gitlab { repo, .. } => repo.clone(),
-                TrackerKey::Kaneo { .. } | TrackerKey::Linear { .. } => String::new(),
+                TrackerKey::Kaneo { organization, .. } => format!("Kaneo {organization}"),
+                TrackerKey::Linear { .. } => String::new(),
             },
             |team| team.key.clone(),
         );
@@ -138,7 +139,16 @@ mod tests {
             takers: Vec::new(),
             updated_at: String::new(),
         };
-        assert_eq!(table(&[issue]), "#4  o/r  Fix it\n");
+        assert_eq!(table(std::slice::from_ref(&issue)), "#4  o/r  Fix it\n");
+        let kaneo = TrackerIssue {
+            key: TrackerKey::Kaneo {
+                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
+                key: "KAN-1".into(),
+            },
+            identifier: "KAN-1".into(),
+            ..issue
+        };
+        assert_eq!(table(&[kaneo]), "KAN-1  Kaneo org  Fix it\n");
         assert_eq!(table(&[]), "The Backlog has no issues.\n");
         let failed = SourceFreshness {
             source: TrackerSource::Github {

@@ -38,6 +38,7 @@ pub(crate) struct Kaneo {
     sign_ins: std::sync::Mutex<HashMap<ensemblr_core::integrations::SignInId, sign_in::Attempt>>,
     callbacks: std::sync::Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     connecting: tokio::sync::Mutex<()>,
+    said: std::sync::Mutex<std::collections::HashSet<(ensemblr_core::ProjectId, String)>>,
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,
     syncs: std::sync::Mutex<HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<sync::Progress>>>>,
 }
@@ -130,4 +131,84 @@ pub(crate) async fn update_user(
             detail: Box::new(detail.wire.ok_or(Failure::Internal)?),
         },
     ))
+}
+
+/// Returns nonterminal cached Kaneo rows from `shared`, retaining healthy cached sources.
+pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::TrackerIssue> {
+    accounts::all(shared)
+        .into_iter()
+        .flat_map(|account| {
+            let result = (|| {
+                let tables = cache::tables(shared, account.id)?;
+                cache::tasks(shared, account.id)?
+                    .iter()
+                    .map(|task| reads::row(&account, &tables, task))
+                    .collect::<Result<Vec<_>, Failure>>()
+            })();
+            match result {
+                Ok(rows) => rows
+                    .into_iter()
+                    .filter(|row| {
+                        !matches!(
+                            row.state,
+                            ensemblr_core::integrations::IssueState::Completed
+                                | ensemblr_core::integrations::IssueState::Canceled
+                        )
+                    })
+                    .collect(),
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't read Kaneo Backlog");
+                    Vec::new()
+                }
+            }
+        })
+        .collect()
+}
+
+/// Returns whether `claims` in repository `project` uniquely select Kaneo `id`/`key` in `shared`.
+pub(crate) fn claimed(
+    shared: &Shared,
+    project: ensemblr_core::ProjectId,
+    claims: &[String],
+    id: &str,
+    key: &str,
+) -> bool {
+    claims.iter().any(|claim| {
+        if claim == id {
+            return true;
+        }
+        if !claim.eq_ignore_ascii_case(key) {
+            return false;
+        }
+        let matches = accounts::all(shared)
+            .into_iter()
+            .filter_map(|a| match cache::tables(shared, a.id) {
+                Ok(tables) => Some(tables),
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't read Kaneo project claims");
+                    None
+                }
+            })
+            .flat_map(|t| t.projects)
+            .filter(|p| p.slug.eq_ignore_ascii_case(claim))
+            .map(|p| p.id)
+            .collect::<std::collections::BTreeSet<_>>();
+        if matches.len() > 1 {
+            let first = crate::state::lock(&shared.integrations.kaneo.said)
+                .insert((project, format!("kaneo:{claim}")));
+            if first {
+                super::feed::notice(
+                    shared,
+                    None,
+                    ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous {
+                        project,
+                        key: claim.clone(),
+                    },
+                );
+            }
+            false
+        } else {
+            matches.contains(id)
+        }
+    })
 }

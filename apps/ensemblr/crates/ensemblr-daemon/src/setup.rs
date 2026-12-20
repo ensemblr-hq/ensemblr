@@ -133,7 +133,7 @@ fn order(config: &Config) -> Vec<CheckId> {
     if config.fake.is_some() {
         ids.push(CheckId::Harness(HarnessId::Fake));
     }
-    ids.push(CheckId::Linear);
+    ids.extend([CheckId::Linear, CheckId::Kaneo]);
     ids
 }
 

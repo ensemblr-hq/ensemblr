@@ -1,4 +1,5 @@
 //! Account contract checks against the real REST mechanism and its loopback fake.
+mod consumers;
 mod regressions;
 mod sign_in;
 use super::*;

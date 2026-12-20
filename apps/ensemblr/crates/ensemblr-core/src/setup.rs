@@ -197,6 +197,10 @@ pub enum CheckProblem {
     LinearNotConnected,
     /// No Kaneo account is connected: a warning.
     KaneoNotConnected,
+    /// A Kaneo account requires another sign-in.
+    KaneoReconnect,
+    /// The Kaneo instance does not provide the required REST operations.
+    KaneoSpecRefused,
     /// No account reaches the claimed Kaneo project.
     KaneoUnreachable {
         /// The claimed project key or id.
