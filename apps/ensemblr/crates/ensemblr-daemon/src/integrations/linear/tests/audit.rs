@@ -872,7 +872,7 @@ async fn a_tracker_account_selector_narrows_the_wire_read() {
     .unwrap() else {
         panic!("expected issues")
     };
-    assert!(!issues.is_empty());
+    assert_eq!(issues.len(), 1);
     assert!(issues.iter().all(|issue| issue.account == Some(second)));
     assert!(issues.len() < all.len());
 }

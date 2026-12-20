@@ -633,6 +633,10 @@ mod account_wire {
 
     /// Encodes `account` as the legacy Linear id through `serializer`.
     /// Returns the serializer's output or its encoding error.
+    #[expect(
+        clippy::ref_option,
+        reason = "Serde requires a reference to the complete field type"
+    )]
     pub(super) fn serialize<S: Serializer>(
         account: &Option<TrackerAccountRef>,
         serializer: S,

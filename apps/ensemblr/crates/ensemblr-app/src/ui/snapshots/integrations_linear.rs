@@ -7,9 +7,9 @@
 )]
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata, IssueState as WorkflowState,
-    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearNamed,
-    LinearProblem, LinearTeam,
+    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
+    IssueState as WorkflowState, KeyringProblem, KeyringState, LinearAccountInfo,
+    LinearAccountState, LinearNamed, LinearProblem, LinearTeam,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,

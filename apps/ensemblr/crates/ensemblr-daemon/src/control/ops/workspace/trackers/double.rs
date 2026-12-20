@@ -170,7 +170,8 @@ use ensemblr_core::integrations::{IssueOwner, Person, TrackerAccountRef};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, LinearAccountState, IssueComment as LinearComment, LinearScope, SourceFreshness,
+    Failure, IntegrationsFailure, IssueComment as LinearComment, LinearAccountState, LinearScope,
+    SourceFreshness,
 };
 
 impl Double {
