@@ -62,7 +62,7 @@ fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod tokens;
 mod work_on_issue;
 
@@ -124,7 +124,10 @@ pub(crate) struct LinearIssueSource {
     pub(crate) team: TeamRef,
 }
 
-/// Runs Linear's `request` on `shared` and returns its response or typed refusal.
+/// Runs tracker `request` on `shared` and returns its response or typed refusal.
+///
+/// # Errors
+/// Returns the selected account's validation, authentication or service refusal.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -206,13 +209,11 @@ pub(super) async fn handle(
             issue,
             patch,
         } => {
-            reads::update(
-                shared,
-                linear_account(selected_account(shared, account)?)?,
-                &issue,
-                &patch,
-            )
-            .await
+            let selected = selected_account(shared, account)?;
+            if let TrackerAccountRef::Kaneo(id) = selected {
+                return super::kaneo::update_user(shared, id, issue.as_str(), &patch).await;
+            }
+            reads::update(shared, linear_account(selected)?, &issue, &patch).await
         }
         R::IssueAsset { account, url } => {
             super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
@@ -445,12 +446,21 @@ fn selected_filter(
 
 /// Resolves `account` against `shared`, refusing absent or ambiguous defaults.
 /// Returns the selected account or the existing Linear lookup failure.
+///
+/// # Errors
+/// Returns the missing or ambiguous account refusal when no unique default exists.
 fn selected_account(
     shared: &Shared,
     account: Option<TrackerAccountRef>,
 ) -> Result<TrackerAccountRef, Failure> {
     if let Some(account) = account {
         return Ok(account);
+    }
+    if accounts::all(shared).is_empty() {
+        let rows = super::kaneo::accounts::all(shared);
+        if let [row] = rows.as_slice() {
+            return Ok(row.id.into());
+        }
     }
     let (accounts, _) = reach(shared, None)?;
     match accounts.as_slice() {

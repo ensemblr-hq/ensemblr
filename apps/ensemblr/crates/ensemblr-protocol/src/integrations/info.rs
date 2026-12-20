@@ -111,6 +111,16 @@ pub struct AccountFailure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum TrackerProblem {
+    /// A tracker instance address is invalid.
+    AddressInvalid,
+    /// An asset address is outside the account instance.
+    AssetHostRefused,
+    /// A paced sync resumes at the next refresh.
+    SyncPaused,
+    /// The requested issue was not found.
+    NotFound,
+    /// The service refused an input value.
+    InvalidRequest,
     /// The instance does not serve the required REST operations.
     SpecRefused,
     /// It must be connected again.
@@ -574,6 +584,6 @@ pub enum KaneoAccountState {
 }
 
 /// Returns the fail-closed health for an omitted Kaneo source problem.
-fn unreachable_problem() -> TrackerProblem {
+pub(super) fn unreachable_problem() -> TrackerProblem {
     TrackerProblem::Unreachable
 }

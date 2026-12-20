@@ -88,6 +88,7 @@ async fn world() -> World {
     let fixture = Fixture::new();
     let config = Config {
         integrations: IntegrationsConfig {
+            kaneo: ensemblr_kaneo::Endpoints::cloud(),
             linear: Some(fake.endpoints()),
             secret_store: StoreChoice::Memory,
         },

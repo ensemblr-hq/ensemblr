@@ -52,7 +52,12 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
 /// name.
 fn why(problem: TrackerProblem) -> &'static str {
     match problem {
-        TrackerProblem::SpecRefused => "",
+        TrackerProblem::SpecRefused
+        | TrackerProblem::AddressInvalid
+        | TrackerProblem::AssetHostRefused
+        | TrackerProblem::SyncPaused
+        | TrackerProblem::NotFound
+        | TrackerProblem::InvalidRequest => "",
         TrackerProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
         TrackerProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
         TrackerProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),

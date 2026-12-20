@@ -45,3 +45,17 @@ back to a daemon that only reads event format 3.
 
 Release-note text: Kaneo Workspace events raise the event format to 4; older
 daemons cannot reopen this store.
+
+## Shared tracker failures
+
+The daemon implementation adds `IntegrationsFailure::Tracker`, carrying the
+shared `TrackerProblem`. Instance-address refusal, asset-origin refusal, a paced
+sync pause, not-found and invalid-input cases extend that shared enum. Existing
+Linear failures and their serialized tags stay unchanged. A spec refusal uses
+`TrackerProblem::SpecRefused`; its subscription notice and account health retain
+the missing operations and supported floor. This additive path raises the
+protocol from 79 to 80 and records its fingerprint again.
+
+The local Kaneo tables append migration 23. A daemon that only understands schema
+22 refuses the newer database. Together with event format 4, this prevents rolling
+back to a pre-Kaneo daemon after the store has been opened by this release.

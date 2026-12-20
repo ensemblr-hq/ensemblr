@@ -69,7 +69,7 @@ fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
 
 /// The fake with Acme (`org-a`, team `team-a`) and Bolt (`org-b`,
 /// `team-b`), both with an `ENG-1`, and a daemon reaching it.
-async fn world() -> (FakeLinear, Fixture) {
+pub(crate) async fn world() -> (FakeLinear, Fixture) {
     let fake = FakeLinear::start().await.unwrap();
     fake.seed(org(
         "org-a",
@@ -92,7 +92,11 @@ async fn world() -> (FakeLinear, Fixture) {
 }
 
 /// Signs in to `organization` as the browser would.
-async fn sign_in(shared: &Arc<Shared>, fake: &FakeLinear, organization: &str) -> LinearAccountId {
+pub(crate) async fn sign_in(
+    shared: &Arc<Shared>,
+    fake: &FakeLinear,
+    organization: &str,
+) -> LinearAccountId {
     fake.sign_in_to(organization);
     let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, url })) =
         handle(shared, R::LinearSignIn { relay: None }).await
@@ -125,14 +129,15 @@ async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId) {
 }
 
 /// Follows the Integrations feed as an app would.
-fn follow(shared: &Arc<Shared>) -> mpsc::Receiver<ServerFrame> {
+pub(crate) fn follow(shared: &Arc<Shared>) -> mpsc::Receiver<ServerFrame> {
     let (frames, received) = mpsc::channel(64);
     let outbox = Outbox::new(ConnectionId(7), frames);
     super::super::feed::subscribe(shared, Subscriber::new(RequestId(3), outbox));
     received
 }
 
-fn notices(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<IntegrationsNotice> {
+/// Drains subscription `received`, returning only its integration notices.
+pub(crate) fn notices(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<IntegrationsNotice> {
     let mut found = Vec::new();
     while let Ok(frame) = received.try_recv() {
         if let ServerFrame::Update {
@@ -661,7 +666,8 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     );
 }
 
-fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
+/// Returns native MCP brief facts for `role` and `plan` without a linked policy override.
+pub(crate) fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
     BriefFacts {
         modes: SessionModes {
             plan,

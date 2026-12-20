@@ -189,10 +189,11 @@ fn a_batch_of_timeline_entries_reads_back_in_order() {
     );
 }
 
+/// Migrates the original forge tables and checks their repositories and issue rows survive.
 #[test]
 fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let before = MIGRATIONS.len() - 2;
+    let before = 20;
     for migration in &MIGRATIONS[..before] {
         connection.execute_batch(migration).unwrap();
     }
@@ -248,4 +249,37 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
         )
         .unwrap();
     assert_eq!(old, 0);
+}
+
+/// Opens schema 22 through the normal store migration, preserving existing identities.
+#[test]
+fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("store.sqlite");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    for migration in &MIGRATIONS[..22] {
+        connection.execute_batch(migration).unwrap();
+    }
+    connection.pragma_update(None, "user_version", 22).unwrap();
+    drop(connection);
+    let store = Store::open(&path).unwrap();
+    store
+        .read(|db| {
+            let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+            assert_eq!(version, 23);
+            for table in [
+                "kaneo_accounts",
+                "kaneo_metadata",
+                "kaneo_issues",
+                "linear_accounts",
+            ] {
+                let count: i64 =
+                    db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })?;
+                assert_eq!(count, 0);
+            }
+            Ok(())
+        })
+        .unwrap();
 }

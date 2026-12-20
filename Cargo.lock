@@ -2770,6 +2770,7 @@ dependencies = [
  "ensemblr-fleet",
  "ensemblr-harness",
  "ensemblr-infisical",
+ "ensemblr-kaneo",
  "ensemblr-linear",
  "ensemblr-log",
  "ensemblr-media",

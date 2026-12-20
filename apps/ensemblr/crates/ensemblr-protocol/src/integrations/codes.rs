@@ -19,6 +19,13 @@ use super::info::{AccountFailure, KeyringProblem};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum IntegrationsFailure {
+    /// A tracker refusal through the shared account seam.
+    #[error("tracker: {tracker:?}")]
+    Tracker {
+        /// The shared failure code.
+        #[serde(default = "super::info::unreachable_problem")]
+        tracker: super::info::TrackerProblem,
+    },
     /// No store will take a secret until the user accepts the weaker file
     /// store.
     #[error("no keyring answers ({keyring:?}), so the secret wasn't stored")]

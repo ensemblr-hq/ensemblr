@@ -21,6 +21,8 @@ pub enum Failure {
     Unauthorized,
     Unreachable,
     RateLimited,
+    /// A single short backoff, then normal replies.
+    RateLimitedOnce,
 }
 #[derive(Debug, Default)]
 struct Data {
@@ -232,6 +234,7 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
     } else {
         route(&mut d, &method, &path, body)
     };
+    let short_retry = value["code"] == "SHORT_RATE_LIMIT";
     let mut response = if status == StatusCode::OK && path.starts_with("/asset/") {
         let bytes = d.assets.get(&path).cloned().unwrap_or_default();
         (
@@ -249,9 +252,10 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
             .insert("X-RateLimit-Remaining", value);
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        response
-            .headers_mut()
-            .insert("Retry-After", axum::http::HeaderValue::from_static("60"));
+        response.headers_mut().insert(
+            "Retry-After",
+            axum::http::HeaderValue::from_static(if short_retry { "1" } else { "60" }),
+        );
     }
     response
 }
@@ -285,6 +289,9 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         d.count = 0;
     }
     d.last = d.now;
+    if let Some(response) = short_rate_limit(d) {
+        return response;
+    }
     if d.count >= 100 || matches!(d.failure, Some(Failure::RateLimited)) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -440,4 +447,17 @@ fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoEr
         (client.clone(), redirect_uri.clone(), challenge.clone()),
     );
     Ok(redirect.into())
+}
+
+/// Consumes `d`'s one-shot backoff and returns its response, or no injected response.
+fn short_rate_limit(d: &mut Data) -> Option<(StatusCode, Value)> {
+    if matches!(d.failure, Some(Failure::RateLimitedOnce)) {
+        d.failure = None;
+        Some((
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"message":"retry shortly","code":"SHORT_RATE_LIMIT"}),
+        ))
+    } else {
+        None
+    }
 }

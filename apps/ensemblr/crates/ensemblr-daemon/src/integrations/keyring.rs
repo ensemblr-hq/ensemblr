@@ -683,6 +683,11 @@ fn refused(error: StoreError) -> Failure {
     })
 }
 
+/// Returns the local key for Kaneo `account`'s bearer credential.
+pub(crate) fn kaneo_key(account: ensemblr_core::integrations::KaneoAccountId) -> Key {
+    Key::new(format!("kaneo:{account}:credential"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};

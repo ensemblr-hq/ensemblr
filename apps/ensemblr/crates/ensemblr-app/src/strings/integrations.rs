@@ -47,6 +47,7 @@ pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
 pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
     use IntegrationsFailure as F;
     match failure {
+        F::Tracker { .. } => tr("environments-state-unreachable").to_owned(),
         F::KeyringUnavailable { .. }
         | F::InfisicalInsecureUrl
         | F::InfisicalAuthFailed

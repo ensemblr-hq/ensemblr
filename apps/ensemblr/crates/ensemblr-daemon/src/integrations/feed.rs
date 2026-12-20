@@ -125,7 +125,7 @@ impl Inner {
 /// The keyring, the Linear accounts and the Machine Identities, now.
 pub(crate) fn info(shared: &Shared) -> IntegrationsInfo {
     IntegrationsInfo {
-        kaneo: Vec::new(),
+        kaneo: super::kaneo::accounts::all(shared),
         keyring: shared.integrations.keyring.state(),
         linear_client_id: linear::client_id(shared).is_some(),
         linear: linear::accounts(shared),
