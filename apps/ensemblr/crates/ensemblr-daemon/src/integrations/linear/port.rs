@@ -6,9 +6,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId,
-};
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, LinearOrganizationId};
 use ensemblr_linear::assets::strip_signatures_in;
 use ensemblr_linear::model::{CommentCreate, Issue as Found, IssueCreate, Metadata as Tables};
 use ensemblr_linear::queries;
@@ -107,7 +105,7 @@ fn metadata(tables: &Tables) -> Metadata {
                 team.states.nodes.iter().map(|state| WorkflowState {
                     id: state.id.clone(),
                     name: state.name.clone(),
-                    kind: IssueState::of_linear(&state.kind).map(|_| state.kind.clone()),
+                    kind: super::mapping::of_linear(&state.kind).map(|_| state.kind.clone()),
                     team_id: team.id.clone(),
                 })
             })

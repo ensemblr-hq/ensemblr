@@ -74,6 +74,7 @@ fn a_drafts_slash_lists_the_commands_its_harness_offers_once_the_daemon_answers(
     assert_eq!(narrowed.items, vec![PopupItem::Command(command("deploy"))]);
 }
 
+/// Checks linked-issue picking using the test context; returns nothing.
 #[gpui::test]
 fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
     cx: &mut TestAppContext,
@@ -98,13 +99,13 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         identifier: "#7".to_owned(),
         title: "Slow search".to_owned(),
         url: "https://github.com/o/r/issues/7".to_owned(),
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![crate::model::workspaces::testing::project_id(1)],
         updated_at: String::new(),

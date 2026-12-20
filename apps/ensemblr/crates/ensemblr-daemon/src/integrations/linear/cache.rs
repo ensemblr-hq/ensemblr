@@ -242,16 +242,22 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
         identifier: row.get(1)?,
         title: row.get(4)?,
         url: row.get(10)?,
-        team: Some(TeamRef {
-            id: LinearTeamId::new(row.get::<_, String>(2)?),
-            key: row.get(3)?,
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new(row.get::<_, String>(2)?),
+                key: row.get(3)?,
+            }
+            .into(),
+        ),
         project_name: row.get(9)?,
         priority: u8::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
-        state: IssueState::of_linear(&state).unwrap_or(IssueState::Backlog),
+        state: super::mapping::of_linear(&state).unwrap_or(IssueState::Backlog),
         state_name: row.get(12)?,
         assignee,
-        organization_name: Some(account.organization_name.clone()),
+        owner: Some(ensemblr_core::integrations::IssueOwner {
+            id: account.organization.to_string(),
+            name: account.organization_name.clone(),
+        }),
         account: Some(account.id),
         takers: Vec::new(),
         updated_at: row.get(11)?,

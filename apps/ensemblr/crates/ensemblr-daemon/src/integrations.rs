@@ -25,6 +25,7 @@ pub(crate) mod keyring;
 pub(crate) mod linear;
 pub(crate) mod local;
 pub(crate) mod secrets;
+pub(crate) mod tracker;
 pub(crate) mod trackers;
 
 /// Output redaction for consumers that never resolve a process environment.

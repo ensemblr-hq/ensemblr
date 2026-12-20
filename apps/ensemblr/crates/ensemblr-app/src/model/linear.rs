@@ -436,12 +436,13 @@ impl LinearModel {
         issues.sort_by(order);
         for team in issues.iter().filter_map(|issue| {
             issue
-                .team
+                .container
                 .as_ref()
                 .map(|team| (issue.account, team.id.clone(), team.key.clone()))
         }) {
             let (account, id, key) = team;
-            self.known_teams.insert(id, KnownTeam { account, key });
+            self.known_teams
+                .insert(LinearTeamId::new(id), KnownTeam { account, key });
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
@@ -602,8 +603,13 @@ impl LinearModel {
                     .or_else(|| {
                         self.issues
                             .iter()
-                            .find(|issue| issue.team.as_ref().is_some_and(|team| &team.id == id))
-                            .and_then(|issue| issue.organization_name.as_deref())
+                            .find(|issue| {
+                                issue
+                                    .container
+                                    .as_ref()
+                                    .is_some_and(|team| team.id == id.as_str())
+                            })
+                            .and_then(|issue| issue.owner.as_ref().map(|owner| owner.name.as_str()))
                     });
                 (id, (team.key.as_str(), organization))
             });

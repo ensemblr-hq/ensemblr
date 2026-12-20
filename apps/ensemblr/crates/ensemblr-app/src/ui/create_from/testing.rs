@@ -59,16 +59,19 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
             identifier: format!("AA-{n}"),
             title: title.to_owned(),
             url: format!("https://linear.app/acme/issue/AA-{n}"),
-            team: Some(TeamRef {
-                id: LinearTeamId::new("team-aa"),
-                key: "AA".to_owned(),
-            }),
+            container: Some(
+                TeamRef {
+                    id: LinearTeamId::new("team-aa"),
+                    key: "AA".to_owned(),
+                }
+                .into(),
+            ),
             project_name: Some(project.to_owned()),
             priority: u8::try_from(n % 5).unwrap_or(0),
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
-            organization_name: Some("Acme".to_owned()),
+            owner: Some("Acme".to_owned().into()),
             account: None,
             takers: vec![project_id(1)],
             updated_at: format!("2026-10-{:02}T11:00:00Z", 1 + n % 28),
@@ -114,7 +117,7 @@ pub(crate) fn multi_org_backlog() -> Vec<TrackerIssue> {
             organization: LinearOrganizationId::new("org-orbit"),
             issue: LinearIssueId::new("orbit-helix"),
         },
-        organization_name: Some("Orbit".to_owned()),
+        owner: Some("Orbit".to_owned().into()),
         title: "Test invitation links in the preview".to_owned(),
         ..issues[1].clone()
     });

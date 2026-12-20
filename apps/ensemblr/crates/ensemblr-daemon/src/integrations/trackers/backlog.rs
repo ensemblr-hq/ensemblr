@@ -125,7 +125,11 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let mut issues = HashMap::new();
     let github = rows.into_iter().map(github_issue);
     let linear = linear::backlog(shared).into_iter().filter_map(|mut issue| {
-        let team = issue.team.clone()?;
+        let container = issue.container.as_ref()?;
+        let team = TeamRef {
+            id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
+            key: container.key.clone(),
+        };
         issue.takers = taken_by(&scopes, &team);
         (!issue.takers.is_empty()).then_some(issue)
     });
@@ -180,13 +184,13 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
         identifier: format!("#{}", issue.number),
         title: issue.title,
         url: issue.url,
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![project],
         updated_at: issue.updated_at,
@@ -311,11 +315,14 @@ pub(crate) fn ambiguous(
             let mut organizations: BTreeSet<String> = BTreeSet::new();
             let mut pinned = false;
             for issue in issues {
-                let Some(team) = &issue.team else { continue };
+                let Some(team) = &issue.container else {
+                    continue;
+                };
                 if team.id.as_str() == named {
                     pinned = true;
                 } else if team.key.eq_ignore_ascii_case(named)
-                    && let Some(organization) = &issue.organization_name
+                    && let Some(organization) =
+                        &issue.owner.as_ref().map(|owner| owner.name.clone())
                 {
                     organizations.insert(organization.clone());
                 }
@@ -381,16 +388,19 @@ mod tests {
             identifier: format!("{}-1", team.1),
             title: "An issue".to_owned(),
             url: "https://linear.app/x/issue/ENG-1".to_owned(),
-            team: Some(TeamRef {
-                id: LinearTeamId::new(team.0),
-                key: team.1.to_owned(),
-            }),
+            container: Some(
+                TeamRef {
+                    id: LinearTeamId::new(team.0),
+                    key: team.1.to_owned(),
+                }
+                .into(),
+            ),
             project_name: None,
             priority: 2,
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
-            organization_name: Some(organization.to_owned()),
+            owner: Some(organization.to_owned().into()),
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-20T10:00:00Z".to_owned(),

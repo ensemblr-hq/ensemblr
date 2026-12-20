@@ -3,6 +3,7 @@ use ensemblr_core::integrations::{IssueState, LinearIssueId, LinearOrganizationI
 use super::*;
 use crate::model::workspaces::testing::project_id as project;
 
+/// Builds a GitHub row from `number`, `title` and `takers`; returns the fixture issue.
 fn github(number: u64, title: &str, takers: Vec<ProjectId>) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
@@ -12,19 +13,20 @@ fn github(number: u64, title: &str, takers: Vec<ProjectId>) -> TrackerIssue {
         identifier: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.com/acme/app/issues/{number}"),
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers,
         updated_at: String::new(),
     }
 }
 
+/// Builds a Linear row from `identifier`, `title` and `state`; returns the fixture issue.
 fn linear(identifier: &str, title: &str, state: IssueState) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Linear {
@@ -34,7 +36,7 @@ fn linear(identifier: &str, title: &str, state: IssueState) -> TrackerIssue {
         identifier: identifier.to_owned(),
         url: format!("https://linear.app/acme/issue/{identifier}"),
         state,
-        organization_name: Some("Acme".to_owned()),
+        owner: Some("Acme".to_owned().into()),
         ..github(0, title, Vec::new())
     }
 }

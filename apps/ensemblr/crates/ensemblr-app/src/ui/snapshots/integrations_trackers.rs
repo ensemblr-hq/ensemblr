@@ -66,6 +66,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+/// Builds a scene row from `number`, `title` and `priority`; returns the issue.
 fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
@@ -75,7 +76,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
         identifier: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.com/ensemblr-hq/ensemblr/issues/{number}"),
-        team: None,
+        container: None,
         project_name: None,
         priority,
         state: IssueState::Open,
@@ -84,7 +85,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
             id: "sam".to_owned(),
             name: "Sam Rivera".to_owned(),
         }),
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![project_id(1)],
         updated_at: format!("2026-10-{:02}T09:30:00Z", 20 + number.min(7)),
@@ -101,16 +102,19 @@ fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
         identifier: format!("{key}-{n}"),
         title: title.to_owned(),
         url: format!("https://linear.app/acme/issue/{key}-{n}"),
-        team: Some(TeamRef {
-            id: LinearTeamId::new(format!("team-{}", key.to_ascii_lowercase())),
-            key: key.to_owned(),
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new(format!("team-{}", key.to_ascii_lowercase())),
+                key: key.to_owned(),
+            }
+            .into(),
+        ),
         project_name: Some("Ensemblr Next".to_owned()),
         priority,
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
-        organization_name: Some("Acme".to_owned()),
+        owner: Some("Acme".to_owned().into()),
         account: None,
         takers: vec![project_id(1)],
         updated_at: format!("2026-10-{:02}T11:00:00Z", 10 + n % 15),

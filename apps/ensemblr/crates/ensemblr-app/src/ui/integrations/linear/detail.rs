@@ -88,7 +88,7 @@ impl LinearView {
                             .gap_2()
                             .text_small()
                             .text_color(ensemblr_ui::ink::meta(cx))
-                            .children(detail.issue.organization_name.clone())
+                            .children(detail.issue.owner.as_ref().map(|owner| owner.name.clone()))
                             .children(detail.issue.project_name.clone()),
                     )
                     .when(model.editing, |head| {

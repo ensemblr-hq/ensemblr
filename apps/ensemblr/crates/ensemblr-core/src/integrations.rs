@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod wire;
+
 use crate::{ProjectId, WorkspaceId};
 
 ensemblr_base::id! {
@@ -27,6 +29,93 @@ ensemblr_base::id! {
 }
 
 crate::id::as_string!(LinearAccountId, InfisicalAccountId, SignInId);
+
+/// A Tracker account local to this Machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "tracker", content = "account", rename_all = "snake_case")]
+pub enum TrackerAccountRef {
+    /// A Linear account.
+    Linear(LinearAccountId),
+}
+
+/// The container that numbers an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct IssueContainer {
+    /// Its opaque id.
+    pub id: String,
+    /// Its numbering prefix.
+    pub key: String,
+    /// Its display name; old Linear wire data does not carry it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
+impl From<TeamRef> for IssueContainer {
+    /// Converts the legacy team `team` to a container without a display name.
+    fn from(team: TeamRef) -> Self {
+        Self {
+            id: team.id.to_string(),
+            key: team.key,
+            name: String::new(),
+        }
+    }
+}
+
+/// The organization that owns an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueOwner {
+    /// Its opaque id, unavailable in the legacy owner field.
+    pub id: String,
+    /// Its display name.
+    pub name: String,
+}
+
+impl From<String> for IssueOwner {
+    /// Converts the legacy owner `name` to an owner with no separate id.
+    fn from(name: String) -> Self {
+        Self {
+            id: String::new(),
+            name,
+        }
+    }
+}
+
+impl From<IssueOwner> for String {
+    /// Returns `owner`'s display name in the legacy wire shape.
+    fn from(owner: IssueOwner) -> Self {
+        owner.name
+    }
+}
+
+/// Controls and operations a Tracker account supports.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag advertises an independent Tracker capability"
+)]
+pub struct IssueCapabilities {
+    /// Filter by label.
+    pub label_filter: bool,
+    /// Filter by assignee.
+    pub assignee_filter: bool,
+    /// Search issue text.
+    pub search: bool,
+    /// Create issues.
+    pub create: bool,
+    /// Change workflow state.
+    pub update_state: bool,
+    /// Filter by container.
+    pub container_filter: bool,
+    /// Change the assignee.
+    pub update_assignee: bool,
+    /// Change the priority.
+    pub update_priority: bool,
+    /// Read and write comments.
+    pub comments: bool,
+    /// Fetch issue assets.
+    pub assets: bool,
+}
 
 /// An id Linear gave: opaque text, compared exactly.
 macro_rules! linear_id {
@@ -154,21 +243,6 @@ pub enum IssueState {
 }
 
 impl IssueState {
-    /// The state of Linear's workflow type `kind`; `None` for one it
-    /// doesn't know, which every rule treats as unsafe.
-    #[must_use]
-    pub fn of_linear(kind: &str) -> Option<Self> {
-        Some(match kind {
-            "triage" => Self::Triage,
-            "backlog" => Self::Backlog,
-            "unstarted" => Self::Unstarted,
-            "started" => Self::Started,
-            "completed" => Self::Completed,
-            "canceled" => Self::Canceled,
-            _ => return None,
-        })
-    }
-
     /// Whether it is done with: completed or canceled.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
@@ -194,9 +268,9 @@ pub struct TeamRef {
     pub key: String,
 }
 
-/// A Tracker issue as the Backlog, the picker and the Linear view list
+/// A Tracker issue as the Backlog, the picker and the Issues view list
 /// it: no description, no comments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TrackerIssue {
     /// What names it.
     pub key: TrackerKey,
@@ -206,8 +280,9 @@ pub struct TrackerIssue {
     pub title: String,
     /// Its page.
     pub url: String,
-    /// Its Linear team.
-    pub team: Option<TeamRef>,
+    /// Its numbering container, encoded as the legacy Linear team.
+    #[serde(rename = "team")]
+    pub container: Option<IssueContainer>,
     /// Its Linear project's name.
     pub project_name: Option<String>,
     /// 0 (none) to 4 (low), Linear's scale; 0 for GitHub.
@@ -220,8 +295,9 @@ pub struct TrackerIssue {
     pub state_name: String,
     /// Who has it.
     pub assignee: Option<Person>,
-    /// Its Linear organization's name, the tag merged lists carry.
-    pub organization_name: Option<String>,
+    /// Its owner, encoded as the legacy Linear organization name.
+    #[serde(rename = "organization_name", serialize_with = "wire::owner")]
+    pub owner: Option<IssueOwner>,
     /// The Linear account on this Machine it came through.
     pub account: Option<LinearAccountId>,
     /// The Projects whose repositories take it ([`takers`]); a GitHub
@@ -265,22 +341,11 @@ pub struct WorkflowState {
     pub id: String,
     /// Its name: `Done`.
     pub name: String,
-    /// Its workflow type, as Linear spells it ([`IssueState::of_linear`]).
+    /// Its workflow type, as Linear spells it (mapped by the daemon).
     #[serde(rename = "type")]
     pub kind: String,
     /// Where the team's board puts it.
     pub position: f64,
-}
-
-/// The state a merge moves a team's issue to: a completed one, the one
-/// named Done if there is one, else the first by position.
-#[must_use]
-pub fn completed_state(states: &[WorkflowState]) -> Option<&WorkflowState> {
-    let completed = states.iter().filter(|state| state.kind == "completed");
-    completed
-        .clone()
-        .find(|state| state.name.eq_ignore_ascii_case("done"))
-        .or_else(|| completed.min_by(|a, b| a.position.total_cmp(&b.position)))
 }
 
 /// Where a secret environment variable applies; the narrower wins.

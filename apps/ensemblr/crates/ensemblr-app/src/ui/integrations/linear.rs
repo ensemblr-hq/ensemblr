@@ -626,6 +626,7 @@ impl Render for LinearView {
     }
 }
 
+/// Renders `issue` using `selected`, `app` and `cx`; returns its interactive list row.
 fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &App) -> AnyElement {
     let identifier = issue.identifier.clone();
     let account = issue.account;
@@ -640,7 +641,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
                 .clone()
                 .unwrap_or_else(|| words::NO_PROJECT.to_string()),
         ),
-        issue.organization_name.clone(),
+        issue.owner.as_ref().map(|owner| owner.name.clone()),
     ]
     .into_iter()
     .flatten()

@@ -433,7 +433,11 @@ fn issue_row(
 fn detail_line(issue: &TrackerIssue, multiple: bool) -> String {
     [
         issue.assignee.as_ref().map(|person| person.name.as_str()),
-        issue.organization_name.as_deref().filter(|_| multiple),
+        issue
+            .owner
+            .as_ref()
+            .map(|owner| owner.name.as_str())
+            .filter(|_| multiple),
         issue.project_name.as_deref(),
     ]
     .into_iter()

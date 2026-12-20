@@ -89,10 +89,13 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             account.url_key,
             311_u16 + u16::from(n)
         ),
-        team: Some(TeamRef {
-            id: team_id(account),
-            key: "TSC".to_owned(),
-        }),
+        container: Some(
+            TeamRef {
+                id: team_id(account),
+                key: "TSC".to_owned(),
+            }
+            .into(),
+        ),
         project_name: Some(
             if n.is_multiple_of(2) {
                 "Desktop"
@@ -108,7 +111,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
         }),
-        organization_name: Some(account.organization_name.clone()),
+        owner: Some(account.organization_name.clone().into()),
         account: Some(account.id),
         takers: Vec::new(),
         updated_at: format!("2026-10-{n:02}T10:00:00Z"),
@@ -316,8 +319,8 @@ fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let team = model
         .detail
         .as_ref()
-        .and_then(|detail| detail.issue.team.as_ref())
-        .map(|team| team.id.clone());
+        .and_then(|detail| detail.issue.container.as_ref())
+        .map(|team| LinearTeamId::new(team.id.clone()));
     model.set_team(team);
     main_with(model, View::Linear, chrome, window, cx).0
 }

@@ -66,11 +66,11 @@ pub(super) fn state(
     detail: &LinearIssueDetail,
     metadata: Option<&LinearMetadata>,
 ) -> impl IntoElement {
-    let team = detail.issue.team.as_ref().map(|team| &team.id);
+    let team = detail.issue.container.as_ref().map(|team| team.id.as_str());
     let teams = metadata.map_or(&[][..], |metadata| metadata.teams.as_slice());
     let own: Vec<_> = teams
         .iter()
-        .filter(|candidate| Some(&candidate.id) == team)
+        .filter(|candidate| Some(candidate.id.as_str()) == team)
         .collect();
     let teams = if own.is_empty() {
         teams.iter().collect()

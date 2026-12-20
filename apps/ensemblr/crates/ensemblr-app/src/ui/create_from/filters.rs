@@ -110,7 +110,7 @@ impl CreateFrom {
                 continue;
             }
             let label = match (
-                &issue.organization_name,
+                &issue.owner.as_ref().map(|owner| owner.name.clone()),
                 *multiple && organization.is_none(),
             ) {
                 (Some(organization), true) => format!("{organization} · {}", project.name),
@@ -242,7 +242,11 @@ pub(crate) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccou
 /// The `issue`'s Linear project and, when `multiple` organizations are
 /// connected, its organization. The organization comes first for truncation.
 pub(super) fn issue_tag(issue: &TrackerIssue, multiple: bool) -> Option<SharedString> {
-    let organization = issue.organization_name.as_deref().filter(|_| multiple);
+    let organization = issue
+        .owner
+        .as_ref()
+        .map(|owner| owner.name.as_str())
+        .filter(|_| multiple);
     match (organization, issue.project_name.as_deref()) {
         (Some(organization), Some(project)) => Some(format!("{organization} · {project}").into()),
         (Some(label), None) | (None, Some(label)) => Some(label.to_owned().into()),

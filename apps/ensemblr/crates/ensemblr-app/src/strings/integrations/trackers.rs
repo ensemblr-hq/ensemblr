@@ -186,7 +186,7 @@ pub(crate) fn origin(issue: &TrackerIssue) -> String {
             issue
                 .project_name
                 .as_deref()
-                .or_else(|| issue.team.as_ref().map(|team| team.key.as_str())),
+                .or_else(|| issue.container.as_ref().map(|team| team.key.as_str())),
         ),
         TrackerKey::Github { repo, .. } => (
             source(SourceFacet::Github),
@@ -293,13 +293,14 @@ mod tests {
         assert_eq!(priority(0), "No priority");
     }
 
+    /// Checks Tracker row labels; takes no inputs and returns nothing.
     #[test]
     fn a_card_names_its_tracker_and_the_linear_project_or_team_or_github_repository_name() {
         let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
         assert_eq!(origin(&issue), "Linear \u{b7} Long Lane Website");
         issue.project_name = None;
         assert_eq!(origin(&issue), "Linear \u{b7} AA");
-        issue.team = None;
+        issue.container = None;
         assert_eq!(origin(&issue), "Linear");
         issue.key = TrackerKey::Github {
             repo: "ensemblr-hq/ensemblr".to_owned(),

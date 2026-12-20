@@ -5,6 +5,7 @@ use ensemblr_core::integrations::{
 
 use super::{LinearModel, StateKey};
 
+/// Builds a fixture row from `identifier` and `updated_at`; returns the issue.
 fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Linear {
@@ -14,13 +15,13 @@ fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
         identifier: identifier.to_owned(),
         title: format!("Title {identifier}"),
         url: format!("https://linear.app/acme/issue/{identifier}"),
-        team: None,
+        container: None,
         project_name: Some("Desktop".to_owned()),
         priority: 2,
         state: IssueState::Started,
         state_name: String::new(),
         assignee: None,
-        organization_name: Some("Acme".to_owned()),
+        owner: Some("Acme".to_owned().into()),
         account: Some("00000000-0000-0000-0000-000000000001".parse().unwrap()),
         takers: Vec::new(),
         updated_at: updated_at.to_owned(),
@@ -61,19 +62,26 @@ fn the_surface_keeps_its_assignee_filter() {
     assert_eq!(model.shown()[0].identifier, "ENG-3");
 }
 
+/// Checks team and scope cycling; takes no inputs and returns nothing.
 #[test]
 fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let mut model = LinearModel::default();
     let mut first = issue("ENG-1", "2026-03-01T00:00:00Z");
-    first.team = Some(TeamRef {
-        id: LinearTeamId::new("team-eng"),
-        key: "ENG".to_owned(),
-    });
+    first.container = Some(
+        TeamRef {
+            id: LinearTeamId::new("team-eng"),
+            key: "ENG".to_owned(),
+        }
+        .into(),
+    );
     let mut second = issue("OPS-1", "2026-04-01T00:00:00Z");
-    second.team = Some(TeamRef {
-        id: LinearTeamId::new("team-ops"),
-        key: "OPS".to_owned(),
-    });
+    second.container = Some(
+        TeamRef {
+            id: LinearTeamId::new("team-ops"),
+            key: "OPS".to_owned(),
+        }
+        .into(),
+    );
     model.set_list(vec![first, second], Vec::new());
 
     let teams = model.team_options();
@@ -86,12 +94,16 @@ fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     assert_eq!(model.team_label(), "All teams");
 }
 
+/// Builds a fixture row from `identifier` and team `key`; returns the issue.
 fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
     let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-    row.team = Some(TeamRef {
-        id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
-        key: key.to_owned(),
-    });
+    row.container = Some(
+        TeamRef {
+            id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
+            key: key.to_owned(),
+        }
+        .into(),
+    );
     row
 }
 
@@ -569,11 +581,14 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
     let first = team_issue("ENG-1", "ENG");
     let second = TrackerIssue {
         account: Some("00000000-0000-0000-0000-000000000002".parse().unwrap()),
-        organization_name: Some("Northstar".to_owned()),
-        team: Some(TeamRef {
-            id: LinearTeamId::new("northstar-eng"),
-            key: "ENG".to_owned(),
-        }),
+        owner: Some("Northstar".to_owned().into()),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new("northstar-eng"),
+                key: "ENG".to_owned(),
+            }
+            .into(),
+        ),
         ..issue("ENG-2", "2026-04-01T00:00:00Z")
     };
     model.set_list(vec![first, second], Vec::new());

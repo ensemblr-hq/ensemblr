@@ -19,6 +19,9 @@
 //! (the control layer's backend), `close_out`, `directive`.
 
 mod accounts;
+mod implementation;
+mod mapping;
+pub(crate) use implementation::Implementation;
 pub(crate) mod assets;
 mod cache;
 mod call;
@@ -55,8 +58,10 @@ use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
 pub(crate) use self::close_out::Closer;
 pub(crate) use self::directive::directive;
+use super::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state;
+use ensemblr_core::integrations::TrackerAccountRef;
 
 /// Linear's state: the sign-ins in flight, the short account-install gate,
 /// each account's token lock and call lane, the syncs in flight and when
@@ -126,28 +131,60 @@ pub(super) async fn handle(
             filter,
             force,
             quiet,
-        } => reads::issues(shared, &filter, Some(force), quiet).await,
-        R::LinearIssuesCached { filter } => reads::issues(shared, &filter, None, true).await,
+        } => Implementation
+            .issues(shared, &filter.into(), Some(force), quiet)
+            .await
+            .map(list_response),
+        R::LinearIssuesCached { filter } => Implementation
+            .issues(shared, &filter.into(), None, true)
+            .await
+            .map(list_response),
         R::LinearSearch {
             term,
             account,
             team,
             started,
-        } => reads::search(shared, &term, account, team.as_ref(), started).await,
-        R::LinearIssue { account, issue } => {
-            reads::issue(shared, account, &issue).await.map(|detail| {
+        } => Implementation
+            .search(
+                shared,
+                &term,
+                &super::tracker::IssueFilter {
+                    account: account.map(TrackerAccountRef::Linear),
+                    container: team.map(|team| team.to_string()),
+                    scope: if started {
+                        LinearScope::Started
+                    } else {
+                        LinearScope::Unstarted
+                    },
+                },
+            )
+            .await
+            .map(list_response),
+        R::LinearIssue { account, issue } => Implementation
+            .issue(shared, account.map(TrackerAccountRef::Linear), &issue)
+            .await
+            .map(|detail| {
                 Response::Integrations(IntegrationsResponse::LinearIssue {
                     detail: Box::new(detail),
                 })
-            })
-        }
-        R::LinearMetadata { account, force } => reads::metadata(shared, account, force).await,
+            }),
+        R::LinearMetadata { account, force } => Implementation
+            .metadata(shared, TrackerAccountRef::Linear(account), force)
+            .await
+            .map(|metadata| {
+                Response::Integrations(IntegrationsResponse::LinearMetadata { metadata })
+            }),
         R::LinearUpdateIssue {
             account,
             issue,
             patch,
         } => reads::update(shared, account, &issue, &patch).await,
-        R::LinearAsset { account, url } => assets::fetch(shared, account, &url).await,
+        R::LinearAsset { account, url } => {
+            super::tracker::TrackerRegistry::account(TrackerAccountRef::Linear(account))
+                .asset(shared, TrackerAccountRef::Linear(account), &url)
+                .await
+                .map(|path| Response::Integrations(IntegrationsResponse::AssetFile { path }))
+        }
         _ => Err(Failure::Unsupported),
     }
 }
@@ -257,13 +294,9 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
 /// Refreshes each connected account's Unstarted scope and returns its
 /// freshness. `force` requests a full sync even if that scope is fresh.
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
-    let connected: Vec<LinearAccountId> = accounts::all(shared)
-        .into_iter()
-        .filter(|row| !row.reconnect)
-        .map(|row| row.id)
-        .collect();
-    sync::each(shared, &connected, LinearScope::Unstarted, force).await;
-    freshness(shared)
+    Implementation
+        .refresh(shared, LinearScope::Unstarted, force)
+        .await
 }
 
 /// Tells the Backlog and Integrations followers about a cache change or a
@@ -349,4 +382,12 @@ fn reach(
         None => all,
     };
     Ok(wanted.into_iter().partition(|row| !row.reconnect))
+}
+
+/// Converts the seam's merged `result` into Linear's unchanged wire answer.
+fn list_response(result: super::tracker::Merged) -> Response {
+    Response::Integrations(IntegrationsResponse::LinearIssues {
+        issues: result.rows,
+        narrowed: result.notices,
+    })
 }

@@ -28,6 +28,7 @@ fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppCo
     assert!(focused(cx), "shown, Cmd/Ctrl+F's context is on the path");
 }
 
+/// Checks issue navigation using test context `cx`; returns nothing.
 #[gpui::test]
 fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     use ensemblr_core::integrations::{
@@ -51,13 +52,13 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         identifier: format!("ENG-{n}"),
         title: format!("Issue {n}"),
         url: String::new(),
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Started,
         state_name: "In Progress".to_owned(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers: Vec::new(),
         updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
@@ -223,6 +224,7 @@ fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
     assert!(list_shown(1440., true));
 }
 
+/// Checks blank descriptions; takes no inputs and returns nothing.
 #[test]
 fn a_blank_description_is_no_description() {
     use ensemblr_core::integrations::{
@@ -237,13 +239,13 @@ fn a_blank_description_is_no_description() {
             identifier: "AA-100".to_owned(),
             title: "Scan weho.org for business pages".to_owned(),
             url: "https://linear.app/aa/issue/AA-100".to_owned(),
-            team: None,
+            container: None,
             project_name: None,
             priority: 0,
             state: IssueState::Canceled,
             state_name: String::new(),
             assignee: None,
-            organization_name: None,
+            owner: None,
             account: None,
             takers: Vec::new(),
             updated_at: String::new(),

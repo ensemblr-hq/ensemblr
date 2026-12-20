@@ -190,22 +190,28 @@ pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
         identifier: issue.identifier.clone(),
         title: issue.title.clone(),
         url: issue.url.clone(),
-        team: Some(TeamRef {
-            id: LinearTeamId::new(issue.team.id.clone()),
-            key: issue.team.key.clone(),
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new(issue.team.id.clone()),
+                key: issue.team.key.clone(),
+            }
+            .into(),
+        ),
         project_name: issue
             .project
             .as_ref()
             .and_then(|project| project.name.clone()),
         priority: cache::priority(issue.priority),
-        state: IssueState::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
+        state: super::mapping::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
         state_name: issue.state.name.clone(),
         assignee: issue.assignee.as_ref().map(|user| Person {
             id: user.id.clone(),
             name: user.name.clone(),
         }),
-        organization_name: Some(row.organization_name.clone()),
+        owner: Some(ensemblr_core::integrations::IssueOwner {
+            id: row.organization.to_string(),
+            name: row.organization_name.clone(),
+        }),
         account: Some(row.id),
         takers: Vec::new(),
         updated_at: issue.updated_at.clone(),
@@ -432,7 +438,7 @@ pub(super) async fn metadata(
                 states: states
                     .into_iter()
                     .map(|state| LinearState {
-                        state: IssueState::of_linear(&state.kind),
+                        state: super::mapping::of_linear(&state.kind),
                         id: state.id,
                         name: state.name,
                     })

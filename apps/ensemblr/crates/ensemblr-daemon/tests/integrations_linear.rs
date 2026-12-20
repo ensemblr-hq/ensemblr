@@ -151,7 +151,10 @@ async fn a_pkce_sign_in_connects_the_organization_and_its_token_reads_it() {
         .linear_issue(Some(account), "ENG-1")
         .await
         .unwrap();
-    assert_eq!(detail.issue.organization_name.as_deref(), Some("Acme"));
+    assert_eq!(
+        detail.issue.owner.as_ref().map(|owner| owner.name.as_str()),
+        Some("Acme")
+    );
     assert_eq!(detail.state_name, "Todo");
     let graphql: Vec<_> = world
         .fake
@@ -228,7 +231,11 @@ async fn two_organizations_merge_and_an_identifier_in_both_is_refused() {
         .iter()
         .map(|issue| {
             (
-                issue.organization_name.clone().unwrap(),
+                issue
+                    .owner
+                    .as_ref()
+                    .map(|owner| owner.name.clone())
+                    .unwrap(),
                 issue.identifier.clone(),
             )
         })
@@ -260,7 +267,10 @@ async fn two_organizations_merge_and_an_identifier_in_both_is_refused() {
         .linear_issue(Some(bolt), "ENG-1")
         .await
         .unwrap();
-    assert_eq!(named.issue.organization_name.as_deref(), Some("Bolt"));
+    assert_eq!(
+        named.issue.owner.as_ref().map(|owner| owner.name.as_str()),
+        Some("Bolt")
+    );
     let unique = world.client.linear_issue(None, "ENG-2").await.unwrap();
     assert_eq!(unique.issue.account, Some(acme));
     world.daemon.shutdown().await;
@@ -278,7 +288,7 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
         narrowed
             .issues
             .iter()
-            .all(|issue| issue.organization_name.as_deref() == Some("Acme"))
+            .all(|issue| issue.owner.as_ref().map(|owner| owner.name.as_str()) == Some("Acme"))
     );
     assert_eq!(narrowed.issues.len(), 2);
     assert_eq!(narrowed.narrowed.len(), 1);

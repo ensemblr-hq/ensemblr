@@ -5,6 +5,7 @@
 mod audit;
 mod paging;
 mod relay;
+mod seam;
 mod work_on_issue;
 
 use std::sync::Arc;
