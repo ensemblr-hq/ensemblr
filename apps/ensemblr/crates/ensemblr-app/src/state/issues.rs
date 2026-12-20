@@ -435,7 +435,7 @@ impl AppState {
         let request = self.issues.detail_request;
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_issue(account, &identifier).await }
+            async move { read_issue(&client, account, &identifier).await }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -449,20 +449,18 @@ impl AppState {
                         app.issues.open = None;
                     }
                     Ok(detail) => {
-                        // Its account is known now, if the ask didn't know it.
                         app.issues.open = Some(OpenIssue {
                             account: detail.issue.account,
-                            identifier: detail.issue.identifier.clone(),
+                            identifier: OpenIssue::reference(&detail.issue),
                         });
                         app.issues.detail = Some(detail.clone());
                         app.load_issue_assets(&detail, request, true, cx);
                         app.load_issue_metadata_of(&detail, cx);
                     }
                     Err(error) => {
-                        // The list highlights the issue the pane still shows.
                         app.issues.open = app.issues.detail.as_ref().map(|detail| OpenIssue {
                             account: detail.issue.account,
-                            identifier: detail.issue.identifier.clone(),
+                            identifier: OpenIssue::reference(&detail.issue),
                         });
                         app.issues.failure = Some(failures::of(&error).clone());
                     }
@@ -627,7 +625,7 @@ impl AppState {
         };
         let issue = match &detail.issue.key {
             TrackerKey::Linear { issue, .. } => issue.clone(),
-            TrackerKey::Kaneo { key, .. } => LinearIssueId::new(key),
+            TrackerKey::Kaneo { .. } => LinearIssueId::new(&detail.issue.url),
             TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => return,
         };
         let previous = detail;
@@ -637,7 +635,20 @@ impl AppState {
         apply_optimistic_edit(&mut self.issues, account, &patch);
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_update_issue(account, issue, patch).await }
+            async move {
+                let issue =
+                    if let ensemblr_core::integrations::TrackerAccountRef::Kaneo(id) = account {
+                        LinearIssueId::new(
+                            client
+                                .resolve_kaneo_link(id, issue.to_string())
+                                .await?
+                                .as_str(),
+                        )
+                    } else {
+                        issue
+                    };
+                client.linear_update_issue(account, issue, patch).await
+            }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -759,6 +770,27 @@ fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 mod refresh;
+
+/// Reads `reference` through `account` with `client`, resolving Kaneo links before detail lookup.
+/// # Errors
+/// Returns connection, scoped resolution or detail failures.
+async fn read_issue(
+    client: &Client,
+    account: Option<IssueAccountId>,
+    reference: &str,
+) -> Result<IssueDetail, ClientError> {
+    let opaque = match account {
+        Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(id))
+            if reference.starts_with("http") =>
+        {
+            Some(client.resolve_kaneo_link(id, reference.to_owned()).await?)
+        }
+        _ => None,
+    };
+    client
+        .linear_issue(account, opaque.as_ref().map_or(reference, |id| id.as_str()))
+        .await
+}
 
 #[cfg(test)]
 mod notice_tests;

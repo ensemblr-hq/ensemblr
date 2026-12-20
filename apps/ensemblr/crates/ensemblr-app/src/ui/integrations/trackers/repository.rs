@@ -32,6 +32,8 @@ const AVATAR: f32 = 16.;
 /// What the choice is for.
 #[derive(Debug, Clone)]
 pub(super) enum Target {
+    /// An exact Issues view row, including when it is absent from the Backlog.
+    Selected(Box<ensemblr_core::integrations::TrackerIssue>),
     /// A Backlog issue, which the Projects in its `takers` take.
     Backlog(TrackerKey),
     /// A Linear issue the Issues view asked a Workspace for, which several
@@ -86,6 +88,13 @@ impl RepositoryChoice {
                 None => return Vec::new(),
             },
             Target::Linear { projects, .. } => projects.clone(),
+            Target::Selected(issue) => {
+                if issue.takers.is_empty() {
+                    app.store().projects().map(|p| p.id).collect()
+                } else {
+                    issue.takers.clone()
+                }
+            }
         };
         app.store()
             .projects()
@@ -101,6 +110,9 @@ impl RepositoryChoice {
         };
         let handle = window.window_handle();
         match &self.target {
+            Target::Selected(issue) => {
+                crate::state::trackers::create(&self.app, issue, project, Some(handle), cx);
+            }
             Target::Backlog(key) => {
                 let issue = self.app.read(cx).trackers.backlog.issue(key).cloned();
                 let Some(issue) = issue.filter(|issue| issue.takers.contains(&project)) else {
@@ -147,7 +159,9 @@ pub(super) fn show(
         cx.on_release(RepositoryChoice::closed).detach();
         choice.chosen = match &choice.target {
             Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
-            Target::Linear { .. } => choice.takers(cx).first().map(|(id, _)| *id),
+            Target::Linear { .. } | Target::Selected(_) => {
+                choice.takers(cx).first().map(|(id, _)| *id)
+            }
         };
         choice
     });

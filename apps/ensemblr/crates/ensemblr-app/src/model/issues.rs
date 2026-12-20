@@ -130,14 +130,23 @@ pub(crate) struct Found {
 pub(crate) struct OpenIssue {
     /// Its account, when this Machine knows it.
     pub(crate) account: Option<IssueAccountId>,
-    /// `TSC-326`.
+    /// A Linear identifier or an organization-scoped Kaneo issue URL.
     pub(crate) identifier: String,
 }
 
 impl OpenIssue {
+    /// Returns an organization-scoped read reference for `issue`, retaining Linear's identifier form.
+    pub(crate) fn reference(issue: &TrackerIssue) -> String {
+        if matches!(issue.key, TrackerKey::Kaneo { .. }) {
+            issue.url.clone()
+        } else {
+            issue.identifier.clone()
+        }
+    }
+
     /// Whether `issue` is this one.
     pub(crate) fn is(&self, issue: &TrackerIssue) -> bool {
-        issue.identifier == self.identifier
+        (issue.identifier == self.identifier || issue.url == self.identifier)
             && self
                 .account
                 .is_none_or(|account| issue.account == Some(account))

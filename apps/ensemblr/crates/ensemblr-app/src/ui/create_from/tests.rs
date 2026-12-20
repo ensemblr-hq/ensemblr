@@ -618,3 +618,84 @@ fn kaneo_row_creates_a_workspace(cx: &mut TestAppContext) {
                 .is_some_and(|url| url.contains("organization/org-acme/project/app/task/issue-30"))
     }));
 }
+
+/// Confirms the exact Issues-view issue even when no Backlog row exists.
+#[gpui::test]
+fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext) {
+    let fake = creating_daemon(false);
+    let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
+    let issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
+    window.update(gpui_component::WindowExt::close_dialog);
+    window.run_until_parked();
+    window.update(|window, cx| {
+        crate::ui::integrations::trackers::choose_issue(&app, &issue, window, cx);
+    });
+    let row = format!("choose-repository-{}", project_id(1));
+    let row: &'static str = Box::leak(row.into_boxed_str());
+    crate::ui::chat::view::tests::settle(window, |cx| cx.debug_bounds(row).is_some());
+    let bounds = window.debug_bounds(row).unwrap();
+    window.simulate_click(bounds.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    window.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    crate::ui::chat::view::tests::settle(window, |_| !fake.requests("create_workspace").is_empty());
+    assert_eq!(
+        fake.requests("create_workspace")[0]["source"]["issue"],
+        "issue-30"
+    );
+    assert_eq!(
+        fake.requests("integrations")
+            .iter()
+            .find(|r| r["integrations"] == "resolve_kaneo_link")
+            .unwrap()["link"],
+        issue.url
+    );
+}
+
+/// Selects Kaneo on the Board, confirms its card, and creates through the issue picker.
+#[gpui::test]
+fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut TestAppContext) {
+    use crate::model::trackers::{Filters, SourceFacet};
+    use gpui_component::WindowExt as _;
+    let fake = creating_daemon(false);
+    let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
+    let mut issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
+    issue.takers = vec![project_id(1)];
+    app.update(window, |app, cx| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: vec![issue.clone()],
+                freshness: vec![],
+            },
+        );
+        app.trackers.backlog.selected = Some(issue.key.clone());
+        cx.notify();
+    });
+    window.update(|window, cx| {
+        window.close_dialog(cx);
+        let board = cx.new(|cx| crate::ui::board::BoardView::new(app.clone(), cx));
+        board.update(cx, |board, cx| {
+            board.set_issue_filters(Filters::default().with_source(SourceFacet::Kaneo), cx);
+        });
+        crate::ui::integrations::trackers::run(
+            crate::command::integrations::IntegrationsCommand::CreateWorkspaceFromIssue,
+            &app,
+            window,
+            cx,
+        );
+    });
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    crate::ui::chat::view::tests::settle(window, |_| !fake.requests("create_workspace").is_empty());
+    assert_eq!(
+        fake.requests("create_workspace")[0]["source"]["kind"],
+        "kaneo_issue"
+    );
+    assert_eq!(
+        fake.requests("create_workspace")[0]["source"]["issue"],
+        "issue-30"
+    );
+}

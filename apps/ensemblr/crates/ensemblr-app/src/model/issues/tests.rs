@@ -910,3 +910,35 @@ fn an_account_that_cannot_search_or_filter_by_assignee_leaves_those_unapplied() 
     assert_eq!(model.shown().len(), 1, "neither control is there to clear");
     assert_eq!(model.search_text(), "");
 }
+
+/// Verifies a selected Kaneo URL highlights only its organization when issue keys collide.
+#[test]
+fn kaneo_open_selection_preserves_organization() {
+    let first = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("acme"),
+            key: "APP-30".into(),
+        },
+        url: "https://kaneo.example/acme/task/APP-30".into(),
+        account: Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(
+            ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(30)),
+        )),
+        ..issue("APP-30", "x")
+    };
+    let second = TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: ensemblr_core::integrations::KaneoOrganizationId::new("beta"),
+            key: "APP-30".into(),
+        },
+        url: "https://kaneo.example/beta/task/APP-30".into(),
+        ..first.clone()
+    };
+    for (selected, other) in [(&first, &second), (&second, &first)] {
+        let open = super::OpenIssue {
+            account: selected.account,
+            identifier: selected.url.clone(),
+        };
+        assert!(open.is(selected));
+        assert!(!open.is(other));
+    }
+}

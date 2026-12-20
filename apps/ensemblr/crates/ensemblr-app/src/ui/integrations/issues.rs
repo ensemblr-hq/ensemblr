@@ -680,11 +680,10 @@ impl Render for IssuesView {
 /// Renders `issue` using `selected`, `app` and `cx`; returns its interactive list row.
 fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &App) -> AnyElement {
     let identifier = issue.identifier.clone();
+    let reference = crate::model::issues::OpenIssue::reference(issue);
     let account = issue.account;
     let app = app.clone();
     let muted = ensemblr_ui::ink::meta(cx);
-    // Three columns that hold down the list: the state's mark, then the
-    // title over the number, then Project and organisation as quiet text.
     let place = [
         Some(
             issue
@@ -704,8 +703,6 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
         .w(px(MARK_SLOT))
         .tip(state_label(issue).to_owned())
         .child(ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx));
-    // An inset tile with no rule under it, as the sidebar's rows: the room
-    // around the words, not a line, keeps one issue from the next.
     let tile = v_flex()
         .id(SharedString::from(format!("linear-issue-{identifier}")))
         .size_full()
@@ -752,9 +749,9 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
                 .child(div().flex_1().min_w_0().truncate().child(place)),
         )
         .on_click(move |_, _, cx| {
-            let identifier = identifier.clone();
+            let reference = reference.clone();
             app.update(cx, |app, cx| {
-                app.open_linear_issue(account, identifier, cx);
+                app.open_linear_issue(account, reference, cx);
             });
         })
         .reachable();

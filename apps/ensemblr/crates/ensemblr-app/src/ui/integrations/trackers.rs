@@ -171,3 +171,21 @@ fn connected<'a>(
     });
     (app, runtime, window)
 }
+
+/// Opens the existing Workspace or a repository chooser retaining the exact `issue` from `app` in `window`.
+pub(crate) fn choose_issue(
+    app: &Entity<AppState>,
+    issue: &ensemblr_core::integrations::TrackerIssue,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
+        return;
+    }
+    repository::show(
+        app,
+        repository::Target::Selected(Box::new(issue.clone())),
+        window,
+        cx,
+    );
+}

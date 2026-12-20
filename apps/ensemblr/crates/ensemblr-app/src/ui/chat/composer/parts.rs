@@ -711,11 +711,13 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Returns a tag for `reference`: its state for Kaneo, organization and state
-/// for Linear, or the existing forge label for issues and pull requests.
+/// Returns the organization and state tag for Tracker account `reference`, or its forge label.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
-        ReferenceKind::KaneoIssue | ReferenceKind::LinearIssue => {
+        ReferenceKind::KaneoIssue => {
+            words::kaneo_tag(reference.organization.as_deref(), &reference.state_name).into()
+        }
+        ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
@@ -820,6 +822,25 @@ fn bold_runs(text: &str, positions: &[u32]) -> Vec<(String, bool)> {
 
 #[cfg(test)]
 mod tests {
+    /// Verifies an own Kaneo issue without Backlog metadata retains its Tracker's name in the menu.
+    #[test]
+    fn own_kaneo_issue_tag_never_falls_back_to_linear() {
+        use ensemblr_core::integrations::KaneoIssueRef;
+        use ensemblr_core::{Source, Tracker};
+        let source = Source::Issue {
+            title: "Own issue".into(),
+            url: "https://kaneo.example/acme/task/APP-30".into(),
+            tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
+                issue: ensemblr_core::integrations::KaneoIssueId::new("opaque"),
+                key: "APP-30".into(),
+                project: ensemblr_core::integrations::KaneoProjectId::new("project"),
+            })),
+        };
+        let reference = crate::model::chat::composer::own_issue(&source).unwrap();
+        assert_eq!(super::reference_tag(&reference).as_ref(), "Kaneo");
+    }
+
     use super::{bold_runs, sentence_with_reason};
 
     #[test]

@@ -41,7 +41,7 @@ impl CreateFrom {
         let accounts = organizations(self.app.read(cx)).collect::<Vec<_>>();
         let projects = self.linear_project_choices(cx);
         let linear_project = self.linear_project(cx);
-        let offers_projects = !projects.is_empty();
+        let offers_projects = offers_linear_projects(self.app.read(cx).trackers.backlog.issues());
         let all_organizations = crate::strings::integrations::linear::ALL_ORGANIZATIONS;
         let mut toolbar = h_flex().w_full().justify_end().gap_1();
         if accounts.len() >= 2 {
@@ -256,5 +256,29 @@ pub(super) fn issue_tag(issue: &TrackerIssue, multiple: bool) -> Option<SharedSt
         (Some(organization), Some(project)) => Some(format!("{organization} · {project}").into()),
         (Some(label), None) | (None, Some(label)) => Some(label.to_owned().into()),
         (None, None) => None,
+    }
+}
+
+/// Returns whether `issues` should retain Linear's project menu; only a Kaneo-only list hides it.
+fn offers_linear_projects(issues: &[TrackerIssue]) -> bool {
+    use ensemblr_core::integrations::TrackerKey;
+    !issues
+        .iter()
+        .any(|issue| matches!(issue.key, TrackerKey::Kaneo { .. }))
+        || issues
+            .iter()
+            .any(|issue| matches!(issue.key, TrackerKey::Linear { .. }))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Verifies empty and Linear-only lists retain the menu while Kaneo-only lists hide it.
+    #[test]
+    fn linear_project_filter_survives_without_named_projects() {
+        let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
+        assert!(super::offers_linear_projects(&[]));
+        assert!(!super::offers_linear_projects(&model.issues[..1]));
+        assert!(super::offers_linear_projects(&model.issues));
+        assert!(super::offers_linear_projects(&model.issues[1..]));
     }
 }

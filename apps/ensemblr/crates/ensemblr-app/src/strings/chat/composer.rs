@@ -305,6 +305,14 @@ pub(crate) fn with_reason(sentence: &str, reason: &str) -> String {
     )
 }
 
+/// Returns the organization and `state` tag for a Kaneo issue, using its Tracker name without metadata.
+pub(crate) fn kaneo_tag(organization: Option<&str>, state: &str) -> String {
+    linear_tag(
+        Some(organization.unwrap_or(tr("integrations-trackers-source-kaneo"))),
+        state,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::forge::Forge;

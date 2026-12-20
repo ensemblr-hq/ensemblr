@@ -23,6 +23,32 @@ use crate::strings::integrations::linear_script as words;
 const LIVE_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
+    /// Finds a live Workspace already loaded for `issue` in `cx`, retaining organization and instance identity.
+    pub(crate) fn live_kaneo_workspace(
+        &self,
+        issue: &ensemblr_core::integrations::TrackerIssue,
+        cx: &App,
+    ) -> Option<(WorkspaceId, ProjectId)> {
+        self.store().live().find(|workspace| {
+            self.models.get(&self.key(workspace.id)).and_then(|model| model.read(cx).detail()).is_some_and(|detail| {
+                matches!(&detail.source, ensemblr_core::Source::Issue { url, tracker: ensemblr_core::Tracker::Kaneo(linked), .. } if url == &issue.url && matches!(&issue.key, ensemblr_core::integrations::TrackerKey::Kaneo { organization, key } if organization == &linked.organization && key == &linked.key))
+            })
+        }).map(|workspace| (workspace.id, workspace.project))
+    }
+    /// Selects an existing live Workspace for `issue`, returning whether one was found; `cx` redraws it.
+    pub(crate) fn show_live_kaneo_issue(
+        &mut self,
+        issue: &ensemblr_core::integrations::TrackerIssue,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some((workspace, project)) = self.live_kaneo_workspace(issue, cx) else {
+            return false;
+        };
+        cx.emit(Ask::Reveal(project));
+        self.select(workspace, cx);
+        true
+    }
+
     /// Opens a Workspace for `identifier` in the selected Linear `account`,
     /// or selects the live Workspace the app already lists for it, with no
     /// request. Otherwise the daemon picks the Project by the issue's team; only when several

@@ -977,3 +977,84 @@ fn work_on_harness(cx: &mut TestAppContext, open_answer: Value) -> Harness {
         .update(cx, |app, cx| app.select(workspace_id(1), cx));
     harness
 }
+
+/// Verifies both colliding Kaneo rows retain organization scope through opens, refreshes and edits.
+#[gpui::test]
+fn kaneo_colliding_detail_reads_refreshes_and_edits_keep_scope(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let mut first = detail("Acme", "Markdown");
+    let account = ensemblr_core::integrations::TrackerAccountRef::Kaneo(
+        ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(30)),
+    );
+    first.issue.account = Some(account);
+    first.issue.key = TrackerKey::Kaneo {
+        organization: ensemblr_core::integrations::KaneoOrganizationId::new("acme"),
+        key: "APP-30".into(),
+    };
+    first.issue.identifier = "APP-30".into();
+    first.issue.url = "https://kaneo.example/acme/task/APP-30".into();
+    let mut second = first.clone();
+    second.issue.key = TrackerKey::Kaneo {
+        organization: ensemblr_core::integrations::KaneoOrganizationId::new("beta"),
+        key: "APP-30".into(),
+    };
+    second.issue.title = "Beta".into();
+    second.issue.url = "https://kaneo.example/beta/task/APP-30".into();
+    let samples = [first.clone(), second.clone()];
+    let fake = FakeDaemon::start(move |request| {
+        match (request["type"].as_str(), request["integrations"].as_str()) {
+            (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+            (Some("integrations"), Some("resolve_kaneo_link")) => {
+                json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":if request["link"].as_str().unwrap().contains("/beta/") {"beta-id"} else {"acme-id"}}})
+            }
+            (Some("integrations"), Some("linear_issue" | "linear_update_issue")) => {
+                one(&samples[usize::from(request["issue"] == "beta-id")])
+            }
+            _ => crate::state::fake_daemon::done(),
+        }
+    });
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+    for (sample, opaque) in [(&first, "acme-id"), (&second, "beta-id")] {
+        app.update(cx, |app, cx| {
+            app.open_linear_issue(Some(account), sample.issue.url.clone(), cx);
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| {
+                app.issues
+                    .detail
+                    .as_ref()
+                    .is_some_and(|held| held.issue.key == sample.issue.key)
+            })
+        });
+        let before = fake
+            .requests("integrations")
+            .iter()
+            .filter(|r| r["integrations"] == "resolve_kaneo_link")
+            .count();
+        app.update(cx, AppState::refresh_open_issue);
+        wait_until(cx, |_| {
+            fake.requests("integrations")
+                .iter()
+                .filter(|r| r["integrations"] == "resolve_kaneo_link")
+                .count()
+                > before
+        });
+        app.update(cx, |app, cx| {
+            app.update_linear_issue(
+                ensemblr_client::integrations::IssuePatch {
+                    title: Some("Edited".into()),
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+        wait_until(cx, |_| {
+            fake.requests("integrations")
+                .iter()
+                .any(|r| r["integrations"] == "linear_update_issue" && r["issue"] == opaque)
+        });
+    }
+}
