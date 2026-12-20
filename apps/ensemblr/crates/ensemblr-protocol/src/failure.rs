@@ -19,6 +19,7 @@ use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
 use crate::cutover::CutoverFailure;
 use crate::dictation::DictationProblem;
+use crate::automation::AutomationFailure;
 use crate::fleet::FleetFailure;
 use crate::folder::FolderFailure;
 use crate::integrations::IntegrationsFailure;
@@ -548,6 +549,9 @@ pub enum Failure {
     /// A Fleet request was refused (ADR 0195).
     #[error(transparent)]
     Fleet(FleetFailure),
+    /// An automation request was refused (ADR 0250).
+    #[error(transparent)]
+    Automation(AutomationFailure),
     /// A folder couldn't be listed (ADR 0193).
     #[error(transparent)]
     Folder(FolderFailure),

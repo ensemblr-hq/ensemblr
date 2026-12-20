@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    HarnessInfo, ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update,
+    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update,
     WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::sync::mpsc;
@@ -90,6 +90,8 @@ pub enum WorkspacesEvent {
     HarnessesChanged(Vec<HarnessInfo>),
     /// The daemon's Fleet list changed: ask `fleet_view` again.
     FleetChanged,
+    /// A Project's automations changed (ADR 0250): the list as it is now.
+    AutomationsChanged(AutomationList),
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`WorkspacesSubscription::next`]
     /// subscribes again.
@@ -197,6 +199,9 @@ impl WorkspacesSubscription {
                         return Ok(WorkspacesEvent::HarnessesChanged(harnesses));
                     }
                     Update::FleetChanged => return Ok(WorkspacesEvent::FleetChanged),
+                    Update::Automation(AutomationUpdate::Changed(list)) => {
+                        return Ok(WorkspacesEvent::AutomationsChanged(list));
+                    }
                     Update::Detail { .. }
                     | Update::SessionChanges { .. }
                     | Update::SessionResync { .. }

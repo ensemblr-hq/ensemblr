@@ -24,7 +24,7 @@ use ensemblr_core::links::LinkProblem;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::PlanRecord;
-use ensemblr_core::queue::JobId;
+use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -204,9 +204,10 @@ pub struct CheckpointPreview {
 pub struct JobView {
     /// Its id.
     pub id: JobId,
-    /// Its Workspace.
-    pub workspace: WorkspaceId,
-    /// The Session that queued it; `None` for the user's own.
+    /// Whose it is: a Workspace's, or a Project's automation's (ADR 0250).
+    pub owner: JobOwner,
+    /// The Session that queued it; `None` for the user's own and for an
+    /// automation's.
     pub session: Option<SessionId>,
     /// What the panel calls it.
     pub label: String,
@@ -216,8 +217,9 @@ pub struct JobView {
     pub state: JobState,
     /// When it was queued, in milliseconds since the Unix epoch.
     pub queued_at: i64,
-    /// Its log, relative to the worktree:
-    /// `.context/compute-queue/<id>.log`.
+    /// Its log: relative to the worktree, `.context/compute-queue/<id>.log`,
+    /// for a Workspace's job; the log's absolute path in the daemon's places
+    /// for an automation's run.
     pub log: String,
 }
 

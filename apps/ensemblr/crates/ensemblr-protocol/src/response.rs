@@ -13,6 +13,7 @@ use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
+use crate::automation::AutomationResponse;
 use crate::fleet::FleetResponse;
 use crate::folder::FolderListing;
 use crate::harness::HarnessInfo;
@@ -223,6 +224,8 @@ pub enum Response {
     Move(MoveResponse),
     /// An answer about the Fleet (ADR 0195).
     Fleet(FleetResponse),
+    /// An answer about a Project's automations (ADR 0250).
+    Automation(AutomationResponse),
     /// A folder's contents (ADR 0193).
     Folder(FolderListing),
     /// The daemon's log, oldest line first.

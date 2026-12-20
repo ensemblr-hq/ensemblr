@@ -35,6 +35,7 @@
 
 mod activity;
 mod agent;
+mod automation;
 mod blob;
 mod chat_tab;
 mod control;
@@ -67,6 +68,10 @@ pub use activity::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
     BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
     SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
+};
+pub use automation::{
+    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
+    AutomationUpdate, AutomationView, LOG_MAX, RunOutcome,
 };
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
