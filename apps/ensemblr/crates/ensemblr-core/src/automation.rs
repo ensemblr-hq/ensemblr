@@ -52,7 +52,10 @@ impl AutomationName {
         if raw.is_empty() {
             return Err(AutomationNameProblem::Empty);
         }
-        if !raw.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-') {
+        if !raw
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        {
             return Err(AutomationNameProblem::BadCharacter);
         }
         let len = u8::try_from(raw.len())
@@ -123,11 +126,18 @@ mod tests {
     #[test]
     fn a_name_is_letters_digits_and_hyphens() {
         for good in ["factory-dispatch", "A1", "-", "x".repeat(NAME_MAX).as_str()] {
-            assert_eq!(AutomationName::new(good).map(|name| name.to_string()), Ok(good.to_owned()));
+            assert_eq!(
+                AutomationName::new(good).map(|name| name.to_string()),
+                Ok(good.to_owned())
+            );
         }
         assert_eq!(AutomationName::new(""), Err(AutomationNameProblem::Empty));
         for bad in ["a b", "a_b", "a.b", "é", "a/b"] {
-            assert_eq!(AutomationName::new(bad), Err(AutomationNameProblem::BadCharacter), "{bad}");
+            assert_eq!(
+                AutomationName::new(bad),
+                Err(AutomationNameProblem::BadCharacter),
+                "{bad}"
+            );
         }
         assert_eq!(
             AutomationName::new(&"x".repeat(NAME_MAX + 1)),
@@ -137,10 +147,14 @@ mod tests {
 
     #[test]
     fn a_name_is_written_and_read_as_its_string() {
-        let name = AutomationName::new("factory-dispatch").unwrap_or_else(|error| panic!("{error}"));
+        let name =
+            AutomationName::new("factory-dispatch").unwrap_or_else(|error| panic!("{error}"));
         let json = serde_json::to_string(&name).unwrap_or_default();
         assert_eq!(json, "\"factory-dispatch\"");
-        assert_eq!(serde_json::from_str::<AutomationName>(&json).ok(), Some(name));
+        assert_eq!(
+            serde_json::from_str::<AutomationName>(&json).ok(),
+            Some(name)
+        );
         assert!(serde_json::from_str::<AutomationName>("\"a b\"").is_err());
     }
 }

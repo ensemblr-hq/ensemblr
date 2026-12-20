@@ -1,6 +1,9 @@
 //! `.ensemblr/settings.toml` files with problems, and what the writers do
 //! with files the real fixtures don't cover.
 
+use ensemblr_core::automation::AutomationName;
+use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::interval::Span;
 use ensemblr_core::settings::{
     self, EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts,
     edit_infisical, edit_scripts,
@@ -509,4 +512,201 @@ fn emptying_the_run_list_keeps_a_run_table_the_reader_could_not_model() {
 
     assert!(!written.contains("scripts.run.dev"), "{written}");
     assert!(written.contains(PREVIEW), "{written}");
+}
+
+const FACTORY: &str = "[automations.factory-dispatch]\nevery = \"15m\"\ncommand = \"node .ensemblr-factory/engine/cli.mjs dispatch --json\"\ntimeout = \"10m\"\n";
+
+/// The automation `text` declares under `name`, if it survives.
+fn automation(text: &str, name: &str) -> Option<Automation> {
+    let name = AutomationName::new(name).ok()?;
+    settings::parse(text).settings.automations.remove(&name)
+}
+
+#[test]
+fn an_automation_block_is_read_whole() {
+    let parsed = settings::parse(FACTORY);
+
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let read = automation(FACTORY, "factory-dispatch").unwrap();
+    assert_eq!(read.every, Span::parse("15m").unwrap());
+    assert_eq!(
+        read.command,
+        "node .ensemblr-factory/engine/cli.mjs dispatch --json"
+    );
+    assert_eq!(read.timeout, Span::DEFAULT_TIMEOUT);
+}
+
+#[test]
+fn a_missing_timeout_is_ten_minutes() {
+    let text = "[automations.a]\nevery = \"1m\"\ncommand = \"x\"\n";
+
+    assert_eq!(found(text), []);
+    assert_eq!(
+        automation(text, "a").unwrap().timeout,
+        Span::DEFAULT_TIMEOUT
+    );
+}
+
+#[test]
+fn blocks_are_kept_by_name_whatever_their_order() {
+    let reversed = "[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n\n[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n";
+    assert_eq!(
+        settings::parse(reversed).settings.automations,
+        settings::parse(
+            "[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n\n[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n"
+        )
+        .settings
+        .automations
+    );
+}
+
+#[test]
+fn both_blocks_of_a_file_are_read() {
+    let text = "[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n\n[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n";
+    let mut names: Vec<String> = settings::parse(text)
+        .settings
+        .automations
+        .keys()
+        .map(ToString::to_string)
+        .collect();
+    names.sort();
+
+    assert_eq!(names, ["alpha", "zeta"]);
+}
+
+#[test]
+fn an_every_under_a_minute_or_in_a_bad_unit_drops_the_block() {
+    for every in ["59s", "5d", "0m", "-5m", "5", "1.5h", " 5m", ""] {
+        let text = format!("[automations.a]\nevery = \"{every}\"\ncommand = \"x\"\n");
+
+        assert_eq!(
+            found(&text),
+            [at("$.automations.a.every", DiagnosticCode::InvalidValue)],
+            "{every:?}"
+        );
+        assert!(automation(&text, "a").is_none(), "{every:?}");
+    }
+}
+
+#[test]
+fn an_every_that_is_not_a_string_drops_the_block() {
+    let text = "[automations.a]\nevery = 15\ncommand = \"x\"\n";
+
+    assert_eq!(
+        found(text),
+        [wrong("$.automations.a.every", ValueKind::String)]
+    );
+    assert!(automation(text, "a").is_none());
+}
+
+#[test]
+fn a_missing_every_or_command_is_an_error_and_drops_the_block() {
+    let no_command = "[automations.a]\nevery = \"5m\"\n";
+    let no_every = "[automations.a]\ncommand = \"x\"\n";
+
+    assert_eq!(
+        found(no_command),
+        [at(
+            "$.automations.a",
+            DiagnosticCode::MissingRequired {
+                key: "command".to_owned()
+            }
+        )]
+    );
+    assert_eq!(
+        found(no_every),
+        [at(
+            "$.automations.a",
+            DiagnosticCode::MissingRequired {
+                key: "every".to_owned()
+            }
+        )]
+    );
+    let parsed = settings::parse(no_every);
+    assert_eq!(parsed.diagnostics[0].severity, Severity::Error);
+    assert!(parsed.settings.automations.is_empty());
+    assert!(automation(no_command, "a").is_none());
+}
+
+#[test]
+fn an_empty_or_blank_command_is_an_error_and_drops_the_block() {
+    for command in ["", "  \\t"] {
+        let text = format!("[automations.a]\nevery = \"5m\"\ncommand = \"{command}\"\n");
+        let parsed = settings::parse(&text);
+
+        assert_eq!(
+            found(&text),
+            [at("$.automations.a.command", DiagnosticCode::EmptyValue)],
+            "{command:?}"
+        );
+        assert_eq!(parsed.diagnostics[0].severity, Severity::Error);
+        assert!(parsed.settings.automations.is_empty());
+    }
+}
+
+#[test]
+fn a_bad_name_drops_the_block_with_a_warning() {
+    let text = "[automations.\"has space\"]\nevery = \"5m\"\ncommand = \"x\"\n";
+    let parsed = settings::parse(text);
+
+    assert_eq!(
+        found(text),
+        [at(
+            r#"$.automations["has space"]"#,
+            DiagnosticCode::InvalidValue
+        )]
+    );
+    assert_eq!(parsed.diagnostics[0].severity, Severity::Warning);
+    assert!(parsed.settings.automations.is_empty());
+}
+
+#[test]
+fn a_bad_timeout_falls_back_and_the_block_stays() {
+    let text = "[automations.a]\nevery = \"5m\"\ncommand = \"x\"\ntimeout = \"soon\"\n";
+    let parsed = settings::parse(text);
+
+    assert_eq!(
+        found(text),
+        [at("$.automations.a.timeout", DiagnosticCode::InvalidValue)]
+    );
+    assert_eq!(parsed.diagnostics[0].severity, Severity::Warning);
+    assert_eq!(
+        automation(text, "a").unwrap().timeout,
+        Span::DEFAULT_TIMEOUT
+    );
+}
+
+#[test]
+fn an_unknown_key_in_an_automation_is_diagnosed_and_the_block_stays() {
+    let text = "[automations.a]\nevery = \"5m\"\ncommand = \"x\"\nretries = 3\n";
+
+    assert_eq!(
+        found(text),
+        [at("$.automations.a.retries", DiagnosticCode::UnknownKey)]
+    );
+    assert!(automation(text, "a").is_some());
+}
+
+#[test]
+fn the_writers_keep_an_automations_block_byte_for_byte() {
+    let original = format!("{FACTORY}\n[scripts]\nsetup = \"x\"\n");
+    let scripts = Scripts {
+        setup: Some("y".to_owned()),
+        ..Scripts::default()
+    };
+
+    let written = edit_scripts(Some(&original), &scripts).unwrap();
+    assert!(written.starts_with(FACTORY), "{written}");
+    assert!(written.contains("setup = \"y\""), "{written}");
+
+    let infisical = Infisical {
+        project_id: "p".to_owned(),
+        environment: "dev".to_owned(),
+        path: None,
+        recursive: None,
+        site_url: None,
+        project_name: None,
+    };
+    let written = edit_infisical(Some(FACTORY), Some(&infisical)).unwrap();
+    assert!(written.starts_with(FACTORY), "{written}");
 }
