@@ -114,6 +114,9 @@ automations-started-by = 자동화 { $name }이(가) 시작함
 # What a compute-queue job of an automation is for, in place of a Workspace's name.
 automations-job-place = 자동화 { $project }/{ $automation }
 
+# The title of a compute-queue job of an automation, in place of the label a Workspace job carries.
+automations-job-title = 자동화 { $automation }
+
 # The daemon refused: no such automation. $name.
 automations-failure-unknown = 선언된 자동화 { $name }이(가) 없습니다.
 

@@ -14,6 +14,15 @@ use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 use crate::strings::automations as words;
 
+/// Serialises `value`.
+///
+/// # Arguments
+///
+/// * `value` - What to turn into JSON.
+///
+/// # Returns
+///
+/// Its JSON form.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
