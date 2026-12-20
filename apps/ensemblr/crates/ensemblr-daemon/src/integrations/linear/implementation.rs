@@ -1,7 +1,8 @@
 //! Linear's implementation wraps its existing account, cache and API modules.
-use crate::control::ops::workspace::linear::{Backend, Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
 use crate::integrations::tracker::{
-    AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, TrackerAccounts,
+    AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
+    TrackerAccounts,
 };
 use crate::review::merge::{Closing, LinkedIssueCloser};
 use crate::shared::Shared;
@@ -27,6 +28,7 @@ impl TrackerAccounts for Implementation {
             .into_iter()
             .map(|account| AccountInfo {
                 account: TrackerAccountRef::Linear(account.id),
+                local_id: account.id.to_string(),
                 owner: ensemblr_core::integrations::IssueOwner {
                     id: account.organization.to_string(),
                     name: account.organization_name,
@@ -79,17 +81,40 @@ impl TrackerAccounts for Implementation {
         quiet: bool,
     ) -> Answer<'a, Result<Merged, Failure>> {
         Box::pin(async move {
+            if filter.control {
+                return control_list(shared, filter, None, refresh.unwrap_or(false)).await;
+            }
             merged(super::reads::issues(shared, &linear_filter(filter), refresh, quiet).await?)
         })
     }
-    /// Reads `id` through `account` in `shared`; returns the issue or a typed failure.
+    /// Reads `id` through `account` in `shared` at `depth`; returns the issue or a typed failure.
     fn issue<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
         account: Option<TrackerAccountRef>,
         id: &'a str,
+        depth: ReadDepth,
     ) -> Answer<'a, Result<IssueDetail, Failure>> {
-        Box::pin(super::reads::issue(shared, account.map(linear_id), id))
+        Box::pin(async move {
+            if depth == ReadDepth::Lookup
+                && let Some(account) = account
+            {
+                let account = linear_id(account);
+                let found = super::reads::lookup(shared, account, id)
+                    .await
+                    .map_err(|problem| problem.failure(account, id))?;
+                return Ok(IssueDetail {
+                    wire: None,
+                    control: super::port::issue(shared, &account.to_string(), &found, None),
+                });
+            }
+            let (row, found) = super::reads::resolve(shared, account.map(linear_id), id).await?;
+            let names = super::cache::metadata(shared, row.id).map(|(tables, _)| tables);
+            Ok(IssueDetail {
+                wire: Some(super::reads::detail(shared, &row, &found)),
+                control: super::port::issue(shared, &row.id.to_string(), &found, names.as_ref()),
+            })
+        })
     }
     /// Searches `term` using `filter` in `shared`; returns merged rows and notices or a failure.
     fn search<'a>(
@@ -99,6 +124,9 @@ impl TrackerAccounts for Implementation {
         filter: &'a IssueFilter,
     ) -> Answer<'a, Result<Merged, Failure>> {
         Box::pin(async move {
+            if filter.control {
+                return control_list(shared, filter, Some(term), false).await;
+            }
             let response = super::reads::search(
                 shared,
                 term,
@@ -124,7 +152,13 @@ impl TrackerAccounts for Implementation {
         Box::pin(async move {
             match super::reads::metadata(shared, linear_id(account), force).await? {
                 Response::Integrations(IntegrationsResponse::LinearMetadata { metadata }) => {
-                    Ok(metadata)
+                    let tables = super::reads::tables(shared, linear_id(account))
+                        .await
+                        .map_err(|problem| problem.failure(linear_id(account), ""))?;
+                    Ok(IssueMetadata {
+                        wire: Some(metadata),
+                        control: super::port::metadata(&tables),
+                    })
                 }
                 _ => Err(Failure::Unsupported),
             }
@@ -138,9 +172,8 @@ impl TrackerAccounts for Implementation {
         id: &'a str,
     ) -> Answer<'a, Result<Vec<LinearComment>, Failure>> {
         Box::pin(async move {
-            Ok(super::reads::issue(shared, Some(linear_id(account)), id)
-                .await?
-                .comments)
+            let (row, found) = super::reads::resolve(shared, Some(linear_id(account)), id).await?;
+            Ok(super::reads::detail(shared, &row, &found).comments)
         })
     }
     /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.
@@ -166,9 +199,7 @@ impl TrackerAccounts for Implementation {
         body: &'a str,
     ) -> Answer<'a, Result<String, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon
-                .comment(shared, &linear_id(account).to_string(), id, body)
-                .await
+            super::port::Daemon::comment(shared, &linear_id(account).to_string(), id, body).await
         })
     }
     /// Creates `new` through `account` in `shared`; returns the issue or a typed refusal.
@@ -179,9 +210,7 @@ impl TrackerAccounts for Implementation {
         new: &'a NewIssue,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon
-                .create(shared, &linear_id(account).to_string(), new)
-                .await
+            super::port::Daemon::create(shared, &linear_id(account).to_string(), new).await
         })
     }
     /// Applies `change` to `id` through `account` in `shared`; returns the issue or a typed refusal.
@@ -193,9 +222,7 @@ impl TrackerAccounts for Implementation {
         change: &'a Change,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move {
-            super::port::Daemon
-                .update(shared, &linear_id(account).to_string(), id, change)
-                .await
+            super::port::Daemon::update(shared, &linear_id(account).to_string(), id, change).await
         })
     }
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
@@ -263,11 +290,60 @@ fn merged(response: Response) -> Result<Merged, Failure> {
         Response::Integrations(IntegrationsResponse::LinearIssues { issues, narrowed }) => {
             Ok(Merged {
                 rows: issues,
+                control_rows: Vec::new(),
                 notices: narrowed,
             })
         }
         _ => Err(Failure::Unsupported),
     }
+}
+
+/// Reads raw control rows for `filter` and optional `query` from `shared`, honoring `refresh`.
+///
+/// # Errors
+/// Returns the implementation's typed read failure.
+async fn control_list(
+    shared: &Arc<Shared>,
+    filter: &IssueFilter,
+    query: Option<&str>,
+    refresh: bool,
+) -> Result<Merged, Failure> {
+    let mut rows = Vec::new();
+    let accounts = filter.account.map_or_else(
+        || super::port::Daemon::accounts(shared),
+        |id| vec![linear_id(id).to_string()],
+    );
+    for id in accounts {
+        rows.extend(
+            super::port::Daemon::issues(shared, &id, query, filter.container.as_deref(), refresh)
+                .await
+                .map_err(|problem| control_failure(problem, &id))?,
+        );
+    }
+    Ok(Merged {
+        rows: Vec::new(),
+        control_rows: rows,
+        notices: Vec::new(),
+    })
+}
+
+/// Preserves the control read `problem` for local account `id` at the seam boundary.
+fn control_failure(problem: Trouble, id: &str) -> Failure {
+    use super::problem::Problem;
+    let problem = match problem {
+        Trouble::NotConnected => Problem::NotConnected,
+        Trouble::NotFound => Problem::NotFound,
+        Trouble::PermissionDenied => Problem::PermissionDenied,
+        Trouble::Network => Problem::Unreachable,
+        Trouble::InvalidRequest => Problem::Invalid,
+        Trouble::RateLimited { retry_after_s } => Problem::RateLimited {
+            reset_at_ms: retry_after_s
+                .and_then(|seconds| i64::try_from(seconds).ok())
+                .and_then(|seconds| super::now_ms().checked_add(seconds.saturating_mul(1000))),
+        },
+    };
+    id.parse()
+        .map_or(Failure::Internal, |account| problem.failure(account, ""))
 }
 
 #[cfg(test)]

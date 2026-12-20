@@ -44,7 +44,7 @@ fn connect(shared: &Shared, accounts: Vec<Account>) -> Arc<Double> {
         .policy
         .workspace
         .linear
-        .connect(Arc::clone(&double) as Arc<dyn super::linear::Backend>);
+        .connect(Arc::clone(&double) as Arc<dyn crate::integrations::tracker::TrackerAccounts>);
     double
 }
 
@@ -449,4 +449,49 @@ async fn the_gate_check_gives_the_permission_paths_verdict() {
     .await
     .unwrap();
     assert_eq!(unheld["allowed"], false);
+}
+
+/// Refuses a terminal state in one account when another account reuses its id for an open state.
+#[tokio::test]
+async fn tracker_state_classification_stays_with_its_account() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let first = Double::account("acme", "eng", &["ENG-1"]);
+    let states = first
+        .metadata
+        .states
+        .into_iter()
+        .map(|state| {
+            if state.id == "eng-todo" {
+                super::linear::WorkflowState {
+                    kind: Some("completed".to_owned()),
+                    ..state
+                }
+            } else {
+                state
+            }
+        })
+        .collect();
+    let first = Account {
+        metadata: super::linear::Metadata {
+            states,
+            ..first.metadata
+        },
+        ..first
+    };
+    let double = connect(
+        &fixture.shared,
+        vec![first, Double::account("bolt", "eng", &["ENG-2"])],
+    );
+    let metadata = run(&fixture.shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        json!({"accountId":"acme", "issueId":"ENG-1", "stateId":"eng-todo"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "refused");
+    assert!(double.writes.lock().unwrap().is_empty());
 }

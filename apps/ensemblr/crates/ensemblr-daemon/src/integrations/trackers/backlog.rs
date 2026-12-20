@@ -12,7 +12,7 @@ use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
 use super::github::{known_repo, repo_from_issue_url};
 use super::store::{self, GithubRow, SourceRow};
-use crate::integrations::{feed, linear};
+use crate::integrations::{feed, tracker::TrackerRegistry};
 use crate::settings;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -124,15 +124,17 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let started = started(shared);
     let mut issues = HashMap::new();
     let github = rows.into_iter().map(github_issue);
-    let linear = linear::backlog(shared).into_iter().filter_map(|mut issue| {
-        let container = issue.container.as_ref()?;
-        let team = TeamRef {
-            id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
-            key: container.key.clone(),
-        };
-        issue.takers = taken_by(&scopes, &team);
-        (!issue.takers.is_empty()).then_some(issue)
-    });
+    let linear = TrackerRegistry::backlog(shared)
+        .into_iter()
+        .filter_map(|mut issue| {
+            let container = issue.container.as_ref()?;
+            let team = TeamRef {
+                id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
+                key: container.key.clone(),
+            };
+            issue.takers = taken_by(&scopes, &team);
+            (!issue.takers.is_empty()).then_some(issue)
+        });
     for issue in github.chain(linear) {
         if dismissed.contains(&store::dismissal(&issue.key)) || started.contains(&issue.key) {
             continue;
@@ -298,7 +300,9 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
             }
         })
         .collect();
-    all.extend(linear::freshness(shared));
+    for implementation in TrackerRegistry::implementations() {
+        all.extend(implementation.freshness(shared));
+    }
     all
 }
 
@@ -341,7 +345,7 @@ pub(crate) fn ambiguous(
 
 /// Says `linear_team_key_ambiguous` once per Project and key this run.
 pub(crate) fn say_ambiguous(shared: &Shared) {
-    let issues = linear::backlog(shared);
+    let issues = TrackerRegistry::backlog(shared);
     if issues.is_empty() {
         return;
     }

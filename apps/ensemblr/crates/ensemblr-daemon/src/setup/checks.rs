@@ -176,7 +176,11 @@ async fn offer(config: &Config) -> Offer {
 
 /// A Linear account is connected (phase 14): a warning, never a block.
 fn linear(shared: &Shared) -> Outcome {
-    let state = crate::integrations::linear::check(shared);
+    let state = crate::integrations::tracker::TrackerRegistry::implementations()[0]
+        .check(shared)
+        .into_iter()
+        .next()
+        .map_or(CheckState::Passed, CheckState::Warning);
     let fixes = match state {
         CheckState::Passed => Vec::new(),
         _ => vec![Fix::OpenPane {

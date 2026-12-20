@@ -13,7 +13,7 @@ use ensemblr_protocol::{
     WorkOnIssue,
 };
 
-use super::{accounts, port};
+use super::accounts;
 use crate::control::ops::workspace::linear::{Backend, IssueLookupFailure, Trouble, lookup_issue};
 use crate::shared::Shared;
 use crate::{control, settings, workspaces};
@@ -74,7 +74,7 @@ async fn resolve(
             field: "identifier".to_owned(),
         });
     }
-    let backend = port::Daemon;
+    let backend = Backend(Arc::new(crate::integrations::tracker::TrackerRegistry));
     let accounts = account.map_or_else(|| backend.accounts(shared), |id| vec![id.to_string()]);
     let (account, found) = lookup_issue(shared, &backend, accounts, identifier)
         .await

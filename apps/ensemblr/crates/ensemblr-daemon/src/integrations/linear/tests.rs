@@ -439,7 +439,6 @@ async fn cached_duplicates_do_not_refuse_a_unique_live_issue() {
 /// The agent's Window list excludes cache entries obtained only through search.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agent_window_excludes_search_only_rows() {
-    use crate::control::ops::workspace::linear::Backend as _;
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
@@ -456,8 +455,7 @@ async fn the_agent_window_excludes_search_only_rows() {
         .await
         .unwrap();
 
-    let listed = super::port::Daemon
-        .issues(shared, &account.to_string(), None, None, false)
+    let listed = super::port::Daemon::issues(shared, &account.to_string(), None, None, false)
         .await
         .unwrap();
     assert!(listed.iter().any(|issue| issue.identifier == "ENG-1"));

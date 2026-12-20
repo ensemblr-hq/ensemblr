@@ -3,7 +3,7 @@
 //! (`gh issue list`, through phase 10's gh semaphore; issues turned off is
 //! no issues and no failure; `origin`'s repository, or with
 //! `show_upstream_issues` the default or `upstream` one) and every
-//! connected Linear account's unstarted issues (`linear::backlog`), each
+//! connected Tracker account's cached unstarted issues, each
 //! with its takers from the Projects' `[linear] teams`, less this
 //! Machine's dismissals and the issues a live Workspace was created from.
 //!
@@ -222,7 +222,14 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
         }
     }
     let github = async { while runs.join_next().await.is_some() {} };
-    let ((), _linear) = tokio::join!(github, super::linear::refresh(shared, force));
+    let ((), _linear) = tokio::join!(
+        github,
+        super::tracker::TrackerRegistry::implementations()[0].refresh(
+            shared,
+            ensemblr_protocol::LinearScope::Unstarted,
+            force
+        )
+    );
     changed(shared);
     lock(&shared.integrations.trackers.current)
         .freshness

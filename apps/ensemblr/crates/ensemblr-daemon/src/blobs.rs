@@ -27,7 +27,7 @@ use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_protocol::settings::SettingsResponse;
 use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
-    BlockReason, Failure, IntegrationsResponse, Media, MediaProblem, Response, ReviewFailure,
+    BlockReason, Failure, Media, MediaProblem, Response, ReviewFailure,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -137,12 +137,11 @@ async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failu
             _ => Err(refuse(BlobFailure::NotFound)),
         },
         BlobPlace::LinearAsset { account, url } => {
-            match crate::integrations::linear::assets::fetch(shared, account, &url).await? {
-                Response::Integrations(IntegrationsResponse::AssetFile { path }) => {
-                    Ok(Source::File(path))
-                }
-                _ => Err(refuse(BlobFailure::NotFound)),
-            }
+            let account = ensemblr_core::integrations::TrackerAccountRef::Linear(account);
+            crate::integrations::tracker::TrackerRegistry::account(account)
+                .asset(shared, account, &url)
+                .await
+                .map(Source::File)
         }
         BlobPlace::OpenInIcon { target } => open_in::icon_of(shared, &target)
             .await

@@ -1,8 +1,7 @@
 //! Linear (rows 44–49 and 59), behind a port whose rules are Ensemblr's
 //! whatever answers behind it (Ensemblr 0.2's "Talking to Linear"). The
-//! daemon's backend is phase 14's (`integrations::linear::port`), the
-//! tests' a double; with no account connected every op says Linear isn't
-//! connected.
+//! daemon uses the Tracker account registry and the tests supply the same
+//! account contract through an in-memory implementation.
 //!
 //! Every op answers `ok: true` with a `status` (`ok`, `not-connected`,
 //! `not-found`, `refused`, `failed`) and a `message` naming what to do, so
@@ -19,7 +18,6 @@
 //!   nothing in a refused call is applied.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
@@ -30,7 +28,6 @@ use ensemblr_control::args::workspace::{
 use ensemblr_control::fit::MAX_AGENT_PAYLOAD_CHARS;
 use ensemblr_control::{Origin, Tree};
 use ensemblr_core::workspace::{Source, Tracker};
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::board::fit_list;
@@ -60,195 +57,26 @@ const OPEN_TYPES: [&str; 3] = ["backlog", "triage", "unstarted"];
 /// The workflow types an agent may never move an issue to.
 const TERMINAL_TYPES: [&str; 2] = ["completed", "canceled"];
 
-/// An issue, as an op shows it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Issue {
-    pub(crate) id: String,
-    pub(crate) identifier: String,
-    pub(crate) title: String,
-    pub(crate) team_id: String,
-    /// The team key for matching a Project's `[linear] teams`.
-    #[serde(skip)]
-    pub(crate) team_key: String,
-    pub(crate) state_id: String,
-    pub(crate) state: Option<String>,
-    pub(crate) assignee_id: Option<String>,
-    pub(crate) priority: u8,
-    pub(crate) url: Option<String>,
-    pub(crate) account_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) cycle: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) comments: Vec<IssueComment>,
-}
-
-/// A comment on an issue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct IssueComment {
-    pub(crate) id: String,
-    pub(crate) body: String,
-    pub(crate) author: Option<String>,
-    pub(crate) created_at: String,
-}
-
-/// A workflow state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkflowState {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    /// Linear's workflow type (`backlog`, `unstarted`, `started`,
-    /// `completed`, `canceled`, `triage`); `None` when the row carries none.
-    #[serde(rename = "type")]
-    pub(crate) kind: Option<String>,
-    pub(crate) team_id: String,
-}
-
-/// A team, a user, a project or a label.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Named {
-    pub(crate) id: String,
-    pub(crate) name: String,
-}
-
-/// One account's tables.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Metadata {
-    pub(crate) states: Vec<WorkflowState>,
-    pub(crate) teams: Vec<Named>,
-    pub(crate) users: Vec<Named>,
-    pub(crate) projects: Vec<Named>,
-    pub(crate) labels: Vec<Named>,
-    /// The user the account is authorized as.
-    pub(crate) viewer: Option<String>,
-    /// Whether a table stops at its page with more left in Linear.
-    pub(crate) truncated: bool,
-}
-
-/// A new issue.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NewIssue {
-    pub(crate) team_id: String,
-    pub(crate) title: String,
-    pub(crate) description: Option<String>,
-    pub(crate) state_id: Option<String>,
-    pub(crate) assignee_id: Option<String>,
-    pub(crate) priority: Option<u8>,
-    pub(crate) label_ids: Vec<String>,
-    pub(crate) project_id: Option<String>,
-}
-
-/// What an update changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Change {
-    pub(crate) state_id: Option<String>,
-    pub(crate) assignee_id: Option<String>,
-    pub(crate) priority: Option<u8>,
-    pub(crate) title: Option<String>,
-    pub(crate) description: Option<String>,
-}
-
-/// Why the backend couldn't answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Trouble {
-    /// The account isn't connected, or must be authorized again.
-    NotConnected,
-    /// What was named isn't there.
-    NotFound,
-    /// Linear refused the account the call.
-    PermissionDenied,
-    /// Linear limits the rate; when to come back, if it said.
-    RateLimited { retry_after_s: Option<u64> },
-    /// Linear couldn't be reached.
-    Network,
-    /// Linear refused the call's ids or values.
-    InvalidRequest,
-}
+mod model;
+pub(crate) use model::*;
 
 /// What the backend's answer becomes.
 pub(crate) type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Trouble>> + Send + 'a>>;
 
-/// What answers behind the port: phase 14's in the daemon
-/// (`integrations::linear::port`), a double in the tests.
-pub(crate) trait Backend: Send + Sync + fmt::Debug {
-    /// The accounts connected, by id; none when Linear isn't.
-    fn accounts(&self, shared: &Shared) -> Vec<String>;
-    /// The account connected for Linear organization `organization`, when
-    /// the backend can tell; `None` asks every account.
-    fn account_for(&self, shared: &Shared, organization: &str) -> Option<String> {
-        let _ = (shared, organization);
-        None
-    }
-    /// `account`'s issues matching `query` in `team`, without
-    /// descriptions; `refresh` reads Linear again rather than the cache.
-    fn issues<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        query: Option<&'a str>,
-        team: Option<&'a str>,
-        refresh: bool,
-    ) -> Answer<'a, Vec<Issue>>;
-    /// One of `account`'s issues by id or key, with its description and
-    /// comments; `None` when it has none such.
-    fn issue<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-    ) -> Answer<'a, Option<Issue>>;
-    /// One issue's list fields by id or key in `account`, or no match.
-    fn lookup<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-    ) -> Answer<'a, Option<Issue>> {
-        self.issue(shared, account, issue)
-    }
-    /// `account`'s tables.
-    fn metadata<'a>(&'a self, shared: &'a Arc<Shared>, account: &'a str) -> Answer<'a, Metadata>;
-    /// Comments on `issue`: the comment's id.
-    fn comment<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        body: &'a str,
-    ) -> Answer<'a, String>;
-    /// Files `new`.
-    fn create<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        new: &'a NewIssue,
-    ) -> Answer<'a, Issue>;
-    /// Changes `issue`.
-    fn update<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        change: &'a Change,
-    ) -> Answer<'a, Issue>;
-}
-
+mod adapter;
+pub(crate) use adapter::Backend;
 /// The port: the backend and what the rules remember.
 #[derive(Debug)]
 pub(crate) struct Port {
-    backend: Mutex<Arc<dyn Backend>>,
+    backend: Mutex<Arc<dyn crate::integrations::tracker::TrackerAccounts>>,
     cache: Mutex<Cache>,
 }
 
 impl Default for Port {
+    /// Builds a registry-backed control port with an empty caller cache.
     fn default() -> Self {
         Self {
-            backend: Mutex::new(Arc::new(crate::integrations::linear::port::Daemon)),
+            backend: Mutex::new(Arc::new(crate::integrations::tracker::TrackerRegistry)),
             cache: Mutex::default(),
         }
     }
@@ -262,18 +90,19 @@ struct Cache {
     /// one (ADR 0111 refuses to guess between them).
     teams: HashMap<String, BTreeSet<String>>,
     /// Each state seen, by id.
-    states: HashMap<String, WorkflowState>,
+    states: HashMap<(String, String), WorkflowState>,
 }
 
 impl Port {
     /// Puts `backend` behind the port (phase 14; the tests' double).
     #[cfg(test)]
-    pub(crate) fn connect(&self, backend: Arc<dyn Backend>) {
+    pub(crate) fn connect(&self, backend: Arc<dyn crate::integrations::tracker::TrackerAccounts>) {
         *lock(&self.backend) = backend;
     }
 
-    fn backend(&self) -> Arc<dyn Backend> {
-        Arc::clone(&lock(&self.backend))
+    /// Returns the current account seam as a control adapter.
+    fn backend(&self) -> Arc<Backend> {
+        Arc::new(Backend(Arc::clone(&lock(&self.backend))))
     }
 
     fn seen_teams(&self, account: &str, teams: impl IntoIterator<Item = String>) {
@@ -291,7 +120,9 @@ impl Port {
         self.seen_teams(account, metadata.teams.iter().map(|team| team.id.clone()));
         let mut cache = lock(&self.cache);
         for state in &metadata.states {
-            cache.states.insert(state.id.clone(), state.clone());
+            cache
+                .states
+                .insert((account.to_owned(), state.id.clone()), state.clone());
         }
     }
 }
@@ -365,11 +196,7 @@ fn caller(origin: &Origin) -> String {
 }
 
 /// The accounts a call reaches: the one it names, or all of them.
-fn accounts(
-    shared: &Shared,
-    backend: &dyn Backend,
-    named: Option<&str>,
-) -> Result<Vec<String>, Value> {
+fn accounts(shared: &Shared, backend: &Backend, named: Option<&str>) -> Result<Vec<String>, Value> {
     let connected = backend.accounts(shared);
     if connected.is_empty() {
         return Err(not_connected());
@@ -401,7 +228,7 @@ pub(crate) enum IssueLookupFailure {
 /// Returns its sole account and issue, or the reason no answer can be chosen.
 pub(crate) async fn lookup_issue(
     shared: &Arc<Shared>,
-    backend: &dyn Backend,
+    backend: &Backend,
     accounts: Vec<String>,
     issue: &str,
 ) -> Result<(String, Issue), IssueLookupFailure> {
@@ -429,7 +256,7 @@ pub(crate) async fn lookup_issue(
 /// `backend`. Returns the account and issue, or a reply for `origin`.
 async fn find_issue(
     shared: &Arc<Shared>,
-    backend: &dyn Backend,
+    backend: &Backend,
     named: Option<&str>,
     issue: &str,
     origin: &Origin,
@@ -469,7 +296,7 @@ pub(super) async fn list_issues(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let accounts = match accounts(shared, &*backend, args.account_id.as_deref()) {
+    let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
     };
@@ -526,14 +353,14 @@ pub(super) async fn get_issue(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let reachable = match accounts(shared, &*backend, args.account_id.as_deref()) {
+    let reachable = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(reachable) => reachable,
         Err(answer) => return answer,
     };
     let (account, issue_id) = if let [account] = reachable.as_slice() {
         (account.clone(), args.issue_id.clone())
     } else {
-        match lookup_issue(shared, &*backend, reachable, &args.issue_id).await {
+        match lookup_issue(shared, &backend, reachable, &args.issue_id).await {
             Ok((account, found)) => (account, found.id),
             Err(why) => return lookup_refusal(why, &args.issue_id, origin),
         }
@@ -581,7 +408,7 @@ pub(super) async fn get_metadata(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let accounts = match accounts(shared, &*backend, args.account_id.as_deref()) {
+    let accounts = match accounts(shared, &backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
     };
@@ -659,7 +486,7 @@ pub(super) async fn create_comment(
     let backend = port(shared).backend();
     let (account, issue) = match find_issue(
         shared,
-        &*backend,
+        &backend,
         args.account_id.as_deref(),
         &args.issue_id,
         origin,
@@ -696,12 +523,10 @@ pub(super) async fn create_issue(
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
     let metadata = origin.spelling.tool("linear_get_metadata");
-    let (listed, team_accounts, state) = {
+    let (listed, team_accounts) = {
         let cache = lock(&port.cache);
         (
             cache.listed.contains(&caller(origin)),
-            // An account signed out since the team was seen isn't one to
-            // choose between.
             cache
                 .teams
                 .get(&args.team_id)
@@ -712,9 +537,6 @@ pub(super) async fn create_issue(
                         .collect::<BTreeSet<_>>()
                 })
                 .filter(|accounts| !accounts.is_empty()),
-            args.state_id
-                .as_ref()
-                .map(|state| cache.states.get(state).cloned()),
         )
     };
     if !listed {
@@ -749,6 +571,12 @@ pub(super) async fn create_issue(
             ));
         }
     };
+    let state = args.state_id.as_ref().map(|state| {
+        lock(&port.cache)
+            .states
+            .get(&(account.clone(), state.clone()))
+            .cloned()
+    });
     match state {
         Some(Some(state))
             if state.team_id == args.team_id
@@ -796,7 +624,7 @@ pub(super) async fn update_issue(
     let backend = port.backend();
     let (account, issue) = match find_issue(
         shared,
-        &*backend,
+        &backend,
         args.account_id.as_deref(),
         &args.issue_id,
         origin,
@@ -808,7 +636,7 @@ pub(super) async fn update_issue(
     };
     if let Some(state) = &args.state_id
         && let Some(refusal) =
-            state_refusal(shared, port, &*backend, &account, &issue, state, origin).await
+            state_refusal(shared, port, &backend, &account, &issue, state, origin).await
     {
         return refusal;
     }
@@ -833,23 +661,32 @@ pub(super) async fn update_issue(
 async fn state_refusal(
     shared: &Arc<Shared>,
     port: &Port,
-    backend: &dyn Backend,
+    backend: &Backend,
     account: &str,
     issue: &Issue,
     state: &str,
     origin: &Origin,
 ) -> Option<Value> {
-    let cached = || lock(&port.cache).states.get(state).cloned();
+    let cached = || {
+        lock(&port.cache)
+            .states
+            .get(&(account.to_owned(), state.to_owned()))
+            .cloned()
+    };
     let mut known = cached();
     if known.is_none() {
-        // Not seen yet: read the account's states once.
         if let Ok(metadata) = backend.metadata(shared, account).await {
             port.seen_metadata(account, &metadata);
         }
         known = cached();
     }
     let metadata = origin.spelling.tool("linear_get_metadata");
-    let Some(known) = known.filter(|known| known.kind.is_some()) else {
+    let Some(known) = known.filter(|known| {
+        known.team_id == issue.team_id
+            && known.kind.as_deref().is_some_and(|kind| {
+                OPEN_TYPES.contains(&kind) || TERMINAL_TYPES.contains(&kind) || kind == "started"
+            })
+    }) else {
         return Some(answer(
             "refused",
             format!(

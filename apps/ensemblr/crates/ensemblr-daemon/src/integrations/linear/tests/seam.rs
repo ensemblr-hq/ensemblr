@@ -8,8 +8,7 @@ use ensemblr_linear::fake::Failure as FakeFailure;
 use ensemblr_protocol::{LinearScope, TrackerSource};
 
 use super::*;
-use crate::control::ops::workspace::linear as guarded;
-use crate::integrations::tracker::{IssueFilter, TrackerAccounts, TrackerRegistry};
+use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts, TrackerRegistry};
 
 /// Returns the implementations that exercise this shared account contract.
 fn implementations() -> Vec<&'static dyn TrackerAccounts> {
@@ -30,7 +29,9 @@ async fn accounts_contract(implementation: &dyn TrackerAccounts) {
     sign_in(shared, &fake, "org-b").await;
     assert_eq!(implementation.accounts(shared).len(), 2);
     assert!(matches!(
-        implementation.issue(shared, None, "ENG-1").await,
+        implementation
+            .issue(shared, None, "ENG-1", ReadDepth::Detail)
+            .await,
         Err(Failure::Integrations(
             IntegrationsFailure::LinearAmbiguousAccount { .. }
         ))
@@ -180,7 +181,7 @@ async fn writes_contract(implementation: &'static dyn TrackerAccounts) {
         .policy
         .workspace
         .linear
-        .connect(Arc::new(SeamWrites { implementation }));
+        .connect(Arc::new(implementation));
     let origin = fixture.root(SessionModes::OFF);
     let new = json!({"teamId":"team-a", "title":"A new thing", "stateId":"team-a-backlog"});
     assert_eq!(
@@ -292,92 +293,42 @@ async fn the_registry_routes_each_linked_issue_to_its_closer() {
     }
 }
 
-/// Installs the supplied seam's create and update beneath the existing caller guards.
-#[derive(Debug)]
-struct SeamWrites {
-    implementation: &'static dyn TrackerAccounts,
-}
-
-impl crate::control::ops::workspace::linear::Backend for SeamWrites {
-    /// Lists connected accounts from `shared`; returns their legacy ids.
-    fn accounts(&self, shared: &Shared) -> Vec<String> {
-        super::super::port::Daemon.accounts(shared)
-    }
-
-    /// Lists `account`'s `query` matches in `team` using `shared` and `refresh`; returns rows or trouble.
-    fn issues<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        query: Option<&'a str>,
-        team: Option<&'a str>,
-        refresh: bool,
-    ) -> guarded::Answer<'a, Vec<guarded::Issue>> {
-        super::super::port::Daemon.issues(shared, account, query, team, refresh)
-    }
-
-    /// Reads `issue` for `account` through `shared`; returns its detail or trouble.
-    fn issue<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-    ) -> guarded::Answer<'a, Option<guarded::Issue>> {
-        super::super::port::Daemon.issue(shared, account, issue)
-    }
-
-    /// Reads `account`'s tables through `shared`; returns metadata or trouble.
-    fn metadata<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-    ) -> guarded::Answer<'a, guarded::Metadata> {
-        super::super::port::Daemon.metadata(shared, account)
-    }
-
-    /// Posts `body` to `issue` as `account` using `shared`; returns its comment id or trouble.
-    fn comment<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        body: &'a str,
-    ) -> guarded::Answer<'a, String> {
-        super::super::port::Daemon.comment(shared, account, issue, body)
-    }
-
-    /// Creates `new` as `account` using `shared` and the supplied seam; returns its row or trouble.
-    fn create<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        new: &'a guarded::NewIssue,
-    ) -> guarded::Answer<'a, guarded::Issue> {
-        Box::pin(async move {
-            let id = account
-                .parse()
-                .map_err(|_| guarded::Trouble::NotConnected)?;
-            self.implementation
-                .create(shared, TrackerAccountRef::Linear(id), new)
-                .await
-        })
-    }
-
-    /// Updates `issue` with `change` as `account` using `shared` and the supplied seam; returns its row or trouble.
-    fn update<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        change: &'a guarded::Change,
-    ) -> guarded::Answer<'a, guarded::Issue> {
-        Box::pin(async move {
-            let id = account
-                .parse()
-                .map_err(|_| guarded::Trouble::NotConnected)?;
-            self.implementation
-                .update(shared, TrackerAccountRef::Linear(id), issue, change)
-                .await
-        })
+/// Preserves raw workflow ids and upstream metadata truncation through each implementation's read seam.
+#[tokio::test(flavor = "multi_thread")]
+async fn control_reads_keep_workflow_ids_and_metadata_truncation() {
+    for implementation in implementations() {
+        let (fake, fixture) = world().await;
+        let shared = &fixture.shared;
+        let account = sign_in(shared, &fake, "org-a").await;
+        let account = TrackerAccountRef::Linear(account);
+        let detail = implementation
+            .issue(shared, Some(account), "ENG-1", ReadDepth::Detail)
+            .await
+            .unwrap();
+        assert_eq!(detail.control.state_id, "team-a-todo");
+        assert!(detail.wire.is_some());
+        fake.more_labels("org-a");
+        let metadata = implementation
+            .metadata(shared, account, true)
+            .await
+            .unwrap();
+        assert!(metadata.control.truncated);
+        assert!(metadata.wire.is_some());
+        let filter = IssueFilter {
+            account: Some(account),
+            control: true,
+            ..IssueFilter::default()
+        };
+        let listed = implementation
+            .issues(shared, &filter, Some(true), true)
+            .await
+            .unwrap();
+        assert_eq!(listed.control_rows.len(), 2);
+        assert!(
+            listed
+                .control_rows
+                .iter()
+                .any(|issue| issue.id == "a-1" && issue.state_id == "team-a-todo")
+        );
     }
 }

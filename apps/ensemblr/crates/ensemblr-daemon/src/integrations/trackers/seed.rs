@@ -17,7 +17,7 @@ use ensemblr_protocol::{
 };
 
 use crate::attachments;
-use crate::integrations::linear;
+use crate::integrations::tracker::TrackerRegistry;
 use crate::shared::Shared;
 
 /// What a Linear issue makes of a new Workspace.
@@ -37,7 +37,7 @@ pub(crate) struct LinkedSource {
 /// # Errors
 ///
 /// `integrations` `issue_not_taken` when the teams don't take its team;
-/// what `linear::issue_source` fails with.
+/// the registry's account or issue lookup failure.
 pub(crate) async fn linear_source(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -45,7 +45,7 @@ pub(crate) async fn linear_source(
     account: LinearAccountId,
     issue: &LinearIssueId,
 ) -> Result<LinkedSource, Failure> {
-    let found = linear::issue_source(shared, account, issue).await?;
+    let found = TrackerRegistry::source(shared, account, issue).await?;
     let takes = teams.is_none_or(|teams| teams.is_empty() || team_claims(teams, &found.team));
     if !takes {
         return Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken {
@@ -113,12 +113,7 @@ pub(super) async fn seed(
 /// attaches, its chip named `ENG-1` or `#42`; `None` for an issue elsewhere,
 /// which has no chip of its own.
 fn link(tracker: &Tracker, url: &str) -> Option<Attachment> {
-    let (kind, name) = match tracker {
-        Tracker::Linear(linked) => (AttachmentKind::LinearIssue, linked.identifier.clone()),
-        Tracker::Github { number } => (AttachmentKind::GithubIssue, format!("#{number}")),
-        Tracker::Gitlab { iid } => (AttachmentKind::GitlabIssue, format!("#{iid}")),
-        Tracker::Other => return None,
-    };
+    let (kind, name) = TrackerRegistry::link(tracker)?;
     Some(Attachment {
         kind,
         name,

@@ -252,7 +252,7 @@ pub(super) async fn fetch_detail(
 
 /// The one account `issue` (an id or an identifier) is in, and it: the
 /// account named, or every reachable account. Multiple matches are refused.
-async fn resolve(
+pub(super) async fn resolve(
     shared: &Arc<Shared>,
     named: Option<LinearAccountId>,
     issue: &str,
@@ -316,6 +316,7 @@ async fn resolve(
 }
 
 /// `LinearIssue`.
+#[cfg(test)]
 pub(super) async fn issue(
     shared: &Arc<Shared>,
     account: Option<LinearAccountId>,

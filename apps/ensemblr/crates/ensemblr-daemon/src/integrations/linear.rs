@@ -4,7 +4,7 @@
 //! `linear_issues`, synced by scope when something asks (ADR 0108). Reads
 //! merge every account and narrow on failures; a write goes to exactly
 //! one account and an ambiguous one is refused. B also brings the control
-//! port's real backend (`control::ops::workspace::linear`'s `Backend`, its
+//! port's account implementation (the Tracker account seam, its
 //! rules unchanged), the close-out's `LinkedIssueCloser`, the linked-issue
 //! directive in the per-turn preamble, and the images.
 //!
@@ -35,6 +35,32 @@ mod relay;
 mod script;
 mod sign_in;
 mod sync;
+/// Encodes `detail` as the unchanged protocol reply.
+///
+/// # Errors
+/// Returns `Internal` if a provider omitted its wire detail.
+fn detail_response(detail: super::tracker::IssueDetail) -> Result<Response, Failure> {
+    detail
+        .wire
+        .map(|detail| {
+            Response::Integrations(IntegrationsResponse::LinearIssue {
+                detail: Box::new(detail),
+            })
+        })
+        .ok_or(Failure::Internal)
+}
+
+/// Encodes `metadata` as the unchanged protocol reply.
+///
+/// # Errors
+/// Returns `Internal` if a provider omitted its wire metadata.
+fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response, Failure> {
+    metadata
+        .wire
+        .map(|metadata| Response::Integrations(IntegrationsResponse::LinearMetadata { metadata }))
+        .ok_or(Failure::Internal)
+}
+
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -151,6 +177,7 @@ pub(super) async fn handle(
                 &super::tracker::IssueFilter {
                     account: account.map(TrackerAccountRef::Linear),
                     container: team.map(|team| team.to_string()),
+                    control: false,
                     scope: if started {
                         LinearScope::Started
                     } else {
@@ -161,19 +188,18 @@ pub(super) async fn handle(
             .await
             .map(list_response),
         R::LinearIssue { account, issue } => Implementation
-            .issue(shared, account.map(TrackerAccountRef::Linear), &issue)
+            .issue(
+                shared,
+                account.map(TrackerAccountRef::Linear),
+                &issue,
+                super::tracker::ReadDepth::Detail,
+            )
             .await
-            .map(|detail| {
-                Response::Integrations(IntegrationsResponse::LinearIssue {
-                    detail: Box::new(detail),
-                })
-            }),
+            .and_then(detail_response),
         R::LinearMetadata { account, force } => Implementation
             .metadata(shared, TrackerAccountRef::Linear(account), force)
             .await
-            .map(|metadata| {
-                Response::Integrations(IntegrationsResponse::LinearMetadata { metadata })
-            }),
+            .and_then(metadata_response),
         R::LinearUpdateIssue {
             account,
             issue,
@@ -293,6 +319,7 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
 
 /// Refreshes each connected account's Unstarted scope and returns its
 /// freshness. `force` requests a full sync even if that scope is fresh.
+#[cfg(test)]
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
     Implementation
         .refresh(shared, LinearScope::Unstarted, force)
