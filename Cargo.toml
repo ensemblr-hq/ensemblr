@@ -39,6 +39,7 @@ ensemblr-fleet = { path = "apps/ensemblr/crates/ensemblr-fleet" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
 ensemblr-lang = { path = "crates/ensemblr-lang" }
+ensemblr-kaneo = { path = "apps/ensemblr/crates/ensemblr-kaneo" }
 ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-media = { path = "crates/ensemblr-media" }
@@ -85,6 +86,8 @@ tokio-tungstenite = { version = "0.29.0", default-features = false, features = [
 # Only to install ring as the process's crypto provider, so the push socket's
 # TLS never looks for aws-lc-rs, which needs a C toolchain the AppImage build
 # doesn't want. The version `ureq` already pulls in.
+log = "0.4.33"
+rustls-native-certs = "0.8.5"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 # The Sync server's config file. Already in the tree.
 toml = { version = "1.1.7", default-features = false, features = ["parse", "serde", "std"] }

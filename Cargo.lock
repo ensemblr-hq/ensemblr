@@ -2914,6 +2914,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-kaneo"
+version = "0.3.3"
+dependencies = [
+ "axum",
+ "ensemblr-oauth",
+ "form_urlencoded",
+ "log",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "ensemblr-lang"
 version = "0.3.3"
 dependencies = [

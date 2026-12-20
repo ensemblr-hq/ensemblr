@@ -1,0 +1,417 @@
+//! In-process REST test server, with controllable failures and clock.
+mod rest;
+
+use crate::{Endpoints, model::Organization, spec::REQUIRED};
+use axum::{
+    Router,
+    body::to_bytes,
+    extract::{Request, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+/// Injected server failure.
+#[derive(Debug, Clone, Copy)]
+pub enum Failure {
+    Unauthorized,
+    Unreachable,
+    RateLimited,
+}
+#[derive(Debug, Default)]
+struct Data {
+    organizations: Vec<Organization>,
+    resources: HashMap<String, Value>,
+    requests: Vec<String>,
+    failure: Option<Failure>,
+    dropped: Vec<String>,
+    now: u64,
+    last: u64,
+    count: u32,
+    expired: bool,
+    clients: HashMap<String, Vec<String>>,
+    codes: HashMap<String, (String, String, String)>,
+}
+/// A live fake with isolated mutable fixture state.
+#[derive(Debug)]
+pub struct FakeKaneo {
+    pub endpoints: Endpoints,
+    data: Arc<Mutex<Data>>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for FakeKaneo {
+    /// Stops the listener when its fixture is dropped.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+impl FakeKaneo {
+    /// Starts a loopback listener in the current runtime.
+    /// # Errors
+    /// Returns an I/O error if the listener cannot bind.
+    pub async fn start() -> std::io::Result<Self> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let endpoints = Endpoints::local(&format!("http://{}", listener.local_addr()?))
+            .map_err(std::io::Error::other)?;
+        let data = Arc::new(Mutex::new(Data::default()));
+        let router = Router::new().fallback(serve).with_state(Arc::clone(&data));
+        let task = tokio::spawn(async move {
+            let _result = axum::serve(listener, router).await;
+        });
+        Ok(Self {
+            endpoints,
+            data,
+            task,
+        })
+    }
+    /// Adds an organization returned by the workspace list.
+    pub fn seed(&self, organization: Organization) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .organizations
+            .push(organization);
+    }
+    /// Selects the signed-in user response.
+    pub fn sign_in_to(&self, user: Value) {
+        self.set("/user/me", user);
+    }
+    /// Seeds a REST response at a relative API path.
+    pub fn set(&self, path: &str, value: Value) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .resources
+            .insert(path.into(), value);
+    }
+    /// Reads safe request method/path records, never bearer headers or bodies.
+    #[must_use]
+    pub fn requests(&self) -> Vec<String> {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .requests
+            .clone()
+    }
+    /// Installs a typed server failure.
+    pub fn fail(&self, failure: Failure) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .failure = Some(failure);
+    }
+    /// Clears the injected failure.
+    pub fn heal(&self) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .failure = None;
+    }
+    /// Advances the fake's rate-limit clock by `duration`.
+    pub fn advance(&self, duration: Duration) {
+        self.data.lock().unwrap_or_else(PoisonError::into_inner).now += duration.as_secs();
+    }
+    /// Removes an operation from the published spec.
+    pub fn drop_operation(&self, method: &str, path: &str) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dropped
+            .push(format!("{method} {path}"));
+    }
+    /// Invalidates all bearer credentials.
+    pub fn expire_tokens(&self) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .expired = true;
+    }
+    /// Replaces the task's separately fetched description.
+    pub fn describe(&self, id: &str, description: &str) {
+        self.set(
+            &format!("/task/{id}/description"),
+            json!({"description":description}),
+        );
+    }
+    /// Adds a comment fixture to a task's comment list.
+    pub fn comment_on(&self, id: &str, comment: Value) {
+        let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = d
+            .resources
+            .entry(format!("/comment/{id}"))
+            .or_insert_with(|| json!([]));
+        if let Some(list) = list.as_array_mut() {
+            list.push(comment);
+        }
+    }
+    /// Returns the current task column slug, if seeded.
+    #[must_use]
+    pub fn column_of(&self, id: &str) -> Option<String> {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .resources
+            .get(&format!("/task/{id}"))
+            .and_then(|v| v["status"].as_str())
+            .map(str::to_owned)
+    }
+    /// Moves a seeded task into the archived bucket.
+    pub fn archive(&self, id: &str) {
+        let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(task) = d.resources.get_mut(&format!("/task/{id}")) {
+            task["status"] = json!("archived");
+        }
+    }
+    /// Simulates browser navigation to the authorization endpoint.
+    /// # Errors
+    /// Returns transport or malformed URL errors.
+    pub fn browse(&self, authorize_url: &str) -> Result<String, crate::KaneoError> {
+        authorize(
+            &mut self.data.lock().unwrap_or_else(PoisonError::into_inner),
+            authorize_url,
+        )
+    }
+}
+/// Handles one request with bounded input and redacted request recording.
+async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Response {
+    let method = request.method().to_string();
+    let path = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |v| v.as_str())
+        .trim_start_matches("/api")
+        .to_owned();
+    let bearer = request
+        .headers()
+        .get("authorization")
+        .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
+    let form = request
+        .headers()
+        .get("content-type")
+        .is_some_and(|v| v == "application/x-www-form-urlencoded");
+    let body = to_bytes(request.into_body(), 1024 * 1024)
+        .await
+        .ok()
+        .and_then(|b| {
+            if form {
+                Some(Value::Object(
+                    form_urlencoded::parse(&b)
+                        .map(|(k, v)| (k.into_owned(), Value::String(v.into_owned())))
+                        .collect(),
+                ))
+            } else {
+                serde_json::from_slice::<Value>(&b).ok()
+            }
+        });
+    let mut d = data.lock().unwrap_or_else(PoisonError::into_inner);
+    d.requests.push(format!("{method} {path}"));
+    if path.starts_with("/mcp/authorize?") {
+        return match authorize(&mut d, &format!("http://fake{path}")) {
+            Ok(redirect) => (StatusCode::FOUND, [("Location", redirect)]).into_response(),
+            Err(_) => StatusCode::BAD_REQUEST.into_response(),
+        };
+    }
+    let (status, value) = if !bearer && !path.starts_with("/mcp/") && path != "/openapi" {
+        (
+            StatusCode::UNAUTHORIZED,
+            json!({"message":"missing credential","code":"UNAUTHORIZED"}),
+        )
+    } else {
+        route(&mut d, &method, &path, body)
+    };
+    let remaining = 100u32.saturating_sub(d.count).to_string();
+    (
+        status,
+        [
+            ("X-RateLimit-Remaining", remaining),
+            ("Retry-After", "60".into()),
+        ],
+        axum::Json(value),
+    )
+        .into_response()
+}
+/// Applies fake clock, failure and resource semantics to a REST operation.
+fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    if path == "/openapi" {
+        let mut paths = json!({});
+        for op in REQUIRED {
+            if !d.dropped.contains(&format!("{} {}", op.method, op.path)) {
+                paths[op.path][op.method.to_ascii_lowercase()] = json!({});
+            }
+        }
+        return (StatusCode::OK, json!({"paths":paths}));
+    }
+    if path.starts_with("/mcp/") {
+        return oauth_route(d, path, body);
+    }
+    if d.expired || matches!(d.failure, Some(Failure::Unauthorized)) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            json!({"message":"refused","code":"UNAUTHORIZED"}),
+        );
+    }
+    if matches!(d.failure, Some(Failure::Unreachable)) {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"message":"offline","code":"UNAVAILABLE"}),
+        );
+    }
+    if d.now.saturating_sub(d.last) >= 60 {
+        d.count = 0;
+    }
+    d.last = d.now;
+    if d.count >= 100 || matches!(d.failure, Some(Failure::RateLimited)) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"message":"slow down","code":"RATE_LIMITED"}),
+        );
+    }
+    d.count += 1;
+    if path == "/workspace" {
+        return (StatusCode::OK, json!(d.organizations));
+    }
+    if path.starts_with("/task/by-ticket-id/") {
+        let url = url::Url::parse(&format!("http://fake{path}")).ok();
+        let ticket = path
+            .trim_start_matches("/task/by-ticket-id/")
+            .split('?')
+            .next()
+            .unwrap_or_default();
+        let slug = url.as_ref().and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "workspaceSlug")
+                .map(|(_, v)| v.into_owned())
+        });
+        let found: Vec<_> = d
+            .resources
+            .iter()
+            .filter(|(k, _)| k.starts_with("/task/") && !k.contains("/description"))
+            .filter_map(|(_, v)| {
+                let key = v.get("ticketId")?.as_str()?;
+                (key.eq_ignore_ascii_case(ticket)
+                    && slug.as_ref().is_none_or(|s| v["workspaceSlug"] == *s))
+                .then(|| v.clone())
+            })
+            .collect();
+        return match found.as_slice() {
+            [one] => (StatusCode::OK, one.clone()),
+            [] => (
+                StatusCode::NOT_FOUND,
+                json!({"message":"not found","code":"NOT_FOUND"}),
+            ),
+            _ => (
+                StatusCode::CONFLICT,
+                json!({"message":"workspaceSlug required","code":"AMBIGUOUS"}),
+            ),
+        };
+    }
+    if let Some(old) = d
+        .resources
+        .get(path)
+        .cloned()
+        .filter(|_| matches!(method, "GET" | "PATCH"))
+    {
+        if method == "PATCH" {
+            let mut updated = old;
+            if let (Some(target), Some(fields)) = (
+                updated.as_object_mut(),
+                body.and_then(|v| v.as_object().cloned()),
+            ) {
+                target.extend(fields);
+            }
+            d.resources.insert(path.into(), updated.clone());
+            return (StatusCode::OK, updated);
+        }
+        return (StatusCode::OK, old);
+    }
+    rest::serve(d, method, path, body)
+}
+
+/// Applies dynamic public-client registration and one-time PKCE exchange.
+fn oauth_route(d: &mut Data, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    if path == "/mcp/register" {
+        let Some(body) = body else {
+            return (StatusCode::BAD_REQUEST, json!({"code":"INVALID"}));
+        };
+        let uris: Vec<String> = body["redirect_uris"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if body["token_endpoint_auth_method"] != "none" || uris.is_empty() {
+            return (StatusCode::BAD_REQUEST, json!({"code":"INVALID"}));
+        }
+        d.clients.insert("fake-client".into(), uris);
+        return (StatusCode::OK, json!({"client_id":"fake-client"}));
+    }
+    if path == "/mcp/token" {
+        let body = body.unwrap_or(Value::Null);
+        let code = body["code"].as_str().unwrap_or_default();
+        if let Some((client, redirect, challenge)) = d.codes.remove(code)
+            && body["client_id"] == client
+            && body["redirect_uri"] == redirect
+            && body["code_verifier"]
+                .as_str()
+                .is_some_and(|v| crate::pkce::challenge(v) == challenge)
+        {
+            return (
+                StatusCode::OK,
+                json!({"access_token":"fake-session","expires_in":2_592_000}),
+            );
+        }
+        return (
+            StatusCode::UNAUTHORIZED,
+            json!({"message":"invalid grant","code":"INVALID_GRANT"}),
+        );
+    }
+    (
+        StatusCode::NOT_FOUND,
+        json!({"message":"not found","code":"NOT_FOUND"}),
+    )
+}
+
+/// Validates the public client redirect and stores one S256 authorization grant.
+/// Returns the redirect URI containing state and code, or a safe refusal.
+fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoError> {
+    let url = url::Url::parse(authorize_url).map_err(|_| crate::KaneoError::Address)?;
+    let pairs: HashMap<_, _> = url.query_pairs().into_owned().collect();
+    let mut redirect = url::Url::parse(
+        pairs
+            .get("redirect_uri")
+            .ok_or(crate::KaneoError::Malformed)?,
+    )
+    .map_err(|_| crate::KaneoError::Address)?;
+    redirect
+        .query_pairs_mut()
+        .append_pair(
+            "state",
+            pairs.get("state").ok_or(crate::KaneoError::Malformed)?,
+        )
+        .append_pair("code", "fake-code");
+    let client = pairs.get("client_id").ok_or(crate::KaneoError::Malformed)?;
+    let redirect_uri = pairs
+        .get("redirect_uri")
+        .ok_or(crate::KaneoError::Malformed)?;
+    let challenge = pairs
+        .get("code_challenge")
+        .ok_or(crate::KaneoError::Malformed)?;
+    if !d
+        .clients
+        .get(client)
+        .is_some_and(|uris| uris.contains(redirect_uri))
+        || pairs.get("code_challenge_method").map(String::as_str) != Some("S256")
+    {
+        return Err(crate::KaneoError::Unauthorized);
+    }
+    d.codes.insert(
+        "fake-code".into(),
+        (client.clone(), redirect_uri.clone(), challenge.clone()),
+    );
+    Ok(redirect.into())
+}
