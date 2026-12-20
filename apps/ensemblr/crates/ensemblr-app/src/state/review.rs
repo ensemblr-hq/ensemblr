@@ -170,8 +170,8 @@ pub(crate) struct PanelView {
     pub(crate) tab: PanelTab,
     /// What Changes compares.
     pub(crate) source: DiffSource,
-    /// The Child worktree Changes shows; `None` is the root. A child's
-    /// diff is read-only (phase 21).
+    /// The Child worktree Changes and All files show; `None` is the root. A
+    /// child's diff and files are read-only (phase 21, ADR 0248).
     pub(crate) worktree: Option<WorktreeId>,
     /// Flat or by folder.
     pub(crate) grouping: Grouping,
@@ -184,6 +184,18 @@ pub(crate) struct PanelView {
     pub(crate) tree: FileTree,
     /// The Changes row the keyboard is on.
     pub(crate) cursor: Option<RepoPath>,
+}
+
+impl PanelView {
+    /// Makes the panel show `worktree`, `None` for the root. The files All
+    /// files listed belonged to the one shown before, so the tree starts
+    /// again.
+    pub(crate) fn show_worktree(&mut self, worktree: Option<WorktreeId>) {
+        if self.worktree != worktree {
+            self.worktree = worktree;
+            self.tree = FileTree::default();
+        }
+    }
 }
 
 /// The code surface's toggles, app-wide (phase 10 Q14).
@@ -234,7 +246,7 @@ type Followed = (DiffSource, Option<WorktreeId>);
 #[derive(Default)]
 struct Follows {
     changes: Option<(Followed, Task<()>)>,
-    files: Option<Task<()>>,
+    files: Option<(Option<WorktreeId>, Task<()>)>,
     review: Option<Task<()>>,
     checks: Option<ChecksFollow>,
 }
@@ -634,7 +646,7 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return false;
         };
-        if self.draft_left_behind(workspace, cx) {
+        if self.draft_left_behind(workspace, cx) || self.picked_worktree_gone(workspace, cx) {
             return true;
         }
         let wants = |view: &PanelView| {
@@ -649,7 +661,7 @@ impl ReviewState {
                     .checks
                     .as_ref()
                     .is_none_or(|follow| follow.current() != checks_want(view.tab))
-                || (view.tab == PanelTab::AllFiles) != self.follows.files.is_some()
+                || self.files_follow_differs(view)
         };
         self.views
             .get(&workspace)
@@ -691,7 +703,7 @@ impl ReviewState {
         if self.picked_worktree_gone(workspace, cx)
             && let Some(view) = self.views.get_mut(&workspace)
         {
-            view.worktree = None;
+            view.show_worktree(None);
         }
         let (source, worktree, tab) = self
             .views
@@ -702,7 +714,7 @@ impl ReviewState {
         self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
         self.follow_checks(workspace, checks_want(tab), cx);
-        self.follow_files(workspace, tab == PanelTab::AllFiles, cx);
+        self.follow_files(workspace, tab == PanelTab::AllFiles, worktree, cx);
     }
 
     /// Takes in a change list, from the feed or a fixture.

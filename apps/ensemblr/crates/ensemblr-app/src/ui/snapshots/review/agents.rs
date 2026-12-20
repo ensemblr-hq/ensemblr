@@ -6,7 +6,7 @@ use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::{fixtures, window_of, workspace_id};
+use super::{data, fixtures, window_of, workspace_id};
 use crate::model::chat::TabKey;
 use crate::model::review::PanelTab;
 use crate::state::app::{AppState, Feed};
@@ -332,6 +332,27 @@ pub(super) fn changes_worktree_picker(chrome: Chrome, w: &mut Window, cx: &mut A
     );
     review.update(cx, |review, cx| {
         review.pick_worktree(workspace_id(fixtures::SELECTED), Some(child_id(1)), cx);
+    });
+    main.into()
+}
+
+/// All files with a child worktree picked: the picker names it, and the tree
+/// lists again as the child's.
+pub(super) fn files_worktree_picker(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window_of(
+        agents_worktrees_app(),
+        chrome,
+        true,
+        PanelTab::AllFiles,
+        w,
+        cx,
+    );
+    review.update(cx, |review, cx| {
+        let workspace = workspace_id(fixtures::SELECTED);
+        review.pick_worktree(workspace, Some(child_id(1)), cx);
+        for listing in data::listings() {
+            review.receive_listing(workspace, listing, 0, cx);
+        }
     });
     main.into()
 }

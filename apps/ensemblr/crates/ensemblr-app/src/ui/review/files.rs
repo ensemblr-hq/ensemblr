@@ -37,7 +37,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use ensemblr_ui::focus::Reach as _;
 
 use super::list_keys::{Landed, ListKeys, Stop};
-use super::{commands, menus, parts};
+use super::{commands, menus, parts, worktree_picker};
 use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
 use crate::model::review::PanelTab;
@@ -465,17 +465,28 @@ impl Render for FilesTab {
     }
 }
 
-/// The tab strip's tool while All files shows: Go to file, the magnifier
+/// The tab strip's tools while All files shows: the worktree picker while
+/// the Workspace has a live Child worktree, then Go to file, the magnifier
 /// that opens Go to File as its command (⌘P) does.
 pub(crate) fn tools(tab: &Entity<FilesTab>, cx: &App) -> AnyElement {
     let review = tab.read(cx).review.clone();
     let command = ReviewCommand::SearchFiles;
-    Button::new("files-go-to-file")
-        .probe("files-go-to-file")
-        .ghost()
-        .dense()
-        .icon(IconName::Search)
-        .tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command)))
-        .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+    let picker =
+        review.read(cx).shown().workspace.and_then(|workspace| {
+            worktree_picker::picker("files-worktree", &review, workspace, cx)
+        });
+    h_flex()
+        .min_w_0()
+        .gap_1()
+        .children(picker)
+        .child(
+            Button::new("files-go-to-file")
+                .probe("files-go-to-file")
+                .ghost()
+                .dense()
+                .icon(IconName::Search)
+                .tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command)))
+                .on_click(move |_, window, cx| commands::run(command, &review, window, cx)),
+        )
         .into_any_element()
 }

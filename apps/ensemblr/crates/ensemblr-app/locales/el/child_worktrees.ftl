@@ -70,10 +70,10 @@ child-worktrees-reveal-pick-title = Εμφάνιση του φακέλου εν�
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = Αυτός ο χώρος εργασίας δεν έχει θυγατρικά worktrees.
 
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = Επιλέξτε το worktree που θα εμφανιστεί
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = Επιλέξτε το worktree του οποίου τα αρχεία και οι αλλαγές θα εμφανίζονται
 
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = Βασικό
 
 # The confirm before a discard: its title. $name is the Child worktree's name.

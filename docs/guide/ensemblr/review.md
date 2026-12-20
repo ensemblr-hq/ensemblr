@@ -10,6 +10,8 @@ The right panel has four tabs: **Agents**, **All files**, **Changes** and **Chec
 
 **All files** lists every file in the Workspace's worktree as a tree. Ignored files are shown dimmed. A large folder lists in pages of 500 entries: its last row, **N more**, loads the next page. An ignored folder, such as `node_modules` or `target`, lists only its first 200 entries, and paging doesn't reach the rest.
 
+While the Workspace has a Child worktree, the same picker sits in the tab's tools. A child's files list, update and open from the child's own folder, read-only. **Go to File…** still searches the root's files.
+
 Press `Ctrl+P` on Linux or `⌘P` on macOS (**Go to File…**) to search the files by name. A match opens in the preview tab. The box also shows a second key that attaches the match to the Session instead. With no match the box says **No file matches.**, and while the worktree is still being indexed it adds that more may match soon.
 
 A file's row menu has **Open File**, **Attach to Chat**, **Copy Path** and **Keep Open**.
@@ -37,7 +39,7 @@ Use **Choose changes to show** to pick what the list compares:
 | **Uncommitted changes** | The worktree against `HEAD`: staged, unstaged and untracked. |
 | **Commits** | One commit of the branch against its first parent. |
 
-**Group by folder** and **Show as a list** switch between a folder tree and a flat list. When the Workspace has Child worktrees, a picker (**Choose the worktree to show**) switches the panel between the root and a child; see [Orchestration](orchestration.md).
+**Group by folder** and **Show as a list** switch between a folder tree and a flat list. When the Workspace has Child worktrees, a picker (**Choose the worktree whose files and changes to show**) names the worktree the panel shows, **Root** or a child, and switches it; see [Orchestration](orchestration.md). The picker is on **All files** and on **Changes**, and one choice serves both.
 
 A row's menu has **Open Diff**, **Open File**, **Copy Path**, **Mark Viewed**, **Attach to Chat**, **Attach Diff to Chat**, **Discard Changes…** and **Keep Open**.
 

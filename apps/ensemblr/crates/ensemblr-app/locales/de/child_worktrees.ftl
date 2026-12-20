@@ -46,9 +46,9 @@ child-worktrees-terminal-pick-title = Terminal in einem Worktree öffnen
 child-worktrees-reveal-pick-title = Ordner eines Worktrees anzeigen
 # The pickers' note when the Workspace has no live child.
 child-worktrees-no-children = Dieser Workspace hat keine Unter-Worktrees.
-# The Changes picker's tooltip.
-child-worktrees-picker-tip = Worktree zum Anzeigen wählen
-# The Changes picker's entry and chip for the root worktree.
+# The worktree picker's tooltip, on All files and Changes.
+child-worktrees-picker-tip = Worktree wählen, dessen Dateien und Änderungen angezeigt werden
+# The worktree picker's entry and label for the root worktree.
 child-worktrees-picker-root = Haupt
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = { $name } verwerfen?

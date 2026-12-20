@@ -13,7 +13,7 @@ use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::{ChecksFollow, Follows, ReviewState, current_want};
+use super::{ChecksFollow, PanelTab, PanelView, ReviewState, current_want};
 use crate::model::review::files::PAGE;
 use crate::runtime::Io;
 
@@ -158,49 +158,51 @@ impl ReviewState {
         });
     }
 
-    /// Follows `workspace`'s files while All files `shows`, and stops
-    /// otherwise; its first value and every one after list the tree again.
+    /// Follows the files of `workspace`'s `worktree` (`None`: the root)
+    /// while All files `shows`, and stops otherwise; its first value and
+    /// every one after list the tree again. A feed of another worktree ends
+    /// as this one opens.
     pub(super) fn follow_files(
         &mut self,
         workspace: WorkspaceId,
         shows: bool,
+        worktree: Option<WorktreeId>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.follow_while(
-            workspace,
-            shows,
-            |follows| &mut follows.files,
-            move |client| async move { client.subscribe_files(workspace).await },
-            ReviewState::files_moved,
-            cx,
-        );
-    }
-
-    /// Runs the feed `open` opens, held in `slot`, while `shows`, handing
-    /// each value to `apply`; drops it otherwise, which ends it.
-    fn follow_while<T, F>(
-        &mut self,
-        workspace: WorkspaceId,
-        shows: bool,
-        slot: fn(&mut Follows) -> &mut Option<Task<()>>,
-        open: impl Fn(Client) -> F + Send + Sync + 'static,
-        apply: fn(&mut ReviewState, T, &mut Context<'_, ReviewState>),
-        cx: &mut Context<'_, Self>,
-    ) where
-        T: Clone + Send + 'static,
-        F: Future<Output = Result<Feed<T>, ClientError>> + Send + 'static,
-    {
         if !shows {
-            *slot(&mut self.follows) = None;
+            self.follows.files = None;
             return;
         }
-        if slot(&mut self.follows).is_some() {
+        if self
+            .follows
+            .files
+            .as_ref()
+            .is_some_and(|(followed, _)| *followed == worktree)
+        {
             return;
         }
         let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
-        *slot(&mut self.follows) = Some(follow(&io, client, open, apply, cx));
+        let task = follow(
+            &io,
+            client,
+            move |client| async move { client.subscribe_files_in(workspace, worktree).await },
+            ReviewState::files_moved,
+            cx,
+        );
+        self.follows.files = Some((worktree, task));
+    }
+
+    /// Whether the files feed followed isn't the one `view` wants: none
+    /// while All files shows, one while it doesn't, or one of another
+    /// worktree.
+    pub(super) fn files_follow_differs(&self, view: &PanelView) -> bool {
+        let shows = view.tab == PanelTab::AllFiles;
+        match &self.follows.files {
+            None => shows,
+            Some((followed, _)) => !shows || *followed != view.worktree,
+        }
     }
 
     /// The worktree's entries moved, or All files began to follow them:
@@ -251,15 +253,19 @@ impl ReviewState {
             .views
             .get(&workspace)
             .map_or(0, |view| view.tree.generation(dir.as_ref()));
-        let listed =
-            io.run(async move { client.list_directory(workspace, dir, offset, PAGE).await });
+        let worktree = self.views.get(&workspace).and_then(|view| view.worktree);
+        let listed = io.run(async move {
+            client
+                .list_directory_in(workspace, worktree, dir, offset, PAGE)
+                .await
+        });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(listing)) => {
                 let _gone = this.update(cx, |state, cx| {
-                    let follows = state
-                        .views
-                        .get(&workspace)
-                        .is_none_or(|view| view.tree.follows(listing.dir.as_ref(), offset, asked));
+                    let follows = state.views.get(&workspace).is_none_or(|view| {
+                        view.worktree == worktree
+                            && view.tree.follows(listing.dir.as_ref(), offset, asked)
+                    });
                     if follows {
                         state.receive_listing(workspace, listing, offset, cx);
                     }

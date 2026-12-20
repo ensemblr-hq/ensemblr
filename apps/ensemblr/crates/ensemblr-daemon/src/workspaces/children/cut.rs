@@ -11,7 +11,7 @@ use ensemblr_core::worktree::{WorktreeEvent, WorktreeName, child_branch, child_s
 use ensemblr_core::{BranchName, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Failure, StartTerminal, TerminalFailure, WorktreeSummary};
 
-use super::{Cut, folder_of, teardown};
+use super::{Cut, context_link, folder_of, teardown};
 use crate::git::{cli, read};
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
@@ -26,6 +26,17 @@ struct Root {
     taken: Vec<String>,
 }
 
+/// Cuts a Child worktree named `name` from `workspace`'s root worktree and
+/// records it, run by `cut_by` when a Session cut it.
+///
+/// Refusals before git adds anything leave nothing of ours to clean. A failed
+/// add is cleaned up outside the Project's git lock, as `teardown::remove`
+/// takes that lock itself.
+///
+/// # Errors
+///
+/// A [`Failure`] when the root can't be cut from, the folder exists, git
+/// refuses or the event can't be recorded.
 pub(super) async fn cut(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -51,7 +62,6 @@ pub(super) async fn cut(
     let added = {
         let git_lock = shared.state.project_lock(root.project);
         let _git = git_lock.lock().await;
-        // Refusals before git adds anything leave nothing of ours to clean.
         prepare(&root, &folder, &branch)?;
         cli::worktree_add_child(
             &shared.config,
@@ -63,12 +73,14 @@ pub(super) async fn cut(
         .await
     };
     if added.is_err() {
-        // Outside the lock: `remove` takes the Project's git lock itself.
         teardown::remove(shared, gone(&root, &folder, &branch), true).await;
     }
     added?;
-    if let Err(error) = create::write_context_ignore(&folder) {
-        tracing::warn!(%error, "couldn't keep .context/ out of git");
+    if let Err(error) = context_link::link(&root.folder, &folder) {
+        tracing::warn!(%error, "couldn't link a Child worktree's .context/ to the root's");
+        if let Err(error) = create::write_context_ignore(&folder) {
+            tracing::warn!(%error, "couldn't keep .context/ out of git");
+        }
     }
     copy_in(shared, &root, &folder).await;
     let root_uncommitted = uncommitted(&root.folder).await;
@@ -164,7 +176,7 @@ async fn copy_in(shared: &Shared, root: &Root, folder: &Path) {
                 committed,
                 ..layers
             };
-            copy_files::copy_in(shared, &checkout, folder, &copy_layers).await;
+            copy_files::copy_in_child(shared, &checkout, folder, &copy_layers).await;
         }
         Err(failure) => tracing::warn!(%failure, "couldn't read the layers for a Child worktree"),
     }
