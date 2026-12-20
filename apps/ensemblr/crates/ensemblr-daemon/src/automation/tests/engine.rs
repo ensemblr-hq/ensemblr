@@ -35,6 +35,26 @@ async fn a_due_automation_runs_once() {
 }
 
 #[tokio::test]
+async fn a_tick_waits_for_the_tick_the_engines_own_loop_holds_and_then_fires() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    assert!(fixture.shared.automations.claim_tick(fixture.project));
+    fixture.at(T0 + MINUTE + 1_000);
+    let ticking = tokio::spawn({
+        let shared = Arc::clone(&fixture.shared);
+        async move { engine::tick_once(&shared, T0 + MINUTE + 1_000).await }
+    });
+    settle().await;
+
+    assert!(!ticking.is_finished(), "the tick didn't wait for the claim");
+    assert_eq!(fixture.runs("job"), 0);
+    fixture.shared.automations.release_tick(fixture.project);
+    ticking.await.unwrap();
+
+    assert_eq!(fixture.runs("job"), 1, "the tick left out by the claim");
+}
+
+#[tokio::test]
 async fn an_automation_that_is_not_due_does_not_run() {
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.enable_declared("job").await;

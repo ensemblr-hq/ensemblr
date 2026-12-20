@@ -102,7 +102,7 @@ pub(super) async fn run_loop(shared: Weak<Shared>, tick: Duration) {
         };
         while running.try_join_next().is_some() {}
         let now = shared.automations.now();
-        spawn_ticks(&shared, now, &mut running);
+        spawn_ticks(&shared, now, &mut running, false);
     }
 }
 
@@ -129,19 +129,25 @@ async fn park(shared: &Weak<Shared>, wake: &tokio::sync::Notify) {
 /// Project's tick is over. The Projects tick concurrently, so one stuck on a
 /// fetch delays no other.
 ///
+/// Only tests and the daemon's test seam call it, and they want their tick
+/// to happen: a Project whose tick the engine's own loop holds, woken by a
+/// turn-on say, is waited for instead of left out, which production's loop
+/// does so fetches don't pile up.
+///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `now` - the time.
 pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
     let mut ticks = JoinSet::new();
-    spawn_ticks(shared, now, &mut ticks);
+    spawn_ticks(shared, now, &mut ticks, true);
     while ticks.join_next().await.is_some() {}
 }
 
 /// Starts one task into `ticks` for each Project with an automation turned
 /// on whose last tick is over; a Project still in its last tick, stuck on a
-/// fetch say, is left to it, so its fetches don't pile up.
+/// fetch say, is left to it, so its fetches don't pile up, unless `wait` says
+/// to wait for that tick and then tick.
 ///
 /// # Arguments
 ///
@@ -149,7 +155,8 @@ pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
 /// * `now` - the time the ticks decide at, in milliseconds since the Unix
 ///   epoch.
 /// * `ticks` - the set the tasks start in.
-fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
+/// * `wait` - whether a Project whose last tick is going waits for it.
+fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>, wait: bool) {
     shared.automations.engine_idle();
     let projects = match store::enabled_projects(&shared.state.store()) {
         Ok(projects) => projects,
@@ -163,6 +170,14 @@ fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
         shared.automations.wake_engine();
     }
     for project in projects {
+        if wait {
+            let shared = Arc::clone(shared);
+            ticks.spawn(async move {
+                let claim = claim_waiting(&shared, project).await;
+                project_tick(&claim.shared, project, now).await;
+            });
+            continue;
+        }
         if !shared.automations.claim_tick(project) {
             tracing::info!(%project, "its last tick is still going: this one is left out");
             continue;
@@ -174,6 +189,29 @@ fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>) {
         ticks.spawn(async move {
             project_tick(&claim.shared, project, now).await;
         });
+    }
+}
+
+/// How long [`claim_waiting`] sleeps between looks at a claim that is held.
+const CLAIM_POLL: Duration = Duration::from_millis(10);
+
+/// Claims `project`'s tick, waiting for the one that holds it to end.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+///
+/// # Returns
+///
+/// The claim, given back when it is dropped.
+async fn claim_waiting(shared: &Arc<Shared>, project: ProjectId) -> Claim {
+    while !shared.automations.claim_tick(project) {
+        tokio::time::sleep(CLAIM_POLL).await;
+    }
+    Claim {
+        shared: Arc::clone(shared),
+        project,
     }
 }
 
