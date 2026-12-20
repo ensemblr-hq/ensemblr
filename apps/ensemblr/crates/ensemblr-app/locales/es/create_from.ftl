@@ -32,9 +32,9 @@ create_from-nothing-branches = No hay ramas que coincidan con tu búsqueda.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No hay ramas.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan. Abre las ya iniciadas en la vista de Linear.
+create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan. Abre las ya iniciadas en la vista de Incidencias.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
+create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Ninguna incidencia coincide con los filtros.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.

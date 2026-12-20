@@ -112,9 +112,9 @@ integrations-trackers-picker-create = 创建工作区
 # Its cancel button.
 integrations-trackers-picker-cancel = 取消
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 此仓库没有待开始的事项。请在 Linear 视图中打开已开始的事项。
+integrations-trackers-picker-empty = 此仓库没有待开始的事项。请在事项视图中打开已开始的事项。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。请在 Linear 视图中打开已开始的事项。
+integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。请在事项视图中打开已开始的事项。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 请先打开一个项目。
 # How many issues the picker lists.

@@ -5,13 +5,13 @@ use ensemblr_client::integrations::{
     LinearAccountState, LinearProblem,
 };
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+    IssueAccountId, IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use crate::model::View;
-use crate::model::linear::{OpenIssue, Saving};
+use crate::model::issues::{OpenIssue, Saving};
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -20,7 +20,7 @@ use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
 use crate::state::refresh::REFRESH_EVERY;
 
 /// The one account these tests read.
-fn account() -> LinearAccountId {
+fn account() -> IssueAccountId {
     "00000000-0000-0000-0000-000000000001".parse().unwrap()
 }
 
@@ -169,7 +169,7 @@ fn harness_answering(
     let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     app.update(cx, |app, _| {
-        app.linear.info = Some(IntegrationsInfo {
+        app.issues.info = Some(IntegrationsInfo {
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
@@ -207,11 +207,11 @@ impl Harness {
     /// Opens `detail` in the pane as a read of it would.
     fn open(&self, detail: IssueDetail, cx: &mut TestAppContext) {
         self.app.update(cx, |app, _| {
-            app.linear.open = Some(OpenIssue {
+            app.issues.open = Some(OpenIssue {
                 account: Some(account()),
                 identifier: detail.issue.identifier.clone(),
             });
-            app.linear.detail = Some(detail);
+            app.issues.detail = Some(detail);
         });
     }
 
@@ -238,14 +238,14 @@ fn settle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_refresh_runs_only_while_the_window_is_active_and_linear_or_the_board_shows(
+fn the_refresh_runs_only_while_the_window_is_active_and_issues_or_the_board_shows(
     cx: &mut TestAppContext,
 ) {
     let app = cx.new(|_| AppState::offline());
     let running =
         |cx: &mut TestAppContext| app.read_with(cx, |app, _| app.refreshes_visible_view());
 
-    app.update(cx, |app, cx| app.show(View::Linear, cx));
+    app.update(cx, |app, cx| app.show(View::Issues, cx));
     assert!(!running(cx), "an inactive window refreshes nothing");
     app.update(cx, |app, cx| app.set_window_active(true, cx));
     assert!(running(cx));
@@ -262,12 +262,12 @@ fn the_refresh_runs_only_while_the_window_is_active_and_linear_or_the_board_show
 }
 
 #[gpui::test]
-fn a_visible_linear_view_reads_quietly_at_once_then_every_minute_until_hidden(
+fn a_visible_issues_view_reads_quietly_at_once_then_every_minute_until_hidden(
     cx: &mut TestAppContext,
 ) {
     let harness = harness(cx, list(&[issue("One", "2026-11-07T10:00:00Z")]), refusal());
     harness.app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
+        app.show(View::Issues, cx);
         app.set_window_active(true, cx);
     });
 
@@ -278,11 +278,11 @@ fn a_visible_linear_view_reads_quietly_at_once_then_every_minute_until_hidden(
     wait_until(cx, |cx| {
         harness
             .app
-            .read_with(cx, |app, _| app.linear.issues.len() == 1)
+            .read_with(cx, |app, _| app.issues.issues.len() == 1)
     });
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues.len(), 1);
-        assert!(!app.linear.loading && !app.linear.refreshing);
+        assert_eq!(app.issues.issues.len(), 1);
+        assert!(!app.issues.loading && !app.issues.refreshing);
     });
 
     cx.executor().advance_clock(Duration::from_secs(59));
@@ -301,6 +301,35 @@ fn a_visible_linear_view_reads_quietly_at_once_then_every_minute_until_hidden(
         harness.asked("linear_metadata").is_empty(),
         "a quiet read asks for no choices"
     );
+}
+
+/// The Show command, which the sidebar row and the palette both run, opens
+/// the Issues view and, the window being active, the view asks for its list
+/// on entry (ADR 0238).
+#[gpui::test]
+fn the_show_command_opens_the_issues_view_and_the_refresh_asks_on_entry(cx: &mut TestAppContext) {
+    use crate::command::integrations::IntegrationsCommand;
+
+    let harness = harness(cx, list(&[issue("One", "2026-11-07T10:00:00Z")]), refusal());
+    harness
+        .app
+        .update(cx, |app, cx| app.set_window_active(true, cx));
+    settle(cx);
+    assert!(
+        harness.asked("linear_issues").is_empty(),
+        "nothing shows yet"
+    );
+
+    let window = cx.add_empty_window();
+    let app = harness.app.clone();
+    window.update(|window, cx| {
+        crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, window, cx);
+    });
+
+    harness
+        .app
+        .read_with(cx, |app, _| assert_eq!(app.view(), View::Issues));
+    harness.wait_for("linear_issues", 1, cx);
 }
 
 #[gpui::test]
@@ -325,16 +354,16 @@ fn a_quiet_read_that_fails_leaves_the_list_and_the_spinner_state_as_they_were(
 ) {
     let harness = harness(cx, refusal(), refusal());
     harness.app.update(cx, |app, cx| {
-        app.linear
+        app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_linear_quietly(cx);
+        app.refresh_issues_quietly(cx);
     });
 
     harness.wait_for("linear_issues", 1, cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues[0].title, "Shown");
-        assert_eq!(app.linear.failure, None);
-        assert!(!app.linear.loading && !app.linear.refreshing);
+        assert_eq!(app.issues.issues[0].title, "Shown");
+        assert_eq!(app.issues.failure, None);
+        assert!(!app.issues.loading && !app.issues.refreshing);
     });
 }
 
@@ -351,9 +380,9 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
     };
     harness
         .app
-        .update(cx, |app, _| app.linear.narrowed = vec![failure.clone()]);
+        .update(cx, |app, _| app.issues.narrowed = vec![failure.clone()]);
     harness.open(detail("Old title", "## Goal"), cx);
-    harness.app.update(cx, |app, cx| app.show(View::Linear, cx));
+    harness.app.update(cx, |app, cx| app.show(View::Issues, cx));
 
     harness
         .app
@@ -362,8 +391,8 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
     settle(cx);
     assert_eq!(harness.asked("linear_issue").len(), 0);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.narrowed, [failure]);
-        assert_eq!(app.linear.issues, [] as [TrackerIssue; 0]);
+        assert_eq!(app.issues.narrowed, [failure]);
+        assert_eq!(app.issues.issues, [] as [TrackerIssue; 0]);
     });
 
     let written = [LinearIssueId::new("i-1")];
@@ -374,7 +403,7 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
     harness.wait_for("linear_issue", 1, cx);
     wait_until(cx, |cx| {
         harness.app.read_with(cx, |app, _| {
-            app.linear
+            app.issues
                 .detail
                 .as_ref()
                 .is_some_and(|shown| shown.issue.title == "Fresh title")
@@ -398,18 +427,18 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "## Goal")));
     harness.open(detail("Old title", "## Goal"), cx);
     harness.app.update(cx, |app, cx| {
-        app.linear.assets.insert(
+        app.issues.assets.insert(
             "https://uploads.linear.app/a.png".to_owned(),
             "/a.png".into(),
         );
-        app.linear.edit_request = 4;
-        app.refresh_open_linear_issue(cx);
+        app.issues.edit_request = 4;
+        app.refresh_open_issue(cx);
     });
 
     harness.wait_for("linear_issue", 1, cx);
     wait_until(cx, |cx| {
         harness.app.read_with(cx, |app, _| {
-            app.linear
+            app.issues
                 .detail
                 .as_ref()
                 .is_some_and(|shown| shown.issue.title == "Fresh title")
@@ -417,12 +446,12 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     });
     harness.app.read_with(cx, |app, _| {
         assert_eq!(
-            app.linear.detail.as_ref().unwrap().issue.title,
+            app.issues.detail.as_ref().unwrap().issue.title,
             "Fresh title"
         );
-        assert_eq!(app.linear.assets.len(), 1);
-        assert_eq!(app.linear.edit_request, 4);
-        assert!(!app.linear.loading);
+        assert_eq!(app.issues.assets.len(), 1);
+        assert_eq!(app.issues.edit_request, 4);
+        assert!(!app.issues.loading);
     });
 }
 
@@ -432,14 +461,14 @@ fn nothing_reads_the_open_issue_while_it_is_edited_or_saved(cx: &mut TestAppCont
     harness.open(detail("Old title", "## Goal"), cx);
 
     harness.app.update(cx, |app, cx| {
-        app.linear.editing = true;
-        app.refresh_open_linear_issue(cx);
-        app.linear.editing = false;
-        app.linear.saving = Some(Saving {
+        app.issues.editing = true;
+        app.refresh_open_issue(cx);
+        app.issues.editing = false;
+        app.issues.saving = Some(Saving {
             request: 1,
             draft: 0,
         });
-        app.refresh_open_linear_issue(cx);
+        app.refresh_open_issue(cx);
     });
     settle(cx);
     assert_eq!(harness.asked("linear_issue").len(), 0);
@@ -449,13 +478,13 @@ fn nothing_reads_the_open_issue_while_it_is_edited_or_saved(cx: &mut TestAppCont
 fn an_answer_that_comes_after_the_editor_opened_never_replaces_the_detail(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "Rewritten")));
     harness.open(detail("Old title", "## Goal"), cx);
-    harness.app.update(cx, AppState::refresh_open_linear_issue);
+    harness.app.update(cx, AppState::refresh_open_issue);
     harness.app.update(cx, |app, cx| app.edit_linear(true, cx));
 
     harness.wait_for("linear_issue", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        let held = app.linear.detail.as_ref().expect("the open issue");
+        let held = app.issues.detail.as_ref().expect("the open issue");
         assert_eq!(held.issue.title, "Old title", "Save compares with this");
         assert_eq!(held.description.as_deref(), Some("## Goal"));
     });
@@ -465,21 +494,21 @@ fn an_answer_that_comes_after_the_editor_opened_never_replaces_the_detail(cx: &m
 fn an_answer_that_comes_after_another_edit_or_issue_is_dropped(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "## Goal")));
     harness.open(detail("Old title", "## Goal"), cx);
-    harness.app.update(cx, AppState::refresh_open_linear_issue);
-    harness.app.update(cx, |app, _| app.linear.edit_request = 9);
+    harness.app.update(cx, AppState::refresh_open_issue);
+    harness.app.update(cx, |app, _| app.issues.edit_request = 9);
     harness.wait_for("linear_issue", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.detail.as_ref().unwrap().issue.title, "Old title");
+        assert_eq!(app.issues.detail.as_ref().unwrap().issue.title, "Old title");
     });
 
-    harness.app.update(cx, AppState::refresh_open_linear_issue);
+    harness.app.update(cx, AppState::refresh_open_issue);
     harness.app.update(cx, AppState::close_linear_issue);
     harness.wait_for("linear_issue", 2, cx);
     settle(cx);
     harness
         .app
-        .read_with(cx, |app, _| assert!(app.linear.detail.is_none()));
+        .read_with(cx, |app, _| assert!(app.issues.detail.is_none()));
 }
 
 #[gpui::test]
@@ -487,8 +516,8 @@ fn refresh_forces_the_choices_and_reads_the_open_issue_again(cx: &mut TestAppCon
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "## Goal")));
     harness.open(detail("Old title", "## Goal"), cx);
     harness.app.update(cx, |app, cx| {
-        app.linear.metadata_asked.insert(account());
-        app.reload_linear(cx);
+        app.issues.metadata_asked.insert(account());
+        app.reload_issues(cx);
     });
 
     harness.wait_for("linear_metadata", 1, cx);
@@ -506,17 +535,17 @@ fn a_late_list_answer_does_not_end_a_read_the_user_started_since(cx: &mut TestAp
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
-        app.refresh_linear_quietly(cx);
-        app.linear.list_request = app.linear.list_request.wrapping_add(1);
-        app.linear.refreshing = true;
-        app.linear.loading = true;
+        app.refresh_issues_quietly(cx);
+        app.issues.list_request = app.issues.list_request.wrapping_add(1);
+        app.issues.refreshing = true;
+        app.issues.loading = true;
     });
 
     harness.wait_for("linear_issues", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert!(app.linear.issues.is_empty(), "the newer read decides");
-        assert!(app.linear.refreshing && app.linear.loading);
+        assert!(app.issues.issues.is_empty(), "the newer read decides");
+        assert!(app.issues.refreshing && app.issues.loading);
     });
 }
 
@@ -546,10 +575,10 @@ fn list_without_account(problem: LinearProblem) -> Value {
 }
 
 #[gpui::test]
-fn selecting_a_workspace_while_linear_shows_ends_the_refresh(cx: &mut TestAppContext) {
+fn selecting_a_workspace_while_issues_shows_ends_the_refresh(cx: &mut TestAppContext) {
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
+        app.show(View::Issues, cx);
         app.set_window_active(true, cx);
     });
     assert!(app.read_with(cx, |app, _| app.refreshes_visible_view()));
@@ -562,7 +591,7 @@ fn selecting_a_workspace_while_linear_shows_ends_the_refresh(cx: &mut TestAppCon
 fn a_visible_board_asks_nothing_while_no_linear_account_is_connected(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[]), refusal());
     harness.app.update(cx, |app, cx| {
-        app.linear.info = None;
+        app.issues.info = None;
         app.show(View::Board, cx);
         app.set_window_active(true, cx);
     });
@@ -575,22 +604,22 @@ fn a_visible_board_asks_nothing_while_no_linear_account_is_connected(cx: &mut Te
 fn a_cache_push_during_a_quiet_read_waits_for_its_answer_and_then_runs(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[issue("One", "2026-11-07T10:00:00Z")]), refusal());
     harness.app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
-        app.refresh_linear_quietly(cx);
-        let asked = app.linear.quiet_request;
+        app.show(View::Issues, cx);
+        app.refresh_issues_quietly(cx);
+        let asked = app.issues.quiet_request;
         app.linear_cache_changed(&[], cx);
         assert_eq!(
-            app.linear.quiet_request, asked,
+            app.issues.quiet_request, asked,
             "the push supersedes nothing"
         );
-        assert!(app.linear.cache_pending);
+        assert!(app.issues.cache_pending);
     });
 
     harness.wait_for("linear_issues", 1, cx);
     harness.wait_for("linear_issues_cached", 1, cx);
     harness.app.read_with(cx, |app, _| {
-        assert!(!app.linear.cache_pending && !app.linear.quiet_remote);
-        assert_eq!(app.linear.issues.len(), 1);
+        assert!(!app.issues.cache_pending && !app.issues.quiet_remote);
+        assert_eq!(app.issues.issues.len(), 1);
     });
 }
 
@@ -598,10 +627,10 @@ fn a_cache_push_during_a_quiet_read_waits_for_its_answer_and_then_runs(cx: &mut 
 fn a_cache_push_during_a_read_the_user_started_runs_after_its_answer(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[issue("One", "2026-11-07T10:00:00Z")]), refusal());
     harness.app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
-        app.refresh_linear(cx);
+        app.show(View::Issues, cx);
+        app.refresh_issues(cx);
         app.linear_cache_changed(&[], cx);
-        assert!(app.linear.cache_pending);
+        assert!(app.issues.cache_pending);
     });
     assert_eq!(harness.asked("linear_issues_cached").len(), 0);
 
@@ -617,20 +646,20 @@ fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAp
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
-        app.linear
+        app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_linear_quietly(cx);
+        app.refresh_issues_quietly(cx);
     });
 
     harness.wait_for("linear_issues", 1, cx);
     wait_until(cx, |cx| {
         harness
             .app
-            .read_with(cx, |app, _| !app.linear.narrowed.is_empty())
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues[0].title, "Shown");
-        assert_eq!(app.linear.narrowed.len(), 1, "the failure is still said");
+        assert_eq!(app.issues.issues[0].title, "Shown");
+        assert_eq!(app.issues.narrowed.len(), 1, "the failure is still said");
     });
 }
 
@@ -642,19 +671,19 @@ fn a_quiet_read_drops_the_rows_of_an_account_that_must_sign_in_again(cx: &mut Te
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
-        app.linear
+        app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_linear_quietly(cx);
+        app.refresh_issues_quietly(cx);
     });
 
     harness.wait_for("linear_issues", 1, cx);
     wait_until(cx, |cx| {
         harness
             .app
-            .read_with(cx, |app, _| !app.linear.narrowed.is_empty())
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues, [] as [TrackerIssue; 0]);
+        assert_eq!(app.issues.issues, [] as [TrackerIssue; 0]);
     });
 }
 
@@ -665,14 +694,14 @@ fn a_quiet_answer_older_than_the_newest_quiet_read_of_the_issue_is_dropped(
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "## Goal")));
     harness.open(detail("Old title", "## Goal"), cx);
     harness.app.update(cx, |app, cx| {
-        app.refresh_open_linear_issue(cx);
-        app.linear.quiet_detail_request = app.linear.quiet_detail_request.wrapping_add(1);
+        app.refresh_open_issue(cx);
+        app.issues.quiet_detail_request = app.issues.quiet_detail_request.wrapping_add(1);
     });
 
     harness.wait_for("linear_issue", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.detail.as_ref().unwrap().issue.title, "Old title");
+        assert_eq!(app.issues.detail.as_ref().unwrap().issue.title, "Old title");
     });
 }
 
@@ -684,19 +713,19 @@ fn a_complete_quiet_answer_shows_a_deleted_comment_gone(cx: &mut TestAppContext)
     let mut shown = detail("Old title", "## Goal");
     shown.comments = vec![comment("c-1"), comment("c-2")];
     harness.open(shown, cx);
-    harness.app.update(cx, AppState::refresh_open_linear_issue);
+    harness.app.update(cx, AppState::refresh_open_issue);
 
     harness.wait_for("linear_issue", 1, cx);
     wait_until(cx, |cx| {
         harness.app.read_with(cx, |app, _| {
-            app.linear
+            app.issues
                 .detail
                 .as_ref()
                 .is_some_and(|held| held.issue.title == "Fresh title")
         })
     });
     harness.app.read_with(cx, |app, _| {
-        let held = app.linear.detail.as_ref().unwrap();
+        let held = app.issues.detail.as_ref().unwrap();
         let ids: Vec<_> = held.comments.iter().map(|held| held.id.as_str()).collect();
         assert_eq!(ids, ["c-1"]);
     });
@@ -711,19 +740,19 @@ fn an_incomplete_quiet_answer_is_merged_with_the_comments_shown_by_id(cx: &mut T
     let mut shown = detail("Old title", "## Goal");
     shown.comments = vec![comment("c-1"), comment("c-2")];
     harness.open(shown, cx);
-    harness.app.update(cx, AppState::refresh_open_linear_issue);
+    harness.app.update(cx, AppState::refresh_open_issue);
 
     harness.wait_for("linear_issue", 1, cx);
     wait_until(cx, |cx| {
         harness.app.read_with(cx, |app, _| {
-            app.linear
+            app.issues
                 .detail
                 .as_ref()
                 .is_some_and(|held| held.issue.title == "Fresh title")
         })
     });
     harness.app.read_with(cx, |app, _| {
-        let held = app.linear.detail.as_ref().unwrap();
+        let held = app.issues.detail.as_ref().unwrap();
         let mut ids: Vec<_> = held.comments.iter().map(|held| held.id.as_str()).collect();
         ids.sort_unstable();
         assert_eq!(ids, ["c-1", "c-2"]);
@@ -741,16 +770,16 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
         opened(),
     );
     harness.app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
-        app.linear
+        app.show(View::Issues, cx);
+        app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_linear_quietly(cx);
+        app.refresh_issues_quietly(cx);
     });
     harness.wait_for("linear_issues", 1, cx);
     wait_until(cx, |cx| {
         harness
             .app
-            .read_with(cx, |app, _| !app.linear.narrowed.is_empty())
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
 
     harness
@@ -759,8 +788,8 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
     harness.wait_for("linear_issues_cached", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues[0].title, "Shown");
-        assert_eq!(app.linear.narrowed.len(), 1);
+        assert_eq!(app.issues.issues[0].title, "Shown");
+        assert_eq!(app.issues.narrowed.len(), 1);
     });
 }
 
@@ -777,16 +806,16 @@ fn a_cache_push_after_a_quiet_read_that_dropped_rows_keeps_them_dropped(cx: &mut
         opened(),
     );
     harness.app.update(cx, |app, cx| {
-        app.show(View::Linear, cx);
-        app.linear
+        app.show(View::Issues, cx);
+        app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_linear_quietly(cx);
+        app.refresh_issues_quietly(cx);
     });
     harness.wait_for("linear_issues", 1, cx);
     wait_until(cx, |cx| {
         harness
             .app
-            .read_with(cx, |app, _| !app.linear.narrowed.is_empty())
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
 
     harness
@@ -795,7 +824,7 @@ fn a_cache_push_after_a_quiet_read_that_dropped_rows_keeps_them_dropped(cx: &mut
     harness.wait_for("linear_issues_cached", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.linear.issues, [] as [TrackerIssue; 0]);
+        assert_eq!(app.issues.issues, [] as [TrackerIssue; 0]);
     });
 }
 
@@ -805,7 +834,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
 ) {
     let harness = harness(cx, list(&[]), refusal());
     harness.app.update(cx, |app, cx| {
-        if let Some(info) = app.linear.info.as_mut() {
+        if let Some(info) = app.issues.info.as_mut() {
             info.linear[0].state = LinearAccountState::ReconnectRequired;
         }
         app.show(View::Board, cx);
@@ -819,7 +848,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
 #[gpui::test]
 fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut TestAppContext) {
     use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::integrations::{LinearIssueRef, LinearTeamId};
+    use ensemblr_core::integrations::{ContainerId, LinearIssueRef};
 
     use crate::state::app::Feed;
 
@@ -831,7 +860,7 @@ fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut Tes
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: LinearTeamId::new("team-a"),
+            team: ContainerId::new("team-a"),
         }));
         app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(made)), cx);
         app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
@@ -840,13 +869,13 @@ fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut Tes
     settle(cx);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.selected(), Some(workspace_id(2)));
-        assert!(!app.linear.is_opening(account(), "ENG-1"));
+        assert!(!app.issues.is_opening(account(), "ENG-1"));
     });
     assert_eq!(harness.asked("open_linear_issue"), [] as [Value; 0]);
 }
 
 #[gpui::test]
-fn new_workspace_from_the_linear_view_leaves_the_project_to_the_daemon(cx: &mut TestAppContext) {
+fn new_workspace_from_the_issues_view_leaves_the_project_to_the_daemon(cx: &mut TestAppContext) {
     let harness = work_on_harness(cx, opened());
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
@@ -895,13 +924,13 @@ fn the_issue_is_opening_from_the_click_until_the_answer(cx: &mut TestAppContext)
         app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
     });
     harness.app.read_with(cx, |app, _| {
-        assert!(app.linear.is_opening(account(), "ENG-1"));
+        assert!(app.issues.is_opening(account(), "ENG-1"));
     });
 
     harness.wait_for("open_linear_issue", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert!(!app.linear.is_opening(account(), "ENG-1"));
+        assert!(!app.issues.is_opening(account(), "ENG-1"));
     });
 }
 
@@ -916,7 +945,7 @@ fn a_refused_ask_ends_the_opening(cx: &mut TestAppContext) {
     harness.wait_for("open_linear_issue", 1, cx);
     settle(cx);
     harness.app.read_with(cx, |app, _| {
-        assert!(!app.linear.is_opening(account(), "ENG-1"));
+        assert!(!app.issues.is_opening(account(), "ENG-1"));
     });
 }
 

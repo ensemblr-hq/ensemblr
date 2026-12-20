@@ -11,7 +11,7 @@ shell-view-board = Tableau
 shell-view-history = Historique
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
-shell-view-linear = Linear
+shell-view-issues = Tickets
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
 shell-view-cutover = Vérification
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.

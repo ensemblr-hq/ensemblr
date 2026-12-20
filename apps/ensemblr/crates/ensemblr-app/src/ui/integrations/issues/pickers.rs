@@ -67,7 +67,7 @@ pub(super) fn state(
     metadata: Option<&IssueMetadata>,
 ) -> impl IntoElement {
     let team = detail.issue.container.as_ref().map(|team| team.id.as_str());
-    let teams = metadata.map_or(&[][..], |metadata| metadata.teams.as_slice());
+    let teams = metadata.map_or(&[][..], |metadata| metadata.containers.as_slice());
     let own: Vec<_> = teams
         .iter()
         .filter(|candidate| Some(candidate.id.as_str()) == team)

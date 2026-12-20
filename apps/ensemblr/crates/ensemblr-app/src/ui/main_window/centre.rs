@@ -87,7 +87,7 @@ impl MainWindow {
             Connection::Ready => match app.view() {
                 View::Board => region(self.board.clone()),
                 View::History => region(self.history.clone()),
-                View::Linear => region(self.linear.clone()),
+                View::Issues => region(self.issues.clone()),
                 View::Workspace if app.selected().is_none() => {
                     let first = app.store().projects().next().is_none();
                     self.welcome(first, ctx, cx).into_any_element()

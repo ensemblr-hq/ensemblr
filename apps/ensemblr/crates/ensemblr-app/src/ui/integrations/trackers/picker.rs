@@ -107,7 +107,7 @@ impl IssuePicker {
             project,
             &self.text,
             &self.assignee,
-            &self.app.read(cx).linear().me(),
+            &self.app.read(cx).issues().me(),
         )
         .into_iter()
         .filter_map(|index| backlog.issues().get(index).cloned())

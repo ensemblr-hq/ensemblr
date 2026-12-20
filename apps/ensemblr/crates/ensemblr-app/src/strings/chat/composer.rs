@@ -45,7 +45,7 @@ pub(crate) fn open_attachment(name: &str) -> String {
 pub(crate) fn reveal_attachment(name: &str) -> String {
     tr_with("chat-composer-reveal-attachment", &[("name", name.into())])
 }
-/// A Linear issue's chip's tooltip: a click opens it in the Linear view.
+/// A Linear issue's chip's tooltip: a click opens it in the Issues view.
 pub(crate) fn open_in_linear(name: &str) -> String {
     tr_with("chat-composer-open-in-linear", &[("name", name.into())])
 }

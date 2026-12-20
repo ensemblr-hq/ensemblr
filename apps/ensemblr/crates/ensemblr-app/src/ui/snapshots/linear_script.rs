@@ -10,9 +10,10 @@ use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::Chromes;
 use super::fixtures::crowded;
-use super::integrations_linear::fixture;
+use super::issues_view::fixture;
 use super::surface::Surface;
 use crate::model::View;
+use crate::model::linear::LinearModel;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -71,13 +72,14 @@ fn pane(
     window: &mut Window,
     cx: &mut App,
 ) -> (AnyView, gpui::Entity<AppState>) {
-    let mut model = fixture(false);
-    model.script.state = state;
-    model.script.failure = failure.map(str::to_owned);
+    let mut linear = LinearModel::default();
+    linear.script.state = state;
+    linear.script.failure = failure.map(str::to_owned);
     let app = cx.new(|_| crowded());
     Prefs::offline(&app, cx);
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(model, cx);
+        app.set_issues_fixture(fixture(false), cx);
+        app.set_linear_fixture(linear, cx);
         app.show(View::Settings(Route::to(Pane::Integrations)), cx);
     });
     let layout = cx.new(|_| Layout::in_memory());

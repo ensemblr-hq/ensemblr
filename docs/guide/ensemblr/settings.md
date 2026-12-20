@@ -337,7 +337,7 @@ In the model picker, `⌘1` to `⌘9` on macOS and `Ctrl+1` to `Ctrl+9` on Linux
 | Next Changed File | `⌥F7` | `Alt+F7` |
 | Previous Changed File | `⌥⇧F7` | `Alt+Shift+F7` |
 | Add Comment (code view) | `↩` | `Enter` |
-| Find Issues (Linear view) | `⌘F` | `Ctrl+F` |
+| Find Issues (Issues view) | `⌘F` | `Ctrl+F` |
 | Close Settings | `Esc` | `Esc` |
 
 ### Board

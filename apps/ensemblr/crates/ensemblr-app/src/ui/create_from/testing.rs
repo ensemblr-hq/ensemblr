@@ -80,7 +80,7 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
 }
 
 /// Two connected Linear organizations for the Issues toolbar.
-pub(crate) fn two_organizations() -> crate::model::linear::LinearModel {
+pub(crate) fn two_organizations() -> crate::model::issues::IssuesModel {
     use ensemblr_client::integrations::{
         IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
     };
@@ -110,7 +110,7 @@ pub(crate) fn two_organizations() -> crate::model::linear::LinearModel {
             state: LinearAccountState::Connected,
         })
         .collect();
-    crate::model::linear::LinearModel {
+    crate::model::issues::IssuesModel {
         info: Some(IntegrationsInfo {
             keyring: KeyringState::Memory,
             linear_client_id: true,

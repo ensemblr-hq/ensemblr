@@ -117,9 +117,9 @@ integrations-trackers-picker-create = Создать рабочее простр
 # Its cancel button.
 integrations-trackers-picker-cancel = Отмена
 # Its list with nothing in it.
-integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы. Начатые задачи можно открыть в представлении Linear.
+integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы. Начатые задачи можно открыть в представлении Linear.
+integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Сначала откройте проект.
 # How many issues the picker lists.

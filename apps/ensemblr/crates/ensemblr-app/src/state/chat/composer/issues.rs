@@ -1,7 +1,7 @@
 //! The `#` popup's rows. The Backlog, which the app already follows, is
 //! the instant answer. When the popup opens, the daemon is asked for the
 //! started and unstarted Linear issues of every account and the most
-//! recently updated ones in every state (the Linear view's list), the
+//! recently updated ones in every state (the Issues view's list), the
 //! Project's GitHub issues, open and closed, assigned or not, and its pull
 //! requests of every state; once the typing after `#` pauses, Linear and
 //! GitHub are searched for it too, and an answer to an older query is
@@ -122,7 +122,7 @@ impl ComposerState {
             return rows.into_iter().map(PopupItem::Reference).collect();
         }
         let linear = app
-            .linear()
+            .issues()
             .info
             .as_ref()
             .is_some_and(|info| !info.linear.is_empty());

@@ -1,4 +1,4 @@
-//! The Linear view's requests (plan §1.2): merged reads that narrow (an
+//! The Issues view's requests (plan §1.2): merged reads that narrow (an
 //! account that fails drops out by name, its rows left out, with a
 //! notice), the issue by id or identifier refusing ambiguity, an account's
 //! tables, and the user's edit, which may set any state.
@@ -15,10 +15,9 @@ use ensemblr_linear::model::{
 };
 use ensemblr_linear::queries;
 use ensemblr_protocol::{
-    AccountFailure, Assignee, Failure, IntegrationsFailure, IntegrationsNotice,
-    IntegrationsResponse, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
-    IssueState as WorkflowState, LinearFilter, LinearNamed, LinearProblem, LinearScope, LinearTeam,
-    Response,
+    AccountFailure, Assignee, ContainerChoice, Failure, IntegrationsFailure, IntegrationsNotice,
+    IntegrationsResponse, IssueComment, IssueDetail, IssueMetadata, IssuePatch, LinearFilter,
+    LinearProblem, LinearScope, NamedChoice, Response, StateChoice,
 };
 use serde_json::{Map, Value, json};
 
@@ -329,7 +328,7 @@ pub(super) async fn issue(
     Ok(detail(shared, &row, &found))
 }
 
-/// `found` as the Linear view's detail shows it: every image address
+/// `found` as the Issues view's detail shows it: every image address
 /// without its signature, comments oldest first.
 pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> IssueDetail {
     let host = uploads_host(shared);
@@ -422,7 +421,7 @@ pub(super) async fn metadata(
     let named = |items: &[ensemblr_linear::model::Named]| {
         items
             .iter()
-            .map(|item| LinearNamed {
+            .map(|item| NamedChoice {
                 id: item.id.clone(),
                 name: item.name.clone(),
             })
@@ -435,13 +434,13 @@ pub(super) async fn metadata(
         .map(|team| {
             let mut states = team.states.nodes.clone();
             states.sort_by(|a, b| a.position.total_cmp(&b.position));
-            LinearTeam {
+            ContainerChoice {
                 id: LinearTeamId::new(team.id.clone()),
                 key: team.key.clone(),
                 name: team.name.clone(),
                 states: states
                     .into_iter()
-                    .map(|state| WorkflowState {
+                    .map(|state| StateChoice {
                         state: super::mapping::of_linear(&state.kind),
                         id: state.id,
                         name: state.name,
@@ -459,7 +458,7 @@ pub(super) async fn metadata(
             metadata: IssueMetadata {
                 account,
                 viewer: person(&metadata.viewer),
-                teams,
+                containers: teams,
                 users: metadata.users.nodes.iter().map(person).collect(),
                 projects: named(&metadata.projects.nodes),
                 labels: named(&metadata.issue_labels.nodes),

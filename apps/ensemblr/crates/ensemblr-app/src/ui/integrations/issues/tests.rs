@@ -1,4 +1,4 @@
-//! The Linear view’s focus, navigation and issue details.
+//! The Issues view’s focus, navigation and issue details.
 
 use super::{description_of, list_shown};
 
@@ -6,7 +6,7 @@ use super::{description_of, list_shown};
 fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
 
-    use super::LinearView;
+    use super::IssuesView;
     use crate::model::View;
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
@@ -14,7 +14,7 @@ fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppCo
     cx.update(ensemblr_ui::theme::init);
     let app = cx.new(|_| AppState::offline());
     let layout = cx.new(|_| Layout::in_memory());
-    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| IssuesView::new(app.clone(), layout.clone(), cx));
     cx.run_until_parked();
     let focused = |cx: &mut gpui::VisualTestContext| {
         view.update_in(cx, |view, window, cx| {
@@ -23,7 +23,7 @@ fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppCo
     };
     assert!(!focused(cx), "hidden, it leaves the keyboard alone");
 
-    app.update(cx, |app, cx| app.show(View::Linear, cx));
+    app.update(cx, |app, cx| app.show(View::Issues, cx));
     cx.run_until_parked();
     assert!(focused(cx), "shown, Cmd/Ctrl+F's context is on the path");
 }
@@ -36,8 +36,8 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     };
     use gpui::AppContext as _;
 
-    use super::LinearView;
-    use crate::model::linear::{LinearModel, OpenIssue};
+    use super::IssuesView;
+    use crate::model::issues::{IssuesModel, OpenIssue};
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
 
@@ -65,7 +65,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     };
     // The jump's issue answers first, on a cold start: pinned alone in
     // the list, whose own request (1) hasn't answered yet.
-    let jumped = |issues: Vec<TrackerIssue>, listed: u64| LinearModel {
+    let jumped = |issues: Vec<TrackerIssue>, listed: u64| IssuesModel {
         issues,
         open: Some(OpenIssue {
             account: None,
@@ -84,14 +84,14 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         reveal: 1,
         reveal_list: 1,
         listed,
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(jumped(Vec::new(), 0), cx);
+        app.set_issues_fixture(jumped(Vec::new(), 0), cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
-    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| IssuesView::new(app.clone(), layout.clone(), cx));
     cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
@@ -100,7 +100,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
 
     // Then the list answers with the issue sixty rows down.
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(jumped((0..60).map(row).collect(), 1), cx);
+        app.set_issues_fixture(jumped((0..60).map(row).collect(), 1), cx);
     });
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
@@ -113,27 +113,64 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     });
 }
 
-#[gpui::test]
-fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
-    use ensemblr_client::WorkspacesEvent;
+/// The account list of a Machine holding one connected Linear account.
+///
+/// `account` is the account's id. Returns the integrations info the feed
+/// would carry, with every capability on.
+fn one_connected_account(
+    account: ensemblr_core::integrations::IssueAccountId,
+) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{
         IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
     };
+    use ensemblr_core::integrations::LinearOrganizationId;
+
+    IntegrationsInfo {
+        keyring: KeyringState::Memory,
+        linear_client_id: true,
+        linear: vec![LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities {
+                label_filter: true,
+                assignee_filter: true,
+                search: true,
+                create: true,
+                update_state: true,
+                container_filter: true,
+                update_assignee: true,
+                update_priority: true,
+                comments: true,
+                assets: true,
+            },
+            id: account,
+            organization: LinearOrganizationId::new("org-a"),
+            organization_name: "Acme".to_owned(),
+            url_key: "acme".to_owned(),
+            viewer_id: "user-ada".to_owned(),
+            viewer_name: "Ada".to_owned(),
+            state: LinearAccountState::Connected,
+        }],
+        infisical: Vec::new(),
+    }
+}
+
+#[gpui::test]
+fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
+    use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
     use ensemblr_core::integrations::{
-        LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+        ContainerId, IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     };
     use gpui::AppContext as _;
 
-    use super::LinearView;
-    use crate::model::linear::LinearModel;
+    use super::IssuesView;
+    use crate::model::issues::IssuesModel;
     use crate::model::workspaces::testing::{project, workspace};
     use crate::state::app::{AppState, Feed};
     use crate::state::layout::Layout;
     use crate::strings::integrations::{linear as words, trackers};
 
     cx.update(ensemblr_ui::theme::init);
-    let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let account = IssueAccountId::from_uuid(uuid::Uuid::from_u128(42));
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(
@@ -147,42 +184,17 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
         );
     });
     let layout = cx.new(|_| Layout::in_memory());
-    let (view, cx) = cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| IssuesView::new(app.clone(), layout.clone(), cx));
     let button = |cx: &mut gpui::VisualTestContext| {
         view.read_with(cx, |view, cx| view.workspace_button(account, "ENG-1", cx))
     };
-    let model = |opening: bool| LinearModel {
-        info: Some(IntegrationsInfo {
-            keyring: KeyringState::Memory,
-            linear_client_id: true,
-            linear: vec![LinearAccountInfo {
-                capabilities: ensemblr_core::integrations::IssueCapabilities {
-                    label_filter: true,
-                    assignee_filter: true,
-                    search: true,
-                    create: true,
-                    update_state: true,
-                    container_filter: true,
-                    update_assignee: true,
-                    update_priority: true,
-                    comments: true,
-                    assets: true,
-                },
-                id: account,
-                organization: LinearOrganizationId::new("org-a"),
-                organization_name: "Acme".to_owned(),
-                url_key: "acme".to_owned(),
-                viewer_id: "user-ada".to_owned(),
-                viewer_name: "Ada".to_owned(),
-                state: LinearAccountState::Connected,
-            }],
-            infisical: Vec::new(),
-        }),
+    let model = |opening: bool| IssuesModel {
+        info: Some(one_connected_account(account)),
         opening: opening
             .then(|| (account, "ENG-1".to_owned()))
             .into_iter()
             .collect(),
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     let made_from_eng_1 = |lifecycle| {
         let mut summary = workspace(1, 1, "w");
@@ -191,12 +203,12 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
             organization: LinearOrganizationId::new("org-a"),
             issue: LinearIssueId::new("i-1"),
             identifier: "ENG-1".to_owned(),
-            team: LinearTeamId::new("team-a"),
+            team: ContainerId::new("team-a"),
         }));
         Feed::Event(WorkspacesEvent::WorkspaceChanged(summary))
     };
 
-    app.update(cx, |app, cx| app.set_linear_fixture(model(false), cx));
+    app.update(cx, |app, cx| app.set_issues_fixture(model(false), cx));
     assert_eq!(button(cx), (words::NEW_WORKSPACE.get(), false));
 
     app.update(cx, |app, cx| {
@@ -219,7 +231,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
 
     app.update(cx, |app, cx| {
         app.receive(made_from_eng_1(Lifecycle::Live), cx);
-        app.set_linear_fixture(model(true), cx);
+        app.set_issues_fixture(model(true), cx);
     });
     assert_eq!(
         button(cx),

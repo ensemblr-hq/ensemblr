@@ -30,6 +30,7 @@ use crate::model::chat::ChatTabs;
 use crate::model::cutover::CutoverModel;
 use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::environment::{At, ProjectAt, SavedEnvironment, WsKey};
+use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
 use crate::model::project::{self, AppProject};
 use crate::model::sidebar;
@@ -149,7 +150,9 @@ pub(crate) struct AppState {
     >,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
-    /// Linear's accounts, rows and detail (phase 14).
+    /// The Issues view's accounts, rows and detail (phase 14).
+    pub(super) issues: IssuesModel,
+    /// Linear's own sign-in and script row.
     pub(super) linear: LinearModel,
     /// What the Secrets of each Workspace's last launch went wrong with,
     /// shown in that Workspace until the Integrations change.
@@ -161,7 +164,7 @@ pub(crate) struct AppState {
     pub(super) integrations_pump: Option<Task<()>>,
     /// The main window is the active window.
     pub(super) window_active: bool,
-    /// The refresh a visible Linear view or Board gets, and which of the two
+    /// The refresh a visible Issues view or Board gets, and which of the two
     /// it is for (`state::refresh`).
     pub(super) visible_refresh: Option<(View, Task<()>)>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
@@ -467,7 +470,7 @@ impl AppState {
             View::Board => self.cursor(),
             View::Workspace | View::History => self.selected(),
             // Nothing under Settings or the wizard is acted on.
-            View::Linear | View::Cutover | View::Settings(_) | View::Onboarding => None,
+            View::Issues | View::Cutover | View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store().live().any(|workspace| workspace.id == *id))
     }

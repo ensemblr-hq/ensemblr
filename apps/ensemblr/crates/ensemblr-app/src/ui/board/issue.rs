@@ -57,7 +57,7 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
 }
 
 /// What leads a card's line: a Linear issue's state mark, the one the
-/// Linear view draws, or the forge's mark: GitHub's or GitLab's.
+/// Issues view draws, or the forge's mark: GitHub's or GitLab's.
 fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     let forge = match issue.key.source() {
         IssueSource::Linear => return ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),

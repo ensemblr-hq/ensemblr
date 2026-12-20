@@ -82,7 +82,7 @@ impl MainWindow {
                 cx,
             ));
         let linked = (self.app.read(cx).view() == View::Workspace)
-            .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
+            .then(|| crate::ui::integrations::issues::linked_issue(&self.app, cx))
             .flatten();
         let band = match linked {
             Some(issue) => band.trailing(issue),

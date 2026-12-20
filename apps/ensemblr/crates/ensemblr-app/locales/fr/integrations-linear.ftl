@@ -52,11 +52,11 @@ integrations-linear-issues = Tickets
 # Reset filters.
 integrations-linear-reset-filters = Réinitialiser les filtres
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Recharger les tickets depuis Linear
+integrations-linear-refresh = Recharger les tickets
 # The search box's placeholder: what it searches.
 integrations-linear-search = Rechercher un titre ou un numéro
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Recherche dans Linear…
+integrations-linear-searching = Recherche de tickets…
 # The empty search's way out.
 integrations-linear-clear-search = Effacer la recherche
 # The list's words when `query` matches no issue.
@@ -78,9 +78,9 @@ integrations-linear-edit-issue = Modifier le ticket
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Ouvrir dans Linear
 # Loading.
-integrations-linear-loading = Chargement des tickets Linear…
+integrations-linear-loading = Chargement des tickets…
 # Empty.
-integrations-linear-empty = Aucun ticket Linear ne correspond à ces filtres.
+integrations-linear-empty = Aucun ticket ne correspond à ces filtres.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = Retour aux tickets
 # Pick.
@@ -102,7 +102,6 @@ integrations-linear-not-connected = Aucun compte Linear n'est connecté.
 # All organizations.
 integrations-linear-all-organizations = Toutes les organisations
 # Organization.
-integrations-linear-organization = Organisation
 # All teams.
 integrations-linear-all-teams = Toutes les équipes
 # Team.
@@ -219,7 +218,7 @@ integrations-linear-script-done = Script installé. Activez Custom script dans l
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Aucune organisation Linear connectée n'a { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Dans la vue Linear, choisissez l’organisation du ticket, puis « { integrations-linear-new-workspace } ».
+integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Dans la vue Tickets, choisissez l’organisation du ticket, puis « { integrations-linear-new-workspace } ».
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier }. Dans Linear, choisissez un dossier d’un projet qui accepte le ticket ou ajoutez son équipe à [linear] teams dans le fichier de réglages du projet.
 # A toast: several Projects fit the issue, named.
@@ -233,12 +232,12 @@ integrations-linear-script-refused-other-command = Le Custom script de Linear la
 
 integrations-linear-open-integrations = Ouvrir les intégrations
 integrations-linear-new-workspace = Nouvel espace de travail
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = Ouvrir l'espace de travail
 integrations-linear-apply-immediately = Les modifications s’appliquent immédiatement
-integrations-linear-open-in-view = Ouvrir dans la vue Linear
+integrations-linear-open-in-view = Ouvrir dans la vue Tickets
 integrations-linear-open-in-browser = Ouvrir dans le navigateur
 integrations-linear-another-organization = Autre organisation
 integrations-linear-waiting-for-organization = Sélectionnez { $organization } dans le navigateur pour la reconnecter.
-integrations-linear-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous pouvez associer les tickets au projet via [linear] teams dans son fichier de réglages.
-integrations-linear-view-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Sélectionnez un espace de travail dans l’un d’eux, puis réessayez ici.
+integrations-issues-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous pouvez associer les tickets au projet via [linear] teams dans son fichier de réglages.
+integrations-issues-view-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Sélectionnez un espace de travail dans l’un d’eux, puis réessayez ici.

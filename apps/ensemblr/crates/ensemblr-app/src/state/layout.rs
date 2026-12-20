@@ -15,8 +15,8 @@ use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
 use crate::model::dock::DockTab;
+use crate::model::issues::IssuesSaved;
 use crate::model::layout;
-use crate::model::linear::LinearSaved;
 use crate::model::palette::Pick;
 use crate::model::project::ProjectKey;
 
@@ -71,8 +71,10 @@ pub(crate) struct SavedLayout {
     /// The command palette's last picks, newest first (phase 15, Builder
     /// B).
     pub(crate) palette_recent: Vec<Pick>,
-    /// The Linear surface's filters (phase 14).
-    pub(crate) linear: LinearSaved,
+    /// The Issues view's filters (phase 14). Saved as `linear` before the
+    /// view was renamed; both keys are read.
+    #[serde(alias = "linear")]
+    pub(crate) issues: IssuesSaved,
 }
 
 impl Default for SavedLayout {
@@ -95,7 +97,7 @@ impl Default for SavedLayout {
             dock_tabs: BTreeMap::new(),
             docks_open: BTreeSet::new(),
             palette_recent: Vec::new(),
-            linear: LinearSaved::default(),
+            issues: IssuesSaved::default(),
         }
     }
 }
@@ -322,7 +324,7 @@ mod tests {
     use gpui::{AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, point, px, size};
 
     use super::{Layout, Region, SAVE_PAUSE, SavedLayout, SavedWindow};
-    use crate::model::linear::AssigneeFilter;
+    use crate::model::issues::AssigneeFilter;
     use crate::model::workspaces::testing::workspace_id;
 
     /// A layout kept in a fresh temporary directory (ADR 0106).
@@ -352,7 +354,7 @@ mod tests {
                     saved.right_panel_width = Some(480.);
                     saved.dock_height = Some(360.);
                     saved.told_about_tray = true;
-                    saved.linear.assignee = AssigneeFilter::Unassigned;
+                    saved.issues.assignee = AssigneeFilter::Unassigned;
                     saved.window = Some(SavedWindow {
                         width: 1500.,
                         height: 900.,

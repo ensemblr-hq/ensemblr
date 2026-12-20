@@ -12,7 +12,7 @@ fn a_secrets_notice_goes_to_its_workspace_never_to_the_issues_view() {
         &IntegrationsNotice::InfisicalNoAccountForLink,
     );
     app.take_integrations_notice(None, &IntegrationsNotice::WeakSecretStoreInUse);
-    assert_eq!(app.linear.notice, None);
+    assert_eq!(app.issues.notice, None);
     assert!(
         app.secrets_notice(workspace)
             .is_some_and(|text| text.contains("Machine Identity"))
@@ -24,7 +24,7 @@ fn a_secrets_notice_goes_to_its_workspace_never_to_the_issues_view() {
 fn a_linear_notice_stays_on_the_issues_view() {
     let mut app = AppState::offline();
     app.take_integrations_notice(None, &IntegrationsNotice::LinearRevokeFailed);
-    assert!(app.linear.notice.is_some());
+    assert!(app.issues.notice.is_some());
 }
 
 #[test]

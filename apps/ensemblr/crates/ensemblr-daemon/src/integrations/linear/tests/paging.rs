@@ -69,7 +69,7 @@ async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
     assert_eq!(cut["truncated"], true, "{cut}");
 }
 
-/// The detail of `ENG-1` as the Linear view reads it: whether more comments
+/// The detail of `ENG-1` as the Issues view reads it: whether more comments
 /// follow the ones read.
 async fn comments_incomplete(
     shared: &std::sync::Arc<crate::shared::Shared>,

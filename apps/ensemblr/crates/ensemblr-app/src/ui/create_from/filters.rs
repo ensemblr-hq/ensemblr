@@ -232,7 +232,7 @@ impl CreateFrom {
 
 /// Iterates the connected Linear organizations in `app`.
 pub(crate) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccountInfo> {
-    app.linear()
+    app.issues()
         .info
         .iter()
         .flat_map(|info| &info.linear)

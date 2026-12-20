@@ -1,7 +1,7 @@
 ## Phase 14's words (ADR 0115): the commands' labels and why one can't run (the lead's), and each code's words, in the file of the part that sends it: `secrets` (A), `linear` (B), `trackers` (C). Every code is routed here once, so a new one has to be given an owner.
 
 # What a phase 14 command is called in every menu. Case: show-linear.
-integrations-label-show-linear = Μετάβαση στο Linear
+integrations-label-show-linear = Μετάβαση στα Ζητήματα
 # What a phase 14 command is called in every menu. Case: connect-linear.
 integrations-label-connect-linear = Σύνδεση με το Linear…
 # What a phase 14 command is called in every menu. Case: add-infisical-account.

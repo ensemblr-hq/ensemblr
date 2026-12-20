@@ -16,9 +16,9 @@ mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
 mod forge_scenes;
-pub(crate) mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
+pub(crate) mod issues_view;
 mod linear_script;
 mod move_scenes;
 mod newer_version;
@@ -133,7 +133,7 @@ fn scenes() -> Vec<Scene> {
         control::scenes(),
         cutover::scenes(),
         updates::scenes(),
-        integrations_linear::scenes(),
+        issues_view::scenes(),
         integrations_secrets::scenes(),
         integrations_trackers::scenes(),
         questions::scenes(),

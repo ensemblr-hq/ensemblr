@@ -113,9 +113,9 @@ integrations-trackers-picker-create = Workspace erstellen
 # Its cancel button.
 integrations-trackers-picker-cancel = Abbrechen
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Für dieses Repository warten keine Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Linear-Ansicht.
+integrations-trackers-picker-empty = Für dieses Repository warten keine Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Issues-Ansicht.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Für dieses Repository warten keine passenden Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Linear-Ansicht.
+integrations-trackers-picker-no-match = Für dieses Repository warten keine passenden Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Issues-Ansicht.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Öffnen Sie zuerst ein Projekt.
 # How many issues the picker lists.

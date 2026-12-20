@@ -11,13 +11,13 @@ mod secrets;
 mod trackers;
 
 pub use ensemblr_protocol::{
-    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
-    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
-    IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssueComment, IssueDetail,
-    IssueMetadata, IssuePatch, IssueState, KeyringProblem, KeyringState, LinearAccountInfo,
-    LinearAccountState, LinearFilter, LinearNamed, LinearProblem, LinearRelay, LinearScope,
-    LinearScriptKind, LinearScriptState, LinearTeam, LinkOrigin, SecretRow, SecretValue,
-    SignInExport, SignInRef, SourceFreshness, SourceProblem, TrackerSource,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
+    InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssueComment,
+    IssueDetail, IssueMetadata, IssuePatch, KeyringProblem, KeyringState, LinearAccountInfo,
+    LinearAccountState, LinearFilter, LinearProblem, LinearRelay, LinearScope, LinearScriptKind,
+    LinearScriptState, LinkOrigin, NamedChoice, SecretRow, SecretValue, SignInExport, SignInRef,
+    SourceFreshness, SourceProblem, StateChoice, TrackerSource,
 };
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
 pub use issues::LinearList;

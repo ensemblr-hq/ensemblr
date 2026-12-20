@@ -112,9 +112,9 @@ integrations-trackers-picker-create = Crear espacio de trabajo
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancelar
 # Its list with nothing in it.
-integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
+integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Linear.
+integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Primero abre un proyecto.
 # How many issues the picker lists.

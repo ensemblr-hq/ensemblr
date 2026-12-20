@@ -32,9 +32,9 @@ create_from-nothing-branches = 검색에 맞는 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 Linear 보기에서 여세요.
+create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
 # The default choice in the Issues tab's Linear project filter.

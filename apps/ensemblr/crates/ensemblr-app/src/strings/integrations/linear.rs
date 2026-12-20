@@ -83,15 +83,15 @@ pub(crate) const RETRY: Msg = msg("integrations-linear-retry");
 
 /// Opens Settings at Integrations so the user can reconnect a Linear account.
 pub(crate) const OPEN_INTEGRATIONS: Msg = msg("integrations-linear-open-integrations");
-/// Opens a Workspace for the issue in the Linear view.
+/// Opens a Workspace for the issue in the Issues view.
 pub(crate) const NEW_WORKSPACE: Msg = msg("integrations-linear-new-workspace");
 
-/// The Linear view's button when a live Workspace already holds the issue.
+/// The Issues view's button when a live Workspace already holds the issue.
 pub(crate) const OPEN_WORKSPACE: Msg = msg("integrations-linear-open-workspace");
 /// Explains when the editor writes changes to issue properties.
 pub(crate) const APPLY_IMMEDIATELY: Msg = msg("integrations-linear-apply-immediately");
 /// Tooltip action for a linked issue that opens inside Ensemblr.
-pub(crate) const OPEN_IN_LINEAR_VIEW: Msg = msg("integrations-linear-open-in-view");
+pub(crate) const OPEN_IN_ISSUES_VIEW: Msg = msg("integrations-linear-open-in-view");
 /// Tooltip action for a linked issue that opens a website.
 pub(crate) const OPEN_IN_BROWSER: Msg = msg("integrations-linear-open-in-browser");
 /// The connect row's name when another account is already connected.
@@ -105,19 +105,19 @@ pub(crate) fn waiting_for_organization(organization: &str) -> String {
     )
 }
 
-/// Returns the Linear view's routing instructions for `identifier`, naming
+/// Returns the Issues view's routing instructions for `identifier`, naming
 /// the candidate `projects` when the app knows them.
 pub(crate) fn workspace_project_refusal(identifier: &str, projects: Option<&str>) -> String {
     match projects {
         Some(names) => tr_with(
-            "integrations-linear-view-refused-several-projects",
+            "integrations-issues-view-refused-several-projects",
             &[
                 ("identifier", identifier.into()),
                 ("projects", names.into()),
             ],
         ),
         None => tr_with(
-            "integrations-linear-view-refused-project",
+            "integrations-issues-view-refused-project",
             &[("identifier", identifier.into())],
         ),
     }
@@ -176,7 +176,6 @@ pub(crate) const ACCOUNTS_LINE: Msg = msg("integrations-linear-accounts-line");
 pub(crate) const NOT_CONNECTED: Msg = msg("integrations-linear-not-connected");
 
 pub(crate) const ALL_ORGANIZATIONS: Msg = msg("integrations-linear-all-organizations");
-pub(crate) const ORGANIZATION: Msg = msg("integrations-linear-organization");
 pub(crate) const ALL_TEAMS: Msg = msg("integrations-linear-all-teams");
 pub(crate) const TEAM: Msg = msg("integrations-linear-team");
 pub(crate) const ANY_ASSIGNEE: Msg = msg("integrations-linear-any-assignee");

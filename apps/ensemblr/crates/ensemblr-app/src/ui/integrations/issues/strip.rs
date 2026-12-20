@@ -51,8 +51,9 @@ impl FilterStrip {
             .collect();
     }
 
-    /// The strip drawing `filters` in their slots, in order.
-    pub(super) fn render(&self, filters: [AnyElement; FILTERS]) -> impl IntoElement {
+    /// The strip drawing `filters` in their slots, in order; a slot with no
+    /// filter draws nothing, so its gap goes with it.
+    pub(super) fn render(&self, filters: [Option<AnyElement>; FILTERS]) -> impl IntoElement {
         h_flex()
             .id("linear-filters")
             .flex_1()
@@ -60,13 +61,21 @@ impl FilterStrip {
             .gap_2()
             .overflow_x_scroll()
             .track_scroll(&self.scroll)
-            .children(filters.into_iter().zip(&self.slots).map(|(filter, slot)| {
-                div()
-                    .flex_none()
-                    .track_focus(slot)
-                    .child(filter)
-                    .into_any_element()
-            }))
+            .children(
+                filters
+                    .into_iter()
+                    .zip(&self.slots)
+                    .enumerate()
+                    .filter_map(|(index, (filter, slot))| Some((index, filter?, slot)))
+                    .map(|(index, filter, slot)| {
+                        div()
+                            .flex_none()
+                            .debug_selector(move || format!("issues-filter-{index}"))
+                            .track_focus(slot)
+                            .child(filter)
+                            .into_any_element()
+                    }),
+            )
     }
 }
 
@@ -87,7 +96,8 @@ mod tests {
         /// A strip of five 120 px filters in a 300 px window.
         fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
             self.strip.follow_focus(window, cx);
-            let filters = std::array::from_fn(|_| div().w(px(120.)).h(px(20.)).into_any_element());
+            let filters =
+                std::array::from_fn(|_| Some(div().w(px(120.)).h(px(20.)).into_any_element()));
             div().w(px(300.)).child(self.strip.render(filters))
         }
     }

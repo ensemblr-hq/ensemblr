@@ -1,4 +1,4 @@
-//! What keeps a visible Linear view or Board fresh (ADR 0238): while the
+//! What keeps a visible Issues view or Board fresh (ADR 0238): while the
 //! main window is active and one of them is on screen, the app asks at
 //! once, then every minute, and the daemon decides what that costs. The
 //! asks are quiet: no spinner, no failure over what is shown.
@@ -11,7 +11,7 @@ use gpui::Context;
 use super::app::AppState;
 use crate::model::View;
 
-/// How often a visible Linear view or Board asks again.
+/// How often a visible Issues view or Board asks again.
 pub(crate) const REFRESH_EVERY: Duration = Duration::from_secs(60);
 
 impl AppState {
@@ -33,7 +33,7 @@ impl AppState {
         }
     }
 
-    /// Starts the refresh task when the window is active and the Linear
+    /// Starts the refresh task when the window is active and the Issues
     /// view or the Board is on screen, ends it when it is not, and starts it
     /// again, firing at once, when the view changed between the two.
     ///
@@ -43,7 +43,7 @@ impl AppState {
     pub(super) fn sync_visible_refresh(&mut self, cx: &mut Context<'_, Self>) {
         let view = self.view();
         let wanted =
-            (self.window_active && matches!(view, View::Linear | View::Board)).then_some(view);
+            (self.window_active && matches!(view, View::Issues | View::Board)).then_some(view);
         if self.visible_refresh.as_ref().map(|(held, _)| *held) == wanted {
             return;
         }
@@ -73,7 +73,7 @@ impl AppState {
     /// sources, quietly.
     fn refresh_visible(&mut self, view: View, cx: &mut Context<'_, Self>) {
         match view {
-            View::Linear => self.refresh_linear_quietly(cx),
+            View::Issues => self.refresh_issues_quietly(cx),
             View::Board => self.refresh_trackers_quietly(cx),
             _ => {}
         }
@@ -88,7 +88,7 @@ impl AppState {
         let (Some(client), Some(io)) = (self.client().cloned(), self.io().cloned()) else {
             return;
         };
-        if self.trackers.backlog.refreshing || !self.linear.any_connected() {
+        if self.trackers.backlog.refreshing || !self.issues.any_connected() {
             return;
         }
         let asked = io.run(async move { client.refresh_trackers(false).await });

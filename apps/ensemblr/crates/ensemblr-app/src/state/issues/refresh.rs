@@ -14,18 +14,18 @@ use super::{AppState, View};
 
 impl AppState {
     /// Reads the list and the open issue again, quietly: what the timer
-    /// and a window's activation do while the Linear view shows.
+    /// and a window's activation do while the Issues view shows.
     ///
     /// # Arguments
     ///
     /// * `cx` - The app state's context.
-    pub(crate) fn refresh_linear_quietly(&mut self, cx: &mut Context<'_, Self>) {
-        self.read_linear_quietly(false, cx);
-        self.refresh_open_linear_issue(cx);
+    pub(crate) fn refresh_issues_quietly(&mut self, cx: &mut Context<'_, Self>) {
+        self.read_issues_quietly(false, cx);
+        self.refresh_open_issue(cx);
     }
 
     /// Takes the daemon's push that Linear's cache changed: while the
-    /// Linear view shows, reloads the list from the cache and refreshes the
+    /// Issues view shows, reloads the list from the cache and refreshes the
     /// open issue when it is one of the `written` issues.
     ///
     /// # Arguments
@@ -37,15 +37,15 @@ impl AppState {
         written: &[LinearIssueId],
         cx: &mut Context<'_, Self>,
     ) {
-        if self.view() != View::Linear {
+        if self.view() != View::Issues {
             return;
         }
-        self.read_linear_quietly(true, cx);
-        let open_was_written = self.linear.detail.as_ref().is_some_and(|detail| {
+        self.read_issues_quietly(true, cx);
+        let open_was_written = self.issues.detail.as_ref().is_some_and(|detail| {
             matches!(&detail.issue.key, TrackerKey::Linear { issue, .. } if written.contains(issue))
         });
         if open_was_written {
-            self.refresh_open_linear_issue(cx);
+            self.refresh_open_issue(cx);
         }
     }
 
@@ -55,21 +55,21 @@ impl AppState {
     /// since, or one still on its way, wins; a `cache_only` read asked for
     /// meanwhile waits for that answer and then runs. A `cache_only` read
     /// uses the daemon's cache. `cx` applies the result to this app state.
-    fn read_linear_quietly(&mut self, cache_only: bool, cx: &mut Context<'_, Self>) {
+    fn read_issues_quietly(&mut self, cache_only: bool, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
-        if !self.linear.connected() {
+        if !self.issues.connected() {
             return;
         }
-        if self.linear.refreshing || (cache_only && self.linear.quiet_remote) {
-            self.linear.cache_pending |= cache_only;
+        if self.issues.refreshing || (cache_only && self.issues.quiet_remote) {
+            self.issues.cache_pending |= cache_only;
             return;
         }
-        self.linear.quiet_request = self.linear.quiet_request.wrapping_add(1);
-        self.linear.quiet_remote = !cache_only;
-        let (request, listed) = (self.linear.quiet_request, self.linear.list_request);
-        let filter = self.linear.filter.clone();
+        self.issues.quiet_request = self.issues.quiet_request.wrapping_add(1);
+        self.issues.quiet_remote = !cache_only;
+        let (request, listed) = (self.issues.quiet_request, self.issues.list_request);
+        let filter = self.issues.filter.clone();
         let asked = io.run({
             let client = client.clone();
             async move {
@@ -83,13 +83,13 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.linear.quiet_request != request {
+                if app.issues.quiet_request != request {
                     return;
                 }
-                app.linear.quiet_remote = false;
-                if app.linear.list_request == listed {
+                app.issues.quiet_remote = false;
+                if app.issues.list_request == listed {
                     match answer {
-                        Ok(list) => app.take_quiet_linear_list(list, cache_only, cx),
+                        Ok(list) => app.take_quiet_list(list, cache_only, cx),
                         Err(error) => {
                             tracing::debug!(%error, "Linear's list could not be read again");
                         }
@@ -102,14 +102,14 @@ impl AppState {
     }
 
     /// Runs the cache-only read that was asked for while another read was
-    /// on its way, if the Linear view still shows.
+    /// on its way, if the Issues view still shows.
     ///
     /// # Arguments
     ///
     /// * `cx` - The app state's context.
     pub(super) fn run_pending_cache_read(&mut self, cx: &mut Context<'_, Self>) {
-        if std::mem::take(&mut self.linear.cache_pending) && self.view() == View::Linear {
-            self.read_linear_quietly(true, cx);
+        if std::mem::take(&mut self.issues.cache_pending) && self.view() == View::Issues {
+            self.read_issues_quietly(true, cx);
         }
     }
 
@@ -120,7 +120,7 @@ impl AppState {
     /// shown of an account it left out for a problem that may pass, which
     /// is every one but a sign-in that must be redone, and remembers which
     /// accounts that was.
-    fn take_quiet_linear_list(
+    fn take_quiet_list(
         &mut self,
         mut list: LinearList,
         cache_only: bool,
@@ -128,7 +128,7 @@ impl AppState {
     ) {
         if cache_only {
             let carried: Vec<_> = self
-                .linear
+                .issues
                 .narrowed
                 .iter()
                 .filter(|failure| {
@@ -143,7 +143,7 @@ impl AppState {
             list.issues.retain(|row| {
                 !list.narrowed.iter().any(|failure| {
                     Some(failure.account) == row.account
-                        && !self.linear.kept.contains(&failure.account)
+                        && !self.issues.kept.contains(&failure.account)
                 })
             });
         } else {
@@ -158,7 +158,7 @@ impl AppState {
                 }
                 kept.insert(failure.account);
                 let held: Vec<_> = self
-                    .linear
+                    .issues
                     .issues
                     .iter()
                     .filter(|row| row.account == Some(failure.account))
@@ -166,9 +166,9 @@ impl AppState {
                     .collect();
                 list.issues.extend(held);
             }
-            self.linear.kept = kept;
+            self.issues.kept = kept;
         }
-        if self.linear.take_list(list.issues, list.narrowed) {
+        if self.issues.take_list(list.issues, list.narrowed) {
             cx.notify();
         }
     }
@@ -179,26 +179,26 @@ impl AppState {
     /// arrives after either began, or after another edit or another issue,
     /// is dropped: Save compares the fields with the detail, so a detail
     /// replaced under them would send fields the user never changed.
-    pub(crate) fn refresh_open_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn refresh_open_issue(&mut self, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
-        let Some(detail) = self.linear.detail.as_ref().filter(|detail| {
-            self.linear
+        let Some(detail) = self.issues.detail.as_ref().filter(|detail| {
+            self.issues
                 .open
                 .as_ref()
                 .is_some_and(|open| open.is(&detail.issue))
         }) else {
             return;
         };
-        if self.linear.editing || self.linear.saving.is_some() {
+        if self.issues.editing || self.issues.saving.is_some() {
             return;
         }
         let (account, identifier) = (detail.issue.account, detail.issue.identifier.clone());
         let key = detail.issue.key.clone();
-        self.linear.quiet_detail_request = self.linear.quiet_detail_request.wrapping_add(1);
-        let quiet_request = self.linear.quiet_detail_request;
-        let (detail_request, edit_request) = (self.linear.detail_request, self.linear.edit_request);
+        self.issues.quiet_detail_request = self.issues.quiet_detail_request.wrapping_add(1);
+        let quiet_request = self.issues.quiet_detail_request;
+        let (detail_request, edit_request) = (self.issues.detail_request, self.issues.edit_request);
         let asked = io.run({
             let client = client.clone();
             async move { client.linear_issue(account, &identifier).await }
@@ -206,13 +206,13 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                let unchanged = app.linear.quiet_detail_request == quiet_request
-                    && app.linear.detail_request == detail_request
-                    && app.linear.edit_request == edit_request
-                    && !app.linear.editing
-                    && app.linear.saving.is_none()
+                let unchanged = app.issues.quiet_detail_request == quiet_request
+                    && app.issues.detail_request == detail_request
+                    && app.issues.edit_request == edit_request
+                    && !app.issues.editing
+                    && app.issues.saving.is_none()
                     && app
-                        .linear
+                        .issues
                         .detail
                         .as_ref()
                         .is_some_and(|held| held.issue.key == key);
@@ -220,7 +220,7 @@ impl AppState {
                     return;
                 }
                 match answer {
-                    Ok(fresh) => app.take_fresh_linear_detail(fresh, detail_request, cx),
+                    Ok(fresh) => app.take_fresh_detail(fresh, detail_request, cx),
                     Err(error) => tracing::debug!(%error, "Linear's issue could not be read again"),
                 }
             });
@@ -233,16 +233,16 @@ impl AppState {
     /// returned, so a deleted comment goes. An answer that says more
     /// comments follow is merged with the comments shown, by comment id.
     /// An answer for an account that can no longer be read is dropped.
-    fn take_fresh_linear_detail(
+    fn take_fresh_detail(
         &mut self,
         mut fresh: IssueDetail,
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
-        if !self.linear.allows(fresh.issue.account) {
+        if !self.issues.allows(fresh.issue.account) {
             return;
         }
-        if let Some(held) = &self.linear.detail {
+        if let Some(held) = &self.issues.detail {
             if fresh.comments_incomplete {
                 fresh.comments = merge_comments(&held.comments, fresh.comments);
             }
@@ -250,8 +250,8 @@ impl AppState {
                 return;
             }
         }
-        self.linear.detail = Some(fresh.clone());
-        self.load_linear_assets(&fresh, request, false, cx);
+        self.issues.detail = Some(fresh.clone());
+        self.load_issue_assets(&fresh, request, false, cx);
         cx.notify();
     }
 }

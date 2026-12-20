@@ -4,7 +4,7 @@ use ensemblr_core::integrations::{
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use crate::model::linear::Saving;
+use crate::model::issues::Saving;
 use crate::state::app::AppState;
 
 /// Issue ENG-1 titled `title`, described as `description`.
@@ -44,12 +44,12 @@ fn detail(title: &str, description: &str) -> IssueDetail {
 fn saving(cx: &mut TestAppContext) -> Entity<AppState> {
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, _| {
-        app.linear.detail = Some(detail("Install it", "## Goal"));
-        app.linear.editing = true;
-        app.linear.edit_request = 1;
-        app.linear.saving = Some(Saving {
+        app.issues.detail = Some(detail("Install it", "## Goal"));
+        app.issues.editing = true;
+        app.issues.edit_request = 1;
+        app.issues.saving = Some(Saving {
             request: 1,
-            draft: app.linear.draft,
+            draft: app.issues.draft,
         });
     });
     app
@@ -71,9 +71,9 @@ fn an_edit_typed_during_a_save_survives_its_answer(cx: &mut TestAppContext) {
     app.update(cx, |app, _| app.linear_draft_changed());
     answer(&app, cx);
     app.read_with(cx, |app, _| {
-        assert!(app.linear.editing, "the newer draft stays in the editor");
-        assert_eq!(app.linear.saving, None);
-        let shown = app.linear.detail.as_ref().expect("the saved issue");
+        assert!(app.issues.editing, "the newer draft stays in the editor");
+        assert_eq!(app.issues.saving, None);
+        let shown = app.issues.detail.as_ref().expect("the saved issue");
         assert_eq!(
             shown.issue.title, "Install it",
             "set against the saved issue"
@@ -86,7 +86,7 @@ fn a_save_of_an_unchanged_draft_closes_the_editor(cx: &mut TestAppContext) {
     let app = saving(cx);
     answer(&app, cx);
     app.read_with(cx, |app, _| {
-        assert!(!app.linear.editing);
-        assert_eq!(app.linear.saving, None);
+        assert!(!app.issues.editing);
+        assert_eq!(app.issues.saving, None);
     });
 }

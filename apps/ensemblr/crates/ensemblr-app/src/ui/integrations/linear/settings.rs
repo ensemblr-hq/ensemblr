@@ -14,6 +14,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
+use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
@@ -25,7 +26,8 @@ pub(crate) fn section(
     cx: &App,
 ) -> AnyElement {
     let shown = app.read(cx);
-    let model = shown.linear();
+    let model = shown.issues();
+    let linear = shown.linear();
     // Why Connect and Reconnect are off, said on each row that has one.
     let blocked = if !model.has_client_id() {
         Some(words::NO_CLIENT_ID.get())
@@ -49,7 +51,7 @@ pub(crate) fn section(
                     viewer: &account.viewer_name,
                     armed,
                     blocked,
-                    signing_in: model.sign_in_starting || model.sign_in.is_some(),
+                    signing_in: linear.sign_in_starting || linear.sign_in.is_some(),
                 },
                 cx,
             )
@@ -84,7 +86,7 @@ pub(crate) fn section(
                 .into_any_element(),
         );
     }
-    rows.push(connect_row(app, model, blocked, cx));
+    rows.push(connect_row(app, model, linear, blocked, cx));
     rows.push(super::script::script_row(app, cx));
     settings_section(
         words::ACCOUNTS.get(),
@@ -162,24 +164,25 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     )
 }
 
-/// Renders the connect or cancel action for `model` in `app`. The subtitle
+/// Renders the connect or cancel action for `model` and `linear` in `app`. The subtitle
 /// names the reconnect target or the reason signing in is `blocked`.
 /// `cx` provides the theme. Returns the Settings row.
 fn connect_row(
     app: &Entity<AppState>,
-    model: &LinearModel,
+    model: &IssuesModel,
+    linear: &LinearModel,
     blocked: Option<&'static str>,
     cx: &App,
 ) -> AnyElement {
     let connect = app.clone();
-    let sign_in = model.sign_in;
-    let starting = model.sign_in_starting;
+    let sign_in = linear.sign_in;
+    let starting = linear.sign_in_starting;
     let connected = model.info.as_ref().is_some_and(|info| {
         info.linear
             .iter()
             .any(|account| account.state == LinearAccountState::Connected)
     });
-    let reconnect = model
+    let reconnect = linear
         .reconnect_organization
         .as_deref()
         .filter(|_| sign_in.is_some())

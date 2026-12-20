@@ -51,11 +51,11 @@ integrations-linear-issues = 課題
 # Reset filters.
 integrations-linear-reset-filters = フィルターをリセット
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Linear から課題を再読み込み
+integrations-linear-refresh = 課題を再読み込み
 # The search box's placeholder: what it searches.
 integrations-linear-search = タイトルまたは番号で検索
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Linear を検索中…
+integrations-linear-searching = 課題を検索中…
 # The empty search's way out.
 integrations-linear-clear-search = 検索をクリア
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = 課題を編集
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Linear で開く
 # Loading.
-integrations-linear-loading = Linear の課題を読み込み中…
+integrations-linear-loading = 課題を読み込み中…
 # Empty.
-integrations-linear-empty = これらのフィルターに一致する Linear の課題はありません。
+integrations-linear-empty = これらのフィルターに一致する課題はありません。
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = 課題一覧に戻る
 # Pick.
@@ -100,7 +100,6 @@ integrations-linear-not-connected = 接続している Linear アカウントは
 # All organizations.
 integrations-linear-all-organizations = すべての組織
 # Organization.
-integrations-linear-organization = 組織
 # All teams.
 integrations-linear-all-teams = すべてのチーム
 # Team.
@@ -214,7 +213,7 @@ integrations-linear-script-done = スクリプトをインストールしまし�
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 接続済みの Linear 組織に { $identifier } はありません。
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。Linear ビューで課題の組織を選び、「{ integrations-linear-new-workspace }」を押してください。
+integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。課題ビューで課題の組織を選び、「{ integrations-linear-new-workspace }」を押してください。
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear で課題を受け付けるプロジェクトのフォルダを選ぶか、プロジェクトの設定ファイルの [linear] teams に課題のチームを追加してください。
 # A toast: several Projects fit the issue, named.
@@ -228,12 +227,12 @@ integrations-linear-script-refused-other-command = Linear の Custom script は 
 
 integrations-linear-open-integrations = 連携設定を開く
 integrations-linear-new-workspace = 新規ワークスペース
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = ワークスペースを開く
 integrations-linear-apply-immediately = 変更はすぐに適用されます
-integrations-linear-open-in-view = Linear ビューで開く
+integrations-linear-open-in-view = 課題ビューで開く
 integrations-linear-open-in-browser = ブラウザーで開く
 integrations-linear-another-organization = 別の組織
 integrations-linear-waiting-for-organization = 再接続するには、ブラウザーで { $organization } を選択してください。
-integrations-linear-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトの設定ファイルで [linear] teams を指定すると、課題の振り分けを設定できます。
-integrations-linear-view-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。そのいずれかのワークスペースを選び、ここでもう一度お試しください。
+integrations-issues-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトの設定ファイルで [linear] teams を指定すると、課題の振り分けを設定できます。
+integrations-issues-view-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。そのいずれかのワークスペースを選び、ここでもう一度お試しください。

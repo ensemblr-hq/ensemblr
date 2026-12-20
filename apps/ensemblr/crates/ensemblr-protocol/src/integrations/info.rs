@@ -2,8 +2,8 @@
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, IssueState as DomainIssueState, LinearAccountId, LinearOrganizationId,
-    LinearTeamId, Person, TrackerIssue,
+    ContainerId, InfisicalAccountId, IssueAccountId, IssueState as DomainIssueState,
+    LinearAccountId, LinearOrganizationId, LinearTeamId, Person, TrackerIssue,
 };
 use ensemblr_core::settings::Infisical;
 use serde::{Deserialize, Serialize};
@@ -122,7 +122,7 @@ pub enum LinearProblem {
     Unreachable,
 }
 
-/// Which Linear issues the Linear view lists, from the cache.
+/// Which Linear issues the Issues view lists, from the cache.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinearFilter {
     /// One account's, or every account's.
@@ -141,12 +141,12 @@ pub enum LinearScope {
     Unstarted,
     /// Started.
     Started,
-    /// The most recently updated, in every state: the Linear view.
+    /// The most recently updated, in every state: the Issues view.
     #[default]
     Window,
 }
 
-/// One Linear issue in full, as the Linear view's detail shows it.
+/// One Linear issue in full, as the Issues view's detail shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "LinearIssueDetail")]
 pub struct IssueDetail {
@@ -185,41 +185,47 @@ pub struct IssueComment {
     pub created_at: String,
 }
 
-/// One account's tables, for the editor.
+/// One account's tables, for the editor: the containers that number its
+/// issues with their states, its people, projects and labels.
+///
+/// The wire keeps Linear's names (`LinearMetadata`, `teams`), so a daemon and
+/// an app of different versions still understand each other.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "LinearMetadata")]
 pub struct IssueMetadata {
     /// The account.
-    pub account: LinearAccountId,
+    pub account: IssueAccountId,
     /// Who it is signed in as.
     pub viewer: Person,
-    /// Its teams.
-    pub teams: Vec<LinearTeam>,
+    /// Its containers, each with its states.
+    #[serde(rename = "teams")]
+    pub containers: Vec<ContainerChoice>,
     /// Its users.
     pub users: Vec<Person>,
     /// Its projects, at most 250.
-    pub projects: Vec<LinearNamed>,
+    pub projects: Vec<NamedChoice>,
     /// Its labels, at most 250.
-    pub labels: Vec<LinearNamed>,
+    pub labels: Vec<NamedChoice>,
 }
 
-/// A team and its workflow states, in the team's order.
+/// A container and its workflow states, in the container's order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearTeam {
+#[serde(rename = "ContainerChoice")]
+pub struct ContainerChoice {
     /// Its id.
-    pub id: LinearTeamId,
-    /// Its key.
+    pub id: ContainerId,
+    /// Its numbering prefix.
     pub key: String,
     /// Its name.
     pub name: String,
     /// Its states, by position.
-    pub states: Vec<IssueState>,
+    pub states: Vec<StateChoice>,
 }
 
-/// A workflow state.
+/// A workflow state the editor offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "LinearState")]
-pub struct IssueState {
+pub struct StateChoice {
     /// Its id.
     pub id: String,
     /// Its name.
@@ -228,9 +234,10 @@ pub struct IssueState {
     pub state: Option<DomainIssueState>,
 }
 
-/// A project or a label.
+/// A project or a label the editor offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearNamed {
+#[serde(rename = "NamedChoice")]
+pub struct NamedChoice {
     /// Its id.
     pub id: String,
     /// Its name.

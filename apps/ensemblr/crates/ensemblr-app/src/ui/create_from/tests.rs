@@ -43,7 +43,7 @@ fn issues_open(
                 }),
                 cx,
             );
-            app.set_linear_fixture(super::testing::two_organizations(), cx);
+            app.set_issues_fixture(super::testing::two_organizations(), cx);
             crate::state::trackers::receive(
                 &mut app.trackers.backlog,
                 TrackersEvent::Resubscribed {

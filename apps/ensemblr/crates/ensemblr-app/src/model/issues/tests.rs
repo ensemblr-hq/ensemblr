@@ -1,9 +1,8 @@
 use ensemblr_core::integrations::{
-    IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
-    TrackerKey,
+    ContainerId, IssueState, LinearIssueId, LinearOrganizationId, TeamRef, TrackerIssue, TrackerKey,
 };
 
-use super::{LinearModel, StateKey};
+use super::{IssuesModel, StateKey};
 
 /// Builds a fixture row from `identifier` and `updated_at`; returns the issue.
 fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
@@ -30,7 +29,7 @@ fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
 
 #[test]
 fn rows_are_newest_first_and_reset_restores_the_window() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.filter.account = Some("00000000-0000-0000-0000-000000000002".parse().unwrap());
     model.set_list(
         vec![
@@ -49,7 +48,7 @@ fn rows_are_newest_first_and_reset_restores_the_window() {
 fn the_surface_keeps_its_assignee_filter() {
     use super::AssigneeFilter;
 
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     let mut unassigned = issue("ENG-3", "2026-03-01T00:00:00Z");
     unassigned.assignee = None;
     let mut assigned = issue("ENG-4", "2026-04-01T00:00:00Z");
@@ -65,11 +64,11 @@ fn the_surface_keeps_its_assignee_filter() {
 /// Checks team and scope cycling; takes no inputs and returns nothing.
 #[test]
 fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     let mut first = issue("ENG-1", "2026-03-01T00:00:00Z");
     first.container = Some(
         TeamRef {
-            id: LinearTeamId::new("team-eng"),
+            id: ContainerId::new("team-eng"),
             key: "ENG".to_owned(),
         }
         .into(),
@@ -77,7 +76,7 @@ fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let mut second = issue("OPS-1", "2026-04-01T00:00:00Z");
     second.container = Some(
         TeamRef {
-            id: LinearTeamId::new("team-ops"),
+            id: ContainerId::new("team-ops"),
             key: "OPS".to_owned(),
         }
         .into(),
@@ -99,7 +98,7 @@ fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
     let mut row = issue(identifier, "2026-03-01T00:00:00Z");
     row.container = Some(
         TeamRef {
-            id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
+            id: ContainerId::new(format!("team-{}", key.to_lowercase())),
             key: key.to_owned(),
         }
         .into(),
@@ -107,7 +106,7 @@ fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
     row
 }
 
-fn team_keys(model: &LinearModel) -> Vec<String> {
+fn team_keys(model: &IssuesModel) -> Vec<String> {
     model
         .team_options()
         .into_iter()
@@ -117,7 +116,7 @@ fn team_keys(model: &LinearModel) -> Vec<String> {
 
 #[test]
 fn picking_a_team_leaves_every_other_team_in_the_menu() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(
         vec![team_issue("ENG-1", "ENG"), team_issue("OPS-1", "OPS")],
         Vec::new(),
@@ -133,10 +132,10 @@ fn picking_a_team_leaves_every_other_team_in_the_menu() {
 
 #[test]
 fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
-    use ensemblr_client::integrations::{IssueMetadata, LinearTeam};
+    use ensemblr_client::integrations::{ContainerChoice, IssueMetadata};
 
     let account = "00000000-0000-0000-0000-000000000001".parse().unwrap();
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
     model.set_metadata(
         account,
@@ -146,9 +145,9 @@ fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
                 id: "me".to_owned(),
                 name: "Ada".to_owned(),
             },
-            teams: ["ENG", "OPS", "QA"]
-                .map(|key| LinearTeam {
-                    id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
+            containers: ["ENG", "OPS", "QA"]
+                .map(|key| ContainerChoice {
+                    id: ContainerId::new(format!("team-{}", key.to_lowercase())),
                     key: key.to_owned(),
                     name: key.to_owned(),
                     states: Vec::new(),
@@ -162,7 +161,7 @@ fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
     assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS", "QA"]);
 }
 
-fn shown_ids(model: &LinearModel) -> Vec<String> {
+fn shown_ids(model: &IssuesModel) -> Vec<String> {
     model
         .shown()
         .iter()
@@ -176,8 +175,8 @@ fn titled(identifier: &str, title: &str) -> TrackerIssue {
     row
 }
 
-fn searchable() -> LinearModel {
-    let mut model = LinearModel::default();
+fn searchable() -> IssuesModel {
+    let mut model = IssuesModel::default();
     model.set_list(
         vec![
             titled("TSC-123", "Fix the login redirect"),
@@ -262,7 +261,7 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
         viewer_name: "Ada".to_owned(),
         state: LinearAccountState::Connected,
     };
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     assert_eq!(model.me(), Vec::new());
     model.info = Some(IntegrationsInfo {
         keyring: KeyringState::Memory,
@@ -284,7 +283,7 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
     use ensemblr_core::integrations::Person;
 
     use super::AssigneeFilter;
-    let mut model = LinearModel {
+    let mut model = IssuesModel {
         info: Some(IntegrationsInfo {
             keyring: KeyringState::Memory,
             linear_client_id: true,
@@ -311,7 +310,7 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
             }],
             infisical: Vec::new(),
         }),
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     let assigned = |identifier: &str, id: &str| {
         let mut row = issue(identifier, "2026-03-01T00:00:00Z");
@@ -357,7 +356,7 @@ fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {
 
 #[test]
 fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(
         vec![
             named("ENG-1", IssueState::Started, "In Review"),
@@ -400,7 +399,7 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
 
 #[test]
 fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     let mut unnamed = named("ENG-1", IssueState::Backlog, "");
     unnamed.state_name.clear();
     model.set_list(
@@ -429,9 +428,9 @@ fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
 
 #[test]
 fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
-    let mut model = LinearModel {
+    let mut model = IssuesModel {
         state: Some(StateKey::Named("Backlog".to_owned())),
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     model.set_list(vec![named("ENG-1", IssueState::Backlog, "")], Vec::new());
     assert_eq!(
@@ -441,9 +440,9 @@ fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
         })
     );
 
-    let mut model = LinearModel {
+    let mut model = IssuesModel {
         state: Some(StateKey::Named("Backlog".to_owned())),
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     model.set_list(
         vec![
@@ -459,7 +458,7 @@ fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
 fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     use super::OpenIssue;
 
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     let done = named("ENG-9", IssueState::Completed, "Done");
     model.set_list(
         vec![named("ENG-1", IssueState::Started, "In Progress")],
@@ -490,7 +489,7 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
 #[test]
 fn linear_is_connected_once_an_account_is_on_this_computer() {
     use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     assert!(!model.connected());
     model.info = Some(IntegrationsInfo {
         keyring: KeyringState::Unavailable {
@@ -504,7 +503,7 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
 }
 
 /// A detail of `issue`, as the pane holds it, opened in `model`.
-fn open_in(model: &mut LinearModel, issue: TrackerIssue) {
+fn open_in(model: &mut IssuesModel, issue: TrackerIssue) {
     use ensemblr_client::integrations::IssueDetail;
 
     model.open = Some(super::OpenIssue {
@@ -524,7 +523,7 @@ fn open_in(model: &mut LinearModel, issue: TrackerIssue) {
 }
 
 /// The titles of `model`'s shown rows.
-fn shown_titles(model: &LinearModel) -> Vec<String> {
+fn shown_titles(model: &IssuesModel) -> Vec<String> {
     model
         .shown()
         .into_iter()
@@ -534,7 +533,7 @@ fn shown_titles(model: &LinearModel) -> Vec<String> {
 
 #[test]
 fn a_hit_fresher_than_its_row_replaces_it_and_an_older_hit_does_not() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(vec![issue("ENG-1", "2026-01-02T00:00:00Z")], Vec::new());
     model.set_search("eng");
     let mut newer = issue("ENG-1", "2026-01-03T00:00:00Z");
@@ -552,7 +551,7 @@ fn a_hit_fresher_than_its_row_replaces_it_and_an_older_hit_does_not() {
 fn the_open_detail_fresher_than_the_list_shows_in_place_before_the_filters() {
     use super::StateKey;
 
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(
         vec![
             issue("ENG-1", "2026-01-01T00:00:00Z"),
@@ -573,7 +572,7 @@ fn the_open_detail_fresher_than_the_list_shows_in_place_before_the_filters() {
 
 #[test]
 fn the_open_issue_outside_the_list_and_the_filters_is_still_shown_once() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_list(vec![issue("ENG-1", "2026-01-01T00:00:00Z")], Vec::new());
     open_in(&mut model, issue("ENG-9", "2026-01-09T00:00:00Z"));
     model.assignee = super::AssigneeFilter::Me;
@@ -584,11 +583,11 @@ fn the_open_issue_outside_the_list_and_the_filters_is_still_shown_once() {
 
 #[test]
 fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
-    let mut model = LinearModel {
+    let mut model = IssuesModel {
         loading: true,
         refreshing: true,
         failure: Some("offline".to_owned()),
-        ..LinearModel::default()
+        ..IssuesModel::default()
     };
     let rows = vec![issue("ENG-1", "2026-01-01T00:00:00Z")];
 
@@ -601,14 +600,14 @@ fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
 /// Two connected organizations can both use the same team key.
 #[test]
 fn shared_team_keys_name_their_organizations_in_the_filter() {
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     let first = team_issue("ENG-1", "ENG");
     let second = TrackerIssue {
         account: Some("00000000-0000-0000-0000-000000000002".parse().unwrap()),
         owner: Some("Northstar".to_owned().into()),
         container: Some(
             TeamRef {
-                id: LinearTeamId::new("northstar-eng"),
+                id: ContainerId::new("northstar-eng"),
                 key: "ENG".to_owned(),
             }
             .into(),
@@ -620,13 +619,13 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
         team_keys(&model),
         ["All teams", "ENG · Acme", "ENG · Northstar"]
     );
-    model.set_team(Some(LinearTeamId::new("northstar-eng")));
+    model.set_team(Some(ContainerId::new("northstar-eng")));
     assert_eq!(model.team_label(), "ENG · Northstar");
 }
 
 /// The account `n` as the integrations feed names it.
-fn account_id(n: u128) -> ensemblr_core::integrations::LinearAccountId {
-    ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n))
+fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
+    ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 /// The feed's answer with each of `accounts` in the state given.
@@ -675,9 +674,9 @@ fn row_of(n: u128, identifier: &str) -> TrackerIssue {
 
 /// A model that holds a row, the detail and the filter of each account,
 /// with the open issue and the organization filter on the account 1.
-fn holding_two_accounts() -> LinearModel {
+fn holding_two_accounts() -> IssuesModel {
     use ensemblr_client::integrations::{IssueDetail, LinearAccountState::Connected};
-    let mut model = LinearModel::default();
+    let mut model = IssuesModel::default();
     model.set_info(info_of(&[(1, Connected), (2, Connected)]));
     model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
     model.filter.account = Some(account_id(1));
@@ -745,4 +744,151 @@ fn an_account_that_must_sign_in_again_loses_its_rows_and_detail_but_keeps_its_fi
     assert!(model.any_connected());
     model.set_info(info_of(&[(1, ReconnectRequired)]));
     assert!(!model.any_connected());
+}
+
+/// Two connected accounts, `first` and `second`, each holding `capabilities`.
+///
+/// Returns the model holding them and their ids.
+fn two_accounts(
+    first: ensemblr_core::integrations::IssueCapabilities,
+    second: ensemblr_core::integrations::IssueCapabilities,
+) -> (
+    IssuesModel,
+    ensemblr_core::integrations::IssueAccountId,
+    ensemblr_core::integrations::IssueAccountId,
+) {
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+    };
+
+    let held = |n: u128, capabilities| LinearAccountInfo {
+        capabilities,
+        id: ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n)),
+        organization: LinearOrganizationId::new(format!("org-{n}")),
+        organization_name: format!("Org {n}"),
+        url_key: format!("org-{n}"),
+        viewer_id: String::new(),
+        viewer_name: String::new(),
+        state: LinearAccountState::Connected,
+    };
+    let (a, b) = (held(1, first), held(2, second));
+    let ids = (a.id, b.id);
+    let model = IssuesModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            linear: vec![a, b],
+            infisical: Vec::new(),
+        }),
+        ..IssuesModel::default()
+    };
+    (model, ids.0, ids.1)
+}
+
+/// Every capability on.
+fn all_on() -> ensemblr_core::integrations::IssueCapabilities {
+    ensemblr_core::integrations::IssueCapabilities {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    }
+}
+
+/// One test per capability bool: an account with it off doesn't offer it,
+/// one with it on does, and the list of every account offers it while any
+/// account does.
+macro_rules! capability_follows_the_account {
+    ($($name:ident: $field:ident),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            let off = ensemblr_core::integrations::IssueCapabilities {
+                $field: false,
+                ..all_on()
+            };
+            let (model, on_id, off_id) = two_accounts(all_on(), off);
+            let read = |capabilities: &ensemblr_core::integrations::IssueCapabilities| {
+                capabilities.$field
+            };
+            assert!(model.offers(Some(on_id), read));
+            assert!(!model.offers(Some(off_id), read));
+            assert!(model.offers(None, read), "one account offers it");
+
+            let (both_off, _, _) = two_accounts(off, off);
+            assert!(!both_off.offers(None, read), "no account offers it");
+        }
+    )*};
+}
+
+capability_follows_the_account! {
+    the_label_filter_follows_the_account: label_filter,
+    the_assignee_filter_follows_the_account: assignee_filter,
+    the_search_follows_the_account: search,
+    creating_follows_the_account: create,
+    changing_the_state_follows_the_account: update_state,
+    the_container_filter_follows_the_account: container_filter,
+    changing_the_assignee_follows_the_account: update_assignee,
+    changing_the_priority_follows_the_account: update_priority,
+    comments_follow_the_account: comments,
+    assets_follow_the_account: assets,
+}
+
+#[test]
+fn the_account_filter_shows_from_two_accounts() {
+    let (two, _, _) = two_accounts(all_on(), all_on());
+    assert!(two.offers_account_filter());
+    let mut one = two.clone();
+    if let Some(info) = one.info.as_mut() {
+        info.linear.truncate(1);
+    }
+    assert!(!one.offers_account_filter());
+    assert!(!IssuesModel::default().offers_account_filter());
+}
+
+#[test]
+fn choosing_an_account_narrows_the_rows_to_it() {
+    let (mut model, first, second) = two_accounts(all_on(), all_on());
+    let mut mine = issue("ENG-1", "2026-03-01T00:00:00Z");
+    mine.account = Some(first);
+    let mut theirs = issue("ENG-2", "2026-04-01T00:00:00Z");
+    theirs.account = Some(second);
+    model.set_list(vec![mine, theirs], Vec::new());
+    assert_eq!(model.shown().len(), 2, "every account's issues by default");
+
+    model.set_account(Some(second));
+    let identifiers: Vec<_> = model
+        .shown()
+        .iter()
+        .map(|row| row.identifier.clone())
+        .collect();
+    assert_eq!(identifiers, ["ENG-2"]);
+    assert_eq!(model.account_position(), 2);
+    model.set_account(None);
+    assert_eq!(model.shown().len(), 2);
+}
+
+#[test]
+fn an_account_that_cannot_search_or_filter_by_assignee_leaves_those_unapplied() {
+    use super::AssigneeFilter;
+
+    let off = ensemblr_core::integrations::IssueCapabilities {
+        search: false,
+        assignee_filter: false,
+        ..all_on()
+    };
+    let (mut model, _, second) = two_accounts(all_on(), off);
+    let mut row = issue("ENG-1", "2026-03-01T00:00:00Z");
+    row.account = Some(second);
+    model.set_list(vec![row], Vec::new());
+    model.set_account(Some(second));
+    model.set_search("nothing like it");
+    model.assignee = AssigneeFilter::Me;
+    assert_eq!(model.shown().len(), 1, "neither control is there to clear");
+    assert_eq!(model.search_text(), "");
 }

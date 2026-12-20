@@ -4,7 +4,7 @@
 //! (`Previews::open` keeps one tab per preview). A stored paste is a file
 //! under the worktree's store, so it opens too. A folder has nothing a
 //! preview tab can show: it shows in the file manager instead. A Linear
-//! issue opens in the Linear view through the account of its organization,
+//! issue opens in the Issues view through the account of its organization,
 //! or in the browser when no account here reaches it; a GitHub issue or a
 //! pull request opens in the browser. A Session's brings its tab to the
 //! front, while it is open. A terminal's, from the composer's `!`, shows it
@@ -35,7 +35,7 @@ pub(crate) enum ChipClick {
     Preview,
     /// Shows its folder in the file manager.
     Reveal,
-    /// Opens its Linear issue in the Linear view.
+    /// Opens its Linear issue in the Issues view.
     Linear,
     /// Opens its page in the browser.
     Browser,
@@ -194,12 +194,12 @@ fn is_web(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-/// Opens the Linear issue whose page is `url` in the Linear view, through
+/// Opens the Linear issue whose page is `url` in the Issues view, through
 /// the account of its organization; in the browser when no account here
 /// reaches it.
 fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let found = linear_issue(url).and_then(|(organization, identifier)| {
-        let info = app.read(cx).linear().info.as_ref()?;
+        let info = app.read(cx).issues().info.as_ref()?;
         let account = info
             .linear
             .iter()
@@ -214,8 +214,8 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     // Deferred: a click may come while the app's state is being updated.
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
-            app.show(View::Linear, cx);
-            app.reveal_linear_issue(Some(account), identifier, cx);
+            app.show(View::Issues, cx);
+            app.reveal_issue(Some(account), identifier, cx);
         });
     });
 }

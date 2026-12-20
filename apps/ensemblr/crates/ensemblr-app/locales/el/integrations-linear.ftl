@@ -51,11 +51,11 @@ integrations-linear-issues = Ζητήματα
 # Reset filters.
 integrations-linear-reset-filters = Επαναφορά φίλτρων
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Επαναφόρτωση ζητημάτων από το Linear
+integrations-linear-refresh = Επαναφόρτωση ζητημάτων
 # The search box's placeholder: what it searches.
 integrations-linear-search = Αναζήτηση τίτλου ή αριθμού
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Αναζήτηση στο Linear…
+integrations-linear-searching = Αναζήτηση ζητημάτων…
 # The empty search's way out.
 integrations-linear-clear-search = Εκκαθάριση αναζήτησης
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = Επεξεργασία ζητήματος
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Άνοιγμα στο Linear
 # Loading.
-integrations-linear-loading = Φόρτωση ζητημάτων του Linear…
+integrations-linear-loading = Φόρτωση ζητημάτων…
 # Empty.
-integrations-linear-empty = Κανένα ζήτημα του Linear δεν ταιριάζει με αυτά τα φίλτρα.
+integrations-linear-empty = Κανένα ζήτημα δεν ταιριάζει με αυτά τα φίλτρα.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = Πίσω στα ζητήματα
 # Pick.
@@ -100,7 +100,6 @@ integrations-linear-not-connected = Δεν έχει συνδεθεί κανέν�
 # All organizations.
 integrations-linear-all-organizations = Όλοι οι οργανισμοί
 # Organization.
-integrations-linear-organization = Οργανισμός
 # All teams.
 integrations-linear-all-teams = Όλες οι ομάδες
 # Team.
@@ -214,7 +213,7 @@ integrations-linear-script-done = Το σενάριο εγκαταστάθηκε
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Καμία συνδεδεμένη οργάνωση του Linear δεν έχει το { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Περισσότερες από μία συνδεδεμένες οργανώσεις του Linear έχουν το { $identifier }. Επιλέξτε την οργάνωση του ζητήματος στην προβολή Linear και μετά «{ integrations-linear-new-workspace }».
+integrations-linear-script-refused-ambiguous = Περισσότερες από μία συνδεδεμένες οργανώσεις του Linear έχουν το { $identifier }. Επιλέξτε την οργάνωση του ζητήματος στην προβολή Ζητημάτων και μετά «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = Κανένα έργο δεν ταιριάζει με το { $identifier }. Διαλέξτε στο Linear έναν φάκελο σε έργο που δέχεται το ζήτημα ή προσθέστε την ομάδα του στο [linear] teams του αρχείου ρυθμίσεων του έργου.
 # A toast: several Projects fit the issue, named.
@@ -228,12 +227,12 @@ integrations-linear-script-refused-other-command = Το Custom script του Lin
 
 integrations-linear-open-integrations = Άνοιγμα ενσωματώσεων
 integrations-linear-new-workspace = Νέος χώρος εργασίας
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = Άνοιγμα χώρου εργασίας
 integrations-linear-apply-immediately = Οι αλλαγές ισχύουν αμέσως
-integrations-linear-open-in-view = Άνοιγμα στην προβολή Linear
+integrations-linear-open-in-view = Άνοιγμα στην προβολή Ζητημάτων
 integrations-linear-open-in-browser = Άνοιγμα στο πρόγραμμα περιήγησης
 integrations-linear-another-organization = Άλλος οργανισμός
 integrations-linear-waiting-for-organization = Επιλέξτε { $organization } στο πρόγραμμα περιήγησης για επανασύνδεση.
-integrations-linear-view-refused-project = Επιλέξτε έναν χώρο εργασίας σε έργο που δέχεται το { $identifier } και δοκιμάστε ξανά εδώ. Το [linear] teams στο αρχείο ρυθμίσεων του έργου ορίζει ποια ζητήματα δέχεται.
-integrations-linear-view-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Επιλέξτε έναν χώρο εργασίας σε ένα από αυτά και δοκιμάστε ξανά εδώ.
+integrations-issues-view-refused-project = Επιλέξτε έναν χώρο εργασίας σε έργο που δέχεται το { $identifier } και δοκιμάστε ξανά εδώ. Το [linear] teams στο αρχείο ρυθμίσεων του έργου ορίζει ποια ζητήματα δέχεται.
+integrations-issues-view-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Επιλέξτε έναν χώρο εργασίας σε ένα από αυτά και δοκιμάστε ξανά εδώ.

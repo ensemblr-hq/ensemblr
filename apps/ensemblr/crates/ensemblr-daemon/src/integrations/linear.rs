@@ -15,7 +15,7 @@
 //! Its parts: `accounts` (the rows), `sign_in`, `tokens` (refresh,
 //! single-flight per account), `call` (GraphQL as an account, two at a
 //! time), `cache` (the issue rows), `sync` (the scopes, coalesced),
-//! `reads` (the Linear view's requests), `assets` (the images), `port`
+//! `reads` (the Issues view's requests), `assets` (the images), `port`
 //! (the control layer's backend), `close_out`, `directive`.
 
 mod accounts;
