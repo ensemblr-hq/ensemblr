@@ -69,6 +69,13 @@ pub(super) async fn create_workspace(
     origin: &Origin,
     args: &CreateWorkspace,
 ) -> Reply {
+    if args.source.is_some() && origin.automation().is_none() {
+        return Err(Envelope::new(
+            Code::InvalidArgs,
+            "`source` is an automation run's to pass. Leave it out; use `baseBranch` to start \
+             from another branch.",
+        ));
+    }
     let project = project_of(origin, args.project_id.as_deref())?;
     if !shared.state.records().projects.contains_key(&project) {
         return Err(no_project(origin, &project.to_string()));

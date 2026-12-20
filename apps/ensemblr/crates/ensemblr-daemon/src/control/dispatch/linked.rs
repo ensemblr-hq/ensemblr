@@ -30,7 +30,7 @@ pub(crate) fn reaches(origin: &Origin, project: ProjectId) -> bool {
 ///
 /// # Errors
 ///
-/// `denied-scope`, naming the Project and the way out.
+/// `denied-scope`, naming the way out.
 pub(super) fn check(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
     if origin.linked().is_none() {
         return Ok(());
@@ -39,7 +39,7 @@ pub(super) fn check(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(
         return project_within(shared, origin, project);
     }
     let workspaces = scope::named(args)
-        .and_then(|named| named.trim().parse::<WorkspaceId>().ok())
+        .and_then(scope::parse_workspace)
         .into_iter()
         .chain(sessions(args).filter_map(|session| home(shared, session)));
     for workspace in workspaces {
@@ -68,24 +68,35 @@ pub(crate) fn within(
     project.map_or(Ok(()), |project| project_within(shared, origin, project))
 }
 
+/// Passes when `origin` reaches `project`, and else refuses with
+/// `denied-scope`. The message names no Project of the caller's outside
+/// reach, so the refusal tells nothing about it.
+///
+/// # Errors
+///
+/// `denied-scope`.
 fn project_within(shared: &Shared, origin: &Origin, project: ProjectId) -> Result<(), Envelope> {
     if reaches(origin, project) {
         return Ok(());
+    }
+    if origin.automation().is_some() {
+        return Err(Envelope::new(
+            Code::DeniedScope,
+            "That isn't the Project of this automation run, and a run reaches only its own. \
+             Leave `projectId` out, or say in the run's output what the other Project needs.",
+        ));
     }
     let records = shared.state.records();
     let Some(entry) = records.projects.get(&project) else {
         return Ok(());
     };
     let name = entry.project.name.as_str();
-    let message = if origin.automation().is_some() {
+    Err(Envelope::new(
+        Code::DeniedScope,
         format!(
-            "{name} isn't the Project of this automation run, and a run reaches only its own. \
-             Leave `projectId` out, or say in the run's output what the other Project needs."
-        )
-    } else {
-        format!("{name} isn't linked to this Concierge Task. Ask the user to link it in Concierge.")
-    };
-    Err(Envelope::new(Code::DeniedScope, message))
+            "{name} isn't linked to this Concierge Task. Ask the user to link it in Concierge."
+        ),
+    ))
 }
 
 /// The Project `create_workspace` names, if it parses.

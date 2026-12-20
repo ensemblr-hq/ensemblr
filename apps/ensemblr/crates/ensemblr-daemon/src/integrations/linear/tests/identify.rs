@@ -12,6 +12,7 @@ use serde_json::json;
 use super::{sign_in, world};
 use crate::integrations::linear::work_on_issue::identify;
 
+/// An automation run's origin for `project`, with no Workspace of its own.
 fn run_of(project: ProjectId) -> Origin {
     Origin {
         kind: OriginKind::Automation {

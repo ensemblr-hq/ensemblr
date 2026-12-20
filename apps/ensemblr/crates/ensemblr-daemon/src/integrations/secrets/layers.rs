@@ -26,6 +26,53 @@ pub(crate) struct Layers {
     pub(crate) rows: Vec<(String, Secret)>,
 }
 
+/// A Secret row's value couldn't be read from the keyring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RowsUnavailable;
+
+/// Puts `workspace`'s stored Secret rows into the redaction set, as a
+/// launch does, but fails when one can't be read: a reader that must not
+/// answer unredacted (an automation run's `list_tabs`) can't use
+/// [`for_process`], which leaves such a value out. A row with no value is
+/// skipped; a Workspace the daemon doesn't know has none.
+///
+/// # Errors
+///
+/// [`RowsUnavailable`] when the keyring fails on any row.
+pub(crate) async fn remember_rows(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<(), RowsUnavailable> {
+    let project = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.project);
+    let Some(project) = project else {
+        return Ok(());
+    };
+    let mut rows = Vec::new();
+    for (scope, name) in rows::names_for(shared, project, workspace) {
+        match shared
+            .integrations
+            .keyring
+            .get(&keys::secret_row(scope, &name))
+            .await
+        {
+            Ok(Some(value)) => rows.push((name, value)),
+            Ok(None) => {}
+            Err(_) => return Err(RowsUnavailable),
+        }
+    }
+    shared
+        .integrations
+        .secrets
+        .redaction
+        .remember(workspace, &rows);
+    Ok(())
+}
+
 /// The layers of a process `workspace` launches now. Never fails: a value
 /// that can't be had is left out, with a notice for Infisical's.
 pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Layers {
