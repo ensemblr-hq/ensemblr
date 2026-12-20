@@ -745,3 +745,6 @@ esac
     );
     daemon.shutdown().await;
 }
+
+#[path = "cli/kaneo.rs"]
+mod kaneo;

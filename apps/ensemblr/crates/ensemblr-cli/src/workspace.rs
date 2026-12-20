@@ -1,5 +1,8 @@
 //! `ensemblr workspace create|list|rename|mode|archive|restore|delete`.
 
+#[path = "workspace_issue.rs"]
+mod issue_source;
+
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use ensemblr_client::{Client, NewWorkspace, SourceRequest};
 use ensemblr_core::PermissionMode;
@@ -113,9 +116,9 @@ pub(crate) struct Create {
         conflicts_with = "issue"
     )]
     pub(crate) pr: Option<u64>,
-    /// Cut a branch for this forge issue, named after its title.
-    #[arg(long, value_name = "NUMBER")]
-    pub(crate) issue: Option<u64>,
+    /// Cut a branch for a forge issue number or a connected Kaneo issue link.
+    #[arg(long, value_name = "NUMBER|URL")]
+    pub(crate) issue: Option<String>,
     /// Its Base branch, instead of the source's or the Project's.
     #[arg(long, value_name = "BRANCH")]
     pub(crate) base: Option<String>,
@@ -155,7 +158,9 @@ pub(crate) async fn workspace(client: &Client, command: WorkspaceCommand) -> Res
     }
 }
 
-/// Creates a Workspace and prints it.
+/// Creates a Workspace from `arguments` using `client` and prints its summary.
+/// # Errors
+/// Returns issue resolution, daemon or output failures.
 async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
     let Create {
         project,
@@ -171,7 +176,7 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
     let source = match (branch, pr, issue) {
         (Some(name), _, _) => SourceRequest::Branch { name, duplicate },
         (None, Some(number), _) => SourceRequest::PullRequest { number },
-        (None, None, Some(number)) => SourceRequest::Issue { repo: None, number },
+        (None, None, Some(input)) => issue_source::source(client, &input).await?,
         (None, None, None) => SourceRequest::DefaultBranch,
     };
     let new = NewWorkspace {
