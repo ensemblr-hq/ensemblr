@@ -20,6 +20,7 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::composer::SEARCH_DELAY;
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
+use crate::state::ensemblr_links::Listing;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::shortcuts;
 use crate::state::task::TaskModel;
@@ -328,8 +329,9 @@ fn opening_the_bridge_menu_reads_ensemblrs_projects_again(cx: &mut TestAppContex
     let cx = cx.add_empty_window();
     let composer = composer(&app, cx);
     let bridge = composer.read_with(cx, |composer, _| composer.bridge().clone());
-    wait_until(&mut app_cx, |_| {
-        fake.requests("list_ensemblr_projects").len() == 1
+    let links = bridge.read_with(cx, |bridge, _| bridge.links().clone());
+    wait_until(&mut app_cx, |app_cx| {
+        links.read_with(app_cx, |links, _| *links.listing() == Listing::Read)
     });
 
     bridge.update_in(cx, |bridge, window, cx| bridge.set_open(true, window, cx));

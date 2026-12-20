@@ -352,7 +352,6 @@ fn a_project_added_in_ensemblr_shows_after_the_list_is_read_again(cx: &mut TestA
     assert_eq!(rows(&model, cx).len(), 2);
 
     model.update(cx, EnsemblrLinksModel::refresh_listed);
-    // The rows stay while the new read is on its way.
     assert_eq!(rows(&model, cx).len(), 2);
     assert!(model.read_with(cx, |model, _| model.is_reading()));
     wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));

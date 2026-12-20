@@ -295,23 +295,16 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     }
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
+    let steering = bridge::hold(&shared.control.bridge.started, origin).await;
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
-        if let Some(by) = started_by {
-            match shared.control.bridge.started.of(existing) {
-                Some(starter) if starter.task != by.task => {
-                    return Err(denied(
-                        "This review belongs to another Concierge Task. Close it before opening a new review.",
-                    ));
-                }
-                Some(_) => {}
-                None => shared.control.bridge.started.record(existing, by),
-            }
+        if let Some(by) = &started_by
+            && !shared.control.bridge.started.adopt(existing, by)
+        {
+            return Err(denied(
+                "This review belongs to another Concierge Task. Close it before opening a new review.",
+            ));
         }
-        let message = format!(
-            "This is the review you opened before; it's still open. Send it more to do with {}.",
-            tool(origin, "send_follow_up")
-        );
-        return Ok(reviewed(existing, true, &message));
+        return Ok(reviewed(existing, true, &reused_message(origin)));
     }
     let (model, thinking) = review_model(shared, &caller);
     let name = scope::title(args.title.as_deref()).unwrap_or_else(|| REVIEW.to_owned());
@@ -338,6 +331,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     if let Some(by) = started_by {
         shared.control.bridge.started.record(review, by);
     }
+    drop(steering);
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
@@ -361,20 +355,46 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
 /// What a caller reads after `start_review` opened a review on `on`: a
 /// Concierge Task steers and waits on it; a Session also holds off writing.
 fn opened_message(origin: &Origin, on: &str) -> String {
-    let wait = tool(origin, "wait_for_agents");
-    let follow_up = tool(origin, "send_follow_up");
     if matches!(origin.kind, OriginKind::Concierge { .. }) {
         return format!(
-            "Opened a review conversation on {on}. It is an orchestrator of its own: name it in \
-             `targets` of {wait} to wait for it, and send what it should fix to it with \
-             {follow_up}. Merge only when the user asked you to."
+            "Opened a review conversation on {on}. {}",
+            concierge_review_handling(origin)
         );
     }
+    let wait = tool(origin, "wait_for_agents");
+    let follow_up = tool(origin, "send_follow_up");
     format!(
         "Opened a review conversation on {on}. It is an orchestrator of its own, not one of your \
          sub-agents: name it in `targets` of {wait} to wait for it. It reads the same worktree, so \
          hold off writing while it works. You stay the one who commits and owns the pull request; \
          send what it should fix back to it with {follow_up}."
+    )
+}
+
+/// What a caller reads when `start_review` hands back the review still open:
+/// a Concierge Task is told it now holds the review and how to wait on it,
+/// steer it and merge.
+fn reused_message(origin: &Origin) -> String {
+    if matches!(origin.kind, OriginKind::Concierge { .. }) {
+        return format!(
+            "This Workspace's review is still open, and this Task now holds it. {}",
+            concierge_review_handling(origin)
+        );
+    }
+    format!(
+        "This is the review you opened before; it's still open. Send it more to do with {}.",
+        tool(origin, "send_follow_up")
+    )
+}
+
+/// How a Concierge Task works with a review: wait on it, steer it, and merge
+/// only when asked.
+fn concierge_review_handling(origin: &Origin) -> String {
+    let wait = tool(origin, "wait_for_agents");
+    let follow_up = tool(origin, "send_follow_up");
+    format!(
+        "It is an orchestrator of its own: name it in `targets` of {wait} to wait for it, and \
+         send what it should fix to it with {follow_up}. Merge only when the user asked you to."
     )
 }
 

@@ -287,3 +287,33 @@ async fn a_reset_gives_a_session_its_message_budget_back_and_keeps_the_minutes_r
     settle(&shared, reservation);
     shared.close();
 }
+
+#[tokio::test]
+async fn a_reset_ignores_the_rows_before_it_even_when_they_are_recent() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let limits = ControlConfig {
+        concierge_messages_per_session: 1,
+        ..capped()
+    };
+    let messages = ask(Spend::ConciergeMessage, "session");
+    settle(&shared, reserve(&shared, messages, &limits, T0).unwrap());
+    assert_eq!(
+        reserve(&shared, messages, &limits, T0 + 5_000)
+            .err()
+            .map(|envelope| envelope.code),
+        Some(Code::DeniedQuota)
+    );
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", T0 + 10_000);
+    let after_window = T0 + WINDOW_MS + 15_000;
+    let reply = reserve(&shared, messages, &limits, after_window).unwrap();
+    settle(&shared, reply);
+    assert_eq!(
+        reserve(&shared, messages, &limits, after_window + 1)
+            .err()
+            .map(|envelope| envelope.code),
+        Some(Code::DeniedQuota),
+        "the reply spent the new budget"
+    );
+    shared.close();
+}

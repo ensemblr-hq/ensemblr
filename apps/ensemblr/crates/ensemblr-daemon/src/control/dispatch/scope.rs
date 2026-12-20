@@ -53,16 +53,45 @@ pub(crate) fn parse_workspace(text: &str) -> Option<WorkspaceId> {
 }
 
 /// The Workspace a call acts in, as far as the policy goes: the caller's
-/// own, or the one the Concierge or an automation run names.
-pub(super) fn workspace_of(origin: &Origin, args: &OpArgs) -> Option<WorkspaceId> {
-    match origin.kind {
+/// own, or the one the Concierge or an automation run names. A caller with
+/// no Workspace of its own that names none, as a Concierge `send_follow_up`
+/// does, acts in the Workspace of the Session it targets, so that Workspace's
+/// Permission mode and confirmation apply.
+///
+/// # Arguments
+///
+/// `shared` is the daemon's state; `origin` is the caller; `args` are the
+/// call's arguments.
+///
+/// # Returns
+///
+/// The Workspace the call acts in, if one is known.
+pub(super) fn workspace_of(shared: &Shared, origin: &Origin, args: &OpArgs) -> Option<WorkspaceId> {
+    let acting = match origin.kind {
         OriginKind::Concierge { .. } | OriginKind::Automation { .. } => {
             named(args).and_then(parse_workspace)
         }
         OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => {
             origin.workspace
         }
-    }
+    };
+    acting.or_else(|| {
+        origin
+            .workspace
+            .is_none()
+            .then(|| follow_up_home(shared, args))
+            .flatten()
+    })
+}
+
+/// The Workspace of the Session a `send_follow_up` targets, if it parses and
+/// is recorded.
+fn follow_up_home(shared: &Shared, args: &OpArgs) -> Option<WorkspaceId> {
+    let OpArgs::Conversation(conversation::Args::SendFollowUp(follow)) = args else {
+        return None;
+    };
+    let target = follow.agent_session_id.trim().parse().ok()?;
+    super::linked::home(shared, target)
 }
 
 /// Whether `op` changes anything: everything but a read.

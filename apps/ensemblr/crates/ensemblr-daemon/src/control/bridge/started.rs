@@ -30,19 +30,82 @@ pub(crate) struct StartedBy {
     pub(crate) title: String,
 }
 
-/// The roots Concierge Tasks started or last steered in this daemon run.
+/// The roots Concierge Tasks started or last steered in this daemon run, and
+/// the lock that makes deciding, recording and sending one steer a single
+/// step.
 #[derive(Debug, Default)]
-pub(crate) struct Started(Mutex<HashMap<SessionId, StartedBy>>);
+pub(crate) struct Started {
+    /// The recorded Task of each root.
+    roots: Mutex<HashMap<SessionId, StartedBy>>,
+    /// Held by a Concierge follow-up from its decision to the send it makes,
+    /// and by a Concierge review from its adoption check to its record, so two
+    /// Tasks never decide on the same record. Never held across a turn wait.
+    steering: tokio::sync::Mutex<()>,
+}
 
 impl Started {
     /// `by` started or steered `root`; the last Task to do either wins.
-    pub(crate) fn record(&self, root: SessionId, by: StartedBy) {
-        lock(&self.0).insert(root, by);
+    ///
+    /// # Returns
+    /// The Task recorded for `root` before, if any.
+    pub(crate) fn record(&self, root: SessionId, by: StartedBy) -> Option<StartedBy> {
+        lock(&self.roots).insert(root, by)
     }
 
     /// The Task that started or last steered `root`, if one did.
     pub(crate) fn of(&self, root: SessionId) -> Option<StartedBy> {
-        lock(&self.0).get(&root).cloned()
+        lock(&self.roots).get(&root).cloned()
+    }
+
+    /// Puts `previous` back for `root` after a send that failed, but only
+    /// while `claimed` is still the recorded Task: another record since is
+    /// left alone.
+    pub(crate) fn restore(
+        &self,
+        root: SessionId,
+        claimed: &StartedBy,
+        previous: Option<StartedBy>,
+    ) {
+        let mut roots = lock(&self.roots);
+        if roots.get(&root) != Some(claimed) {
+            return;
+        }
+        match previous {
+            Some(previous) => roots.insert(root, previous),
+            None => roots.remove(&root),
+        };
+    }
+
+    /// Adopts `root` for `by` in one step: it records `by` when no Task is
+    /// recorded, keeps the record when it is `by`'s and refuses another
+    /// Task's.
+    ///
+    /// # Returns
+    /// Whether `by` now holds `root`.
+    pub(crate) fn adopt(&self, root: SessionId, by: &StartedBy) -> bool {
+        let mut roots = lock(&self.roots);
+        if let Some(starter) = roots.get(&root) {
+            return starter.task == by.task;
+        }
+        roots.insert(root, by.clone());
+        true
+    }
+}
+
+/// Takes the steering lock for a Concierge `origin`, so deciding, recording
+/// and sending of one steer, or one review's adoption, can't interleave with
+/// another Task's.
+///
+/// # Returns
+/// The guard for a Concierge Task; `None` for any other caller, which never
+/// records a Task.
+pub(crate) async fn hold<'a>(
+    started: &'a Started,
+    origin: &Origin,
+) -> Option<tokio::sync::MutexGuard<'a, ()>> {
+    match origin.kind {
+        OriginKind::Concierge { .. } => Some(started.steering.lock().await),
+        _ => None,
     }
 }
 
@@ -78,13 +141,13 @@ pub(crate) fn brief(title: &str, spelling: Spelling) -> String {
 pub(crate) fn steering_brief(title: &str, spelling: Spelling) -> String {
     format!(
         "The Concierge Task \"{title}\" is steering you now. Report back to it with `{}` when \
-         you finish, when you are blocked and when you need a decision; your sub-agents may \
-         write to it too.",
+         you finish, when you are blocked and when you need a decision; sub-agents you start \
+         from now on may write to it too.",
         spelling.tool("message_concierge")
     )
 }
 
-/// What a follow-up from a Concierge Task does to its target's tree.
+/// What a follow-up from a Concierge Task to a tree's root does to the tree.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Steer {
     /// The Task to record as the root's reply target once the message is
@@ -253,5 +316,46 @@ mod tests {
         let text = steering_brief("Plan", Spelling::Bare);
         assert!(text.contains("\"Plan\" is steering you now"), "{text}");
         assert!(text.contains("`ensemblr_message_concierge`"), "{text}");
+    }
+
+    /// A `StartedBy` for `task`.
+    fn by(task: &str) -> StartedBy {
+        StartedBy {
+            task: task.to_owned(),
+            title: format!("Title {task}"),
+        }
+    }
+
+    #[test]
+    fn a_failed_send_restores_the_previous_task_only_while_the_claim_is_still_recorded() {
+        let started = Started::default();
+        let previous = started.record(id(1), by("task-1"));
+        assert_eq!(previous, None);
+        let before = started.record(id(1), by("task-2"));
+        started.restore(id(1), &by("task-2"), before);
+        assert_eq!(started.of(id(1)), Some(by("task-1")));
+
+        let before = started.record(id(1), by("task-2"));
+        started.record(id(1), by("task-3"));
+        started.restore(id(1), &by("task-2"), before);
+        assert_eq!(
+            started.of(id(1)),
+            Some(by("task-3")),
+            "another record stays"
+        );
+
+        let started = Started::default();
+        let before = started.record(id(2), by("task-1"));
+        started.restore(id(2), &by("task-1"), before);
+        assert_eq!(started.of(id(2)), None, "nothing was recorded before");
+    }
+
+    #[test]
+    fn adopting_records_when_absent_keeps_the_same_task_and_refuses_another() {
+        let started = Started::default();
+        assert!(started.adopt(id(1), &by("task-1")));
+        assert!(started.adopt(id(1), &by("task-1")));
+        assert!(!started.adopt(id(1), &by("task-2")));
+        assert_eq!(started.of(id(1)), Some(by("task-1")));
     }
 }

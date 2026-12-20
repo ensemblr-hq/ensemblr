@@ -147,7 +147,7 @@ impl LinkField {
             .iter()
             .map(|row| offer(&self.links, row, &key, locked, cx))
             .collect();
-        let none = rows.iter().all(|row| row.checked);
+        let all_linked = rows.iter().all(|row| row.checked);
         let under = if offered.is_empty() && !query.trim().is_empty() {
             Some(note(NO_MATCH, cx).into_any_element())
         } else if hidden > 0 {
@@ -171,8 +171,7 @@ impl LinkField {
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    // Nothing left to find: every Project is linked.
-                    .when(!none, |row| {
+                    .when(!all_linked, |row| {
                         row.child(
                             div().flex_1().min_w_0().child(
                                 Input::new(&self.search)

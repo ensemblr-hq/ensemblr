@@ -26,7 +26,7 @@ use ensemblr_control::bridge::Mailbox;
 
 pub(crate) use self::deliver::message_concierge;
 pub(crate) use self::ops::run;
-pub(crate) use self::started::{StartedBy, brief, steer, task_of};
+pub(crate) use self::started::{StartedBy, brief, hold, steer, task_of};
 use super::server;
 use crate::shared::Shared;
 use crate::state::lock;

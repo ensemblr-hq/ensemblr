@@ -345,8 +345,29 @@ mod tests {
         released
     }
 
+    /// Everything the Task's history holds, as text, newest first.
+    ///
+    /// # Arguments
+    /// `actor` is the Task's actor.
+    ///
+    /// # Returns
+    /// One debug line per recorded event.
+    fn history_text(actor: &Actor) -> String {
+        let task = actor.task.id();
+        let page = actor
+            .shared
+            .store
+            .read_now(|reader| reader.history(task, None, 100))
+            .unwrap();
+        page.entries
+            .iter()
+            .map(|recorded| format!("{:?}", recorded.event))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[tokio::test]
-    async fn a_failed_preparation_still_sends_every_held_bridge_reply() {
+    async fn a_failed_preparation_still_sends_every_held_bridge_reply_to_a_free_task() {
         let (_folder, mut actor, _sender, mut received) = waiting_actor_with_commands().await;
         hold_while_preparing(&mut actor, &["first reply", "second reply"]).await;
 
@@ -357,11 +378,13 @@ mod tests {
                 outcome: Err(Failure::new(FailureKind::Internal, "claim failed")),
             })
             .await;
-        actor.archived = true;
         let released = run_queued_releases(&mut actor, &mut received).await;
 
         assert_eq!(released, 2);
         assert!(actor.held_bridge.is_empty());
+        let history = history_text(&actor);
+        assert!(history.contains("first reply"), "{history}");
+        assert!(history.contains("second reply"), "{history}");
     }
 
     #[tokio::test]

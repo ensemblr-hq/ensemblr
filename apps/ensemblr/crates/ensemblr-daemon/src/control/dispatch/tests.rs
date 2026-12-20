@@ -412,3 +412,71 @@ async fn a_sub_agent_is_refused_what_is_withheld_from_it() {
         .unwrap();
     assert!(read.is_ok());
 }
+
+/// A Concierge Task token for `task` linking the fixture's Project.
+fn concierge_for(fixture: &Fixture, task: &str) -> Origin {
+    let project = *fixture
+        .shared
+        .state
+        .records()
+        .projects
+        .keys()
+        .next()
+        .unwrap();
+    Origin {
+        kind: OriginKind::Concierge {
+            task: task.to_owned(),
+            title: format!("Title {task}"),
+            lease: LeaseId::from_bytes([1; 16]),
+            projects: vec![project],
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    }
+}
+
+#[tokio::test]
+async fn a_concierge_follow_up_asks_in_the_target_workspace_when_it_requires_approval() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ApprovalRequired);
+    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let origin = concierge_for(&fixture, "task-1");
+
+    let asked = call(
+        &fixture.shared,
+        &origin,
+        Op::SendFollowUp,
+        json!({"agentSessionId": target.to_string(), "prompt": "Go on."}),
+    );
+    let pending = waiting(&fixture.shared).await;
+
+    assert_eq!(pending.len(), 1, "the Workspace's app is asked");
+    feed::answer(&fixture.shared, pending[0].id, false).unwrap();
+    assert_eq!(code(&asked.await.unwrap()), Some(Code::DeniedPermission));
+}
+
+#[tokio::test]
+async fn a_concierge_follow_up_is_refused_in_a_read_only_target_workspace() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ReadOnly);
+    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let origin = concierge_for(&fixture, "task-1");
+
+    let reply = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(
+            Op::SendFollowUp,
+            json!({"agentSessionId": target.to_string(), "prompt": "Go on."}),
+        ),
+    )
+    .await;
+
+    assert_eq!(code(&reply), Some(Code::DeniedPermission));
+    assert!(
+        feed::pending(&fixture.shared).is_empty(),
+        "a read only Workspace asks nobody"
+    );
+}

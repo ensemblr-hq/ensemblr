@@ -187,7 +187,11 @@ impl EnsemblrLinksModel {
                             ],
                         ));
                     }
-                    None => {}
+                    None => {
+                        if this.listing == Listing::Reading {
+                            this.listing = Listing::Unread;
+                        }
+                    }
                 }
                 cx.notify();
             });

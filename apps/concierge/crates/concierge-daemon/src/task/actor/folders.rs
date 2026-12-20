@@ -560,6 +560,7 @@ mod tests {
         )
     }
 
+    /// An Ensemblr Project link whose id and name are both `id`.
     fn linked(id: &str) -> EnsemblrProject {
         EnsemblrProject::new(id, id).unwrap()
     }

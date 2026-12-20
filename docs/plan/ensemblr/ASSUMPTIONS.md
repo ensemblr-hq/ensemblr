@@ -4220,16 +4220,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 ### 2026-12-20 · A Concierge Task that steers a Session becomes its reply target (PS-425)
 
-- **Decision:** chosen without the user: `send_follow_up` from a Concierge Task token records that Task for the target's tree root once the send is accepted, the last Task wins, and a steering brief is prefixed only when the Task changes. Only follow-ups claim a tree; reads and merges do not. Session, terminal, Bridge and automation callers record nothing.
+- **Decision:** chosen without the user: `send_follow_up` from a Concierge Task token records that Task for the target's tree root once the send is accepted, the last Task wins, and a steering brief is prefixed only when the Task changes. Only follow-ups to the tree's root claim a tree, so a sub-agent's follow-up is a plain message; reads and merges do not claim one. Session, terminal, Bridge and automation callers record nothing.
 - **Why:** a Task steering an orchestrator it did not start never heard back; its replies went to the Bridge Task or a notification.
-- **Known limits:** the map is in memory, so a restart drops it until the next follow-up.
+- **Known limits:** the map is in memory, so a restart drops it until the next follow-up. One steering lock in `Started` serializes Concierge follow-ups across Tasks, which is fine for something this rare; it is held across the send, never a turn wait. A cancellation that drops a follow-up after its record and before its send leaves the record. Concierge follow-ups to a Session now act in that Session's Workspace for its Permission mode and confirmation, resolved in dispatch only for callers with no Workspace of their own.
 - **How to undo:** remove `steer` and `steering_brief` from `bridge/started.rs` and their use in `follow_up`.
 - **ADR:** 0253.
 
 ### 2026-12-21 · A Concierge Task resumes, re-steers and reviews the trees it reaches (PS-425)
 
-- **Decision:** chosen without the user: a Concierge origin resumes a stopped root and reopens a closed root (depth 0) but not a sub-agent; an accepted Concierge follow-up deletes the target Session's `message_concierge` ledger rows older than a minute; `start_review` adopts an open review with no recorded starter for the calling Task and gives a Task its own answer text.
+- **Decision:** chosen without the user: a Concierge origin resumes a stopped root and reopens a closed root (depth 0 with no parent, so a Session's peer or review stays that Session's) but not a sub-agent; an accepted Concierge follow-up deletes the target Session's `message_concierge` ledger count by writing a reset marker row that the lifetime count ignores everything before (the per-minute cap still counts the last minute's rows); `start_review` adopts an open review with no recorded starter for the calling Task and gives a Task its own answer text.
 - **Why:** a Task could not steer a root after a restart or `close_tab`, the ten-message budget never came back, and a review whose starter was lost locked the Task out.
-- **Known limits:** the reset keeps the last minute's rows, so a session at ten messages inside one minute waits that minute. A review a Task opens is still sent the Review action with no brief to report back.
-- **How to undo:** `is_concierge_root` and the `ledger::reset_lifetime` call in `follow_up`; the adopt branch and `opened_message` in `spawn.rs`.
+- **Known limits:** the per-minute cap still counts the last minute's rows, so a session at three messages inside one minute waits that minute. A review a Task opens is still sent the Review action with no brief to report back. A Task and a root may steer each other without end; every Concierge follow-up restores the reply channel, and the per-minute cap alone bounds the loop, as a Task could already steer a root forever. A review a Task opens is recorded under the steering lock, so another Task cannot adopt it half made; a review a Session opens is not locked, but records no Task.
+- **How to undo:** `is_concierge_root` and the `ledger::reset_lifetime` call in `follow_up`; the adopt branch, `reused_message` and `opened_message` in `spawn.rs`.
 - **ADR:** 0253.

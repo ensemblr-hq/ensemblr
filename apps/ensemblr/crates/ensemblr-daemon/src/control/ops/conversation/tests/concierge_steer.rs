@@ -113,6 +113,10 @@ async fn a_review_with_no_recorded_starter_is_adopted_and_another_tasks_is_refus
         .unwrap();
     assert_eq!(adopted["reused"], true, "{adopted}");
     assert_eq!(adopted["agentSessionId"], opened["agentSessionId"]);
+    let message = adopted["message"].as_str().unwrap();
+    assert!(message.contains("wait_for_agents"), "{message}");
+    assert!(message.contains("send_follow_up"), "{message}");
+    assert!(message.contains("Merge only when"), "{message}");
     assert_eq!(
         started.of(review),
         Some(StartedBy {
@@ -142,5 +146,75 @@ async fn a_task_that_opens_a_review_is_told_to_wait_steer_and_not_to_commit() {
     assert!(message.contains("wait_for_agents"), "{message}");
     assert!(message.contains("send_follow_up"), "{message}");
     assert!(!message.contains("hold off writing"), "{message}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_task_cannot_reopen_a_review_a_session_owns() {
+    let world = world().await;
+    let owner = world.root("fake/hello", None, None).await;
+    let opened = world
+        .call(&world.origin(owner), Op::StartReview, json!({}))
+        .await
+        .unwrap();
+    let review = id(&opened["agentSessionId"]);
+    let closed = ops::handle(&world.shared, Request::CloseSession { session: review }).await;
+    assert!(matches!(closed, Ok(Response::Closed { .. })), "{closed:?}");
+
+    let refused = follow_up(&world, &concierge("task-1"), review).await;
+
+    assert_eq!(code(&refused), Some(Code::NotFound));
+    assert!(world.record(review).closed);
+    world.close();
+}
+
+#[tokio::test]
+async fn a_follow_up_to_a_sub_agent_records_no_task_and_one_to_the_root_does() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let child = world.child(root, "fake/hello").await;
+    world.settled(child).await;
+    let started = &world.shared.control.bridge.started;
+
+    follow_up(&world, &concierge("task-1"), child)
+        .await
+        .unwrap();
+    assert_eq!(
+        started.of(root),
+        None,
+        "a sub-agent's follow-up is a plain message"
+    );
+
+    follow_up(&world, &concierge("task-1"), root).await.unwrap();
+    assert_eq!(
+        started.of(root).map(|by| by.task),
+        Some("task-1".to_owned())
+    );
+    world.close();
+}
+
+#[tokio::test]
+async fn two_tasks_steering_one_root_leave_one_recorded_task() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let (first, second) = (concierge("task-1"), concierge("task-2"));
+
+    let (one, two) = tokio::join!(
+        follow_up(&world, &first, root),
+        follow_up(&world, &second, root)
+    );
+
+    assert!(one.is_ok() && two.is_ok(), "{one:?} {two:?}");
+    let recorded = world
+        .shared
+        .control
+        .bridge
+        .started
+        .of(root)
+        .map(|by| by.task);
+    assert!(
+        matches!(recorded.as_deref(), Some("task-1" | "task-2")),
+        "{recorded:?}"
+    );
     world.close();
 }

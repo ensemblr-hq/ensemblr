@@ -357,9 +357,13 @@ fn take_signal(shared: &Shared, target: SessionId) -> Option<Signal> {
 }
 
 /// Whether `origin` is a Concierge Task and `record` a root Session, which a
-/// Task may resume and reopen in any Project its token links.
+/// Task may resume and reopen in any Project its token links. A peer or a
+/// review a Session owns sits at depth 0 too but has a parent, so it is no
+/// root.
 fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
-    matches!(origin.kind, OriginKind::Concierge { .. }) && record.lineage.depth == 0
+    matches!(origin.kind, OriginKind::Concierge { .. })
+        && record.lineage.depth == 0
+        && record.lineage.parent.is_none()
 }
 
 /// `send_follow_up`: the message skips the target's queue: a turn that
@@ -402,21 +406,37 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
     }
     let running = shared.control.conversations.started(target);
     let root = record.lineage.tree_root(target);
+    let started = &shared.control.bridge.started;
+    let steering = bridge::hold(started, origin).await;
     let steer = bridge::steer(
-        &shared.control.bridge.started,
+        started,
         origin,
         root,
         ensemblr_policy::Spelling::of(record.harness),
     );
-    let prompt = match steer.as_ref().and_then(|steer| steer.brief.as_deref()) {
+    let concierge = steer.is_some();
+    let claimed = steer
+        .filter(|_| target == root)
+        .map(|steer| (started.record(root, steer.by.clone()), steer));
+    let brief = claimed
+        .as_ref()
+        .and_then(|(_, steer)| steer.brief.as_deref());
+    let prompt = match brief {
         Some(brief) => format!("{brief}\n\n{}", args.prompt),
         None => args.prompt,
     };
-    let sent = sessions::send_agent(shared, target, Message::text(prompt), SendHow::Steer)
-        .await
-        .map_err(|failure| failed(origin, &failure))?;
-    if let Some(steer) = steer {
-        shared.control.bridge.started.record(root, steer.by);
+    let sent =
+        match sessions::send_agent(shared, target, Message::text(prompt), SendHow::Steer).await {
+            Ok(sent) => sent,
+            Err(failure) => {
+                if let Some((previous, steer)) = claimed {
+                    started.restore(root, &steer.by, previous);
+                }
+                return Err(failed(origin, &failure));
+            }
+        };
+    drop(steering);
+    if concierge {
         ledger::reset_lifetime(shared, Spend::ConciergeMessage, &target.to_string());
     }
     let (delivered, turn) = match sent {
