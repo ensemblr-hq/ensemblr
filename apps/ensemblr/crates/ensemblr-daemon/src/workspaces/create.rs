@@ -366,6 +366,24 @@ async fn make(
 
 /// Copies the files in, records the Workspace, names it from its prompt,
 /// and starts its setup script.
+///
+/// The Workspace is recorded under the Project's lock, which a removal of the
+/// Project holds from its last check to its deletion, so a creation that
+/// finishes after the removal won is refused with [`Failure::UnknownProject`]
+/// and rolled back, never recorded against a Project that is gone.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `(id, project)` - the new Workspace and its Project.
+/// * `root` - the Project's clone.
+/// * `plan` - what the creation resolved.
+/// * `made` - the worktree git made.
+///
+/// # Errors
+///
+/// A [`Failure`] when the Workspace can't be named or recorded, or its
+/// Project is gone; the worktree is rolled back then.
 async fn finish(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
@@ -406,7 +424,12 @@ async fn finish(
         source: resolved.source,
         column: BoardColumn::default(),
     };
-    if let Err(failure) = insert(shared, id, &event, &made, worktree_settings) {
+    let recorded = {
+        let git_lock = shared.state.project_lock(project);
+        let _held = git_lock.lock().await;
+        insert(shared, id, &event, &made, worktree_settings)
+    };
+    if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;
         return Err(failure);
     }
@@ -827,6 +850,20 @@ fn name_for(
 ///
 /// It holds [`PORT_CHOICE`] from choosing the port to recording it, so two
 /// creations at once can't both choose one free block.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `id` - the new Workspace.
+/// * `event` - its `Created` event.
+/// * `made` - the worktree it lives in.
+/// * `worktree_settings` - the settings the worktree holds.
+///
+/// # Errors
+///
+/// [`Failure::UnknownProject`] when the Project is no longer in the records,
+/// [`Failure::Internal`] when every port is taken or the event doesn't fold,
+/// and a storage failure. Nothing is recorded then.
 fn insert(
     shared: &Shared,
     id: WorkspaceId,
@@ -852,6 +889,16 @@ fn insert(
         port,
     };
     let workspace = events::fold_workspace(None, id, event).ok_or(Failure::Internal)?;
+    if !shared
+        .state
+        .records()
+        .projects
+        .contains_key(&workspace.project)
+    {
+        return Err(Failure::UnknownProject {
+            project: workspace.project,
+        });
+    }
     shared
         .state
         .store()

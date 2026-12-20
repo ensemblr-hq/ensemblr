@@ -75,6 +75,18 @@ fn refusal(problem: &str, fields: &Value) -> Value {
 /// An app on a daemon that answers automation requests through `answer`,
 /// with the Project listed, and an entity for it.
 ///
+/// # Arguments
+///
+/// * `answer` - What the fake daemon answers each request with: the JSON of
+///   the request in, the JSON of the outcome out.
+/// * `cx` - The test's app context, which the app and the entity are made in.
+///
+/// # Returns
+///
+/// The runtime the client runs on, the fake daemon, the app's state and the
+/// automations entity of the Project. The runtime and the fake daemon must be
+/// kept alive for as long as the test uses the entities.
+///
 /// # Panics
 ///
 /// When the runtime or the fake daemon can't start.

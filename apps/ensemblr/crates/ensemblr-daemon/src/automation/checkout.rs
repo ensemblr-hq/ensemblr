@@ -269,12 +269,12 @@ pub(crate) async fn refresh(
         true,
     )
     .await
-    .map_err(|error| CheckoutError(format!("couldn't fetch {remote}/{branch}: {}", error.0)))?;
+    .map_err(|error| CheckoutError(format!("couldn't fetch the branch {branch}: {}", error.0)))?;
     let tip = format!("refs/remotes/{remote}/{branch}");
     let revision = bounded(cli::rev_parse(&shared.config, &clone, &tip))
         .await
-        .ok_or_else(|| CheckoutError(format!("couldn't read {remote}/{branch}")))?
-        .ok_or_else(|| CheckoutError(format!("{remote} has no branch {branch}")))?;
+        .ok_or_else(|| CheckoutError(format!("couldn't read the branch {branch}")))?
+        .ok_or_else(|| CheckoutError(format!("the remote has no branch {branch}")))?;
     place(&shared.config, &clone, &checkout, &revision).await?;
     Ok(Refreshed { revision })
 }
@@ -392,7 +392,7 @@ async fn base_branch(
     }
     let head = bounded(cli::remote_head(&shared.config, clone, &remote))
         .await
-        .ok_or_else(|| CheckoutError(format!("couldn't read {remote}/HEAD")))?;
+        .ok_or_else(|| CheckoutError("couldn't read the remote's HEAD".to_owned()))?;
     if let Some(branch) = head {
         return Ok((remote, branch));
     }
@@ -403,7 +403,7 @@ async fn base_branch(
         ] {
             let found = bounded(cli::rev_parse(&shared.config, clone, &reference))
                 .await
-                .ok_or_else(|| CheckoutError(format!("couldn't read {reference}")))?;
+                .ok_or_else(|| CheckoutError(format!("couldn't look up the branch {candidate}")))?;
             if found.is_some() {
                 return Ok((remote, candidate.to_owned()));
             }
@@ -451,9 +451,19 @@ async fn bounded<T, E>(lookup: impl Future<Output = Result<T, E>>) -> Option<T> 
 /// passphrase: a key the agent doesn't hold fails instead of opening a
 /// dialog.
 ///
+/// # Arguments
+///
+/// * `config` - the daemon's config, which names the git to run and its
+///   environment.
+/// * `dir` - where git runs.
+/// * `args` - git's arguments.
+/// * `timeout` - how long it may run before it is killed.
+/// * `quiet_prompts` - whether it may not ask for a password.
+///
 /// # Errors
 ///
-/// A [`CheckoutError`] naming the operation and its exit status.
+/// A [`CheckoutError`] naming the operation and its exit status, or saying
+/// that git couldn't start or ran out of `timeout`.
 async fn git(
     config: &Config,
     dir: &Path,

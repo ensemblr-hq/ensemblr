@@ -3,6 +3,8 @@
 //! subscriptions are the connection's and `live`'s; everything else comes
 //! here (phase 4, Builder C).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
@@ -16,11 +18,33 @@ use crate::{
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first. Uses `shared` for daemon
 /// state and returns a response or the operation's failure.
+///
+/// The future is boxed on purpose: [`route`]'s holds the future of every
+/// request's handler, so a caller that held it inline would carry the whole
+/// daemon's chain of futures in its own layout, which the compiler's query
+/// depth limit (128) stops on Linux for a test that opens a daemon.
+pub(crate) fn handle(
+    shared: &Arc<Shared>,
+    request: Request,
+) -> Pin<Box<dyn Future<Output = Result<Response, Failure>> + Send + '_>> {
+    Box::pin(route(shared, request))
+}
+
+/// Answers `request` with the handler of its kind.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `request` - the request.
+///
+/// # Errors
+///
+/// The operation's [`Failure`].
 #[expect(
     clippy::too_many_lines,
     reason = "one arm per request: the list of what this router doesn't answer grows with each phase"
 )]
-pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
         | Request::Stop

@@ -362,6 +362,49 @@ async fn a_failing_automation_stays_failing_while_a_retry_waits_or_is_cancelled(
 }
 
 #[tokio::test]
+async fn turning_a_failing_automation_off_and_on_still_shows_failing_until_a_run_succeeds() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    git(
+        &fixture.users_checkout(),
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
+
+    fixture
+        .request(AutomationRequest::Disable {
+            project: fixture.project,
+            automation: name("job"),
+        })
+        .await
+        .unwrap();
+    let off = fixture.view("job").await;
+    assert_eq!(off.state, AutomationState::Off);
+    assert_eq!(off.last_fired_at, None, "an old firing is shown while off");
+    fixture.enable("job", &off.command).await.unwrap();
+    assert_eq!(
+        fixture.view("job").await.state,
+        AutomationState::Failing,
+        "turning it off and on cleared the failure"
+    );
+
+    git(
+        &fixture.users_checkout(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            fixture.remote().to_str().unwrap(),
+        ],
+    );
+    fixture.tick(T0 + 2 * MINUTE + 2_000).await;
+    fixture.wait_ended("job").await;
+
+    assert_eq!(fixture.view("job").await.state, AutomationState::On);
+}
+
+#[tokio::test]
 async fn a_fetch_error_says_only_the_operation_the_branch_and_the_exit_status() {
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.enable_declared("job").await;
@@ -382,8 +425,29 @@ async fn a_fetch_error_says_only_the_operation_the_branch_and_the_exit_status() 
     for text in [&reason, &shown] {
         assert!(!text.contains("hunter2-remote-key"), "{text}");
         assert!(!text.contains("nonexistent"), "{text}");
-        assert!(text.contains("couldn't fetch origin/"), "{text}");
+        assert!(text.contains("couldn't fetch the branch main"), "{text}");
         assert!(text.contains("git fetch exited with"), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_fetch_error_never_carries_a_remote_url_with_userinfo() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture.merge(&format!(
+        "[git]\nremote_origin = \"http://deploy:hunter2@127.0.0.1:1/team/repo.git\"\nbranch_from = \"main\"\n\n{}",
+        one("echo hello")
+    ));
+    fixture.refresh().await;
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+
+    let reason = fixture.latest("job").unwrap().reason.unwrap();
+    let shown = fixture.list().await.fetch_error.unwrap();
+    for text in [&reason, &shown] {
+        assert!(!text.contains("hunter2"), "{text}");
+        assert!(!text.contains("127.0.0.1"), "{text}");
+        assert!(text.contains("couldn't fetch the branch main"), "{text}");
     }
 }
 

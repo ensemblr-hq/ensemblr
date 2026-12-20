@@ -204,6 +204,15 @@ fn runs_where(
 /// Whether its runs are failing stays as it was: only a run that succeeds
 /// clears it.
 ///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `project` - the Project the automation belongs to.
+/// * `automation` - the automation to turn on.
+/// * `fingerprint` - the SHA-256 of the command the user was shown.
+/// * `enabled_at` - when they turned it on, in milliseconds since the Unix
+///   epoch.
+///
 /// # Errors
 ///
 /// A [`StoreError`] when the write fails.
@@ -235,7 +244,16 @@ pub(crate) fn enable(
     })
 }
 
-/// Turns `automation` off and forgets when it last fired. Its runs stay.
+/// Turns `automation` off. Its runs stay, and so does whether they are
+/// failing: only a run that succeeds clears that, so turning it off and on
+/// again doesn't. Its last-fired time stays too, but nothing shows it while it
+/// is off, and turning it on again moves it.
+///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `project` - the Project.
+/// * `automation` - the automation to turn off.
 ///
 /// # Errors
 ///
@@ -246,12 +264,10 @@ pub(crate) fn disable(
     automation: AutomationName,
 ) -> Result<(), StoreError> {
     store.local(|sql| {
-        for table in ["automation_enabled", "automation_state"] {
-            sql.execute(
-                &format!("DELETE FROM {table} WHERE project = ?1 AND automation = ?2"),
-                params![project.to_string(), automation.as_str()],
-            )?;
-        }
+        sql.execute(
+            "DELETE FROM automation_enabled WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str()],
+        )?;
         Ok(())
     })
 }
@@ -388,6 +404,14 @@ pub(crate) fn checkout(
 
 /// The Projects with at least one automation turned on whose approval stands,
 /// by id: an approval a fetch invalidated gives the engine nothing to run.
+///
+/// # Arguments
+///
+/// * `store` - the store to read.
+///
+/// # Returns
+///
+/// The Projects' ids, in order.
 ///
 /// # Errors
 ///
@@ -577,7 +601,15 @@ pub(crate) struct Ended {
     pub(crate) reason: Option<String>,
 }
 
-/// Writes how `run` ended.
+/// Writes how `run` ended, and whether its automation is failing: a run that
+/// succeeded clears it, one that failed, timed out or whose fetch failed sets
+/// it, and one that was cancelled leaves it as it was.
+///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `run` - the run that ended.
+/// * `ended` - how it ended.
 ///
 /// # Errors
 ///

@@ -802,11 +802,25 @@ fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Fail
 /// Removes `project` from `shared` and forgets its archived Workspaces and
 /// their cached pictures. Project files stay on disk.
 ///
-/// The checks run first, so a refused removal cancels nothing. Then the
-/// Project's automation is torn down, and the removal is refused if its run
-/// can't be ended. Then the checks run again, so a Workspace created while
-/// the teardown waited is seen. The automation's rows and files go, and its
-/// gate with them, only once the Project is out of the records.
+/// The checks run twice. The first refuses a removal that is already known to
+/// fail, before anything is cancelled: only a refusal there guarantees that no
+/// run was cancelled. Then the Project's automation is torn down, and the
+/// removal is refused if its run can't be ended. Then the Project's lock is
+/// taken and the checks run again, so a Workspace created while the teardown
+/// waited is seen; this second check is the only one that can refuse after
+/// a run was cancelled. The lock is held to the deletion, so a creation that
+/// finishes meanwhile waits and then finds the Project gone. The automation's
+/// rows and files go, and its gate with them, only once the Project is out of
+/// the records.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project to remove.
+///
+/// # Returns
+///
+/// [`Response::Done`] once the Project is out of the records and the store.
 ///
 /// # Errors
 ///
@@ -816,6 +830,8 @@ fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Fail
 pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<Response, Failure> {
     removable(shared, project)?;
     let _automations = crate::automation::removing(shared, project).await?;
+    let git_lock = shared.state.project_lock(project);
+    let _creating = git_lock.lock().await;
     let Removable {
         archived,
         held: _held,

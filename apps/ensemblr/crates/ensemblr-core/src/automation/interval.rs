@@ -57,7 +57,7 @@ impl Span {
             'h' => 3600,
             _ => return Err(SpanProblem::Grammar),
         };
-        let digits = &text[..text.len() - 1];
+        let digits = text.strip_suffix(unit).unwrap_or_default();
         if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(SpanProblem::Grammar);
         }

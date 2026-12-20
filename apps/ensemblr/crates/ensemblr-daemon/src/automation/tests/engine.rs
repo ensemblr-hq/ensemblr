@@ -2,12 +2,16 @@
 //! one catch-up run for any number of missed ticks, nothing on a clock that
 //! went back, a skipped tick consumed, one run at a time per Project.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::AutomationState;
-use ensemblr_protocol::RunOutcome;
+use ensemblr_protocol::{AutomationRequest, Request, Response, RunOutcome};
 
 use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
 use crate::automation::{engine, store};
+use crate::ops;
 
 /// A settings file with one automation, `job`, every minute.
 fn one(command: &str) -> String {
@@ -160,8 +164,8 @@ async fn the_engine_loop_runs_a_due_automation_by_itself() {
     fixture.at(T0 + MINUTE + 1_000);
 
     let task = tokio::spawn(engine::run_loop(
-        std::sync::Arc::downgrade(&fixture.shared),
-        std::time::Duration::from_millis(50),
+        Arc::downgrade(&fixture.shared),
+        Duration::from_millis(50),
     ));
     let run = fixture.wait_ended("job").await;
     task.abort();
@@ -185,7 +189,7 @@ async fn a_run_past_its_timeout_is_recorded_as_timed_out_and_counts_as_failing()
 
 /// Lets a spawned task run until it waits for something.
 async fn settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
 #[tokio::test]
@@ -195,7 +199,7 @@ async fn a_tick_that_waited_for_the_gate_does_not_repeat_a_run_recorded_meanwhil
     let gate = fixture.shared.automations.gate(fixture.project);
     let held = gate.lock().await;
     let ticking = tokio::spawn({
-        let shared = std::sync::Arc::clone(&fixture.shared);
+        let shared = Arc::clone(&fixture.shared);
         async move { engine::tick_once(&shared, T0 + 2 * MINUTE).await }
     });
     settle().await;
@@ -268,8 +272,8 @@ async fn the_engine_loop_fires_an_overdue_automation_at_startup_not_a_tick_later
     fixture.at(T0 + 10 * MINUTE);
 
     let task = tokio::spawn(engine::run_loop(
-        std::sync::Arc::downgrade(&fixture.shared),
-        std::time::Duration::from_secs(3_600),
+        Arc::downgrade(&fixture.shared),
+        Duration::from_secs(3_600),
     ));
     let run = fixture.wait_ended("job").await;
     task.abort();
@@ -282,8 +286,8 @@ async fn the_engine_loop_sleeps_with_nothing_on_and_wakes_when_one_is_turned_on(
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.refresh().await;
     let task = tokio::spawn(engine::run_loop(
-        std::sync::Arc::downgrade(&fixture.shared),
-        std::time::Duration::from_millis(50),
+        Arc::downgrade(&fixture.shared),
+        Duration::from_millis(50),
     ));
     settle().await;
     assert!(!fixture.shared.automations.engine_wanted());
@@ -353,11 +357,9 @@ async fn a_tick_that_waited_for_the_gate_does_not_move_a_newer_firing_backwards(
     assert_eq!(fixture.runs("job"), 0);
 }
 
-#[tokio::test]
-async fn a_project_without_verified_settings_retries_its_fetch_no_oftener_than_every_five_minutes()
-{
-    let fixture = Fixture::new(&one("echo hello")).await;
-    fixture.enable_declared("job").await;
+/// Turns the Project into one whose automation is on but whose checkout was
+/// never verified, with the remote down.
+fn without_verified_settings(fixture: &Fixture) {
     fixture
         .shared
         .state
@@ -372,22 +374,161 @@ async fn a_project_without_verified_settings_retries_its_fetch_no_oftener_than_e
         &["remote", "set-url", "origin", "/nonexistent/remote.git"],
     );
     fixture.shared.automations.forget_project(fixture.project);
+}
+
+#[tokio::test]
+async fn a_project_without_verified_settings_retries_no_oftener_than_every_five_minutes_and_writes_nothing()
+ {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    without_verified_settings(&fixture);
+    let project = fixture.project;
+    let automations = &fixture.shared.automations;
 
     fixture.tick(T0 + MINUTE + 1_000).await;
-    assert_eq!(fixture.runs("job"), 0, "retried before five minutes");
-
-    fixture.tick(T0 + 6 * MINUTE).await;
-    assert_eq!(fixture.runs("job"), 1);
-    assert_eq!(
-        fixture.latest("job").map(|run| run.outcome),
-        Some(RunOutcome::FetchFailed)
+    assert!(
+        fixture
+            .list()
+            .await
+            .fetch_error
+            .is_some_and(|error| error.contains("couldn't fetch")),
+        "the first attempt is made at once"
     );
-    let failing = store::failing(&fixture.shared.state.store(), fixture.project).unwrap();
-    assert!(failing.contains(&name("job")), "{failing:?}");
+    automations.put_fetch_error(&fixture.shared, project, None);
+    fixture.tick(T0 + 2 * MINUTE).await;
+    assert_eq!(
+        fixture.list().await.fetch_error.as_deref(),
+        Some("the automation checkout hasn't been fetched yet"),
+        "retried before five minutes passed"
+    );
+    automations.advance_monotonic(Duration::from_mins(5));
+    fixture.tick(T0 + 3 * MINUTE).await;
 
-    fixture.tick(T0 + 6 * MINUTE + 30_000).await;
-    assert_eq!(fixture.runs("job"), 1, "retried again within five minutes");
+    assert!(
+        fixture
+            .list()
+            .await
+            .fetch_error
+            .is_some_and(|error| error.contains("couldn't fetch")),
+        "not retried after five minutes"
+    );
+    assert_eq!(fixture.rows("automation_runs"), 0);
+    assert_eq!(fixture.rows("automation_state"), 0);
+    assert_eq!(fixture.rows("automation_checkout"), 0);
+}
 
-    fixture.tick(T0 + 12 * MINUTE).await;
-    assert_eq!(fixture.runs("job"), 2);
+#[tokio::test]
+async fn a_recovery_the_wall_clock_moving_back_cannot_suppress_is_still_paced_by_the_monotonic_clock()
+ {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    without_verified_settings(&fixture);
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    fixture
+        .shared
+        .automations
+        .put_fetch_error(&fixture.shared, fixture.project, None);
+    fixture.tick(T0 - 24 * 60 * MINUTE).await;
+
+    assert_eq!(
+        fixture.list().await.fetch_error.as_deref(),
+        Some("the automation checkout hasn't been fetched yet"),
+    );
+    fixture
+        .shared
+        .automations
+        .advance_monotonic(Duration::from_mins(5));
+    fixture.tick(T0 - 24 * 60 * MINUTE + 1_000).await;
+    assert!(
+        fixture
+            .list()
+            .await
+            .fetch_error
+            .is_some_and(|error| error.contains("couldn't fetch")),
+        "a clock that went back stalled the retry"
+    );
+}
+
+#[tokio::test]
+async fn a_recovery_that_waited_behind_a_removal_writes_no_rows_for_the_removed_project() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    without_verified_settings(&fixture);
+    let held = fixture
+        .shared
+        .automations
+        .gate(fixture.project)
+        .lock_owned()
+        .await;
+    let (shared, project) = (Arc::clone(&fixture.shared), fixture.project);
+    let removal = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { ops::handle(&shared, Request::RemoveProject { project }).await }
+    });
+    settle().await;
+    let tick = tokio::spawn(async move { engine::tick_once(&shared, T0 + MINUTE + 1_000).await });
+    settle().await;
+
+    drop(held);
+    let removed = removal.await.unwrap();
+    tick.await.unwrap();
+
+    assert!(matches!(removed, Ok(Response::Done)), "{removed:?}");
+    assert_eq!(fixture.rows("automation_runs"), 0);
+    assert_eq!(fixture.rows("automation_state"), 0);
+    assert_eq!(fixture.rows("automation_checkout"), 0);
+}
+
+#[tokio::test]
+async fn a_recovery_that_waited_behind_a_disable_does_not_fetch_and_writes_no_rows() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    without_verified_settings(&fixture);
+    let held = fixture
+        .shared
+        .automations
+        .gate(fixture.project)
+        .lock_owned()
+        .await;
+    let (shared, project) = (Arc::clone(&fixture.shared), fixture.project);
+    let disabling = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move {
+            crate::automation::handle(
+                &shared,
+                AutomationRequest::Disable {
+                    project,
+                    automation: name("job"),
+                },
+            )
+            .await
+        }
+    });
+    settle().await;
+    let tick = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { engine::tick_once(&shared, T0 + MINUTE + 1_000).await }
+    });
+    settle().await;
+
+    drop(held);
+    drop(disabling.await.unwrap());
+    tick.await.unwrap();
+
+    assert!(
+        store::enabled(&fixture.shared.state.store(), project)
+            .unwrap()
+            .is_empty()
+    );
+
+    assert!(
+        shared
+            .automations
+            .recovery_due(project, Duration::from_mins(5)),
+        "a fetch was attempted for an automation that is off"
+    );
+    assert_eq!(fixture.rows("automation_runs"), 0);
+    assert_eq!(fixture.rows("automation_state"), 0);
+    assert_eq!(fixture.rows("automation_checkout"), 0);
 }

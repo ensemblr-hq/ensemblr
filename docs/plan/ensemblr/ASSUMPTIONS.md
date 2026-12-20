@@ -4165,13 +4165,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ### 2026-12-20 · Project automations, second review round, daemon (phase 31, PS-424)
 
 - **Decision:** chosen without the user, when the second round's daemon findings were fixed by simplifying instead of patching each race:
-  - a Project's removal tears the automation down before its own checks run: it takes the Project's gate, cancels the run that holds the Project, waits for the job's end and refuses the removal with `busy` when the end isn't confirmed within the cancel wait. A removal the checks then refuse (live Workspaces) has already cancelled that run, which the next tick doesn't start again until it is due;
+  - a Project's removal tears the automation down between its two checks: it takes the Project's gate, cancels the run that holds the Project, waits for the job's end and refuses the removal with `busy` when the end isn't confirmed within the cancel wait. The first check refuses before anything is cancelled; a removal the second check then refuses (a Workspace created meanwhile) has already cancelled that run, which the next tick doesn't start again until it is due;
   - the automation's rows, folder and gate are removed only after the Project is out of the records; a refresh, an enable or a run that waited behind the removal finds the Project gone;
   - a run builds its environment outside the Project's gate, racing its cancellation; under the gate it re-checks the approval and the fingerprint and spawns, together. A disable cancels a job that has no process yet;
   - the verified settings and the approvals they invalidate are committed in one transaction, and cached only after it; a store failure is a failed fetch;
   - a failed fetch's error is the git operation, the branch and the exit status, never git's output: nothing is redacted or cut, so the Secret rows are no longer read for it;
   - the `symbolic-ref` and `rev-parse` lookups have the 30-second git deadline; expiry is a fetch failure;
-  - schemas 24 and 25 were never released and are one migration, schema 24; a Project with automations on and no verified settings retries its fetch at most every five minutes and records each failure as a failed run of each such automation;
+  - schemas 24 and 25 were never released and are one migration, schema 24; a Project with automations on and no verified settings retries its fetch at most every five minutes (the third round's entry below: it records nothing when that fails);
   - enabling again keeps `failing`; a run's completion sets it even when its state row was reset;
   - the settings blob is decoded as strict UTF-8 and kept untrimmed; git's metadata is trimmed;
   - a skipped tick's or a clock-back's write is decided again against the clock read under the gate, so a tick that only waited doesn't move a newer firing back;
@@ -4179,4 +4179,18 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
 - **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
 - **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **ADR:** 0250.
+
+### 2026-12-20 · Project automations, third review round (phase 31, PS-424)
+
+- **Decision:** chosen without the user, when the third round's findings were fixed:
+  - a Project's removal checks, tears the automation down and checks again: the first check refuses a removal already known to fail before anything is cancelled, so only a refusal there guarantees that no run was cancelled; the second, made under the Project's lock after the teardown, is the only one that can refuse once a run was cancelled;
+  - a Workspace's creation records itself under the same Project lock and, if the removal won, is refused with `unknown_project` and rolled back through the existing path;
+  - a Project with automations on and no verified settings writes nothing to the store when its fetch fails: no run and no state row. The fetch error stays in memory and the list shows it; the retry waits five minutes by the daemon's monotonic clock, and re-checks under the gate that the Project exists, still has an approval and has no run going. This supersedes the second round's "records each failure as a failed run";
+  - no fetch error carries the remote: operation, branch and exit status only, the fallback ref lookups included;
+  - `failing` survives turning an automation off and on: the store keeps its state row, a disabled automation shows no last-fired time, and turning it on moves the schedule, not the flag;
+  - `ensemblr automation enable <name>` reports the refresh's fetch error whenever `<name>` isn't in the list, whatever else the cache holds.
+- **Supersedes:** the entry above on removal order and on a Project with nothing verified.
+- **Why:** the round's findings sat at the edges of the second round's changes; the "approved but nothing verified" recovery wrote rows for a Project that could be gone, and writing nothing leaves it no rows to get wrong.
+- **How to undo:** `automation/engine.rs`'s `recover`, `automation/store.rs`'s `disable`, `projects.rs`'s `remove` and `workspaces/create.rs`'s `finish`.
 - **ADR:** 0250.

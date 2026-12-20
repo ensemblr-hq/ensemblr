@@ -260,15 +260,14 @@ impl Automations {
     /// * `automation` - The automation to turn off.
     /// * `cx` - The entity's context.
     pub(crate) fn disable(&mut self, automation: AutomationName, cx: &mut Context<'_, Self>) {
-        let Some(project) = self.project else {
-            return;
-        };
-        self.changed = None;
-        self.run(
-            move |client| async move { client.disable_automation(project, automation).await },
-            |this, view| this.put(&view),
-            cx,
-        );
+        if let Some(project) = self.project {
+            self.changed = None;
+            self.run(
+                move |client| async move { client.disable_automation(project, automation).await },
+                |this, view| this.put(&view),
+                cx,
+            );
+        }
     }
 
     /// Runs `automation` now, then reads the list, which then shows the

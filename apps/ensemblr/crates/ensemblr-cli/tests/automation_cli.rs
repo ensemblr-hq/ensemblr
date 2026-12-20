@@ -439,6 +439,39 @@ async fn automation_enable_reports_the_initial_fetch_failure() {
 }
 
 #[tokio::test]
+async fn automation_enable_reports_a_failed_refresh_when_the_name_is_not_in_a_partial_list() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("d.sock");
+    let _daemon = scripted(
+        &socket,
+        answer_with(|_| {
+            ok(AutomationResponse::Listed(AutomationList {
+                fetch_error: Some("couldn't fetch the branch main".to_owned()),
+                ..list(view(AutomationState::On, None))
+            }))
+        }),
+    );
+
+    let output = ensemblr(
+        &socket,
+        &["automation", "enable", "--project", "demo", "--", "weekly"],
+    )
+    .await;
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("couldn't fetch the branch main"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        !stderr(&output).contains("is declared"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
 async fn automation_log_prints_the_latest_runs_log() {
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("d.sock");
