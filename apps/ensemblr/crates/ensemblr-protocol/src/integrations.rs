@@ -50,6 +50,13 @@ pub use info::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
 pub enum IntegrationsRequest {
+    /// Resolves an organization-scoped Kaneo link to its opaque id → `KaneoIssueResolved`.
+    ResolveKaneoLink {
+        /// The local account to use.
+        account: KaneoAccountId,
+        /// The full issue link, retaining its organization and project identity.
+        link: String,
+    },
     /// Connects an API key to a Kaneo instance.
     KaneoConnect {
         /// Web address.
@@ -552,6 +559,11 @@ pub enum LinearScriptKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
 pub enum IntegrationsResponse {
+    /// An opaque issue id resolved within the requested account and organization.
+    KaneoIssueResolved {
+        /// The resolved issue.
+        issue: ensemblr_core::integrations::KaneoIssueId,
+    },
     /// A new or reconnected Kaneo account.
     KaneoSignedIn {
         /// The account.

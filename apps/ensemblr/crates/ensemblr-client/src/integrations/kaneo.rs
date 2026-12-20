@@ -11,6 +11,23 @@ use ensemblr_protocol::{
 };
 
 impl Client {
+    /// Resolves `link` within `account`, returning the issue's opaque id.
+    /// # Errors
+    /// Returns connection failures or refusals for unknown organizations and mismatched links.
+    pub async fn resolve_kaneo_link(
+        &self,
+        account: KaneoAccountId,
+        link: String,
+    ) -> Result<ensemblr_core::integrations::KaneoIssueId, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::ResolveKaneoLink { account, link })
+            .await?
+        {
+            IntegrationsResponse::KaneoIssueResolved { issue } => Ok(issue),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// Connects `key` to `address` and optional `api_address`, returning its account.
     /// # Errors
     /// Returns a connection, validation or daemon refusal error.

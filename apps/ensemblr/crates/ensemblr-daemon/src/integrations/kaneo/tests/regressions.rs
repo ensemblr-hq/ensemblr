@@ -512,3 +512,45 @@ async fn control_failed_list_does_not_authorize_creation() {
             .all(|request| request.starts_with("GET "))
     );
 }
+
+/// Verifies duplicate ticket keys are resolved within each link's organization before Workspace creation.
+#[tokio::test]
+async fn linked_issue_resolution_preserves_organization_with_duplicate_keys() {
+    let fake = fake().await;
+    fake.seed(ensemblr_kaneo::model::Organization {
+        id: "beta".into(),
+        name: "Beta".into(),
+        slug: "beta".into(),
+        logo: None,
+        description: None,
+        created_at: "x".into(),
+        role: None,
+    });
+    fake.set("/project", json!([
+        {"id":"project","workspaceId":"org","slug":"ENG","name":"Acme","createdAt":"x","position":0,"lastTaskNumber":12},
+        {"id":"beta-project","workspaceId":"beta","slug":"ENG","name":"Beta","createdAt":"x","position":1,"lastTaskNumber":12}
+    ]));
+    fake.set("/task/issue", json!({"id":"issue","projectId":"project","ticketId":"ENG-12","workspaceSlug":"org","number":12,"title":"Acme","status":"to-do","priority":"high","createdAt":"x"}));
+    fake.set("/task/beta-issue", json!({"id":"beta-issue","projectId":"beta-project","ticketId":"ENG-12","workspaceSlug":"beta","number":12,"title":"Beta","status":"to-do","priority":"high","createdAt":"x"}));
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    assert!(
+        reads::task(&fixture.shared, account, "ENG-12")
+            .await
+            .is_err()
+    );
+    for (organization, expected) in [("org", "issue"), ("beta", "beta-issue")] {
+        let response = handle(
+            &fixture.shared,
+            R::ResolveKaneoLink {
+                account,
+                link: format!("{}/{organization}/task/ENG-12", fake.endpoints.web),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(response, Response::Integrations(IntegrationsResponse::KaneoIssueResolved { issue }) if issue.as_str() == expected)
+        );
+    }
+}

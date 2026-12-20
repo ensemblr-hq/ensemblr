@@ -128,7 +128,8 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        request @ (R::KaneoConnect { .. }
+        request @ (R::ResolveKaneoLink { .. }
+        | R::KaneoConnect { .. }
         | R::KaneoSignIn { .. }
         | R::AwaitKaneoSignIn { .. }
         | R::CancelKaneoSignIn { .. }

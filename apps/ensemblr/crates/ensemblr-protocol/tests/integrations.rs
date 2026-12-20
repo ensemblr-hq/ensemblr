@@ -226,3 +226,23 @@ fn issue_metadata_keeps_its_linear_wire_bytes() {
     assert_eq!(metadata.containers[0].states[0].name, "In Progress");
     assert_eq!(serde_json::to_string(&metadata).unwrap(), wire);
 }
+
+/// Verifies link resolution carries both the account and full organization-scoped URL on the wire.
+#[test]
+fn kaneo_link_resolution_keeps_scope_and_returns_an_opaque_id() {
+    let request = Request::Integrations(IntegrationsRequest::ResolveKaneoLink {
+        account: ACCOUNT.parse().unwrap(),
+        link: "https://kaneo.example/acme/task/ENG-12".into(),
+    });
+    assert_eq!(
+        round_trip(&request),
+        json!({"type":"integrations", "integrations":"resolve_kaneo_link", "account":ACCOUNT, "link":"https://kaneo.example/acme/task/ENG-12"})
+    );
+    let response = Response::Integrations(IntegrationsResponse::KaneoIssueResolved {
+        issue: ensemblr_core::integrations::KaneoIssueId::new("opaque-task-id"),
+    });
+    assert_eq!(
+        round_trip(&response),
+        json!({"type":"integrations", "integrations":"kaneo_issue_resolved", "issue":"opaque-task-id"})
+    );
+}

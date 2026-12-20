@@ -109,50 +109,6 @@ async fn kaneo_stdin_connect_accounts_and_disconnect() {
     );
 }
 
-/// Provides an organization-scoped issue detail for CLI source resolution.
-fn detail() -> ensemblr_protocol::IssueDetail {
-    use ensemblr_core::integrations::{
-        IssueContainer, IssueOwner, IssueState, KaneoOrganizationId, TrackerIssue, TrackerKey,
-    };
-    let row = TrackerIssue {
-        key: TrackerKey::Kaneo {
-            organization: KaneoOrganizationId::new("org"),
-            key: "ENG-12".into(),
-        },
-        identifier: "ENG-12".into(),
-        title: "Fix it".into(),
-        url: "https://kaneo.example/acme/task/ENG-12".into(),
-        container: Some(IssueContainer {
-            id: "project".into(),
-            key: "ENG".into(),
-            name: "Engineering".into(),
-        }),
-        owner: Some(IssueOwner {
-            id: "org".into(),
-            name: "Acme".into(),
-        }),
-        project_name: None,
-        priority: 0,
-        state: IssueState::Open,
-        state_name: "Open".into(),
-        assignee: None,
-        account: None,
-        takers: vec![],
-        updated_at: String::new(),
-    };
-    ensemblr_protocol::IssueDetail {
-        issue: row,
-        state_id: "open".into(),
-        state_name: "Open".into(),
-        description: None,
-        comments: vec![],
-        comments_incomplete: false,
-        cycle: None,
-        branch_name: None,
-        labels: vec![],
-    }
-}
-
 /// Returns the connected instance and its reachable organization for link recognition.
 fn overview(account: ensemblr_core::integrations::KaneoAccountId) -> Response {
     use ensemblr_protocol::{IntegrationsInfo, KaneoAccountInfo, KaneoOrganization, KeyringState};
@@ -176,8 +132,8 @@ fn overview(account: ensemblr_core::integrations::KaneoAccountId) -> Response {
     })
 }
 
-/// Serves `responses` on one CLI connection, returning its final request.
-async fn sequence(listener: UnixListener, responses: Vec<Outcome>) -> Request {
+/// Serves `responses` on one CLI connection, returning every request in order.
+async fn sequence(listener: UnixListener, responses: Vec<Outcome>) -> Vec<Request> {
     let (mut stream, _) = listener.accept().await.unwrap();
     let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
     write_message(
@@ -204,7 +160,21 @@ async fn sequence(listener: UnixListener, responses: Vec<Outcome>) -> Request {
         .unwrap();
         requests.push(frame.request);
     }
-    requests.pop().unwrap()
+    requests
+}
+
+/// Returns the repository row used by the CLI Workspace-creation socket tests.
+fn project_info() -> ensemblr_protocol::ProjectInfo {
+    ensemblr_protocol::ProjectInfo {
+        id: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(3)),
+        name: ensemblr_core::ProjectName::new("bach").unwrap(),
+        path: "/checkout".into(),
+        cloned: false,
+        remote: None,
+        origin: None,
+        origin_url: None,
+        forge: None,
+    }
 }
 
 /// Converts both Kaneo link shapes into account-scoped Workspace creation requests.
@@ -215,28 +185,21 @@ async fn workspace_create_accepts_kaneo_issue_links() {
     let socket = directory.path().join("kaneo.sock");
     let account = KaneoAccountId::from_uuid(uuid::Uuid::from_u128(42));
     for (url, expected) in [
-        ("https://kaneo.example/acme/task/ENG-12/title", "ENG-12"),
+        ("https://kaneo.example/acme/task/ENG-12/title", "task-id"),
         (
             "https://kaneo.example/dashboard/workspace/org/project/project/task/task-id",
             "task-id",
         ),
     ] {
         let listener = UnixListener::bind(&socket).unwrap();
-        let project = ensemblr_protocol::ProjectInfo {
-            id: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(3)),
-            name: ensemblr_core::ProjectName::new("bach").unwrap(),
-            path: "/checkout".into(),
-            cloned: false,
-            remote: None,
-            origin: None,
-            origin_url: None,
-            forge: None,
-        };
+        let project = project_info();
         let responses = vec![
             Outcome::Ok(overview(account)),
-            Outcome::Ok(Response::Integrations(IntegrationsResponse::Issue {
-                detail: Box::new(detail()),
-            })),
+            Outcome::Ok(Response::Integrations(
+                IntegrationsResponse::KaneoIssueResolved {
+                    issue: ensemblr_core::integrations::KaneoIssueId::new("task-id"),
+                },
+            )),
             Outcome::Ok(Response::Projects {
                 projects: vec![project],
             }),
@@ -246,7 +209,67 @@ async fn workspace_create_accepts_kaneo_issue_links() {
         let output = ensemblr(&socket, &["workspace", "create", "bach", "--issue", url]).await;
         assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
         assert!(
-            matches!(server.await.unwrap(), Request::CreateWorkspace(ensemblr_protocol::NewWorkspace { source: ensemblr_protocol::SourceRequest::KaneoIssue { account: id, issue }, .. }) if id == account && issue.as_str() == expected)
+            matches!(server.await.unwrap().into_iter().last().unwrap(), Request::CreateWorkspace(ensemblr_protocol::NewWorkspace { source: ensemblr_protocol::SourceRequest::KaneoIssue { account: id, issue }, .. }) if id == account && issue.as_str() == expected)
+        );
+        std::fs::remove_file(&socket).unwrap();
+    }
+}
+
+/// Verifies a failed first account does not discard the link's organization or hide a later matching account.
+#[tokio::test]
+async fn workspace_kaneo_link_tries_all_instance_accounts_with_organization_intact() {
+    use ensemblr_core::integrations::{KaneoAccountId, KaneoIssueId};
+    use ensemblr_protocol::{KaneoAccountInfo, KaneoOrganization};
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("kaneo.sock");
+    let first = KaneoAccountId::from_uuid(uuid::Uuid::from_u128(41));
+    let second = KaneoAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let url = "https://kaneo.example/acme/task/ENG-12";
+    for first_organization in ["beta", "acme"] {
+        let Response::Integrations(IntegrationsResponse::Info { info }) = overview(second) else {
+            panic!("overview");
+        };
+        let first_account = KaneoAccountInfo {
+            id: first,
+            organizations: vec![KaneoOrganization {
+                id: first_organization.into(),
+                name: first_organization.into(),
+                slug: first_organization.into(),
+            }],
+            ..info.kaneo[0].clone()
+        };
+        let info = ensemblr_protocol::IntegrationsInfo {
+            kaneo: vec![first_account, info.kaneo[0].clone()],
+            ..info
+        };
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = tokio::spawn(sequence(
+            listener,
+            vec![
+                Outcome::Ok(Response::Integrations(IntegrationsResponse::Info { info })),
+                Outcome::Err(Failure::Internal),
+                Outcome::Ok(Response::Integrations(
+                    IntegrationsResponse::KaneoIssueResolved {
+                        issue: KaneoIssueId::new("acme-task"),
+                    },
+                )),
+                Outcome::Ok(Response::Projects {
+                    projects: vec![project_info()],
+                }),
+                Outcome::Err(Failure::Internal),
+            ],
+        ));
+        let output = ensemblr(&socket, &["workspace", "create", "bach", "--issue", url]).await;
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let requests = server.await.unwrap();
+        for (request, expected) in requests[1..3].iter().zip([first, second]) {
+            assert!(
+                matches!(request, Request::Integrations(IntegrationsRequest::ResolveKaneoLink { account, link }) if *account == expected && link == url)
+            );
+        }
+        assert!(matches!(&requests[3], Request::ListProjects));
+        assert!(
+            matches!(&requests[4], Request::CreateWorkspace(ensemblr_protocol::NewWorkspace { source: ensemblr_protocol::SourceRequest::KaneoIssue { account, issue }, .. }) if *account == second && issue.as_str() == "acme-task")
         );
         std::fs::remove_file(&socket).unwrap();
     }

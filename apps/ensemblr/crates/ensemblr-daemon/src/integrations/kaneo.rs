@@ -51,6 +51,12 @@ pub(crate) async fn handle(
     request: IntegrationsRequest,
 ) -> Result<Response, Failure> {
     match request {
+        IntegrationsRequest::ResolveKaneoLink { account, link } => {
+            let issue = control::resolve_link(shared, account, &link).await?;
+            Ok(Response::Integrations(
+                ensemblr_protocol::IntegrationsResponse::KaneoIssueResolved { issue },
+            ))
+        }
         IntegrationsRequest::KaneoConnect {
             address,
             api_address,
