@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = 此鍵符合多個 Kaneo 專案。請
 integrations-kaneo-sync-paused = 由於請求限制，Kaneo 同步已暫停。將在下次重新整理時繼續。
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = 工作階段到期時間：{ $expiry }

@@ -646,3 +646,114 @@ async fn transient_health_preserves_account_resolution() {
         Some(id.into())
     );
 }
+
+/// Verifies a formerly connected instance's refused spec blocks Setup and agent writes despite cached projects.
+#[tokio::test]
+async fn spec_refusal_blocks_cached_project_health_and_tools() {
+    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_core::{modes::SessionModes, setup::CheckProblem};
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]
+projects=['project']
+",
+    )
+    .unwrap();
+    assert_eq!(Implementation.check(shared), []);
+    fake.drop_operation("GET", "/task/{id}");
+    assert!(sync::refresh(shared, account, true).await.is_err());
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoSpecRefused]
+    );
+    assert_eq!(
+        Implementation.accounts(shared)[0].state,
+        ensemblr_protocol::TrackerAccountState::ReconnectRequired
+    );
+    let OpArgs::Workspace(parsed) = args::parse(
+        Op::KaneoUpdateIssue,
+        json!({"organization":"org","issueId":"issue","title":"must not write"}),
+    )
+    .unwrap() else {
+        panic!("workspace operation");
+    };
+    let before = fake.requests().len();
+    let reply =
+        crate::control::ops::workspace::run(shared, &fixture.root(SessionModes::OFF), parsed)
+            .await
+            .unwrap();
+    assert_eq!(reply["status"], "not-connected");
+    assert_eq!(fake.requests().len(), before);
+}
+
+/// Verifies forced and ordinary continuations reconcile departed membership and recover after an invalidating failure.
+#[tokio::test(start_paused = true)]
+async fn paused_full_sync_recovers_after_departure() {
+    for (force, invalidated) in [(false, false), (true, false), (false, true)] {
+        let fake = fake().await;
+        let fixture = Fixture::with_config(|_| {}).await;
+        let shared = &fixture.shared;
+        let account = connect(shared, &fake).await;
+        let lane = call::lane(shared, account);
+        {
+            let mut budget = lane.lock().await;
+            for _ in 0..97 {
+                assert_eq!(
+                    budget.reserve(tokio::time::Instant::now()),
+                    ensemblr_kaneo::pacing::Decision::Ready
+                );
+            }
+        }
+        assert_eq!(
+            sync::refresh(shared, account, true).await.unwrap_err(),
+            problem::shared_failure(ensemblr_protocol::TrackerProblem::SyncPaused)
+        );
+        assert!(fake.requests().iter().any(|r| r == "GET /project"));
+        tokio::time::advance(std::time::Duration::from_secs(61)).await;
+        fake.advance(std::time::Duration::from_secs(61));
+        if invalidated {
+            fake.fail(ensemblr_kaneo::fake::Failure::Unreachable);
+            assert!(sync::refresh(shared, account, false).await.is_err());
+            fake.heal();
+            sync::refresh(shared, account, false).await.unwrap();
+            assert_eq!(
+                fake.requests()
+                    .iter()
+                    .filter(|r| *r == "GET /project")
+                    .count(),
+                2
+            );
+        }
+        let before = fake.requests().len();
+        fake.set("/workspace", json!([]));
+        fake.set("/project", json!([]));
+        sync::refresh(shared, account, force || invalidated)
+            .await
+            .unwrap();
+        assert_eq!(accounts::get(shared, account).unwrap().organizations, []);
+        assert_eq!(
+            accounts::get(shared, account).unwrap().state,
+            KaneoAccountState::Connected
+        );
+        assert!(
+            fake.requests()[before..]
+                .iter()
+                .any(|r| r == "GET /workspace")
+        );
+        assert!(
+            !fake.requests()[before..]
+                .iter()
+                .any(|r| r == "GET /workspace/org/members")
+        );
+    }
+}

@@ -64,6 +64,13 @@ fn selected(
         }),
     }
 }
+/// Returns whether `state` permits account selection and cached project reach.
+fn usable(state: &KaneoAccountState) -> bool {
+    matches!(
+        state,
+        KaneoAccountState::Connected | KaneoAccountState::Unreachable
+    )
+}
 impl TrackerAccounts for Implementation {
     /// Lists the local accounts in `shared` with their neutral identities.
     fn accounts(&self, shared: &Shared) -> Vec<AccountInfo> {
@@ -77,10 +84,10 @@ impl TrackerAccounts for Implementation {
                     name: format!("{} · {}", a.user.name, a.address),
                 },
                 viewer: a.user,
-                state: if a.state == KaneoAccountState::ReconnectRequired {
-                    TrackerAccountState::ReconnectRequired
-                } else {
+                state: if usable(&a.state) {
                     TrackerAccountState::Connected
+                } else {
+                    TrackerAccountState::ReconnectRequired
                 },
                 capabilities: capabilities(),
             })
@@ -94,7 +101,7 @@ impl TrackerAccounts for Implementation {
         let accounts = accounts::all(shared)
             .into_iter()
             .filter(|a| {
-                a.state != KaneoAccountState::ReconnectRequired
+                usable(&a.state)
                     && a.organizations
                         .iter()
                         .any(|o| o.id == reference.organization.as_str())
@@ -199,7 +206,9 @@ impl TrackerAccounts for Implementation {
                         continue;
                     }
                 }
-                let account = accounts::get(shared, account.id)?;
+                let Ok(account) = accounts::get(shared, account.id) else {
+                    continue;
+                };
                 let tables = cache::tables(shared, account.id)?;
                 for task in cache::tasks(shared, account.id)? {
                     if filter
@@ -408,16 +417,13 @@ impl TrackerAccounts for Implementation {
         let missing: Vec<_> = claims
             .into_iter()
             .filter_map(|claim| {
-                let reached = accounts
-                    .iter()
-                    .filter(|a| a.state != KaneoAccountState::ReconnectRequired)
-                    .any(|a| {
-                        cache::tables(shared, a.id).is_ok_and(|t| {
-                            t.projects
-                                .iter()
-                                .any(|p| p.id == claim || p.slug.eq_ignore_ascii_case(&claim))
-                        })
-                    });
+                let reached = accounts.iter().filter(|a| usable(&a.state)).any(|a| {
+                    cache::tables(shared, a.id).is_ok_and(|t| {
+                        t.projects
+                            .iter()
+                            .any(|p| p.id == claim || p.slug.eq_ignore_ascii_case(&claim))
+                    })
+                });
                 (!reached).then_some(CheckProblem::KaneoUnreachable { project: claim })
             })
             .collect();

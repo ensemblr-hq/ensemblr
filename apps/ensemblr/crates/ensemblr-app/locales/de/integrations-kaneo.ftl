@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = Dieser Schlüssel passt zu mehreren K
 integrations-kaneo-sync-paused = Kaneo-Abgleich wegen Anfragelimit pausiert. Fortsetzung bei der nächsten Aktualisierung.
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = Sitzung läuft ab: { $expiry }

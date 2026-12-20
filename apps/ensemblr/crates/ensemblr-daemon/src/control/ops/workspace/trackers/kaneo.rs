@@ -106,13 +106,14 @@ fn wording(reply: Value) -> Value {
                                 .enumerate()
                                 .map(|(index, part)| {
                                     if index % 2 == 0
-                                        || matches!(
-                                            part,
-                                            "linear_get_metadata"
-                                                | "linear_list_issues"
-                                                | "linearGetMetadata"
-                                                | "linearListIssues"
-                                        )
+                                        || [
+                                            "linear_get_metadata",
+                                            "linear_list_issues",
+                                            "linearGetMetadata",
+                                            "linearListIssues",
+                                        ]
+                                        .iter()
+                                        .any(|tool| part.ends_with(tool))
                                     {
                                         part.replace("Linear", "Kaneo")
                                             .replace("linear_", "kaneo_")

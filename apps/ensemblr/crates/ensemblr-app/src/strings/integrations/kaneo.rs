@@ -174,6 +174,25 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies optional row fields retain spaces around their separator.
+    #[test]
+    fn optional_row_fields_have_spaced_separators() {
+        let line = tr_with(
+            "integrations-kaneo-account-line",
+            &[
+                ("state", "Connected".into()),
+                ("api", "https://example.test/api".into()),
+                ("expiry", "Expires".into()),
+                ("refusal", "Refused".into()),
+                ("has-expiry", "yes".into()),
+                ("has-refusal", "yes".into()),
+            ],
+        );
+        assert_eq!(
+            line,
+            "Connected · API: https://example.test/api · Refused · Expires"
+        );
+    }
     /// Verifies expiry renders a date without an RFC3339 timestamp.
     #[test]
     fn expiry_shows_only_a_date() {

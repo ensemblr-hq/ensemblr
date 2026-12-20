@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = Το κλειδί αντιστοιχ�
 integrations-kaneo-sync-paused = Ο συγχρονισμός Kaneo σταμάτησε λόγω ορίου αιτημάτων. Συνεχίζεται στην επόμενη ανανέωση.
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = Λήξη συνεδρίας: { $expiry }

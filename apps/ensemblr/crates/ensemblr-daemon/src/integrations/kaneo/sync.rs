@@ -71,6 +71,13 @@ pub(super) async fn refresh(
     let result = run(shared, id, full, &mut progress).await;
     cache::put_source(shared, id, result.as_ref().err().map(problem::code))?;
     if let Err(failure) = &result {
+        if !matches!(
+            problem::code(failure),
+            TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
+        ) {
+            progress.tables = None;
+            progress.requested = RefreshRequest::Full;
+        }
         failed(shared, id, failure)?;
     }
     changed(shared);
@@ -194,11 +201,10 @@ async fn metadata_steps(
     p.metadata_ready = true;
     Ok(())
 }
-/// Rechecks the REST contract and persists current organization membership for `id` in `shared`.
+/// Reloads and persists current organization membership for `id` in `shared`.
 /// # Errors
-/// Returns contract, REST, account lookup or storage failures.
+/// Returns REST, account lookup or storage failures.
 async fn refresh_memberships(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<(), Failure> {
-    check_spec(shared, id).await?;
     let organizations: Vec<ensemblr_kaneo::model::Organization> =
         call::request(shared, id, "GET", "/workspace", None).await?;
     let account = accounts::get(shared, id)?;
@@ -220,6 +226,30 @@ async fn refresh_memberships(shared: &Arc<Shared>, id: KaneoAccountId) -> Result
     Ok(())
 }
 
+/// Revalidates memberships before resuming `p`'s full sync for `id` in `shared`.
+/// Discards pending metadata when its organization snapshot changed or it belonged to a delta.
+/// # Errors
+/// Returns REST, account lookup or storage failures without consuming the pending cursor.
+async fn reconcile_full(
+    shared: &Arc<Shared>,
+    id: KaneoAccountId,
+    p: &mut Progress,
+) -> Result<(), Failure> {
+    if p.tables.is_none() {
+        return Ok(());
+    }
+    if !p.full {
+        p.tables = None;
+        return Ok(());
+    }
+    let previous = accounts::get(shared, id)?.organizations;
+    refresh_memberships(shared, id).await?;
+    if accounts::get(shared, id)?.organizations != previous {
+        p.tables = None;
+    }
+    Ok(())
+}
+
 /// Advances `p`'s pending full or delta read for `id` in `shared`.
 /// # Errors
 /// Returns service or storage errors, preserving pending page data for retry.
@@ -229,12 +259,13 @@ async fn run(
     force: bool,
     p: &mut Progress,
 ) -> Result<(), Failure> {
-    if force && p.tables.is_some() && !p.full {
-        p.tables = None;
+    if force {
+        reconcile_full(shared, id, p).await?;
     }
     if p.tables.is_none() {
         p.full = force;
         if force {
+            check_spec(shared, id).await?;
             refresh_memberships(shared, id).await?;
         }
         let tables = cache::Tables {

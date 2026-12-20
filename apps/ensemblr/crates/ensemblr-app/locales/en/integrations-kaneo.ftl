@@ -31,10 +31,10 @@ integrations-kaneo-close-out-skipped = The linked Kaneo issue could not be close
 integrations-kaneo-project-key-ambiguous = This key matches several Kaneo projects. Set a Kaneo project id.
 integrations-kaneo-sync-paused = Kaneo sync paused under the request limit. It continues at the next refresh.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = Session expires: { $expiry }

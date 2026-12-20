@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = La clave coincide con varios proyecto
 integrations-kaneo-sync-paused = Sincronización pausada por el límite. Continuará al actualizar.
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = La sesión caduca: { $expiry }

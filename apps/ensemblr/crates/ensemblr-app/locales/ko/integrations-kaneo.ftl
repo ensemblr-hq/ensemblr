@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = 이 키와 일치하는 Kaneo 프로�
 integrations-kaneo-sync-paused = 요청 제한으로 Kaneo 동기화가 일시 중지되었습니다. 다음 새로 고침에서 계속됩니다.
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = 세션 만료: { $expiry }

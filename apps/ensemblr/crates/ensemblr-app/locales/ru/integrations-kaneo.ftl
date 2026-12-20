@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = Ключ соответствует �
 integrations-kaneo-sync-paused = Синхронизация Kaneo приостановлена из-за лимита запросов. Продолжится при следующем обновлении.
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = Сессия истекает: { $expiry }

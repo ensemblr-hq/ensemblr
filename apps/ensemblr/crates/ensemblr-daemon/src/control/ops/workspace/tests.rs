@@ -710,3 +710,63 @@ async fn kaneo_distinguishes_unconnected_missing_and_failed_reads() {
         "not-found"
     );
 }
+
+/// Verifies a real Kaneo refusal names the caller's Kaneo metadata tool in both spellings.
+#[tokio::test]
+async fn kaneo_refusals_use_spelled_kaneo_tools() {
+    use ensemblr_policy::Spelling;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    shared
+        .control
+        .policy
+        .workspace
+        .kaneo
+        .connect(Arc::new(Double {
+            kaneo: true,
+            accounts: vec![Double::account("org", "project", &["1"])],
+            ..Double::default()
+        }));
+    for spelling in [Spelling::Mcp, Spelling::Bare] {
+        let origin = Origin {
+            spelling,
+            ..fixture.root(SessionModes::OFF)
+        };
+        let reply = run(
+            shared,
+            &origin,
+            Op::KaneoUpdateIssue,
+            json!({"organization":"org","issueId":"1","stateId":"missing"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply["status"], "refused");
+        let message = reply["message"].as_str().unwrap();
+        assert!(
+            message.contains(&spelling.tool("kaneo_get_metadata")),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&spelling.tool("linear_get_metadata")),
+            "{message}"
+        );
+        let create = run(
+            shared,
+            &origin,
+            Op::KaneoCreateIssue,
+            json!({"organization":"org","teamId":"project","title":"Needs a list"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(create["status"], "refused");
+        let message = create["message"].as_str().unwrap();
+        assert!(
+            message.contains(&spelling.tool("kaneo_list_issues")),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&spelling.tool("linear_list_issues")),
+            "{message}"
+        );
+    }
+}

@@ -33,10 +33,10 @@ integrations-kaneo-project-key-ambiguous = 複数の Kaneo プロジェクトが
 integrations-kaneo-sync-paused = リクエスト制限で Kaneo の同期を一時停止しました。次回の更新で再開します。
 # Same as English.
 integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
-        [yes]  · { $refusal }
+        [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
-        [yes]  · { $expiry }
+        [yes] { " " }· { $expiry }
        *[no] { "" }
     }
 integrations-kaneo-expires = セッション有効期限：{ $expiry }

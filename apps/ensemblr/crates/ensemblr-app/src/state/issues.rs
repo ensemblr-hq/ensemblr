@@ -763,14 +763,44 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
 
 /// Returns image URLs discovered in `text`; the daemon authorizes their origins.
 fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split_whitespace().filter_map(|word| {
-        let at = word.find("https://").or_else(|| word.find("http://"))?;
-        let (_, url) = word.split_at_checked(at)?;
-        Some(
-            url.trim_end_matches([')', ']', '}', '>', ',', '.', '\'', '"'])
-                .to_owned(),
-        )
-    })
+    use markdown::mdast::Node;
+    let root = match markdown::to_mdast(text, &markdown::ParseOptions::gfm()) {
+        Ok(root) => root,
+        Err(error) => {
+            tracing::warn!(%error, "issue Markdown image targets could not be read");
+            return Vec::new().into_iter();
+        }
+    };
+    let mut pending = vec![&root];
+    let mut nodes = Vec::new();
+    while let Some(node) = pending.pop() {
+        nodes.push(node);
+        pending.extend(node.children().into_iter().flatten().rev());
+    }
+    nodes
+        .iter()
+        .filter_map(|node| {
+            let target = match node {
+                Node::Image(image) => Some(image.url.as_str()),
+                Node::ImageReference(image) => nodes.iter().find_map(|node| match node {
+                    Node::Definition(definition)
+                        if definition
+                            .identifier
+                            .eq_ignore_ascii_case(&image.identifier) =>
+                    {
+                        Some(definition.url.as_str())
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            }?;
+            url::Url::parse(target)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+                .map(|_| target.to_owned())
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 mod refresh;
@@ -822,9 +852,17 @@ mod tests {
             ]
         );
         assert_eq!(
-            asset_urls_in("<img src=\"https://uploads.linear.app/example/two.png\">")
-                .collect::<Vec<_>>(),
-            ["https://uploads.linear.app/example/two.png"]
+            asset_urls_in("[link](https://example.test/a) https://example.test/b <img src=\"https://example.test/c\"> `![code](https://example.test/d)`").collect::<Vec<_>>(),
+            [] as [&str; 0]
+        );
+        assert_eq!(
+            asset_urls_in(
+                "![image][pic]
+
+[pic]: https://kaneo.example/api/asset/ref"
+            )
+            .collect::<Vec<_>>(),
+            ["https://kaneo.example/api/asset/ref"]
         );
     }
 }
