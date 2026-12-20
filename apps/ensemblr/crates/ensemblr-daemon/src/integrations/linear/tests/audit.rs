@@ -544,7 +544,17 @@ async fn forced_metadata_reads_linear_while_an_ordinary_read_uses_the_cache() {
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
     reads::load_metadata(shared, account).await.unwrap();
-    let get = |force| handle(shared, R::LinearMetadata { account, force });
+    let get = |force| {
+        handle(
+            shared,
+            R::IssueMetadata {
+                account: Some(ensemblr_core::integrations::TrackerAccountRef::Linear(
+                    account,
+                )),
+                force,
+            },
+        )
+    };
     let before = get(false).await.unwrap();
     let mut edited = org("org-a", "Acme", "team-a", Vec::new());
     edited.teams[0].name = "Platform".to_owned();
@@ -568,7 +578,8 @@ async fn a_successful_read_of_another_account_does_not_repeat_a_narrowed_notice(
     let get = |account, quiet| {
         handle(
             shared,
-            R::LinearIssues {
+            R::Issues {
+                account: None,
                 filter: LinearFilter {
                     account: Some(account),
                     ..LinearFilter::default()
@@ -603,7 +614,8 @@ async fn only_a_remote_read_clears_the_accounts_narrowed_notice() {
     let get = |force| {
         handle(
             shared,
-            R::LinearIssues {
+            R::Issues {
+                account: None,
                 filter: LinearFilter {
                     account: Some(account),
                     scope: LinearScope::Unstarted,
@@ -684,8 +696,10 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     assert!(
         handle(
             shared,
-            R::LinearIssue {
-                account: Some(account),
+            R::Issue {
+                account: Some(ensemblr_core::integrations::TrackerAccountRef::Linear(
+                    account
+                )),
                 issue: "a-1".to_owned()
             }
         )
@@ -731,7 +745,8 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
     let read = |scope| {
         handle(
             shared,
-            R::LinearIssuesCached {
+            R::IssuesCached {
+                account: None,
                 filter: LinearFilter {
                     account: Some(account),
                     scope,
@@ -740,7 +755,7 @@ async fn a_cached_list_read_sends_no_linear_requests_or_notices() {
             },
         )
     };
-    let Response::Integrations(IntegrationsResponse::LinearIssues { issues, narrowed }) =
+    let Response::Integrations(IntegrationsResponse::Issues { issues, narrowed }) =
         read(LinearScope::Window).await.unwrap()
     else {
         panic!("expected cached issues");
@@ -801,9 +816,10 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
         cache::found(shared, account, Some("team-alt")),
         [] as [ensemblr_linear::model::Issue; 0]
     );
-    let Response::Integrations(IntegrationsResponse::LinearIssues { issues, .. }) = handle(
+    let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = handle(
         shared,
-        R::LinearIssuesCached {
+        R::IssuesCached {
+            account: None,
             filter: LinearFilter {
                 account: Some(account),
                 team: Some(ensemblr_core::integrations::LinearTeamId::new("team-alt")),
@@ -816,4 +832,47 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
         panic!("expected cached issues");
     };
     assert_eq!(issues, [] as [ensemblr_core::integrations::TrackerIssue; 0]);
+}
+
+/// Verifies a top-level account selector narrows cached reads; takes no input.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracker_account_selector_narrows_the_wire_read() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let first = sign_in(shared, &fake, "org-a").await;
+    let second = sign_in(shared, &fake, "org-b").await;
+    for account in [first, second] {
+        sync::sync(shared, account, LinearScope::Unstarted)
+            .await
+            .unwrap();
+    }
+    let read = |account| {
+        handle(
+            shared,
+            R::IssuesCached {
+                account,
+                filter: LinearFilter {
+                    scope: LinearScope::Unstarted,
+                    ..LinearFilter::default()
+                },
+            },
+        )
+    };
+    let Response::Integrations(IntegrationsResponse::Issues { issues: all, .. }) =
+        read(None).await.unwrap()
+    else {
+        panic!("expected issues")
+    };
+    assert!(all.iter().any(|issue| issue.account == Some(first)));
+    assert!(all.iter().any(|issue| issue.account == Some(second)));
+    let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = read(Some(
+        ensemblr_core::integrations::TrackerAccountRef::Linear(second),
+    ))
+    .await
+    .unwrap() else {
+        panic!("expected issues")
+    };
+    assert!(!issues.is_empty());
+    assert!(issues.iter().all(|issue| issue.account == Some(second)));
+    assert!(issues.len() < all.len());
 }

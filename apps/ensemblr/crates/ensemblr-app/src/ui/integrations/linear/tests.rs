@@ -71,7 +71,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
             account: None,
             identifier: "ENG-50".to_owned(),
         }),
-        detail: Some(ensemblr_client::integrations::LinearIssueDetail {
+        detail: Some(ensemblr_client::integrations::IssueDetail {
             issue: row(50),
             state_id: "started".to_owned(),
             state_name: "In Progress".to_owned(),
@@ -156,6 +156,18 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    label_filter: true,
+                    assignee_filter: true,
+                    search: true,
+                    create: true,
+                    update_state: true,
+                    container_filter: true,
+                    update_assignee: true,
+                    update_priority: true,
+                    comments: true,
+                    assets: true,
+                },
                 id: account,
                 organization: LinearOrganizationId::new("org-a"),
                 organization_name: "Acme".to_owned(),
@@ -230,7 +242,7 @@ fn a_blank_description_is_no_description() {
     use ensemblr_core::integrations::{
         IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
     };
-    let mut detail = ensemblr_client::integrations::LinearIssueDetail {
+    let mut detail = ensemblr_client::integrations::IssueDetail {
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("o"),

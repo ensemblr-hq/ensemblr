@@ -12,7 +12,7 @@ use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsResponse, LinearComment, LinearFilter, LinearScope, Response,
+    Failure, IntegrationsResponse, IssueComment, LinearFilter, LinearScope, Response,
     SourceFreshness,
 };
 use std::sync::Arc;
@@ -158,7 +158,7 @@ impl TrackerAccounts for Implementation {
     ) -> Answer<'a, Result<IssueMetadata, Failure>> {
         Box::pin(async move {
             match super::reads::metadata(shared, linear_id(account), force).await? {
-                Response::Integrations(IntegrationsResponse::LinearMetadata { metadata }) => {
+                Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }) => {
                     let tables = super::reads::tables(shared, linear_id(account))
                         .await
                         .map_err(|problem| problem.failure(linear_id(account), ""))?;
@@ -177,7 +177,7 @@ impl TrackerAccounts for Implementation {
         shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
-    ) -> Answer<'a, Result<Vec<LinearComment>, Failure>> {
+    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
         Box::pin(async move {
             let (row, found) = super::reads::resolve(shared, Some(linear_id(account)), id).await?;
             Ok(super::reads::detail(shared, &row, &found).comments)
@@ -294,13 +294,11 @@ fn linear_filter(filter: &IssueFilter) -> LinearFilter {
 /// Returns Unsupported if the wrapped reader returns a different response kind.
 fn merged(response: Response) -> Result<Merged, Failure> {
     match response {
-        Response::Integrations(IntegrationsResponse::LinearIssues { issues, narrowed }) => {
-            Ok(Merged {
-                rows: issues,
-                control_rows: Vec::new(),
-                notices: narrowed,
-            })
-        }
+        Response::Integrations(IntegrationsResponse::Issues { issues, narrowed }) => Ok(Merged {
+            rows: issues,
+            control_rows: Vec::new(),
+            notices: narrowed,
+        }),
         _ => Err(Failure::Unsupported),
     }
 }

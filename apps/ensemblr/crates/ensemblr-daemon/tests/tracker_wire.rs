@@ -40,3 +40,14 @@ fn integrations_updates_preserve_the_frozen_wire() {
 fn a_workspace_from_a_linear_issue_preserves_its_synced_event() {
     preserves_wire::<WorkspaceEvent>(include_str!("fixtures/tracker-wire/workspace-events.jsonl"));
 }
+
+/// Verifies omitted account selectors decode for reads and edits, returning nothing.
+#[test]
+fn requests_without_an_account_keep_the_legacy_defaults() {
+    for line in [
+        r#"{"integrations":"linear_metadata"}"#,
+        r#"{"integrations":"linear_asset","url":"https://uploads.linear.app/sample"}"#,
+    ] {
+        let _: IntegrationsRequest = serde_json::from_str(line).unwrap();
+    }
+}

@@ -43,7 +43,7 @@ fn detail_response(detail: super::tracker::IssueDetail) -> Result<Response, Fail
     detail
         .wire
         .map(|detail| {
-            Response::Integrations(IntegrationsResponse::LinearIssue {
+            Response::Integrations(IntegrationsResponse::Issue {
                 detail: Box::new(detail),
             })
         })
@@ -57,7 +57,7 @@ fn detail_response(detail: super::tracker::IssueDetail) -> Result<Response, Fail
 fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response, Failure> {
     metadata
         .wire
-        .map(|metadata| Response::Integrations(IntegrationsResponse::LinearMetadata { metadata }))
+        .map(|metadata| Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }))
         .ok_or(Failure::Internal)
 }
 
@@ -153,29 +153,35 @@ pub(super) async fn handle(
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
-        R::LinearIssues {
+        R::Issues {
+            account,
             filter,
             force,
             quiet,
-        } => Implementation
-            .issues(shared, &filter.into(), Some(force), quiet)
+        } => super::tracker::TrackerRegistry
+            .issues(
+                shared,
+                &selected_filter(filter, account),
+                Some(force),
+                quiet,
+            )
             .await
             .map(list_response),
-        R::LinearIssuesCached { filter } => Implementation
-            .issues(shared, &filter.into(), None, true)
+        R::IssuesCached { account, filter } => super::tracker::TrackerRegistry
+            .issues(shared, &selected_filter(filter, account), None, true)
             .await
             .map(list_response),
-        R::LinearSearch {
+        R::SearchIssues {
             term,
             account,
             team,
             started,
-        } => Implementation
+        } => super::tracker::TrackerRegistry
             .search(
                 shared,
                 &term,
                 &super::tracker::IssueFilter {
-                    account: account.map(TrackerAccountRef::Linear),
+                    account,
                     container: team.map(|team| team.to_string()),
                     control: false,
                     scope: if started {
@@ -187,27 +193,30 @@ pub(super) async fn handle(
             )
             .await
             .map(list_response),
-        R::LinearIssue { account, issue } => Implementation
-            .issue(
-                shared,
-                account.map(TrackerAccountRef::Linear),
-                &issue,
-                super::tracker::ReadDepth::Detail,
-            )
+        R::Issue { account, issue } => super::tracker::TrackerRegistry
+            .issue(shared, account, &issue, super::tracker::ReadDepth::Detail)
             .await
             .and_then(detail_response),
-        R::LinearMetadata { account, force } => Implementation
-            .metadata(shared, TrackerAccountRef::Linear(account), force)
+        R::IssueMetadata { account, force } => super::tracker::TrackerRegistry
+            .metadata(shared, selected_account(shared, account)?, force)
             .await
             .and_then(metadata_response),
-        R::LinearUpdateIssue {
+        R::UpdateIssue {
             account,
             issue,
             patch,
-        } => reads::update(shared, account, &issue, &patch).await,
-        R::LinearAsset { account, url } => {
-            super::tracker::TrackerRegistry::account(TrackerAccountRef::Linear(account))
-                .asset(shared, TrackerAccountRef::Linear(account), &url)
+        } => {
+            reads::update(
+                shared,
+                linear_account(selected_account(shared, account)?),
+                &issue,
+                &patch,
+            )
+            .await
+        }
+        R::IssueAsset { account, url } => {
+            super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
+                .asset(shared, selected_account(shared, account)?, &url)
                 .await
                 .map(|path| Response::Integrations(IntegrationsResponse::AssetFile { path }))
         }
@@ -413,8 +422,50 @@ fn reach(
 
 /// Converts the seam's merged `result` into Linear's unchanged wire answer.
 fn list_response(result: super::tracker::Merged) -> Response {
-    Response::Integrations(IntegrationsResponse::LinearIssues {
+    Response::Integrations(IntegrationsResponse::Issues {
         issues: result.rows,
         narrowed: result.notices,
     })
+}
+
+/// Applies `account` to `filter`, preserving the legacy nested selector otherwise.
+/// Returns the seam's issue filter.
+fn selected_filter(
+    filter: ensemblr_protocol::LinearFilter,
+    account: Option<TrackerAccountRef>,
+) -> super::tracker::IssueFilter {
+    let legacy: super::tracker::IssueFilter = filter.into();
+    super::tracker::IssueFilter {
+        account: account.or(legacy.account),
+        ..legacy
+    }
+}
+
+/// Resolves `account` against `shared`, refusing absent or ambiguous defaults.
+/// Returns the selected account or the existing Linear lookup failure.
+fn selected_account(
+    shared: &Shared,
+    account: Option<TrackerAccountRef>,
+) -> Result<TrackerAccountRef, Failure> {
+    if let Some(account) = account {
+        return Ok(account);
+    }
+    let (accounts, _) = reach(shared, None)?;
+    match accounts.as_slice() {
+        [account] => Ok(TrackerAccountRef::Linear(account.id)),
+        [] => Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected,
+        )),
+        _ => Err(Failure::Integrations(
+            IntegrationsFailure::LinearAmbiguousAccount {
+                accounts: accounts.iter().map(|account| account.id).collect(),
+            },
+        )),
+    }
+}
+
+/// Returns the Linear id held by the phase-29 `account` selector.
+fn linear_account(account: TrackerAccountRef) -> LinearAccountId {
+    let TrackerAccountRef::Linear(account) = account;
+    account
 }

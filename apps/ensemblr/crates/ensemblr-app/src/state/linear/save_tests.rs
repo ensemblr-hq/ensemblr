@@ -1,4 +1,4 @@
-use ensemblr_client::integrations::LinearIssueDetail;
+use ensemblr_client::integrations::IssueDetail;
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
 };
@@ -8,8 +8,8 @@ use crate::model::linear::Saving;
 use crate::state::app::AppState;
 
 /// Issue ENG-1 titled `title`, described as `description`.
-fn detail(title: &str, description: &str) -> LinearIssueDetail {
-    LinearIssueDetail {
+fn detail(title: &str, description: &str) -> IssueDetail {
+    IssueDetail {
         issue: TrackerIssue {
             key: TrackerKey::Linear {
                 organization: LinearOrganizationId::new("org-a"),

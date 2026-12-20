@@ -148,13 +148,13 @@ pub(crate) async fn handle(
         | R::AwaitLinearSignIn { .. }
         | R::CancelLinearSignIn { .. }
         | R::LinearSignOut { .. }
-        | R::LinearIssues { .. }
-        | R::LinearIssuesCached { .. }
-        | R::LinearSearch { .. }
-        | R::LinearIssue { .. }
-        | R::LinearMetadata { .. }
-        | R::LinearUpdateIssue { .. }
-        | R::LinearAsset { .. }) => linear::handle(shared, request).await,
+        | R::Issues { .. }
+        | R::IssuesCached { .. }
+        | R::SearchIssues { .. }
+        | R::Issue { .. }
+        | R::IssueMetadata { .. }
+        | R::UpdateIssue { .. }
+        | R::IssueAsset { .. }) => linear::handle(shared, request).await,
         request @ (R::RefreshTrackers { .. }
         | R::DismissTrackerIssue { .. }
         | R::RestoreTrackerIssue { .. }

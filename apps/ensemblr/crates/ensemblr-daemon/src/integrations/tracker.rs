@@ -7,7 +7,7 @@ use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::setup::CheckProblem;
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
-use ensemblr_protocol::{Failure, LinearComment, LinearFilter, LinearScope, SourceFreshness};
+use ensemblr_protocol::{Failure, IssueComment, LinearFilter, LinearScope, SourceFreshness};
 
 use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
 use crate::review::merge::Closing;
@@ -82,13 +82,13 @@ pub(crate) enum ReadDepth {
 /// The detail DTO, retaining the existing protocol's wire shape.
 #[derive(Debug)]
 pub(crate) struct IssueDetail {
-    pub(crate) wire: Option<ensemblr_protocol::LinearIssueDetail>,
+    pub(crate) wire: Option<ensemblr_protocol::IssueDetail>,
     pub(crate) control: Issue,
 }
 /// The metadata DTO, retaining the existing protocol's wire shape.
 #[derive(Debug)]
 pub(crate) struct IssueMetadata {
-    pub(crate) wire: Option<ensemblr_protocol::LinearMetadata>,
+    pub(crate) wire: Option<ensemblr_protocol::IssueMetadata>,
     pub(crate) control: crate::control::ops::workspace::linear::Metadata,
 }
 
@@ -153,7 +153,7 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
         shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
-    ) -> Answer<'a, Result<Vec<LinearComment>, Failure>>;
+    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>>;
     /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.
     fn asset<'a>(
         &'a self,
@@ -359,7 +359,7 @@ impl TrackerAccounts for TrackerRegistry {
         shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
-    ) -> Answer<'a, Result<Vec<LinearComment>, Failure>> {
+    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
         super::linear::Implementation.comments(shared, account, id)
     }
     /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.
@@ -491,7 +491,7 @@ impl TrackerAccounts for &'static dyn TrackerAccounts {
         shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
-    ) -> Answer<'a, Result<Vec<LinearComment>, Failure>> {
+    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
         (**self).comments(shared, account, id)
     }
     /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.

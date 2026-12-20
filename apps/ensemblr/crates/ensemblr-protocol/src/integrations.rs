@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::integrations::{
     InfisicalAccountId, LinearAccountId, LinearIssueId, LinearTeamId, SecretScope, SignInId,
-    TrackerIssue, TrackerKey,
+    TrackerAccountRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -39,9 +39,9 @@ pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use info::{
     AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
     InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject, IntegrationsInfo,
-    IssuePatch, KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearComment,
-    LinearFilter, LinearIssueDetail, LinearMetadata, LinearNamed, LinearProblem, LinearScope,
-    LinearState, LinearTeam, LinkOrigin, SecretRow, SourceFreshness, SourceProblem, TrackerSource,
+    IssueComment, IssueDetail, IssueMetadata, IssuePatch, IssueState, KeyringProblem, KeyringState,
+    LinearAccountInfo, LinearAccountState, LinearFilter, LinearNamed, LinearProblem, LinearScope,
+    LinearTeam, LinkOrigin, SecretRow, SourceFreshness, SourceProblem, TrackerSource,
 };
 
 /// A phase 14 request. The comment on each names its answer and its
@@ -153,9 +153,17 @@ pub enum IntegrationsRequest {
         /// The account.
         account: LinearAccountId,
     },
-    /// The Linear view's list, from the cache → `Integrations(LinearIssues)`
+    /// The Linear view's list, from the cache → `Integrations(Issues)`
     /// (B).
-    LinearIssues {
+    #[serde(rename = "linear_issues")]
+    Issues {
+        /// The account selector; absent selects every account.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// Which.
         filter: LinearFilter,
         /// Syncs from Linear though the cache is fresh, as the view's
@@ -166,18 +174,32 @@ pub enum IntegrationsRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
     },
-    /// Read the cached list without refreshing or posting notices → `Integrations(LinearIssues)` (B).
-    LinearIssuesCached {
+    /// Read the cached list without refreshing or posting notices → `Integrations(Issues)` (B).
+    #[serde(rename = "linear_issues_cached")]
+    IssuesCached {
+        /// The account selector; absent selects every account.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// Which cached rows to return.
         filter: LinearFilter,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
-    /// `Integrations(LinearIssues)` (B).
-    LinearSearch {
+    /// `Integrations(Issues)` (B).
+    #[serde(rename = "linear_search")]
+    SearchIssues {
         /// What to look for.
         term: String,
         /// One account's, or every account's.
-        account: Option<LinearAccountId>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// One team's.
         team: Option<LinearTeamId>,
         /// Started issues too, as the picker's search does.
@@ -186,26 +208,44 @@ pub enum IntegrationsRequest {
     /// One issue with its description and comments →
     /// `Integrations(LinearIssue)`; ambiguous across accounts is refused
     /// (B).
-    LinearIssue {
+    #[serde(rename = "linear_issue")]
+    Issue {
         /// The account, when known.
-        account: Option<LinearAccountId>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// Its id, or its identifier `ENG-1`.
         issue: String,
     },
     /// An account's teams with their states, users, projects and labels →
-    /// `Integrations(LinearMetadata)` (B).
-    LinearMetadata {
+    /// `Integrations(IssueMetadata)` (B).
+    #[serde(rename = "linear_metadata")]
+    IssueMetadata {
         /// The account.
-        account: LinearAccountId,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// Read from Linear even if the cached tables are fresh.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         force: bool,
     },
     /// The user's edit of an issue; any state, completed or canceled
     /// included → `Integrations(LinearIssue)` (B).
-    LinearUpdateIssue {
+    #[serde(rename = "linear_update_issue")]
+    UpdateIssue {
         /// The account.
-        account: LinearAccountId,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// The issue.
         issue: LinearIssueId,
         /// What changes.
@@ -214,9 +254,15 @@ pub enum IntegrationsRequest {
     /// An image of an issue's, fetched by the daemon with the account's
     /// token → `Integrations(AssetFile)`; a host other than Linear's
     /// uploads is refused (B).
-    LinearAsset {
+    #[serde(rename = "linear_asset")]
+    IssueAsset {
         /// The account.
-        account: LinearAccountId,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "account_wire"
+        )]
+        account: Option<TrackerAccountRef>,
         /// The image's address as the description has it.
         url: String,
     },
@@ -467,21 +513,24 @@ pub enum IntegrationsResponse {
         account: LinearAccountInfo,
     },
     /// Linear issues, merged across accounts.
-    LinearIssues {
+    #[serde(rename = "linear_issues")]
+    Issues {
         /// The issues.
         issues: Vec<TrackerIssue>,
         /// The accounts left out, and why.
         narrowed: Vec<AccountFailure>,
     },
     /// One Linear issue.
-    LinearIssue {
+    #[serde(rename = "linear_issue")]
+    Issue {
         /// It, in full.
-        detail: Box<LinearIssueDetail>,
+        detail: Box<IssueDetail>,
     },
     /// An account's tables.
-    LinearMetadata {
+    #[serde(rename = "linear_metadata")]
+    IssueMetadata {
         /// The tables.
-        metadata: LinearMetadata,
+        metadata: IssueMetadata,
     },
     /// The own Environment's callback is bound: the app puts `redirect_uri`
     /// and `state` in the relayed sign-in's request.
@@ -575,4 +624,40 @@ pub enum IntegrationsUpdate {
         /// list replaces the follower's, so a source that went is gone.
         freshness: Option<Vec<SourceFreshness>>,
     },
+}
+
+/// Preserves Linear's scalar account ids while accepting neutral selectors.
+mod account_wire {
+    use super::{LinearAccountId, TrackerAccountRef};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// Encodes `account` as the legacy Linear id through `serializer`.
+    /// Returns the serializer's output or its encoding error.
+    pub(super) fn serialize<S: Serializer>(
+        account: &Option<TrackerAccountRef>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        account
+            .map(|TrackerAccountRef::Linear(id)| id)
+            .serialize(serializer)
+    }
+
+    /// Decodes a legacy id or neutral selector from `deserializer`.
+    /// Returns the optional account or the input decoding error.
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<TrackerAccountRef>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Account {
+            Legacy(LinearAccountId),
+            Neutral(TrackerAccountRef),
+        }
+        Ok(
+            Option::<Account>::deserialize(deserializer)?.map(|account| match account {
+                Account::Legacy(id) => TrackerAccountRef::Linear(id),
+                Account::Neutral(account) => account,
+            }),
+        )
+    }
 }

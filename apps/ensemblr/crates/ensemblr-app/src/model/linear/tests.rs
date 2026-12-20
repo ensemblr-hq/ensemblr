@@ -133,14 +133,14 @@ fn picking_a_team_leaves_every_other_team_in_the_menu() {
 
 #[test]
 fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
-    use ensemblr_client::integrations::{LinearMetadata, LinearTeam};
+    use ensemblr_client::integrations::{IssueMetadata, LinearTeam};
 
     let account = "00000000-0000-0000-0000-000000000001".parse().unwrap();
     let mut model = LinearModel::default();
     model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
     model.set_metadata(
         account,
-        LinearMetadata {
+        IssueMetadata {
             account,
             viewer: ensemblr_core::integrations::Person {
                 id: "me".to_owned(),
@@ -242,6 +242,18 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
         IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
     };
     let account = |viewer_id: &str| LinearAccountInfo {
+        capabilities: ensemblr_core::integrations::IssueCapabilities {
+            label_filter: true,
+            assignee_filter: true,
+            search: true,
+            create: true,
+            update_state: true,
+            container_filter: true,
+            update_assignee: true,
+            update_priority: true,
+            comments: true,
+            assets: true,
+        },
         id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
         organization: LinearOrganizationId::new("org"),
         organization_name: "Acme".to_owned(),
@@ -277,6 +289,18 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
             keyring: KeyringState::Memory,
             linear_client_id: true,
             linear: vec![LinearAccountInfo {
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    label_filter: true,
+                    assignee_filter: true,
+                    search: true,
+                    create: true,
+                    update_state: true,
+                    container_filter: true,
+                    update_assignee: true,
+                    update_priority: true,
+                    comments: true,
+                    assets: true,
+                },
                 id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
                 organization: LinearOrganizationId::new("org"),
                 organization_name: "Acme".to_owned(),
@@ -448,7 +472,7 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
     });
     assert_eq!(model.open_index(), None, "not before its detail arrives");
 
-    model.detail = Some(ensemblr_client::integrations::LinearIssueDetail {
+    model.detail = Some(ensemblr_client::integrations::IssueDetail {
         issue: done,
         state_id: "done".to_owned(),
         state_name: "Done".to_owned(),
@@ -481,13 +505,13 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
 
 /// A detail of `issue`, as the pane holds it, opened in `model`.
 fn open_in(model: &mut LinearModel, issue: TrackerIssue) {
-    use ensemblr_client::integrations::LinearIssueDetail;
+    use ensemblr_client::integrations::IssueDetail;
 
     model.open = Some(super::OpenIssue {
         account: issue.account,
         identifier: issue.identifier.clone(),
     });
-    model.detail = Some(LinearIssueDetail {
+    model.detail = Some(IssueDetail {
         issue,
         state_id: String::new(),
         state_name: String::new(),
@@ -616,6 +640,18 @@ fn info_of(
         linear: accounts
             .iter()
             .map(|(n, state)| LinearAccountInfo {
+                capabilities: ensemblr_core::integrations::IssueCapabilities {
+                    label_filter: true,
+                    assignee_filter: true,
+                    search: true,
+                    create: true,
+                    update_state: true,
+                    container_filter: true,
+                    update_assignee: true,
+                    update_priority: true,
+                    comments: true,
+                    assets: true,
+                },
                 id: account_id(*n),
                 organization: LinearOrganizationId::new(format!("org-{n}")),
                 organization_name: format!("Org {n}"),
@@ -640,7 +676,7 @@ fn row_of(n: u128, identifier: &str) -> TrackerIssue {
 /// A model that holds a row, the detail and the filter of each account,
 /// with the open issue and the organization filter on the account 1.
 fn holding_two_accounts() -> LinearModel {
-    use ensemblr_client::integrations::{LinearAccountState::Connected, LinearIssueDetail};
+    use ensemblr_client::integrations::{IssueDetail, LinearAccountState::Connected};
     let mut model = LinearModel::default();
     model.set_info(info_of(&[(1, Connected), (2, Connected)]));
     model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
@@ -649,7 +685,7 @@ fn holding_two_accounts() -> LinearModel {
         account: Some(account_id(1)),
         identifier: "ONE-1".to_owned(),
     });
-    model.detail = Some(LinearIssueDetail {
+    model.detail = Some(IssueDetail {
         issue: row_of(1, "ONE-1"),
         state_id: "started".to_owned(),
         state_name: "Started".to_owned(),

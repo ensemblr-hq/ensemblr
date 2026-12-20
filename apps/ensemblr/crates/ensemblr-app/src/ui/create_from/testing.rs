@@ -89,6 +89,18 @@ pub(crate) fn two_organizations() -> crate::model::linear::LinearModel {
     let linear = [(1, "org-acme", "Acme"), (2, "org-orbit", "Orbit")]
         .into_iter()
         .map(|(id, organization, name)| LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities {
+                label_filter: true,
+                assignee_filter: true,
+                search: true,
+                create: true,
+                update_state: true,
+                container_filter: true,
+                update_assignee: true,
+                update_priority: true,
+                comments: true,
+                assets: true,
+            },
             id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(id)),
             organization: LinearOrganizationId::new(organization),
             organization_name: name.to_owned(),

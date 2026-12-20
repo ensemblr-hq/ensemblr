@@ -2,8 +2,8 @@
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, IssueState, LinearAccountId, LinearOrganizationId, LinearTeamId, Person,
-    TrackerIssue,
+    InfisicalAccountId, IssueState as DomainIssueState, LinearAccountId, LinearOrganizationId,
+    LinearTeamId, Person, TrackerIssue,
 };
 use ensemblr_core::settings::Infisical;
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,12 @@ pub enum KeyringProblem {
 /// A Linear account on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinearAccountInfo {
+    /// Operations this account supports.
+    #[serde(
+        default = "linear_capabilities",
+        skip_serializing_if = "all_capabilities"
+    )]
+    pub capabilities: ensemblr_core::integrations::IssueCapabilities,
     /// This Machine's id of it.
     pub id: LinearAccountId,
     /// Its organization.
@@ -142,7 +148,8 @@ pub enum LinearScope {
 
 /// One Linear issue in full, as the Linear view's detail shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearIssueDetail {
+#[serde(rename = "LinearIssueDetail")]
+pub struct IssueDetail {
     /// Its row.
     pub issue: TrackerIssue,
     /// Its state's id, for the editor.
@@ -153,7 +160,7 @@ pub struct LinearIssueDetail {
     /// signature.
     pub description: Option<String>,
     /// Its comments, oldest first.
-    pub comments: Vec<LinearComment>,
+    pub comments: Vec<IssueComment>,
     /// Linear said more comments follow the ones read: a later page failed
     /// or the limit of pages was reached.
     #[serde(default)]
@@ -166,7 +173,8 @@ pub struct LinearIssueDetail {
 
 /// A comment on a Linear issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearComment {
+#[serde(rename = "LinearComment")]
+pub struct IssueComment {
     /// Its id.
     pub id: String,
     /// Who wrote it.
@@ -179,7 +187,8 @@ pub struct LinearComment {
 
 /// One account's tables, for the editor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearMetadata {
+#[serde(rename = "LinearMetadata")]
+pub struct IssueMetadata {
     /// The account.
     pub account: LinearAccountId,
     /// Who it is signed in as.
@@ -204,18 +213,19 @@ pub struct LinearTeam {
     /// Its name.
     pub name: String,
     /// Its states, by position.
-    pub states: Vec<LinearState>,
+    pub states: Vec<IssueState>,
 }
 
 /// A workflow state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearState {
+#[serde(rename = "LinearState")]
+pub struct IssueState {
     /// Its id.
     pub id: String,
     /// Its name.
     pub name: String,
     /// What it means; `None` for a type Ensemblr doesn't know.
-    pub state: Option<IssueState>,
+    pub state: Option<DomainIssueState>,
 }
 
 /// A project or a label.
@@ -451,4 +461,25 @@ pub enum SourceProblem {
         /// It.
         linear: LinearProblem,
     },
+}
+
+/// Returns the capabilities supported by legacy Linear accounts.
+fn linear_capabilities() -> ensemblr_core::integrations::IssueCapabilities {
+    ensemblr_core::integrations::IssueCapabilities {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    }
+}
+
+/// Returns whether `capabilities` matches the legacy Linear account contract.
+fn all_capabilities(capabilities: &ensemblr_core::integrations::IssueCapabilities) -> bool {
+    *capabilities == linear_capabilities()
 }

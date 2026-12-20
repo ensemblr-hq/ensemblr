@@ -115,11 +115,11 @@ pub use integrations::{
     AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
     InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
-    IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
-    LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearScriptKind,
-    LinearScriptState, LinearState, LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport,
-    SignInRef, SourceFreshness, SourceProblem, TrackerSource,
+    IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
+    IssueState, KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearFilter,
+    LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearScriptKind, LinearScriptState,
+    LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness,
+    SourceProblem, TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};

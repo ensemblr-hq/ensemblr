@@ -6,7 +6,7 @@ pub(crate) mod script;
 pub(crate) mod settings;
 mod strip;
 
-use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
+use ensemblr_client::integrations::{IssueDetail, LinearScope};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -852,7 +852,7 @@ pub(crate) fn run(
 
 /// An issue's description, or the line saying it has none.
 /// The issue's description, when it has one with anything in it.
-fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
+fn description_of(detail: &IssueDetail) -> Option<&str> {
     detail
         .description
         .as_deref()

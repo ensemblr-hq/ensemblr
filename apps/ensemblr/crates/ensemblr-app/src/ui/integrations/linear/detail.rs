@@ -3,7 +3,7 @@
 //! Priority sit in a row under the title, and one Save at the editor's
 //! foot writes what changed.
 
-use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
+use ensemblr_client::integrations::{IssueDetail, IssuePatch};
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
@@ -110,7 +110,7 @@ impl LinearView {
 
     /// Returns the identity row for `detail` with its Workspace, browser and
     /// edit actions. Edit is hidden while `editing`. `cx` draws the marks.
-    fn identity(&self, detail: &LinearIssueDetail, editing: bool, cx: &App) -> Div {
+    fn identity(&self, detail: &IssueDetail, editing: bool, cx: &App) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
         h_flex()
@@ -206,7 +206,7 @@ impl LinearView {
     fn description_view(
         &mut self,
         model: &LinearModel,
-        detail: &LinearIssueDetail,
+        detail: &IssueDetail,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(description) = description_of(detail) else {
@@ -244,7 +244,7 @@ impl LinearView {
     /// The row under the title while editing: State, Assignee and
     /// Priority, each a picker that writes on choosing. It wraps in a
     /// narrow pane.
-    fn properties(&self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn properties(&self, detail: &IssueDetail, cx: &mut Context<'_, Self>) -> AnyElement {
         let metadata = detail
             .issue
             .account
@@ -345,7 +345,7 @@ impl LinearView {
     /// The fields of the issue being edited, made once per issue.
     fn editor_fields(
         &mut self,
-        detail: &LinearIssueDetail,
+        detail: &IssueDetail,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> &EditorFields {
@@ -404,7 +404,7 @@ struct Original {
 }
 
 impl Original {
-    fn of(detail: &LinearIssueDetail) -> Self {
+    fn of(detail: &IssueDetail) -> Self {
         Self {
             title: detail.issue.title.clone(),
             description: detail.description.clone().unwrap_or_default(),
@@ -455,7 +455,7 @@ fn empty(text: &'static str, cx: &App) -> AnyElement {
 }
 
 /// The issue's comments under its description.
-fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
+fn comments(detail: &IssueDetail, cx: &App) -> AnyElement {
     v_flex()
         .w_full()
         .max_w(px(READING))
