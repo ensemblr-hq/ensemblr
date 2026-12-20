@@ -23,6 +23,10 @@ pub(crate) struct Store {
     /// Each Project's automations, as the daemon last pushed them; a
     /// Project's list is absent until one of its automations changes.
     pub(crate) automations: BTreeMap<ProjectId, AutomationList>,
+    /// How many times the subscription started over, across the Stores
+    /// merged here: a view that read something the daemon pushes while it
+    /// was away reads it again when this moves.
+    pub(crate) resubscriptions: u64,
 }
 
 impl Store {
@@ -60,6 +64,11 @@ impl Store {
         self.sessions
             .values()
             .filter(move |session| session.workspace == workspace)
+    }
+
+    /// How many times the subscription started over.
+    pub(crate) const fn resubscriptions(&self) -> u64 {
+        self.resubscriptions
     }
 
     /// `project`'s automations, as the daemon last pushed them.
@@ -173,6 +182,7 @@ impl Store {
         for (at, store) in stores.iter().enumerate() {
             merged.projects.extend(store.projects.clone());
             merged.automations.extend(store.automations.clone());
+            merged.resubscriptions += store.resubscriptions;
             merged.workspaces.extend(
                 store
                     .workspaces
@@ -215,6 +225,7 @@ impl Store {
                 .collect(),
             harnesses: everything.harnesses,
             automations: self.automations.clone(),
+            resubscriptions: self.resubscriptions,
         };
         if next == *self {
             return Changed::Nothing;
@@ -281,12 +292,18 @@ impl Store {
                 sessions,
                 harnesses,
             } => {
-                return self.reset(Everything {
+                let changed = self.reset(Everything {
                     projects,
                     workspaces,
                     sessions,
                     harnesses,
                 });
+                self.resubscriptions += 1;
+                if changed == Changed::Nothing {
+                    self.revision += 1;
+                    return Changed::Other;
+                }
+                return changed;
             }
         };
         if changed != Changed::Nothing {
@@ -477,6 +494,26 @@ mod tests {
         assert_eq!(again, Changed::Nothing);
         assert_eq!(store.automations(project_id(1)), Some(&list));
         assert_eq!(store.revision(), revision + 1);
+    }
+
+    #[test]
+    fn a_resubscription_is_counted_even_when_nothing_else_changed() {
+        let mut store = store();
+        let again = Everything {
+            projects: store.projects.values().cloned().collect(),
+            workspaces: store.workspaces.values().cloned().collect(),
+            ..Everything::default()
+        };
+
+        let result = store.apply(WorkspacesEvent::Resubscribed {
+            projects: again.projects,
+            workspaces: again.workspaces,
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        });
+
+        assert_ne!(result, Changed::Nothing);
+        assert_eq!(store.resubscriptions(), 1);
     }
 
     #[test]

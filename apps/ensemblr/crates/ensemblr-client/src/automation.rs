@@ -23,6 +23,16 @@ pub struct RunLog {
 }
 
 impl Client {
+    /// Sends one automation request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - What to ask.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, or
+    /// answers with another kind of response.
     async fn automation_answer(
         &self,
         request: AutomationRequest,

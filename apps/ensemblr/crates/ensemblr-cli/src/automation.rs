@@ -93,7 +93,7 @@ pub(crate) async fn automation(
         AutomationCommand::List { project, json } => {
             let project = project.project.resolve(client).await?;
             let list = client
-                .list_automations(project)
+                .refresh_automations(project)
                 .await
                 .map_err(refused(project))?;
             if json {
@@ -145,7 +145,7 @@ pub(crate) async fn automation(
     }
 }
 
-/// Prints the command `name` declares, then enables exactly that command, so
+/// Fetches the checkout, prints the command `name` declares, then enables exactly that command, so
 /// the daemon refuses when it changed in between.
 ///
 /// # Arguments
@@ -159,10 +159,16 @@ pub(crate) async fn automation(
 /// Returns a refusal when `name` isn't declared or the command changed.
 async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Result<(), CliError> {
     let list = client
-        .list_automations(project)
+        .refresh_automations(project)
         .await
         .map_err(refused(project))?;
     let Some(declared) = list.automations.iter().find(|view| view.name == name) else {
+        if let Some(reason) = list.fetch_error {
+            return Err(CliError::Failed(describe(
+                &AutomationFailure::NoCheckout { reason },
+                project,
+            )));
+        }
         return Err(CliError::Failed(describe(
             &AutomationFailure::Unknown { automation: name },
             project,
@@ -214,7 +220,7 @@ fn refused(project: ProjectId) -> impl Fn(ClientError) -> CliError {
 /// The message.
 fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
     let enable = |automation: &AutomationName| {
-        format!("ensemblr automation enable {automation} --project {project}")
+        format!("ensemblr automation enable --project {project} -- {automation}")
     };
     match failure {
         AutomationFailure::Unknown { automation } => format!(
@@ -325,8 +331,10 @@ const fn outcome_word(outcome: RunOutcome) -> &'static str {
 /// For example `run 0192… succeeded, started 2026-12-20 14:05 UTC, exit 0`.
 fn run_line(run: &AutomationRunView) -> String {
     let mut line = format!("{} {}", outcome_word(run.outcome), run.id);
-    let started = run.started_at.unwrap_or(run.queued_at);
-    let _infallible = write!(line, ", started {}", time(started));
+    let _infallible = match run.started_at {
+        Some(started) => write!(line, ", started {}", time(started)),
+        None => write!(line, ", queued {}", time(run.queued_at)),
+    };
     if let Some(code) = run.exit_code {
         let _infallible = write!(line, ", exit {code}");
     }
@@ -348,7 +356,33 @@ fn time(millis: i64) -> String {
 mod tests {
     use ensemblr_client::AutomationFailure;
 
-    use super::describe;
+    use ensemblr_client::{AutomationRunView, RunOutcome};
+
+    use super::{describe, run_line};
+
+    #[test]
+    fn a_run_without_a_recorded_start_is_labelled_queued_not_started() {
+        let mut run: AutomationRunView = serde_json::from_value(serde_json::json!({
+            "id": "0190f0e2-6c1e-7b1a-9f00-0000000000d1",
+            "automation": "nightly",
+            "cause": "interval",
+            "outcome": "fetch_failed",
+            "queued_at": 1_766_239_500_000_i64,
+            "started_at": null,
+            "ended_at": null,
+            "exit_code": null,
+            "reason": null
+        }))
+        .unwrap();
+        assert!(matches!(run.outcome, RunOutcome::FetchFailed));
+
+        let line = run_line(&run);
+        assert!(line.contains(", queued 2025-12-20"), "{line}");
+        assert!(!line.contains("started"), "{line}");
+
+        run.started_at = Some(1_766_239_500_000);
+        assert!(run_line(&run).contains(", started "));
+    }
 
     #[test]
     fn a_refusal_for_an_off_automation_says_how_to_enable_it() {
@@ -358,7 +392,8 @@ mod tests {
         let said = describe(&AutomationFailure::Off { automation: name }, project);
 
         assert!(
-            said.contains("ensemblr automation enable nightly --project"),
+            said.contains("ensemblr automation enable --project")
+                && said.contains(" -- nightly"),
             "{said}"
         );
     }

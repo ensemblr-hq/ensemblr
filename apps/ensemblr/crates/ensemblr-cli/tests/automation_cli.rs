@@ -96,10 +96,28 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
     timeout(PATIENCE, command.output()).await.unwrap().unwrap()
 }
 
+/// What the CLI printed on standard output.
+///
+/// # Arguments
+///
+/// * `output` - The finished CLI process.
+///
+/// # Returns
+///
+/// The text, lossily decoded.
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// What the CLI printed on standard error.
+///
+/// # Arguments
+///
+/// * `output` - The finished CLI process.
+///
+/// # Returns
+///
+/// The text, lossily decoded.
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
@@ -231,9 +249,9 @@ async fn automation_enable_shows_the_command_and_enables() {
     let daemon = scripted(
         &socket,
         answer_with(|request| match request {
-            Request::Automation(AutomationRequest::List { .. }) => ok(AutomationResponse::Listed(
-                list(view(AutomationState::Off, None)),
-            )),
+            Request::Automation(AutomationRequest::Refresh { .. }) => ok(
+                AutomationResponse::Listed(list(view(AutomationState::Off, None))),
+            ),
             _ => ok(AutomationResponse::Enabled {
                 automation: Box::new(view(AutomationState::On, None)),
             }),
@@ -268,9 +286,9 @@ async fn automation_enable_refuses_a_command_that_changed() {
     let _daemon = scripted(
         &socket,
         answer_with(|request| match request {
-            Request::Automation(AutomationRequest::List { .. }) => ok(AutomationResponse::Listed(
-                list(view(AutomationState::Off, None)),
-            )),
+            Request::Automation(AutomationRequest::Refresh { .. }) => ok(
+                AutomationResponse::Listed(list(view(AutomationState::Off, None))),
+            ),
             _ => refused(AutomationFailure::CommandChanged {
                 automation: "nightly".parse().unwrap(),
             }),
@@ -342,8 +360,77 @@ async fn automation_run_now_is_refused_while_off_and_says_how_to_enable() {
     let text = stderr(&output);
     assert!(text.contains("nightly is off"), "{text}");
     assert!(
-        text.contains("ensemblr automation enable nightly --project"),
+        text.contains("ensemblr automation enable --project") && text.contains(" -- nightly"),
         "{text}"
+    );
+}
+
+#[tokio::test]
+async fn automation_enable_on_a_project_that_never_fetched_discovers_through_refresh() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("d.sock");
+    let daemon = scripted(
+        &socket,
+        answer_with(|request| match request {
+            Request::Automation(AutomationRequest::List { .. }) => ok(AutomationResponse::Listed(
+                AutomationList {
+                    automations: Vec::new(),
+                    ..list(view(AutomationState::Off, None))
+                },
+            )),
+            Request::Automation(AutomationRequest::Refresh { .. }) => ok(
+                AutomationResponse::Listed(list(view(AutomationState::Off, None))),
+            ),
+            _ => ok(AutomationResponse::Enabled {
+                automation: Box::new(view(AutomationState::On, None)),
+            }),
+        }),
+    );
+
+    let output = ensemblr(
+        &socket,
+        &["automation", "enable", "--project", "demo", "--", "nightly"],
+    )
+    .await;
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("nightly is on"), "{}", stdout(&output));
+    let seen = daemon.await.unwrap();
+    assert!(
+        seen.iter().any(|request| matches!(
+            request,
+            Request::Automation(AutomationRequest::Refresh { .. })
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn automation_enable_reports_the_initial_fetch_failure() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("d.sock");
+    let _daemon = scripted(
+        &socket,
+        answer_with(|_| {
+            ok(AutomationResponse::Listed(AutomationList {
+                automations: Vec::new(),
+                fetch_error: Some("could not reach origin".to_owned()),
+                ..list(view(AutomationState::Off, None))
+            }))
+        }),
+    );
+
+    let output = ensemblr(
+        &socket,
+        &["automation", "enable", "--project", "demo", "--", "nightly"],
+    )
+    .await;
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("could not reach origin"),
+        "{}",
+        stderr(&output)
     );
 }
 

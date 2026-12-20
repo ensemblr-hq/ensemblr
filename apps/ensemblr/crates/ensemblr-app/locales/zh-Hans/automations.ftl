@@ -114,6 +114,9 @@ automations-started-by = 由自动化 { $name } 启动
 # What a compute-queue job of an automation is for, in place of a Workspace's name.
 automations-job-place = 自动化 { $project }/{ $automation }
 
+# The title of a compute-queue job of an automation, in place of the label a Workspace job carries.
+automations-job-title = 自动化 { $automation }
+
 # The daemon refused: no such automation. $name.
 automations-failure-unknown = 未声明自动化 { $name }。
 

@@ -114,6 +114,9 @@ automations-started-by = オートメーション { $name } が開始しまし�
 # What a compute-queue job of an automation is for, in place of a Workspace's name.
 automations-job-place = オートメーション { $project }/{ $automation }
 
+# The title of a compute-queue job of an automation, in place of the label a Workspace job carries.
+automations-job-title = オートメーション { $automation }
+
 # The daemon refused: no such automation. $name.
 automations-failure-unknown = オートメーション { $name } は宣言されていません。
 

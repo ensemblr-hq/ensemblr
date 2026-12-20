@@ -16,10 +16,28 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
 use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
 
+/// Serialises `value`.
+///
+/// # Arguments
+///
+/// * `value` - What to turn into JSON.
+///
+/// # Returns
+///
+/// Its JSON form.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
 
+/// A valid automation name.
+///
+/// # Arguments
+///
+/// * `text` - The name.
+///
+/// # Returns
+///
+/// The name, parsed.
 fn name(text: &str) -> AutomationName {
     AutomationName::new(text).expect("a valid name")
 }
@@ -259,5 +277,118 @@ fn a_section_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut T
     automations.read_with(cx, |this, _| {
         assert!(!this.pending());
         assert!(this.failure().is_some(), "a request that never left isn't dropped silently");
+    });
+}
+
+/// A succeeded run of `nightly` with the id `id`, as the daemon sends it.
+///
+/// # Arguments
+///
+/// * `id` - A number the run's id is made from.
+///
+/// # Returns
+///
+/// The run's JSON.
+fn run_json(id: u128) -> Value {
+    json!({
+        "id": to_json(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(id))),
+        "automation": "nightly", "cause": "interval", "outcome": "succeeded",
+        "queued_at": 1, "started_at": 2, "ended_at": 3, "exit_code": 0, "reason": null,
+    })
+}
+
+/// `nightly` on, whose latest run is the one numbered `id`.
+///
+/// # Arguments
+///
+/// * `id` - A number the run's id is made from.
+///
+/// # Returns
+///
+/// The automation.
+fn with_latest(id: u128) -> AutomationView {
+    let mut shown = view("nightly", "just nightly", AutomationState::On);
+    shown.latest = Some(serde_json::from_value(run_json(id)).expect("a run"));
+    shown
+}
+
+#[gpui::test]
+fn a_persistent_store_failure_is_read_once_and_then_shown_not_retried(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let (listing, broken) = (listed(&shown), refusal("store_failed", &json!({})));
+    let (_runtime, fake, _app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("refresh") => listing.clone(),
+            _ => broken.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+
+    automations.update(cx, |this, cx| this.run_now(name("nightly"), cx));
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+
+    assert_eq!(asked(&fake, "list").len(), 1, "one recovery read, no retry loop");
+    automations.read_with(cx, |this, _| assert!(this.failure().is_some()));
+}
+
+#[gpui::test]
+fn a_resubscription_reads_the_open_projects_automations_again(cx: &mut TestAppContext) {
+    let shown = list(vec![view("nightly", "just nightly", AutomationState::On)], false);
+    let answer = listed(&shown);
+    let (_runtime, fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    assert_eq!(asked(&fake, "list").len(), 0);
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "concierge")],
+                workspaces: vec![workspace(1, 1, "scripts")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+}
+
+#[gpui::test]
+fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
+    let first = list(vec![with_latest(1)], false);
+    let listing = listed(&first);
+    let ask = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
+    let asking = ask.clone();
+    let (_runtime, fake, app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("logs") => json!({"ok": {
+                "type": "automation", "answer": "log",
+                "run": run_json(u128::from(asking.load(std::sync::atomic::Ordering::SeqCst))),
+                "text": "output\n", "truncated": false,
+            }}),
+            _ => listing.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.list().is_some()));
+    automations.update(cx, |this, cx| this.show_log(name("nightly"), cx));
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.log_run.is_some()));
+
+    ask.store(2, std::sync::atomic::Ordering::SeqCst);
+    let next = list(vec![with_latest(2)], false);
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(next)), cx);
+    });
+
+    wait_until(cx, |_| asked(&fake, "logs").len() == 2);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| {
+            this.log_run
+                == Some(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(2)))
+        })
     });
 }

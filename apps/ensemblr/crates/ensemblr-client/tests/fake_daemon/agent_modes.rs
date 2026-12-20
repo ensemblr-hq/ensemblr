@@ -30,6 +30,11 @@ fn plan() -> PlanRecord {
     }
 }
 
+/// A queued Workspace job.
+///
+/// # Returns
+///
+/// The job as the fake daemon lists it.
 fn job() -> JobView {
     JobView {
         id: JOB.parse().unwrap(),
