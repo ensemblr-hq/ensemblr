@@ -189,7 +189,8 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::{
-        create_nofollow, dir_inside, forget_context_link, read_capped, read_tail, trust_context_link,
+        create_nofollow, dir_inside, forget_context_link, read_capped, read_tail,
+        trust_context_link,
     };
 
     #[test]
