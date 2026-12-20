@@ -1,7 +1,7 @@
 //! The Issues view's account filter and the controls an account's
 //! capabilities hide, drawn in a test window.
 
-use ensemblr_client::integrations::LinearAccountState;
+use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::{IssueAccountId, IssueCapabilities};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -31,7 +31,7 @@ fn model(
     let mut model = fixture(editing);
     if let Some(info) = model.info.as_mut() {
         for (index, account) in info.linear.iter_mut().enumerate() {
-            account.state = LinearAccountState::Connected;
+            account.state = TrackerAccountState::Connected;
             edit(index, &mut account.capabilities);
         }
     }

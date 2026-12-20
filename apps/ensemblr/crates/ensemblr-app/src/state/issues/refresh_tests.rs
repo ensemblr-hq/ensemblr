@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, KeyringState, LinearAccountInfo,
-    LinearAccountState, LinearProblem,
+    TrackerAccountState, TrackerProblem,
 };
 use ensemblr_core::integrations::{
     IssueAccountId, IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
@@ -191,7 +191,7 @@ fn harness_answering(
                 url_key: "acme".to_owned(),
                 viewer_id: "user-ada".to_owned(),
                 viewer_name: "Ada".to_owned(),
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
         });
@@ -376,7 +376,7 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
     let failure = AccountFailure {
         account: account(),
         organization_name: "Acme".to_owned(),
-        problem: LinearProblem::Unreachable,
+        problem: TrackerProblem::Unreachable,
     };
     harness
         .app
@@ -560,7 +560,7 @@ fn comment(id: &str) -> IssueComment {
 }
 
 /// What the daemon says to a list read that left `account` out for `problem`.
-fn list_without_account(problem: LinearProblem) -> Value {
+fn list_without_account(problem: TrackerProblem) -> Value {
     let failure = AccountFailure {
         account: account(),
         organization_name: "Acme".to_owned(),
@@ -642,7 +642,7 @@ fn a_cache_push_during_a_read_the_user_started_runs_after_its_answer(cx: &mut Te
 fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAppContext) {
     let harness = harness(
         cx,
-        list_without_account(LinearProblem::Unreachable),
+        list_without_account(TrackerProblem::Unreachable),
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
@@ -667,7 +667,7 @@ fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAp
 fn a_quiet_read_drops_the_rows_of_an_account_that_must_sign_in_again(cx: &mut TestAppContext) {
     let harness = harness(
         cx,
-        list_without_account(LinearProblem::ReconnectRequired),
+        list_without_account(TrackerProblem::ReconnectRequired),
         refusal(),
     );
     harness.app.update(cx, |app, cx| {
@@ -765,7 +765,7 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
     let cached = list(&[issue("Shown", "2026-11-07T10:00:00Z")]);
     let harness = harness_answering(
         cx,
-        (list_without_account(LinearProblem::Unreachable), cached),
+        (list_without_account(TrackerProblem::Unreachable), cached),
         refusal(),
         opened(),
     );
@@ -799,7 +799,7 @@ fn a_cache_push_after_a_quiet_read_that_dropped_rows_keeps_them_dropped(cx: &mut
     let harness = harness_answering(
         cx,
         (
-            list_without_account(LinearProblem::ReconnectRequired),
+            list_without_account(TrackerProblem::ReconnectRequired),
             cached,
         ),
         refusal(),
@@ -835,7 +835,7 @@ fn a_visible_board_asks_nothing_while_every_linear_account_must_sign_in_again(
     let harness = harness(cx, list(&[]), refusal());
     harness.app.update(cx, |app, cx| {
         if let Some(info) = app.issues.info.as_mut() {
-            info.linear[0].state = LinearAccountState::ReconnectRequired;
+            info.linear[0].state = TrackerAccountState::ReconnectRequired;
         }
         app.show(View::Board, cx);
         app.set_window_active(true, cx);

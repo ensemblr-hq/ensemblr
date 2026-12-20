@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
+use ensemblr_client::integrations::{LinearAccountInfo, TrackerAccountState};
 use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -236,7 +236,7 @@ pub(crate) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccou
         .info
         .iter()
         .flat_map(|info| &info.linear)
-        .filter(|account| account.state == LinearAccountState::Connected)
+        .filter(|account| account.state == TrackerAccountState::Connected)
 }
 
 /// The `issue`'s Linear project and, when `multiple` organizations are

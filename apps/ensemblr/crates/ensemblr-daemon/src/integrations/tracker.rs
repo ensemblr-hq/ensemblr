@@ -7,7 +7,7 @@ use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::setup::CheckProblem;
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
-use ensemblr_protocol::{Failure, IssueComment, LinearFilter, LinearScope, SourceFreshness};
+use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
 use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
 use crate::review::merge::Closing;
@@ -29,7 +29,7 @@ pub(crate) struct AccountInfo {
     /// The signed-in person.
     pub(crate) viewer: ensemblr_core::integrations::Person,
     /// Whether this account requires reconnection.
-    pub(crate) state: ensemblr_protocol::LinearAccountState,
+    pub(crate) state: ensemblr_protocol::TrackerAccountState,
     /// Its supported operations and controls.
     pub(crate) capabilities: IssueCapabilities,
 }
@@ -42,14 +42,14 @@ pub(crate) struct IssueFilter {
     /// One numbering container's opaque id.
     pub(crate) container: Option<String>,
     /// Which cached set to read.
-    pub(crate) scope: LinearScope,
+    pub(crate) scope: IssueScope,
     /// Whether a control caller needs raw workflow ids.
     pub(crate) control: bool,
 }
 
-impl From<LinearFilter> for IssueFilter {
+impl From<TrackerFilter> for IssueFilter {
     /// Converts the legacy Linear `filter` into the neutral read filter.
-    fn from(filter: LinearFilter) -> Self {
+    fn from(filter: TrackerFilter) -> Self {
         Self {
             account: filter.account.map(TrackerAccountRef::Linear),
             container: filter.team.map(|team| team.to_string()),
@@ -105,7 +105,7 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     fn refresh<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
-        scope: LinearScope,
+        scope: IssueScope,
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>>;
     /// Returns source freshness for `shared` without network access.
@@ -306,7 +306,7 @@ impl TrackerAccounts for TrackerRegistry {
     fn refresh<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
-        scope: LinearScope,
+        scope: IssueScope,
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>> {
         super::linear::Implementation.refresh(shared, scope, force)
@@ -438,7 +438,7 @@ impl TrackerAccounts for &'static dyn TrackerAccounts {
     fn refresh<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
-        scope: LinearScope,
+        scope: IssueScope,
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>> {
         (**self).refresh(shared, scope, force)

@@ -1,7 +1,7 @@
 //! Linear: optional. The setup check says where it stands and the same
 //! Connect action as Settings starts OAuth here.
 
-use ensemblr_client::integrations::LinearAccountState;
+use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::setup::CheckId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -24,7 +24,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         || linear.info.as_ref().is_some_and(|info| {
             info.linear
                 .iter()
-                .any(|account| account.state == LinearAccountState::Connected)
+                .any(|account| account.state == TrackerAccountState::Connected)
         });
     let failure = linear.failure.clone().or_else(|| {
         (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.get().to_owned())

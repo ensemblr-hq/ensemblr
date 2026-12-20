@@ -14,7 +14,10 @@ use std::path::{Path, PathBuf};
 use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
-const RECORDED: (u32, u64) = (78, 0x86e2_d7ce_34e4_8c95);
+///
+/// Phase 30 neutralizes Tracker type names without changing serialized fields
+/// or variant tags, so the wire-compatible rename retains version 78.
+const RECORDED: (u32, u64) = (78, 0x7947_3fb2_d80b_7ceb);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

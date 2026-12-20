@@ -12,8 +12,8 @@ use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsResponse, IssueComment, LinearFilter, LinearScope, Response,
-    SourceFreshness,
+    Failure, IntegrationsResponse, IssueComment, IssueScope, Response, SourceFreshness,
+    TrackerFilter,
 };
 use std::sync::Arc;
 
@@ -55,7 +55,7 @@ impl TrackerAccounts for Implementation {
     fn refresh<'a>(
         &'a self,
         shared: &'a Arc<Shared>,
-        scope: LinearScope,
+        scope: IssueScope,
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>> {
         Box::pin(async move {
@@ -143,7 +143,7 @@ impl TrackerAccounts for Implementation {
                     .as_ref()
                     .map(ensemblr_core::integrations::LinearTeamId::new)
                     .as_ref(),
-                filter.scope == LinearScope::Started,
+                filter.scope == IssueScope::Started,
             )
             .await?;
             merged(response)
@@ -277,8 +277,8 @@ fn linear_id(account: TrackerAccountRef) -> ensemblr_core::integrations::LinearA
 }
 
 /// Converts the neutral `filter` into Linear's existing cache selection.
-fn linear_filter(filter: &IssueFilter) -> LinearFilter {
-    LinearFilter {
+fn linear_filter(filter: &IssueFilter) -> TrackerFilter {
+    TrackerFilter {
         account: filter.account.map(linear_id),
         team: filter
             .container

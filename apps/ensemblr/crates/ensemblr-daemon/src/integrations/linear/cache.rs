@@ -335,7 +335,7 @@ pub(super) fn put_metadata(
 }
 
 /// The `linear:<account>` row of `tracker_sources`: when it last answered,
-/// how it last failed (a `LinearProblem` as JSON) and since when.
+/// how it last failed (a `TrackerProblem` as JSON) and since when.
 pub(super) fn source(
     shared: &Shared,
     account: LinearAccountId,

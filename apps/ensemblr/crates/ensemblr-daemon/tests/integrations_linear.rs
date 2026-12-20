@@ -19,8 +19,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsFailure, IntegrationsNotice, LinearAccountState, LinearFilter,
-    LinearProblem, LinearScope,
+    IntegrationsEvent, IntegrationsFailure, IntegrationsNotice, IssueScope, TrackerAccountState,
+    TrackerFilter, TrackerProblem,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
@@ -116,7 +116,7 @@ impl World {
         );
         assert_eq!(browsed, Ok(200));
         let account = signed.unwrap();
-        assert_eq!(account.state, LinearAccountState::Connected);
+        assert_eq!(account.state, TrackerAccountState::Connected);
         account.id
     }
 }
@@ -128,10 +128,10 @@ fn refused(error: ClientError) -> IntegrationsFailure {
     }
 }
 
-fn window() -> LinearFilter {
-    LinearFilter {
-        scope: LinearScope::Window,
-        ..LinearFilter::default()
+fn window() -> TrackerFilter {
+    TrackerFilter {
+        scope: IssueScope::Window,
+        ..TrackerFilter::default()
     }
 }
 
@@ -220,9 +220,9 @@ async fn two_organizations_merge_and_an_identifier_in_both_is_refused() {
     let world = world().await;
     let acme = world.sign_in("org-a").await;
     let bolt = world.sign_in("org-b").await;
-    let unstarted = LinearFilter {
-        scope: LinearScope::Unstarted,
-        ..LinearFilter::default()
+    let unstarted = TrackerFilter {
+        scope: IssueScope::Unstarted,
+        ..TrackerFilter::default()
     };
     let merged = world.client.linear_issues(unstarted).await.unwrap();
     assert_eq!(merged.narrowed.len(), 0);
@@ -293,11 +293,11 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
     assert_eq!(narrowed.issues.len(), 2);
     assert_eq!(narrowed.narrowed.len(), 1);
     assert_eq!(narrowed.narrowed[0].account, bolt);
-    assert_eq!(narrowed.narrowed[0].problem, LinearProblem::Unreachable);
+    assert_eq!(narrowed.narrowed[0].problem, TrackerProblem::Unreachable);
 
     world.fake.fail("org-b", Failure::Auth);
     let again = world.client.linear_issues(window()).await.unwrap();
-    assert_eq!(again.narrowed[0].problem, LinearProblem::ReconnectRequired);
+    assert_eq!(again.narrowed[0].problem, TrackerProblem::ReconnectRequired);
     let info = world.client.integrations_overview().await.unwrap();
     let state = info
         .linear
@@ -305,11 +305,11 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
         .find(|account| account.id == bolt)
         .unwrap()
         .state;
-    assert_eq!(state, LinearAccountState::ReconnectRequired);
+    assert_eq!(state, TrackerAccountState::ReconnectRequired);
 
     world.fake.heal("org-b");
     let still = world.client.linear_issues(window()).await.unwrap();
-    assert_eq!(still.narrowed[0].problem, LinearProblem::ReconnectRequired);
+    assert_eq!(still.narrowed[0].problem, TrackerProblem::ReconnectRequired);
     assert!(still.issues.iter().all(|issue| issue.account != Some(bolt)));
 
     let mut heard_narrowed = false;
@@ -322,7 +322,7 @@ async fn a_failing_account_narrows_the_list_and_a_refused_refresh_needs_reconnec
             } => heard_narrowed |= failures.iter().any(|failure| failure.account == bolt),
             IntegrationsEvent::Changed(info) => {
                 heard_reconnect |= info.linear.iter().any(|account| {
-                    account.id == bolt && account.state == LinearAccountState::ReconnectRequired
+                    account.id == bolt && account.state == TrackerAccountState::ReconnectRequired
                 });
             }
             _ => {}
@@ -361,7 +361,7 @@ async fn ten_callers_with_an_expired_token_refresh_it_once_and_the_new_refresh_t
         .unwrap();
     assert_eq!(world.fake.refreshes(), before + 2);
     let info = world.client.integrations_overview().await.unwrap();
-    assert_eq!(info.linear[0].state, LinearAccountState::Connected);
+    assert_eq!(info.linear[0].state, TrackerAccountState::Connected);
     world.daemon.shutdown().await;
 }
 

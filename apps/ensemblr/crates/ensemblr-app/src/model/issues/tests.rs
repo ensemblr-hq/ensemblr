@@ -238,7 +238,7 @@ fn search_hits_from_linear_join_the_list_only_for_the_query_they_answer() {
 #[test]
 fn me_is_who_each_linear_account_is_signed_in_as() {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     let account = |viewer_id: &str| LinearAccountInfo {
         capabilities: ensemblr_core::integrations::IssueCapabilities {
@@ -259,7 +259,7 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
         url_key: "acme".to_owned(),
         viewer_id: viewer_id.to_owned(),
         viewer_name: "Ada".to_owned(),
-        state: LinearAccountState::Connected,
+        state: TrackerAccountState::Connected,
     };
     let mut model = IssuesModel::default();
     assert_eq!(model.me(), Vec::new());
@@ -278,7 +278,7 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
 #[test]
 fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     use ensemblr_core::integrations::Person;
 
@@ -306,7 +306,7 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
                 url_key: "acme".to_owned(),
                 viewer_id: "user-ada".to_owned(),
                 viewer_name: "Ada".to_owned(),
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
         }),
@@ -630,7 +630,7 @@ fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
 
 /// The feed's answer with each of `accounts` in the state given.
 fn info_of(
-    accounts: &[(u128, ensemblr_client::integrations::LinearAccountState)],
+    accounts: &[(u128, ensemblr_client::integrations::TrackerAccountState)],
 ) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{IntegrationsInfo, KeyringState, LinearAccountInfo};
     IntegrationsInfo {
@@ -675,7 +675,7 @@ fn row_of(n: u128, identifier: &str) -> TrackerIssue {
 /// A model that holds a row, the detail and the filter of each account,
 /// with the open issue and the organization filter on the account 1.
 fn holding_two_accounts() -> IssuesModel {
-    use ensemblr_client::integrations::{IssueDetail, LinearAccountState::Connected};
+    use ensemblr_client::integrations::{IssueDetail, TrackerAccountState::Connected};
     let mut model = IssuesModel::default();
     model.set_info(info_of(&[(1, Connected), (2, Connected)]));
     model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
@@ -699,7 +699,7 @@ fn holding_two_accounts() -> IssuesModel {
 
 #[test]
 fn an_account_that_signed_out_loses_its_rows_detail_and_filter() {
-    use ensemblr_client::integrations::LinearAccountState::Connected;
+    use ensemblr_client::integrations::TrackerAccountState::Connected;
     let mut model = holding_two_accounts();
     assert_eq!(model.issues.len(), 2);
 
@@ -724,7 +724,7 @@ fn an_account_that_signed_out_loses_its_rows_detail_and_filter() {
 
 #[test]
 fn an_account_that_must_sign_in_again_loses_its_rows_and_detail_but_keeps_its_filter() {
-    use ensemblr_client::integrations::LinearAccountState::{Connected, ReconnectRequired};
+    use ensemblr_client::integrations::TrackerAccountState::{Connected, ReconnectRequired};
     let mut model = holding_two_accounts();
 
     model.set_info(info_of(&[(1, ReconnectRequired), (2, Connected)]));
@@ -758,7 +758,7 @@ fn two_accounts(
     ensemblr_core::integrations::IssueAccountId,
 ) {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
 
     let held = |n: u128, capabilities| LinearAccountInfo {
@@ -769,7 +769,7 @@ fn two_accounts(
         url_key: format!("org-{n}"),
         viewer_id: String::new(),
         viewer_name: String::new(),
-        state: LinearAccountState::Connected,
+        state: TrackerAccountState::Connected,
     };
     let (a, b) = (held(1, first), held(2, second));
     let ids = (a.id, b.id);

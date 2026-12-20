@@ -40,9 +40,9 @@ pub use info::{
     AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
-    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearFilter,
-    LinearProblem, LinearScope, LinkOrigin, NamedChoice, SecretRow, SourceFreshness, SourceProblem,
-    StateChoice, TrackerSource,
+    IssueScope, KeyringProblem, KeyringState, LinearAccountInfo, LinkOrigin, NamedChoice,
+    SecretRow, SourceFreshness, SourceProblem, StateChoice, TrackerAccountState, TrackerFilter,
+    TrackerProblem, TrackerSource,
 };
 
 /// A phase 14 request. The comment on each names its answer and its
@@ -166,7 +166,7 @@ pub enum IntegrationsRequest {
         )]
         account: Option<TrackerAccountRef>,
         /// Which.
-        filter: LinearFilter,
+        filter: TrackerFilter,
         /// Syncs from Linear though the cache is fresh, as the view's
         /// Refresh does.
         #[serde(default)]
@@ -186,7 +186,7 @@ pub enum IntegrationsRequest {
         )]
         account: Option<TrackerAccountRef>,
         /// Which cached rows to return.
-        filter: LinearFilter,
+        filter: TrackerFilter,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
     /// `Integrations(Issues)` (B).

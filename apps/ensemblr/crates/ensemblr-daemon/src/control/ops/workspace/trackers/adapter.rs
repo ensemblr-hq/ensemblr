@@ -4,7 +4,7 @@ use crate::integrations::tracker::{IssueFilter, TrackerAccounts};
 use crate::shared::Shared;
 use ensemblr_core::integrations::TrackerAccountRef;
 use ensemblr_core::{Tracker, integrations::LinearIssueRef};
-use ensemblr_protocol::{Failure, IntegrationsFailure, LinearAccountState};
+use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerAccountState};
 use std::sync::Arc;
 
 /// The selected seam implementation, retaining the control calls' local id spelling.
@@ -17,7 +17,7 @@ impl Backend {
         self.0
             .accounts(shared)
             .into_iter()
-            .filter(|a| a.state == LinearAccountState::Connected)
+            .filter(|a| a.state == TrackerAccountState::Connected)
             .map(|a| a.local_id)
             .collect()
     }

@@ -170,8 +170,8 @@ use ensemblr_core::integrations::{IssueOwner, Person, TrackerAccountRef};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IssueComment as LinearComment, LinearAccountState, LinearScope,
-    SourceFreshness,
+    Failure, IntegrationsFailure, IssueComment as LinearComment, IssueScope, SourceFreshness,
+    TrackerAccountState,
 };
 
 impl Double {
@@ -214,7 +214,7 @@ impl TrackerAccounts for Double {
                     id: a.metadata.viewer.clone().unwrap_or_default(),
                     name: String::new(),
                 },
-                state: LinearAccountState::Connected,
+                state: TrackerAccountState::Connected,
                 capabilities: tracker::TrackerRegistry.capabilities(),
             })
             .collect()
@@ -234,7 +234,7 @@ impl TrackerAccounts for Double {
     fn refresh<'a>(
         &'a self,
         _shared: &'a Arc<Shared>,
-        _scope: LinearScope,
+        _scope: IssueScope,
         _force: bool,
     ) -> tracker::Answer<'a, Vec<SourceFreshness>> {
         Box::pin(ready(Vec::new()))

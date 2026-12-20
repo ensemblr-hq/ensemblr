@@ -16,7 +16,7 @@ use ensemblr_linear::model::Viewer;
 use ensemblr_linear::pkce::{self, Pkce};
 use ensemblr_linear::{Endpoints, LinearError, Token, client, oauth, queries};
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, LinearScope, Response,
+    Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, IssueScope, Response,
 };
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
@@ -363,7 +363,7 @@ async fn install(
         if let Err(problem) = super::reads::load_metadata(&warming, account).await {
             tracing::debug!(?problem, "couldn't read a new Linear account's tables");
         }
-        let _ = sync::sync(&warming, account, LinearScope::Unstarted).await;
+        let _ = sync::sync(&warming, account, IssueScope::Unstarted).await;
     });
     shared.state.keep_task(task.abort_handle());
     let info = accounts::get(shared, account)

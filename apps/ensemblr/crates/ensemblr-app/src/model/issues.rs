@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, KeyringState, LinearAccountState,
-    LinearFilter, LinearScope,
+    AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, IssueScope, KeyringState,
+    TrackerAccountState, TrackerFilter,
 };
 use ensemblr_core::integrations::{
     ContainerId, IssueAccountId, IssueCapabilities, IssueState, Person, TrackerIssue, TrackerKey,
@@ -104,7 +104,7 @@ impl StateKey {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct IssuesSaved {
-    pub(crate) filter: LinearFilter,
+    pub(crate) filter: TrackerFilter,
     pub(crate) assignee: AssigneeFilter,
     /// The state filter: one state, or every state.
     pub(crate) state: Option<StateKey>,
@@ -185,7 +185,7 @@ pub(crate) struct IssuesModel {
     /// Accounts and keyring state, as the integrations feed last said.
     pub(crate) info: Option<IntegrationsInfo>,
     /// The filters remembered for this surface.
-    pub(crate) filter: LinearFilter,
+    pub(crate) filter: TrackerFilter,
     /// This surface's own Assignee choice.
     pub(crate) assignee: AssigneeFilter,
     /// This surface's own state filter: one state's name, or every state.
@@ -291,7 +291,7 @@ impl IssuesModel {
         self.info.as_ref().is_some_and(|info| {
             info.linear
                 .iter()
-                .any(|account| account.state == LinearAccountState::Connected)
+                .any(|account| account.state == TrackerAccountState::Connected)
         })
     }
 
@@ -305,7 +305,7 @@ impl IssuesModel {
         };
         info.linear
             .iter()
-            .any(|held| held.id == account && held.state == LinearAccountState::Connected)
+            .any(|held| held.id == account && held.state == TrackerAccountState::Connected)
     }
 
     /// Whether the accounts are unknown yet or `account` is one of them,
@@ -479,10 +479,10 @@ impl IssuesModel {
 
     /// Resets the surface's filters without touching its selection.
     pub(crate) fn reset_filter(&mut self) {
-        self.filter = LinearFilter {
+        self.filter = TrackerFilter {
             account: None,
             team: None,
-            scope: LinearScope::Window,
+            scope: IssueScope::Window,
         };
         self.assignee = AssigneeFilter::All;
         self.state = None;
@@ -491,7 +491,7 @@ impl IssuesModel {
 
     /// Whether any filter is narrowed from its default.
     pub(crate) fn filtered(&self) -> bool {
-        self.filter != LinearFilter::default()
+        self.filter != TrackerFilter::default()
             || self.assignee != AssigneeFilter::All
             || self.state.is_some()
     }

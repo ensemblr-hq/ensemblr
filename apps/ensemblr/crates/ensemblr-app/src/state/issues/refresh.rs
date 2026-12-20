@@ -6,7 +6,7 @@
 use ensemblr_client::ClientError;
 use std::collections::BTreeSet;
 
-use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, LinearProblem};
+use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, TrackerProblem};
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
@@ -153,7 +153,7 @@ impl AppState {
                     .issues
                     .iter()
                     .any(|row| row.account == Some(failure.account));
-                if failure.problem == LinearProblem::ReconnectRequired || answered {
+                if failure.problem == TrackerProblem::ReconnectRequired || answered {
                     continue;
                 }
                 kept.insert(failure.account);

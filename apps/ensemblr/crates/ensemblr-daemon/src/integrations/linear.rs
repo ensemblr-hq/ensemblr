@@ -77,8 +77,8 @@ use ensemblr_core::integrations::{
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
     AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
-    LinearAccountInfo, LinearAccountState, LinearProblem, LinearScope, Response, SourceFreshness,
-    SourceProblem, TrackerSource,
+    IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem, TrackerAccountState,
+    TrackerProblem, TrackerSource,
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
@@ -107,7 +107,7 @@ pub(crate) struct Linear {
     synced: Mutex<HashMap<sync::Key, Option<Instant>>>,
     deltas: Mutex<HashMap<LinearAccountId, Arc<AsyncMutex<sync::DeltaState>>>>,
     limited: Mutex<HashMap<LinearAccountId, i64>>,
-    narrowed: Mutex<HashSet<(LinearAccountId, LinearProblem)>>,
+    narrowed: Mutex<HashSet<(LinearAccountId, TrackerProblem)>>,
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
@@ -185,9 +185,9 @@ pub(super) async fn handle(
                     container: team.map(|team| team.to_string()),
                     control: false,
                     scope: if started {
-                        LinearScope::Started
+                        IssueScope::Started
                     } else {
-                        LinearScope::Unstarted
+                        IssueScope::Unstarted
                     },
                 },
             )
@@ -311,14 +311,14 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
         .map(|row| {
             let (fetched_at, failure, failure_since) = cache::source(shared, row.id);
             let failure = if row.reconnect {
-                Some(LinearProblem::ReconnectRequired)
+                Some(TrackerProblem::ReconnectRequired)
             } else {
                 failure.and_then(|failure| serde_json::from_str(&failure).ok())
             };
             SourceFreshness {
                 source: TrackerSource::Linear { account: row.id },
                 fetched_at,
-                refreshing: running.contains(&(row.id, LinearScope::Unstarted)),
+                refreshing: running.contains(&(row.id, IssueScope::Unstarted)),
                 failure: failure.map(|linear| SourceProblem::Linear { linear }),
                 failure_since,
             }
@@ -331,7 +331,7 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
 #[cfg(test)]
 pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
     Implementation
-        .refresh(shared, LinearScope::Unstarted, force)
+        .refresh(shared, IssueScope::Unstarted, force)
         .await
 }
 
@@ -380,11 +380,11 @@ pub(crate) fn check(shared: &Shared) -> CheckState {
 }
 
 /// An account's state as the wire says it.
-const fn state_of(reconnect: bool) -> LinearAccountState {
+const fn state_of(reconnect: bool) -> TrackerAccountState {
     if reconnect {
-        LinearAccountState::ReconnectRequired
+        TrackerAccountState::ReconnectRequired
     } else {
-        LinearAccountState::Connected
+        TrackerAccountState::Connected
     }
 }
 
@@ -431,7 +431,7 @@ fn list_response(result: super::tracker::Merged) -> Response {
 /// Applies `account` to `filter`, preserving the legacy nested selector otherwise.
 /// Returns the seam's issue filter.
 fn selected_filter(
-    filter: ensemblr_protocol::LinearFilter,
+    filter: ensemblr_protocol::TrackerFilter,
     account: Option<TrackerAccountRef>,
 ) -> super::tracker::IssueFilter {
     let legacy: super::tracker::IssueFilter = filter.into();

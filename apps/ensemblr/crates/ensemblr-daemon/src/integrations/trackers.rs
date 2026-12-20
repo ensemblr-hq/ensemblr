@@ -226,7 +226,7 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
         github,
         super::tracker::TrackerRegistry::implementations()[0].refresh(
             shared,
-            ensemblr_protocol::LinearScope::Unstarted,
+            ensemblr_protocol::IssueScope::Unstarted,
             force
         )
     );

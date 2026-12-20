@@ -121,7 +121,7 @@ fn one_connected_account(
     account: ensemblr_core::integrations::IssueAccountId,
 ) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
     };
     use ensemblr_core::integrations::LinearOrganizationId;
 
@@ -147,7 +147,7 @@ fn one_connected_account(
             url_key: "acme".to_owned(),
             viewer_id: "user-ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::Connected,
+            state: TrackerAccountState::Connected,
         }],
         infisical: Vec::new(),
     }

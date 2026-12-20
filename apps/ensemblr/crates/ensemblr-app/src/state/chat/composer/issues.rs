@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use ensemblr_client::integrations::{LinearFilter, LinearList, LinearScope};
+use ensemblr_client::integrations::{IssueScope, LinearList, TrackerFilter};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::ProjectId;
 use gpui::{App, Context};
@@ -241,15 +241,15 @@ fn kept_selection(before: &[PopupItem], selected: usize, next: &[PopupItem]) -> 
 /// state, and `project`'s GitHub issues and pull requests of every state.
 /// `None` when no source answered.
 async fn listed(client: &Client, project: ProjectId) -> Option<Found> {
-    let linear = |scope| LinearFilter {
+    let linear = |scope| TrackerFilter {
         account: None,
         team: None,
         scope,
     };
     let (started, unstarted, recent, github, pulls) = tokio::join!(
-        client.linear_issues(linear(LinearScope::Started)),
-        client.linear_issues(linear(LinearScope::Unstarted)),
-        client.linear_issues(linear(LinearScope::Window)),
+        client.linear_issues(linear(IssueScope::Started)),
+        client.linear_issues(linear(IssueScope::Unstarted)),
+        client.linear_issues(linear(IssueScope::Window)),
         client.list_issues(project, String::new()),
         client.list_pull_requests(project, true, String::new()),
     );

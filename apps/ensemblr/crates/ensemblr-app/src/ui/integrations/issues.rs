@@ -5,7 +5,7 @@ mod detail;
 mod pickers;
 mod strip;
 
-use ensemblr_client::integrations::{IssueDetail, LinearScope};
+use ensemblr_client::integrations::{IssueDetail, IssueScope};
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -414,9 +414,9 @@ impl IssuesView {
 
     fn scope_filter(&self, model: &IssuesModel) -> impl IntoElement {
         let scopes = [
-            LinearScope::Window,
-            LinearScope::Started,
-            LinearScope::Unstarted,
+            IssueScope::Window,
+            IssueScope::Started,
+            IssueScope::Unstarted,
         ];
         pickers::picker(
             "linear-scope-filter",
@@ -544,10 +544,10 @@ impl IssuesView {
     /// apply to its failure causes.
     fn notice(&self, model: &IssuesModel, cx: &App) -> Option<impl IntoElement> {
         let reconnect = model.narrowed.iter().any(|failure| {
-            failure.problem == ensemblr_client::integrations::LinearProblem::ReconnectRequired
+            failure.problem == ensemblr_client::integrations::TrackerProblem::ReconnectRequired
         });
         let retryable = model.narrowed.iter().any(|failure| {
-            failure.problem != ensemblr_client::integrations::LinearProblem::ReconnectRequired
+            failure.problem != ensemblr_client::integrations::TrackerProblem::ReconnectRequired
         });
         let retry = self.app.clone();
         model

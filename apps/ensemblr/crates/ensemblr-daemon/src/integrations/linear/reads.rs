@@ -16,8 +16,8 @@ use ensemblr_linear::model::{
 use ensemblr_linear::queries;
 use ensemblr_protocol::{
     AccountFailure, Assignee, ContainerChoice, Failure, IntegrationsFailure, IntegrationsNotice,
-    IntegrationsResponse, IssueComment, IssueDetail, IssueMetadata, IssuePatch, LinearFilter,
-    LinearProblem, LinearScope, NamedChoice, Response, StateChoice,
+    IntegrationsResponse, IssueComment, IssueDetail, IssueMetadata, IssuePatch, IssueScope,
+    NamedChoice, Response, StateChoice, TrackerFilter, TrackerProblem,
 };
 use serde_json::{Map, Value, json};
 
@@ -31,7 +31,7 @@ use crate::shared::Shared;
 const SEARCH_FIRST: u64 = 50;
 
 /// A narrowed read's entry for `row`.
-fn narrowed(row: &Row, problem: LinearProblem) -> AccountFailure {
+fn narrowed(row: &Row, problem: TrackerProblem) -> AccountFailure {
     AccountFailure {
         account: row.id,
         organization_name: row.organization_name.clone(),
@@ -57,7 +57,7 @@ fn notice_narrowed(shared: &Shared, failures: &[AccountFailure], answered: &[Lin
 /// beforehand, forcing a full sync if true. `quiet` suppresses feed notices.
 pub(super) async fn issues(
     shared: &Arc<Shared>,
-    filter: &LinearFilter,
+    filter: &TrackerFilter,
     refresh: Option<bool>,
     quiet: bool,
 ) -> Result<Response, Failure> {
@@ -70,7 +70,7 @@ pub(super) async fn issues(
     };
     let mut failures: Vec<AccountFailure> = gone
         .iter()
-        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .map(|row| narrowed(row, TrackerProblem::ReconnectRequired))
         .collect();
     let mut answering = Vec::new();
     for row in live {
@@ -95,12 +95,12 @@ pub(super) async fn issues(
 }
 
 /// A scope's bit in the cache.
-const fn scope_bit(scope: LinearScope) -> i64 {
+const fn scope_bit(scope: IssueScope) -> i64 {
     use crate::integrations::local::{SCOPE_STARTED, SCOPE_UNSTARTED, SCOPE_WINDOW};
     match scope {
-        LinearScope::Unstarted => SCOPE_UNSTARTED,
-        LinearScope::Started => SCOPE_STARTED,
-        LinearScope::Window => SCOPE_WINDOW,
+        IssueScope::Unstarted => SCOPE_UNSTARTED,
+        IssueScope::Started => SCOPE_STARTED,
+        IssueScope::Window => SCOPE_WINDOW,
     }
 }
 
@@ -116,11 +116,11 @@ pub(super) async fn search(
     let (live, gone) = super::reach(shared, account)?;
     let mut failures: Vec<AccountFailure> = gone
         .iter()
-        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .map(|row| narrowed(row, TrackerProblem::ReconnectRequired))
         .collect();
     if started {
         let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
-        sync::each(shared, &ids, LinearScope::Started, false).await;
+        sync::each(shared, &ids, IssueScope::Started, false).await;
     }
     let mut running = tokio::task::JoinSet::new();
     for row in &live {

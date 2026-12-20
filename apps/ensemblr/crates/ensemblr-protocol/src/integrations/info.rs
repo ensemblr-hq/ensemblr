@@ -79,13 +79,13 @@ pub struct LinearAccountInfo {
     /// Who it is signed in as.
     pub viewer_name: String,
     /// Whether it works.
-    pub state: LinearAccountState,
+    pub state: TrackerAccountState,
 }
 
-/// Whether a Linear account works.
+/// Whether a Tracker account works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LinearAccountState {
+pub enum TrackerAccountState {
     /// It does.
     Connected,
     /// Its refresh token was refused: Reconnect. Its cached issues stay,
@@ -101,13 +101,13 @@ pub struct AccountFailure {
     /// Its organization's name.
     pub organization_name: String,
     /// Why.
-    pub problem: LinearProblem,
+    pub problem: TrackerProblem,
 }
 
-/// Why a Linear account couldn't answer.
+/// Why a Tracker account couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
-pub enum LinearProblem {
+pub enum TrackerProblem {
     /// It must be connected again.
     ReconnectRequired,
     /// Linear limits its requests until then, if it said (ms since the
@@ -122,21 +122,21 @@ pub enum LinearProblem {
     Unreachable,
 }
 
-/// Which Linear issues the Issues view lists, from the cache.
+/// Which Tracker issues the Issues view lists, from the cache.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearFilter {
+pub struct TrackerFilter {
     /// One account's, or every account's.
     pub account: Option<LinearAccountId>,
     /// One team's.
     pub team: Option<LinearTeamId>,
     /// Which synced set.
-    pub scope: LinearScope,
+    pub scope: IssueScope,
 }
 
-/// A synced set of Linear issues.
+/// A cached set of Tracker issues.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LinearScope {
+pub enum IssueScope {
     /// Backlog and unstarted: the Board's Backlog and the picker.
     Unstarted,
     /// Started.
@@ -466,7 +466,7 @@ pub enum SourceProblem {
     /// A Linear account's problem.
     Linear {
         /// It.
-        linear: LinearProblem,
+        linear: TrackerProblem,
     },
 }
 

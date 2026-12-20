@@ -24,7 +24,7 @@ use ensemblr_policy::brief::{BriefFacts, Mechanism, WorktreeBrief};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsRequest as R,
-    IntegrationsResponse, IntegrationsUpdate, KeyringProblem, LinearScope, RequestId, Response,
+    IntegrationsResponse, IntegrationsUpdate, IssueScope, KeyringProblem, RequestId, Response,
     ServerFrame, Update,
 };
 use ensemblr_secrets::{Store, StoreError};
@@ -117,7 +117,7 @@ async fn sign_in(shared: &Arc<Shared>, fake: &FakeLinear, organization: &str) ->
 /// read the fake's issues after the test has changed them.
 async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId) {
     for _ in 0..200 {
-        if sync::fresh(shared, account, LinearScope::Unstarted) {
+        if sync::fresh(shared, account, IssueScope::Unstarted) {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -209,7 +209,7 @@ async fn a_detail_read_removes_a_started_issue_from_the_backlog() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     assert!(
@@ -251,7 +251,7 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
         ],
     ));
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let held = || {
@@ -273,7 +273,7 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
         })
         .collect();
     fake.seed(org("org-a", "Acme", "team-a", many));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let capped = held();
@@ -297,12 +297,12 @@ async fn full_syncs_prune_only_within_the_covered_timestamps() {
         "team-a",
         vec![issue("a-1", "ENG-4", "team-a", "unstarted", 25)],
     ));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     assert_eq!(held(), ["ENG-4"]);
     fake.seed(org("org-a", "Acme", "team-a", Vec::new()));
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     assert_eq!(held(), [] as [String; 0]);
@@ -314,7 +314,7 @@ async fn an_old_sync_page_adds_window_membership_without_overwriting_the_newer_i
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let renamed = issue("a-1", "ENG-1", "team-a", "started", 20);
@@ -333,7 +333,7 @@ async fn an_old_sync_page_adds_window_membership_without_overwriting_the_newer_i
         "team-a",
         vec![issue("a-1", "ENG-1", "team-a", "unstarted", 1)],
     ));
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
 
@@ -371,11 +371,11 @@ async fn an_old_sync_page_cannot_restore_the_state_membership_a_newer_read_clear
         )
     };
     fake.seed(seeded("canceled", 20));
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
     fake.seed(seeded("started", 1));
-    sync::sync(shared, account, LinearScope::Started)
+    sync::sync(shared, account, IssueScope::Started)
         .await
         .unwrap();
 
@@ -426,10 +426,10 @@ async fn cached_duplicates_do_not_refuse_a_unique_live_issue() {
     let shared = &fixture.shared;
     let acme = sign_in(shared, &fake, "org-a").await;
     let bolt = sign_in(shared, &fake, "org-b").await;
-    sync::sync(shared, acme, LinearScope::Unstarted)
+    sync::sync(shared, acme, IssueScope::Unstarted)
         .await
         .unwrap();
-    sync::sync(shared, bolt, LinearScope::Unstarted)
+    sync::sync(shared, bolt, IssueScope::Unstarted)
         .await
         .unwrap();
     fake.seed(org("org-b", "Bolt", "team-b", Vec::new()));
@@ -442,7 +442,7 @@ async fn the_agent_window_excludes_search_only_rows() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
     fake.seed(org(
@@ -468,7 +468,7 @@ async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Window)
+    sync::sync(shared, account, IssueScope::Window)
         .await
         .unwrap();
     let mut replacement = org("org-a", "Acme", "team-a", Vec::new());
@@ -484,7 +484,7 @@ async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
         super::cache::found(shared, account, None),
         [] as [ensemblr_linear::model::Issue; 0]
     );
-    assert!(!sync::fresh(shared, account, LinearScope::Window));
+    assert!(!sync::fresh(shared, account, IssueScope::Window));
     assert_ne!(
         super::cache::metadata(shared, account).map(|(tables, _)| tables.viewer.id),
         Some("org-a-viewer".to_owned())
@@ -502,7 +502,7 @@ async fn a_synced_issue_lists_with_its_states_own_name() {
         "team-a",
         vec![issue("a-7", "ENG-7", "team-a", "started", 3)],
     ));
-    sync::sync(shared, account, LinearScope::Started)
+    sync::sync(shared, account, IssueScope::Started)
         .await
         .unwrap();
 
@@ -686,7 +686,7 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, LinearScope::Unstarted)
+    sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
     let origin = fixture.root(SessionModes::OFF);

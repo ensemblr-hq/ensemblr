@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch,
-    LinearAccountInfo, LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch, IssueScope,
+    LinearAccountInfo,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
@@ -127,7 +127,7 @@ impl AppState {
     }
 
     /// Picks the issue window and reloads it.
-    pub(crate) fn set_issues_scope(&mut self, scope: LinearScope, cx: &mut Context<'_, Self>) {
+    pub(crate) fn set_issues_scope(&mut self, scope: IssueScope, cx: &mut Context<'_, Self>) {
         self.issues.filter.scope = scope;
         self.refresh_issues(cx);
     }
@@ -171,7 +171,7 @@ impl AppState {
                         .find(|account| {
                             account.organization == issue.organization
                                 && account.state
-                                    == ensemblr_client::integrations::LinearAccountState::Connected
+                                    == ensemblr_client::integrations::TrackerAccountState::Connected
                         })
                         .map(|account| account.id)
                 });

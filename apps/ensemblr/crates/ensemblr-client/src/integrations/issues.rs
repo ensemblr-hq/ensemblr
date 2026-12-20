@@ -6,7 +6,7 @@ use ensemblr_core::integrations::{
 };
 use ensemblr_protocol::{
     AccountFailure, IntegrationsRequest, IntegrationsResponse, IssueDetail, IssueMetadata,
-    IssuePatch, LinearFilter,
+    IssuePatch, TrackerFilter,
 };
 use std::path::PathBuf;
 /// Linear issues merged across accounts, and the accounts left out.
@@ -40,7 +40,7 @@ impl Client {
     /// # Errors
     ///
     /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_issues(&self, filter: LinearFilter) -> Result<LinearList, ClientError> {
+    pub async fn linear_issues(&self, filter: TrackerFilter) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, false, false).await
     }
 
@@ -51,7 +51,7 @@ impl Client {
     /// Returns the account failure reported by the daemon.
     pub async fn linear_issues_quiet(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, false, true).await
     }
@@ -63,7 +63,7 @@ impl Client {
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues_synced(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         self.read_linear_issues(filter, true, false).await
     }
@@ -76,7 +76,7 @@ impl Client {
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues_cached(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
     ) -> Result<LinearList, ClientError> {
         list(
             self.integrations(IntegrationsRequest::IssuesCached {
@@ -91,7 +91,7 @@ impl Client {
     /// notices. Returns the list with any narrowed account failures.
     async fn read_linear_issues(
         &self,
-        filter: LinearFilter,
+        filter: TrackerFilter,
         force: bool,
         quiet: bool,
     ) -> Result<LinearList, ClientError> {

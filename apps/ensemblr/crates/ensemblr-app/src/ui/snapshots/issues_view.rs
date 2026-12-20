@@ -8,8 +8,8 @@
 
 use ensemblr_client::integrations::{
     AccountFailure, ContainerChoice, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
-    KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearProblem,
-    NamedChoice, StateChoice,
+    KeyringProblem, KeyringState, LinearAccountInfo, NamedChoice, StateChoice, TrackerAccountState,
+    TrackerProblem,
 };
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
@@ -50,7 +50,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
+fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {
         capabilities: ensemblr_core::integrations::IssueCapabilities {
@@ -147,9 +147,9 @@ fn team_id(account: &LinearAccountInfo) -> ensemblr_core::integrations::Containe
     reason = "the scene's data, one literal after another"
 )]
 pub(crate) fn fixture(editing: bool) -> IssuesModel {
-    let acme = account(1, LinearAccountState::Connected);
+    let acme = account(1, TrackerAccountState::Connected);
     let acme_id = acme.id;
-    let northstar = account(2, LinearAccountState::ReconnectRequired);
+    let northstar = account(2, TrackerAccountState::ReconnectRequired);
     let northstar_id = northstar.id;
     let issues: Vec<_> = (1..=16)
         .map(|n| issue(n, if n % 2 == 0 { &northstar } else { &acme }))
@@ -240,7 +240,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         narrowed: vec![AccountFailure {
             account: northstar_id,
             organization_name: "Northstar".to_owned(),
-            problem: LinearProblem::ReconnectRequired,
+            problem: TrackerProblem::ReconnectRequired,
         }],
         detail: Some(detail),
         open: Some(open),
@@ -308,7 +308,7 @@ fn two_accounts(open: usize) -> IssuesModel {
     let mut model = fixture(false);
     if let Some(info) = model.info.as_mut() {
         for account in &mut info.linear {
-            account.state = LinearAccountState::Connected;
+            account.state = TrackerAccountState::Connected;
         }
         if let Some(second) = info.linear.get_mut(1) {
             second.capabilities = stand_in_capabilities();
@@ -354,9 +354,9 @@ fn issues_view_account_narrowed(chrome: Chrome, window: &mut Window, cx: &mut Ap
         .as_ref()
         .and_then(|info| info.linear.get(1).map(|account| account.id));
     let saved = IssuesSaved {
-        filter: ensemblr_client::integrations::LinearFilter {
+        filter: ensemblr_client::integrations::TrackerFilter {
             account: second,
-            ..ensemblr_client::integrations::LinearFilter::default()
+            ..ensemblr_client::integrations::TrackerFilter::default()
         },
         ..IssuesSaved::default()
     };

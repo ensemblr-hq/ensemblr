@@ -10,7 +10,7 @@ use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_linear::assets::strip_signatures_in;
 use ensemblr_linear::model::{CommentCreate, Issue as Found, IssueCreate, Metadata as Tables};
 use ensemblr_linear::queries;
-use ensemblr_protocol::LinearScope;
+use ensemblr_protocol::IssueScope;
 use serde_json::{Map, Value, json};
 
 use super::problem::Problem;
@@ -180,7 +180,7 @@ async fn list(
             .map(|hit| issue(shared, id, hit, names.as_ref()))
             .collect());
     }
-    let outcomes = sync::each(shared, &[account], LinearScope::Window, refresh).await;
+    let outcomes = sync::each(shared, &[account], IssueScope::Window, refresh).await;
     if let Some((_, Err(problem))) = outcomes.first() {
         return Err(troubled(*problem));
     }

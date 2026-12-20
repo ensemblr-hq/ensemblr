@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use ensemblr_core::integrations::TrackerAccountRef;
 use ensemblr_core::review::merge::IssueCloseOut;
 use ensemblr_linear::fake::Failure as FakeFailure;
-use ensemblr_protocol::{LinearScope, TrackerSource};
+use ensemblr_protocol::{IssueScope, TrackerSource};
 
 use super::*;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts, TrackerRegistry};
@@ -62,7 +62,7 @@ async fn reads_contract(implementation: &dyn TrackerAccounts) {
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
     implementation
-        .refresh(shared, LinearScope::Unstarted, true)
+        .refresh(shared, IssueScope::Unstarted, true)
         .await;
     let full = || {
         fake.requests()
@@ -73,12 +73,12 @@ async fn reads_contract(implementation: &dyn TrackerAccounts) {
     let before = full();
     set_scope_age(shared, account, Duration::from_secs(299));
     implementation
-        .refresh(shared, LinearScope::Unstarted, false)
+        .refresh(shared, IssueScope::Unstarted, false)
         .await;
     assert_eq!(full(), before);
     set_scope_age(shared, account, Duration::from_secs(301));
     implementation
-        .refresh(shared, LinearScope::Unstarted, false)
+        .refresh(shared, IssueScope::Unstarted, false)
         .await;
     assert_eq!(full(), before + 1);
     fake.comment_on("a-1", 170);
@@ -93,7 +93,7 @@ async fn reads_contract(implementation: &dyn TrackerAccounts) {
 /// Sets `account`'s cached scope in `shared` to elapsed `age`; returns nothing.
 fn set_scope_age(shared: &Shared, account: LinearAccountId, age: Duration) {
     crate::state::lock(&shared.integrations.linear.synced).insert(
-        (account, LinearScope::Unstarted),
+        (account, IssueScope::Unstarted),
         Some(Instant::now().checked_sub(age).unwrap()),
     );
 }
@@ -104,7 +104,7 @@ async fn lifecycle_contract(implementation: &dyn TrackerAccounts) {
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
     implementation
-        .refresh(shared, LinearScope::Unstarted, true)
+        .refresh(shared, IssueScope::Unstarted, true)
         .await;
     let origin = fixture.root(SessionModes::OFF);
     let linked = linked("org-a", "a-1", "ENG-1", "team-a");

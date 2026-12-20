@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use clap::Subcommand;
 use ensemblr_client::ClientError;
-use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState, LinearScriptKind};
+use ensemblr_client::integrations::{LinearAccountInfo, LinearScriptKind, TrackerAccountState};
 use ensemblr_core::appimage::scrub_launch;
 
 use crate::render::{error_chain, visible};
@@ -322,8 +322,8 @@ fn table(accounts: &[LinearAccountInfo]) -> String {
     let mut text = String::new();
     for account in accounts {
         let state = match account.state {
-            LinearAccountState::Connected => "connected",
-            LinearAccountState::ReconnectRequired => "connect again",
+            TrackerAccountState::Connected => "connected",
+            TrackerAccountState::ReconnectRequired => "connect again",
         };
         let _ = writeln!(
             text,
@@ -339,7 +339,7 @@ fn table(accounts: &[LinearAccountInfo]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
+    use ensemblr_client::integrations::{LinearAccountInfo, TrackerAccountState};
     use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
 
     use super::{named, table};
@@ -380,7 +380,7 @@ mod tests {
             url_key: key.to_owned(),
             viewer_id: "ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::Connected,
+            state: TrackerAccountState::Connected,
         }
     }
 
@@ -421,7 +421,7 @@ mod tests {
             url_key: "acme".to_owned(),
             viewer_id: "ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::ReconnectRequired,
+            state: TrackerAccountState::ReconnectRequired,
         };
         let text = table(&[account]);
         assert!(text.contains("Acme (acme)  Ada  connect again"), "{text}");
