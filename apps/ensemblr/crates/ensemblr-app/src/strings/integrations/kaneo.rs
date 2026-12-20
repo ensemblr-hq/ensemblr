@@ -3,6 +3,8 @@ use ensemblr_client::integrations::{IntegrationsNotice, KaneoAccountInfo, Tracke
 use ensemblr_lang::Msg;
 /// Copies an account to another Environment.
 pub(crate) const COPY: Msg = msg("integrations-kaneo-copy");
+/// Explains why Copy needs another Environment.
+pub(crate) const COPY_NEEDS_TARGET: Msg = msg("integrations-kaneo-copy-needs-target");
 /// Explains that Kaneo credentials can be copied without rotation.
 pub(crate) const COPY_NOTE: Msg = msg("integrations-kaneo-copy-note");
 use crate::strings::{msg, tr, tr_with};
@@ -47,6 +49,34 @@ pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body"
 /// The localized address invalid text.
 pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid");
 
+/// Names the signed-in person and instance in `account`; returns a localized label.
+pub(crate) fn account_name(account: &KaneoAccountInfo) -> String {
+    tr_with(
+        "integrations-kaneo-account-name",
+        &[
+            ("user", account.user.name.as_str().into()),
+            ("address", account.address.as_str().into()),
+        ],
+    )
+}
+
+/// Names the Kaneo `account` for the Copy dialog; returns a localized label.
+pub(crate) fn copy_name(account: &str) -> String {
+    tr_with(
+        "integrations-kaneo-copy-name",
+        &[("account", account.into())],
+    )
+}
+
+/// Formats optional session `expires_at` as a localized expiry line.
+pub(crate) fn expiry(expires_at: Option<i64>) -> Option<String> {
+    expires_at.map(|expiry| {
+        let expiry = chrono::DateTime::from_timestamp_millis(expiry)
+            .map_or_else(|| expiry.to_string(), |date| date.to_rfc3339());
+        tr_with("integrations-kaneo-expires", &[("expiry", expiry.into())])
+    })
+}
+
 /// Formats `account` addresses, health and optional expiry; returns its row subtitle.
 pub(crate) fn account_line(account: &KaneoAccountInfo) -> String {
     let line = tr_with(
@@ -74,17 +104,7 @@ pub(crate) fn account_line(account: &KaneoAccountInfo) -> String {
         } else {
             line
         };
-    account.expires_at.map_or_else(
-        || line.clone(),
-        |expiry| {
-            let expiry = chrono::DateTime::from_timestamp_millis(expiry)
-                .map_or_else(|| expiry.to_string(), |date| date.to_rfc3339());
-            format!(
-                "{line} · {}",
-                tr_with("integrations-kaneo-expires", &[("expiry", expiry.into())])
-            )
-        },
-    )
+    expiry(account.expires_at).map_or_else(|| line.clone(), |expiry| format!("{line} · {expiry}"))
 }
 
 /// Maps shared `problem` values to localized Kaneo words; returns a static message.

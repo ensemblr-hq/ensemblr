@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = 会话到期时间：{ $expiry }
 integrations-kaneo-copy = 复制
 integrations-kaneo-copy-note = Kaneo 凭据会复制一次并保存在所选环境的密钥存储中。
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = 请添加另一个环境以复制此账户。

@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = セッション有効期限：{ $expiry }
 integrations-kaneo-copy = コピー
 integrations-kaneo-copy-note = Kaneo の認証情報は選択した環境のシークレットストアに一度だけコピーされます。
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = このアカウントをコピーするには、別の環境を追加してください。

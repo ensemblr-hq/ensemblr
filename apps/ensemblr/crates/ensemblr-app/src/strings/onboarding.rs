@@ -198,6 +198,7 @@ mod forge_tests {
     use ensemblr_core::forge::Forge;
 
     #[test]
+    /// Verifies the forge step is one neutral step and either forge is enough; takes no inputs and returns nothing.
     fn the_forge_step_is_one_neutral_step_and_either_forge_is_enough() {
         assert_eq!(title(Step::Forge), "Connect a forge");
         assert!(blocked(Step::Forge).contains("gh or glab"));

@@ -1,6 +1,8 @@
 //! Kaneo accounts and the connect form in Settings and the Setup wizard.
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::Styled as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui_component::button::ButtonVariants as _;
 mod dialog;
 #[cfg(test)]
@@ -17,7 +19,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use gpui::ParentElement as _;
 use gpui::{AnyElement, App, Entity, IntoElement as _, SharedString};
-use gpui_component::{button::Button, h_flex};
+use gpui_component::{Disableable as _, button::Button, h_flex};
 
 /// Validates the web `address` and optional `api` address; returns whether both are safe.
 fn valid_addresses(address: &str, api: &str) -> bool {
@@ -60,6 +62,7 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
         words::NAME,
         Some(words::DESCRIPTION.into()),
         Button::new("kaneo-connect")
+            .probe("kaneo-connect")
             .icon(gpui_component::Icon::default().path("icons/kaneo.svg"))
             .outline()
             .dense()
@@ -76,32 +79,45 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
 
 /// Renders `account` with its state and actions against `app`, using `cx` for styling.
 fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> AnyElement {
-    row(
-        account.address.clone(),
-        Some(words::account_line(account).into()),
-        h_flex()
-            .gap_2()
-            .child(copy_button(app, account))
-            .child(reconnect_button(app, account))
-            .child(disconnect_button(app, account.id))
-            .into_any_element(),
-        None,
-        cx,
-    )
+    gpui::div()
+        .probe(SharedString::from(format!(
+            "kaneo-account-row-{}",
+            account.id
+        )))
+        .child(row(
+            words::account_name(account),
+            Some(words::account_line(account).into()),
+            h_flex()
+                .gap_2()
+                .child(copy_button(app, account, cx))
+                .child(reconnect_button(app, account))
+                .child(disconnect_button(app, account.id))
+                .into_any_element(),
+            None,
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// Returns the copy button for `account` on `app`; the existing dialog chooses the Environment.
-fn copy_button(app: &Entity<AppState>, account: &KaneoAccountInfo) -> Button {
+fn copy_button(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> Button {
     let action = app.clone();
     let id = account.id;
-    let label = account.address.clone();
+    let label = words::account_name(account);
+    let expires_at = account.expires_at;
     Button::new(SharedString::from(format!("kaneo-copy-{id}")))
         .ghost()
         .dense()
         .label(words::COPY)
+        .disabled(!super::copy_sign_in::available(app, cx))
+        .when(!super::copy_sign_in::available(app, cx), |button| {
+            button.tip(words::COPY_NEEDS_TARGET)
+        })
         .on_click(move |_, window, cx| {
             if let Some(view) = super::copy_sign_in::open(&action, window, cx) {
-                view.update(cx, |view, cx| view.prefer_kaneo(id, label.clone(), cx));
+                view.update(cx, |view, cx| {
+                    view.prefer_kaneo(id, label.clone(), expires_at, cx);
+                });
             }
         })
 }

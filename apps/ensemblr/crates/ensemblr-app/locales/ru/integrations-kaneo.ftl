@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = Сессия истекает: { $expiry }
 integrations-kaneo-copy = Копировать
 integrations-kaneo-copy-note = Данные Kaneo однократно копируются в хранилище секретов выбранного окружения.
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = Добавьте другое окружение, чтобы скопировать эту учётную запись.

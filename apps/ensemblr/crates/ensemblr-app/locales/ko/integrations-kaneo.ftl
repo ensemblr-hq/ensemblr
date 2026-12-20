@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = 세션 만료: { $expiry }
 integrations-kaneo-copy = 복사
 integrations-kaneo-copy-note = Kaneo 자격 증명은 선택한 환경의 비밀 저장소에 한 번 복사됩니다.
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = 이 계정을 복사하려면 다른 환경을 추가하세요.

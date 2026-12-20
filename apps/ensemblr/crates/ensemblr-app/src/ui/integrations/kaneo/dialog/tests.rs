@@ -35,17 +35,29 @@ fn info() -> IntegrationsInfo {
     }
 }
 
-/// Creates retained fields for `app` in `cx`; returns a form that the test submits.
-fn form(app: Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Connect> {
-    cx.update(|window, cx| cx.new(|cx| Connect::new(app, None, window, cx)))
+/// Draws the real window in `cx` and refreshes the probed control bounds.
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
 }
 
-/// Verifies key connect then feed reconnect required.
-/// Test context inputs drive the view; returns nothing.
-#[gpui::test]
-fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
-    let fake = FakeDaemon::start(|request| {
+/// Scrolls the Settings pane in `cx` to the Tracker accounts, as a wheel would.
+fn accounts(cx: &mut VisualTestContext) {
+    draw(cx);
+    let pane = ensemblr_ui::probe::bounds("settings-pane").expect("Settings is rendered");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: pane.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-10_000.))),
+        ..Default::default()
+    });
+    draw(cx);
+}
+
+/// Returns the fake daemon's account and subscription answers for the keyboard flow.
+fn daemon() -> FakeDaemon {
+    FakeDaemon::start(|request| {
         match (request["type"].as_str(), request["integrations"].as_str()) {
             (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
             (Some("integrations"), Some("subscribe")) => {
@@ -56,7 +68,50 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
             }
             _ => done(),
         }
+    })
+}
+
+/// Opens Settings for `app` in `cx`; returns a rooted window with the real controls.
+fn settings<'a>(app: &Entity<AppState>, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    cx.update(|cx| {
+        crate::state::prefs::Prefs::offline(app, cx);
+        let config = crate::state::prefs::Prefs::get(cx)
+            .expect("prefs exist")
+            .config
+            .clone();
+        config.update(cx, |config, cx| {
+            config.receive(
+                crate::model::onboarding::testing::snapshot(Some("2026-12-20")),
+                cx,
+            );
+        });
+        app.update(cx, |app, cx| {
+            app.show(
+                crate::model::View::Settings(crate::model::settings::Route::to(
+                    crate::model::settings::Pane::Integrations,
+                )),
+                cx,
+            );
+        });
     });
+    let layout = cx.new(|_| crate::state::layout::Layout::in_memory());
+    cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| {
+            crate::ui::main_window::MainWindow::new(app.clone(), layout, chrome, window, cx)
+        });
+        gpui_component::Root::new(main, window, cx)
+    })
+    .1
+}
+
+/// Verifies key connect then feed reconnect required.
+/// Test context inputs drive the view; returns nothing.
+#[gpui::test]
+fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = daemon();
     let runtime = runtime::start().expect("runtime starts");
     let io = Io::new(runtime.handle().clone());
     let app =
@@ -64,14 +119,28 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.issues().info.is_some())
     });
-    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
-    let window = crate::ui::cutover::tests::open_window(app.clone(), cx);
-    let form = form(app.clone(), window);
-    form.update_in(window, |form, window, cx| {
-        form.key
-            .update(cx, |input, cx| input.set_value("fake-test-key", window, cx));
-        form.submit(false, window, cx);
-    });
+    let window = settings(&app, cx);
+    accounts(window);
+    let connect = ensemblr_ui::probe::bounds("kaneo-connect").expect("Connect Kaneo is rendered");
+    let before = window.update(|window, cx| window.focused(cx));
+    window.simulate_click(connect.center(), gpui::Modifiers::none());
+    draw(window);
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+    window.simulate_keystrokes("tab tab enter");
+    draw(window);
+    assert!(
+        window.update(gpui_component::WindowExt::has_active_dialog),
+        "empty key must keep the dialog open"
+    );
+    assert_eq!(
+        fake.requests("integrations")
+            .iter()
+            .filter(|request| request["integrations"] == "kaneo_connect")
+            .count(),
+        0
+    );
+    window.simulate_input("fake-test-key");
+    window.simulate_keystrokes("enter");
     crate::ui::cutover::tests::settle(window, |cx| {
         app.read_with(cx, |app, _| {
             app.issues()
@@ -85,6 +154,20 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
             &app.issues().info.as_ref().expect("feed").kaneo[0]
         )),
         words::CONNECTED.get()
+    );
+    crate::ui::cutover::tests::settle(window, |cx| {
+        !cx.update(gpui_component::WindowExt::has_active_dialog)
+    });
+    assert_eq!(
+        window.update(|window, cx| window.focused(cx)),
+        before,
+        "success restores the Settings focus"
+    );
+    accounts(window);
+    assert!(
+        ensemblr_ui::probe::bounds("kaneo-account-row-00000000-0000-0000-0000-00000000001e")
+            .is_some(),
+        "the connected account row is rendered"
     );
     let changed = IntegrationsInfo {
         kaneo: vec![account(KaneoAccountState::ReconnectRequired)],
@@ -106,11 +189,14 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
         )),
         words::RECONNECT_REQUIRED.get()
     );
-    form.update(window, |form, cx| {
-        form.attempt = Some(ensemblr_core::integrations::SignInId::from_uuid(
-            uuid::Uuid::from_u128(31),
-        ));
-        form.cancel(cx);
+    window.update(|window, cx| {
+        let form = cx.new(|cx| Connect::new(app.clone(), None, window, cx));
+        form.update(cx, |form, cx| {
+            form.attempt = Some(ensemblr_core::integrations::SignInId::from_uuid(
+                uuid::Uuid::from_u128(31),
+            ));
+            form.cancel(cx);
+        });
     });
     crate::ui::cutover::tests::settle(window, |_| {
         fake.requests("integrations")

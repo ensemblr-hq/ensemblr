@@ -51,6 +51,7 @@ impl std::fmt::Debug for IntegrationsPane {
 }
 
 impl Render for IntegrationsPane {
+    /// Renders the pane using `window` and `cx`; returns its element.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![super::dictation::group(
             &self.form,

@@ -491,6 +491,7 @@ mod tests {
     }
 
     #[test]
+    /// Verifies a linear warning does not pass its gate; takes no inputs and returns nothing.
     fn a_linear_warning_does_not_pass_its_gate() {
         let mut report = all_but_linear();
         for check in &mut report.checks {
@@ -518,6 +519,7 @@ mod tests {
     }
 
     #[test]
+    /// Verifies linear is optional; takes no inputs and returns nothing.
     fn linear_is_optional() {
         let report = none_ready();
         let mut wizard = Wizard::new(false);
@@ -528,6 +530,7 @@ mod tests {
     }
 
     #[test]
+    /// Verifies ready names what each missing step costs; takes no inputs and returns nothing.
     fn ready_names_what_each_missing_step_costs() {
         assert_eq!(
             Wizard::consequences(&codex_only()),
@@ -540,6 +543,7 @@ mod tests {
     }
 
     #[test]
+    /// Verifies the progress line counts only gated steps; takes no inputs and returns nothing.
     fn the_progress_line_counts_only_gated_steps() {
         assert_eq!(Step::Welcome.number(), None);
         assert_eq!(Step::Harness.number(), Some(1));

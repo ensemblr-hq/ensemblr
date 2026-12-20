@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = La sessione scade: { $expiry }
 integrations-kaneo-copy = Copia
 integrations-kaneo-copy-note = La credenziale Kaneo viene copiata una volta nell’archivio segreti dell’ambiente scelto.
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = Aggiungi un altro ambiente per copiare questo account.

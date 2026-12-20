@@ -36,3 +36,9 @@ integrations-kaneo-account-line = { $state } · { $address } · API: { $api }
 integrations-kaneo-expires = 工作階段到期時間：{ $expiry }
 integrations-kaneo-copy = 複製
 integrations-kaneo-copy-note = Kaneo 憑證會複製一次並保存在所選環境的金鑰儲存區中。
+
+# Same as English.
+integrations-kaneo-account-name = { $user } · { $address }
+# Same as English.
+integrations-kaneo-copy-name = Kaneo: { $account }
+integrations-kaneo-copy-needs-target = 請新增另一個環境以複製此帳戶。

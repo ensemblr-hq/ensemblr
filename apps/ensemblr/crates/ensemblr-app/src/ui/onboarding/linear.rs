@@ -3,10 +3,10 @@
 use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::setup::CheckId;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
+
 use ensemblr_ui::settings_parts::{group, row};
 use gpui::{AnyElement, App, IntoElement as _, SharedString};
-use gpui_component::button::Button;
+use gpui_component::{Disableable as _, button::Button};
 
 use super::parts::{Tone, pill};
 use crate::model::onboarding::check;
@@ -37,7 +37,8 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         pill(words::CONNECTED.get(), Tone::Good, cx)
     } else {
         Button::new("onboarding-connect-linear")
-            .primary_action(enabled, cx)
+            .outline()
+            .disabled(!enabled)
             .dense()
             .label(crate::strings::integrations::linear::CONNECT)
             .on_click(|_, window, cx| {

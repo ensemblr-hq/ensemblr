@@ -56,6 +56,7 @@ pub(crate) enum What {
     Kaneo {
         account: ensemblr_core::integrations::KaneoAccountId,
         label: String,
+        expires_at: Option<i64>,
     },
     /// `gh`'s token for github.com.
     Gh,
@@ -134,7 +135,8 @@ pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
     }));
     what.extend(info.kaneo.into_iter().map(|account| What::Kaneo {
         account: account.id,
-        label: account.address,
+        label: crate::strings::integrations::kaneo::account_name(&account),
+        expires_at: account.expires_at,
     }));
     Ok(SignIns { what })
 }
