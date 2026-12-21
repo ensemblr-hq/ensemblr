@@ -46,6 +46,15 @@ pub(super) fn trouble(failure: &Failure) -> Trouble {
     }
 }
 
+/// Returns whether `tracker` says only that the account's call budget is
+/// spent: it passes by itself and the cache stays good.
+pub(super) fn paced(tracker: TrackerProblem) -> bool {
+    matches!(
+        tracker,
+        TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
+    )
+}
+
 /// Returns the shared code carried by `failure`, defaulting service failures to Unreachable.
 pub(super) fn code(failure: &Failure) -> TrackerProblem {
     match failure {

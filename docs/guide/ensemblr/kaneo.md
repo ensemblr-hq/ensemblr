@@ -33,7 +33,12 @@ Keys match without case sensitivity. Use a Kaneo project id when several Kaneo
 projects share a key. Without this block, the repository takes every issue the
 account reaches.
 
-Settings shows each account's web and API addresses, state and browser session
-expiry. **Copy** copies its sign-in to another Environment; **Disconnect** removes
-the account and its cached issues from this Environment. Credentials stay in the
-Environment's secret store and never enter repository settings.
+Ensemblr calls an account by its instance's name. When the instance has no name
+of its own, it uses the host, with the port if the address has one. Settings shows who is signed in, the state and
+the browser session expiry. **Copy** copies its sign-in to another Environment;
+**Disconnect** removes the account and its cached issues from this Environment.
+Credentials stay in the Environment's secret store and never enter repository
+settings.
+
+In the Issues view's organization filter, each account has its tracker's icon,
+so a Linear organization and a Kaneo instance with the same name stay apart.

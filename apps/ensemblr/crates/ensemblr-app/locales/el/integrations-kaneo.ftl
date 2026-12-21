@@ -32,7 +32,7 @@ integrations-kaneo-close-out-skipped = Δεν ήταν δυνατό το κλε�
 integrations-kaneo-project-key-ambiguous = Το κλειδί αντιστοιχεί σε πολλά έργα Kaneo. Ορίστε αναγνωριστικό έργου Kaneo.
 integrations-kaneo-sync-paused = Ο συγχρονισμός Kaneo σταμάτησε λόγω ορίου αιτημάτων. Συνεχίζεται στην επόμενη ανανέωση.
 # Same as English.
-integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+integrations-kaneo-account-line = Συνδεδεμένος ως { $user } · { $state }{ $has-refusal ->
         [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
@@ -44,7 +44,8 @@ integrations-kaneo-copy = Αντιγραφή
 integrations-kaneo-copy-note = Το διαπιστευτήριο Kaneo αντιγράφεται μία φορά στην αποθήκη μυστικών του επιλεγμένου περιβάλλοντος.
 
 # Same as English.
-integrations-kaneo-account-name = { $user } · { $address }
+integrations-kaneo-account-name = { $name } · { $detail }
+integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = Προσθέστε άλλο περιβάλλον για αντιγραφή αυτού του λογαριασμού.

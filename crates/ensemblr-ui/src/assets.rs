@@ -4,7 +4,8 @@
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
 //! from pi.dev, Linear's and GitLab's marks from Simple Icons (CC0-1.0,
 //! `assets/icons/LICENSE-SIMPLE-ICONS`), padded to sit
-//! on Lucide's grid, and Ensemblr's symbolic mark, the 2026-11 brand's
+//! on Lucide's grid, Kaneo's mark (MIT licence, `assets/icons/LICENSE-KANEO`)
+//! and Infisical's (MIT licence, `assets/icons/LICENSE-INFISICAL`), and Ensemblr's symbolic mark, the 2026-11 brand's
 //! two-line e (ADR 0137), which Ensemblr draws and Concierge draws as its
 //! Ensemblr Bridge's icon (ADR 0186). The state marks'
 //! pull request ready to merge is Lucide's git-pull-request with a check
@@ -21,6 +22,10 @@ use gpui::{AssetSource, Result, SharedString};
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
 const EXTRA: &[(&str, &[u8])] = &[
+    (
+        "icons/infisical.svg",
+        include_bytes!("../assets/icons/infisical.svg"),
+    ),
     (
         "icons/kaneo.svg",
         include_bytes!("../assets/icons/kaneo.svg"),

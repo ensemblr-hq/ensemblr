@@ -136,6 +136,7 @@ impl Connect {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.busy = true;
         self.failure = None;
+        self.app.update(cx, AppState::forget_kaneo_notice);
         let api = (!api.is_empty()).then_some(api);
         let this = cx.weak_entity();
         let started = crate::state::ask::ask(

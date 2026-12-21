@@ -58,17 +58,14 @@ impl IssuesModel {
                 accounts
                     .map(|account| (Some(account.id.into()), account.organization_name.clone())),
             )
-            .chain(
-                self.info
-                    .iter()
-                    .flat_map(|info| info.kaneo.iter())
-                    .map(|account| {
-                        (
-                            Some(account.id.into()),
-                            crate::strings::integrations::kaneo::account_name(account),
-                        )
-                    }),
-            )
+            .chain(self.info.iter().flat_map(|info| {
+                info.kaneo.iter().map(|account| {
+                    (
+                        Some(account.id.into()),
+                        crate::strings::integrations::kaneo::account_name(account, &info.kaneo),
+                    )
+                })
+            }))
             .collect()
     }
 

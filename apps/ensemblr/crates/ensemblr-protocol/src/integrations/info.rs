@@ -565,6 +565,41 @@ pub struct KaneoAccountInfo {
     /// Supported operations.
     #[serde(default)]
     pub capabilities: ensemblr_core::integrations::IssueCapabilities,
+    /// The name the instance calls itself; absent when it says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_name: Option<String>,
+}
+
+/// The name Kaneo gives an instance nobody has named.
+const DEFAULT_INSTANCE_NAME: &str = "Kaneo";
+
+impl KaneoAccountInfo {
+    /// What to call this account.
+    ///
+    /// Returns its instance's trimmed name, or, when that is absent, empty,
+    /// Kaneo's default or an address (it holds `://`), the authority of its
+    /// web address: the host, and the port if it has one, with no path.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self.instance_name.as_deref().map(str::trim) {
+            Some(name) if is_name(name) => name,
+            _ => authority(&self.address),
+        }
+    }
+}
+
+/// Returns whether the trimmed instance name `name` names anything: it is not
+/// empty, not Kaneo's default and holds no address.
+fn is_name(name: &str) -> bool {
+    !name.is_empty() && name != DEFAULT_INSTANCE_NAME && !name.contains("://")
+}
+
+/// Returns the host of the web `address`, with its port if it has one, without
+/// the scheme and the path.
+fn authority(address: &str) -> &str {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    rest.split_once('/')
+        .map_or(rest, |(authority, _)| authority)
 }
 
 /// The health of a Kaneo account.
@@ -592,4 +627,55 @@ pub enum KaneoAccountState {
 /// Returns the fail-closed health for an omitted Kaneo source problem.
 pub(super) fn unreachable_problem() -> TrackerProblem {
     TrackerProblem::Unreachable
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::KaneoAccountInfo;
+
+    /// Returns an account at `address` whose instance calls itself `name`.
+    fn account(address: &str, name: Option<&str>) -> KaneoAccountInfo {
+        KaneoAccountInfo {
+            address: address.into(),
+            instance_name: name.map(str::to_owned),
+            ..KaneoAccountInfo::default()
+        }
+    }
+
+    #[test]
+    fn an_account_is_called_by_its_instance_name() {
+        let named = account("https://kaneo.example.test", Some("  Northstar "));
+        assert_eq!(named.label(), "Northstar");
+    }
+
+    #[test]
+    fn an_unnamed_or_default_instance_is_called_by_its_host() {
+        for name in [None, Some(""), Some("   "), Some("Kaneo"), Some(" Kaneo ")] {
+            let unnamed = account("https://kaneo.example.test/", name);
+            assert_eq!(unnamed.label(), "kaneo.example.test", "{name:?}");
+        }
+        assert_eq!(
+            account("http://localhost:5173", None).label(),
+            "localhost:5173"
+        );
+        assert_eq!(account("https://a.test/kaneo/", None).label(), "a.test");
+        assert_eq!(
+            account("http://localhost:5173/kaneo", None).label(),
+            "localhost:5173"
+        );
+    }
+
+    #[test]
+    fn an_instance_name_that_is_an_address_counts_as_no_name() {
+        for name in ["https://tasks.example/x", " Tasks at http://a.test "] {
+            let named = account("https://kaneo.example.test/kaneo", Some(name));
+            assert_eq!(named.label(), "kaneo.example.test", "{name:?}");
+        }
+    }
+
+    #[test]
+    fn an_account_without_a_name_is_written_as_it_was() {
+        let written = serde_json::to_value(account("https://a.test", None)).unwrap();
+        assert!(written.get("instance_name").is_none());
+    }
 }

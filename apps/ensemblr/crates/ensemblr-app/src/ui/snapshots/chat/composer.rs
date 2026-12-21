@@ -434,7 +434,8 @@ fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
 }
 
 /// The `#` popup on a GitLab Project: merge requests open, draft, merged and
-/// closed, then an open and a closed issue, each tagged in words.
+/// closed, then an open issue, a closed one and a closed one on a
+/// self-managed host.
 fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let merge = |iid: u64, title: &str, state: PullState| Reference {
         kind: ReferenceKind::MergeRequest(state),
@@ -473,6 +474,10 @@ fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
             IssueState::Open,
         ),
         issue(8, "Crash on an empty Backlog", IssueState::Completed),
+        Reference {
+            url: "https://git.acme.dev/acme/app/-/issues/4".to_owned(),
+            ..issue(4, "Search forgets its filter", IssueState::Completed)
+        },
     ];
     let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
     chat_window(

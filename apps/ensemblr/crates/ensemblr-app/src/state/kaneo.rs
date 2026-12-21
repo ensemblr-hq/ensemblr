@@ -10,6 +10,12 @@ impl AppState {
         cx.notify();
     }
 
+    /// Forgets Kaneo's notice as a new sign-in starts, and notifies `cx`.
+    pub(crate) fn forget_kaneo_notice(&mut self, cx: &mut Context<'_, Self>) {
+        self.issues.kaneo_notice = None;
+        cx.notify();
+    }
+
     /// Adds or replaces `account` in the current feed and notifies `cx`.
     pub(crate) fn kaneo_connected(
         &mut self,

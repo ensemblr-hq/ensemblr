@@ -45,6 +45,10 @@ pub(crate) struct IssueFilter {
     pub(crate) scope: IssueScope,
     /// Whether a control caller needs raw workflow ids.
     pub(crate) control: bool,
+    /// Kaneo's full-sync mark when a list was asked, for a forced read that
+    /// reaches its account only after another implementation's: a full sync
+    /// since then answers it.
+    pub(crate) asked: Option<u64>,
 }
 
 impl From<TrackerFilter> for IssueFilter {
@@ -55,6 +59,7 @@ impl From<TrackerFilter> for IssueFilter {
             container: filter.team,
             scope: filter.scope,
             control: false,
+            asked: None,
         }
     }
 }

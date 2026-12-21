@@ -149,6 +149,7 @@ async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
 #[tokio::test(start_paused = true)]
 async fn forced_spec_check_survives_a_pending_delta() {
     let fake = fake().await;
+    fake.without_rate_headers();
     let fixture = Fixture::with_config(|_| {}).await;
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
@@ -159,7 +160,7 @@ async fn forced_spec_check_survives_a_pending_delta() {
     fake.advance(std::time::Duration::from_secs(31));
     call::lane(&fixture.shared, account).lock().await.observe(
         tokio::time::Instant::now(),
-        Some(1),
+        left(1),
         None,
     );
     assert!(
@@ -643,7 +644,7 @@ async fn transient_health_preserves_account_resolution() {
     }));
     assert_eq!(
         Implementation.accounts(&fixture.shared)[0].owner.name,
-        format!("User · {}", fake.endpoints.web)
+        fake.endpoints.web.trim_start_matches("http://")
     );
     accounts::state(&fixture.shared, id, KaneoAccountState::Unreachable).unwrap();
     assert_eq!(
@@ -706,6 +707,7 @@ projects=['project']
 async fn paused_full_sync_recovers_after_departure() {
     for (force, invalidated) in [(false, false), (true, false), (false, true)] {
         let fake = fake().await;
+        fake.without_rate_headers();
         let fixture = Fixture::with_config(|_| {}).await;
         let shared = &fixture.shared;
         let account = connect(shared, &fake).await;
@@ -714,7 +716,10 @@ async fn paused_full_sync_recovers_after_departure() {
             let mut budget = lane.lock().await;
             for _ in 0..97 {
                 assert_eq!(
-                    budget.reserve(tokio::time::Instant::now()),
+                    budget.reserve(
+                        tokio::time::Instant::now(),
+                        ensemblr_kaneo::pacing::Spender::User
+                    ),
                     ensemblr_kaneo::pacing::Decision::Ready
                 );
             }

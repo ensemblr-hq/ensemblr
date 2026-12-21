@@ -6,7 +6,7 @@ use ensemblr_ui::parts::Dense as _;
 
 use ensemblr_ui::settings_parts::{group, row};
 use gpui::{AnyElement, App, IntoElement as _, SharedString};
-use gpui_component::{Disableable as _, button::Button};
+use gpui_component::{Disableable as _, Icon, button::Button};
 
 use super::parts::{Tone, pill};
 use crate::model::onboarding::check;
@@ -26,7 +26,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .iter()
                 .any(|account| account.state == TrackerAccountState::Connected)
         });
-    let failure = linear.failure.clone().or_else(|| {
+    let failure = linear.linear_failure.clone().or_else(|| {
         (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.get().to_owned())
     });
     let enabled = linear.has_client_id()
@@ -40,6 +40,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             .outline()
             .disabled(!enabled)
             .dense()
+            .icon(Icon::default().path("icons/linear.svg"))
             .label(crate::strings::integrations::linear::CONNECT)
             .on_click(|_, window, cx| {
                 window.dispatch_action(
@@ -77,6 +78,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let kaneo = Button::new("wizard-connect-kaneo")
         .outline()
         .dense()
+        .icon(Icon::default().path("icons/kaneo.svg"))
         .label(crate::strings::integrations::kaneo::CONNECT)
         .on_click(move |_, window, cx| {
             crate::ui::integrations::kaneo::open(&app, None, window, cx);

@@ -78,9 +78,7 @@ pub(crate) fn sign_in_body(from: &str) -> String {
 
 /// The what picker's label.
 pub(crate) const WHAT: Msg = msg("copy-what");
-/// GitHub's row.
-pub(crate) const GITHUB: &str = "GitHub";
-/// Its note.
+/// GitHub's note.
 pub(crate) const GITHUB_NOTE: Msg = msg("copy-github-note");
 /// Its note.
 pub(crate) const GITLAB_NOTE: Msg = msg("copy-gitlab-note");
@@ -103,7 +101,10 @@ pub(crate) const LINEAR: &str = "Linear";
 /// Its note.
 pub(crate) const LINEAR_NOTE: Msg = msg("copy-linear-note");
 
-/// An Infisical row.
+/// Infisical's brand name, its mark's tooltip.
+pub(crate) const INFISICAL: &str = "Infisical";
+
+/// The name of an Infisical sign-in in sentences and the toast.
 pub(crate) fn infisical(label: &str) -> String {
     tr_with("copy-infisical", &[("label", label.into())])
 }

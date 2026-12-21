@@ -2,7 +2,7 @@
 use ensemblr_kaneo::{
     Credential, KaneoError, Token, client,
     fake::{Failure, FakeKaneo},
-    pacing::{Decision, Pacer},
+    pacing::{Decision, Pacer, Quota, Spender},
     spec,
 };
 use serde_json::{Value, json};
@@ -53,17 +53,33 @@ async fn pacing_observes_response_headers_and_recovers() {
             .unwrap();
     }
     let mut pacer = Pacer::new();
-    assert_eq!(pacer.reserve(Instant::now()), Decision::Ready);
+    assert_eq!(
+        pacer.reserve(Instant::now(), Spender::User),
+        Decision::Ready
+    );
     let answer = client::get::<Value>(&fake.endpoints, &credential, "/user/me", None)
         .await
         .unwrap();
-    assert_eq!(answer.remaining, Some(0));
+    assert_eq!(
+        answer.quota,
+        Quota {
+            limit: Some(100),
+            remaining: Some(0),
+            resets_in: Some(Duration::from_secs(60)),
+        }
+    );
     assert_eq!(answer.retry_after, None);
-    pacer.observe(Instant::now(), answer.remaining, answer.retry_after);
-    assert_eq!(pacer.reserve(Instant::now()), Decision::StopForNow);
+    pacer.observe(Instant::now(), answer.quota, answer.retry_after);
+    assert_eq!(
+        pacer.reserve(Instant::now(), Spender::User),
+        Decision::Wait(Duration::from_secs(60))
+    );
     tokio::time::advance(Duration::from_secs(60)).await;
     fake.advance(Duration::from_secs(60));
-    assert_eq!(pacer.reserve(Instant::now()), Decision::Ready);
+    assert_eq!(
+        pacer.reserve(Instant::now(), Spender::User),
+        Decision::Ready
+    );
     fake.fail(Failure::RateLimited);
     let error = client::get::<Value>(&fake.endpoints, &credential, "/user/me", None)
         .await
@@ -72,20 +88,23 @@ async fn pacing_observes_response_headers_and_recovers() {
         panic!("expected a rate limit")
     };
     assert_eq!(retry_after, Some(Duration::from_secs(60)));
-    pacer.observe(Instant::now(), None, retry_after);
+    pacer.refused(Instant::now(), retry_after);
     assert_eq!(
-        pacer.reserve(Instant::now()),
+        pacer.reserve(Instant::now(), Spender::User),
         Decision::Wait(Duration::from_secs(60))
     );
     tokio::time::advance(Duration::from_secs(59)).await;
     assert_eq!(
-        pacer.reserve(Instant::now()),
+        pacer.reserve(Instant::now(), Spender::User),
         Decision::Wait(Duration::from_secs(1))
     );
     tokio::time::advance(Duration::from_secs(1)).await;
     fake.advance(Duration::from_secs(60));
     fake.heal();
-    assert_eq!(pacer.reserve(Instant::now()), Decision::Ready);
+    assert_eq!(
+        pacer.reserve(Instant::now(), Spender::User),
+        Decision::Ready
+    );
     let answer = client::get::<Value>(&fake.endpoints, &credential, "/user/me", None)
         .await
         .unwrap();

@@ -20,7 +20,7 @@ Kaneo (`usekaneo/kaneo`, MIT) is an open-source project manager. It runs as Kane
 
 **A repository names its Kaneo projects in `[kaneo] projects`** in `.ensemblr/settings.toml`, the way `[linear] teams` names teams. A key matches case-insensitively, and an id pins one Kaneo project when two share a key. When unset, the repository takes every issue the account reaches. The block is new to the schema copied from 0.2.
 
-**Refresh follows ADR 0238, under Kaneo's rate limit.** An API key allows 100 requests a minute, on a window that slides from the last request. Kaneo lists issues per Kaneo project, 100 to a page. A sync paces itself under the limit, and one that would go over stops with a notice and continues at the next refresh. Ensemblr doesn't use Kaneo's per-project WebSocket, whose messages are undocumented.
+**Refresh follows ADR 0238, under Kaneo's rate limit.** An API key allows 100 requests a minute, on a window that slides from the last request. Kaneo lists issues per Kaneo project, 100 to a page. A sync paces itself under the limit, and one that would go over stops with a notice and continues at the next refresh. Ensemblr doesn't use Kaneo's per-project WebSocket, whose messages are undocumented. [ADR 0257](0257-kaneo-is-paced-by-the-instances-own-window-and-an-account-is-named-after-its-instance.md) replaces the sliding window with the instance's own, drops the notice for a sync that pauses, and says what a delta reads and what an account is called.
 
 **A Kaneo account can be copied to another Environment**, whichever way it signed in, because neither credential rotates. A browser sign-in started for a remote Environment relays through the app's Environment, as Linear's does.
 

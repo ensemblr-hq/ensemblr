@@ -12,7 +12,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon};
 
 use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
@@ -20,6 +20,13 @@ use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
 
 /// Renders every signed-in organization and the connect action.
+///
+/// `app` holds the accounts, `armed` is the account whose Disconnect waits
+/// for a second click, and `cx` reads the theme. Returns the section.
+///
+/// Why Connect and Reconnect are off is said on each row that has one. The
+/// empty line sits on the card's inset, as the rows under it. A failure
+/// reads as one; a notice stays quiet.
 pub(crate) fn section(
     app: &Entity<AppState>,
     armed: Option<LinearAccountId>,
@@ -28,7 +35,6 @@ pub(crate) fn section(
     let shown = app.read(cx);
     let model = shown.issues();
     let linear = shown.linear();
-    // Why Connect and Reconnect are off, said on each row that has one.
     let blocked = if !model.has_client_id() {
         Some(words::NO_CLIENT_ID.get())
     } else if !model.has_secret_store() {
@@ -59,7 +65,6 @@ pub(crate) fn section(
         .collect();
     if rows.is_empty() {
         rows.push(
-            // On the card's inset, as the rows under it.
             div()
                 .px(px(ensemblr_ui::space::CARD))
                 .py_2()
@@ -69,9 +74,8 @@ pub(crate) fn section(
                 .into_any_element(),
         );
     }
-    if let Some(message) = model.failure.as_ref().or(model.notice.as_ref()) {
-        // A failure reads as one; a notice stays quiet.
-        let ink = if model.failure.is_some() {
+    if let Some(message) = model.linear_failure.as_ref().or(model.notice.as_ref()) {
+        let ink = if model.linear_failure.is_some() {
             cx.theme().danger
         } else {
             cx.theme().muted_foreground
@@ -199,6 +203,9 @@ fn connect_row(
         Button::new("linear-connect-settings")
             .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
             .dense()
+            .when(!starting && sign_in.is_none(), |button| {
+                button.icon(Icon::default().path("icons/linear.svg"))
+            })
             .label(if starting {
                 words::STARTING
             } else if sign_in.is_some() {

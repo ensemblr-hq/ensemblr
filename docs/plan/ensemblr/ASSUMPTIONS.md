@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · A Kaneo Refresh costs one full sync, and a sync keeps a fifth of the limit for the user
+- **Phase:** 30, Kaneo (PS-423).
+- **Decision:** chosen without the user: a forced refresh is skipped when a full sync of that account succeeded after the request was asked, counted by a sync number taken as the request arrives. Every sync, a clicked Refresh included, leaves a fifth of the instance's limit unspent; only reads, writes and agents' tools may spend it. Without an `X-RateLimit-Limit` header nothing is kept back, and a reset without a `Date` header counts as a minute.
+- **Why:** the app asks for the list and the metadata together, and Kaneo's list waits for Linear's, so a rule based only on who is waiting for the account would still sync twice. A time window would swallow a second click.
+- **Known limits:** two clicks while one sync runs are one sync. On an instance without rate headers a big sync can still use up the local 100.
+- **How to undo:** `IssueFilter::asked`, `sync::mark` and `answered` in `integrations/kaneo/sync.rs`; `USER_SHARE` in `ensemblr-kaneo`'s `pacing.rs`.
+- **ADR:** 0257.
+
 ### 2026-12-04 · Restore clears the Workspace lock
 - **Phase:** 7 (TSC-319).
 - **Decision:** Restore clears the lock. A later archive starts unlocked.

@@ -11,6 +11,7 @@ use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
 use super::{AppState, View};
+use crate::model::issues::pacing;
 
 impl AppState {
     /// Reads the list and the open issue again, quietly: what the timer
@@ -115,11 +116,12 @@ impl AppState {
 
     /// Takes the refreshed `list` and notifies `cx` if it changed.
     /// A `cache_only` answer keeps the exclusions from the last read, and
-    /// hides the rows of an excluded account unless the last answer that
-    /// asked Linear kept them. An answer that asks Linear keeps the rows
-    /// shown of an account it left out for a problem that may pass, which
-    /// is every one but a sign-in that must be redone, and remembers which
-    /// accounts that was.
+    /// hides the rows of an excluded account unless its failure only paces
+    /// the reads or the last answer that asked Linear kept them. An answer
+    /// that asks Linear keeps the rows shown of an account it left out for a
+    /// problem that may pass, which is every one but a sign-in that must be
+    /// redone, and remembers which accounts that was. `cx` is notified when
+    /// the list changes.
     fn take_quiet_list(
         &mut self,
         mut list: LinearList,
@@ -143,6 +145,7 @@ impl AppState {
             list.issues.retain(|row| {
                 !list.narrowed.iter().any(|failure| {
                     Some(failure.account) == row.account
+                        && !pacing(&failure.problem)
                         && !self.issues.kept.contains(&failure.account)
                 })
             });

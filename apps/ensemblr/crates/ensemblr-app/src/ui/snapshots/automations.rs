@@ -48,6 +48,8 @@ pub(super) fn surfaces() -> Vec<Surface> {
     };
     let scrolled: Option<Act> = Some(|d| d.scroll_to_top(SECTION, PANE));
     vec![
+        scene("automations-empty", empty, scrolled),
+        scene("automations-loading", loading, scrolled),
         scene("automations-list", list, scrolled),
         scene("automations-changed", changed, scrolled),
         scene("automations-failing", failing, scrolled),
@@ -186,6 +188,26 @@ fn scripts(
         log,
         Pane::RepoScripts,
         app,
+        on_workspace(),
+        Merge::Idle,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// A Project that declares no automation.
+fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let shown = project_list(Vec::new(), false, None);
+    scripts(shown, None, chrome, window, cx)
+}
+
+/// The section before the daemon has answered with the Project's list.
+fn loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    framed_with(
+        None,
+        Pane::RepoScripts,
+        crowded(),
         on_workspace(),
         Merge::Idle,
         chrome,

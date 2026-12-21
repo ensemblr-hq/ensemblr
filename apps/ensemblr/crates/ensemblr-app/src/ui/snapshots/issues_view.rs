@@ -57,6 +57,49 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+/// Two Linear accounts and a Kaneo instance, one Linear organization and the
+/// instance both called "Northstar", with Kaneo's `notice` when given.
+///
+/// Returns the model, the list closed.
+pub(super) fn mixed_fixture(notice: Option<String>) -> IssuesModel {
+    let mut model = fixture(false);
+    model.detail = None;
+    model.open = None;
+    model.narrowed.clear();
+    model.kaneo_notice = notice;
+    if let Some(info) = model.info.as_mut() {
+        let mut kaneo =
+            super::kaneo::account(ensemblr_client::integrations::KaneoAccountState::Connected);
+        kaneo.instance_name = Some("Northstar".to_owned());
+        info.kaneo = vec![kaneo];
+    }
+    model
+}
+
+/// Draws the Issues view over [`mixed_fixture`] in `chrome`, `window` and `cx`.
+pub(super) fn issues_view_mixed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_with(mixed_fixture(None), View::Issues, chrome, window, cx).0
+}
+
+/// Draws the Issues view with the Kaneo account chosen, its instance's name
+/// too long for the filter, in `chrome`, `window` and `cx`.
+pub(super) fn issues_view_mixed_chosen(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut model = mixed_fixture(None);
+    if let Some(account) = model.info.as_mut().and_then(|info| info.kaneo.first_mut()) {
+        account.instance_name = Some("Northstar Product Engineering and Design".to_owned());
+        model.filter.account = Some(account.id.into());
+    }
+    let saved = IssuesSaved {
+        filter: model.filter.clone(),
+        ..IssuesSaved::default()
+    };
+    main_saved(model, saved, View::Issues, chrome, window, cx).0
+}
+
 /// Returns a Linear account fixture for ordinal `n` and connection `state`.
 fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };

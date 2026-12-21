@@ -139,11 +139,11 @@ settings-open-signed-out = Accedi a gh o glab per vedere i tuoi repository. Puoi
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = Proprietario
 # Same as English.
-settings-forge-choice = { $forge ->
+settings-forge-mark = { $forge ->
     [github] GitHub
-    [gitlab] GitLab · { $host }
-   *[other] { $host }
-}
+    [gitlab] GitLab
+   *[other] Git
+} · { $host }
 # The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
 settings-quick-start-loading = { $forge ->
     [gitlab] Richiesta dei tuoi gruppi a GitLab…

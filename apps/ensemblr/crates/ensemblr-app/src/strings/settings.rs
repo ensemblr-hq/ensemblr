@@ -204,10 +204,10 @@ pub(crate) fn quick_start_loading(forge: Option<Forge>) -> String {
     tr_with("settings-quick-start-loading", &[forge_arg(forge)])
 }
 
-/// One entry of Quick start's forge menu: `forge` on `host`.
-pub(crate) fn forge_choice(forge: Option<Forge>, host: &str) -> String {
+/// What a forge's mark stands for: `forge` on `host`.
+pub(crate) fn forge_mark(forge: Option<Forge>, host: &str) -> String {
     tr_with(
-        "settings-forge-choice",
+        "settings-forge-mark",
         &[forge_arg(forge), ("host", host.into())],
     )
 }

@@ -33,6 +33,7 @@ use crate::model::chat::composer::{
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 use crate::strings::chat::status as status_words;
+use crate::ui::forge_mark::{forge_tag, self_managed_host};
 
 /// A token's height in the field.
 const TOKEN_HEIGHT: f32 = 22.;
@@ -584,7 +585,20 @@ impl ComposerView {
     }
 }
 
-/// One popup row.
+/// `row` as one that can be picked: the pointer, and the hover fill unless
+/// it is `selected`. `cx` reads the theme.
+fn pickable(row: gpui::Stateful<gpui::Div>, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+    row.cursor_pointer().when(!selected, |row| {
+        row.hover(|style| {
+            style
+                .bg(Fill::Hover.color(cx))
+                .text_color(cx.theme().accent_foreground)
+        })
+    })
+}
+
+/// The row of `item`, the `index`th of `popup`: filled while it is the one
+/// selected. `cx` reads the theme.
 fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::Stateful<gpui::Div> {
     let selected = index == popup.selected && popup.has_items();
     let row = h_flex()
@@ -601,25 +615,8 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                 .text_color(cx.theme().accent_foreground)
         });
     match item {
-        PopupItem::Chat(chat) => row
-            .cursor_pointer()
-            .when(!selected, |row| {
-                row.hover(|style| {
-                    style
-                        .bg(Fill::Hover.color(cx))
-                        .text_color(cx.theme().accent_foreground)
-                })
-            })
-            .child(chat_row(chat, cx)),
-        PopupItem::File(found) => row
-            .cursor_pointer()
-            .when(!selected, |row| {
-                row.hover(|style| {
-                    style
-                        .bg(Fill::Hover.color(cx))
-                        .text_color(cx.theme().accent_foreground)
-                })
-            })
+        PopupItem::Chat(chat) => pickable(row, selected, cx).child(chat_row(chat, cx)),
+        PopupItem::File(found) => pickable(row, selected, cx)
             .child(
                 if found.dir {
                     ensemblr_ui::file_icon::folder_at(&found.path, false)
@@ -629,15 +626,7 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                 .render(px(14.)),
             )
             .child(matched(found, cx)),
-        PopupItem::Command(command) => row
-            .cursor_pointer()
-            .when(!selected, |row| {
-                row.hover(|style| {
-                    style
-                        .bg(Fill::Hover.color(cx))
-                        .text_color(cx.theme().accent_foreground)
-                })
-            })
+        PopupItem::Command(command) => pickable(row, selected, cx)
             .child(
                 div()
                     .flex_none()
@@ -652,16 +641,8 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                     .text_color(cx.theme().muted_foreground)
                     .child(command.description.clone()),
             ),
-        PopupItem::Reference(reference) => row
-            .cursor_pointer()
-            .when(!selected, |row| {
-                row.hover(|style| {
-                    style
-                        .bg(Fill::Hover.color(cx))
-                        .text_color(cx.theme().accent_foreground)
-                })
-            })
-            .child(reference_mark(reference.kind, cx))
+        PopupItem::Reference(reference) => pickable(row, selected, cx)
+            .child(reference_mark(reference, cx))
             .child(
                 div()
                     .flex_none()
@@ -676,6 +657,13 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                     .truncate()
                     .child(reference.title.clone()),
             )
+            .children(reference_host_tag(reference).map(|host| {
+                div()
+                    .flex_none()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(host)
+            }))
             .child(
                 div()
                     .flex_none()
@@ -711,7 +699,32 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Returns the organization and state tag for Tracker account `reference`, or its forge label.
+/// Returns the host `reference`'s page is on, or nothing for an address
+/// that doesn't read as one.
+fn reference_host(reference: &Reference) -> String {
+    url::Url::parse(&reference.url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Returns the host `reference`'s forge mark can't say, open or closed: a
+/// forge issue's self-managed host.
+fn reference_host_tag(reference: &Reference) -> Option<String> {
+    if !matches!(
+        reference.kind,
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue
+    ) {
+        return None;
+    }
+    let host = reference_host(reference);
+    self_managed_host(reference.kind.forge(), &host)
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+}
+
+/// Returns the tag for `reference`: a Tracker issue's organization and state,
+/// or a closed forge issue's or a request's state.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
         ReferenceKind::KaneoIssue => {
@@ -720,22 +733,24 @@ fn reference_tag(reference: &Reference) -> SharedString {
         ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
-        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => words::issue_tag(
-            reference.kind.forge(),
-            reference.state.is_some_and(IssueState::is_terminal),
-        )
-        .into(),
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
+            if reference.state.is_some_and(IssueState::is_terminal) {
+                words::closed_issue_tag(reference.kind.forge()).into()
+            } else {
+                SharedString::default()
+            }
+        }
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => {
             words::pull_request(reference.kind.forge(), state).into()
         }
     }
 }
 
-/// Returns the mark for `kind` using theme colours from `cx`: Linear's
-/// mark, an open forge issue, or the pull or merge request's state mark
+/// Returns the mark for `reference` using theme colours from `cx`: Linear's
+/// mark, an open issue's forge, or the pull or merge request's state mark
 /// (open, draft, merged, closed) in the tones the sidebar gives it
 /// (ADR 0138).
-fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
+fn reference_mark(reference: &Reference, cx: &App) -> AnyElement {
     use ensemblr_ui::status_mark::{Shape, Tone, glyph, tone_color};
     let icon = |path: &'static str| {
         Icon::default()
@@ -744,11 +759,18 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
             .size(px(REFERENCE_MARK))
             .into_any_element()
     };
+    let kind = reference.kind;
     let (shape, tone) = match kind {
         ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
         ReferenceKind::KaneoIssue => return icon("icons/kaneo.svg"),
         ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
-            return icon(ISSUE_MARK);
+            return forge_tag(
+                SharedString::from(format!("reference-forge-{}", reference.url)),
+                kind.forge(),
+                &reference_host(reference),
+                cx,
+            )
+            .into_any_element();
         }
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {
             PullState::Open => (Shape::PullRequest, Tone::Idle),
@@ -915,5 +937,47 @@ mod tray_tests {
             .split(11),
             (9, 2)
         );
+    }
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use ensemblr_core::integrations::IssueState;
+
+    use super::{Reference, ReferenceKind, reference_host_tag, reference_tag};
+
+    /// Returns an open forge issue of `kind` whose page is `url`.
+    fn open_issue(kind: ReferenceKind, url: &str) -> Reference {
+        Reference {
+            kind,
+            identifier: "#1".to_owned(),
+            title: "Title".to_owned(),
+            url: url.to_owned(),
+            organization: None,
+            state: None,
+            state_name: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_open_forge_issue_leaves_the_forge_to_its_mark() {
+        let public = open_issue(
+            ReferenceKind::GithubIssue,
+            "https://github.com/a/b/issues/1",
+        );
+        assert_eq!(reference_tag(&public).as_ref(), "");
+        assert_eq!(reference_host_tag(&public), None);
+    }
+
+    #[test]
+    fn a_self_managed_issue_keeps_its_host_beside_the_state_when_closed() {
+        let mut own = open_issue(
+            ReferenceKind::GitlabIssue,
+            "https://git.acme.dev/a/b/-/issues/1",
+        );
+        assert_eq!(reference_host_tag(&own).as_deref(), Some("git.acme.dev"));
+        own.state = Some(IssueState::Completed);
+        assert_eq!(reference_tag(&own).as_ref(), "Closed GitLab issue");
+        assert_eq!(reference_host_tag(&own).as_deref(), Some("git.acme.dev"));
     }
 }

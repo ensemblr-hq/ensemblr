@@ -18,7 +18,7 @@ use ensemblr_ui::settings_parts::{alert, group, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollHandle, Styled as _, Window, div,
 };
 use gpui_component::button::Button;
@@ -90,8 +90,8 @@ impl Render for AutomationsSection {
             (Some(_), Some(list)) if !list.automations.is_empty() => {
                 self.rows(list, state.pending(), cx)
             }
-            (Some(_), Some(_)) => note(words::EMPTY.get(), cx).into_any_element(),
-            _ => note(words::LOADING.get(), cx).into_any_element(),
+            (Some(_), Some(_)) => quiet_card(words::EMPTY.get(), cx),
+            _ => quiet_card(words::LOADING.get(), cx),
         });
         let shown = state
             .log()
@@ -112,6 +112,13 @@ impl Render for AutomationsSection {
             ))
             .probe("automations-section")
     }
+}
+
+/// Draws `text` as the one row of a card, on the inset the section's title and
+/// rows share; `cx` reads the theme.
+fn quiet_card(text: &'static str, cx: &App) -> AnyElement {
+    let line = h_flex().px_4().py_2().child(note(text, cx));
+    group(vec![line.into_any_element()], cx).into_any_element()
 }
 
 impl AutomationsSection {
@@ -285,7 +292,7 @@ impl AutomationsSection {
 
 /// An automation's state chip, how often it fires and how long a run may
 /// take.
-fn facts(automation: &AutomationView, cx: &gpui::App) -> AnyElement {
+fn facts(automation: &AutomationView, cx: &App) -> AnyElement {
     h_flex()
         .flex_wrap()
         .items_center()
@@ -312,7 +319,7 @@ const fn tone(state: AutomationState) -> Tone {
 
 /// When the next run is due and how the latest ended, each on a line of
 /// its own; the line of a run that never was says so.
-fn runs(automation: &AutomationView, now: i64, cx: &gpui::App) -> Vec<AnyElement> {
+fn runs(automation: &AutomationView, now: i64, cx: &App) -> Vec<AnyElement> {
     let next = automation
         .next_due_at
         .map(|due| note(words::next_due(&compact_span(due - now)), cx).into_any_element());

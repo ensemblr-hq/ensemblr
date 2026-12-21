@@ -79,7 +79,7 @@ The Board's Backlog lists open GitLab issues that nobody is assigned to, the sam
 
 ## Copy sign-in
 
-To give another Environment your GitLab sign-in, open **Copy sign-in** in the Environment's menu and choose GitLab. Type the host (gitlab.com unless your projects are on another one). Ensemblr reads the token from `glab` into memory, sends it over the encrypted Fleet connection and has the other Environment run `glab auth login --hostname <host> --stdin`. It never writes the token to disk or to a log.
+To give another Environment your GitLab sign-in, open **Copy sign-in** in the Environment's menu and choose the row with the GitLab mark. The row reads **GitLab**, not the account name, because the copy sends the account `glab` is using at that moment. A self-managed host shows beside it. Type the host (gitlab.com unless your projects are on another one). Ensemblr reads the token from `glab` into memory, sends it over the encrypted Fleet connection and has the other Environment run `glab auth login --hostname <host> --stdin`. It never writes the token to disk or to a log.
 
 Two cases:
 

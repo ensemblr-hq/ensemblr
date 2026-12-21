@@ -32,7 +32,7 @@ integrations-kaneo-close-out-skipped = 연결된 Kaneo 이슈를 닫을 수 없�
 integrations-kaneo-project-key-ambiguous = 이 키와 일치하는 Kaneo 프로젝트가 여러 개입니다. Kaneo 프로젝트 ID를 지정하세요.
 integrations-kaneo-sync-paused = 요청 제한으로 Kaneo 동기화가 일시 중지되었습니다. 다음 새로 고침에서 계속됩니다.
 # Same as English.
-integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+integrations-kaneo-account-line = { $user } 계정으로 로그인 · { $state }{ $has-refusal ->
         [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
@@ -44,7 +44,8 @@ integrations-kaneo-copy = 복사
 integrations-kaneo-copy-note = Kaneo 자격 증명은 선택한 환경의 비밀 저장소에 한 번 복사됩니다.
 
 # Same as English.
-integrations-kaneo-account-name = { $user } · { $address }
+integrations-kaneo-account-name = { $name } · { $detail }
+integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = 이 계정을 복사하려면 다른 환경을 추가하세요.

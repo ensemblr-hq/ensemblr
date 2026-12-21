@@ -144,13 +144,12 @@ settings-gitlab-internal = Interno
 settings-open-signed-out = Inicia sesión en gh o glab para ver tus repositorios. Aun así puedes pegar una dirección para clonarlo.
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = Propietario
-# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
-settings-forge-choice = { $forge ->
+settings-forge-mark = { $forge ->
     [github] GitHub
-    [gitlab] GitLab · { $host }
-   *[other] { $host }
-}
+    [gitlab] GitLab
+   *[other] Git
+} · { $host }
 # The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
 settings-quick-start-loading = { $forge ->
     [gitlab] Consultando a GitLab tus grupos…

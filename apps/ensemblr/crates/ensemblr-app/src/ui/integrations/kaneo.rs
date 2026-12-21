@@ -1,8 +1,10 @@
 //! Kaneo accounts and the connect form in Settings and the Setup wizard.
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::Styled as _;
 use gpui::prelude::FluentBuilder as _;
+use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariants as _;
 mod dialog;
 #[cfg(test)]
@@ -57,6 +59,18 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
         .flat_map(|info| &info.kaneo)
         .map(|account| account_row(app, account, cx))
         .collect::<Vec<_>>();
+    if let Some(notice) = app.read(cx).issues().kaneo_notice.clone() {
+        rows.push(
+            gpui::div()
+                .probe("kaneo-notice")
+                .px(gpui::px(ensemblr_ui::space::CARD))
+                .py_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(notice)
+                .into_any_element(),
+        );
+    }
     let action = app.clone();
     rows.push(row(
         words::NAME,
@@ -90,7 +104,7 @@ fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
             account.id
         )))
         .child(row(
-            words::account_name(account),
+            account.label().to_owned(),
             Some(words::account_line(account).into()),
             h_flex()
                 .gap_2()
@@ -108,7 +122,10 @@ fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
 fn copy_button(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> Button {
     let action = app.clone();
     let id = account.id;
-    let label = words::account_name(account);
+    let label = app.read(cx).issues().info.as_ref().map_or_else(
+        || account.label().to_owned(),
+        |info| words::account_name(account, &info.kaneo),
+    );
     let expires_at = account.expires_at;
     Button::new(SharedString::from(format!("kaneo-copy-{id}")))
         .ghost()

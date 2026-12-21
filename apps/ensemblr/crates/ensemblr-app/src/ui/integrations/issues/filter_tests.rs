@@ -12,11 +12,8 @@ use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::ui::snapshots::issues_view::fixture;
 
-/// The first account's segment of the account filter.
-const FIRST_SEGMENT: &str = "segment-issues-account-filter-1";
-
-/// The second account's segment of the account filter.
-const SECOND_SEGMENT: &str = "segment-issues-account-filter-2";
+/// The organization filter's button.
+const ACCOUNT_FILTER: &str = "issues-account-filter";
 
 /// The scene's two accounts, both connected, the list closed so it shows
 /// at any window size, and `editing` as asked.
@@ -107,53 +104,62 @@ fn the_account_filter_is_hidden_with_one_account(cx: &mut TestAppContext) {
         info.linear.truncate(1);
     }
     let (_app, _layout, cx) = open(cx, one, None);
-    assert!(!shows(cx, FIRST_SEGMENT));
-    assert!(!shows(cx, SECOND_SEGMENT));
+    assert!(!shows(cx, ACCOUNT_FILTER));
     assert!(!shows(cx, "issues-filter-0"), "its slot draws nothing");
 }
 
 #[gpui::test]
-fn the_account_filter_shows_with_two_accounts(cx: &mut TestAppContext) {
+fn the_account_filter_is_one_menu_button_with_two_accounts(cx: &mut TestAppContext) {
     let (two, _, _) = model(false, false, |_, _| {});
     let (_app, _layout, cx) = open(cx, two, None);
     assert!(shows(cx, "issues-filter-0"));
-    assert!(shows(cx, FIRST_SEGMENT));
-    assert!(shows(cx, SECOND_SEGMENT));
+    assert!(shows(cx, ACCOUNT_FILTER));
+    assert!(!shows(cx, "segment-issues-account-filter-1"));
+}
+
+#[test]
+fn every_account_option_carries_its_trackers_mark() {
+    use ensemblr_core::integrations::{KaneoAccountId, LinearAccountId};
+    let linear = IssueAccountId::Linear(LinearAccountId::from_uuid(uuid::Uuid::from_u128(1)));
+    let kaneo = IssueAccountId::Kaneo(KaneoAccountId::default());
+    assert_eq!(super::tracker_mark(None), None);
+    assert_eq!(
+        super::tracker_mark(Some(linear)).map(|(icon, name)| (icon, name.get())),
+        Some(("icons/linear.svg", "Linear"))
+    );
+    assert_eq!(
+        super::tracker_mark(Some(kaneo)).map(|(icon, name)| (icon, name.get())),
+        Some(("icons/kaneo.svg", "Kaneo"))
+    );
 }
 
 #[gpui::test]
-fn picking_an_account_narrows_the_list_to_its_rows(cx: &mut TestAppContext) {
-    let (two, first, second) = model(false, false, |_, _| {});
-    let (app, _layout, cx) = open(cx, two, None);
-    let every = listed(&app, cx);
-    assert!(every.len() > 8, "every account's issues by default");
-
-    click(cx, SECOND_SEGMENT);
-    let narrowed = listed(&app, cx);
-    assert!(!narrowed.is_empty() && narrowed.len() < every.len());
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.issues().filter.account, Some(second));
-        assert!(
-            app.issues()
-                .shown()
-                .iter()
-                .all(|row| row.account == Some(second))
-        );
-    });
-
-    click(cx, "segment-issues-account-filter-0");
-    assert_eq!(listed(&app, cx), every, "All brings every account back");
-    app.read_with(cx, |app, _| {
-        assert_ne!(app.issues().filter.account, Some(first));
-    });
+fn a_very_long_account_name_leaves_the_filter_beside_it_in_place(cx: &mut TestAppContext) {
+    let (mut two, first, _) = model(false, false, |_, _| {});
+    if let Some(info) = two.info.as_mut() {
+        info.linear[0].organization_name = "An Organization With A Very Long Name".repeat(4);
+    }
+    two.filter.account = Some(first);
+    let (_app, _layout, cx) = open(cx, two, None);
+    assert!(shows(cx, ACCOUNT_FILTER));
+    let width = cx
+        .debug_bounds(ACCOUNT_FILTER)
+        .map(|bounds| bounds.size.width.as_f32())
+        .expect("the filter is on screen");
+    assert!(width <= 240., "{width}");
 }
 
 #[gpui::test]
-fn the_chosen_account_is_kept_when_the_view_is_left_and_made_again(cx: &mut TestAppContext) {
+fn a_picked_account_narrows_the_list_and_is_kept(cx: &mut TestAppContext) {
     let (two, _, second) = model(false, false, |_, _| {});
     let (app, layout, window) = open(cx, two.clone(), None);
-    click(window, SECOND_SEGMENT);
+    let every = listed(&app, window);
+    click(window, ACCOUNT_FILTER);
+    assert!(shows(window, ACCOUNT_FILTER));
+    window.simulate_keystrokes("down down down enter");
+    window.run_until_parked();
     let narrowed = listed(&app, window);
+    assert!(!narrowed.is_empty() && narrowed.len() < every.len());
     layout.read_with(window, |layout, _| {
         assert_eq!(layout.saved().issues.filter.account, Some(second));
     });
@@ -298,9 +304,32 @@ fn the_properties_row_goes_when_no_picker_is_left(cx: &mut TestAppContext) {
 fn kaneo_account_narrows_the_issue_list(cx: &mut TestAppContext) {
     let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
     let (app, _layout, cx) = open(cx, model, None);
-    click(cx, SECOND_SEGMENT);
+    click(cx, ACCOUNT_FILTER);
+    cx.simulate_keystrokes("down down down enter");
+    cx.run_until_parked();
     assert_eq!(listed(&app, cx), vec!["APP-30"]);
     assert!(!app.read_with(cx, |app, _| {
         app.issues().offers_in_view(|caps| caps.label_filter)
     }));
+}
+
+#[gpui::test]
+fn the_chosen_account_row_keeps_its_trackers_mark(cx: &mut TestAppContext) {
+    let (two, first, _) = model(false, false, |_, _| {});
+    let (app, _layout, window) = open(cx, two, None);
+    app.update(window, |app, cx| app.set_issues_account(Some(first), cx));
+    ensemblr_ui::probe::clear();
+    click(window, ACCOUNT_FILTER);
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    for row in [
+        "issues-account-filter-mark-1",
+        "issues-account-filter-mark-2",
+    ] {
+        assert!(
+            ensemblr_ui::probe::bounds(row).is_some(),
+            "{row} draws no mark"
+        );
+    }
 }

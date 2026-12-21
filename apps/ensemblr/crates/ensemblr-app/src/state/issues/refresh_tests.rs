@@ -1082,6 +1082,7 @@ fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
         let info = app.issues.info.as_mut().unwrap();
         info.linear.clear();
         info.kaneo = vec![ensemblr_client::integrations::KaneoAccountInfo {
+            instance_name: None,
             id,
             address: "https://kaneo.example".into(),
             api_address: "https://kaneo.example/api".into(),
@@ -1109,10 +1110,7 @@ fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
         let metadata = &app.issues.metadata[&id.into()];
         assert_eq!(metadata.users[0].name, "Fresh member");
         assert_eq!(metadata.containers[0].name, "Empty project");
-        assert_eq!(
-            app.issues.account_options()[1].1,
-            "User · https://kaneo.example"
-        );
+        assert_eq!(app.issues.account_options()[1].1, "kaneo.example");
     });
 }
 
@@ -1126,6 +1124,7 @@ fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
     harness.app.update(cx, |app, cx| {
         app.issues.info.as_mut().unwrap().kaneo.push(
             ensemblr_client::integrations::KaneoAccountInfo {
+                instance_name: None,
                 id,
                 address: "https://kaneo.example".into(),
                 api_address: "https://kaneo.example/api".into(),
@@ -1159,4 +1158,97 @@ fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
             std::path::PathBuf::from("/cached-kaneo.png")
         );
     });
+}
+
+/// Returns the list answer whose account failed for `problem` yet still
+/// answered `rows`.
+fn list_with_failed_account(problem: TrackerProblem, rows: &[TrackerIssue]) -> Value {
+    let mut answer = list_without_account(problem);
+    answer["ok"]["issues"] = json!(rows);
+    answer
+}
+
+/// Pushes a cache change after `harness` read its list, quietly or not as
+/// `quiet` says, and checks in `cx` that the row is still listed.
+fn a_cache_push_keeps_the_row(harness: &Harness, quiet: bool, cx: &mut TestAppContext) {
+    harness.app.update(cx, |app, cx| {
+        app.issues.set_list(Vec::new(), Vec::new());
+        app.show(View::Issues, cx);
+        if quiet {
+            app.refresh_issues_quietly(cx);
+        } else {
+            app.refresh_issues(cx);
+        }
+    });
+    wait_until(cx, |cx| {
+        harness.app.read_with(cx, |app, _| {
+            !app.issues.narrowed.is_empty() && !app.issues.refreshing && !app.issues.quiet_remote
+        })
+    });
+    let before = harness.asked("linear_issues_cached").len();
+    harness
+        .app
+        .update(cx, |app, cx| app.linear_cache_changed(&[], cx));
+    harness.wait_for("linear_issues_cached", before + 1, cx);
+    cx.run_until_parked();
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.issues.issues.len(),
+            1,
+            "the paced account keeps its row"
+        );
+    });
+}
+
+/// A pause reached before the first row hides nothing a later cache read
+/// brings; `cx` is the test app.
+#[gpui::test]
+fn a_carried_pause_never_hides_the_rows_a_cache_push_brings(cx: &mut TestAppContext) {
+    let row = issue("New", "2026-11-07T10:00:00Z");
+    for problem in [
+        TrackerProblem::SyncPaused,
+        TrackerProblem::RateLimited { reset_at_ms: None },
+    ] {
+        let paused = list_with_failed_account(problem, &[]);
+        let harness = harness_answering(
+            cx,
+            (paused, list(std::slice::from_ref(&row))),
+            refusal(),
+            opened(),
+        );
+        harness.app.update(cx, |app, cx| {
+            app.issues.set_list(Vec::new(), Vec::new());
+            app.show(View::Issues, cx);
+            app.refresh_issues(cx);
+        });
+        wait_until(cx, |cx| {
+            harness.app.read_with(cx, |app, _| {
+                !app.issues.narrowed.is_empty() && !app.issues.refreshing
+            })
+        });
+        harness
+            .app
+            .update(cx, |app, cx| app.linear_cache_changed(&[], cx));
+        wait_until(cx, |cx| {
+            harness
+                .app
+                .read_with(cx, |app, _| app.issues.issues.len() == 1)
+        });
+    }
+}
+
+#[gpui::test]
+fn a_cache_push_keeps_the_rows_a_pacing_failure_came_with(cx: &mut TestAppContext) {
+    let row = issue("Shown", "2026-11-07T10:00:00Z");
+    for quiet in [false, true] {
+        let answer =
+            list_with_failed_account(TrackerProblem::SyncPaused, std::slice::from_ref(&row));
+        let harness = harness_answering(
+            cx,
+            (answer, list(std::slice::from_ref(&row))),
+            refusal(),
+            opened(),
+        );
+        a_cache_push_keeps_the_row(&harness, quiet, cx);
+    }
 }

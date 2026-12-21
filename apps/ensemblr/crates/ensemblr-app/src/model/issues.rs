@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, IssueScope, KeyringState,
-    TrackerAccountState, TrackerFilter,
+    TrackerAccountState, TrackerFilter, TrackerProblem,
 };
 use ensemblr_core::integrations::{
     ContainerId, IssueAccountId, IssueCapabilities, IssueState, Person, TrackerIssue, TrackerKey,
@@ -268,8 +268,12 @@ pub(crate) struct IssuesModel {
     pub(crate) draft: u64,
     /// The last request's user-facing failure.
     pub(crate) failure: Option<String>,
-    /// The latest non-fatal integration notice.
+    /// Why signing Linear in or out last failed, shown under Linear.
+    pub(crate) linear_failure: Option<String>,
+    /// The latest non-fatal integration notice that isn't Kaneo's.
     pub(crate) notice: Option<String>,
+    /// The latest non-fatal Kaneo notice.
+    pub(crate) kaneo_notice: Option<String>,
     /// The issues, by account and identifier, whose Workspace the daemon is
     /// making or opening for the New Workspace button.
     pub(crate) opening: BTreeSet<(IssueAccountId, String)>,
@@ -277,6 +281,14 @@ pub(crate) struct IssuesModel {
     /// subscription.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) linked_fixture: Option<LinkedIssue>,
+}
+
+/// Whether `problem` only paces the reads, so rows that came with it stand.
+pub(crate) fn pacing(problem: &TrackerProblem) -> bool {
+    matches!(
+        problem,
+        TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
+    )
 }
 
 impl IssuesModel {
@@ -345,6 +357,9 @@ impl IssuesModel {
     ///
     /// * `info` - The accounts and keyring state, as the integrations feed says.
     pub(crate) fn set_info(&mut self, info: IntegrationsInfo) {
+        if let Some(held) = self.info.take() {
+            self.drop_stale_notices(&held, &info);
+        }
         self.info = Some(info);
         let issues = std::mem::take(&mut self.issues);
         self.issues = issues
@@ -382,6 +397,49 @@ impl IssuesModel {
             self.open = None;
             self.editing = false;
             self.loading = false;
+        }
+    }
+
+    /// Forgets a tracker's notice once its accounts have moved past it.
+    ///
+    /// An account that newly connects ends its tracker's notice and Linear's
+    /// sign-in failure, and a Kaneo
+    /// account that goes ends Kaneo's. Losing health keeps it, since that is
+    /// what the notice explains, and a removed Linear account keeps Linear's,
+    /// since the sign-out's own notice arrives with the removal.
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - The accounts before the push.
+    /// * `next` - The accounts the push says.
+    fn drop_stale_notices(&mut self, held: &IntegrationsInfo, next: &IntegrationsInfo) {
+        use ensemblr_client::integrations::{KaneoAccountState, TrackerAccountState};
+        let linear = |info: &IntegrationsInfo| -> Vec<_> {
+            info.linear
+                .iter()
+                .filter(|account| account.state == TrackerAccountState::Connected)
+                .map(|account| account.id)
+                .collect()
+        };
+        let kaneo = |info: &IntegrationsInfo| -> Vec<_> {
+            info.kaneo
+                .iter()
+                .filter(|account| account.state == KaneoAccountState::Connected)
+                .map(|account| account.id)
+                .collect()
+        };
+        let before = linear(held);
+        if linear(next).iter().any(|id| !before.contains(id)) {
+            self.notice = None;
+            self.linear_failure = None;
+        }
+        let before = kaneo(held);
+        let gone = held
+            .kaneo
+            .iter()
+            .any(|account| next.kaneo.iter().all(|kept| kept.id != account.id));
+        if gone || kaneo(next).iter().any(|id| !before.contains(id)) {
+            self.kaneo_notice = None;
         }
     }
 

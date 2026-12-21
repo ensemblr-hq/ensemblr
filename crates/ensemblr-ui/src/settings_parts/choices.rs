@@ -45,6 +45,23 @@ pub struct Choice {
     pub enabled: bool,
 }
 
+/// A choice led by a mark: an icon that says what its name doesn't.
+#[expect(missing_debug_implementations, reason = "its mark is an element")]
+pub struct Marked {
+    /// The choice, its label the name drawn after the mark.
+    pub choice: Choice,
+    /// What is drawn before the name.
+    pub mark: AnyElement,
+    /// What the radio is called to a screen reader, the mark's word included.
+    pub spoken: SharedString,
+}
+
+/// One radio's content: a choice, and its mark with its spoken name.
+struct Entry {
+    choice: Choice,
+    mark: Option<(AnyElement, SharedString)>,
+}
+
 /// What a choice does when picked: it gets the choice's index.
 /// What a picker runs with the index of the item picked.
 pub type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -87,7 +104,6 @@ pub struct Radios<'a> {
     pub locked: bool,
 }
 
-/// `choices` as radios in a group's box, a hairline between each two.
 /// An unpicked radio's ring at the control edge's 3:1 (WCAG 1.4.11), drawn
 /// over gpui-component's, which takes the text fields' faint border. It
 /// sits where that indicator does: 1 rem, an eighth of it down.
@@ -103,12 +119,137 @@ fn edge(cx: &App) -> impl IntoElement {
         .border_color(crate::theme::control_edge(cx))
 }
 
+/// `choices` as radios in a group's box, a hairline between each two.
 /// `choose` runs with the index the user picks: a click, or Space or Enter
 /// on the focused radio.
+///
+/// `list` names the radios and holds their focus and state, `choices` are
+/// drawn in order, and `window` and `cx` draw them. Returns the group.
 pub fn radios(
     list: Radios<'_>,
     choices: Vec<Choice>,
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let entries = choices
+        .into_iter()
+        .map(|choice| Entry { choice, mark: None })
+        .collect();
+    listed(list, entries, Rc::new(choose), window, cx)
+}
+
+/// [`radios`] with a mark before each name.
+///
+/// `list`, `choose`, `window` and `cx` are [`radios`]'s, and `choices` are
+/// drawn in order. Returns the group.
+pub fn marked_radios(
+    list: Radios<'_>,
+    choices: Vec<Marked>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let entries = choices
+        .into_iter()
+        .map(|marked| Entry {
+            choice: marked.choice,
+            mark: Some((marked.mark, marked.spoken)),
+        })
+        .collect();
+    listed(list, entries, Rc::new(choose), window, cx)
+}
+
+/// `radio` named by `entry`: its label alone, or its mark and label in one
+/// line, muted when not `readable`. `cx` reads the theme.
+fn named(radio: Radio, entry: Entry, readable: bool, cx: &App) -> Radio {
+    let Entry { choice, mark } = entry;
+    let radio = match mark {
+        None => radio.label(choice.label),
+        Some((mark, spoken)) => radio.accessibility_label(spoken).child(
+            h_flex()
+                .gap(px(crate::space::INLINE))
+                .when(!readable, |line| {
+                    line.text_color(cx.theme().muted_foreground)
+                })
+                .child(mark)
+                .child(choice.label),
+        ),
+    };
+    radio.when(!choice.detail.is_empty(), |radio| {
+        radio.child(note(choice.detail, cx))
+    })
+}
+
+/// Where one radio stands in its list.
+struct Spot {
+    /// The list's id.
+    id: &'static str,
+    /// The radio's place in the list.
+    index: usize,
+    /// It is the choice made.
+    checked: bool,
+    /// It takes a click.
+    enabled: bool,
+    /// Drawn at full strength: enabled, or the chosen value of a locked list,
+    /// which keeps reading while the other choices dim.
+    readable: bool,
+    /// The place the focus ring is on, when the list has the keyboard.
+    ringed: Option<usize>,
+}
+
+/// One row of a list: `entry` as the radio at `spot`, running `choose` on a
+/// click. `window` and `cx` draw it.
+///
+/// The ring of `focus` follows a click, so Enter after it means this choice
+/// and not one the arrows left the ring on.
+fn radio_row(
+    spot: &Spot,
+    entry: Entry,
+    focus: &RadioFocus,
+    choose: Choose,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let index = spot.index;
+    let clicked = Rc::clone(&focus.ring);
+    let radio = named(
+        Radio::new(ElementId::from((spot.id, index))),
+        entry,
+        spot.readable,
+        cx,
+    );
+    let radio = radio
+        .checked(spot.checked)
+        .disabled(!spot.readable)
+        .tab_stop(false)
+        .when(spot.ringed == Some(index), |radio| {
+            radio.focus_ring_style(window, cx)
+        })
+        .when(spot.enabled, |radio| {
+            radio.on_click(move |_, window, cx| {
+                clicked.set(Some(index));
+                choose(index, window, cx);
+            })
+        });
+    div()
+        .px(px(crate::space::CARD))
+        .py_3()
+        .child(
+            div()
+                .relative()
+                .child(radio)
+                .when(!spot.checked, |cell| cell.child(edge(cx))),
+        )
+        .into_any_element()
+}
+
+/// The group `radios` and `marked_radios` draw: `entries` as the radios of
+/// `list`, each running `choose` with its index. `window` and `cx` draw them.
+fn listed(
+    list: Radios<'_>,
+    entries: Vec<Entry>,
+    choose: Choose,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -118,52 +259,26 @@ pub fn radios(
         chosen,
         locked,
     } = list;
-    let choose: Choose = Rc::new(choose);
-    let enabled: Vec<bool> = choices
+    let enabled: Vec<bool> = entries
         .iter()
-        .map(|choice| choice.enabled && !locked)
+        .map(|entry| entry.choice.enabled && !locked)
         .collect();
     let ringed = ringed(focus, &enabled, chosen, window);
-    let rows = choices
+    let rows = entries
         .into_iter()
         .enumerate()
-        .map(|(index, choice)| {
-            let choose = choose.clone();
-            let clicked = Rc::clone(&focus.ring);
+        .map(|(index, entry)| {
             let checked = chosen == Some(index);
             let enabled = enabled.get(index).copied().unwrap_or(false);
-            // A locked list keeps its chosen value at full strength, so it
-            // reads; only the other choices dim. It takes no click.
-            let readable = enabled || (locked && checked);
-            let radio = Radio::new(ElementId::from((id, index)))
-                .label(choice.label)
-                .when(!choice.detail.is_empty(), |radio| {
-                    radio.child(note(choice.detail, cx))
-                })
-                .checked(checked)
-                .disabled(!readable)
-                .tab_stop(false)
-                .when(ringed == Some(index), |radio| {
-                    radio.focus_ring_style(window, cx)
-                })
-                // The ring follows a click, so Enter after it means this
-                // choice and not one the arrows left the ring on.
-                .when(enabled, |radio| {
-                    radio.on_click(move |_, window, cx| {
-                        clicked.set(Some(index));
-                        choose(index, window, cx);
-                    })
-                });
-            div()
-                .px(px(crate::space::CARD))
-                .py_3()
-                .child(
-                    div()
-                        .relative()
-                        .child(radio)
-                        .when(!checked, |cell| cell.child(edge(cx))),
-                )
-                .into_any_element()
+            let spot = Spot {
+                id,
+                index,
+                checked,
+                enabled,
+                readable: enabled || (locked && checked),
+                ringed,
+            };
+            radio_row(&spot, entry, focus, choose.clone(), window, cx)
         })
         .collect();
     keyed(id, focus, enabled, chosen, choose)

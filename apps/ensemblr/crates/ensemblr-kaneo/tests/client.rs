@@ -20,7 +20,7 @@ async fn rest_credentials_spec_and_rate_limit() {
             .await
             .unwrap();
         assert_eq!(a.data["id"], "u");
-        assert!(a.remaining.is_some());
+        assert!(a.quota.remaining.is_some());
     }
     let c = Credential::ApiKey(Token::new("secret-value".into()));
     let a = client::get::<Value>(&fake.endpoints, &c, "/openapi", None)

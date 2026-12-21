@@ -158,12 +158,6 @@ chat-composer-issue-closed-tag = { $forge ->
     [gitlab] Закрытая задача GitLab
    *[other] Закрытая задача
 }
-# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
-chat-composer-issue-tag = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] Задача
-}
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
 chat-composer-linear = Linear

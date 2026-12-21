@@ -49,15 +49,44 @@ pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body"
 /// The localized address invalid text.
 pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid");
 
-/// Names the signed-in person and instance in `account`; returns a localized label.
-pub(crate) fn account_name(account: &KaneoAccountInfo) -> String {
-    tr_with(
-        "integrations-kaneo-account-name",
-        &[
-            ("user", account.user.name.as_str().into()),
-            ("address", account.address.as_str().into()),
-        ],
-    )
+/// Names `account` in a list of accounts: its instance, and what tells it
+/// apart from the others of `all`.
+///
+/// Another account at the same address adds the person, whatever it is called;
+/// an instance of the same name at another address adds the host and port. An
+/// account with both adds both. Returns the localized name.
+pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo]) -> String {
+    let others = || all.iter().filter(|other| other.id != account.id);
+    let person = others()
+        .any(|other| other.address == account.address)
+        .then(|| account.user.name.clone());
+    let host = others()
+        .any(|other| other.address != account.address && other.label() == account.label())
+        .then(|| authority(&account.address));
+    let name = ("name", account.label().into());
+    match (host, person) {
+        (Some(host), Some(person)) => tr_with(
+            "integrations-kaneo-account-name-both",
+            &[name, ("authority", host.into()), ("person", person.into())],
+        ),
+        (Some(detail), None) | (None, Some(detail)) => tr_with(
+            "integrations-kaneo-account-name",
+            &[name, ("detail", detail.into())],
+        ),
+        (None, None) => account.label().to_owned(),
+    }
+}
+
+/// The host and, when it isn't the scheme's own, the port of `address`; the
+/// whole address when it has no host.
+fn authority(address: &str) -> String {
+    let parsed = url::Url::parse(address).ok();
+    let host = parsed.as_ref().and_then(url::Url::host_str);
+    match (host, parsed.as_ref().and_then(url::Url::port)) {
+        (Some(host), Some(port)) => format!("{host}:{port}"),
+        (Some(host), None) => host.to_owned(),
+        _ => address.to_owned(),
+    }
 }
 
 /// Names the Kaneo `account` for the Copy dialog; returns a localized label.
@@ -89,7 +118,8 @@ pub(crate) fn expiry(expires_at: Option<i64>) -> Option<String> {
     })
 }
 
-/// Formats `account` addresses, health and optional expiry; returns its row subtitle.
+/// Formats who is signed in to `account`, its health and optional expiry; returns
+/// its row subtitle.
 pub(crate) fn account_line(account: &KaneoAccountInfo) -> String {
     let refusal =
         if let ensemblr_client::integrations::KaneoAccountState::SpecRefused { missing, floor } =
@@ -110,7 +140,7 @@ pub(crate) fn account_line(account: &KaneoAccountInfo) -> String {
                 "state",
                 crate::ui::integrations::kaneo::state(account).into(),
             ),
-            ("api", account.api_address.as_str().into()),
+            ("user", account.user.name.as_str().into()),
             ("expiry", expiry.as_str().into()),
             ("refusal", refusal.as_str().into()),
             (
@@ -174,24 +204,65 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verifies the row says who is signed in and the state, with no address.
+    #[test]
+    fn the_account_line_says_who_and_never_where() {
+        let account: KaneoAccountInfo = serde_json::from_value(serde_json::json!({
+            "address": "https://kaneo.example.test",
+            "api_address": "https://kaneo.example.test/api",
+            "user": {"id": "u", "name": "Ada"},
+            "state": {"state": "connected"},
+        }))
+        .expect("a readable account");
+        assert_eq!(account_line(&account), "Signed in as Ada · Connected");
+    }
+    /// Returns `user`'s account at the instance of `host`, called `label`.
+    fn at(host: &str, user: &str, label: &str) -> KaneoAccountInfo {
+        serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::new_v4(),
+            "address": format!("https://{host}"),
+            "api_address": format!("https://{host}/api"),
+            "user": {"id": user, "name": user},
+            "instance_name": label,
+            "state": {"state": "connected"},
+        }))
+        .expect("a readable account")
+    }
+    /// Verifies a shared address and a shared name are told apart independently.
+    #[test]
+    fn accounts_sharing_an_address_and_a_name_all_read_differently() {
+        let all = [
+            at("a.example", "Ada", "Team"),
+            at("b.example", "Ada", "Team"),
+            at("a.example", "Grace", "a.example"),
+            at("b.example", "Grace", "b.example"),
+        ];
+        let names: Vec<_> = all.iter().map(|one| account_name(one, &all)).collect();
+        assert_eq!(
+            names,
+            [
+                "Team · a.example · Ada",
+                "Team · b.example · Ada",
+                "a.example · Grace",
+                "b.example · Grace",
+            ]
+        );
+    }
     /// Verifies optional row fields retain spaces around their separator.
     #[test]
     fn optional_row_fields_have_spaced_separators() {
         let line = tr_with(
             "integrations-kaneo-account-line",
             &[
+                ("user", "Ada".into()),
                 ("state", "Connected".into()),
-                ("api", "https://example.test/api".into()),
                 ("expiry", "Expires".into()),
                 ("refusal", "Refused".into()),
                 ("has-expiry", "yes".into()),
                 ("has-refusal", "yes".into()),
             ],
         );
-        assert_eq!(
-            line,
-            "Connected · API: https://example.test/api · Refused · Expires"
-        );
+        assert_eq!(line, "Signed in as Ada · Connected · Refused · Expires");
     }
     /// Verifies expiry renders a date without an RFC3339 timestamp.
     #[test]

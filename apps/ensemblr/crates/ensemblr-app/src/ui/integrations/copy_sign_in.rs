@@ -6,29 +6,35 @@
 
 use std::rc::Rc;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{self, RadioFocus, Radios};
 use ensemblr_ui::settings_parts::{alert, note};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
 };
 
+use crate::model::trackers::SourceFacet;
 use crate::state::app::AppState;
 use crate::state::environments::Slot;
 use crate::state::environments::copy::{self, DEFAULT_GITLAB_HOST, What, host_of};
 use crate::state::environments::list::Choice;
 use crate::strings::copy as words;
+use crate::strings::integrations::trackers::source;
 use crate::ui::environments::targets::{self, Route};
+use crate::ui::forge_mark::{forge_tag, self_managed_host};
 use crate::ui::settings::header::{self, Editing};
 
 /// Opens the dialog for the Environment Settings names, or this computer's.
@@ -81,6 +87,91 @@ fn select_sign_ins(available: Vec<What>, preferred: Option<&What>) -> Vec<What> 
     }
 }
 
+/// GitHub's own host.
+const GITHUB_HOST: &str = "github.com";
+
+/// What a row reads.
+struct RowText {
+    /// The name on the radio: the forge, the tracker or the account.
+    name: String,
+    /// The forge and host a `gh` or `glab` row signs in to.
+    host: Option<(Forge, String)>,
+    /// The host written beside the name, when the forge is self-managed.
+    beside: Option<String>,
+}
+
+/// The forge and host `what` signs in to, `typed` being the GitLab host
+/// field's text, which means gitlab.com while it names none; `None` for a
+/// sign-in that isn't a forge's.
+fn forge_host(what: &What, typed: &str) -> Option<(Forge, String)> {
+    match what {
+        What::Gh => Some((Forge::Github, GITHUB_HOST.to_owned())),
+        What::Glab { .. } => Some((
+            Forge::Gitlab,
+            host_of(typed).unwrap_or_else(|| DEFAULT_GITLAB_HOST.to_owned()),
+        )),
+        What::Linear | What::Kaneo { .. } | What::Infisical { .. } => None,
+    }
+}
+
+/// The brand name of `forge`, from the catalogue.
+fn forge_name(forge: Forge) -> &'static str {
+    source(match forge {
+        Forge::Github => SourceFacet::Github,
+        Forge::Gitlab => SourceFacet::Gitlab,
+    })
+}
+
+/// What `what`'s row reads, from the GitLab host field's `typed` text. A forge
+/// row names no login: the CLI's active account, which the copy sends, can have
+/// changed since anything here was read.
+fn row_of(what: &What, typed: &str) -> RowText {
+    let host = forge_host(what, typed);
+    let name = match (&host, what) {
+        (Some((forge, _)), _) => forge_name(*forge).to_owned(),
+        (None, What::Kaneo { label, .. } | What::Infisical { label, .. }) => label.clone(),
+        (None, _) => SignInView::what_name(what),
+    };
+    let beside = host
+        .as_ref()
+        .and_then(|(forge, host)| self_managed_host(Some(*forge), host))
+        .map(str::to_owned);
+    RowText { name, host, beside }
+}
+
+/// The mark of `what`'s provider, its tooltip naming it, a forge's also the
+/// host of `host`, the one its row signs in to. `index` keeps the ids apart and
+/// `cx` reads the theme.
+fn what_mark(index: usize, what: &What, host: Option<&(Forge, String)>, cx: &App) -> AnyElement {
+    let id = ("copy-sign-in-mark", index);
+    let ink = cx.theme().muted_foreground;
+    let tracker = |path: &'static str, name: &'static str| {
+        div()
+            .id(id)
+            .flex_none()
+            .child(Icon::default().path(path).small().text_color(ink))
+            .tip(name)
+            .into_any_element()
+    };
+    let signs_in_to = host.map(|(_, host)| host.as_str());
+    let forge = |forge, host| forge_tag(id, Some(forge), host, cx).into_any_element();
+    let mark = match what {
+        What::Gh => forge(Forge::Github, signs_in_to.unwrap_or(GITHUB_HOST)),
+        What::Glab { host } => forge(Forge::Gitlab, signs_in_to.unwrap_or(host)),
+        What::Linear => tracker("icons/linear.svg", words::LINEAR),
+        What::Kaneo { .. } => tracker(
+            "icons/kaneo.svg",
+            crate::strings::integrations::kaneo::NAME.get(),
+        ),
+        What::Infisical { .. } => tracker("icons/infisical.svg", words::INFISICAL),
+    };
+    div()
+        .flex_none()
+        .debug_selector(|| format!("copy-sign-in-mark-{index}"))
+        .child(mark)
+        .into_any_element()
+}
+
 /// What the dialog holds.
 pub(crate) struct SignInView {
     route: Route,
@@ -95,6 +186,8 @@ pub(crate) struct SignInView {
     to_focus: RadioFocus,
     /// The GitLab host field, which shows while the GitLab row is chosen.
     host: Entity<InputState>,
+    /// Redraws the GitLab row's host as it is typed.
+    _typed: Subscription,
 }
 
 impl SignInView {
@@ -120,9 +213,11 @@ impl SignInView {
     /// starts as gitlab.com.
     pub(crate) fn new(route: Route, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let host = cx.new(|cx| InputState::new(window, cx).default_value(DEFAULT_GITLAB_HOST));
+        let typed = cx.subscribe(&host, |_, _, _: &InputEvent, cx| cx.notify());
         let view = Self {
             route,
             host,
+            _typed: typed,
             what: vec![
                 What::Gh,
                 What::Glab {
@@ -196,7 +291,8 @@ impl SignInView {
         .detach();
     }
 
-    /// Shows what a Linear or `gh` copy would say, for fixtures.
+    /// Shows `what` with `chosen` picked, for fixtures: `file_store` is the
+    /// target's, and `cx` redraws.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn fixture(
         &mut self,
@@ -212,6 +308,16 @@ impl SignInView {
         cx.notify();
     }
 
+    /// Fills the GitLab host field with `host`, in `window` and `cx`, for
+    /// fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn type_host(&self, host: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let host = host.to_owned();
+        self.host
+            .update(cx, |field, cx| field.set_value(host, window, cx));
+        cx.notify();
+    }
+
     fn target(&self) -> Option<&Choice> {
         self.route
             .targets
@@ -223,7 +329,7 @@ impl SignInView {
     fn what_name(what: &What) -> String {
         match what {
             What::Kaneo { label, .. } => crate::strings::integrations::kaneo::copy_name(label),
-            What::Gh => words::GITHUB.to_string(),
+            What::Gh => forge_name(Forge::Github).to_owned(),
             What::Glab { host } => words::gitlab_named(host),
             What::Linear => words::LINEAR.to_string(),
             What::Infisical { label, .. } => words::infisical(label),
@@ -345,26 +451,48 @@ impl SignInView {
         cx.notify();
     }
 
+    /// The radio for `what`, the `index`th, with `typed` in the GitLab host
+    /// field; `cx` reads the theme.
+    fn what_row(index: usize, what: &What, typed: &str, cx: &App) -> choices::Marked {
+        let row = row_of(what, typed);
+        let detail = match what {
+            What::Kaneo { expires_at, .. } => {
+                crate::strings::integrations::kaneo::expiry(*expires_at).unwrap_or_default()
+            }
+            _ => row.beside.clone().unwrap_or_default(),
+        };
+        choices::Marked {
+            mark: what_mark(index, what, row.host.as_ref(), cx),
+            spoken: Self::spoken(what, &row).into(),
+            choice: choices::Choice {
+                label: row.name.into(),
+                detail: detail.into(),
+                enabled: true,
+            },
+        }
+    }
+
+    /// What a screen reader says for `what`'s `row`: the name and the host
+    /// beside it, a Kaneo or Infisical row's saying what it is.
+    fn spoken(what: &What, row: &RowText) -> String {
+        match (what, &row.beside) {
+            (What::Kaneo { .. } | What::Infisical { .. }, _) => Self::what_name(what),
+            (_, Some(beside)) => [row.name.as_str(), beside].join(" "),
+            (_, None) => row.name.clone(),
+        }
+    }
+
     /// Renders the confirmed sign-ins and expiry details in `window` and `cx`.
     fn what_rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let this = cx.entity().downgrade();
+        let typed = self.host.read(cx).value();
         let rows = self
             .what
             .iter()
-            .map(|what| choices::Choice {
-                label: Self::what_name(what).into(),
-                detail: match what {
-                    What::Kaneo { expires_at, .. } => {
-                        crate::strings::integrations::kaneo::expiry(*expires_at)
-                            .unwrap_or_default()
-                            .into()
-                    }
-                    _ => SharedString::default(),
-                },
-                enabled: true,
-            })
+            .enumerate()
+            .map(|(index, what)| Self::what_row(index, what, &typed, cx))
             .collect();
-        choices::radios(
+        choices::marked_radios(
             Radios {
                 id: "copy-sign-in-what",
                 focus: &self.what_focus,
@@ -511,65 +639,4 @@ impl Render for SignInView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_sign_in_is_named_and_explained_by_what_it_is() {
-        let infisical = What::Infisical {
-            account: ensemblr_core::integrations::InfisicalAccountId::from_uuid(
-                uuid::Uuid::from_u128(1),
-            ),
-            label: "Acme".to_owned(),
-        };
-        assert_eq!(SignInView::what_name(&What::Gh), "GitHub");
-        assert_eq!(SignInView::what_name(&infisical), "Infisical: Acme");
-        assert!(SignInView::notes_of(&What::Linear)[0].contains("Tokens are never copied"));
-        assert!(SignInView::notes_of(&What::Gh)[0].contains("never saved"));
-    }
-
-    #[test]
-    fn gitlab_is_named_by_its_host_and_carries_two_notes_more_than_a_token_note() {
-        let gitlab = What::Glab {
-            host: "git.acme.dev".to_owned(),
-        };
-        assert_eq!(SignInView::what_name(&gitlab), "GitLab (git.acme.dev)");
-        let notes = SignInView::notes_of(&gitlab);
-        assert_eq!(notes.len(), 3);
-        assert!(notes[1].contains("expires within hours"));
-        assert!(notes[2].contains("GITLAB_TOKEN"));
-    }
-
-    /// A vanished preferred account cannot select another credential; returns nothing.
-    #[test]
-    fn kaneo_copy_missing_account_has_no_fallback() {
-        let preferred = What::Kaneo {
-            account: ensemblr_core::integrations::KaneoAccountId::default(),
-            label: "Alex".into(),
-            expires_at: Some(1_801_000_000_000),
-        };
-        assert_eq!(
-            select_sign_ins(vec![What::Gh, What::Linear], Some(&preferred)),
-            vec![]
-        );
-    }
-
-    /// Selection compares stable account ids and retains current expiry; returns nothing.
-    #[test]
-    fn kaneo_copy_uses_current_identity_and_expiry() {
-        let preferred = What::Kaneo {
-            account: ensemblr_core::integrations::KaneoAccountId::default(),
-            label: "Old name".into(),
-            expires_at: None,
-        };
-        let current = What::Kaneo {
-            account: ensemblr_core::integrations::KaneoAccountId::default(),
-            label: "Alex".into(),
-            expires_at: Some(1_801_000_000_000),
-        };
-        assert_eq!(
-            select_sign_ins(vec![What::Gh, current.clone()], Some(&preferred)),
-            vec![current]
-        );
-    }
-}
+mod tests;

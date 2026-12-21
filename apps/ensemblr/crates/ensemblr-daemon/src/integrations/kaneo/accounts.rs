@@ -73,6 +73,24 @@ pub(crate) fn kind(shared: &Shared, id: KaneoAccountId) -> Result<KaneoCredentia
         ))?;
     serde_json::from_str(&encoded).map_err(|_| Failure::Internal)
 }
+/// Rewrites the record of `info`'s account in `shared`, keeping its credential
+/// kind. An account that is gone stays gone: only [`save`] inserts one.
+/// # Errors
+/// Returns Internal if the local transaction fails.
+pub(super) fn update(shared: &Shared, info: &KaneoAccountInfo) -> Result<(), Failure> {
+    let data = serde_json::to_string(info).map_err(|_| Failure::Internal)?;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE kaneo_accounts SET info=?2 WHERE id=?1",
+                params![info.id.to_string(), data],
+            )?;
+            Ok(())
+        })
+        .map_err(|_| Failure::Internal)
+}
 /// Changes `id`'s health in `shared` to `state`.
 /// # Errors
 /// Returns account lookup or storage failures.
@@ -82,11 +100,7 @@ pub(super) fn state(
     state: KaneoAccountState,
 ) -> Result<(), Failure> {
     let row = get(shared, id)?;
-    save(
-        shared,
-        &KaneoAccountInfo { state, ..row },
-        kind(shared, id)?,
-    )
+    update(shared, &KaneoAccountInfo { state, ..row })
 }
 /// Forgets `id` and its cached source in `shared`.
 /// # Errors

@@ -1,8 +1,11 @@
 //! Account contract checks against the real REST mechanism and its loopback fake.
 mod consumers;
 mod delivery;
+mod polish;
+mod reconnect;
 mod regressions;
 mod sign_in;
+mod sign_out;
 use super::*;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts as _, TrackerRegistry};
@@ -59,6 +62,34 @@ async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
     match response {
         Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
         _ => panic!("unexpected response"),
+    }
+}
+/// Connects `fake` on `shared` with a browser session token that expires in an
+/// hour, returning the local identity.
+async fn connect_session(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
+    let response = handle(
+        shared,
+        R::KaneoConnect {
+            address: fake.endpoints.web.clone(),
+            api_address: None,
+            key: SecretValue::new("fake-session".into()),
+            kind: KaneoCredentialKind::Session,
+            expires_at: Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
+        },
+    )
+    .await
+    .unwrap();
+    match response {
+        Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
+        _ => panic!("unexpected response"),
+    }
+}
+/// Returns what an instance that names no limit and no reset says when it has
+/// `remaining` calls left.
+fn left(remaining: u32) -> ensemblr_kaneo::pacing::Quota {
+    ensemblr_kaneo::pacing::Quota {
+        remaining: Some(remaining),
+        ..ensemblr_kaneo::pacing::Quota::default()
     }
 }
 /// Verifies connection identity, cache reads, metadata, comments, edits and terminal close-out via the frozen seam.
@@ -268,6 +299,7 @@ async fn assets_use_kaneo_credentials_only_at_the_instance() {
 #[tokio::test(start_paused = true)]
 async fn paced_sync_resumes_without_losing_cached_rows() {
     let fake = fake().await;
+    fake.without_rate_headers();
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
@@ -278,7 +310,7 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
     call::lane(shared, account)
         .lock()
         .await
-        .observe(tokio::time::Instant::now(), Some(5), None);
+        .observe(tokio::time::Instant::now(), left(5), None);
     let failure = sync::refresh(shared, account, true).await.unwrap_err();
     assert_eq!(
         failure,

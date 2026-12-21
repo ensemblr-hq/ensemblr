@@ -275,6 +275,7 @@ fn a_second_environment_follows_its_own_daemon_and_keeps_its_own_store_apart(
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
             app.environments.others[0].store.workspaces().count() == 2
+                && app.environments.own.store.workspaces().count() == 1
         })
     });
     app.read_with(cx, |app, _| {
