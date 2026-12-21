@@ -109,15 +109,13 @@ async fn until_changed(world: &World, files: u32) {
     .unwrap_or_else(|_| panic!("never {files} changed files"));
 }
 
-/// The base branch can hold a merge before the pull request is read; reading it
-/// then brings the branch's changes back.
-#[tokio::test]
-async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
-    let world = World::new().await;
+/// Commits a file in `world`'s Workspace, merges its branch into `main` with a
+/// merge commit, and waits until the fetched merge leaves no changes.
+async fn merge_unread(world: &World) {
     std::fs::write(world.worktree.join("mine.txt"), "mine\n").unwrap();
     git(&world.worktree, &["add", "mine.txt"]);
     git(&world.worktree, &["commit", "--quiet", "--message", "mine"]);
-    until_changed(&world, 1).await;
+    until_changed(world, 1).await;
     git(&world.worktree, &["push", "--quiet", "origin", "HEAD"]);
     git(&world.seed, &["fetch", "--quiet", "origin"]);
     let branch = format!("origin/{}", world.branch);
@@ -127,7 +125,15 @@ async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
     );
     git(&world.seed, &["push", "--quiet", "origin", "main"]);
     git(&world.worktree, &["fetch", "--quiet", "origin"]);
-    until_changed(&world, 0).await;
+    until_changed(world, 0).await;
+}
+
+/// The base branch can hold a merge before the pull request is read; reading it
+/// then brings the branch's changes back.
+#[tokio::test]
+async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
+    let world = World::new().await;
+    merge_unread(&world).await;
 
     world.pull_request(super::super::fixture::NUMBER, "MERGED");
     super::refresh(&world.shared, world.workspace, false)
@@ -136,6 +142,34 @@ async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
         .unwrap();
 
     until_changed(&world, 1).await;
+}
+
+/// Turning the forge off drops the pull request, and with it the changes it
+/// alone could measure.
+#[tokio::test]
+async fn opting_out_of_the_forge_drops_a_merged_branchs_changes() {
+    let world = World::new().await;
+    let facts = facts::live(&world.shared, world.workspace).unwrap();
+    merge_unread(&world).await;
+    world.pull_request(super::super::fixture::NUMBER, "MERGED");
+    super::refresh(&world.shared, world.workspace, false)
+        .await
+        .unwrap();
+    until_changed(&world, 1).await;
+
+    crate::projects::set_personal(
+        &world.shared,
+        facts.project,
+        ensemblr_core::layers::PersonalSetting::Forge(Some(ForgeSetting::None)),
+    )
+    .unwrap();
+    assert!(
+        super::refresh(&world.shared, world.workspace, false)
+            .await
+            .is_err()
+    );
+
+    until_changed(&world, 0).await;
 }
 
 /// An opt-out hides cached metadata immediately and clears its snapshot on refresh.

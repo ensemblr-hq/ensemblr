@@ -166,6 +166,9 @@ pub(crate) fn path(
 /// with the root's branch as its base, so its changes are what it holds
 /// beyond the root (the merge base's diff).
 ///
+/// The base is the branch's full ref name: a remote-tracking copy of the
+/// root's branch must not stand in for the root's own tip.
+///
 /// # Errors
 ///
 /// [`Failure::WorktreeNotFound`] for a child that isn't live,
@@ -189,8 +192,6 @@ pub(crate) fn git(
         .get(&workspace)
         .map(|entry| entry.workspace.branch.clone())
         .ok_or(Failure::UnknownWorkspace { workspace })?;
-    // The full ref name: a remote-tracking copy of the root's branch must
-    // not stand in for the root's own tip.
     let base = BaseBranch::new(format!("refs/heads/{branch}")).map_err(|_| Failure::Internal)?;
     Ok(WorkspaceGit {
         worktree: located.folder,

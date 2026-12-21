@@ -70,17 +70,26 @@ pub(crate) fn fork_before_merge(
         .all()?
         .map(|commit| commit.map(|commit| commit.id))
         .collect::<Result<Vec<_>, _>>()?;
-    let holding = line.partition_point(|commit| {
-        merge_base(repo, head, *commit).is_ok_and(|base| base == Some(head))
-    });
+    let cache = repo.commit_graph_if_enabled()?;
+    let mut graph = repo.revision_graph(cache.as_ref());
+    let (mut holding, mut end) = (0, line.len());
+    while holding < end {
+        let middle = holding + (end - holding) / 2;
+        let base = repo.merge_base_with_graph(head, line[middle], &mut graph)?;
+        if base.is_some_and(|base| base == head) {
+            holding = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
     let Some(merge) = holding.checked_sub(1).map(|last| line[last]) else {
         return Ok(None);
     };
-    let before = repo.find_commit(merge)?.parent_ids().next();
-    match before {
-        Some(before) => merge_base(repo, head, before.detach()),
-        None => Ok(None),
-    }
+    let Some(before) = repo.find_commit(merge)?.parent_ids().next() else {
+        return Ok(None);
+    };
+    let fork = repo.merge_base_with_graph(head, before.detach(), &mut graph)?;
+    Ok(fork.map(gix::Id::detach))
 }
 
 /// How many commits `head` has that `base` hasn't, and `base` has that

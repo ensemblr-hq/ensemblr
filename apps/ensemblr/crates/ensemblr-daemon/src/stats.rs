@@ -326,23 +326,20 @@ pub(crate) fn merge_base(
 }
 
 /// Returns where `head`, which the Base branch at `tip` holds all of, forked
-/// from it, by `git`'s request: the base the forge named, or else what the
-/// merge commit says. `None` when `head` isn't the request's work: a branch
-/// without commits of its own, or one moved onto its base since.
+/// from it, by `git`'s request: the base the forge named, when the clone has
+/// it, or else what the merge commit says. `None` when `head` isn't the
+/// request's head: a branch without commits of its own, or one moved since.
 fn merged_base(
     repo: &Repository,
     git: &WorkspaceGit,
     head: ObjectId,
     tip: ObjectId,
 ) -> gix::Result<Option<ObjectId>> {
-    let Some(request) = git.request.filter(|request| repo.has_object(request.head)) else {
+    let Some(request) = git.request.filter(|request| request.head == head) else {
         return Ok(None);
     };
-    if read::merge_base(repo, head, request.head)? != Some(head) {
-        return Ok(None);
-    }
     match request.base.filter(|base| repo.has_object(*base)) {
-        Some(base) => read::merge_base(repo, head, base),
+        Some(base) => Ok(Some(base)),
         None => read::fork_before_merge(repo, head, tip),
     }
 }
