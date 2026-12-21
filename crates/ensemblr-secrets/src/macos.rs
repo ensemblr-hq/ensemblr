@@ -3,7 +3,8 @@
 
 use std::fmt;
 use std::io::ErrorKind;
-use std::time::Duration;
+use std::sync::{PoisonError, RwLock, TryLockError};
+use std::time::{Duration, Instant};
 
 use core_foundation::data::CFData;
 use security_framework::base::Error;
@@ -11,6 +12,7 @@ use security_framework::item::{
     ItemAddOptions, ItemAddValue, ItemClass, ItemSearchOptions, ItemUpdateOptions, ItemUpdateValue,
     Limit, update_item,
 };
+use security_framework::os::macos::keychain::SecKeychain;
 use security_framework::passwords::{delete_generic_password, get_generic_password};
 
 use crate::{Key, Secret, StoreError};
@@ -21,6 +23,50 @@ const ERR_SEC_AUTH_FAILED: i32 = -25_293;
 const ERR_SEC_DUPLICATE_ITEM: i32 = -25_299;
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25_300;
 const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25_308;
+
+/// Shared by every Keychain call that may prompt, and held alone while prompts
+/// are off: macOS switches them off for the whole process.
+static PROMPTS: RwLock<()> = RwLock::new(());
+
+/// How long [`is_locked`] waits for the calls under way before it answers
+/// that the Keychain is locked.
+const LOCK_CHECK_WAIT: Duration = Duration::from_secs(1);
+
+/// How often [`is_locked`] looks again while it waits.
+const LOCK_CHECK_PAUSE: Duration = Duration::from_millis(10);
+
+/// Whether the default keychain is locked, or whether that can't be told
+/// within [`LOCK_CHECK_WAIT`]. Puts up no prompt and unlocks nothing.
+///
+/// It never queues for [`PROMPTS`], so a call that waits on a prompt holds up
+/// no other call because of this question.
+pub(crate) async fn is_locked() -> bool {
+    tokio::task::spawn_blocking(|| {
+        let asked = Instant::now();
+        loop {
+            match PROMPTS.try_write() {
+                Err(TryLockError::WouldBlock) if asked.elapsed() < LOCK_CHECK_WAIT => {
+                    std::thread::sleep(LOCK_CHECK_PAUSE);
+                }
+                Err(TryLockError::WouldBlock) => return true,
+                _alone => return !unlocks_silently(),
+            }
+        }
+    })
+    .await
+    .unwrap_or(true)
+}
+
+/// Whether unlocking the default keychain succeeds with prompts off, which it
+/// does only when it is unlocked already. The caller holds [`PROMPTS`] alone.
+fn unlocks_silently() -> bool {
+    let Ok(_quiet) = SecKeychain::disable_user_interaction() else {
+        return false;
+    };
+    SecKeychain::default()
+        .and_then(|mut keychain| keychain.unlock(None))
+        .is_ok()
+}
 
 /// One Product channel's generic passwords.
 #[derive(Clone, Copy)]
@@ -211,9 +257,16 @@ async fn unbounded<T>(
 where
     T: Send + 'static,
 {
-    tokio::task::spawn_blocking(work)
+    tokio::task::spawn_blocking(move || prompting(work))
         .await
         .unwrap_or(Err(StoreError::Io(ErrorKind::Other)))
+}
+
+/// Runs `work`, a Keychain call that may prompt, while no [`is_locked`] has
+/// prompts off. Returns what `work` returns.
+fn prompting<T>(work: impl FnOnce() -> T) -> T {
+    let _shared = PROMPTS.read().unwrap_or_else(PoisonError::into_inner);
+    work()
 }
 
 /// `work` on a blocking thread, [`StoreError::Locked`] if it hasn't ended
@@ -226,7 +279,7 @@ pub(crate) async fn within<T>(
 where
     T: Send + 'static,
 {
-    match tokio::time::timeout(wait, tokio::task::spawn_blocking(work)).await {
+    match tokio::time::timeout(wait, tokio::task::spawn_blocking(move || prompting(work))).await {
         Ok(ended) => ended.unwrap_or(Err(StoreError::Io(ErrorKind::Other))),
         Err(_) => Err(StoreError::Locked),
     }

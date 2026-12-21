@@ -210,17 +210,19 @@ impl Store {
     /// served at all. Asking unlocks nothing: a caller that must put up no
     /// prompt asks this before it reads.
     #[cfg_attr(
-        not(target_os = "linux"),
+        not(any(target_os = "linux", target_os = "macos")),
         expect(
             clippy::unused_async,
             clippy::unused_async_trait_impl,
-            reason = "only the Secret Service is asked over the bus"
+            reason = "only an OS keyring is asked"
         )
     )]
     pub async fn is_locked(&self) -> bool {
         match &self.backend {
             #[cfg(target_os = "linux")]
             Backend::SecretService(service) => service.is_locked().await,
+            #[cfg(target_os = "macos")]
+            Backend::Keychain(_) => macos::is_locked().await,
             Backend::Failing(_) => true,
             _ => false,
         }

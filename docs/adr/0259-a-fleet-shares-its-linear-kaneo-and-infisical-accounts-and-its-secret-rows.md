@@ -110,7 +110,7 @@ A daemon that stops before step 1 is still a member. One that stops after it has
 
 ### Keyrings and secrets
 
-**An exchange never opens a keyring.** It asks whether one answers, so no unlock prompt appears because another Machine called. A member whose keyring doesn't answer refuses the exchange. A received value goes to the keyring first, and its row and stamp follow in one transaction. A keyring that fails in between leaves the old stamp, and the next exchange brings the value again.
+**An exchange never opens a keyring.** It asks whether one answers, so no unlock prompt appears because another Machine called. A member whose keyring doesn't answer refuses the exchange. macOS has no safe call that reports the Keychain's lock state, so the daemon asks it to unlock with prompts switched off, which succeeds only when it is unlocked already. A Keychain that locks between that question and a read, or an item whose access list doesn't admit the daemon, can still prompt. A received value goes to the keyring first, and its row and stamp follow in one transaction. A keyring that fails in between leaves the old stamp, and the next exchange brings the value again.
 
 **A value is in four places and no others:** each member's keyring, or the file store its user accepted; the daemon's memory, in types whose `Debug` hides them; a `Give` or an `Exchange` answer, inside the Fleet's encrypted connection; and the environment of a process that is meant to have it. Stamps, names and lengths are in the local tables. No table holds a value or a hash of one, since a hash would let anyone test guesses against a short secret. Logs and errors name an item's kind and its Machine, and nothing more.
 
