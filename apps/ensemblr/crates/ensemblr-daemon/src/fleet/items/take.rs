@@ -152,8 +152,8 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
 /// credential only the stamps decide, so two members that hold one refused
 /// pair don't raise each other's revision. An account without its secret
 /// takes any other version that has one, ahead of its own where either was
-/// never shared. One that was refused before it was shared loses to a
-/// tombstone.
+/// never shared. One that was refused before it was shared takes any shared
+/// version, a tombstone included.
 ///
 /// # Remarks
 ///
@@ -163,8 +163,11 @@ fn out_of_order(ours: &Held, value: Option<&ItemValue>, item: &FleetItem) -> Opt
     if ours.stamp.deleted {
         return None;
     }
+    if !ours.usable && ours.stamp.revision == 0 && item.stamp.revision > 0 {
+        return Some(item.stamp);
+    }
     if item.stamp.deleted {
-        return (!ours.usable && ours.stamp.revision == 0).then_some(item.stamp);
+        return None;
     }
     let empty = value.is_none();
     let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;

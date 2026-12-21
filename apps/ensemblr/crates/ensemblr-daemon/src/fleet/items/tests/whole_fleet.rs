@@ -415,17 +415,23 @@ async fn meeting_a_received_account_in_every_state() {
         }
     }
 
-    restamp(&a, id, at(0, false));
     let tombstone = FleetItem {
         stamp: at(1, true),
         value: None,
         ..item.clone()
     };
-    let met = super::super::take::meet(a.shared(), a.key(), &tombstone).await;
-    assert!(matches!(
-        met.unwrap(),
-        super::super::take::Met::Taken(stamp) if stamp == tombstone.stamp
-    ));
+    let same = FleetItem {
+        stamp: at(1, false),
+        ..item.clone()
+    };
+    for received in [tombstone, same] {
+        restamp(&a, id, at(0, false));
+        let met = super::super::take::meet(a.shared(), a.key(), &received).await;
+        assert!(matches!(
+            met.unwrap(),
+            super::super::take::Met::Taken(stamp) if stamp == received.stamp
+        ));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
