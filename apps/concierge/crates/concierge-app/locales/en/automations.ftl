@@ -122,7 +122,7 @@ automations-error-blank-name = Give the Automation a name.
 # The error under an empty prompt.
 automations-error-blank-prompt = Write what the agent should do on each Run.
 # The error under an empty schedule.
-automations-error-blank-schedule = Enter a schedule, such as 0 9 * * MON for Mondays at 09:00.
+automations-error-blank-schedule = Enter a schedule, such as 0 9 * * MON for Mondays at { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge can't read this schedule: { $why }.
 # The error under a Watched Folder Trigger with no Folder.
@@ -202,7 +202,7 @@ automations-trigger-line = When this Automation runs on its own. Run now always 
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = A Run starts when you log in, and when this computer wakes from sleep.
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = Minute, hour, day of the month, month and weekday. `0 9 * * 1-5` is every weekday at 09:00.
+automations-trigger-cron-hint = Minute, hour, day of the month, month and weekday. `0 9 * * 1-5` is every weekday at { $time }.
 # The label of the schedule field.
 automations-field-schedule-label = Schedule
 # The button that shows or hides the cron field.
@@ -343,3 +343,52 @@ automations-history-runs-failed = Couldn't read the Runs.
 automations-history-try-again = Try again
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Runs show up here once the Automation is saved.
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] Every minute
+   *[other] Every { $step } minutes
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] Every hour
+   *[other] Every { $step } hours
+} { $minute ->
+    [0] on the hour
+   *[other] at :{ $past }
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = Every day at { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = Every weekday at { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = Every { $days } at { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = Every month on day { $day } at { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = Every year on { $day } { $month ->
+    [1] January
+    [2] February
+    [3] March
+    [4] April
+    [5] May
+    [6] June
+    [7] July
+    [8] August
+    [9] September
+    [10] October
+    [11] November
+   *[12] December
+} at { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = Custom schedule: { $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] Monday
+    [2] Tuesday
+    [3] Wednesday
+    [4] Thursday
+    [5] Friday
+    [6] Saturday
+   *[0] Sunday
+}

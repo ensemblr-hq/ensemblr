@@ -64,6 +64,16 @@ crossing edge or a crate whose `license` isn't `Apache-2.0`
 (`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
 ones.
 
+**A request about Ensemblr covers Concierge too.** When the user asks for a
+change in Ensemblr's context and Concierge has the same fault, screen or
+behaviour, make the change there as well, in the same piece of work. Don't
+ask first, and don't leave it as out of scope or a follow-up. Look for it in
+Concierge while you investigate, before you plan. Where one implementation
+can serve both, put it in `crates/`; otherwise change each app's own crates,
+within the boundary rule above. Report what Concierge got, or in one line why
+the change doesn't apply there. Only the user narrows it, by saying the
+change is for Ensemblr alone.
+
 Ensemblr is a clean-room build (ADR 0103):
 
 - Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr-electron`, describes what
@@ -424,6 +434,9 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   Never glue a sentence from two messages or change a message's case in
   code. Text for agents, git, GitHub, Linear, logs and the CLIs stays
   English, and no agent is told which language to answer in.
+- Every date and time a UI shows comes from `ensemblr_ui::clock`, which writes
+  it the way the system does (ADR 0261). The words around it come from the
+  catalogue. A source scan in each app fails on one formatted by hand.
 - Every tooltip in both apps is `ensemblr_ui::tooltip`'s: `.tip(..)` on
   any interactive element, a `Button` included, with `Tip::code` for a
   command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's

@@ -589,10 +589,10 @@ fn kaneo_fields(detail: &IssueDetail, editing: bool) -> Vec<(&'static str, Strin
     let fields = [
         (
             trackers::KANEO_DUE.get(),
-            detail
-                .due_date
-                .as_deref()
-                .map_or_else(|| trackers::KANEO_NO_DUE.to_string(), due_day),
+            detail.due_date.as_deref().map_or_else(
+                || trackers::KANEO_NO_DUE.to_string(),
+                ensemblr_ui::clock::day_of,
+            ),
         ),
         (trackers::KANEO_COLUMN.get(), detail.state_name.clone()),
         (
@@ -624,31 +624,8 @@ fn kaneo_fields(detail: &IssueDetail, editing: bool) -> Vec<(&'static str, Strin
         .collect()
 }
 
-/// Returns the day of `due`, a due date as Kaneo sends it, in the system's
-/// date format: a plain day, or the local day of a timestamp. Any other text
-/// stays as it is.
-fn due_day(due: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(due)
-        .map(|at| at.with_timezone(&chrono::Local).date_naive())
-        .or_else(|_| due.parse::<chrono::NaiveDate>())
-        .map_or_else(|_| due.to_owned(), ensemblr_ui::clock::date)
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_due_date_reads_as_the_system_writes_dates() {
-        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
-        let written = ensemblr_ui::clock::date(day);
-        assert_eq!(super::due_day("2026-12-31"), written);
-        let noon = day
-            .and_hms_opt(12, 0, 0)
-            .and_then(|noon| noon.and_local_timezone(chrono::Local).single())
-            .unwrap();
-        assert_eq!(super::due_day(&noon.to_rfc3339()), written);
-        assert_eq!(super::due_day("someday"), "someday");
-    }
-
     /// Verifies edit mode retains only fields that have no editor control.
     #[test]
     fn editing_kaneo_detail_does_not_repeat_editable_properties() {

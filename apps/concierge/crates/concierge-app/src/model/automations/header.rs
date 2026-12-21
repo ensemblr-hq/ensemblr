@@ -106,15 +106,26 @@ mod tests {
 
     #[test]
     fn a_schedule_says_its_next_run_or_in_words_why_it_has_none() {
+        let nine = crate::model::automations::words::nine();
         for (schedule, enabled, said) in [
-            ("0 9 * * 1-5", true, "Next Run Monday at 09:00, in 2 d"),
+            (
+                "0 9 * * 1-5",
+                true,
+                format!("Next Run Monday at {nine}, in 2 d"),
+            ),
             (
                 "0 9 * * 1-5",
                 false,
-                "Every weekday at 09:00. Turned off, so no Run starts until you turn it on.",
+                format!(
+                    "Every weekday at {nine}. Turned off, so no Run starts until you turn it on."
+                ),
             ),
-            ("", true, "No schedule yet."),
-            ("0 9 * *", true, "Concierge can't read this schedule."),
+            ("", true, "No schedule yet.".to_owned()),
+            (
+                "0 9 * *",
+                true,
+                "Concierge can't read this schedule.".to_owned(),
+            ),
         ] {
             let draft = AutomationDraft {
                 schedule: schedule.to_owned(),

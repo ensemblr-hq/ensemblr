@@ -122,7 +122,7 @@ automations-error-blank-name = Дайте автоматизации назва�
 # The error under an empty prompt.
 automations-error-blank-prompt = Опишите, что агент должен делать при каждом запуске.
 # The error under an empty schedule.
-automations-error-blank-schedule = Введите расписание, например 0 9 * * MON для понедельников в 09:00.
+automations-error-blank-schedule = Введите расписание, например 0 9 * * MON для понедельников в { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge не может прочитать это расписание: { $why }.
 # The error under a Watched Folder Trigger with no Folder.
@@ -204,7 +204,7 @@ automations-trigger-line = Когда эта автоматизация запу
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = Запуск начинается, когда вы входите в систему и когда компьютер выходит из сна.
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = Минута, час, день месяца, месяц и день недели. `0 9 * * 1-5` — каждый будний день в 09:00.
+automations-trigger-cron-hint = Минута, час, день месяца, месяц и день недели. `0 9 * * 1-5` — каждый будний день в { $time }.
 # The label of the schedule field.
 automations-field-schedule-label = Расписание
 # The button that shows or hides the cron field.
@@ -346,3 +346,54 @@ automations-history-runs-failed = Не удалось прочитать зап�
 automations-history-try-again = Повторить
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Запуски появятся здесь после сохранения автоматизации.
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] Каждую минуту
+    [few] Каждые { $step } минуты
+   *[many] Каждые { $step } минут
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] Каждый час
+    [few] Каждые { $step } часа
+   *[many] Каждые { $step } часов
+} { $minute ->
+    [0] в начале часа
+   *[other] в :{ $past }
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = Каждый день в { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = По будням в { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = Еженедельно: { $days }, в { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = Каждый месяц, { $day }-го числа, в { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = Каждый год, { $day } { $month ->
+    [1] января
+    [2] февраля
+    [3] марта
+    [4] апреля
+    [5] мая
+    [6] июня
+    [7] июля
+    [8] августа
+    [9] сентября
+    [10] октября
+    [11] ноября
+   *[12] декабря
+}, в { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = Своё расписание: { $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] понедельник
+    [2] вторник
+    [3] среда
+    [4] четверг
+    [5] пятница
+    [6] суббота
+   *[0] воскресенье
+}

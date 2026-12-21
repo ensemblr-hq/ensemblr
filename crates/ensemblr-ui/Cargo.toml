@@ -127,7 +127,7 @@ tree-sitter-vue-next = { workspace = true, optional = true }
 tree-sitter-xml = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# How each locale writes a date (`clock::date`).
+# How each locale writes a date and a time (`clock::date`, `clock::time`).
 chrono = { workspace = true, features = ["unstable-locales"] }
 wayland-backend.workspace = true
 wayland-client.workspace = true
@@ -145,7 +145,7 @@ objc2-app-kit = { workspace = true, features = [
   "NSWindow",
   "NSWorkspace",
 ] }
-# The date format of the system's region (`clock::date`).
+# The date and time formats of the system's region (`clock::date`, `clock::time`).
 objc2-foundation = { workspace = true, features = [
   "NSDate",
   "NSDateFormatter",

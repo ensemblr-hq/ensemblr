@@ -1,5 +1,6 @@
-//! Reading a [`Schedule`]: whether its cron expression is one, what it says
-//! in words, and when it next matches (ADR 0021, 0044).
+//! Reading a [`Schedule`]: whether its cron expression is one, what shape it
+//! has for a client to put in words, and when it next matches (ADR 0021,
+//! 0044).
 //!
 //! The daemon fires a schedule with [`ParsedSchedule::next_after`], and both
 //! UIs read the same expression with [`Schedule::parse`] while the user
@@ -9,7 +10,7 @@
 use std::error::Error;
 use std::fmt;
 
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use croner::Cron;
 use croner::parser::{CronParser, Seconds, Year};
 
@@ -133,21 +134,68 @@ impl ParsedSchedule {
             .map(|next| next.with_timezone(&Utc))
     }
 
-    /// The schedule in words, such as "Every weekday at 09:00". The common
-    /// shapes get a sentence of their own; anything else gets the parser's
-    /// generic description.
+    /// What the schedule says, for a client to put in words, or `None` for
+    /// a shape without a sentence of its own.
     #[must_use]
-    pub fn describe(&self) -> String {
+    pub fn shape(&self) -> Option<ScheduleShape> {
         let expression = nickname(&self.expression).unwrap_or(&self.expression);
         let fields: Vec<&str> = expression.split_whitespace().collect();
-        let words = match fields.as_slice() {
-            [minute, hour, day, month, weekday] => {
-                describe_fields(minute, hour, day, month, weekday)
-            }
+        match fields.as_slice() {
+            [minute, hour, day, month, weekday] => shape_of(minute, hour, day, month, weekday),
             _ => None,
-        };
-        words.unwrap_or_else(|| generic(&self.cron))
+        }
     }
+
+    /// The cron expression as written, trimmed.
+    #[must_use]
+    pub fn expression(&self) -> &str {
+        &self.expression
+    }
+}
+
+/// What a schedule says, for a client to put in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScheduleShape {
+    /// Every `step` minutes, all day; 1 is every minute.
+    Minutes {
+        /// Minutes between runs.
+        step: u8,
+    },
+    /// Every `step` hours at `minute`; 1 is every hour.
+    Hours {
+        /// Hours between runs.
+        step: u8,
+        /// The minute past the hour.
+        minute: u8,
+    },
+    /// On `days`, at each of `times`, earliest first.
+    Times {
+        /// The days it runs on.
+        days: ScheduleDays,
+        /// The times of day, earliest first.
+        times: Vec<NaiveTime>,
+    },
+}
+
+/// The days a schedule with fixed times runs on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScheduleDays {
+    /// Every day.
+    Every,
+    /// Monday to Friday.
+    WorkingDays,
+    /// These, by their cron numbers (Sunday 0), in a week's order from
+    /// Monday.
+    Weekdays(Vec<u8>),
+    /// This day of every month.
+    Monthly(u8),
+    /// This day of this month (January is 1), every year.
+    Yearly {
+        /// The day of the month.
+        day: u8,
+        /// The month, January as 1.
+        month: u8,
+    },
 }
 
 /// The five fields a nickname such as `@daily` stands for.
@@ -162,121 +210,64 @@ fn nickname(expression: &str) -> Option<&'static str> {
     })
 }
 
-/// The parser's own description, as a sentence fragment like ours.
-fn generic(cron: &Cron) -> String {
-    let words = cron.describe();
-    let words = words.trim().trim_end_matches('.');
-    let mut chars = words.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-/// The common shapes in words, or `None` for the parser to describe.
-fn describe_fields(
+/// The common shapes, or `None` for a line with no sentence of its own.
+fn shape_of(
     minute: &str,
     hour: &str,
     day: &str,
     month: &str,
     weekday: &str,
-) -> Option<String> {
-    let days = Days::read(day, month, weekday)?;
+) -> Option<ScheduleShape> {
+    let days = ScheduleDays::read(day, month, weekday)?;
     if let Some(step) = step(minute) {
-        // Every few minutes, all day, every day.
-        return (hour == "*" && days == Days::Every && 60 % step == 0).then(|| {
-            if step == 1 {
-                "Every minute".to_owned()
-            } else {
-                format!("Every {step} minutes")
-            }
-        });
+        return (hour == "*" && days == ScheduleDays::Every && 60 % step == 0)
+            .then_some(ScheduleShape::Minutes { step });
     }
     if minute == "*" {
-        return (hour == "*" && days == Days::Every).then(|| "Every minute".to_owned());
+        return (hour == "*" && days == ScheduleDays::Every)
+            .then_some(ScheduleShape::Minutes { step: 1 });
     }
     let minute = number(minute, 0, 59)?;
     if hour == "*" {
-        return (days == Days::Every).then(|| format!("Every hour {}", past_the_hour(minute)));
+        return (days == ScheduleDays::Every).then_some(ScheduleShape::Hours { step: 1, minute });
     }
     if let Some(step) = step(hour) {
-        return (days == Days::Every && 24 % step == 0 && step > 1)
-            .then(|| format!("Every {step} hours {}", past_the_hour(minute)));
+        return (days == ScheduleDays::Every && 24 % step == 0 && step > 1)
+            .then_some(ScheduleShape::Hours { step, minute });
     }
-    let hours = list(hour, 0, 23)?;
-    let times: Vec<String> = hours
-        .iter()
-        .map(|hour| format!("{hour:02}:{minute:02}"))
+    let times = list(hour, 0, 23)?
+        .into_iter()
+        .filter_map(|hour| NaiveTime::from_hms_opt(hour.into(), minute.into(), 0))
         .collect();
-    Some(format!("{} at {}", days.words(), join(&times)))
+    Some(ScheduleShape::Times { days, times })
 }
 
-/// Which days a schedule with a fixed time runs on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Days {
-    Every,
-    /// These weekdays, by their cron numbers, Sunday as 0.
-    Weekdays(Vec<u8>),
-    /// This day of every month.
-    Monthly(u8),
-    /// This day of this month, January as 1.
-    Yearly(u8, u8),
-}
-
-impl Days {
+impl ScheduleDays {
+    /// The days the day, month and weekday fields name, or `None` when they
+    /// name a combination with no sentence.
     fn read(day: &str, month: &str, weekday: &str) -> Option<Self> {
         let any = |field: &str| field == "*" || field == "?";
         match (any(day), any(month), any(weekday)) {
             (true, true, true) => Some(Self::Every),
             (true, true, false) => {
-                let days = weekdays(weekday)?;
-                Some(if days.len() == WEEKDAYS.len() {
-                    Self::Every
+                let mut days = weekdays(weekday)?;
+                if days.len() == WEEKDAYS.len() {
+                    return Some(Self::Every);
+                }
+                days.sort_by_key(|day| (day + 6) % 7);
+                Some(if days.as_slice() == WORKING_DAYS {
+                    Self::WorkingDays
                 } else {
                     Self::Weekdays(days)
                 })
             }
             (false, true, true) => Some(Self::Monthly(number(day, 1, 31)?)),
-            (false, false, true) => {
-                let month = month_number(month)?;
-                Some(Self::Yearly(number(day, 1, 31)?, month))
-            }
+            (false, false, true) => Some(Self::Yearly {
+                day: number(day, 1, 31)?,
+                month: month_number(month)?,
+            }),
             _ => None,
         }
-    }
-
-    fn words(&self) -> String {
-        match self {
-            Self::Every => "Every day".to_owned(),
-            Self::Weekdays(days) if days.as_slice() == WORKING_DAYS => "Every weekday".to_owned(),
-            Self::Weekdays(days) => {
-                // Monday first, as a week is read.
-                let mut ordered = days.clone();
-                ordered.sort_by_key(|day| (day + 6) % 7);
-                let names: Vec<String> = ordered
-                    .iter()
-                    .filter_map(|day| WEEKDAYS.get(usize::from(*day)))
-                    .map(|name| (*name).to_owned())
-                    .collect();
-                format!("Every {}", join(&names))
-            }
-            Self::Monthly(day) => format!("Every month on the {}", ordinal(*day)),
-            Self::Yearly(day, month) => {
-                let name = MONTHS
-                    .get(usize::from(month.saturating_sub(1)))
-                    .copied()
-                    .unwrap_or_default();
-                format!("Every year on {day} {name}")
-            }
-        }
-    }
-}
-
-/// "on the hour", or "at :15" for a quarter past.
-fn past_the_hour(minute: u8) -> String {
-    if minute == 0 {
-        "on the hour".to_owned()
-    } else {
-        format!("at :{minute:02}")
     }
 }
 
@@ -365,86 +356,111 @@ fn month_number(month: &str) -> Option<u8> {
     })
 }
 
-/// 1st, 2nd, 3rd, 4th, 11th, 21st…
-fn ordinal(day: u8) -> String {
-    let suffix = match (day % 10, day % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    format!("{day}{suffix}")
-}
-
-/// "a", "a and b", "a, b and c".
-fn join(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use chrono::{FixedOffset, TimeZone as _, Utc};
+    use chrono::{FixedOffset, NaiveTime, TimeZone as _, Utc};
 
     use super::InvalidSchedule;
     use crate::Schedule;
 
-    fn words(cron: &str) -> String {
-        Schedule::new(cron).parse().unwrap().describe()
+    use super::{ScheduleDays, ScheduleShape};
+
+    /// The shape of `cron`, which must parse.
+    fn shape(cron: &str) -> Option<ScheduleShape> {
+        Schedule::new(cron).parse().unwrap().shape()
     }
 
-    #[test]
-    fn the_common_shapes_read_as_a_person_says_them() {
-        let table = [
-            ("* * * * *", "Every minute"),
-            ("*/15 * * * *", "Every 15 minutes"),
-            ("0 * * * *", "Every hour on the hour"),
-            ("30 * * * *", "Every hour at :30"),
-            ("0 */2 * * *", "Every 2 hours on the hour"),
-            ("0 9 * * *", "Every day at 09:00"),
-            ("30 18 * * *", "Every day at 18:30"),
-            ("0 9,17 * * *", "Every day at 09:00 and 17:00"),
-            ("0 9 * * 1-5", "Every weekday at 09:00"),
-            ("0 9 * * MON-FRI", "Every weekday at 09:00"),
-            ("0 9 * * MON", "Every Monday at 09:00"),
-            (
-                "0 9 * * mon,wed,fri",
-                "Every Monday, Wednesday and Friday at 09:00",
-            ),
-            ("0 10 * * 0,6", "Every Saturday and Sunday at 10:00"),
-            ("0 10 * * 7", "Every Sunday at 10:00"),
-            ("0 8 * * 0-6", "Every day at 08:00"),
-            ("0 9 1 * *", "Every month on the 1st at 09:00"),
-            ("0 9 22 * *", "Every month on the 22nd at 09:00"),
-            ("0 9 13 * *", "Every month on the 13th at 09:00"),
-            ("0 0 1 1 *", "Every year on 1 January at 00:00"),
-            ("0 7 24 DEC *", "Every year on 24 December at 07:00"),
-            ("@daily", "Every day at 00:00"),
-            ("@weekly", "Every Sunday at 00:00"),
-            ("  0 9 * * MON  ", "Every Monday at 09:00"),
-        ];
-        for (cron, expected) in table {
-            assert_eq!(words(cron), expected, "{cron:?}");
+    /// A time of day for a `Times` shape.
+    fn at(hour: u32, minute: u32) -> NaiveTime {
+        NaiveTime::from_hms_opt(hour, minute, 0).unwrap()
+    }
+
+    /// `Times` on `days`, at the given times.
+    fn times(days: ScheduleDays, at: &[NaiveTime]) -> ScheduleShape {
+        ScheduleShape::Times {
+            days,
+            times: at.to_vec(),
         }
     }
 
     #[test]
-    fn an_unusual_shape_still_gets_a_description() {
+    fn the_common_shapes_are_read() {
+        let nine = [at(9, 0)];
+        let ten = [at(10, 0)];
+        let table = [
+            ("* * * * *", ScheduleShape::Minutes { step: 1 }),
+            ("*/15 * * * *", ScheduleShape::Minutes { step: 15 }),
+            ("0 * * * *", ScheduleShape::Hours { step: 1, minute: 0 }),
+            (
+                "30 * * * *",
+                ScheduleShape::Hours {
+                    step: 1,
+                    minute: 30,
+                },
+            ),
+            ("0 */2 * * *", ScheduleShape::Hours { step: 2, minute: 0 }),
+            ("0 9 * * *", times(ScheduleDays::Every, &nine)),
+            ("30 18 * * *", times(ScheduleDays::Every, &[at(18, 30)])),
+            (
+                "0 9,17 * * *",
+                times(ScheduleDays::Every, &[at(9, 0), at(17, 0)]),
+            ),
+            ("0 9 * * 1-5", times(ScheduleDays::WorkingDays, &nine)),
+            ("0 9 * * MON-FRI", times(ScheduleDays::WorkingDays, &nine)),
+            ("0 9 * * MON", times(ScheduleDays::Weekdays(vec![1]), &nine)),
+            (
+                "0 9 * * mon,wed,fri",
+                times(ScheduleDays::Weekdays(vec![1, 3, 5]), &nine),
+            ),
+            (
+                "0 10 * * 0,6",
+                times(ScheduleDays::Weekdays(vec![6, 0]), &ten),
+            ),
+            ("0 10 * * 7", times(ScheduleDays::Weekdays(vec![0]), &ten)),
+            ("0 8 * * 0-6", times(ScheduleDays::Every, &[at(8, 0)])),
+            ("0 9 1 * *", times(ScheduleDays::Monthly(1), &nine)),
+            ("0 9 22 * *", times(ScheduleDays::Monthly(22), &nine)),
+            ("0 9 13 * *", times(ScheduleDays::Monthly(13), &nine)),
+            (
+                "0 0 1 1 *",
+                times(ScheduleDays::Yearly { day: 1, month: 1 }, &[at(0, 0)]),
+            ),
+            (
+                "0 7 24 DEC *",
+                times(ScheduleDays::Yearly { day: 24, month: 12 }, &[at(7, 0)]),
+            ),
+            ("@daily", times(ScheduleDays::Every, &[at(0, 0)])),
+            (
+                "@weekly",
+                times(ScheduleDays::Weekdays(vec![0]), &[at(0, 0)]),
+            ),
+            (
+                "  0 9 * * MON  ",
+                times(ScheduleDays::Weekdays(vec![1]), &nine),
+            ),
+        ];
+        for (cron, expected) in table {
+            assert_eq!(shape(cron), Some(expected), "{cron:?}");
+        }
+    }
+
+    #[test]
+    fn an_unusual_shape_has_none() {
         for cron in [
             "*/15 9-17 * * 1-5",
             "0 12 L * *",
             "0 9 1 * MON",
             "*/7 * * * *",
         ] {
-            let words = words(cron);
-            assert!(!words.is_empty(), "{cron:?}");
-            assert!(!words.ends_with('.'), "{cron:?}: {words}");
-            assert!(words.starts_with(char::is_uppercase), "{cron:?}: {words}");
+            assert_eq!(shape(cron), None, "{cron:?}");
         }
+        assert_eq!(
+            Schedule::new("  0 12 L * *  ")
+                .parse()
+                .unwrap()
+                .expression(),
+            "0 12 L * *"
+        );
     }
 
     #[test]

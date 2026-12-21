@@ -122,7 +122,7 @@ automations-error-blank-name = オートメーションに名前を付けてく�
 # The error under an empty prompt.
 automations-error-blank-prompt = 実行のたびにエージェントに何をさせるかを書いてください。
 # The error under an empty schedule.
-automations-error-blank-schedule = スケジュールを入力してください。例：毎週月曜 09:00 は 0 9 * * MON です。
+automations-error-blank-schedule = スケジュールを入力してください。例：毎週月曜 { $time } は 0 9 * * MON です。
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge はこのスケジュールを解釈できません：{ $why }。
 # The error under a Watched Folder Trigger with no Folder.
@@ -201,7 +201,7 @@ automations-trigger-line = このオートメーションが自動で実行さ�
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = ログインしたとき、およびこのコンピューターがスリープから復帰したときに、実行が開始されます。
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = 分、時、日、月、曜日の順に指定します。`0 9 * * 1-5` は、平日の 09:00 です。
+automations-trigger-cron-hint = 分、時、日、月、曜日の順に指定します。`0 9 * * 1-5` は、平日の { $time } です。
 # The label of the schedule field.
 automations-field-schedule-label = スケジュール
 # The button that shows or hides the cron field.
@@ -343,3 +343,39 @@ automations-history-runs-failed = 実行履歴を読み込めませんでした�
 automations-history-try-again = 再試行
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = オートメーションを保存すると、実行がここに表示されます。
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] 毎分
+   *[other] { $step }分ごと
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] 毎時
+   *[other] { $step }時間ごと
+} { $minute ->
+    [0] 0分
+   *[other] { $past }分
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = 毎日 { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = 平日 { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = 毎週 { $days } { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = 毎月{ $day }日 { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = 毎年{ $month }月{ $day }日 { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = カスタムスケジュール：{ $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] 月曜日
+    [2] 火曜日
+    [3] 水曜日
+    [4] 木曜日
+    [5] 金曜日
+    [6] 土曜日
+   *[0] 日曜日
+}

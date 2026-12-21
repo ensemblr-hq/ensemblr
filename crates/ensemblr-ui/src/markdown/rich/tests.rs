@@ -373,6 +373,27 @@ fn a_line_chart_of_two_series_draws_two_lines_with_their_own_markers() {
     assert_eq!(spec.series_names().len(), 2);
 }
 
+#[test]
+fn a_time_axis_reads_as_the_system_writes_dates() {
+    let spec = ensemblr_chart::parse(
+        r#"{"mark":"line","data":{"values":[{"d":"2026-03-01","v":1},{"d":"2026-03-09","v":2}]},
+        "encoding":{"x":{"field":"d","type":"temporal"},"y":{"field":"v","type":"quantitative"}}}"#,
+    )
+    .unwrap();
+    let drawing = plot::draw(&spec, (0., 0., 600., plot::HEIGHT), &measure);
+    let labels: Vec<&str> = drawing
+        .labels
+        .iter()
+        .map(|label| label.text.as_str())
+        .collect();
+    let first = crate::clock::date(chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap());
+    assert!(labels.contains(&first.as_str()), "{labels:?}");
+    assert!(
+        !labels.iter().any(|label| label.contains("Mar 1")),
+        "{labels:?}"
+    );
+}
+
 /// An answer drawn in the shared renderer, its pictures through `media`.
 struct Answer {
     markdown: &'static str,

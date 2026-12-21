@@ -216,6 +216,41 @@ fn every_tooltip_is_a_tip() {
     );
 }
 
+/// What writes a date or a time by hand, in place of `ensemblr_ui::clock`.
+const HAND_WRITTEN_DATES: [&str; 6] = [
+    ".format(\"%",
+    ".format_localized(",
+    "split('T')",
+    "split_once('T')",
+    "[..10]",
+    ":02}:{",
+];
+
+/// Files that write a date by hand because it is a file name.
+const DATE_EXEMPT: [&str; 1] = ["clipboard/pictures.rs"];
+
+/// Every date and time shows as the system writes it (ADR 0044's successor):
+/// no view or model formats one itself.
+#[test]
+fn every_date_comes_from_the_clock() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    sources(&manifest.join("src"), &mut files);
+    let all: Vec<(PathBuf, String)> = files
+        .into_iter()
+        .map(|file| {
+            let source = std::fs::read_to_string(&file).unwrap();
+            (file, source)
+        })
+        .collect();
+    let found = misses(&all, &HAND_WRITTEN_DATES, &DATE_EXEMPT);
+    assert!(
+        found.is_empty(),
+        "a date or time written by hand; use ensemblr_ui::clock:\n{}",
+        found.join("\n")
+    );
+}
+
 /// Every hover, pressed, drag and selected fill comes from
 /// `ensemblr_ui::state`, which Ensemblr draws too, so the apps can't drift.
 #[test]

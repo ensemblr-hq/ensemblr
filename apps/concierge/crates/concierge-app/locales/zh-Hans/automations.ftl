@@ -123,7 +123,7 @@ automations-error-blank-name = 请为自动化命名。
 # The error under an empty prompt.
 automations-error-blank-prompt = 请填写每次运行时智能体要做的事。
 # The error under an empty schedule.
-automations-error-blank-schedule = 请输入时间计划，例如 0 9 * * MON 表示每周一 09:00。
+automations-error-blank-schedule = 请输入时间计划，例如 0 9 * * MON 表示每周一 { $time }。
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge 无法读取此时间计划：{ $why }。
 # The error under a Watched Folder Trigger with no Folder.
@@ -202,7 +202,7 @@ automations-trigger-line = 设置自动化何时自行运行。你随时可以�
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = 登录或计算机从睡眠中唤醒时开始运行。
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = 依次为分钟、小时、日期、月份和星期几。`0 9 * * 1-5` 表示每个工作日 09:00。
+automations-trigger-cron-hint = 依次为分钟、小时、日期、月份和星期几。`0 9 * * 1-5` 表示每个工作日 { $time }。
 # The label of the schedule field.
 automations-field-schedule-label = 时间计划
 # The button that shows or hides the cron field.
@@ -344,3 +344,39 @@ automations-history-runs-failed = 无法读取运行记录。
 automations-history-try-again = 重试
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = 保存自动化后，此处会显示运行记录。
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] 每分钟
+   *[other] 每 { $step } 分钟
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] 每小时
+   *[other] 每 { $step } 小时
+} { $minute ->
+    [0] 整点
+   *[other] 第 { $past } 分
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = 每天 { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = 每个工作日 { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = 每周 { $days } { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = 每月 { $day } 日 { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = 每年 { $month } 月 { $day } 日 { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = 自定义时间计划：{ $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] 星期一
+    [2] 星期二
+    [3] 星期三
+    [4] 星期四
+    [5] 星期五
+    [6] 星期六
+   *[0] 星期日
+}

@@ -92,7 +92,7 @@ pub use name::{BlankName, Name};
 pub use opening::Opening;
 pub use output::{Output, OutputChange, WORK_FOLDER, is_work_file, is_work_folder};
 pub use project::{Instructions, Project};
-pub use schedule::{InvalidSchedule, ParsedSchedule};
+pub use schedule::{InvalidSchedule, ParsedSchedule, ScheduleDays, ScheduleShape};
 pub use share::{
     LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
     MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,

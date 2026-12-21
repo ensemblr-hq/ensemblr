@@ -128,7 +128,7 @@ automations-error-blank-name = Geben Sie der Automation einen Namen.
 # The error under an empty prompt.
 automations-error-blank-prompt = Schreiben Sie, was der Agent bei jedem Lauf tun soll.
 # The error under an empty schedule.
-automations-error-blank-schedule = Geben Sie einen Zeitplan ein, etwa 0 9 * * MON für montags um 09:00.
+automations-error-blank-schedule = Geben Sie einen Zeitplan ein, etwa 0 9 * * MON für montags um { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge kann diesen Zeitplan nicht lesen: { $why }.
 # The error under a Watched Folder Trigger with no Folder.
@@ -211,7 +211,7 @@ automations-trigger-line = Wann diese Automation von selbst läuft. „Jetzt aus
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = Ein Lauf startet bei Ihrer Anmeldung und wenn dieser Computer aus dem Ruhezustand aufwacht.
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = Minute, Stunde, Tag des Monats, Monat und Wochentag. `0 9 * * 1-5` ist jeder Werktag um 09:00.
+automations-trigger-cron-hint = Minute, Stunde, Tag des Monats, Monat und Wochentag. `0 9 * * 1-5` steht für Montag bis Freitag um { $time }.
 # The label of the schedule field.
 automations-field-schedule-label = Zeitplan
 # The button that shows or hides the cron field.
@@ -356,3 +356,52 @@ automations-history-runs-failed = Die Läufe konnten nicht gelesen werden.
 automations-history-try-again = Erneut versuchen
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Läufe erscheinen hier, sobald die Automation gespeichert ist.
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] Jede Minute
+   *[other] Alle { $step } Minuten
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] Jede Stunde
+   *[other] Alle { $step } Stunden
+} { $minute ->
+    [0] zur vollen Stunde
+   *[other] um :{ $past }
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = Jeden Tag um { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = Montag bis Freitag um { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = Jeden { $days } um { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = Jeden Monat am { $day }. um { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = Jedes Jahr am { $day }. { $month ->
+    [1] Januar
+    [2] Februar
+    [3] März
+    [4] April
+    [5] Mai
+    [6] Juni
+    [7] Juli
+    [8] August
+    [9] September
+    [10] Oktober
+    [11] November
+   *[12] Dezember
+} um { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = Benutzerdefinierter Zeitplan: { $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] Montag
+    [2] Dienstag
+    [3] Mittwoch
+    [4] Donnerstag
+    [5] Freitag
+    [6] Samstag
+   *[0] Sonntag
+}
