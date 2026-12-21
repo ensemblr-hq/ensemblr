@@ -73,7 +73,7 @@ One more case would overwrite something the user typed. Two Machines can each sh
 1. Ask: run the exchange with every other member at once, five seconds each.
 2. If a newer pair came back, use it and stop.
 3. Otherwise refresh with the newest pair here, and store it with `renewal` raised by one.
-4. Pass the new pair on at once, without the 500 ms wait.
+4. Pass the new pair on at once, without the 500 ms wait. Nothing waits for the members' answers.
 
 **One pure function in `ensemblr-core` decides whether a Machine may refresh.** `refresh_step` takes how many other members there are, how many completed the exchange, and whether Linear has refused the refresh. It answers `Refresh`, `Wait` or `ReconnectRequired`:
 

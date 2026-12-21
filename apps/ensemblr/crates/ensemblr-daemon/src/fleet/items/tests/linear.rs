@@ -102,7 +102,10 @@ async fn a_refreshed_pair_reaches_the_other_members_at_once() {
     expire(&a, a_id);
     tokens::access(a.shared(), a_id).await.unwrap();
     assert_eq!(fake.refreshes(), 1);
-    assert_eq!(token(&a, a_id, true).await, token(&b, b_id, true).await);
+    until("the new pair to reach the other member", || async {
+        token(&a, a_id, true).await == token(&b, b_id, true).await
+    })
+    .await;
     let key = ItemKey::Linear {
         organization: "org".into(),
     };
@@ -196,7 +199,10 @@ async fn a_waiting_account_works_again_when_a_newer_pair_arrives() {
     fake.heal("org");
     expire(&b, b_id);
     let used = tokens::access(b.shared(), b_id).await.unwrap();
-    assert!(!accounts::get(a.shared(), a_id).unwrap().waiting);
+    until("the new pair to end the wait", || async {
+        !accounts::get(a.shared(), a_id).unwrap().waiting
+    })
+    .await;
     assert_eq!(tokens::access(a.shared(), a_id).await.unwrap(), used);
 }
 

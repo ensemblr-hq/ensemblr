@@ -224,7 +224,8 @@ impl Renewal {
     }
 
     /// Stores `tokens` in `shared` only while this snapshot is current, then
-    /// passes the pair on. Returns the newest access token.
+    /// passes the pair on without waiting for the members' answers, so a
+    /// sleeping one can't hold up the caller. Returns the newest access token.
     /// # Errors
     /// Returns removal, keyring or storage problems.
     async fn store(self, shared: &Arc<Shared>, tokens: Tokens) -> Result<Token, Problem> {
@@ -244,7 +245,8 @@ impl Renewal {
         }).map_err(|_| Problem::Unreachable)?;
         drop(guard);
         if self.fleet.is_some() {
-            crate::fleet::ask_members(shared).await;
+            let shared = Arc::clone(shared);
+            tokio::spawn(async move { crate::fleet::ask_members(&shared).await });
         }
         Ok(tokens.access)
     }
