@@ -98,33 +98,46 @@ pub(crate) struct LinkRow {
     pub(crate) missing: bool,
 }
 
-/// The picker's rows: the links `inherited` from a Task's Project, then
-/// the owner's `own`, then the rest of `listed`, this Machine's Ensemblr
-/// Projects, while Ensemblr runs and they were read. Each id once.
+/// Resolves `link` in `listed` by id first, then by normalised origin.
+/// Returns the first matching local Project, or none.
+fn here<'a>(
+    link: &EnsemblrProjectInfo,
+    listed: &'a [EnsemblrProjectInfo],
+) -> Option<&'a EnsemblrProjectInfo> {
+    listed.iter().find(|known| known.id == link.id).or_else(|| {
+        listed
+            .iter()
+            .find(|known| link.origin.is_some() && known.origin == link.origin)
+    })
+}
+
+/// Returns inherited, own and offered picker rows for `listed`, each resolved id once.
+/// Without a list, stored links remain visible without a missing warning.
 pub(crate) fn link_rows(
     inherited: &[EnsemblrProjectInfo],
     own: &[EnsemblrProjectInfo],
     listed: Option<&[EnsemblrProjectInfo]>,
 ) -> Vec<LinkRow> {
-    let named = |project: &EnsemblrProjectInfo| {
-        listed
-            .and_then(|listed| listed.iter().find(|known| known.id == project.id))
-            .unwrap_or(project)
-            .clone()
-    };
-    let linked = |project: &EnsemblrProjectInfo, inherited: bool| LinkRow {
-        project: named(project),
-        checked: true,
-        inherited,
-        missing: listed.is_some_and(|listed| listed.iter().all(|known| known.id != project.id)),
-    };
-    let mut rows: Vec<LinkRow> = inherited.iter().map(|p| linked(p, true)).collect();
-    for project in own {
-        if rows.iter().all(|row| row.project.id != project.id) {
-            rows.push(linked(project, false));
-        }
-    }
-    let unlinked: Vec<LinkRow> = listed
+    let rows = inherited
+        .iter()
+        .map(|link| (link, true))
+        .chain(own.iter().map(|link| (link, false)))
+        .fold(Vec::<LinkRow>::new(), |rows, (link, inherited)| {
+            let resolved = listed.and_then(|list| here(link, list));
+            let project = resolved.unwrap_or(link).clone();
+            if rows.iter().any(|row| row.project.id == project.id) {
+                return rows;
+            }
+            rows.into_iter()
+                .chain(std::iter::once(LinkRow {
+                    project,
+                    checked: true,
+                    inherited,
+                    missing: listed.is_some() && resolved.is_none(),
+                }))
+                .collect()
+        });
+    let offers = listed
         .unwrap_or_default()
         .iter()
         .filter(|known| rows.iter().all(|row| row.project.id != known.id))
@@ -133,35 +146,38 @@ pub(crate) fn link_rows(
             checked: false,
             inherited: false,
             missing: false,
-        })
-        .collect();
-    rows.into_iter().chain(unlinked).collect()
+        });
+    rows.iter().cloned().chain(offers).collect()
 }
 
-/// `own` with `project` checked or not: added last, under its current
-/// name, or taken out. What a change sends, whole.
+/// Returns the whole updated `own` list after `project` is set to `checked`.
+/// Matches against `listed` for removal and existing checks. Surviving links
+/// retain their stored id and name, filling only a missing origin from the match.
 pub(crate) fn toggled(
     own: &[EnsemblrProjectInfo],
     project: &EnsemblrProjectInfo,
     checked: bool,
+    listed: Option<&[EnsemblrProjectInfo]>,
 ) -> Vec<EnsemblrProjectInfo> {
-    let others = own.iter().filter(|linked| linked.id != project.id).cloned();
-    if !checked {
-        return others.collect();
-    }
-    if own.iter().any(|linked| linked.id == project.id) {
-        return own
-            .iter()
-            .map(|linked| {
-                if linked.id == project.id {
-                    project.clone()
-                } else {
-                    linked.clone()
-                }
-            })
-            .collect();
-    }
-    others.chain(std::iter::once(project.clone())).collect()
+    let resolved: Vec<_> = own
+        .iter()
+        .map(|link| {
+            (
+                link,
+                listed.and_then(|list| here(link, list)).unwrap_or(link),
+            )
+        })
+        .collect();
+    let already = resolved.iter().any(|(_, matched)| matched.id == project.id);
+    let kept = resolved
+        .into_iter()
+        .filter(|(_, matched)| checked || matched.id != project.id)
+        .map(|(link, matched)| EnsemblrProjectInfo {
+            origin: link.origin.clone().or_else(|| matched.origin.clone()),
+            ..link.clone()
+        });
+    kept.chain((checked && !already).then(|| project.clone()))
+        .collect()
 }
 
 /// Why no new link can be picked while Ensemblr is in `state`, in the

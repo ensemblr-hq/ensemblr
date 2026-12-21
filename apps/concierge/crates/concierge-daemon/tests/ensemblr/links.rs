@@ -311,3 +311,27 @@ async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_ta
 
     assert!(!history_has(&client, bridge, "Report 100").await);
 }
+
+/// A link from another Machine must mint the local clone's id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_link_mints_the_local_clone() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.set_projects(&[("b", "Website")]);
+    ensemblr.set_origin("github.com/owner/repo");
+    let harness = harness(&ensemblr, 1);
+    let client = harness.client().await;
+    running(&client).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, task).await;
+    let link = concierge_client::EnsemblrProjectInfo {
+        origin: Some("github.com/owner/repo".to_owned()),
+        ..linked("a", "Website")
+    };
+    client
+        .set_task_ensemblr_projects(task, vec![link])
+        .await
+        .unwrap();
+    send_and_finish(&client, task).await;
+    assert_eq!(ensemblr.mint_scopes(), [scope(&["b"])]);
+    assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
+}

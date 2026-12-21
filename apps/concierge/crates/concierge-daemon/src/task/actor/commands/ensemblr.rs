@@ -102,4 +102,16 @@ mod tests {
         assert!(!keeps(&before, &[std::slice::from_ref(&web), &[]]));
         assert!(keeps(&[], &[&[]]));
     }
+    /// Filling `a`'s origin and adding a Project keeps every previous id reached.
+    #[test]
+    fn enriching_a_surviving_link_and_adding_another_widens() {
+        let before = [linked("a")];
+        let after = [
+            linked("a")
+                .with_origin(Some("host/o/r".to_owned()))
+                .unwrap(),
+            linked("extra"),
+        ];
+        assert!(keeps(&before, &[&after]));
+    }
 }

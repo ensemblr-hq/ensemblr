@@ -46,6 +46,7 @@ pub(super) fn failed_task_info() -> TaskInfo {
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
         ensemblr_projects: vec![crate::EnsemblrProjectInfo {
+            origin: None,
             id: "4f1c2b7e".to_owned(),
             name: "Website".to_owned(),
         }],

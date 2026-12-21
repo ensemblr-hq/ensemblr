@@ -31,6 +31,7 @@ pub(crate) fn infos(projects: &[EnsemblrProject]) -> Vec<EnsemblrProjectInfo> {
     projects
         .iter()
         .map(|project| EnsemblrProjectInfo {
+            origin: project.origin().map(str::to_owned),
             id: project.id().to_owned(),
             name: project.name().to_owned(),
         })
@@ -54,6 +55,7 @@ fn parse(infos: Vec<EnsemblrProjectInfo>) -> Result<Vec<EnsemblrProject>, Failur
         .into_iter()
         .map(|info| {
             EnsemblrProject::new(&info.id, &info.name)
+                .and_then(|link| link.with_origin(info.origin))
                 .map_err(|error| Failure::new(FailureKind::InvalidRequest, error.to_string()))
         })
         .collect()
@@ -156,6 +158,7 @@ pub(crate) async fn list(shared: &Shared) -> Result<Vec<EnsemblrProjectInfo>, Fa
     Ok(projects
         .into_iter()
         .map(|project| EnsemblrProjectInfo {
+            origin: project.origin,
             id: project.project_id,
             name: project.name,
         })
@@ -190,9 +193,10 @@ mod tests {
     use concierge_protocol::{EnsemblrProjectInfo, EnsemblrState, FailureKind};
 
     use super::{parse, why_not};
-
+    /// Returns an Ensemblr Project fixture for the supplied identifiers.
     fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
         EnsemblrProjectInfo {
+            origin: None,
             id: id.to_owned(),
             name: name.to_owned(),
         }

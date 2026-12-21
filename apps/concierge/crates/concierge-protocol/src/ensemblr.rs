@@ -65,11 +65,14 @@ pub enum EnsemblrState {
     },
 }
 
-/// An Ensemblr Project: its id, the same on every Machine, and its name. A
+/// An Ensemblr Project: its Machine-local id, optional repository origin and name. A
 /// Concierge Project or Task keeps the name it had when it was linked, so
 /// a Machine without that Project can still show it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EnsemblrProjectInfo {
+    /// Normalised repository origin, without credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     /// Its id.
     pub id: String,
     /// Its name.
@@ -202,9 +205,10 @@ mod tests {
             serde_json::from_value(json!({"type": "set_ensemblr_task"})).unwrap();
         assert_eq!(cleared, Request::SetEnsemblrTask { task: None });
     }
-
+    /// Returns an Ensemblr Project fixture for the supplied identifiers.
     fn website() -> EnsemblrProjectInfo {
         EnsemblrProjectInfo {
+            origin: None,
             id: "4f1c2b7e".to_owned(),
             name: "Website".to_owned(),
         }

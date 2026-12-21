@@ -3,9 +3,10 @@ use concierge_core::ConnectorSetting;
 
 use super::super::links::{LinkRow, NO_LINKS};
 use super::{OFF_WITH_LINKS, linked, look, reach_line};
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn project(id: &str, name: &str) -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
+        origin: None,
         id: id.to_owned(),
         name: name.to_owned(),
     }

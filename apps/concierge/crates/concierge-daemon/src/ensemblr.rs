@@ -668,22 +668,23 @@ pub(crate) async fn connect(
     if attaching.scope.is_empty() {
         return Some(none);
     }
-    let Minted { token, projects } = match mint(shared, task, attaching.scope, &endpoint).await {
-        Ok(minted) => minted,
+    let (Minted { token, projects }, resolved) = match mint(
+        shared,
+        task,
+        attaching.scope,
+        &endpoint,
+    )
+    .await
+    {
+        Ok(answer) => answer,
         Err(error) => {
             tracing::warn!(task = %task.id(), %error, "Ensemblr gave no token; the Task starts without its server");
             return Some(none);
         }
     };
-    // Only what the Task links, whatever the answer names.
     let projects = projects
         .into_iter()
-        .filter(|minted| {
-            attaching
-                .scope
-                .iter()
-                .any(|linked| linked.id() == minted.project_id)
-        })
+        .filter(|minted| resolved.contains(&minted.project_id))
         .collect();
     let invalidated = Arc::new(AtomicBool::new(false));
     let renewal = tokio::spawn(renew(
@@ -759,13 +760,14 @@ async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: 
 
 /// A token for `task`, reaching the Ensemblr Projects of `scope` that
 /// Ensemblr knows, from the server at `endpoint`, and those Projects.
+/// Returns the mint and resolved ids, rejecting invalid tokens or failed calls.
 /// Ensemblr refuses when it knows none of them.
 async fn mint(
     shared: &Shared,
     task: &Task,
     scope: &[&EnsemblrProject],
     endpoint: &Endpoint,
-) -> Result<Minted, String> {
+) -> Result<(Minted, Vec<String>), String> {
     let id = task.id();
     let title = shared
         .store
@@ -773,17 +775,47 @@ async fn mint(
         .await
         .map_err(|error| error.to_string())?;
     let title = title.as_ref().map_or(UNTITLED, |title| title.as_str());
-    let scope = scope
+    let listed = if scope.iter().any(|project| project.origin().is_some()) {
+        client::invoke::<ensemblr_bridge::ops::Projects>(
+            endpoint,
+            ensemblr_bridge::ops::LIST_PROJECTS,
+            &ensemblr_bridge::ops::ListConciergeProjects {},
+            client::CALL_TIMEOUT,
+        )
+        .await
+        .map_or_else(|error| {
+            tracing::info!(%error, "couldn't resolve linked Ensemblr Projects; using stored ids");
+            Vec::new()
+        }, |answer| answer.projects)
+    } else {
+        Vec::new()
+    };
+    let scope: Vec<String> = scope
         .iter()
-        .map(|project| project.id().to_owned())
-        .collect();
-    let args = MintConciergeToken::new(id.to_string(), title, scope);
+        .map(|link| {
+            listed
+                .iter()
+                .find(|known| known.project_id == link.id())
+                .or_else(|| {
+                    listed.iter().find(|known| {
+                        link.origin().is_some() && known.origin.as_deref() == link.origin()
+                    })
+                })
+                .map_or_else(|| link.id().to_owned(), |known| known.project_id.clone())
+        })
+        .fold(Vec::new(), |kept, id| {
+            if kept.contains(&id) {
+                kept
+            } else {
+                kept.into_iter().chain(std::iter::once(id)).collect()
+            }
+        });
+    let args = MintConciergeToken::new(id.to_string(), title, scope.clone());
     let minted: Minted = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
         .await
         .map_err(|error| error.to_string())?;
-    // It goes into a process's environment: only what a token looks like.
     if is_token(&minted.token) {
-        Ok(minted)
+        Ok((minted, scope))
     } else {
         Err("its token isn't 32 lowercase hex digits".to_owned())
     }

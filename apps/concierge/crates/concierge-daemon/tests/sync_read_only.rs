@@ -585,9 +585,10 @@ async fn remote_link_removal(project_links: bool) {
     );
     assert_ne!(a.ensemblr_tokens().last().unwrap(), &old_token);
 }
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn linked(id: &str, name: &str) -> concierge_client::EnsemblrProjectInfo {
     concierge_client::EnsemblrProjectInfo {
+        origin: None,
         id: id.to_owned(),
         name: name.to_owned(),
     }

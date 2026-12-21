@@ -200,6 +200,23 @@ impl FakeEnsemblr {
             .collect();
     }
 
+    /// Sets `origin` for every fake Project and returns nothing.
+    pub(crate) fn set_origin(&self, origin: &str) {
+        let projects = self
+            .inner
+            .projects
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .map(|project| EnsemblrProject {
+                origin: Some(origin.to_owned()),
+                ..project
+            })
+            .collect();
+        *self.inner.projects.lock().unwrap() = projects;
+    }
+
     /// The Ensemblr Projects each mint asked for, oldest first.
     pub(crate) fn mint_scopes(&self) -> Vec<Vec<String>> {
         self.recorded(|recorded| {
@@ -514,9 +531,10 @@ fn refused(code: &str, error: &str) -> Value {
 fn ok(body: Value) -> (StatusCode, Json<Value>) {
     (StatusCode::OK, Json(body))
 }
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn project(id: &str, name: &str) -> EnsemblrProject {
     EnsemblrProject {
+        origin: None,
         project_id: id.to_owned(),
         name: name.to_owned(),
         checkout: None,

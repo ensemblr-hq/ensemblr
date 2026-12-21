@@ -1,9 +1,10 @@
 use concierge_client::{EnsemblrProjectInfo, EnsemblrState};
 
 use super::{LinkRow, SUGGESTED, link_rows, more_line, suggestions, toggled, unavailable_line};
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
+        origin: None,
         id: id.to_owned(),
         name: name.to_owned(),
     }
@@ -91,24 +92,26 @@ fn a_link_shows_the_name_ensemblr_has_now() {
     assert_eq!(rows, [row("web", "Website", true)]);
 }
 
+/// Verifies checking a project adds it last and unchecking removes it.
 #[test]
 fn checking_a_project_adds_it_last_and_unchecking_removes_it() {
     let own = vec![info("web", "Website")];
 
-    let added = toggled(&own, &info("api", "API"), true);
+    let added = toggled(&own, &info("api", "API"), true, None);
     assert_eq!(added, [info("web", "Website"), info("api", "API")]);
 
-    let removed = toggled(&added, &info("web", "Website"), false);
+    let removed = toggled(&added, &info("web", "Website"), false, None);
     assert_eq!(removed, [info("api", "API")]);
 }
 
+/// Checking an existing link keeps its stored name.
 #[test]
-fn checking_a_linked_project_again_keeps_one_link_with_its_new_name() {
+fn checking_a_linked_project_again_keeps_its_stored_name() {
     let own = vec![info("web", "Site")];
 
     assert_eq!(
-        toggled(&own, &info("web", "Website"), true),
-        [info("web", "Website")]
+        toggled(&own, &info("web", "Website"), true, None),
+        [info("web", "Site")]
     );
 }
 
@@ -188,4 +191,114 @@ fn a_project_named_just_the_search_comes_first_so_enter_links_it() {
     };
     assert_eq!(names(" API "), ["api", "a-api", "api-docs"]);
     assert_eq!(names("ap"), ["a-api", "api", "api-docs"]);
+}
+
+/// A remote link resolves to one checked local row.
+#[test]
+fn a_link_from_another_machine_shows_once() {
+    let origin = Some("github.com/owner/repo".to_owned());
+    let remote = EnsemblrProjectInfo {
+        origin: origin.clone(),
+        ..info("a", "Website")
+    };
+    let local = EnsemblrProjectInfo {
+        origin,
+        ..info("b", "Website")
+    };
+    let rows = link_rows(&[], &[remote], Some(std::slice::from_ref(&local)));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].project, local);
+    assert!(rows[0].checked);
+    assert!(!rows[0].missing);
+}
+
+/// Makes a named link with `id` and `origin` for identity tests.
+fn originated(id: &str, origin: &str) -> EnsemblrProjectInfo {
+    EnsemblrProjectInfo {
+        origin: Some(origin.to_owned()),
+        ..info(id, "Website")
+    }
+}
+
+/// Duplicate remote links resolve to one chip and are both removed.
+#[test]
+fn duplicate_links_can_be_unchecked_together() {
+    let own = [originated("a", "host/o/r"), originated("b", "host/o/r")];
+    let listed = [originated("b", "host/o/r")];
+    assert_eq!(link_rows(&[], &own, Some(&listed)).len(), 1);
+    assert_eq!(
+        toggled(&own, &listed[0], false, Some(&listed)),
+        Vec::<EnsemblrProjectInfo>::new()
+    );
+}
+
+/// Two local clones retain their own rows even with one origin.
+#[test]
+fn two_listed_clones_keep_two_rows() {
+    let listed = [originated("b", "host/o/r"), originated("c", "host/o/r")];
+    let rows = link_rows(&[], &listed, Some(&listed));
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.checked));
+}
+
+/// Equal names never merge repositories with distinct origins.
+#[test]
+fn equal_names_with_different_origins_stay_separate() {
+    let own = [originated("a", "host/o/r")];
+    let listed = [originated("b", "host/o/other")];
+    let rows = link_rows(&[], &own, Some(&listed));
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].missing);
+    assert!(!rows[1].checked);
+}
+
+/// Changing a list supplies origins for legacy links known locally.
+#[test]
+fn a_list_change_heals_legacy_links() {
+    let legacy = [info("b", "Website")];
+    let listed = [originated("b", "host/o/r"), originated("c", "host/o/other")];
+    assert_eq!(toggled(&legacy, &listed[1], true, Some(&listed)), listed);
+}
+
+/// Adding `extra` preserves a remote link and fills a known legacy origin.
+#[test]
+fn adding_a_link_preserves_stored_ids_and_names_and_fills_missing_origins() {
+    let remote = EnsemblrProjectInfo {
+        name: "Stored website".to_owned(),
+        ..originated("a", "host/o/r")
+    };
+    let legacy = info("legacy", "Stored legacy");
+    let listed = [
+        originated("b", "host/o/r"),
+        originated("legacy", "host/o/legacy"),
+        originated("extra", "host/o/extra"),
+    ];
+    let expected = vec![
+        remote.clone(),
+        EnsemblrProjectInfo {
+            origin: Some("host/o/legacy".to_owned()),
+            ..legacy.clone()
+        },
+        listed[2].clone(),
+    ];
+    assert_eq!(
+        toggled(&[remote, legacy], &listed[2], true, Some(&listed)),
+        expected
+    );
+}
+
+/// Checking a resolved remote link again preserves its stored identity.
+#[test]
+fn checking_a_remote_link_again_preserves_the_stored_link() {
+    let remote = originated("a", "host/o/r");
+    let listed = [originated("b", "host/o/r")];
+    assert_eq!(
+        toggled(
+            std::slice::from_ref(&remote),
+            &listed[0],
+            true,
+            Some(&listed)
+        ),
+        vec![remote]
+    );
 }

@@ -13,6 +13,7 @@ use crate::response::Response;
 use crate::skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillsList};
 use crate::task::EntryKind;
 
+/// Verifies project and output responses survive the wire.
 #[test]
 fn project_and_output_responses_survive_the_wire() {
     let responses = [
@@ -26,6 +27,7 @@ fn project_and_output_responses_survive_the_wire() {
                 conflicts: Vec::new(),
                 account: concierge_core::AccountChoice::ThisMachineOnly,
                 ensemblr_projects: vec![crate::EnsemblrProjectInfo {
+                    origin: None,
                     id: "4f1c2b7e".to_owned(),
                     name: "Website".to_owned(),
                 }],

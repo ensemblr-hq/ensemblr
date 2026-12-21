@@ -1256,3 +1256,18 @@ fn a_linked_ensemblr_project_without_an_id_reads_as_corrupt() {
     let json = r#"{"group":"task","kind":"ensemblr_projects_set","task":"00000000-0000-0000-0000-000000000001","projects":[{"id":" ","name":"Website"}]}"#;
     assert!(from_json::<StoredEvent>(json).unwrap().to_event().is_err());
 }
+
+/// Optional origins round-trip while legacy records still decode.
+#[test]
+fn ensemblr_link_origins_are_optional_in_the_log() {
+    let old = r#"{"group":"task","kind":"ensemblr_projects_set","task":"00000000-0000-0000-0000-000000000001","projects":[{"id":"a","name":"Website"}]}"#;
+    assert!(from_json::<StoredEvent>(old).unwrap().to_event().is_ok());
+    let link = concierge_core::EnsemblrProject::new("a", "Website")
+        .unwrap()
+        .with_origin(Some("github.com/o/r".to_owned()))
+        .unwrap();
+    let event = Event::Task(TaskEvent::Created(
+        task().with_ensemblr_projects(vec![link]),
+    ));
+    assert_eq!(round_trip(&event), Some(event));
+}

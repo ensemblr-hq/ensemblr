@@ -512,12 +512,14 @@ fn ensemblrs_workspaces_are_read_only_and_changed_only_through_its_agents() {
     }
 }
 
+/// Verifies a task is told where it reads its linked ensemblr projects.
 #[test]
 fn a_task_is_told_where_it_reads_its_linked_ensemblr_projects() {
     let website = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
     let api = concierge_core::EnsemblrProject::new("api", "API").unwrap();
     let read = |name: &str, checkout: Option<&str>, workspaces: Option<&str>| {
         ensemblr_bridge::ops::EnsemblrProject {
+            origin: None,
             project_id: name.to_owned(),
             name: name.to_owned(),
             checkout: checkout.map(Into::into),

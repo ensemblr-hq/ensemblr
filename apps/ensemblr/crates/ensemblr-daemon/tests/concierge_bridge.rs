@@ -814,3 +814,45 @@ async fn a_task_that_steers_a_root_it_did_not_start_becomes_its_reply_target() {
     assert_eq!(message.task.as_deref(), Some("task-a"));
     world.shutdown().await;
 }
+
+/// Bridge origins are normalised and local-path remotes have none.
+#[tokio::test(flavor = "multi_thread")]
+async fn bridge_projects_report_only_normalised_origins() {
+    let world = World::new(control_fake(), None).await;
+    let file = control_file(&world);
+    assert!(
+        projects(&file)
+            .await
+            .iter()
+            .all(|project| project.origin.is_none())
+    );
+    support::git(
+        &world.fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:Octocat/Demo.git",
+        ],
+    );
+    let listed = projects(&file).await;
+    assert_eq!(listed[0].origin.as_deref(), Some("github.com/octocat/demo"));
+    let minted = mint_for(&file, "task-1", vec![listed[0].project_id.clone()])
+        .await
+        .unwrap();
+    assert_eq!(minted.projects[0].origin, listed[0].origin);
+    support::git(
+        &world.fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://user:password@github.com:443/Octocat/Demo.git",
+        ],
+    );
+    assert_eq!(
+        projects(&file).await[0].origin.as_deref(),
+        Some("github.com/octocat/demo")
+    );
+    world.shutdown().await;
+}

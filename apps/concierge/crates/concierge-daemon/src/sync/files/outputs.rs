@@ -98,6 +98,7 @@ impl Listing {
         }))
     }
 
+    /// Returns recorded Outputs mapped to local paths, folding compatible sites.
     fn seen(&self) -> Vec<Seen> {
         self.outputs
             .iter()
@@ -122,10 +123,43 @@ impl Listing {
                     site,
                 }
             })
-            .collect()
+            .fold(Vec::<Seen>::new(), |seen, next| {
+                let same = |prior: &Seen| {
+                    prior.path == next.path
+                        && (prior.site == next.site
+                            || (!matches!(prior.site, Site::Elsewhere(_))
+                                && !matches!(next.site, Site::Elsewhere(_))))
+                };
+                if !seen.iter().any(same) {
+                    return seen.into_iter().chain(std::iter::once(next)).collect();
+                }
+                seen.into_iter()
+                    .map(|prior| {
+                        if !same(&prior) {
+                            return prior;
+                        }
+                        Seen {
+                            path: prior.path,
+                            change: if prior.change == OutputChange::Created
+                                || next.change == OutputChange::Created
+                            {
+                                OutputChange::Created
+                            } else {
+                                prior.change
+                            },
+                            site: if matches!(prior.site, Site::Here) {
+                                next.site
+                            } else {
+                                prior.site
+                            },
+                        }
+                    })
+                    .collect()
+            })
     }
 
-    /// Where the Output at `path` here, which `machine` recorded, is.
+    /// Returns the site of `path`, recorded by `machine`. Only Scratch and
+    /// Instructions sync, so missing mapped files retain their remote holder.
     fn site_of(&self, path: &Path, machine: MachineId) -> Site {
         if let Some(holder) = self.shadowed.get(path) {
             return Site::Elsewhere(*holder);
@@ -138,8 +172,6 @@ impl Listing {
         if self.instructions.as_deref() == Some(path) {
             return Site::Here;
         }
-        // Nothing but the Scratch and the Instructions syncs. The file may
-        // never have been here, so it isn't a deleted one when it is missing.
         Site::ElsewhereUnlessHere(machine)
     }
 
@@ -306,6 +338,70 @@ mod tests {
             .into_iter()
             .map(|info| (info.path.display().to_string(), info.elsewhere))
             .collect()
+    }
+
+    /// One Scratch output recorded on two Machines has one local row.
+    #[test]
+    fn scratch_output_from_two_machines_shows_once() {
+        let local = "/data/scratch/00000000-0000-0000-0000-000000000004/out/a.md";
+        let remote = "/Users/bob/x/scratch/00000000-0000-0000-0000-000000000004/out/a.md";
+        let listing = listing(&[(local, HERE), (remote, THERE)], &[]);
+        assert_eq!(infos(&listing, &[]), vec![(local.to_owned(), None)]);
+    }
+
+    /// Mapped duplicates retain the remote holder when missing locally.
+    #[test]
+    fn mapped_output_from_two_machines_shows_once() {
+        let local = "/home/ada/Taxes/w2.pdf";
+        for outputs in [
+            vec![(local, HERE), ("/Users/bob/Taxes/w2.pdf", THERE)],
+            vec![("/Users/bob/Taxes/w2.pdf", THERE), (local, HERE)],
+        ] {
+            let listing = listing(&outputs, &[]);
+            assert_eq!(infos(&listing, &[]), vec![(local.to_owned(), None)]);
+            assert_eq!(
+                infos(&listing, &[local]),
+                vec![(local.to_owned(), Some("Studio".to_owned()))]
+            );
+        }
+    }
+
+    /// A Created record wins when another Machine later changes the same file.
+    #[test]
+    fn created_outputs_win_over_changed_records() {
+        let local = "/home/ada/Taxes/w2.pdf";
+        for outputs in [
+            vec![
+                (local, OutputChange::Changed, HERE),
+                ("/Users/bob/Taxes/w2.pdf", OutputChange::Created, THERE),
+            ],
+            vec![
+                (local, OutputChange::Created, HERE),
+                ("/Users/bob/Taxes/w2.pdf", OutputChange::Changed, THERE),
+            ],
+        ] {
+            let listing = Listing {
+                outputs: outputs
+                    .into_iter()
+                    .map(|(path, change, machine)| RecordedOutput {
+                        output: Output::new(path, change).unwrap(),
+                        machine,
+                    })
+                    .collect(),
+                ..listing(&[], &[])
+            };
+            assert_eq!(
+                listing.infos(&HashSet::new(), name)[0].change,
+                OutputChange::Created
+            );
+        }
+    }
+
+    /// Unmapped files with equal names retain their separate paths.
+    #[test]
+    fn unmapped_outputs_with_the_same_name_stay_separate() {
+        let listing = listing(&[("/one/report.md", HERE), ("/two/report.md", THERE)], &[]);
+        assert_eq!(infos(&listing, &[]).len(), 2);
     }
 
     #[test]
