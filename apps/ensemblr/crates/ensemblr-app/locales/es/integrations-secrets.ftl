@@ -44,6 +44,8 @@ integrations-secrets-no-identity = Ninguna identidad de este equipo puede leer e
 integrations-secrets-keyring = Almacenamiento de secretos
 # Keyring line.
 integrations-secrets-keyring-line = Dónde guarda este equipo las credenciales y los secretos.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Dónde guarda este equipo las credenciales y los secretos. Las cuentas de Linear, Kaneo e Infisical se comparten con todos los equipos de tu flota.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Guardado en
 # System keyring.

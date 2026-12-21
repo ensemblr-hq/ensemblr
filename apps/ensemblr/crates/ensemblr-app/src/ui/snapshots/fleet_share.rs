@@ -3,7 +3,7 @@
 //! one of them marked "Only on this Machine".
 
 use ensemblr_client::integrations::{
-    FleetSharing, KeyringState, LinkOrigin, SecretRowReach, TrackerAccountState,
+    FleetSharing, KeyringState, LinearAccountInfo, LinkOrigin, SecretRowReach, TrackerAccountState,
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -52,6 +52,40 @@ pub(super) fn surfaces() -> Vec<Surface> {
             Some(|d| d.scroll_into_view("secret-row-add", "settings-pane")),
         ),
     ]
+}
+
+/// Returns [`shared_model`] with eight Linear accounts and long names in
+/// every service.
+pub(super) fn crowded_model() -> IssuesModel {
+    const ORGANIZATIONS: [&str; 8] = [
+        "Acme",
+        "Northstar Logistics International",
+        "Halvorsen & Partners",
+        "Blue Ridge Observatory",
+        "Municipal Water Authority",
+        "Kestrel",
+        "Fjord Robotics Research",
+        "Old Harbour Printing Cooperative",
+    ];
+    let mut model = shared_model();
+    if let Some(info) = model.info.as_mut() {
+        if let Some(first) = info.linear.first().cloned() {
+            info.linear = ORGANIZATIONS
+                .iter()
+                .map(|name| LinearAccountInfo {
+                    organization_name: (*name).to_owned(),
+                    ..first.clone()
+                })
+                .collect();
+        }
+        if let Some(account) = info.kaneo.first_mut() {
+            account.instance_name = Some("Northstar Logistics International Planning".to_owned());
+        }
+        if let Some(account) = info.infisical.first_mut() {
+            account.label = String::from("Production deployments, Frankfurt and Dublin");
+        }
+    }
+    model
 }
 
 /// Returns accounts of an Environment in a Fleet, its second Linear account

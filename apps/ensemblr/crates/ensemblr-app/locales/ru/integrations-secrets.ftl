@@ -44,6 +44,8 @@ integrations-secrets-no-identity = Ни одна Machine Identity в этой с
 integrations-secrets-keyring = Хранилище секретов
 # Keyring line.
 integrations-secrets-keyring-line = Где этот компьютер хранит учётные данные и секреты.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Где этот компьютер хранит учётные данные и секреты. Аккаунты Linear, Kaneo и Infisical общие для всех систем вашего Fleet.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Хранятся в
 # System keyring.

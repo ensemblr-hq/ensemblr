@@ -44,6 +44,8 @@ integrations-secrets-no-identity = 本机没有能读取此关联的计算机身
 integrations-secrets-keyring = 机密存储
 # Keyring line.
 integrations-secrets-keyring-line = 本机保存凭据和密钥的位置。
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = 本机保存凭据和密钥的位置。Linear、Kaneo 和 Infisical 账户与设备群中的每台计算机共享。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 存储位置
 # System keyring.

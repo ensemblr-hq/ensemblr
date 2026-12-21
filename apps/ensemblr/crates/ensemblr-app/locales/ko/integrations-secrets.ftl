@@ -44,6 +44,8 @@ integrations-secrets-no-identity = 이 기기에 이 연결을 읽을 수 있는
 integrations-secrets-keyring = 시크릿 저장소
 # Keyring line.
 integrations-secrets-keyring-line = 이 기기가 인증 정보와 시크릿을 보관하는 곳이에요.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = 이 기기가 인증 정보와 시크릿을 보관하는 곳이에요. Linear, Kaneo, Infisical 계정은 플릿의 모든 기기와 공유돼요.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 저장 위치
 # System keyring.

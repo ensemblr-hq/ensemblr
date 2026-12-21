@@ -156,8 +156,11 @@ fleet-remove-title = Rimuovere { $name } dalla flotta?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } non potrà più raggiungere gli ambienti di questa macchina finché non rientrerà nella flotta.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } non potrà più raggiungere gli ambienti di questa macchina finché non rientrerà nella flotta. Ha aggiunto { $added }, che restano membri della flotta.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = Dimentica ciò che la flotta condivide appena lo viene a sapere.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = Ha aggiunto { $added }, che restano membri della flotta.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } non ha un portachiavi per conservare la chiave della flotta. Apri Impostazioni, poi Integrazioni, scegli { $choice } e aggiungi di nuovo la macchina.
@@ -183,17 +186,31 @@ fleet-tunnel-version-ours = questa macchina richiede un aggiornamento. Usa la ve
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } non ha risposto in tempo.
 
-fleet-remove-lost = { $name } dimentica ciò che la flotta condivide appena lo viene a sapere. Se viene smarrita, conserva le sue copie:
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = Se { $name } viene smarrita
 
-fleet-remove-lost-linear = Linear, { $name }: disconnettilo e connettilo di nuovo.
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = Conserva le sue copie. Questi passaggi le rendono inutilizzabili.
 
-fleet-remove-lost-kaneo = Kaneo, { $name }: sostituisci la chiave API o chiudi la sessione in Kaneo.
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Disconnetti e connetti di nuovo.
 
-fleet-remove-lost-infisical = Infisical, { $name }: sostituisci il client secret in Infisical.
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Sostituisci la chiave API o chiudi la sessione in Kaneo.
 
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Sostituisci i client secret in Infisical.
+
+# The shared Secret rows, counted: a row's name, its step under it.
 fleet-remove-lost-rows = { $count ->
-        [one] { $count } segreto condiviso: sostituisci il valore alla fonte.
-       *[other] { $count } segreti condivisi: sostituisci i valori alla fonte.
+        [one] { $count } segreto condiviso
+       *[other] { $count } segreti condivisi
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Sostituisci il valore alla fonte.
+       *[other] Sostituisci i valori alla fonte.
     }
 
 fleet-shared-notice = La flotta ora condivide gli account Linear, Kaneo e Infisical e i segreti. Quelli diversi tra le macchine restano su ciascuna, contrassegnati «Solo su questa macchina».

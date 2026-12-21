@@ -168,6 +168,10 @@ impl Render for AccountsPanel {
 }
 
 impl AccountsPanel {
+    /// Returns the Secret storage section of `state` in the theme of `cx`:
+    /// where credentials are kept, and inside a Fleet that it shares the
+    /// accounts in the sections below. The explanation sits by the heading;
+    /// the card holds the status.
     fn keyring_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
         let keyring = match state.keyring {
             Some(KeyringState::SecretService | KeyringState::Keychain) => words::SYSTEM_KEYRING,
@@ -207,7 +211,6 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
-        // The explanation sits by the heading; the card holds the status.
         let row = row(
             words::STORED_IN,
             None,
@@ -217,7 +220,11 @@ impl AccountsPanel {
         );
         section(
             words::KEYRING.get(),
-            Some(words::KEYRING_LINE.get()),
+            Some(if state.fleet {
+                words::KEYRING_LINE_FLEET.get()
+            } else {
+                words::KEYRING_LINE.get()
+            }),
             group(vec![row], cx),
             cx,
         )
@@ -280,13 +287,11 @@ impl AccountsPanel {
             words::ANOTHER_IDENTITY
         };
         let add_row = row(title, None, add.into_any_element(), None, cx);
-        let shared = state.fleet.then(|| crate::ui::integrations::fleet_line(cx));
         section(
             words::IDENTITIES.get(),
             Some(words::IDENTITIES_LINE.get()),
             v_flex()
                 .gap_2()
-                .children(shared)
                 .children(failure)
                 .child(group(rows.chain(std::iter::once(add_row)).collect(), cx)),
             cx,

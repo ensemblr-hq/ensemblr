@@ -156,8 +156,11 @@ fleet-remove-title = { $name } をフリートから削除しますか？
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } は、再び参加するまで、ここのどの環境にも接続できなくなります。
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } は、再び参加するまで、ここのどの環境にも接続できなくなります。{ $added } は { $name } が追加したもので、そのまま残り、フリートにも引き続き数えられます。
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = この削除を知るとすぐに、フリートで共有しているものを消去します。
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = このマシンが追加した { $added } はそのまま残り、フリートにも引き続き数えられます。
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } には、フリートの鍵を保管できるキーリングがありません。設定の「連携」を開いて { $choice } を選び、もう一度追加してください。
@@ -183,16 +186,29 @@ fleet-tunnel-version-ours = このマシンは更新が必要です。相手の�
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } の応答に時間がかかりすぎました。
 
-fleet-remove-lost = { $name } は、この削除を知るとすぐに、フリートで共有しているものを消去します。紛失した場合は控えが残ります。
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = { $name } を紛失した場合
 
-fleet-remove-lost-linear = Linear（{ $name }）: 接続を解除してから、もう一度接続します。
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = 控えが残ります。次の手順で使えなくできます。
 
-fleet-remove-lost-kaneo = Kaneo（{ $name }）: Kaneo で API キーを差し替えるか、セッションを終了します。
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = 接続を解除してから、もう一度接続します。
 
-fleet-remove-lost-infisical = Infisical（{ $name }）: Infisical でクライアントシークレットを差し替えます。
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Kaneo で API キーを差し替えるか、セッションを終了します。
 
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Infisical でクライアントシークレットを差し替えます。
+
+# The shared Secret rows, counted: a row's name, its step under it.
 fleet-remove-lost-rows = { $count ->
-       *[other] 共有シークレット { $count } 件: 発行元で値を差し替えます。
+       *[other] 共有シークレット { $count } 件
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+       *[other] 発行元で値を差し替えます。
     }
 
 fleet-shared-notice = フリートで Linear、Kaneo、Infisical のアカウントとシークレットを共有するようになりました。マシン間で異なっていた項目は各マシンに残り、「このマシンのみ」と表示されます。

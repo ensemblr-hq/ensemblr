@@ -158,8 +158,11 @@ fleet-remove-title = Αφαίρεση του { $name } από το Fleet;
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = Το { $name } δεν θα μπορεί να φτάσει κανένα περιβάλλον εδώ μέχρι να ξαναμπεί.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = Το { $name } δεν θα μπορεί να φτάσει κανένα περιβάλλον εδώ μέχρι να ξαναμπεί. Είχε προσθέσει: { $added }. Αυτά μένουν και το Fleet τα συνυπολογίζει ακόμη.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = Ξεχνά όσα μοιράζεται το Fleet σας μόλις το μάθει.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = Είχε προσθέσει: { $added }. Αυτά μένουν και το Fleet τα συνυπολογίζει ακόμη.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = Το { $machine } δεν έχει θησαυροφυλάκιο κλειδιών που να μπορεί να κρατήσει το κλειδί του Fleet. Ανοίξτε Ρυθμίσεις, Ενσωματώσεις και επιλέξτε { $choice }, και προσθέστε το ξανά.
@@ -185,17 +188,31 @@ fleet-tunnel-version-ours = αυτό το μηχάνημα χρειάζεται 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = Το { $name } άργησε πολύ να απαντήσει.
 
-fleet-remove-lost = Το { $name } ξεχνά όσα μοιράζεται το Fleet σας μόλις το μάθει. Αν χαθεί, κρατά τα αντίγραφά του:
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = Αν χαθεί το { $name }
 
-fleet-remove-lost-linear = Linear, { $name }: αποσυνδέστε το και συνδέστε το ξανά.
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = Κρατά τα αντίγραφά του. Αυτά τα βήματα τα αχρηστεύουν.
 
-fleet-remove-lost-kaneo = Kaneo, { $name }: αντικαταστήστε το κλειδί API ή τερματίστε τη συνεδρία στο Kaneo.
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Αποσυνδέστε και συνδέστε ξανά.
 
-fleet-remove-lost-infisical = Infisical, { $name }: αντικαταστήστε το client secret στο Infisical.
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Αλλάξτε το κλειδί API ή τερματίστε τη συνεδρία στο Kaneo.
 
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Αντικαταστήστε τα client secrets στο Infisical.
+
+# The shared Secret rows, counted: a row's name, its step under it.
 fleet-remove-lost-rows = { $count ->
-        [one] { $count } κοινόχρηστο secret: αντικαταστήστε την τιμή του στην πηγή της.
-       *[other] { $count } κοινόχρηστα secrets: αντικαταστήστε τις τιμές τους στην πηγή τους.
+        [one] { $count } κοινόχρηστο secret
+       *[other] { $count } κοινόχρηστα secrets
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Αντικαταστήστε την τιμή του στην πηγή της.
+       *[other] Αντικαταστήστε τις τιμές τους στην πηγή τους.
     }
 
 fleet-shared-notice = Το Fleet σας μοιράζεται πλέον λογαριασμούς Linear, Kaneo και Infisical και secrets. Όσα διέφεραν μεταξύ μηχανημάτων μένουν στο καθένα με την ένδειξη «Μόνο σε αυτό το μηχάνημα».

@@ -22,6 +22,7 @@ use super::{Chromes, Scene};
 use crate::model::Connection;
 use crate::model::environment::Reach;
 use crate::model::fleet::Pick;
+use crate::model::issues::IssuesModel;
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
 use crate::state::environments::EnvironmentConn;
@@ -39,6 +40,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("fleet-remove-confirm", remove_confirm),
         scene("fleet-share-remove", remove_shared),
+        scene("fleet-share-remove-long", remove_shared_long),
         scene("environment-row-add-to-fleet", add_to_fleet),
         scene("environment-row-not-admitted", not_admitted),
     ]
@@ -283,13 +285,32 @@ fn remove_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 /// Returns the removal dialog over shared accounts and rows, drawn with
 /// `chrome` in `window` and built with `cx`.
 fn remove_shared(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    remove_over(super::fleet_share::shared_model(), &[], chrome, window, cx)
+}
+
+/// Returns the removal dialog at its longest: eight Linear accounts, long
+/// names, and a Machine that added another. Drawn with `chrome` in `window`
+/// and built with `cx`.
+fn remove_shared_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = super::fleet_share::crowded_model();
+    remove_over(model, &["build-box".to_owned()], chrome, window, cx)
+}
+
+/// Returns the removal dialog of "studio", which `added` others, over the
+/// accounts of `model`, drawn with `chrome` in `window` and built with `cx`.
+fn remove_over(
+    model: IssuesModel,
+    added: &[String],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let app = with_members(view(true, all_interfaces(), None));
     let (view, app) = on_pane(app, Pane::Environments, chrome, window, cx);
-    app.update(cx, |app, cx| {
-        app.set_issues_fixture(super::fleet_share::shared_model(), cx);
-    });
+    app.update(cx, |app, cx| app.set_issues_fixture(model, cx));
+    let added = added.to_vec();
     window.defer(cx, move |window, cx| {
-        remove::confirm(&app, key(2), "studio", &[], window, cx);
+        remove::confirm(&app, key(2), "studio", &added, window, cx);
     });
     view
 }

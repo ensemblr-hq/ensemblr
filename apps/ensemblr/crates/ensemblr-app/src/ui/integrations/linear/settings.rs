@@ -73,13 +73,11 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
     }
     rows.push(connect_row(app, model, linear, blocked, cx));
     rows.push(super::script::script_row(app, cx));
-    let shared = crate::ui::integrations::in_fleet(model.info.as_ref());
     settings_section(
         words::ACCOUNTS.get(),
         Some(words::ACCOUNTS_LINE.get()),
         v_flex()
             .gap_2()
-            .children(shared.then(|| crate::ui::integrations::fleet_line(cx)))
             .children(
                 model
                     .linear_failure

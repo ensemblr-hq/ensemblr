@@ -83,6 +83,9 @@ pub(crate) const HIDE_NOTICE: Msg = msg("integrations-secrets-hide-notice");
 pub(crate) const NO_IDENTITY: Msg = msg("integrations-secrets-no-identity");
 pub(crate) const KEYRING: Msg = msg("integrations-secrets-keyring");
 pub(crate) const KEYRING_LINE: Msg = msg("integrations-secrets-keyring-line");
+/// [`KEYRING_LINE`] inside a Fleet, which also says the accounts in the
+/// sections below are shared.
+pub(crate) const KEYRING_LINE_FLEET: Msg = msg("integrations-secrets-keyring-line-fleet");
 /// The store's row in its card: where they are kept now.
 pub(crate) const STORED_IN: Msg = msg("integrations-secrets-stored-in");
 pub(crate) const SYSTEM_KEYRING: Msg = msg("integrations-secrets-system-keyring");

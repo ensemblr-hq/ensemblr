@@ -52,8 +52,8 @@ pub(crate) fn fleet_words(info: Option<&IntegrationsInfo>, alone: Msg, fleet: Ms
     if in_fleet(info) { fleet } else { alone }
 }
 
-/// Returns the line above an account list that says the accounts are shared,
-/// in the theme of `cx`; shown only inside a Fleet.
+/// Returns the line above the setup wizard's trackers that says the accounts
+/// are shared, in the theme of `cx`; shown only inside a Fleet.
 pub(crate) fn fleet_line(cx: &App) -> AnyElement {
     ensemblr_ui::settings_parts::note(crate::strings::integrations::FLEET_SHARED, cx)
         .whitespace_normal()

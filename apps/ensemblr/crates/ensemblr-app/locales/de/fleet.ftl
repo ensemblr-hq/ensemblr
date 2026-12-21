@@ -104,8 +104,11 @@ fleet-route-fleet-or-ssh = Über Ihre Flotte oder { $ssh }
 fleet-remove-title = { $name } aus der Flotte entfernen?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } kann keine Umgebung hier mehr erreichen, bis der Rechner erneut beitritt.
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } kann keine Umgebung hier mehr erreichen, bis der Rechner erneut beitritt. Der Rechner hat { $added } hinzugefügt. Diese bleiben, und die Flotte zählt sie weiter.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = Er verwirft, was Ihre Flotte teilt, sobald er davon erfährt.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = Der Rechner hat { $added } hinzugefügt. Diese bleiben, und die Flotte zählt sie weiter.
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } hat keinen Schlüsselbund, der seinen Flottenschlüssel aufbewahren kann. Öffnen Sie Einstellungen, Integrationen, wählen Sie { $choice } und fügen Sie den Rechner dann erneut hinzu.
 # Why "Add to My Fleet" failed on another computer. { $machine } is its name; keep the command as is.
@@ -123,17 +126,31 @@ fleet-tunnel-version-ours = Dieser Rechner braucht ein Update: Er verwendet Flot
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } hat zu lange für die Antwort gebraucht.
 
-fleet-remove-lost = { $name } verwirft, was Ihre Flotte teilt, sobald er davon erfährt. Geht der Rechner verloren, behält er seine Kopien:
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = Wenn { $name } verloren geht
 
-fleet-remove-lost-linear = Linear, { $name }: trennen und erneut verbinden.
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = Der Rechner behält seine Kopien. So werden sie nutzlos.
 
-fleet-remove-lost-kaneo = Kaneo, { $name }: API-Schlüssel ersetzen oder die Sitzung in Kaneo beenden.
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Trennen und erneut verbinden.
 
-fleet-remove-lost-infisical = Infisical, { $name }: das Client-Secret in Infisical ersetzen.
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = API-Schlüssel ersetzen oder die Sitzung in Kaneo beenden.
 
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Die Client-Secrets in Infisical ersetzen.
+
+# The shared Secret rows, counted: a row's name, its step under it.
 fleet-remove-lost-rows = { $count ->
-        [one] { $count } geteiltes Secret: den Wert an seiner Quelle ersetzen.
-       *[other] { $count } geteilte Secrets: die Werte an ihrer Quelle ersetzen.
+        [one] { $count } geteiltes Secret
+       *[other] { $count } geteilte Secrets
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Den Wert an seiner Quelle ersetzen.
+       *[other] Die Werte an ihrer Quelle ersetzen.
     }
 
 fleet-shared-notice = Ihre Flotte teilt jetzt Linear-, Kaneo- und Infisical-Konten und Secrets. Ein Secret, das sich zwischen Rechnern unterschied, bleibt auf jedem und ist als „Nur auf diesem Rechner“ markiert.

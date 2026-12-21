@@ -44,6 +44,8 @@ integrations-secrets-no-identity = Καμία Machine Identity σε αυτόν �
 integrations-secrets-keyring = Αποθήκευση μυστικών
 # Keyring line.
 integrations-secrets-keyring-line = Πού φυλάει αυτός ο υπολογιστής τα διαπιστευτήρια και τα secrets.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Πού φυλάει αυτός ο υπολογιστής τα διαπιστευτήρια και τα secrets. Οι λογαριασμοί Linear, Kaneo και Infisical μοιράζονται με κάθε μηχάνημα του Fleet σας.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Αποθηκεύονται σε
 # System keyring.

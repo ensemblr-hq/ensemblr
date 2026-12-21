@@ -108,13 +108,11 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
         None,
         cx,
     ));
-    let shared = super::in_fleet(issues.info.as_ref());
     settings_section(
         words::NAME.get(),
         Some(words::DESCRIPTION.get()),
         v_flex()
             .gap_2()
-            .children(shared.then(|| super::fleet_line(cx)))
             .children(
                 failure.map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
             )

@@ -44,6 +44,8 @@ integrations-secrets-no-identity = 此電腦上沒有可讀取此連結的裝置
 integrations-secrets-keyring = 機密資料儲存方式
 # Keyring line.
 integrations-secrets-keyring-line = 此電腦保存憑證與密鑰的位置。
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = 此電腦保存憑證與密鑰的位置。Linear、Kaneo 和 Infisical 帳號會與群組中的每部裝置共用。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 儲存位置
 # System keyring.

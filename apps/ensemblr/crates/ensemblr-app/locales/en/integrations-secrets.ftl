@@ -44,6 +44,8 @@ integrations-secrets-no-identity = No Machine Identity on this computer can read
 integrations-secrets-keyring = Secret storage
 # Keyring line.
 integrations-secrets-keyring-line = Where this computer keeps credentials and Secret rows.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Where this computer keeps credentials and Secret rows. Linear, Kaneo and Infisical accounts are shared with every Machine in your Fleet.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Stored in
 # System keyring.

@@ -112,15 +112,19 @@ pub(crate) fn remove_title(name: &str) -> String {
     tr_with("fleet-remove-title", &[("name", name.into())])
 }
 
-/// The dialog's body: what removing means, and whom it takes along.
-pub(crate) fn remove_body(name: &str, added: &[String]) -> String {
-    if added.is_empty() {
-        return tr_with("fleet-remove-body", &[("name", name.into())]);
-    }
-    tr_with(
-        "fleet-remove-body-added",
-        &[("name", name.into()), ("added", added.join(", ").into())],
-    )
+/// What removing the Machine `name` means: that it can't connect, that it
+/// `forgets` what the Fleet shares when it holds any, and whom it `added`.
+/// Returns the dialog's body.
+pub(crate) fn remove_body(name: &str, forgets: bool, added: &[String]) -> String {
+    let body = tr_with("fleet-remove-body", &[("name", name.into())]);
+    let forgets = forgets.then(|| tr("fleet-remove-forgets"));
+    let added = (!added.is_empty())
+        .then(|| tr_with("fleet-remove-added", &[("added", added.join(", ").into())]));
+    let sentences: Vec<&str> = std::iter::once(body.as_str())
+        .chain(forgets)
+        .chain(added.as_deref())
+        .collect();
+    ensemblr_lang::join_sentences(&sentences)
 }
 
 /// Why a Fleet route failed, in a sentence.
@@ -151,29 +155,31 @@ pub(crate) fn tunnel_failure(failure: &TunnelFailure, name: &str) -> String {
 /// The one notice after the first sync.
 pub(crate) const SHARED_NOTICE: Msg = msg("fleet-shared-notice");
 
-/// Above what to replace if the Machine `name` is lost. Returns it.
+/// Heads what to do if the Machine `name` is lost. Returns the heading.
 pub(crate) fn remove_lost(name: &str) -> String {
     tr_with("fleet-remove-lost", &[("name", name.into())])
 }
 
-/// What to do about the Linear organization `name`. Returns the line.
-pub(crate) fn remove_lost_linear(name: &str) -> String {
-    tr_with("fleet-remove-lost-linear", &[("name", name.into())])
-}
+/// Under that heading: why the steps matter.
+pub(crate) const REMOVE_LOST_LINE: Msg = msg("fleet-remove-lost-line");
 
-/// What to do about the Kaneo account `name`. Returns the line.
-pub(crate) fn remove_lost_kaneo(name: &str) -> String {
-    tr_with("fleet-remove-lost-kaneo", &[("name", name.into())])
-}
+/// The step for the Linear accounts.
+pub(crate) const REMOVE_LOST_LINEAR: Msg = msg("fleet-remove-lost-linear");
 
-/// What to do about the Machine Identity `name`. Returns the line.
-pub(crate) fn remove_lost_infisical(name: &str) -> String {
-    tr_with("fleet-remove-lost-infisical", &[("name", name.into())])
-}
+/// The step for the Kaneo accounts.
+pub(crate) const REMOVE_LOST_KANEO: Msg = msg("fleet-remove-lost-kaneo");
 
-/// What to do about `count` shared Secret rows. Returns the line.
+/// The step for the Infisical Machine Identities.
+pub(crate) const REMOVE_LOST_INFISICAL: Msg = msg("fleet-remove-lost-infisical");
+
+/// Names `count` shared Secret rows. Returns the row's name.
 pub(crate) fn remove_lost_rows(count: u32) -> String {
     tr_with("fleet-remove-lost-rows", &[("count", count.into())])
+}
+
+/// The step for `count` shared Secret rows. Returns it.
+pub(crate) fn remove_lost_rows_step(count: u32) -> String {
+    tr_with("fleet-remove-lost-rows-step", &[("count", count.into())])
 }
 
 #[cfg(test)]

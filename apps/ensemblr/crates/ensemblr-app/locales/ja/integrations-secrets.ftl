@@ -44,6 +44,8 @@ integrations-secrets-no-identity = このコンピューター上のどのマシ
 integrations-secrets-keyring = シークレットの保存先
 # Keyring line.
 integrations-secrets-keyring-line = このコンピューターが認証情報とシークレットを保管する場所です。
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = このコンピューターが認証情報とシークレットを保管する場所です。Linear、Kaneo、Infisical のアカウントは、フリート内のすべてのマシンで共有されます。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 保存先
 # System keyring.

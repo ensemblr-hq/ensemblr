@@ -155,8 +155,11 @@ fleet-remove-title = Remove { $name } from the Fleet?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } can't reach any Environment here again until it joins anew.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } can't reach any Environment here again until it joins anew. It added { $added }. They stay, and the Fleet still counts them.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = It forgets what your Fleet shares as soon as it hears of this.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = It added { $added }, which the Fleet keeps.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } has no keyring that can keep its Fleet key. Open Settings, Integrations and choose { $choice }, then add it again.
@@ -182,22 +185,31 @@ fleet-tunnel-version-ours = this Machine needs an update: it speaks Fleet versio
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } took too long to answer.
 
-# Remove dialog, above what to replace. { $name } is the Machine's name.
-fleet-remove-lost = { $name } forgets what your Fleet shares as soon as it hears of this. If it is lost, it keeps its copies:
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = If { $name } is lost
 
-# One line per Linear account. { $name } is the organization.
-fleet-remove-lost-linear = Linear, { $name }: disconnect it and connect it again.
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = It keeps its copies. These steps make them useless.
 
-# One line per Kaneo account.
-fleet-remove-lost-kaneo = Kaneo, { $name }: replace its API key or sign it out in Kaneo.
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Disconnect and connect again.
 
-# One line per Infisical Machine Identity.
-fleet-remove-lost-infisical = Infisical, { $name }: replace its client secret in Infisical.
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Replace the API key, or sign out in Kaneo.
 
-# The shared Secret rows, counted.
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Replace the client secrets in Infisical.
+
+# The shared Secret rows, counted: a row's name, its step under it.
 fleet-remove-lost-rows = { $count ->
-        [one] { $count } shared Secret row: replace its value where it came from.
-       *[other] { $count } shared Secret rows: replace their values where they came from.
+        [one] { $count } shared Secret row
+       *[other] { $count } shared Secret rows
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Replace its value where it came from.
+       *[other] Replace their values where they came from.
     }
 
 # Toast, once, after this Machine first synced with its Fleet.
