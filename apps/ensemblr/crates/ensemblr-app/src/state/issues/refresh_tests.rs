@@ -211,6 +211,7 @@ fn harness_answering(
                 state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
+            fleet: None,
         });
     });
     Harness {

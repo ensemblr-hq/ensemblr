@@ -22,8 +22,8 @@ use ensemblr_protocol::handshake::{
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
-    ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
-    ServerFrame, TerminalRequest, Update,
+    ClientFrame, DaemonStatus, Failure, FleetRequest, Outcome, PROTOCOL_VERSION, Request,
+    RequestId, Response, ServerFrame, TerminalRequest, Update,
 };
 use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_update::{
@@ -536,6 +536,11 @@ async fn answer(
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
+        Request::Fleet(FleetRequest::Exchange { .. } | FleetRequest::Give { .. })
+            if peer == Peer::Local =>
+        {
+            Err(Failure::Unsupported)
+        }
         Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
         Request::Updates(request) => crate::updates::answer(&shared, request, desktop).await,
         Request::Settings(SettingsRequest::PatchConfig { changes })

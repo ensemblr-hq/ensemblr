@@ -31,6 +31,13 @@ pub(crate) fn origin_url_of(path: &Path) -> Option<String> {
     origin_of(path).1
 }
 
+/// The `origin` of the checkout at `path`, normalised
+/// (`ensemblr_core::project_key::normalize`); `None` when it has none that
+/// names a repository.
+pub(crate) fn origin_key_of(path: &Path) -> Option<String> {
+    origin_of(path).0
+}
+
 /// What `git remote get-url origin` prints in the checkout at `path`, and
 /// that address normalised (`ensemblr_core::project_key::normalize`); both
 /// `None` when it has no `origin` or isn't readable.

@@ -24,6 +24,9 @@ pub struct IntegrationsInfo {
     pub kaneo: Vec<KaneoAccountInfo>,
     /// The Machine Identities.
     pub infisical: Vec<InfisicalAccountInfo>,
+    /// What is shared with the Fleet; `None` outside one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet: Option<FleetSharing>,
 }
 
 /// Which store secrets go to.
@@ -417,6 +420,32 @@ pub struct SecretRow {
     pub length: u32,
     /// When it was set, RFC 3339.
     pub updated_at: String,
+    /// Whether the Fleet has it too.
+    pub reach: SecretRowReach,
+}
+
+/// How far a Secret row goes (ADR 0259).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reach", rename_all = "snake_case")]
+pub enum SecretRowReach {
+    /// Every member of the Fleet has it.
+    Shared,
+    /// It is marked "Only on this Machine".
+    OnlyHere {
+        /// The Fleet has a row of this name too, which sharing this one
+        /// replaces.
+        covers_shared: bool,
+    },
+    /// There is nothing to share it with: no Fleet, a Workspace's row, or a
+    /// Project with no usable `origin`.
+    Alone,
+}
+
+/// What this Environment shares with its Fleet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetSharing {
+    /// How many Secret rows are shared.
+    pub shared_rows: u32,
 }
 
 /// A source of Tracker issues.

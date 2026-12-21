@@ -3,7 +3,7 @@
 - Linear: [PS-427](https://linear.app/soldunov-dev/issue/PS-427), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 19](phase-19-environments-and-the-fleet.md), [phase 24](phase-24-languages.md), [phase 30](phase-30-kaneo.md)
 - ADRs: 0259, with 0125, 0189, 0190, 0191, 0192, 0195, 0212, 0237, 0254
-- Crates: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-daemon`, `ensemblr-client`, `ensemblr-app`, and `ensemblr-cli` where it stops compiling
+- Crates: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-daemon`, `ensemblr-client`, `ensemblr-app`, `ensemblr-cli` where it stops compiling, and the shared `ensemblr-secrets`
 - Protocol: `PROTOCOL_VERSION` 80 to 81 (part 2). The store gets one migration (part 2).
 
 ## Goal
@@ -54,18 +54,19 @@ This part shares Infisical and Kaneo accounts and Secret rows. Linear follows in
 | --- | --- |
 | `ensemblr-protocol/src/handshake.rs` | version 81 |
 | `ensemblr-protocol/src/fleet.rs` | `FleetRequest::Exchange` and `Give`, their answers, and the item with its `SecretValue`s |
-| `ensemblr-protocol/src/integrations.rs`, `integrations/info.rs` | `SetSecretRow.only_here: Option<bool>` (`None` leaves a row as it is and shares a new one); `ShareSecretRow { scope, name, only_here }`; `SecretRow.reach` (shared, only here, or nothing to share with); `IntegrationsInfo.fleet` with the number of shared rows, `None` outside a Fleet |
+| `ensemblr-protocol/src/integrations.rs`, `integrations/info.rs` | `SetSecretRow.only_here: Option<bool>` (`None` leaves a row as it is and shares a new one); `ShareSecretRow { scope, name, only_here }`; `SecretRow.reach` (shared; only here, with whether the Fleet has the name too, which part 4 asks about; or nothing to share with); `IntegrationsInfo.fleet` with the number of shared rows, `None` outside a Fleet |
 | `ensemblr-client/src/integrations/secrets.rs` | the same two requests |
 | `ensemblr-daemon/src/store.rs`, `src/integrations/local.rs` | one migration: `fleet_items` (item, stamp, the local account id), `secret_rows.only_here`, `linear_accounts.client_id`. The test that no column holds a token or a secret covers it |
-| `ensemblr-daemon/src/fleet/items.rs` (new) | reads this Machine's items, applies a received one, raises what is left at `revision` 0 after an exchange, and forgets everything shared |
+| `ensemblr-daemon/src/fleet/items.rs`, `items/take.rs`, `items/leave.rs` (new) | reads this Machine's items, applies a received one, raises what is left at `revision` 0 after an exchange, and forgets everything shared |
 | `ensemblr-daemon/src/fleet/gossip.rs` | after `Merge`, takes in the answered list and runs the exchange, for members only; the ten-minute round; a call that asks every other member and says how many completed it |
 | `ensemblr-daemon/src/fleet/requests.rs` | answers `Exchange` and `Give`; one transaction for the list that removes this Machine and the shared rows and accounts; `leave()` in ADR 0259's order; the upkeep finishes a deletion a keyring refused |
 | `ensemblr-daemon/src/connection.rs` | refuses `Exchange` and `Give` from `Peer::Local` |
 | `ensemblr-daemon/src/integrations/secrets/rows.rs`, `secrets/layers.rs`, `integrations/local.rs` | shared rows under the app or an `origin`, their keyring keys, and the order a process gets them in. `sweep` leaves rows under an `origin` alone |
 | `ensemblr-daemon/src/integrations/infisical/account.rs`, `kaneo.rs`, `kaneo/connect.rs` | a connect or a disconnect writes its stamp in the same transaction as the row; a received account is stored without logging in first |
 | `ensemblr-cli/src/integrations/secrets.rs` | passes `None` for `only_here`; nothing else |
+| `ensemblr-daemon/src/integrations/keyring.rs`, `crates/ensemblr-secrets` | a view of the keyring that never opens the store, and `Store::is_locked`, which asks the Secret Service without unlocking. An exchange and the cleanup after leaving use only these |
 
-Tests. Two or three daemons in one process, on `ensemblr-daemon/tests/fleet_support/`, in a new `ensemblr-daemon/tests/fleet_items.rs`:
+Tests. Two or three daemons in one process, in a new `ensemblr-daemon/src/fleet/items/tests.rs`. They sit inside the crate because a locked keyring and a stop halfway through leaving need its insides:
 
 - `an_infisical_account_added_on_one_member_reaches_the_other`, and the same for a Kaneo account
 - `a_member_that_doesnt_listen_sends_and_receives_in_its_own_call`

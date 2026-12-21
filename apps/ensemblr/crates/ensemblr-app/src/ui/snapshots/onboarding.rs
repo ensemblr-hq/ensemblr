@@ -230,6 +230,7 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                             linear_client_id: true,
                             linear: Vec::new(),
                             infisical: Vec::new(),
+                            fleet: None,
                         }),
                         ..IssuesModel::default()
                     },

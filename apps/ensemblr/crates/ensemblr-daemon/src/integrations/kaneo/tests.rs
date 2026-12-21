@@ -372,6 +372,7 @@ async fn expired_session_never_reaches_the_instance() {
             ..row
         },
         KaneoCredentialKind::Session,
+        |_| Ok(()),
     )
     .unwrap();
     let before = fake.requests().len();
@@ -488,7 +489,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
         Some(text.as_str())
     );
     let mut received = crate::integrations::linear::tests::follow(shared);
-    accounts::delete(shared, account).unwrap();
+    accounts::delete(shared, account, |_| Ok(())).unwrap();
     let linked = LinkedIssue {
         url: "http://example.test/issue".into(),
         tracker,

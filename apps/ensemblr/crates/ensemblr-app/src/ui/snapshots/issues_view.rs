@@ -289,6 +289,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
             linear_client_id: true,
             linear: vec![acme, northstar],
             infisical: Vec::new(),
+            fleet: None,
         }),
         issues,
         narrowed: vec![AccountFailure {

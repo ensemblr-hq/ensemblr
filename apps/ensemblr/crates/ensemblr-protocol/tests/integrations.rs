@@ -49,6 +49,7 @@ fn a_secret_goes_down_as_text_and_never_shows_in_debug() {
         scope: SecretScope::App,
         name: "API_KEY".to_owned(),
         value: SecretValue::new("hunter22".to_owned()),
+        only_here: None,
     };
     let json = round_trip(&request);
     assert_eq!(json["value"], "hunter22");

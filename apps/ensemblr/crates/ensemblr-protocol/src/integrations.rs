@@ -37,12 +37,13 @@ use serde::{Deserialize, Serialize};
 
 pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use info::{
-    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
     IssueScope, KaneoAccountInfo, KaneoAccountState, KaneoOrganization, KeyringProblem,
-    KeyringState, LinearAccountInfo, LinkOrigin, NamedChoice, SecretRow, SourceFreshness,
-    SourceProblem, StateChoice, TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
+    KeyringState, LinearAccountInfo, LinkOrigin, NamedChoice, SecretRow, SecretRowReach,
+    SourceFreshness, SourceProblem, StateChoice, TrackerAccountState, TrackerFilter,
+    TrackerProblem, TrackerSource,
 };
 
 /// A phase 14 request. The comment on each names its answer and its
@@ -393,6 +394,21 @@ pub enum IntegrationsRequest {
         name: String,
         /// Its value.
         value: SecretValue,
+        /// Keep it on this Machine (`Some(true)`) or share it with the Fleet
+        /// (`Some(false)`); `None` leaves a row as it is and shares a new one.
+        only_here: Option<bool>,
+    },
+    /// Mark a Secret row "Only on this Machine", or share it, without its
+    /// value → `Integrations(SecretRows)` of its scope. Marking a shared row
+    /// keeps a copy here and leaves the Fleet's alone; sharing a marked one
+    /// makes its value the Fleet's.
+    ShareSecretRow {
+        /// The scope.
+        scope: SecretScope,
+        /// The variable's name.
+        name: String,
+        /// Whether it stays on this Machine.
+        only_here: bool,
     },
     /// Remove a Secret row → `Integrations(SecretRows)` of its scope (A).
     DeleteSecretRow {

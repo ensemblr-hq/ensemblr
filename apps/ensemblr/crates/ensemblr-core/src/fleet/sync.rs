@@ -137,10 +137,7 @@ pub struct Comparison {
 /// names to ask for. Two items neither side has shared yet go both ways, so
 /// that each side sees whether its value differs.
 #[must_use]
-pub fn compare(
-    caller: &BTreeMap<ItemKey, Stamp>,
-    ours: &BTreeMap<ItemKey, Stamp>,
-) -> Comparison {
+pub fn compare(caller: &BTreeMap<ItemKey, Stamp>, ours: &BTreeMap<ItemKey, Stamp>) -> Comparison {
     let mut comparison = Comparison::default();
     for (key, held) in ours {
         let theirs = caller.get(key);
@@ -194,20 +191,23 @@ pub fn meet_account(ours: Option<&Stamp>, theirs: &Stamp) -> Meet {
 /// or not at all. The `bool` beside `ours` says whether the two values are
 /// equal, and `me` is this Machine's key.
 ///
-/// Two Machines can each share a row of one name before they meet, both at
-/// revision 1: the one whose own row (`by == me`) lost keeps it, marked.
+/// Only a row typed here (`ours.by == me`) is ever marked: a copy received
+/// from another member is that member's to keep. Two Machines can each share
+/// a row of one name before they meet, both at revision 1, and the one whose
+/// own row lost keeps it, marked.
 #[must_use]
 pub fn meet_row(ours: Option<(&Stamp, bool)>, theirs: &Stamp, me: MachineKey) -> Meet {
     let Some((ours, same)) = ours else {
         return Meet::Take;
     };
+    let typed_here_and_differs = ours.by == me && !same;
     match (ours.revision, theirs.revision) {
-        (0, 0) if !same => Meet::Mark,
+        (0, 0) if typed_here_and_differs => Meet::Mark,
         (0, 1..) if theirs.deleted => Meet::KeepNext,
-        (0, 1..) if same => Meet::Take,
-        (0, 1..) => Meet::MarkAndTake,
+        (0, 1..) if typed_here_and_differs => Meet::MarkAndTake,
+        (0, 1..) => Meet::Take,
         (1.., 0) => Meet::Keep,
-        (1, 1) if theirs > ours && !same && !ours.deleted && !theirs.deleted && ours.by == me => {
+        (1, 1) if typed_here_and_differs && theirs > ours && !ours.deleted && !theirs.deleted => {
             Meet::MarkAndTake
         }
         _ => by_order(ours, theirs),

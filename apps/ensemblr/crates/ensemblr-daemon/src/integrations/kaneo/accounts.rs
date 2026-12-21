@@ -37,18 +37,20 @@ pub(crate) fn get(shared: &Shared, id: KaneoAccountId) -> Result<KaneoAccountInf
             ensemblr_protocol::TrackerProblem::ReconnectRequired,
         ))
 }
-/// Saves `info` and its credential `kind` in `shared` without the bearer value.
+/// Saves `info` and its credential `kind` in `shared` without the bearer value,
+/// and writes `also` in the same transaction.
 /// # Errors
 /// Returns Internal if the local transaction fails.
-pub(super) fn save(
+pub(crate) fn save(
     shared: &Shared,
     info: &KaneoAccountInfo,
     kind: KaneoCredentialKind,
+    also: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), crate::store::StoreError>,
 ) -> Result<(), Failure> {
     let data = serde_json::to_string(info).map_err(|_| Failure::Internal)?;
     shared.state.store().local(|sql| {
         sql.execute("INSERT INTO kaneo_accounts(id,address,user_id,info,kind) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET info=excluded.info, kind=excluded.kind", params![info.id.to_string(), info.address, info.user.id, data, serde_json::to_string(&kind).map_err(|error| crate::store::StoreError::Encode(error.to_string()))?])?;
-        Ok(())
+        also(sql)
     }).map_err(|_| Failure::Internal)
 }
 /// Returns `id`'s credential kind from `shared`.
@@ -102,30 +104,45 @@ pub(super) fn state(
     let row = get(shared, id)?;
     update(shared, &KaneoAccountInfo { state, ..row })
 }
-/// Forgets `id` and its cached source in `shared`.
+/// Forgets `id` and its cached source in `shared`, and writes `also` in the
+/// same transaction.
 /// # Errors
 /// Returns Internal if the transaction fails.
-pub(super) fn delete(shared: &Shared, id: KaneoAccountId) -> Result<(), Failure> {
+pub(super) fn delete(
+    shared: &Shared,
+    id: KaneoAccountId,
+    also: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), crate::store::StoreError>,
+) -> Result<(), Failure> {
     shared
         .state
         .store()
         .local(|sql| {
-            for table in ["kaneo_issues", "kaneo_metadata", "kaneo_accounts"] {
-                let field = if table == "kaneo_accounts" {
-                    "id"
-                } else {
-                    "account"
-                };
-                sql.execute(
-                    &format!("DELETE FROM {table} WHERE {field}=?1"),
-                    [id.to_string()],
-                )?;
-            }
-            sql.execute(
-                "DELETE FROM tracker_sources WHERE source=?1",
-                [format!("kaneo:{id}")],
-            )?;
-            Ok(())
+            delete_rows(sql, id)?;
+            also(sql)
         })
         .map_err(|_| Failure::Internal)
+}
+/// Removes `id`'s account and its cached source in the transaction `sql`.
+/// # Errors
+/// Returns the database's failure.
+pub(crate) fn delete_rows(
+    sql: &rusqlite::Transaction<'_>,
+    id: KaneoAccountId,
+) -> Result<(), crate::store::StoreError> {
+    for table in ["kaneo_issues", "kaneo_metadata", "kaneo_accounts"] {
+        let field = if table == "kaneo_accounts" {
+            "id"
+        } else {
+            "account"
+        };
+        sql.execute(
+            &format!("DELETE FROM {table} WHERE {field}=?1"),
+            [id.to_string()],
+        )?;
+    }
+    sql.execute(
+        "DELETE FROM tracker_sources WHERE source=?1",
+        [format!("kaneo:{id}")],
+    )?;
+    Ok(())
 }

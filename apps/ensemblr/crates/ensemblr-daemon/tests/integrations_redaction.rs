@@ -63,6 +63,7 @@ async fn a_printed_secret_is_redacted_on_screen_in_the_scrollback_and_the_bundle
             scope: SecretScope::App,
             name: "GITHUB_TOKEN".to_owned(),
             value: SecretValue::new(TOKEN.to_owned()),
+            only_here: None,
         },
     )
     .await

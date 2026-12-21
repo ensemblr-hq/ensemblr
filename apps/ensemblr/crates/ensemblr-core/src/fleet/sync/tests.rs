@@ -181,14 +181,8 @@ fn the_more_recent_of_two_unshared_accounts_is_kept() {
 #[test]
 fn a_joining_machines_account_beats_a_tombstone_and_an_older_shared_one() {
     let joining = at(0, 20, 9);
-    assert_eq!(
-        meet_account(Some(&joining), &gone(3, 1)),
-        Meet::KeepNext
-    );
-    assert_eq!(
-        meet_account(Some(&joining), &at(1, 10, 1)),
-        Meet::KeepNext
-    );
+    assert_eq!(meet_account(Some(&joining), &gone(3, 1)), Meet::KeepNext);
+    assert_eq!(meet_account(Some(&joining), &at(1, 10, 1)), Meet::KeepNext);
     assert_eq!(meet_account(Some(&joining), &at(1, 30, 1)), Meet::Take);
 }
 
@@ -200,10 +194,18 @@ fn stamps_in_step_send_and_ask_for_nothing() {
 
 #[test]
 fn an_exchange_sends_the_newer_and_asks_for_what_is_missing() {
-    let caller: BTreeMap<ItemKey, Stamp> =
-        [(row("A"), at(2, 0, 1)), (row("B"), at(1, 0, 1)), (row("C"), at(0, 0, 1))].into();
-    let ours: BTreeMap<ItemKey, Stamp> =
-        [(row("B"), at(3, 0, 2)), (row("C"), at(0, 0, 2)), (row("D"), at(1, 0, 2))].into();
+    let caller: BTreeMap<ItemKey, Stamp> = [
+        (row("A"), at(2, 0, 1)),
+        (row("B"), at(1, 0, 1)),
+        (row("C"), at(0, 0, 1)),
+    ]
+    .into();
+    let ours: BTreeMap<ItemKey, Stamp> = [
+        (row("B"), at(3, 0, 2)),
+        (row("C"), at(0, 0, 2)),
+        (row("D"), at(1, 0, 2)),
+    ]
+    .into();
     let comparison = compare(&caller, &ours);
     assert_eq!(comparison.send, [row("B"), row("C"), row("D")]);
     assert_eq!(comparison.ask, [row("A"), row("C")]);

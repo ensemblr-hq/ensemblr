@@ -88,7 +88,7 @@ pub(super) async fn run(client: &Client, command: SecretsCommand) -> Result<(), 
             let scope = scope.resolve(client).await?;
             let value = read_secret("the value")?;
             let rows = client
-                .set_secret_row(scope, name, SecretValue::new(value))
+                .set_secret_row(scope, name, SecretValue::new(value), None)
                 .await?;
             out(&table(&rows))
         }
@@ -233,6 +233,7 @@ mod tests {
             name: "API_KEY".to_owned(),
             length: 12,
             updated_at: "2026-10-26T00:00:00Z".to_owned(),
+            reach: ensemblr_protocol::SecretRowReach::Alone,
         }];
         assert_eq!(table(&rows), "API_KEY  12 bytes  2026-10-26T00:00:00Z\n");
         assert_eq!(table(&[]), "No Secret rows.\n");

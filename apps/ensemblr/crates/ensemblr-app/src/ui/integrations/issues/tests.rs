@@ -183,6 +183,7 @@ fn one_connected_account(
             state: TrackerAccountState::Connected,
         }],
         infisical: Vec::new(),
+        fleet: None,
     }
 }
 

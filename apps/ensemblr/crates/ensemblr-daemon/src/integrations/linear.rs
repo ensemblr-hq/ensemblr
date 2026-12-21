@@ -18,7 +18,7 @@
 //! `reads` (the Issues view's requests), `assets` (the images), `port`
 //! (the control layer's backend), `close_out`, `directive`.
 
-mod accounts;
+pub(crate) mod accounts;
 mod implementation;
 mod mapping;
 pub(crate) use implementation::Implementation;

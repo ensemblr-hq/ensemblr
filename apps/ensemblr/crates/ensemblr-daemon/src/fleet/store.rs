@@ -87,24 +87,30 @@ pub(super) fn write_list(state: &State, list: &FleetList) -> Result<(), StoreErr
 }
 
 fn put_list(store: &mut Store, list: &FleetList) -> Result<(), StoreError> {
-    store.local(|sql| {
-        sql.execute("DELETE FROM fleet_members", [])?;
-        sql.execute("DELETE FROM fleet_removed", [])?;
-        for (key, member) in &list.members {
-            let member = serde_json::to_string(member).map_err(encode)?;
-            sql.execute(
-                "INSERT INTO fleet_members (key, member) VALUES (?1, ?2)",
-                params![key.to_hex(), member],
-            )?;
-        }
-        for (key, removal) in &list.removed {
-            sql.execute(
-                "INSERT INTO fleet_removed (key, removed_by) VALUES (?1, ?2)",
-                params![key.to_hex(), removal.removed_by.to_hex()],
-            )?;
-        }
-        Ok(())
-    })
+    store.local(|sql| insert_list(sql, list))
+}
+
+/// Replaces the stored list with `list` in the transaction `sql`.
+pub(super) fn insert_list(
+    sql: &rusqlite::Transaction<'_>,
+    list: &FleetList,
+) -> Result<(), StoreError> {
+    sql.execute("DELETE FROM fleet_members", [])?;
+    sql.execute("DELETE FROM fleet_removed", [])?;
+    for (key, member) in &list.members {
+        let member = serde_json::to_string(member).map_err(encode)?;
+        sql.execute(
+            "INSERT INTO fleet_members (key, member) VALUES (?1, ?2)",
+            params![key.to_hex(), member],
+        )?;
+    }
+    for (key, removal) in &list.removed {
+        sql.execute(
+            "INSERT INTO fleet_removed (key, removed_by) VALUES (?1, ?2)",
+            params![key.to_hex(), removal.removed_by.to_hex()],
+        )?;
+    }
+    Ok(())
 }
 
 /// Keeps the listen setting.

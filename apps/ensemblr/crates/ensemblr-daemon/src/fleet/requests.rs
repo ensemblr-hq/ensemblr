@@ -10,9 +10,11 @@
 use std::sync::Arc;
 
 use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, check_hostname};
-use ensemblr_protocol::{Failure, FleetFailure, FleetRequest, FleetResponse, FleetView, Response};
+use ensemblr_protocol::{
+    Failure, FleetFailure, FleetItem, FleetRequest, FleetResponse, FleetView, Response,
+};
 
-use super::{accept, gossip, key, listen, store};
+use super::{accept, gossip, items, key, listen, store};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -52,8 +54,52 @@ async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response,
         FleetRequest::SetHostnames { hostnames } => {
             FleetResponse::View(set_hostnames(shared, hostnames).await?)
         }
+        FleetRequest::Exchange { stamps } => {
+            let me = exchanging(shared).await?;
+            let (items, want) = items::answer(shared, me, stamps)
+                .await
+                .map_err(|error| store_failed(&error))?;
+            shared.fleet.count_values(&items);
+            FleetResponse::Exchanged { items, want }
+        }
+        FleetRequest::Give { items } => {
+            give(shared, items).await?;
+            FleetResponse::Given
+        }
     };
     Ok(Response::Fleet(answer))
+}
+
+/// This Machine's key, for an exchange.
+///
+/// # Errors
+///
+/// `NotJoined` outside a Fleet, and `Keyring` when the keyring doesn't answer:
+/// an exchange never opens or unlocks it.
+async fn exchanging(shared: &Shared) -> Result<MachineKey, Failure> {
+    let me = items::me(shared).ok_or_else(not_joined)?;
+    if !shared.integrations.keyring.unlocked().await {
+        return Err(Failure::Fleet(FleetFailure::Keyring {
+            reason: "it doesn't answer".to_owned(),
+        }));
+    }
+    Ok(me)
+}
+
+/// `Give`: takes in the caller's `items`, which ends the exchange, and makes
+/// the Fleet's what was left unshared. A change is passed on to the members.
+///
+/// # Errors
+///
+/// As [`exchanging`].
+async fn give(shared: &Arc<Shared>, items: Vec<FleetItem>) -> Result<(), Failure> {
+    let me = exchanging(shared).await?;
+    let changed = items::apply(shared, me, items).await;
+    items::raise(shared, me).await;
+    if changed {
+        super::share_soon(shared);
+    }
+    Ok(())
 }
 
 /// What this Environment knows of its Fleet now.
@@ -114,17 +160,26 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
     }
     commit(shared, fleet.list()).await?;
     let me = own_key(shared).ok_or_else(not_joined)?;
+    crate::integrations::feed::changed(shared);
     fleet.list().members.remove(&me).ok_or_else(not_joined)
 }
 
-/// Loads the key of a Machine that joined before and listens again. Call it
-/// holding the change lock.
+/// Loads the key of a Machine that joined before and listens again. One that
+/// was removed while the daemon was down, or stopped while leaving, finishes
+/// leaving. Call it holding the change lock.
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     match key::load(shared).await {
         Ok(Some(secret)) if fleet.list().removed.contains_key(&secret.public()) => {
-            // Removed while the daemon was down or leaving: finish leaving.
-            leave(shared).await;
+            match items::forget(shared, &fleet.list()).await {
+                Ok(turn) => {
+                    drop(turn);
+                    leave(shared).await;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't forget what the Fleet shared; trying again");
+                }
+            }
         }
         Ok(Some(secret)) => {
             let me = secret.public();
@@ -158,12 +213,15 @@ pub(super) async fn resume(shared: &Arc<Shared>) {
 }
 
 /// Upkeep every 30 s: a key that didn't load is read again, a port that was
-/// taken is bound again.
+/// taken is bound again, and what leaving couldn't delete from the keyring is
+/// tried again.
 pub(super) async fn retry(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     let _turn = fleet.change.lock().await;
+    items::leftovers(shared).await;
     if fleet.secret().is_none() {
-        if !fleet.list().members.is_empty() {
+        let list = fleet.list();
+        if !list.members.is_empty() || !list.removed.is_empty() {
             resume_held(shared).await;
         }
         return;
@@ -180,7 +238,7 @@ pub(super) async fn retry(shared: &Arc<Shared>) {
 /// `Merge`: the two lists merged, stored if that changed this one, passed on
 /// if it did → the result. This Machine's own entry is never taken from
 /// another's list: it alone writes it.
-async fn merge(shared: &Arc<Shared>, theirs: &FleetList) -> Result<FleetView, Failure> {
+pub(super) async fn merge(shared: &Arc<Shared>, theirs: &FleetList) -> Result<FleetView, Failure> {
     let fleet = &shared.fleet;
     let _turn = fleet.change.lock().await;
     let me = own_key(shared).ok_or_else(not_joined)?;
@@ -208,8 +266,13 @@ async fn remove(shared: &Arc<Shared>, key: MachineKey) -> Result<FleetView, Fail
     }
     let next = ensemblr_fleet::remove(&ours, key, me);
     if key == me {
-        install(shared, &next, me)?;
-        gossip::pass_on(shared).await;
+        {
+            let _items = items::forget(shared, &next)
+                .await
+                .map_err(|error| store_failed(&error))?;
+            install(shared, &next, me)?;
+        }
+        gossip::pass_on(shared, false).await;
         leave(shared).await;
     } else {
         commit(shared, next).await?;
@@ -296,16 +359,19 @@ fn reconcile(shared: &Shared, list: &mut FleetList, me: MachineKey) {
 }
 
 /// The step every change ends in. Call it holding the change lock and with a
-/// key. A list that removes this Machine makes it leave; any other is made
+/// key. A list that removes this Machine makes it leave: first that list is
+/// stored and everything shared forgotten in one transaction, so a daemon that
+/// dies while leaving wakes up with no shared account and finishes. Any other is made
 /// true of this Machine's entry, and when it differs from the list now it is
 /// installed and passed on.
 async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure> {
     let me = own_key(shared).ok_or_else(not_joined)?;
     if next.removed.contains_key(&me) {
-        // Stored first: a daemon that dies while leaving must not wake up
-        // with its old list and key and rejoin.
-        if let Err(error) = store::write_list(&shared.state, &next) {
-            tracing::warn!(%error, "couldn't store the list that removes this Machine");
+        {
+            let _items = items::forget(shared, &next)
+                .await
+                .map_err(|error| store_failed(&error))?;
+            *lock(&shared.fleet.list) = next;
         }
         leave(shared).await;
         return Ok(());
@@ -339,15 +405,17 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
     Ok(())
 }
 
-/// Leaves the Fleet: stops listening, ends every connection, deletes the key
-/// and clears the list. The key goes first, so a keyring that refuses leaves
-/// the list as it was for another try.
+/// Leaves the Fleet, once [`items::forget`] has run: stops listening, ends
+/// every connection, deletes the shared values from the keyring, then the key,
+/// and clears the list (ADR 0259's order). The key goes before the list, so a
+/// keyring that refuses leaves the list as it was for another try.
 pub(super) async fn leave(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     listen::stop(fleet, false).await;
     accept::kick_all(fleet);
     fleet.gossip.clear();
     *lock(&fleet.secret) = None;
+    items::leftovers(shared).await;
     let cleared = key::delete_and_commit(shared, || {
         store::write_list(&shared.state, &FleetList::default())
             .map_err(|error| store_failed(&error))
@@ -362,5 +430,6 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
     }
     *lock(&fleet.list) = FleetList::default();
     shared.live.hub.fleet_changed();
+    items::publish(shared);
     tracing::info!("left the Fleet");
 }

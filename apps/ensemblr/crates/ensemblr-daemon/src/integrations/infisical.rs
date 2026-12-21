@@ -25,7 +25,7 @@
 //!
 //! The frozen surface the other parts use: [`accounts`] (the feed).
 
-mod account;
+pub(crate) mod account;
 mod link;
 mod resolve;
 

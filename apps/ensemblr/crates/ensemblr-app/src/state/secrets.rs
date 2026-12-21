@@ -346,7 +346,7 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move {
                 client
-                    .set_secret_row(scope, name, SecretValue::new(value))
+                    .set_secret_row(scope, name, SecretValue::new(value), None)
                     .await
             },
             row_scope,

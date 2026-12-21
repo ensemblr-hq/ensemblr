@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::integrations::{
     AccountMatch, InfisicalAccountInfo, InfisicalEnvironment, InfisicalLinkStatus,
     InfisicalNarrowed, InfisicalProblem, InfisicalProject, IntegrationsInfo, KeyringProblem,
-    KeyringState, LinkOrigin, SecretRow,
+    KeyringState, LinkOrigin, SecretRow, SecretRowReach,
 };
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
@@ -153,6 +153,7 @@ fn fixture(origin: LinkOrigin) -> Fixture {
                 problem: Some(InfisicalProblem::AuthFailed),
             },
         ],
+        fleet: None,
     };
     let projects = vec![InfisicalProject {
         account: first,
@@ -180,6 +181,7 @@ fn fixture(origin: LinkOrigin) -> Fixture {
         length: 24,
         updated_at: chrono::DateTime::from_timestamp_millis(frozen_at - minutes * 60_000)
             .map_or_else(String::new, |time| time.to_rfc3339()),
+        reach: SecretRowReach::Alone,
     };
     Fixture {
         info,

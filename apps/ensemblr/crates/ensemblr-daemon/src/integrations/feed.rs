@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, Weak};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::LinearIssueId;
 use ensemblr_protocol::{
-    IntegrationsInfo, IntegrationsNotice, IntegrationsResponse, IntegrationsUpdate, RequestId,
-    Response, Update,
+    FleetSharing, IntegrationsInfo, IntegrationsNotice, IntegrationsResponse, IntegrationsUpdate,
+    RequestId, Response, Update,
 };
 use tokio::sync::{Notify, watch};
 
@@ -130,6 +130,9 @@ pub(crate) fn info(shared: &Shared) -> IntegrationsInfo {
         linear_client_id: linear::client_id(shared).is_some(),
         linear: linear::accounts(shared),
         infisical: infisical::accounts(shared),
+        fleet: crate::fleet::items::me(shared).map(|_| FleetSharing {
+            shared_rows: super::secrets::rows::shared_count(shared),
+        }),
     }
 }
 
@@ -240,7 +243,7 @@ pub(crate) fn changed(shared: &Shared) {
 
 /// Schedules a Linear cache change for the next frame, with an optional
 /// issue id written through Ensemblr.
-pub(super) fn linear_changed(shared: &Shared, written: Option<&LinearIssueId>) {
+pub(crate) fn linear_changed(shared: &Shared, written: Option<&LinearIssueId>) {
     let feed = &shared.integrations.feed;
     let mut inner = lock(&feed.inner);
     for follower in &mut inner.followers {

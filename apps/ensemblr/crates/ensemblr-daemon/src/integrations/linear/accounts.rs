@@ -207,14 +207,37 @@ pub(super) fn prepare_replacement(
 
 /// Forgets `id`: its row, its tables, its cached issues and its source.
 pub(crate) fn delete(shared: &Shared, id: LinearAccountId) -> Result<(), StoreError> {
-    shared.state.store().local(|sql| {
-        clear_cache(sql, id)?;
-        sql.execute(
-            "DELETE FROM linear_accounts WHERE id = ?1",
-            [id.to_string()],
-        )?;
-        Ok(())
-    })
+    shared.state.store().local(|sql| delete_rows(sql, id))
+}
+
+/// Removes the account `id` of `linear_accounts` and its cache in the
+/// transaction `sql`.
+///
+/// # Errors
+///
+/// Returns the database's failure.
+pub(crate) fn delete_rows(
+    sql: &rusqlite::Transaction<'_>,
+    id: LinearAccountId,
+) -> Result<(), StoreError> {
+    clear_cache(sql, id)?;
+    sql.execute(
+        "DELETE FROM linear_accounts WHERE id = ?1",
+        [id.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Whether `shared` has a Linear account `id`, as its text form.
+pub(crate) fn has(shared: &Shared, id: &str) -> bool {
+    let read = shared.state.store().read(|sql| {
+        Ok(sql.query_row(
+            "SELECT count(*) FROM linear_accounts WHERE id = ?1",
+            [id],
+            |row| row.get::<_, u32>(0),
+        )?)
+    });
+    !matches!(read, Ok(0))
 }
 
 /// Clears the cached rows, tables and Backlog source for `account` in `sql`.

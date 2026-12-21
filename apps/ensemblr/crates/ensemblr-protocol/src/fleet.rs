@@ -12,11 +12,15 @@
 //! the daemon copies bytes both ways between that socket and the member's
 //! Fleet connection. The app runs ADR 0105's `Hello` through it.
 
+use std::fmt;
 use std::net::SocketAddr;
 
+use ensemblr_core::fleet::sync::{ItemKey, Stamp};
 use ensemblr_core::fleet::{FleetList, FleetMember, HostnameProblem, ListenSetting, MachineKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use crate::{KaneoAccountInfo, KaneoCredentialKind, SecretValue};
 
 /// What the tunnel socket's first line says it is, so a stray connection to
 /// `fleet.sock` is told apart from a request.
@@ -59,6 +63,19 @@ pub enum FleetRequest {
         /// The hostnames, replacing the old ones.
         hostnames: Vec<String>,
     },
+    /// What the caller holds of the shared accounts and rows, with no values
+    /// (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
+    /// Machine whose keyring doesn't answer.
+    Exchange {
+        /// Every item's name and stamp.
+        stamps: Vec<(ItemKey, Stamp)>,
+    },
+    /// What `Exchanged` asked for, which ends the exchange; the list may be
+    /// empty → `Given`. Refused as `Exchange` is.
+    Give {
+        /// The items.
+        items: Vec<FleetItem>,
+    },
 }
 
 /// What a [`FleetRequest`] answers.
@@ -69,6 +86,88 @@ pub enum FleetResponse {
     View(FleetView),
     /// This Machine's own entry, once it has joined.
     Joined(FleetMember),
+    /// The other half of an exchange.
+    Exchanged {
+        /// The items the caller lacks or holds in an older version.
+        items: Vec<FleetItem>,
+        /// The names of those the caller has newer.
+        want: Vec<ItemKey>,
+    },
+    /// The items of a `Give` were taken in.
+    Given,
+}
+
+/// One shared account or row as it crosses between two members.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetItem {
+    /// What it is.
+    pub key: ItemKey,
+    /// Which version of it.
+    pub stamp: Stamp,
+    /// What it holds; `None` for a tombstone.
+    pub value: Option<ItemValue>,
+}
+
+impl fmt::Debug for FleetItem {
+    /// Writes the item's kind and stamp to `f`, and neither its name nor its
+    /// value.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FleetItem")
+            .field("kind", &self.key.kind())
+            .field("stamp", &self.stamp)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What an item holds. Each secret is a [`SecretValue`], which `Debug` hides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "item", rename_all = "snake_case")]
+pub enum ItemValue {
+    /// A Secret row.
+    Row {
+        /// The variable's value.
+        value: SecretValue,
+        /// When it was set, RFC 3339.
+        updated_at: String,
+    },
+    /// An Infisical account.
+    Infisical {
+        /// What the user calls it.
+        label: String,
+        /// When it was added, in milliseconds since the epoch.
+        added_at: i64,
+        /// Its client secret.
+        client_secret: SecretValue,
+    },
+    /// A Kaneo account.
+    Kaneo {
+        /// The account as the sender holds it; its `id` is the sender's and
+        /// means nothing to the receiver.
+        account: Box<KaneoAccountInfo>,
+        /// What kind of credential it is.
+        credential_kind: KaneoCredentialKind,
+        /// The API key or session token.
+        credential: SecretValue,
+    },
+    /// A Linear account. No daemon sends one yet.
+    Linear {
+        /// The organization's name.
+        organization_name: String,
+        /// Its URL key.
+        url_key: String,
+        /// The signed-in person's id.
+        viewer_id: String,
+        /// Their name.
+        viewer_name: String,
+        /// The OAuth client id the authorization was made with.
+        client_id: String,
+        /// When the access token expires, in milliseconds since the epoch.
+        access_expires_at: i64,
+        /// The access token.
+        access_token: SecretValue,
+        /// The refresh token.
+        refresh_token: SecretValue,
+    },
 }
 
 /// An Environment's view of its Fleet.

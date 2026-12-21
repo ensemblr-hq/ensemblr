@@ -206,6 +206,26 @@ impl Store {
         }
     }
 
+    /// Whether a call would have to unlock the store first, or can't be
+    /// served at all. Asking unlocks nothing: a caller that must put up no
+    /// prompt asks this before it reads.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "only the Secret Service is asked over the bus"
+        )
+    )]
+    pub async fn is_locked(&self) -> bool {
+        match &self.backend {
+            #[cfg(target_os = "linux")]
+            Backend::SecretService(service) => service.is_locked().await,
+            Backend::Failing(_) => true,
+            _ => false,
+        }
+    }
+
     /// The secret under `key`, if there is one.
     ///
     /// # Errors

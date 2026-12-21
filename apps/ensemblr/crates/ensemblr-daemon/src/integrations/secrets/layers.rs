@@ -6,14 +6,13 @@
 //! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is
 //! remembered in the redaction set as it goes into an environment.
 
-use ensemblr_core::integrations::SecretScope;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_secrets::Secret;
 
-use crate::integrations::{infisical, local::keys};
+use crate::integrations::infisical;
 use crate::shared::Shared;
 
-use super::rows;
+use super::rows::{self, Place};
 
 /// What a process of a Workspace gets from Infisical and the Secret rows.
 #[derive(Debug, Default)]
@@ -51,13 +50,8 @@ pub(crate) async fn remember_rows(
         return Ok(());
     };
     let mut rows = Vec::new();
-    for (scope, name) in rows::names_for(shared, project, workspace) {
-        match shared
-            .integrations
-            .keyring
-            .get(&keys::secret_row(scope, &name))
-            .await
-        {
+    for (place, name) in rows::names_for(shared, project, workspace) {
+        match shared.integrations.keyring.get(&place.key(&name)).await {
             Ok(Some(value)) => rows.push((name, value)),
             Ok(None) => {}
             Err(_) => return Err(RowsUnavailable),
@@ -109,15 +103,10 @@ pub(crate) async fn for_project_process(
 
 /// The values of the Secret rows `names`, in order, leaving out one whose
 /// value is missing or can't be read.
-async fn read_rows(shared: &Shared, names: Vec<(SecretScope, String)>) -> Vec<(String, Secret)> {
+async fn read_rows(shared: &Shared, names: Vec<(Place, String)>) -> Vec<(String, Secret)> {
     let mut rows = Vec::new();
-    for (scope, name) in names {
-        match shared
-            .integrations
-            .keyring
-            .get(&keys::secret_row(scope, &name))
-            .await
-        {
+    for (place, name) in names {
+        match shared.integrations.keyring.get(&place.key(&name)).await {
             Ok(Some(value)) => rows.push((name, value)),
             Ok(None) => tracing::warn!(name = name.as_str(), "a Secret row has no value"),
             Err(_) => tracing::warn!(

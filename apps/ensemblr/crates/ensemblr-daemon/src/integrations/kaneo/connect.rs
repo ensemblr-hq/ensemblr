@@ -3,8 +3,11 @@ use super::{
     Arc, Failure, KaneoAccountId, Response, Shared, accounts, call, changed, implementation,
     problem, sync,
 };
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::Person;
 use ensemblr_kaneo::{Credential, Endpoints, Token, client, model, pacing::Pacer};
+
+use crate::fleet::items::{self, Change};
 use ensemblr_protocol::{
     IntegrationsResponse, KaneoAccountInfo, KaneoAccountState, KaneoCredentialKind,
     KaneoOrganization, SecretValue,
@@ -125,6 +128,14 @@ struct Claim<'a> {
     _connecting: tokio::sync::MutexGuard<'a, ()>,
 }
 
+/// The item the Fleet shares for the account `info`.
+pub(super) fn item(info: &KaneoAccountInfo) -> ItemKey {
+    ItemKey::Kaneo {
+        address: info.address.clone(),
+        user: info.user.id.clone(),
+    }
+}
+
 /// Returns the account of the person `user` at the web address `address` in
 /// `shared`, or `None` when they have none there.
 fn account_of(shared: &Shared, address: &str, user: &str) -> Option<KaneoAccountInfo> {
@@ -175,6 +186,7 @@ async fn install(
     let id = claim.id;
     let calls = call::lane(shared, id);
     let mut budget = calls.lock().await;
+    let turn = shared.fleet.items.lock().await;
     let info = KaneoAccountInfo {
         id,
         address: proven.endpoints.web,
@@ -191,6 +203,12 @@ async fn install(
             .name
             .or_else(|| claim.known.and_then(|a| a.instance_name)),
     };
+    let change = Change {
+        key: item(&info),
+        me: items::me(shared),
+        deleted: false,
+        fresh: items::kaneo_fresh(expires_at),
+    };
     shared
         .integrations
         .keyring
@@ -198,9 +216,15 @@ async fn install(
             &super::super::keyring::kaneo_key(id, &info.api_address),
             "Kaneo",
             &ensemblr_secrets::Secret::from(key.expose().to_owned()),
-            || accounts::save(shared, &info, kind),
+            || {
+                accounts::save(shared, &info, kind, |sql| {
+                    change.record(sql, Some(&id.to_string()))
+                })
+            },
         )
         .await?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
     *claim.progress = sync::Progress::default();
     *budget = Pacer::new();
     forget_other_endpoints(shared, &info).await;

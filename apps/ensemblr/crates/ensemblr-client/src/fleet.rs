@@ -22,7 +22,7 @@ impl Client {
     async fn fleet_view_of(&self, request: FleetRequest) -> Result<FleetView, ClientError> {
         match self.fleet_answer(request).await? {
             FleetResponse::View(view) => Ok(view),
-            FleetResponse::Joined(_) => Err(ClientError::Unexpected),
+            _ => Err(ClientError::Unexpected),
         }
     }
 
@@ -46,7 +46,7 @@ impl Client {
     pub async fn fleet_join(&self) -> Result<FleetMember, ClientError> {
         match self.fleet_answer(FleetRequest::Join).await? {
             FleetResponse::Joined(member) => Ok(member),
-            FleetResponse::View(_) => Err(ClientError::Unexpected),
+            _ => Err(ClientError::Unexpected),
         }
     }
 
@@ -227,6 +227,9 @@ mod tests {
             FleetRequest::Merge { .. } => Outcome::Err(Failure::Fleet(FleetFailure::NotJoined)),
             FleetRequest::SetListen { .. } | FleetRequest::SetHostnames { .. } => {
                 Outcome::Ok(Response::Fleet(FleetResponse::View(view(fake))))
+            }
+            FleetRequest::Exchange { .. } | FleetRequest::Give { .. } => {
+                Outcome::Err(Failure::Unsupported)
             }
         }
     }

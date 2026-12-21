@@ -75,6 +75,8 @@ type Held = Result<Arc<Store>, StoreError>;
 #[derive(Debug, Clone)]
 pub(crate) struct Keyring {
     inner: Arc<Inner>,
+    /// Never opens the store again: see [`Keyring::quiet`].
+    quiet: bool,
 }
 
 /// The values read, and how many writes there have been: a read that
@@ -222,7 +224,29 @@ impl Keyring {
                 Err(_) => inner.settle(Err(StoreError::NoKeyring)),
             }
         }
-        Self { inner }
+        Self {
+            inner,
+            quiet: false,
+        }
+    }
+
+    /// The same keyring for work nobody at this Machine asked for: a call
+    /// uses the store only while it is open and never opens it again, so it
+    /// puts up no prompt (ADR 0259).
+    pub(crate) fn quiet(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            quiet: true,
+        }
+    }
+
+    /// Whether a store is open and serves a call without asking the user to
+    /// unlock it. Asking opens and unlocks nothing.
+    pub(crate) async fn unlocked(&self) -> bool {
+        match self.inner.current() {
+            Some(Ok(store)) => !store.is_locked().await,
+            _ => false,
+        }
     }
 
     /// Each change of which store answers, or why none does.
@@ -263,7 +287,14 @@ impl Keyring {
     /// The store, once it has opened; one that didn't is opened again
     /// when it is due, waiting [`ATTEMPT_WAIT`] for it at most.
     async fn store(&self) -> Result<Arc<Store>, Failure> {
-        self.reopened(false, ATTEMPT_WAIT).await
+        if !self.quiet {
+            return self.reopened(false, ATTEMPT_WAIT).await;
+        }
+        match self.inner.current() {
+            Some(Ok(store)) => Ok(store),
+            Some(Err(error)) => Err(refused(error)),
+            None => Err(refused(StoreError::NoKeyring)),
+        }
     }
 
     /// Opens the store again now if it isn't open, as the user asked: a
@@ -584,10 +615,29 @@ impl Keyring {
         Ok(())
     }
 
+    /// Makes the store a locked one whose next opening would put up a prompt:
+    /// tests of what must put up none. Returns the store it was, to put back
+    /// with [`Keyring::replace_for_tests`], and the script of its openings.
+    #[cfg(test)]
+    pub(crate) fn lock_for_tests(&self) -> (Arc<Store>, Script) {
+        let Some(Ok(store)) = self.inner.current() else {
+            panic!("no store is open");
+        };
+        let script = Script::default();
+        lock(&script).push_back(None);
+        *lock(&self.inner.opener) = Some(Opener::Scripted(Arc::clone(&script)));
+        lock(&self.inner.attempts).last = Instant::now()
+            .checked_sub(RETRY_LOCKED_AFTER * 2)
+            .unwrap_or_else(Instant::now);
+        self.inner.replace(Err(StoreError::Locked));
+        (store, script)
+    }
+
     /// Puts `store` in place of whatever answers: tests of a refusal.
     #[cfg(test)]
-    pub(crate) fn replace_for_tests(&self, store: Store) {
-        self.inner.settle(Ok(store));
+    pub(crate) fn replace_for_tests(&self, store: impl Into<Arc<Store>>) {
+        self.inner.replace(Ok(store.into()));
+        self.inner.opened.send_replace(true);
     }
 }
 

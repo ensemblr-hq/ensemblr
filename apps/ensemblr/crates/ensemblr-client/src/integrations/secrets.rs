@@ -175,7 +175,9 @@ impl Client {
         )
     }
 
-    /// Sets the Secret row `name` of `scope` → its scope's rows.
+    /// Sets the Secret row `name` of `scope` to `value` → its scope's rows.
+    /// `only_here` keeps the row on this Machine or shares it; `None` leaves a
+    /// row as it is and shares a new one.
     ///
     /// # Errors
     ///
@@ -186,10 +188,38 @@ impl Client {
         scope: SecretScope,
         name: String,
         value: SecretValue,
+        only_here: Option<bool>,
     ) -> Result<Vec<SecretRow>, ClientError> {
         rows(
-            self.integrations(IntegrationsRequest::SetSecretRow { scope, name, value })
-                .await?,
+            self.integrations(IntegrationsRequest::SetSecretRow {
+                scope,
+                name,
+                value,
+                only_here,
+            })
+            .await?,
+        )
+    }
+
+    /// Marks the Secret row `name` of `scope` "Only on this Machine", or
+    /// shares it, as `only_here` says → its scope's rows.
+    ///
+    /// # Errors
+    ///
+    /// `keyring_unavailable`, `unknown_project`, `unknown_workspace`.
+    pub async fn share_secret_row(
+        &self,
+        scope: SecretScope,
+        name: String,
+        only_here: bool,
+    ) -> Result<Vec<SecretRow>, ClientError> {
+        rows(
+            self.integrations(IntegrationsRequest::ShareSecretRow {
+                scope,
+                name,
+                only_here,
+            })
+            .await?,
         )
     }
 

@@ -40,7 +40,7 @@ pub(crate) struct Kaneo {
     callbacks: std::sync::Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     /// One install or sign-out at a time. Taken after a sync lane and before
     /// a call lane.
-    connecting: tokio::sync::Mutex<()>,
+    pub(crate) connecting: tokio::sync::Mutex<()>,
     said: std::sync::Mutex<std::collections::HashSet<(ensemblr_core::ProjectId, String)>>,
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,
     syncs: std::sync::Mutex<HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<sync::Progress>>>>,
@@ -82,14 +82,29 @@ pub(crate) async fn handle(
             let _guard = shared.integrations.kaneo.connecting.lock().await;
             let lane = call::lane(shared, account);
             let _account_guard = lane.lock().await;
+            let turn = shared.fleet.items.lock().await;
+            let change =
+                accounts::get(shared, account)
+                    .ok()
+                    .map(|held| crate::fleet::items::Change {
+                        key: connect::item(&held),
+                        me: crate::fleet::items::me(shared),
+                        deleted: true,
+                        fresh: 0,
+                    });
             shared
                 .integrations
                 .keyring
-                .delete_prefix_and_commit(
-                    &ensemblr_secrets::Key::new(format!("kaneo:{account}:credential")),
-                    || accounts::delete(shared, account),
-                )
+                .delete_prefix_and_commit(&crate::fleet::items::kaneo_family(account), || {
+                    accounts::delete(shared, account, |sql| {
+                        change
+                            .iter()
+                            .try_for_each(|change| change.record(sql, None))
+                    })
+                })
                 .await?;
+            drop(turn);
+            crate::fleet::share_soon(shared);
             changed(shared);
             Ok(super::feed::overview(shared))
         }

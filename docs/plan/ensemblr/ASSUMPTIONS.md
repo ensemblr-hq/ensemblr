@@ -82,6 +82,15 @@ Newest first.
 - **How to undo:** `ShareSecretRow` and `SetSecretRow.only_here` in the protocol, and the switch in `ui/integrations/secrets.rs`.
 - **ADR:** 0259.
 
+### 2026-12-21 · What building parts 1 and 2 decided
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user. Only a row typed on a Machine is ever marked "Only on this Machine": a Machine holding a copy received from another takes the winner instead. An exchange asks whether the keyring is open and, on Linux, unlocked; it never opens it. Sharing state is sent as `SecretRow.reach`, whose "only here" also says whether the Fleet has the name. The tests live inside the daemon crate.
+- **Why:** marking a received copy would cover the Fleet's row with a value nobody typed there. The other three follow from what the code needs.
+- **Known limits:** a macOS login keychain that was locked after the daemon opened it isn't detected, so a read there can put up a prompt. If two Machines exchange with each other at the very moment of their first sync, the Fleet can also get one of two differing values as a shared row; both Machines keep their own.
+- **How to undo:** `meet_row` in `ensemblr-core/src/fleet/sync.rs`; `Keyring::quiet` and `Store::is_locked`.
+- **ADR:** 0259.
+
 ### 2026-12-21 · A Kaneo Refresh costs one full sync, and a sync keeps a fifth of the limit for the user
 - **Phase:** 30, Kaneo (PS-423).
 - **Decision:** chosen without the user: a forced refresh is skipped when a full sync of that account succeeded after the request was asked, counted by a sync number taken as the request arrives. Every sync, a clicked Refresh included, leaves a fifth of the instance's limit unspent; only reads, writes and agents' tools may spend it. Without an `X-RateLimit-Limit` header nothing is kept back, and a reset without a `Date` header counts as a minute.

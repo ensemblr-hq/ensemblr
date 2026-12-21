@@ -87,6 +87,7 @@ async fn kaneo_stdin_connect_accounts_and_disconnect() {
         linear: vec![],
         kaneo: vec![account.clone()],
         infisical: vec![],
+        fleet: None,
     };
     let server = tokio::spawn(linear_request(
         listener,
@@ -128,6 +129,7 @@ fn overview(account: ensemblr_core::integrations::KaneoAccountId) -> Response {
                 }],
                 ..KaneoAccountInfo::default()
             }],
+            fleet: None,
         },
     })
 }
