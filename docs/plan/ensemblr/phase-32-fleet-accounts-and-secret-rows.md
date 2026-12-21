@@ -28,7 +28,7 @@ No I/O, no secret and no clock. Values never enter this module: a caller that ha
 
 `meet_account` and `meet_row` answer one of: keep ours, take theirs, keep ours with the next `revision`, or, for rows only, mark ours "Only on this Machine" (with or without taking theirs).
 
-Tests, beside the code:
+Tests, in `fleet/sync/tests.rs` and beside the code in `fleet/refresh.rs`:
 
 - `a_higher_revision_wins_whatever_the_times_say`
 - `a_new_connection_beats_an_old_tombstone`
@@ -57,7 +57,7 @@ This part shares Infisical and Kaneo accounts and Secret rows. Linear follows in
 | `ensemblr-protocol/src/integrations.rs`, `integrations/info.rs` | `SetSecretRow.only_here: Option<bool>` (`None` leaves a row as it is and shares a new one); `ShareSecretRow { scope, name, only_here }`; `SecretRow.reach` (shared; only here, with whether the Fleet has the name too, which part 4 asks about; or nothing to share with); `IntegrationsInfo.fleet` with the number of shared rows, `None` outside a Fleet |
 | `ensemblr-client/src/integrations/secrets.rs` | the same two requests |
 | `ensemblr-daemon/src/store.rs`, `src/integrations/local.rs` | one migration: `fleet_items` (item, stamp, the local account id), `secret_rows.only_here`, `linear_accounts.client_id`. The test that no column holds a token or a secret covers it |
-| `ensemblr-daemon/src/fleet/items.rs`, `items/take.rs`, `items/leave.rs` (new) | reads this Machine's items, applies a received one, raises what is left at `revision` 0 after an exchange, and forgets everything shared |
+| `ensemblr-daemon/src/fleet/items.rs`, `items/take.rs`, `items/leave.rs`, `items/defer.rs` (new) | reads this Machine's items, applies a received one, raises what is left at `revision` 0 after an exchange, and forgets everything shared |
 | `ensemblr-daemon/src/fleet/gossip.rs` | after `Merge`, takes in the answered list and runs the exchange, for members only; the ten-minute round; a call that asks every other member and says, for each account, how many were heard about it |
 | `ensemblr-daemon/src/fleet/requests.rs` | answers `Exchange` and `Give`; one transaction for the list that removes this Machine and the shared rows and accounts; `leave()` in ADR 0259's order; the upkeep finishes a deletion a keyring refused |
 | `ensemblr-daemon/src/connection.rs` | refuses `Exchange` and `Give` from `Peer::Local` |
@@ -100,6 +100,11 @@ In `ensemblr-daemon/src/fleet/items/tests/whole_fleet.rs`, exchanges in which so
 - `deleting_an_own_row_beside_a_shared_one_leaves_the_shared_one_everywhere`
 - `editing_an_offered_row_reaches_a_member_that_already_has_the_old_value`
 - `a_losing_row_keeps_the_record_of_the_old_value_still_to_delete`
+- `connecting_on_a_machine_that_never_got_a_refused_account_repairs_the_fleet`
+- `members_holding_one_refused_pair_dont_raise_each_others_revision`
+- `meeting_a_received_account_in_every_state`
+- `a_kaneo_account_whose_sync_is_running_holds_nothing_else_up`
+- `a_kaneo_account_that_no_longer_works_is_not_offered`
 
 ### Part 3: Linear's tokens
 
@@ -109,6 +114,8 @@ In `ensemblr-daemon/src/fleet/items/tests/whole_fleet.rs`, exchanges in which so
 | `accounts.rs` | the client id, the waiting state, the stamp in the same transaction |
 | `sign_in.rs` | a connect takes the next `revision` and revokes nothing; a disconnect revokes once, here, and writes the tombstone |
 | `problem.rs`, `../linear.rs` | waiting as a problem of its own |
+| `../keyring/commits.rs` (new) | a keyring write and its transaction, which put the old value back when either refuses |
+| `../../fleet/items/linear.rs` (new) | applies a received Linear account without taking the refresh lock |
 
 `TrackerAccountState` and `TrackerProblem` in `ensemblr-protocol/src/integrations/info.rs` get the waiting state, and `ensemblr-cli/src/integrations/linear.rs` a word for it.
 
@@ -149,12 +156,12 @@ Tests:
 
 - `a_fleet_member_isnt_offered_linear_kaneo_or_infisical_and_an_ssh_target_is`, in `copy_sign_in/tests.rs`
 - `the_disconnect_dialog_names_the_fleet_only_inside_one`
-- `the_removal_dialog_lists_the_accounts_and_the_shared_rows`
+- `the_removal_dialog_has_a_row_for_each_service_and_the_shared_rows`
 - `a_row_with_nothing_to_share_with_shows_no_switch`
 - `sharing_a_marked_row_asks_when_the_fleet_has_that_name`
 - `the_first_sync_notice_shows_once`
 - the catalogue tests of ADR 0212
-- snapshots, `ENSEMBLR_SCENES=fleet-share-`: the Integrations pane shared and waiting, the rows with a marked one, the removal dialog, the wizard's Trackers step
+- snapshots, `ENSEMBLR_SCENES=fleet-share-`: the Integrations pane for Linear (shared and waiting), Kaneo and Infisical, the rows with a marked one, the removal dialog with short and long names, the wizard's Trackers step
 
 ## Out of scope
 
@@ -163,6 +170,15 @@ Tests:
 - A quorum, a lease or an elected member for the refresh.
 - New CLI commands. `ensemblr secrets set` shares a new row, and marking one is done in the app.
 - Starting a Workspace on another Environment from a Kaneo issue. `create_issue` in `ensemblr-app/src/state/trackers.rs` sends the own Environment's account id there, where it means nothing. ADR 0259 keeps ids local, so this phase doesn't change that.
+
+## Where it stands (2026-12-21)
+
+All four parts are built. Five rounds of review by two models left nothing above a nit open, and ADR 0259 names the one known limit found last: a repair can put an older Linear pair over a newer one.
+
+Still open:
+
+- The Linear probe (step 2 below), which the user has to run.
+- The check by hand with three Machines (step 3 below).
 
 ## Verification
 

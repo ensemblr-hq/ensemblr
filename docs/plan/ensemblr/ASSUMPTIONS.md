@@ -19,12 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
-### 2026-12-21 · A joining Machine's working account repairs one that needs reconnecting
+### 2026-12-21 · A working account repairs one that needs reconnecting
 
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427).
-- **Decision:** chosen without the user: when the Fleet's account is Reconnect required, or its secret is gone from the keyring, a Machine that joins with a working one of the same name replaces it, whatever the stamps say. This applies only while one of the two was never shared.
-- **Why:** the Fleet's account can't be offered, so the joining Machine would raise its own to `revision` 1. The Fleet's higher `revision` would then keep the working one away from the other members until the user connected again on one of them.
-- **How to undo:** the `unshared` case of `meet`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
+- **Decision:** chosen without the user: an account that is Reconnect required takes any version of the same name with another refresh token or key, whatever the revisions say, so a sign-in on a Machine that never got the refused one repairs the Fleet. The repair raises `renewal`, never a shared `revision`, so a disconnect still wins. An account whose secret is gone from the keyring takes another version ahead of its own only where one of the two was never shared.
+- **Why:** a refused account isn't offered, so a member with a working one would raise its own to `revision` 1. The Fleet's higher `revision` would then keep the working one away from the other members until the user connected again on one of them.
+- **How to undo:** `out_of_order`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
 - **ADR:** 0259.
 
 ### 2026-12-21 · Linear's two tokens share one keyring entry
@@ -82,7 +82,7 @@ Newest first.
 
 ### 2026-12-21 · What orders two versions of a shared item
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427).
-- **Decision:** chosen without the user: a counter raised by what the user does, then present before deleted, then a counter of token refreshes, then a time, then the writer's key. When one Machine connects an account while another, out of reach, disconnects it, the account stays.
+- **Decision:** chosen without the user: a counter raised by what the user does, then present before deleted, then a counter of token refreshes and repairs, then a time, then the writer's key. When one Machine connects an account while another, out of reach, disconnects it, the account stays.
 - **Why:** the settled design asks for an order that doesn't trust clocks. With a single counter, a member that was off and kept refreshing could bring back an account the Fleet had disconnected. Losing a new connection is worse than having to disconnect twice.
 - **How to undo:** the order of `Stamp` in `ensemblr-core/src/fleet/sync.rs`. Once released, a change needs a new protocol version, since every member has to order alike.
 - **ADR:** 0259.

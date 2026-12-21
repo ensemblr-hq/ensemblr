@@ -88,7 +88,9 @@ pub struct Stamp {
     pub revision: u64,
     /// The item was disconnected or deleted: the stamp is a tombstone.
     pub deleted: bool,
-    /// Raised each time a Linear token pair is refreshed.
+    /// Raised each time a Linear token pair is refreshed, and each time a
+    /// member stores a received version in place of an account that no longer
+    /// works or has lost its secret.
     pub renewal: u64,
     /// A time that stands for the credential's age; 0 for a row.
     pub fresh: i64,
