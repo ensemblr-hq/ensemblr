@@ -47,6 +47,8 @@ settings-pane-variables = Μεταβλητές
 settings-pane-git = Git
 settings-pane-appearance = Εμφάνιση
 settings-pane-integrations = Ενσωματώσεις
+# The app menu's item that opens the Integrations pane.
+settings-pane-integrations-menu = Ενσωματώσεις…
 # The pane of Machines (Environments).
 settings-pane-environments = Περιβάλλοντα
 settings-pane-diagnostics = Διαγνωστικά

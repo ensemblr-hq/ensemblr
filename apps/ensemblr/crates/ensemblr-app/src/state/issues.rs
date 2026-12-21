@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::app::AppState;
 use crate::model::View;
 use crate::model::issues::{
-    AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving, StateKey,
+    AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving, StateKey, pictures,
 };
 use crate::model::linear::LinearModel;
 use crate::strings::failures;
@@ -496,9 +496,10 @@ impl AppState {
         self.open_linear_issue(account, identifier, cx);
     }
 
-    /// Reads the images `detail` shows. `fresh` forgets the ones held first;
-    /// otherwise only those not held are read, so a quiet refresh leaves
-    /// the pictures on screen.
+    /// Reads the pictures `detail` shows, for the detail request `request`,
+    /// through `cx`. `fresh` forgets the ones held first; otherwise the files
+    /// held are not read again, so a quiet refresh leaves those pictures on
+    /// screen, and the ones that failed are.
     fn load_issue_assets(
         &mut self,
         detail: &IssueDetail,
@@ -517,7 +518,7 @@ impl AppState {
             self.issues.assets.clear();
         }
         for url in asset_urls(detail) {
-            if self.issues.assets.contains_key(&url) {
+            if matches!(self.issues.assets.get(&url), Some(Ok(_))) {
                 continue;
             }
             let asked = io.run({
@@ -531,12 +532,11 @@ impl AppState {
                     if app.issues.detail_request != request {
                         return;
                     }
-                    match answer {
-                        Ok(path) => {
-                            app.issues.assets.insert(url, path);
-                        }
-                        Err(error) => tracing::warn!(%error, "a Linear image could not be read"),
-                    }
+                    let read = answer.map_err(|error| {
+                        tracing::warn!(%error, "an issue's picture could not be read");
+                        failures::of(&error)
+                    });
+                    app.issues.assets.insert(url, read);
                     cx.notify();
                 });
             })
@@ -731,6 +731,7 @@ impl AppState {
         let text = integrations::notice(notice);
         if integrations::about_kaneo(notice) {
             self.issues.kaneo_notice = Some(text);
+            self.issues.kaneo_notice_fails = integrations::kaneo_failed(notice);
         } else if !integrations::about_secrets(notice) {
             self.issues.notice = Some(text);
         } else if let Some(workspace) = workspace {
@@ -767,52 +768,10 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
         .map(String::as_str)
         .chain(detail.comments.iter().map(|comment| comment.body.as_str()));
     texts
-        .flat_map(asset_urls_in)
+        .flat_map(pictures::addresses)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
-}
-
-/// Returns image URLs discovered in `text`; the daemon authorizes their origins.
-fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
-    use markdown::mdast::Node;
-    let root = match markdown::to_mdast(text, &markdown::ParseOptions::gfm()) {
-        Ok(root) => root,
-        Err(error) => {
-            tracing::warn!(%error, "issue Markdown image targets could not be read");
-            return Vec::new().into_iter();
-        }
-    };
-    let mut pending = vec![&root];
-    let mut nodes = Vec::new();
-    while let Some(node) = pending.pop() {
-        nodes.push(node);
-        pending.extend(node.children().into_iter().flatten().rev());
-    }
-    nodes
-        .iter()
-        .filter_map(|node| {
-            let target = match node {
-                Node::Image(image) => Some(image.url.as_str()),
-                Node::ImageReference(image) => nodes.iter().find_map(|node| match node {
-                    Node::Definition(definition)
-                        if definition
-                            .identifier
-                            .eq_ignore_ascii_case(&image.identifier) =>
-                    {
-                        Some(definition.url.as_str())
-                    }
-                    _ => None,
-                }),
-                _ => None,
-            }?;
-            url::Url::parse(target)
-                .ok()
-                .filter(|url| matches!(url.scheme(), "http" | "https"))
-                .map(|_| target.to_owned())
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
 }
 
 mod refresh;
@@ -844,40 +803,6 @@ mod notice_tests;
 mod refresh_tests;
 #[cfg(test)]
 mod save_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::asset_urls_in;
-
-    /// Verifies image discovery accepts both trackers’ authenticated origins.
-    #[test]
-    fn tracker_image_urls_are_picked_from_markdown() {
-        assert_eq!(
-            asset_urls_in(
-                "![graph](https://uploads.linear.app/example/graph.png) \
-                 ![Kaneo](https://kaneo.example/api/asset/id)"
-            )
-            .collect::<Vec<_>>(),
-            [
-                "https://uploads.linear.app/example/graph.png",
-                "https://kaneo.example/api/asset/id"
-            ]
-        );
-        assert_eq!(
-            asset_urls_in("[link](https://example.test/a) https://example.test/b <img src=\"https://example.test/c\"> `![code](https://example.test/d)`").collect::<Vec<_>>(),
-            [] as [&str; 0]
-        );
-        assert_eq!(
-            asset_urls_in(
-                "![image][pic]
-
-[pic]: https://kaneo.example/api/asset/ref"
-            )
-            .collect::<Vec<_>>(),
-            ["https://kaneo.example/api/asset/ref"]
-        );
-    }
-}
 
 /// Replaces `account`’s organization record in `model` when integrations are loaded.
 pub(super) fn upsert_account(model: &mut IssuesModel, account: LinearAccountInfo) {

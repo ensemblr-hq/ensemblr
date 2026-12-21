@@ -3,6 +3,7 @@
 
 mod detail;
 mod pickers;
+mod pictures;
 mod strip;
 
 use ensemblr_client::integrations::{IssueDetail, IssueScope};
@@ -898,22 +899,15 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
     })
 }
 
-/// Shows Linear, starts sign-in, or opens the selected Workspace's issue.
-pub(crate) fn run(
-    id: IntegrationsCommand,
-    app: &Entity<AppState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+/// Runs `id` on `app` through `cx`: shows the Issues view, finds in it, or
+/// opens the selected Workspace's issue.
+pub(crate) fn run(id: IntegrationsCommand, app: &Entity<AppState>, cx: &mut App) {
     match id {
         IntegrationsCommand::ShowLinear => app.update(cx, |app, cx| {
             app.show(View::Issues, cx);
             app.refresh_issues(cx);
         }),
         IntegrationsCommand::FindIssues => app.update(cx, AppState::find_issues),
-        IntegrationsCommand::ConnectLinear => app.update(cx, |app, cx| {
-            app.connect_linear(Some(window.window_handle()), cx);
-        }),
         IntegrationsCommand::OpenLinkedIssue => {
             let linked = app.read(cx).linked_issue(cx);
             match linked {

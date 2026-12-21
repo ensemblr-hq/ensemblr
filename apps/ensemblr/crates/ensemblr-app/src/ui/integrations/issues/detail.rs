@@ -3,9 +3,13 @@
 //! Priority sit in a row under the title, and one Save at the editor's
 //! foot writes what changed.
 
+use std::sync::Arc;
+
+use crate::model::issues::pictures::placed;
 use ensemblr_client::integrations::{IssueDetail, IssuePatch};
 use ensemblr_core::integrations::IssueAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::markdown::{Resolver, Titled};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -13,7 +17,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Styled as _, Window, div, img, px,
+    IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -22,7 +26,8 @@ use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
-    EditorFields, IssuesView, READING, description_of, labelled, pickers, quiet, section_title, tag,
+    EditorFields, IssuesView, READING, description_of, labelled, pickers, pictures, quiet,
+    section_title, tag,
 };
 use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::issues::IssuesModel;
@@ -53,6 +58,9 @@ impl IssuesView {
         if !model.editing {
             self.fields = None;
         }
+        let pictures = model
+            .offers(detail.issue.account, |capabilities| capabilities.assets)
+            .then(|| pictures::resolver(&model.assets));
         let fields = model.editing.then(|| {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
@@ -66,7 +74,7 @@ impl IssuesView {
         };
         let description = match &fields {
             Some((_, description)) => Self::description_editor(description),
-            None => self.description_view(model, detail, cx),
+            None => self.description_view(detail, pictures.clone(), cx),
         };
         let identity = self.identity(detail, model.editing, cx);
         let head = self.head_top.measure(div().pt_4().child(identity), cx);
@@ -113,9 +121,9 @@ impl IssuesView {
                 model.offers(detail.issue.account, |capabilities| capabilities.comments),
                 |pane| {
                     pane.child(
-                        div()
+                        column()
                             .debug_selector(|| "issues-comments".to_owned())
-                            .child(comments(detail, cx)),
+                            .child(comments(detail, pictures.as_ref(), cx)),
                     )
                 },
             )
@@ -248,12 +256,13 @@ impl IssuesView {
         )
     }
 
-    /// The description as it reads, parsed once per text so a selection
-    /// holds, with the pictures Linear's uploads hold.
+    /// Returns the description of `detail` as it reads, each picture where
+    /// it is written, through `pictures`. Its text is parsed once, in `cx`,
+    /// so a selection holds.
     fn description_view(
         &mut self,
-        model: &IssuesModel,
         detail: &IssueDetail,
+        pictures: Option<Arc<dyn Resolver>>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(description) = description_of(detail) else {
@@ -262,30 +271,14 @@ impl IssuesView {
         let markdown = match &self.body {
             Some((text, state)) if text == description => state.clone(),
             _ => {
-                let state = cx.new(|cx| TextViewState::markdown(description, cx));
+                let state = cx.new(|cx| TextViewState::markdown(&placed(description), cx));
                 self.body = Some((description.to_owned(), state.clone()));
                 state
             }
         };
-        v_flex()
-            .gap_2()
-            .child(
-                div()
-                    .text_reading()
-                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Titled)),
-            )
-            .when(
-                model.offers(detail.issue.account, |capabilities| capabilities.assets),
-                |body| {
-                    body.children(model.assets.values().map(|path| {
-                        img(ensemblr_ui::bounded_image::source(path.as_path()))
-                            .w_full()
-                            .max_h(px(360.))
-                            .rounded_lg()
-                            .into_any_element()
-                    }))
-                },
-            )
+        div()
+            .text_reading()
+            .child(TextView::new(&markdown).plugin(Titled(pictures)))
             .into_any_element()
     }
 
@@ -533,11 +526,11 @@ fn empty(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The issue's comments under its description.
-fn comments(detail: &IssueDetail, cx: &App) -> AnyElement {
+/// Returns the comments of `detail` under their title, their pictures
+/// through `pictures`, or a quiet line when it has none, in the theme of
+/// `cx`. The caller's column sets the width.
+fn comments(detail: &IssueDetail, pictures: Option<&Arc<dyn Resolver>>, cx: &App) -> AnyElement {
     v_flex()
-        .w_full()
-        .max_w(px(READING))
         .gap_2()
         .child(section_title(words::COMMENTS.get()))
         .when(detail.comments.is_empty(), |section| {
@@ -549,15 +542,23 @@ fn comments(detail: &IssueDetail, cx: &App) -> AnyElement {
                 .py_2()
                 .border_t_1()
                 .border_color(cx.theme().border)
+                .child(div().text_small().font_weight(FontWeight::MEDIUM).child(
+                    comment.author.clone().unwrap_or_else(|| {
+                        super::tracker_mark(detail.issue.account).map_or_else(
+                            || words::ACCOUNTS.to_string(),
+                            |(_, tracker)| tracker.to_string(),
+                        )
+                    }),
+                ))
                 .child(
-                    div().text_small().font_weight(FontWeight::MEDIUM).child(
-                        comment
-                            .author
-                            .clone()
-                            .unwrap_or_else(|| words::ACCOUNTS.to_string()),
+                    div().text_reading().child(
+                        TextView::markdown(
+                            SharedString::from(format!("issue-comment-{}", comment.id)),
+                            placed(&comment.body).into_owned(),
+                        )
+                        .plugin(Titled(pictures.cloned())),
                     ),
                 )
-                .child(div().text_reading().child(comment.body.clone()))
         }))
         .into_any_element()
 }
@@ -590,8 +591,8 @@ fn kaneo_fields(detail: &IssueDetail, editing: bool) -> Vec<(&'static str, Strin
             trackers::KANEO_DUE.get(),
             detail
                 .due_date
-                .clone()
-                .unwrap_or_else(|| trackers::KANEO_NO_DUE.to_string()),
+                .as_deref()
+                .map_or_else(|| trackers::KANEO_NO_DUE.to_string(), due_day),
         ),
         (trackers::KANEO_COLUMN.get(), detail.state_name.clone()),
         (
@@ -623,8 +624,31 @@ fn kaneo_fields(detail: &IssueDetail, editing: bool) -> Vec<(&'static str, Strin
         .collect()
 }
 
+/// Returns the day of `due`, a due date as Kaneo sends it, in the system's
+/// date format: a plain day, or the local day of a timestamp. Any other text
+/// stays as it is.
+fn due_day(due: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(due)
+        .map(|at| at.with_timezone(&chrono::Local).date_naive())
+        .or_else(|_| due.parse::<chrono::NaiveDate>())
+        .map_or_else(|_| due.to_owned(), ensemblr_ui::clock::date)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_due_date_reads_as_the_system_writes_dates() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        let written = ensemblr_ui::clock::date(day);
+        assert_eq!(super::due_day("2026-12-31"), written);
+        let noon = day
+            .and_hms_opt(12, 0, 0)
+            .and_then(|noon| noon.and_local_timezone(chrono::Local).single())
+            .unwrap();
+        assert_eq!(super::due_day(&noon.to_rfc3339()), written);
+        assert_eq!(super::due_day("someday"), "someday");
+    }
+
     /// Verifies edit mode retains only fields that have no editor control.
     #[test]
     fn editing_kaneo_detail_does_not_repeat_editable_properties() {

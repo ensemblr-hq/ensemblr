@@ -1,7 +1,7 @@
 //! The optional Trackers step: Linear and Kaneo account rows.
 
 use ensemblr_client::integrations::TrackerAccountState;
-use ensemblr_core::setup::CheckId;
+use ensemblr_core::setup::{CheckId, SetupReport};
 use ensemblr_ui::parts::Dense as _;
 
 use ensemblr_ui::settings_parts::{group, row};
@@ -33,6 +33,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         && linear.has_secret_store()
         && !sign_in.sign_in_starting
         && sign_in.sign_in.is_none();
+    let app = onboarding.app().clone();
     let control = if connected {
         pill(words::CONNECTED.get(), Tone::Good, cx)
     } else {
@@ -42,31 +43,15 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             .dense()
             .icon(Icon::default().path("icons/linear.svg"))
             .label(crate::strings::integrations::linear::CONNECT)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(
-                    crate::command::integrations::action(
-                        crate::command::integrations::IntegrationsCommand::ConnectLinear,
-                    ),
-                    cx,
-                );
+            .on_click(move |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    app.connect_linear(Some(window.window_handle()), cx);
+                });
             })
             .into_any_element()
     };
-    let line = (!connected).then(|| {
-        failure.map_or_else(
-            || {
-                let state = check(report, CheckId::Linear)
-                    .map_or(words::NOT_CONNECTED.get(), |check| {
-                        words::state(&check.state)
-                    });
-                SharedString::from(ensemblr_lang::join_sentences(&[
-                    &format!("{state}."),
-                    words::LINEAR_LATER.get(),
-                ]))
-            },
-            SharedString::from,
-        )
-    });
+    let line = (!connected)
+        .then(|| failure.map_or_else(|| unconnected(report, CheckId::Linear), SharedString::from));
     let app = onboarding.app().clone();
     let kaneo_connected = check(report, CheckId::Kaneo)
         .is_some_and(|c| c.state == ensemblr_core::setup::CheckState::Passed)
@@ -88,7 +73,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             row(words::LINEAR, line, control, None, cx),
             row(
                 crate::strings::integrations::kaneo::NAME,
-                None,
+                (!kaneo_connected).then(|| unconnected(report, CheckId::Kaneo)),
                 if kaneo_connected {
                     pill(words::CONNECTED.get(), Tone::Good, cx)
                 } else {
@@ -101,4 +86,16 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         cx,
     )
     .into_any_element()
+}
+
+/// Returns the line of a tracker that isn't connected: where the check `id`
+/// stands in `report`, then that connecting can wait.
+fn unconnected(report: &SetupReport, id: CheckId) -> SharedString {
+    let state = check(report, id).map_or(words::NOT_CONNECTED.get(), |check| {
+        words::state(&check.state)
+    });
+    SharedString::from(ensemblr_lang::join_sentences(&[
+        &format!("{state}."),
+        words::LINEAR_LATER.get(),
+    ]))
 }

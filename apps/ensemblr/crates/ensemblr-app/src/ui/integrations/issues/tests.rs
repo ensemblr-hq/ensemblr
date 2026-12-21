@@ -115,6 +115,36 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn an_issue_without_comments_keeps_their_section_at_reading_width(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+
+    use super::{IssuesView, READING};
+    use crate::state::app::AppState;
+    use crate::state::layout::Layout;
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let mut model = crate::ui::snapshots::issues_view::fixture(false);
+    model
+        .detail
+        .as_mut()
+        .expect("the fixture opens an issue")
+        .comments
+        .clear();
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| app.set_issues_fixture(model, cx));
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_view, cx) = cx.add_window_view(|_, cx| IssuesView::new(app.clone(), layout.clone(), cx));
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+    cx.run_until_parked();
+    let section = cx
+        .debug_bounds("issues-comments")
+        .expect("the comments section draws");
+    assert_eq!(section.size.width, gpui::px(READING));
+}
+
 /// The account list of a Machine holding one connected Linear account.
 ///
 /// `account` is the account's id. Returns the integrations info the feed

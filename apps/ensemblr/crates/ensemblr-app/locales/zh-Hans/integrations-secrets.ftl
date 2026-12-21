@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 将机密保存在加密文件中？
 # Weak warning.
 integrations-secrets-weak-warning = 文件已加密，但密钥存放在同一目录。能读取这两个文件的人都能恢复机密。
 # Identities.
-integrations-secrets-identities = Infisical 计算机身份
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 每个身份仅在本机使用，只能读取已获授权的 Infisical 项目。
 # Add identity.
@@ -177,6 +178,8 @@ integrations-secrets-scope-project = 此项目下的所有工作区。
 integrations-secrets-scope-workspace = 仅限所选工作区。
 # The empty list of machine identities.
 integrations-secrets-no-identities = 暂无计算机身份
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 其他计算机身份
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = 借助计算机身份，Ensemblr 可在本机启动终端或脚本时从 Infisical 读取项目机密。
 # Under the client secret field.

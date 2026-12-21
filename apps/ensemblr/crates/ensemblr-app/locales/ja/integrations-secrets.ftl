@@ -63,7 +63,8 @@ integrations-secrets-weak-question = シークレットを暗号化ファイル�
 # Weak warning.
 integrations-secrets-weak-warning = ファイルは暗号化されますが、鍵はその隣に保存されます。両方のファイルを読める人なら、シークレットを復元できます。
 # Identities.
-integrations-secrets-identities = Infisical マシンアイデンティティ
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 各アイデンティティはこのコンピューター専用で、許可された Infisical プロジェクトだけを読めます。
 # Add identity.
@@ -178,6 +179,8 @@ integrations-secrets-scope-project = このプロジェクトのすべてのワ�
 integrations-secrets-scope-workspace = 選択したワークスペースのみ。
 # The empty list of machine identities.
 integrations-secrets-no-identities = マシンアイデンティティはまだありません
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 別のマシンアイデンティティ
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = マシンアイデンティティを使うと、ターミナルやスクリプトの起動時に、Ensemblr がこのコンピューター上でプロジェクトのシークレットを Infisical から読み取れます。
 # Under the client secret field.

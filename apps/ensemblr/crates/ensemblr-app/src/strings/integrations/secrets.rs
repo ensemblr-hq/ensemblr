@@ -197,6 +197,8 @@ pub(crate) const SCOPE_WORKSPACE: Msg = msg("integrations-secrets-scope-workspac
 
 /// The empty list of machine identities.
 pub(crate) const NO_IDENTITIES: Msg = msg("integrations-secrets-no-identities");
+/// The add row's name once an identity is listed.
+pub(crate) const ANOTHER_IDENTITY: Msg = msg("integrations-secrets-another-identity");
 
 /// The add dialog's line: what a machine identity is for.
 pub(crate) const ADD_IDENTITY_LINE: Msg = msg("integrations-secrets-add-identity-line");

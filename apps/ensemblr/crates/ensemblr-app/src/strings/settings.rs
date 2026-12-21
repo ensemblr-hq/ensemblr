@@ -41,6 +41,8 @@ pub(crate) fn label(command: SettingsCommand) -> &'static str {
 
 /// View's submenu of Settings panes (phase 15, Builder B).
 pub(crate) const SETTINGS_SUBMENU: Msg = msg("settings-submenu-settings");
+/// The app menu's item for the Integrations pane.
+pub(crate) const INTEGRATIONS_MENU: Msg = msg("settings-pane-integrations-menu");
 
 /// View's submenu of themes (phase 15, Builder B).
 pub(crate) const APPEARANCE_SUBMENU: Msg = msg("settings-submenu-appearance");

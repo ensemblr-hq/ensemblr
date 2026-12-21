@@ -23,8 +23,6 @@ pub(crate) const CHECKING: Msg = msg("integrations-linear-script-checking");
 pub(crate) const WORKING: Msg = msg("integrations-linear-script-working");
 /// The question before another command is replaced.
 pub(crate) const REPLACE_TITLE: Msg = msg("integrations-linear-script-replace-title");
-/// The toast after the command wrote the entry.
-pub(crate) const DONE: Msg = msg("integrations-linear-script-done");
 
 /// What the row says about the file's `state`, under its title: a path that
 /// matters (another command, another Ensemblr, an unreadable file) is named

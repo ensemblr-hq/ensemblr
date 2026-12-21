@@ -2,10 +2,6 @@
 
 # What a phase 14 command is called in every menu. Case: show-linear.
 integrations-label-show-linear = 前往事项
-# What a phase 14 command is called in every menu. Case: connect-linear.
-integrations-label-connect-linear = 连接 Linear…
-# What a phase 14 command is called in every menu. Case: add-infisical-account.
-integrations-label-add-infisical-account = 添加 Infisical 计算机身份…
 # What a phase 14 command is called in every menu. Case: show-repo-secrets.
 integrations-label-show-repo-secrets = 仓库机密…
 # What a phase 14 command is called in every menu. Case: refresh-issues.
@@ -22,8 +18,6 @@ integrations-label-find-issues = 查找事项
 integrations-label-create-workspace-from-issue = 从事项创建工作区…
 # What a phase 14 command is called in every menu. Case: dismiss-issue.
 integrations-label-dismiss-issue = 忽略事项
-# Why a phase 14 command can't run, as a menu's tooltip says it. Case: client-id-missing.
-integrations-reason-client-id-missing = 此构建版本未配置用于登录的 Linear 应用。请在 config.json 中设置 app.linear.clientId。
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-linked-issue.
 integrations-reason-no-linked-issue = 此工作区并非从事项创建。
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.

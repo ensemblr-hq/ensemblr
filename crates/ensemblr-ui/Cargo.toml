@@ -64,7 +64,7 @@ code-grammars = [
 ]
 
 [dependencies]
-# The local time of day a view shows (`clock::time_of_day`).
+# The local time of day and the dates a view shows (`clock`).
 chrono.workspace = true
 # The chart an answer draws from a fenced `chart` block (ADR 0132).
 ensemblr-chart.workspace = true
@@ -127,6 +127,8 @@ tree-sitter-vue-next = { workspace = true, optional = true }
 tree-sitter-xml = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# How each locale writes a date (`clock::date`).
+chrono = { workspace = true, features = ["unstable-locales"] }
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
@@ -142,6 +144,15 @@ objc2-app-kit = { workspace = true, features = [
   "NSView",
   "NSWindow",
   "NSWorkspace",
+] }
+# The date format of the system's region (`clock::date`).
+objc2-foundation = { workspace = true, features = [
+  "NSDate",
+  "NSDateFormatter",
+  "NSFormatter",
+  "NSLocale",
+  "NSString",
+  "NSTimeZone",
 ] }
 
 [dev-dependencies]

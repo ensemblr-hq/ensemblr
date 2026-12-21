@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Kaneo 账户
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = 尚未连接 Kaneo 账户
 integrations-kaneo-description = 每个账户可访问你所属的所有 Kaneo 组织和 Kaneo 项目。
 integrations-kaneo-connect = 连接 Kaneo
 integrations-kaneo-connect-key = 使用 API 密钥连接
@@ -17,7 +18,9 @@ integrations-kaneo-reconnect-required = 需要重新连接
 integrations-kaneo-unreachable = 无法访问
 integrations-kaneo-spec-refused = 规范被拒绝
 integrations-kaneo-disconnect = 断开连接
-integrations-kaneo-disconnect-body = 断开此 Kaneo 账户并删除其缓存的议题？
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = 断开与此 Kaneo 账户的连接？
+integrations-kaneo-disconnect-body = 本机将移除对应的令牌和缓存的事项。
 integrations-kaneo-address-invalid = 请输入有效的 HTTPS 地址；HTTP 仅适用于 localhost 和回环地址。
 integrations-kaneo-spec-notice = 此 Kaneo 实例缺少 { $missing }。从 { $floor } 起支持。
 integrations-kaneo-unauthorized = Kaneo 拒绝了凭据。请重新连接账户。
@@ -40,7 +43,6 @@ integrations-kaneo-account-line = 已登录为 { $user } · { $state }{ $has-ref
        *[no] { "" }
     }
 integrations-kaneo-expires = 会话到期时间：{ $expiry }
-integrations-kaneo-copy = 复制
 integrations-kaneo-copy-note = Kaneo 凭据会复制一次并保存在所选环境的密钥存储中。
 
 # Same as English.
@@ -48,6 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = 请添加另一个环境以复制此账户。
-
-integrations-kaneo-date = { $year }/{ $month }/{ $day }

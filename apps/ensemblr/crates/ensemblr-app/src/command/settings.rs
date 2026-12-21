@@ -137,11 +137,18 @@ const fn id(command: SettingsCommand) -> CommandId {
     CommandId::Settings(command)
 }
 
-/// A pane's entry: the palette's "Settings: General", and View ▸ Settings.
+/// Returns the entry of `pane`: the palette's "Settings: General" and View ▸
+/// Settings; the Integrations pane also has an item of its own in the app
+/// menu.
 const fn pane(pane: SettingsPane) -> Command {
+    let places: &[(MenuPlace, u8)] = if matches!(pane, SettingsPane::Integrations) {
+        &[(MenuPlace::View, 8), (MenuPlace::App, 2)]
+    } else {
+        &[(MenuPlace::View, 8)]
+    };
     command(
         id(SettingsCommand::OpenSettingsPane(pane)),
-        &[(MenuPlace::View, 8)],
+        places,
         Keys::None,
         Scope::App,
     )

@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Comptes Kaneo
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = Aucun compte Kaneo n'est connecté
 integrations-kaneo-description = Chaque compte accède à vos organisations Kaneo et projets Kaneo.
 integrations-kaneo-connect = Connecter Kaneo
 integrations-kaneo-connect-key = Connecter avec une clé API
@@ -17,7 +18,9 @@ integrations-kaneo-reconnect-required = Reconnexion requise
 integrations-kaneo-unreachable = Inaccessible
 integrations-kaneo-spec-refused = Spécification refusée
 integrations-kaneo-disconnect = Déconnecter
-integrations-kaneo-disconnect-body = Déconnecter ce compte Kaneo et supprimer ses issues en cache ?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = Déconnecter ce compte Kaneo ?
+integrations-kaneo-disconnect-body = Son jeton et ses tickets en cache sont supprimés de cet ordinateur.
 integrations-kaneo-address-invalid = Saisissez une adresse HTTPS valide ; HTTP uniquement en local.
 integrations-kaneo-spec-notice = Il manque { $missing } à cette instance Kaneo. Pris en charge depuis { $floor }.
 integrations-kaneo-unauthorized = Kaneo a refusé le secret. Reconnectez le compte.
@@ -40,7 +43,6 @@ integrations-kaneo-account-line = Connecté en tant que { $user } · { $state }{
        *[no] { "" }
     }
 integrations-kaneo-expires = Expiration de la session : { $expiry }
-integrations-kaneo-copy = Copier
 integrations-kaneo-copy-note = Le secret Kaneo est copié une fois dans le stockage des secrets de l’environnement choisi.
 
 # Same as English.
@@ -48,6 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Ajoutez un autre environnement pour copier ce compte.
-
-integrations-kaneo-date = { $day }/{ $month }/{ $year }

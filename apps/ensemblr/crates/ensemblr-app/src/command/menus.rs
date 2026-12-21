@@ -39,6 +39,7 @@ use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
 use crate::strings::commands::{self as words, label};
 use crate::strings::settings as settings_words;
 use crate::strings::terminals::RUN_MENU;
+use ensemblr_core::setup::SettingsPane;
 
 /// One line of a menu, as the table lays it out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +102,7 @@ pub(crate) const fn on_this_platform(id: CommandId) -> bool {
     cfg!(target_os = "macos") || on_linux(id)
 }
 
-/// The submenu `id` sits in, if any.
+/// Returns the submenu `id` sits in within the menu at `place`, if any.
 const fn submenu(place: MenuPlace, id: CommandId) -> Option<Msg> {
     if matches!(place, MenuPlace::Workspace) {
         match id {
@@ -122,7 +123,9 @@ const fn submenu(place: MenuPlace, id: CommandId) -> Option<Msg> {
         CommandId::Review(command) if !matches!(place, MenuPlace::Review(_)) => {
             review::submenu(command)
         }
-        CommandId::Settings(SettingsCommand::OpenSettingsPane(_)) => {
+        CommandId::Settings(SettingsCommand::OpenSettingsPane(_))
+            if !matches!(place, MenuPlace::App) =>
+        {
             Some(settings_words::SETTINGS_SUBMENU)
         }
         CommandId::Settings(SettingsCommand::SetTheme(_)) => {
@@ -279,12 +282,12 @@ fn edit() -> Vec<MenuItem> {
 fn bar_item(entry: &Entry, state: &BarState) -> Option<MenuItem> {
     let checks = state.checks;
     Some(match entry {
-        Entry::Command(id) => bar_action(*id, checks),
+        Entry::Command(id) => bar_action(*id, own_name(*id), checks),
         Entry::Separator => MenuItem::separator(),
         Entry::Services => MenuItem::os_submenu(words::MENU_SERVICES, SystemMenuType::Services),
-        Entry::Submenu(name, ids) => {
-            MenuItem::submenu(Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, checks))))
-        }
+        Entry::Submenu(name, ids) => MenuItem::submenu(
+            Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, label(*id), checks))),
+        ),
         Entry::RunScripts if state.scripts.is_empty() => return None,
         Entry::RunScripts => MenuItem::submenu(Menu::new(RUN_MENU).items(
             state.scripts.iter().map(|script| MenuItem::Action {
@@ -300,10 +303,22 @@ fn bar_item(entry: &Entry, state: &BarState) -> Option<MenuItem> {
     })
 }
 
-/// A command in the menu bar.
-fn bar_action(id: CommandId, checks: Checks) -> MenuItem {
+/// Returns what `id` is called as a menu item of its own: its [`label`], but
+/// for the Integrations pane, whose item in the app menu reads like the ones
+/// beside it.
+fn own_name(id: CommandId) -> &'static str {
+    match id {
+        CommandId::Settings(SettingsCommand::OpenSettingsPane(SettingsPane::Integrations)) => {
+            settings_words::INTEGRATIONS_MENU.get()
+        }
+        _ => label(id),
+    }
+}
+
+/// Returns the menu bar item of `id` called `name`, checked as `checks` says.
+fn bar_action(id: CommandId, name: &'static str, checks: Checks) -> MenuItem {
     MenuItem::Action {
-        name: label(id).into(),
+        name: name.into(),
         action: action(id),
         os_action: None,
         checked: checks.of(id),
@@ -392,8 +407,8 @@ pub(crate) fn main_menu(
 /// the palette (phase 15).
 fn in_app_rows(rows: Rows, place: MenuPlace, ctx: &Ctx, window: &mut Window, cx: &mut App) -> Rows {
     let checks = Checks::now(cx);
-    let row = move |id: CommandId, ctx: &Ctx| {
-        Row::new(label(id))
+    let row = move |id: CommandId, name: &'static str, ctx: &Ctx| {
+        Row::new(name)
             .shortcut(action(id))
             .checked(checks.of(id))
             .disabled(!availability(id, ctx).is_live())
@@ -401,7 +416,7 @@ fn in_app_rows(rows: Rows, place: MenuPlace, ctx: &Ctx, window: &mut Window, cx:
     let mut rows = rows;
     for entry in entries(place) {
         rows = match entry {
-            Entry::Command(id) if on_linux(id) => rows.row(row(id, ctx)),
+            Entry::Command(id) if on_linux(id) => rows.row(row(id, own_name(id), ctx)),
             Entry::RunScripts if ctx.terminals.scripts.is_empty() => rows,
             Entry::RunScripts => {
                 let docked = availability(RUN_GATE, ctx).is_live();
@@ -418,7 +433,7 @@ fn in_app_rows(rows: Rows, place: MenuPlace, ctx: &Ctx, window: &mut Window, cx:
             }
             Entry::Separator => rows.separator(),
             Entry::Submenu(name, ids) => rows.submenu(name, None, window, cx, |rows| {
-                rows.rows(ids.iter().map(|id| row(*id, ctx)))
+                rows.rows(ids.iter().map(|id| row(*id, label(*id), ctx)))
             }),
             Entry::Command(_) | Entry::Services => rows,
         };
@@ -774,6 +789,23 @@ mod tests {
                 Entry::Command(CommandId::Terminal(TerminalCommand::AttachSelectionToChat)),
             ]
         );
+    }
+
+    #[test]
+    fn the_app_menu_lists_the_integrations_pane_on_its_own() {
+        use crate::command::settings::SettingsCommand;
+        use ensemblr_core::setup::SettingsPane;
+
+        let pane = CommandId::Settings(SettingsCommand::OpenSettingsPane(
+            SettingsPane::Integrations,
+        ));
+        assert!(entries(MenuPlace::App).contains(&Entry::Command(pane)));
+        assert_eq!(super::own_name(pane), "Integrations…");
+        assert!(entries(MenuPlace::View).iter().any(|entry| matches!(
+            entry,
+            Entry::Submenu(name, ids)
+                if *name == crate::strings::settings::SETTINGS_SUBMENU && ids.contains(&pane)
+        )));
     }
 
     #[test]

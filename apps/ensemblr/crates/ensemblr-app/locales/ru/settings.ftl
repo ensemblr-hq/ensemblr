@@ -46,6 +46,8 @@ settings-pane-variables = Переменные
 settings-pane-git = Git
 settings-pane-appearance = Оформление
 settings-pane-integrations = Интеграции
+# The app menu's item that opens the Integrations pane.
+settings-pane-integrations-menu = Интеграции…
 # The pane of Machines (Environments).
 settings-pane-environments = Окружения
 settings-pane-diagnostics = Диагностика

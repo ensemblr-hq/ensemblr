@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Kaneo 帳戶
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = 尚未連線至任何 Kaneo 帳號
 integrations-kaneo-description = 每個帳戶可存取你所屬的所有 Kaneo 組織和 Kaneo 專案。
 integrations-kaneo-connect = 連線 Kaneo
 integrations-kaneo-connect-key = 使用 API 金鑰連線
@@ -17,7 +18,9 @@ integrations-kaneo-reconnect-required = 需要重新連線
 integrations-kaneo-unreachable = 無法存取
 integrations-kaneo-spec-refused = 規格遭拒絕
 integrations-kaneo-disconnect = 中斷連線
-integrations-kaneo-disconnect-body = 中斷此 Kaneo 帳戶並刪除其快取的議題？
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = 要中斷與此 Kaneo 帳戶的連線嗎？
+integrations-kaneo-disconnect-body = 此電腦會移除該帳戶的權杖與快取議題。
 integrations-kaneo-address-invalid = 請輸入有效的 HTTPS 位址；HTTP 僅適用於 localhost 和回環位址。
 integrations-kaneo-spec-notice = 此 Kaneo 執行個體缺少 { $missing }。從 { $floor } 起支援。
 integrations-kaneo-unauthorized = Kaneo 拒絕了憑證。請重新連線帳戶。
@@ -40,7 +43,6 @@ integrations-kaneo-account-line = 已以 { $user } 身分登入 · { $state }{ $
        *[no] { "" }
     }
 integrations-kaneo-expires = 工作階段到期時間：{ $expiry }
-integrations-kaneo-copy = 複製
 integrations-kaneo-copy-note = Kaneo 憑證會複製一次並保存在所選環境的金鑰儲存區中。
 
 # Same as English.
@@ -48,6 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = 請新增另一個環境以複製此帳戶。
-
-integrations-kaneo-date = { $year }/{ $month }/{ $day }

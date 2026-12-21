@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 要將機密資料存入加密檔案嗎？
 # Weak warning.
 integrations-secrets-weak-warning = 檔案會加密，金鑰則存放在同一處。能讀取這兩個檔案的人都可以還原機密資料。
 # Identities.
-integrations-secrets-identities = Infisical 裝置身分
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 每個身分僅在此電腦上可用，且只能讀取獲准存取的 Infisical 專案。
 # Add identity.
@@ -177,6 +178,8 @@ integrations-secrets-scope-project = 此專案中的所有工作區。
 integrations-secrets-scope-workspace = 僅限所選工作區。
 # The empty list of machine identities.
 integrations-secrets-no-identities = 尚無裝置身分
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 其他裝置身分
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = 有了裝置身分，Ensemblr 就能在此電腦啟動終端機或指令碼時，從 Infisical 讀取專案的機密資料。
 # Under the client secret field.

@@ -339,8 +339,8 @@ fn the_show_command_opens_the_issues_view_and_the_refresh_asks_on_entry(cx: &mut
 
     let window = cx.add_empty_window();
     let app = harness.app.clone();
-    window.update(|window, cx| {
-        crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, window, cx);
+    window.update(|_, cx| {
+        crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, cx);
     });
 
     harness
@@ -446,7 +446,7 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     harness.app.update(cx, |app, cx| {
         app.issues.assets.insert(
             "https://uploads.linear.app/a.png".to_owned(),
-            "/a.png".into(),
+            Ok("/a.png".into()),
         );
         app.issues.edit_request = 4;
         app.refresh_open_issue(cx);
@@ -469,6 +469,27 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
         assert_eq!(app.issues.assets.len(), 1);
         assert_eq!(app.issues.edit_request, 4);
         assert!(!app.issues.loading);
+    });
+}
+
+#[gpui::test]
+fn a_quiet_refresh_reads_a_picture_that_failed_again(cx: &mut TestAppContext) {
+    const PICTURE: &str = "https://uploads.linear.app/a.png";
+    let fresh = detail("Fresh title", &format!("![a]({PICTURE})"));
+    let harness = harness(cx, list(&[]), one(&fresh));
+    harness.open(detail("Old title", &format!("![a]({PICTURE})")), cx);
+    harness.app.update(cx, |app, cx| {
+        app.issues
+            .assets
+            .insert(PICTURE.to_owned(), Err("Offline.".to_owned()));
+        app.refresh_open_issue(cx);
+    });
+
+    harness.wait_for("linear_asset", 1, cx);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| app.issues.assets[PICTURE].is_ok())
     });
 }
 
@@ -1155,7 +1176,7 @@ fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
     harness.app.read_with(cx, |app, _| {
         assert_eq!(
             app.issues.assets["https://kaneo.example/api/asset/image"],
-            std::path::PathBuf::from("/cached-kaneo.png")
+            Ok(std::path::PathBuf::from("/cached-kaneo.png"))
         );
     });
 }

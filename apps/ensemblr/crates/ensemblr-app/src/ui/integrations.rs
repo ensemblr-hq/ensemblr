@@ -19,7 +19,7 @@ use gpui::{App, Entity, Window};
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
 
-/// Runs `id` in the part that owns its view.
+/// Runs `id` on `app` in the part that owns its view, in `window` and `cx`.
 pub(crate) fn run(
     id: IntegrationsCommand,
     app: &Entity<AppState>,
@@ -28,10 +28,8 @@ pub(crate) fn run(
 ) {
     use IntegrationsCommand as C;
     match id {
-        C::AddInfisicalAccount | C::ShowRepoSecrets => secrets::run(id, app, window, cx),
-        C::ShowLinear | C::FindIssues | C::ConnectLinear | C::OpenLinkedIssue => {
-            issues::run(id, app, window, cx);
-        }
+        C::ShowRepoSecrets => secrets::show_selected_repo_secrets(app, cx),
+        C::ShowLinear | C::FindIssues | C::OpenLinkedIssue => issues::run(id, app, cx),
         C::RefreshIssues
         | C::NewWorkspaceFromIssue
         | C::OpenIssue

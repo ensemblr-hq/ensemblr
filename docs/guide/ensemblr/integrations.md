@@ -25,15 +25,15 @@ Linear gives Ensemblr issues to read, edit and start Workspaces from. It is opti
 
 ### Connect Linear
 
-You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), from **Settings**, **Integrations**, **Linear**, or with the **Connect Linear…** command in the command palette.
+You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), or from **Settings**, **Integrations**, **Linear**. **Integrations…** in the app menu opens that pane, and so does **Settings: Integrations** in the command palette.
 
 1. Choose a secret store first (see [Secret storage](#secret-storage)). Linear's tokens need one, and the button says **Choose a secret store above first** until you do.
 2. Click **Connect Linear**. Ensemblr opens Linear's sign-in in your browser and waits for it on a local callback port.
 3. Approve access in the browser. Ensemblr asks for read and write access.
 
-Each Linear organization is its own account, and the section lists the organizations connected on this computer. Connect Linear again to add another organization. An account shows **Signed in as** your name with a state: **Connected**, or **Reconnect required** when Linear no longer accepts the token. **Reconnect** signs in again. **Cancel sign-in** stops a sign-in in progress.
+Each Linear organization is its own account, and the section lists the organizations connected on this computer. Connect Linear again to add another organization. An account shows **Signed in as** your name with a state: **Connected**, or **Reconnect required** when Linear no longer accepts the token. **Reconnect** signs in again, and **Disconnect** is next to it. **Cancel sign-in** stops a sign-in in progress.
 
-**Disconnect** asks for confirmation (**Confirm disconnect**) and then removes the account's token and cached issues from this computer. Ensemblr also asks Linear to revoke the token. If Linear doesn't confirm that, a notice says the account was removed here but not confirmed revoked there.
+**Disconnect** asks for confirmation and then removes the account's token and cached issues from this computer. Ensemblr also asks Linear to revoke the token. If Linear doesn't confirm that, a notice says the account was removed here but not confirmed revoked there.
 
 Sign-in failures are named: timed out, denied, canceled, or no free local callback port. If the build has no Linear app configured, the section says **This build has no Linear app to sign in with** and points to the `app.linear.clientId` setting in `config.json`.
 
@@ -44,7 +44,7 @@ Once an account is connected, a **Linear** row appears in the sidebar. The view 
 - **Search title or number** searches Linear itself. **Clear search** and **Reset filters** undo your narrowing.
 - The toolbar filters by **Organization**, **Team**, **State** (**Triage**, **Backlog**, **Unstarted**, **Started**, **Completed**, **Canceled**, **Open**) and **Assignee** (**Assigned to me**, **Unassigned**, or a person).
 - **Reload issues from Linear** refreshes the list. Ensemblr fetches when something asks, and doesn't poll.
-- Pick an issue to read its **Description**, **Priority** and **Comments**. **Open in Linear** opens its page.
+- Pick an issue to read its **Description**, **Priority** and **Comments**, with the pictures uploaded to them. **Open in Linear** opens its page.
 - **Edit issue** edits the title and description in place. While editing, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers, and **Save** writes what changed.
 
 If one organization can't be read, the view shows the issues it loaded before and says so, with **Retry**. A read that touches several organizations narrows to the ones that answered.
@@ -78,7 +78,7 @@ Linear doesn't ship a Linux app. A Linux port of it that reads `~/.linear/coding
 
 #### Set it up
 
-1. Write Linear's file in one of three ways: click **Set up** in **Settings**, **Integrations**, **Linear**, **Work on issue from Linear**; run `ensemblr linear setup-script` (see [the command line](cli.md#integrations)); or run **Set Up Linear Work on Issue…** from the command palette.
+1. Write Linear's file in one of two ways: click **Set up** in **Settings**, **Integrations**, **Linear**, **Work on issue from Linear**, or run `ensemblr linear setup-script` (see [the command line](cli.md#integrations)).
 2. In Linear, turn on **Custom script** in its [coding tools settings](https://linear.app/settings/account/code-and-reviews/coding-tools). Ensemblr can't do this part. Linear keeps that switch itself.
 
 Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
@@ -112,7 +112,7 @@ The row shows what the file holds now:
 | Runs another program's command | Custom script runs that command, named by its path | **Replace**, after a question that names the command and the `coding-tools.json.bak` copy |
 | Isn't valid JSON, or `openIssue` isn't an object | The file at its path can't be read, and Ensemblr leaves it alone | None |
 
-Where a path matters, the row names it in its text. The same command, **Set Up Linear Work on Issue…**, writes the entry and says in a toast how it went. When another program's command is there, it asks the same question as **Replace** and writes only after you accept.
+Where a path matters, the row names it in its text.
 
 #### What happens when you pick it
 
@@ -148,7 +148,7 @@ Linear also passes the issue's branch name, its project name, a pull request com
 
 Infisical supplies a repository's secrets to the terminals and scripts Ensemblr starts. You set it up in three parts: a place to keep credentials, a Machine Identity per Infisical instance, and a Secrets link per repository.
 
-![The Integrations pane of Settings with the Dictation, Secret storage, Infisical machine identities and Linear sections](images/integrations-settings-pane.png)
+![The Integrations pane of Settings with the Dictation, Secret storage, Infisical and Linear sections](images/integrations-settings-pane.png)
 
 ### Secret storage
 
@@ -165,7 +165,7 @@ When no keyring answers, saving a secret is refused until you choose **Use encry
 
 ### Machine identities
 
-The **Infisical machine identities** section lists the identities on this computer. Each is local to the computer and reads only the Infisical projects it was granted. To add one:
+The **Infisical** section lists the identities on this computer. Each is local to the computer and reads only the Infisical projects it was granted. To add one:
 
 1. Click **Add machine identity**.
 2. Fill in **Name** (for example `production`), **Instance**, **Client ID** and **Client secret**. The instance address must start with `https://`, except for an instance on this computer. The hint lists the US and EU cloud addresses.

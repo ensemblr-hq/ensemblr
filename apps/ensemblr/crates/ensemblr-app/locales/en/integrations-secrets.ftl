@@ -63,7 +63,7 @@ integrations-secrets-weak-question = Keep secrets in an encrypted file?
 # Weak warning.
 integrations-secrets-weak-warning = The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.
 # Identities.
-integrations-secrets-identities = Infisical machine identities
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Each identity is local to this computer and can read only the Infisical projects it was granted.
 # Add identity.
@@ -178,6 +178,8 @@ integrations-secrets-scope-project = Every Workspace in this Project.
 integrations-secrets-scope-workspace = Only the selected Workspace.
 # The empty list of machine identities.
 integrations-secrets-no-identities = No machine identities yet
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Another machine identity
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = A machine identity lets Ensemblr read your Projects' secrets from Infisical on this computer, when a terminal or script starts.
 # Under the client secret field.

@@ -69,8 +69,6 @@ integrations-linear-disconnect = Отключить
 integrations-linear-disconnect-title = Отключить эту организацию Linear?
 # What disconnecting removes.
 integrations-linear-disconnect-body = Её токен и кэшированные задачи будут удалены с этого компьютера.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = Подтвердить отключение
 # Reconnect.
 integrations-linear-reconnect = Подключить снова
 # The open issue's Edit, beside its title.
@@ -96,8 +94,8 @@ integrations-linear-priority = Приоритет
 integrations-linear-accounts = Linear
 # Accounts line.
 integrations-linear-accounts-line = Организации, подключённые на этом компьютере. Чтобы связать задачи с проектом, укажите [linear] teams в разделе { settings-rows-repository } › { settings-pane-settings-file }.
-# Not connected.
-integrations-linear-not-connected = Ни один аккаунт Linear не подключён.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = Ни один аккаунт Linear не подключён
 # All organizations.
 integrations-linear-all-organizations = Все организации
 # Organization.
@@ -171,8 +169,6 @@ integrations-linear-store-first = Сначала выберите хранили
 integrations-linear-reconnect-required = Нужно подключить снова
 # An account that signs in fine.
 integrations-linear-connected = Подключено
-# The sign-in row's name.
-integrations-linear-sign-in = Вход в Linear
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = Отменить вход
 # An organization's line: who is signed in, and its state.
@@ -209,8 +205,6 @@ integrations-linear-script-working = Запись…
 integrations-linear-script-replace-title = Заменить custom script в Linear?
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Custom script в Linear запускает { $path }. Ensemblr сначала копирует файл Linear в coding-tools.json.bak, а затем меняет только команду Work on issue, остальное в файле остаётся.
-# The toast after the command wrote the entry.
-integrations-linear-script-done = Скрипт установлен. Включите Custom script в настройках Linear.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Ни в одной подключённой организации Linear нет { $identifier }.
 # A toast: the issue is in more than one connected organization.
@@ -224,7 +218,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } п
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr не может прочитать файл инструментов кодинга Linear по пути { $path } и оставил его как есть.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Custom script в Linear запускает { $path }, поэтому Ensemblr оставил его как есть. Замените его в настройках → Интеграции → Linear.
+integrations-linear-script-refused-other-command = Custom script в Linear запускает { $path }, поэтому Ensemblr оставил его как есть. Замените его в настройках › Интеграции › Linear.
 
 integrations-linear-open-integrations = Открыть интеграции
 integrations-linear-new-workspace = Новое рабочее пространство

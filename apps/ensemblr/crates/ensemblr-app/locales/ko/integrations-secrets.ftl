@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 시크릿을 암호화 파일에 저장할�
 # Weak warning.
 integrations-secrets-weak-warning = 파일은 암호화되지만 키가 그 옆에 저장돼요. 두 파일을 모두 읽을 수 있으면 시크릿을 복구할 수 있어요.
 # Identities.
-integrations-secrets-identities = Infisical 머신 ID
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 각 ID는 이 기기에만 있으며 권한을 받은 Infisical 프로젝트만 읽을 수 있어요.
 # Add identity.
@@ -177,6 +178,8 @@ integrations-secrets-scope-project = 이 프로젝트의 모든 워크스페이�
 integrations-secrets-scope-workspace = 선택한 워크스페이스에만 적용돼요.
 # The empty list of machine identities.
 integrations-secrets-no-identities = 머신 ID 없음
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 다른 머신 ID
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = 머신 ID를 설정하면 이 기기에서 터미널이나 스크립트를 시작할 때 Ensemblr가 Infisical에서 프로젝트의 시크릿을 읽을 수 있어요.
 # Under the client secret field.

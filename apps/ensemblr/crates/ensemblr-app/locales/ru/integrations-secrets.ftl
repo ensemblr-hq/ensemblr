@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Хранить секреты в зашиф
 # Weak warning.
 integrations-secrets-weak-warning = Файл зашифрован, но его ключ хранится рядом. Тот, кто может прочитать оба файла, сможет восстановить секреты.
 # Identities.
-integrations-secrets-identities = Machine Identity Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Каждая Machine Identity действует только в этой системе и даёт доступ лишь к разрешённым для неё проектам Infisical.
 # Add identity.
@@ -175,6 +176,8 @@ integrations-secrets-scope-project = Все рабочие пространст�
 integrations-secrets-scope-workspace = Только выбранное рабочее пространство.
 # The empty list of machine identities.
 integrations-secrets-no-identities = Machine Identity пока нет
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Другая Machine Identity
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = Machine Identity позволяет Ensemblr читать секреты ваших проектов из Infisical в этой системе при запуске терминала или скрипта.
 # Under the client secret field.

@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Conserver les secrets dans un fichier chiff
 # Weak warning.
 integrations-secrets-weak-warning = Le fichier est chiffré, mais sa clé est stockée à côté. Quiconque peut lire les deux fichiers peut récupérer les secrets.
 # Identities.
-integrations-secrets-identities = Identités machine Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Chaque identité est locale à cet ordinateur et ne peut lire que les projets Infisical auxquels elle a accès.
 # Add identity.
@@ -179,6 +180,8 @@ integrations-secrets-scope-project = Tous les espaces de travail de ce projet.
 integrations-secrets-scope-workspace = Uniquement l'espace de travail sélectionné.
 # The empty list of machine identities.
 integrations-secrets-no-identities = Aucune identité machine pour l'instant
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Autre identité machine
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = Une identité machine permet à Ensemblr de lire les secrets de vos projets depuis Infisical sur cet ordinateur, au démarrage d'un terminal ou d'un script.
 # Under the client secret field.

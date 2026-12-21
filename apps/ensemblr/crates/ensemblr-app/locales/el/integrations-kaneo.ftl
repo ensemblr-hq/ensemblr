@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Λογαριασμοί Kaneo
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Kaneo
 integrations-kaneo-description = Κάθε λογαριασμός έχει πρόσβαση σε κάθε οργανισμό Kaneo και έργο Kaneo σας.
 integrations-kaneo-connect = Σύνδεση Kaneo
 integrations-kaneo-connect-key = Σύνδεση με κλειδί API
@@ -17,7 +18,9 @@ integrations-kaneo-reconnect-required = Απαιτείται επανασύνδ�
 integrations-kaneo-unreachable = Μη προσβάσιμο
 integrations-kaneo-spec-refused = Η προδιαγραφή απορρίφθηκε
 integrations-kaneo-disconnect = Αποσύνδεση
-integrations-kaneo-disconnect-body = Αποσύνδεση του λογαριασμού Kaneo και διαγραφή των αποθηκευμένων ζητημάτων του;
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = Αποσύνδεση αυτού του λογαριασμού Kaneo;
+integrations-kaneo-disconnect-body = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από αυτόν τον υπολογιστή.
 integrations-kaneo-address-invalid = Εισαγάγετε έγκυρη διεύθυνση HTTPS, ή HTTP μόνο σε localhost ή loopback.
 integrations-kaneo-spec-notice = Από αυτή την εγκατάσταση Kaneo λείπει { $missing }. Υποστηρίζεται από { $floor }.
 integrations-kaneo-unauthorized = Το Kaneo απέρριψε το διαπιστευτήριο. Συνδέστε ξανά τον λογαριασμό.
@@ -40,7 +43,6 @@ integrations-kaneo-account-line = Συνδεδεμένος ως { $user } · { $
        *[no] { "" }
     }
 integrations-kaneo-expires = Λήξη συνεδρίας: { $expiry }
-integrations-kaneo-copy = Αντιγραφή
 integrations-kaneo-copy-note = Το διαπιστευτήριο Kaneo αντιγράφεται μία φορά στην αποθήκη μυστικών του επιλεγμένου περιβάλλοντος.
 
 # Same as English.
@@ -48,6 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Προσθέστε άλλο περιβάλλον για αντιγραφή αυτού του λογαριασμού.
-
-integrations-kaneo-date = { $day }/{ $month }/{ $year }

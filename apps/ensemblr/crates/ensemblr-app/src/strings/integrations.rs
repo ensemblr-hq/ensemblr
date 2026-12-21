@@ -18,8 +18,6 @@ use crate::strings::tr;
 pub(crate) fn label(id: IntegrationsCommand) -> &'static str {
     match id {
         IntegrationsCommand::ShowLinear => tr("integrations-label-show-linear"),
-        IntegrationsCommand::ConnectLinear => tr("integrations-label-connect-linear"),
-        IntegrationsCommand::AddInfisicalAccount => tr("integrations-label-add-infisical-account"),
         IntegrationsCommand::ShowRepoSecrets => tr("integrations-label-show-repo-secrets"),
         IntegrationsCommand::RefreshIssues => tr("integrations-label-refresh-issues"),
         IntegrationsCommand::OpenLinkedIssue => tr("integrations-label-open-linked-issue"),
@@ -38,7 +36,6 @@ pub(crate) fn label(id: IntegrationsCommand) -> &'static str {
 /// Why a phase 14 command can't run, as a menu's tooltip says it.
 pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
     match why {
-        IntegrationsReason::ClientIdMissing => tr("integrations-reason-client-id-missing"),
         IntegrationsReason::NoLinkedIssue => tr("integrations-reason-no-linked-issue"),
         IntegrationsReason::NoIssueSelected => tr("integrations-reason-no-issue-selected"),
     }
@@ -115,6 +112,22 @@ pub(crate) const fn about_kaneo(notice: &IntegrationsNotice) -> bool {
             | N::KaneoProjectKeyAmbiguous { .. }
             | N::KaneoSyncPaused
     )
+}
+
+/// Returns whether Kaneo's `notice` says something failed. The others report
+/// what was left out or put off, or what the user canceled.
+pub(crate) const fn kaneo_failed(notice: &IntegrationsNotice) -> bool {
+    use IntegrationsNotice as N;
+    about_kaneo(notice)
+        && !matches!(
+            notice,
+            N::KaneoNarrowed { .. }
+                | N::KaneoCloseOutSkipped { .. }
+                | N::KaneoProjectKeyAmbiguous { .. }
+                | N::KaneoRateLimited
+                | N::KaneoSyncPaused
+                | N::KaneoSignInCanceled
+        )
 }
 
 /// What a phase 14 notice says, in a toast or a banner.

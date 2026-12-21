@@ -1,4 +1,5 @@
-//! The keyring, Infisical Machine Identities and their commands.
+//! The keyring, Infisical Machine Identities and the way to a repository's
+//! Secrets.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -7,7 +8,6 @@ use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -19,7 +19,6 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use crate::command::integrations::IntegrationsCommand;
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
@@ -27,7 +26,7 @@ use crate::state::ask::said;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
 use crate::ui::field_fault;
-use ensemblr_ui::dialog::{Question, confirm};
+use ensemblr_ui::dialog::{Question, confirm, footer};
 use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
@@ -68,25 +67,15 @@ fn panel(app: &Entity<AppState>, cx: &mut App) -> Entity<AccountsPanel> {
     panel
 }
 
-/// Adds a Machine Identity or shows the selected repository's Secrets pane.
-pub(crate) fn run(
-    id: IntegrationsCommand,
-    app: &Entity<AppState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    match id {
-        IntegrationsCommand::AddInfisicalAccount => add_identity(app, window, cx),
-        IntegrationsCommand::ShowRepoSecrets => {
-            let project = app
-                .read(cx)
-                .selected()
-                .and_then(|workspace| app.read(cx).store().workspace(workspace))
-                .map(|workspace| workspace.project);
-            show_repo_secrets(app, project, cx);
-        }
-        _ => tracing::warn!(?id, "an integration command reached the wrong view owner"),
-    }
+/// Shows the Secrets pane of the repository of `app`'s selected Workspace,
+/// through `cx`.
+pub(crate) fn show_selected_repo_secrets(app: &Entity<AppState>, cx: &mut App) {
+    let project = app
+        .read(cx)
+        .selected()
+        .and_then(|workspace| app.read(cx).store().workspace(workspace))
+        .map(|workspace| workspace.project);
+    show_repo_secrets(app, project, cx);
 }
 
 /// Shows the Secrets pane for `project`. Workspace row and card menus
@@ -167,10 +156,12 @@ pub(crate) fn sections(
 }
 
 impl Render for AccountsPanel {
+    /// Returns the Secret storage and Infisical sections from the state read
+    /// through `cx`, spaced as the pane spaces its sections.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         v_flex()
-            .gap_6()
+            .gap(px(ensemblr_ui::settings_parts::SECTION_GAP))
             .child(self.keyring_section(state, cx))
             .child(self.identities_section(state, cx))
     }
@@ -233,6 +224,8 @@ impl AccountsPanel {
         .into_any_element()
     }
 
+    /// Returns the Infisical section of `state` in the theme of `cx`: one row
+    /// per identity, then the row that adds one.
     fn identities_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
         let rows = state.accounts.iter().map(|account| {
             let id = account.id;
@@ -245,9 +238,15 @@ impl AccountsPanel {
                 Some(InfisicalProblem::KeyringUnavailable) => words::KEYRING_UNAVAILABLE,
                 Some(InfisicalProblem::SecretMissing) => words::SECRET_MISSING,
             };
+            let identity = format!("{} · {}", account.site_url, account.client_id);
+            let healthy = account.problem.is_none();
             row(
                 account.label.clone(),
-                Some(format!("{} · {}", account.site_url, account.client_id).into()),
+                Some(if healthy {
+                    format!("{identity} · {status}").into()
+                } else {
+                    identity.into()
+                }),
                 identity_controls(
                     id,
                     account.label.clone(),
@@ -255,14 +254,11 @@ impl AccountsPanel {
                     (check, remove),
                     cx,
                 ),
-                Some(
+                (!healthy).then(|| {
                     note(status, cx)
-                        // An identity that can't log in reads as a failure.
-                        .when(account.problem.is_some(), |note| {
-                            note.text_color(cx.theme().danger)
-                        })
-                        .into_any_element(),
-                ),
+                        .text_color(cx.theme().danger)
+                        .into_any_element()
+                }),
                 cx,
             )
         });
@@ -270,36 +266,19 @@ impl AccountsPanel {
             .failure
             .as_ref()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
+        let accounts = self.state.clone();
         let add = Button::new("infisical-add-from-settings")
             .probe("infisical-add-from-settings")
             .outline()
             .dense()
             .label(words::ADD_IDENTITY)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(
-                    Box::new(crate::command::integrations::AddInfisicalAccount),
-                    cx,
-                );
-            });
-        // Inside the card, as Linear's Connect is: on the empty line while
-        // there is none, else the list's last row.
-        let empty = state.accounts.is_empty();
-        let add_row = h_flex()
-            .px(px(ensemblr_ui::space::CARD))
-            .py_2()
-            .gap_4()
-            .when(empty, |line| {
-                line.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::NO_IDENTITIES),
-                )
-            })
-            .child(add)
-            .into_any_element();
+            .on_click(move |_, window, cx| add_identity(accounts.clone(), window, cx));
+        let title = if state.accounts.is_empty() {
+            words::NO_IDENTITIES
+        } else {
+            words::ANOTHER_IDENTITY
+        };
+        let add_row = row(title, None, add.into_any_element(), None, cx);
         section(
             words::IDENTITIES.get(),
             Some(words::IDENTITIES_LINE.get()),
@@ -473,6 +452,8 @@ impl AddIdentity {
 }
 
 impl Render for AddIdentity {
+    /// Returns the form: its fields, why adding failed, and the dialog
+    /// footer, in the theme of `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let refused = self.refused;
         let fault =
@@ -522,32 +503,23 @@ impl Render for AddIdentity {
                     .clone()
                     .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
             )
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("infisical-add-cancel")
-                            .ghost()
-                            .dense()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("infisical-add-confirm")
-                            .probe("infisical-add-confirm")
-                            .primary()
-                            .dense()
-                            .label(words::ADD)
-                            .loading(self.adding)
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    ),
-            )
+            .child(footer(
+                words::CANCEL,
+                Button::new("infisical-add-confirm")
+                    .probe("infisical-add-confirm")
+                    .primary()
+                    .dense()
+                    .label(words::ADD)
+                    .loading(self.adding)
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                self.adding,
+            ))
     }
 }
 
-fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    let accounts = panel(app, cx).read(cx).state.clone();
+/// Opens the dialog that adds a Machine Identity to `accounts` in `window`,
+/// through `cx`. Enter adds, as the Add button does; a refusal keeps it open.
+fn add_identity(accounts: Entity<SecretsAccounts>, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
     ensemblr_ui::dialog::open(
         ensemblr_ui::dialog::Kind::Form,
@@ -559,7 +531,6 @@ fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
             (
                 words::ADD_IDENTITY.into(),
                 dialog
-                    // Enter adds, as the Add button does; a refusal keeps it open.
                     .on_ok(move |_, window, cx| {
                         adding.update(cx, |form, cx| form.add(window, cx));
                         false

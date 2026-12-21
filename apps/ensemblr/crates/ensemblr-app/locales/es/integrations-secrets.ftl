@@ -63,7 +63,8 @@ integrations-secrets-weak-question = ¿Guardar los secretos en un archivo cifrad
 # Weak warning.
 integrations-secrets-weak-warning = La clave se guarda junto al archivo cifrado. Cualquiera que pueda leer ambos archivos puede recuperar los secretos.
 # Identities.
-integrations-secrets-identities = Identidades de equipo de Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Cada identidad es local a este equipo y solo puede leer los proyectos de Infisical para los que tiene autorización.
 # Add identity.
@@ -177,6 +178,8 @@ integrations-secrets-scope-project = Todos los espacios de trabajo de este proye
 integrations-secrets-scope-workspace = Solo el espacio de trabajo seleccionado.
 # The empty list of machine identities.
 integrations-secrets-no-identities = Aún no hay identidades de equipo
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Otra identidad de equipo
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = Una identidad de equipo permite que Ensemblr lea los secretos de tus proyectos desde Infisical en este equipo al iniciar una terminal o un script.
 # Under the client secret field.

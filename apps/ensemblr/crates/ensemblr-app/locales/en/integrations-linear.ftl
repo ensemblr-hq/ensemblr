@@ -67,9 +67,7 @@ integrations-linear-disconnect = Disconnect
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = Disconnect this Linear organization?
 # What disconnecting removes.
-integrations-linear-disconnect-body = Its token and cached issues are removed from this machine.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = Confirm disconnect
+integrations-linear-disconnect-body = Its token and cached issues are removed from this computer.
 # Reconnect.
 integrations-linear-reconnect = Reconnect
 # The open issue's Edit, beside its title.
@@ -93,9 +91,9 @@ integrations-linear-priority = Priority
 # Accounts.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizations connected on this machine. Route issues to a Project by setting [linear] teams in { settings-rows-repository } › { settings-pane-settings-file }.
-# Not connected.
-integrations-linear-not-connected = No Linear account is connected.
+integrations-linear-accounts-line = Organizations connected on this computer. Route issues to a Project by setting [linear] teams in { settings-rows-repository } › { settings-pane-settings-file }.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = No Linear account is connected
 # All organizations.
 integrations-linear-all-organizations = All organizations
 # Organization.
@@ -169,8 +167,6 @@ integrations-linear-store-first = Choose a secret store above first.
 integrations-linear-reconnect-required = Reconnect required
 # An account that signs in fine.
 integrations-linear-connected = Connected
-# The sign-in row's name.
-integrations-linear-sign-in = Linear sign-in
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = Cancel sign-in
 # An organization's line: who is signed in, and its state.
@@ -207,8 +203,6 @@ integrations-linear-script-working = Writing…
 integrations-linear-script-replace-title = Replace Linear's custom script?
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear's Custom script runs { $path }. Ensemblr copies Linear's file to coding-tools.json.bak first, then replaces only the Work on issue command; everything else in the file stays.
-# The toast after the command wrote the entry.
-integrations-linear-script-done = Script installed. Enable Custom script in Linear’s settings.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = No connected Linear organization has { $identifier }.
 # A toast: the issue is in more than one connected organization.
@@ -222,7 +216,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } fi
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr can't read Linear's coding tools file at { $path } and left it as it is.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linear's Custom script runs { $path }, so Ensemblr left it as it is. Replace it from Settings → Integrations → Linear.
+integrations-linear-script-refused-other-command = Linear's Custom script runs { $path }, so Ensemblr left it as it is. Replace it from Settings › Integrations › Linear.
 
 integrations-linear-open-integrations = Open integrations
 integrations-linear-new-workspace = New Workspace

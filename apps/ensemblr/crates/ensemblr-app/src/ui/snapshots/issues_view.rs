@@ -299,6 +299,11 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         detail: Some(detail),
         open: Some(open),
         metadata: [(acme_id.into(), metadata)].into(),
+        assets: [(
+            "https://uploads.linear.app/example/graph.png".to_owned(),
+            Ok(super::chat::rich::picture_file()),
+        )]
+        .into(),
         editing,
         ..IssuesModel::default()
     }

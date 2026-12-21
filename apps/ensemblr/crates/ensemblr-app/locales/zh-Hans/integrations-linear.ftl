@@ -67,9 +67,7 @@ integrations-linear-disconnect = 断开连接
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = 断开与此 Linear 组织的连接？
 # What disconnecting removes.
-integrations-linear-disconnect-body = 此计算机将移除对应的令牌和缓存的事项。
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = 确认断开
+integrations-linear-disconnect-body = 本机将移除对应的令牌和缓存的事项。
 # Reconnect.
 integrations-linear-reconnect = 重新连接
 # The open issue's Edit, beside its title.
@@ -94,9 +92,9 @@ integrations-linear-priority = 优先级
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 此计算机上已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
-# Not connected.
-integrations-linear-not-connected = 尚未连接 Linear 账户。
+integrations-linear-accounts-line = 本机上已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = 尚未连接 Linear 账户
 # All organizations.
 integrations-linear-all-organizations = 所有组织
 # Organization.
@@ -170,8 +168,6 @@ integrations-linear-store-first = 请先在上方选择机密存储方式。
 integrations-linear-reconnect-required = 需要重新连接
 # An account that signs in fine.
 integrations-linear-connected = 已连接
-# The sign-in row's name.
-integrations-linear-sign-in = 登录 Linear
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = 取消登录
 # An organization's line: who is signed in, and its state.
@@ -208,8 +204,6 @@ integrations-linear-script-working = 正在写入…
 integrations-linear-script-replace-title = 替换 Linear 的 Custom script？
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear 的 Custom script 运行的是 { $path }。Ensemblr 会先把 Linear 的文件复制为 coding-tools.json.bak，再只替换 Work on issue 命令，文件里的其他内容保持不变。
-# The toast after the command wrote the entry.
-integrations-linear-script-done = 脚本已安装。请在 Linear 设置中启用 Custom script。
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 已连接的 Linear 组织中没有 { $identifier }。
 # A toast: the issue is in more than one connected organization.
@@ -223,7 +217,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } �
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr 无法读取位于 { $path } 的 Linear 编码工具文件，已保持原样。
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linear 的 Custom script 运行的是 { $path }，因此 Ensemblr 保持原样。请在设置 → 集成 → Linear 中替换它。
+integrations-linear-script-refused-other-command = Linear 的 Custom script 运行的是 { $path }，因此 Ensemblr 保持原样。请在设置 › 集成 › Linear 中替换它。
 
 integrations-linear-open-integrations = 打开集成设置
 integrations-linear-new-workspace = 新建工作区
