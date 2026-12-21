@@ -3,6 +3,9 @@
 //!
 //! Pure: no I/O. The handshake and the list's merge are `ensemblr-fleet`'s.
 
+pub mod refresh;
+pub mod sync;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
