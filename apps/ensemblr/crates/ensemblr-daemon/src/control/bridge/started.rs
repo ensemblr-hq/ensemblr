@@ -50,9 +50,8 @@ pub(crate) struct Started {
     /// Each root's reply target and last brief.
     roots: Mutex<HashMap<SessionId, Root>>,
     /// The claims of accepted messages that haven't reached their Harness,
-    /// by prompt id. A queued row the user removes leaves its claim here,
-    /// where nothing reads it again.
-    waiting: Mutex<HashMap<PromptId, Claim>>,
+    /// by Session and prompt id. Removing a queued row drops its claim.
+    waiting: Mutex<HashMap<(SessionId, PromptId), Claim>>,
 }
 
 impl Started {
@@ -90,8 +89,8 @@ impl Started {
         true
     }
 
-    /// Drops `root`'s record after a failed start, if it is still `by`'s and
-    /// `root` never read a brief.
+    /// Drops `root`'s record after a failed or cancelled start, if it is
+    /// still `by`'s and `root` never read a brief.
     pub(crate) fn forget_untold(&self, root: SessionId, by: &StartedBy) {
         let mut roots = lock(&self.roots);
         if roots
@@ -102,14 +101,15 @@ impl Started {
         }
     }
 
-    /// Keeps `claim` until the message sent as `prompt` reaches its Harness.
-    pub(crate) fn hold(&self, prompt: PromptId, claim: Claim) {
-        lock(&self.waiting).insert(prompt, claim);
+    /// Keeps `claim` until the message sent to `root` as `prompt` reaches
+    /// its Harness.
+    pub(crate) fn hold(&self, root: SessionId, prompt: PromptId, claim: Claim) {
+        lock(&self.waiting).insert((root, prompt), claim);
     }
 
-    /// Takes back the claim held for `prompt`, if one is.
-    pub(crate) fn release(&self, prompt: PromptId) -> Option<Claim> {
-        lock(&self.waiting).remove(&prompt)
+    /// Takes back the claim held for `prompt` of `root`, if one is.
+    pub(crate) fn release(&self, root: SessionId, prompt: PromptId) -> Option<Claim> {
+        lock(&self.waiting).remove(&(root, prompt))
     }
 
     /// `message` as `root`'s Harness gets it now: briefed when a claim is
@@ -120,7 +120,8 @@ impl Started {
         prompt: Option<PromptId>,
         message: Message,
     ) -> Message {
-        let Some(claim) = prompt.and_then(|prompt| lock(&self.waiting).get(&prompt).cloned())
+        let Some(claim) =
+            prompt.and_then(|prompt| lock(&self.waiting).get(&(root, prompt)).cloned())
         else {
             return message;
         };
@@ -259,7 +260,7 @@ impl Claim {
 /// runs; `prompt` is the delivered message's id.
 pub(crate) fn commit(shared: &Shared, root: SessionId, prompt: Option<PromptId>) {
     let started = &shared.control.bridge.started;
-    let Some(claim) = prompt.and_then(|prompt| started.release(prompt)) else {
+    let Some(claim) = prompt.and_then(|prompt| started.release(root, prompt)) else {
         return;
     };
     started.steered(root, claim);

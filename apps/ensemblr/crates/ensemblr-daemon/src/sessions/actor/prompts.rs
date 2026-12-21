@@ -126,6 +126,7 @@ impl Actor {
         let Some((message, _claim)) = followup::claim(&shared, &self.out.feed, prompt_id)? else {
             return Ok(Disposition::Queue);
         };
+        self.delivering = Some(prompt_id);
         if followup::recorded(&shared, id, prompt_id)? {
             let _ = self.consume_queued(prompt_id)?;
             return Ok(Disposition::Start);
@@ -169,6 +170,12 @@ impl Actor {
         self.finish_queued(prompt_id, result)
     }
 
+    /// `prompt_id` if it names the claimed message being delivered, so a
+    /// plain send that reuses a queued row's id leaves its claim alone.
+    fn claimed(&self, prompt_id: Option<PromptId>) -> Option<PromptId> {
+        prompt_id.filter(|id| self.delivering == Some(*id))
+    }
+
     /// Removes `prompt_id` from the queue once its timeline row is durable.
     fn finish_queued(
         &self,
@@ -187,6 +194,12 @@ impl Actor {
     /// Consumes this actor's queued `prompt_id` and publishes the new queue.
     fn consume_queued(&self, prompt_id: PromptId) -> Result<Option<Message>, Failure> {
         let message = followup::queued_message(&self.out.shared, self.out.id, prompt_id, true)?;
+        self.out
+            .shared
+            .control
+            .bridge
+            .started
+            .release(self.out.id, prompt_id);
         self.out.publish_queue();
         Ok(message)
     }
@@ -283,7 +296,7 @@ impl Actor {
             .control
             .bridge
             .started
-            .briefed(id, prompt_id, message);
+            .briefed(id, self.claimed(prompt_id), message);
         let started = Started {
             linked: crate::links::dirs(&shared, id),
             checkpoint: checkpoint.as_ref().ok().copied().flatten(),
@@ -312,7 +325,7 @@ impl Actor {
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
             self.stop_hold.release();
-            crate::control::bridge::commit(&shared, id, prompt_id);
+            crate::control::bridge::commit(&shared, id, self.claimed(prompt_id));
         }
         if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id);
@@ -412,13 +425,11 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
-        let briefed =
-            self.out
-                .shared
-                .control
-                .bridge
-                .started
-                .briefed(self.out.id, prompt_id, message.clone());
+        let briefed = self.out.shared.control.bridge.started.briefed(
+            self.out.id,
+            self.claimed(prompt_id),
+            message.clone(),
+        );
         let text = briefed.compose();
         let started = Started {
             linked: crate::links::dirs(&self.out.shared, self.out.id),
@@ -447,7 +458,7 @@ impl Actor {
             tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
             return Err(self.live_request_failed(&error));
         }
-        crate::control::bridge::commit(&self.out.shared, self.out.id, prompt_id);
+        crate::control::bridge::commit(&self.out.shared, self.out.id, self.claimed(prompt_id));
         self.stop_hold.release();
         self.out.unkept.push(self.out.seq);
         conversation::steered(&self.out.shared, self.out.id);

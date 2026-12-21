@@ -201,11 +201,17 @@ pub(crate) async fn open(
     } else {
         None
     };
+    let mut provisional = Provisional {
+        shared,
+        id,
+        by: opened.started_by.clone(),
+    };
     let feed = {
         let _order = shared.sessions.tab_order(opened.workspace).await;
         record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
     };
     let Some(settings) = settings else {
+        provisional.by = None;
         return Ok(feed);
     };
     let first = First {
@@ -220,13 +226,34 @@ pub(crate) async fn open(
             brief: opened.brief,
         }),
     };
-    let begun = begin(shared, first, &feed, start_lock).await;
-    if begun.is_err()
-        && let Some(by) = &opened.started_by
-    {
-        shared.control.bridge.started.forget_untold(id, by);
+    let begun = begin(shared, first, &feed, start_lock, &mut provisional).await;
+    begun.map(|()| {
+        provisional.by = None;
+        feed
+    })
+}
+
+/// The record of the Concierge Task starting a Session, forgotten if the
+/// open ends or is dropped before the first prompt is handed to the Session's
+/// actor, whose commit decides from then on (ADR 0253).
+struct Provisional<'a> {
+    shared: &'a Shared,
+    id: SessionId,
+    /// The starter; `None` once the record is no longer provisional.
+    by: Option<StartedBy>,
+}
+
+impl Drop for Provisional<'_> {
+    /// Forgets the record if it is still the starter's and untold.
+    fn drop(&mut self) {
+        if let Some(by) = &self.by {
+            self.shared
+                .control
+                .bridge
+                .started
+                .forget_untold(self.id, by);
+        }
     }
-    begun.map(|()| feed)
 }
 
 /// Whether a Session has `id` already, live or recorded.
@@ -297,12 +324,14 @@ struct First {
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
-/// Releases `start_lock` after enqueueing the first message, if any.
+/// Releases `start_lock` after enqueueing the first message, if any, and
+/// disarms `provisional` as it hands that message to the actor.
 async fn begin(
     shared: &Arc<Shared>,
     first: First,
     feed: &Arc<SessionFeed>,
     start_lock: OwnedMutexGuard<()>,
+    provisional: &mut Provisional<'_>,
 ) -> Result<(), Failure> {
     let First {
         workspace,
@@ -342,6 +371,7 @@ async fn begin(
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
         let how = Delivery::Prompt(SendHow::Auto, prompt_id, claim);
+        let starter = provisional.by.take();
         deliver(
             shared,
             (workspace, id),
@@ -351,7 +381,8 @@ async fn begin(
             None,
             start_lock,
         )
-        .await?;
+        .await
+        .inspect_err(|_| provisional.by = starter)?;
     }
     Ok(())
 }

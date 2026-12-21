@@ -211,6 +211,7 @@ pub(crate) fn spawn(
         stop_hold: StopHold::default(),
         after_stop: VecDeque::new(),
         drain_on_update: false,
+        delivering: None,
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
@@ -244,6 +245,9 @@ pub(super) struct Actor {
     after_stop: VecDeque<(PromptId, Option<ContinueBy>)>,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
+    /// The prompt id of the claimed message or queued row being delivered;
+    /// only it may brief and commit its Concierge claim.
+    delivering: Option<PromptId>,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.
@@ -520,14 +524,21 @@ impl Actor {
         claim: Option<Claim>,
     ) -> Result<Disposition, Failure> {
         let Some(claim) = claim else {
+            self.delivering = None;
             return self.message(message, how, prompt_id, None).await;
         };
         let prompt_id = prompt_id.unwrap_or_else(|| PromptId::from_uuid(uuid::Uuid::now_v7()));
         let shared = Arc::clone(&self.out.shared);
-        shared.control.bridge.started.hold(prompt_id, claim);
+        let session = self.out.id;
+        shared
+            .control
+            .bridge
+            .started
+            .hold(session, prompt_id, claim);
+        self.delivering = Some(prompt_id);
         let accepted = self.message(message, how, Some(prompt_id), None).await;
         if accepted.is_err() {
-            shared.control.bridge.started.release(prompt_id);
+            shared.control.bridge.started.release(session, prompt_id);
         }
         accepted
     }

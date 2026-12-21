@@ -15,7 +15,7 @@ use ensemblr_core::SessionId;
 use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
@@ -364,12 +364,86 @@ async fn a_queued_steer_commits_when_the_queue_delivers_it() {
     world.close();
 }
 
+/// The prompt id of `session`'s first queued message.
+fn queued_prompt(world: &World, session: SessionId) -> PromptId {
+    let feed = world.shared.live.hub.session(session).unwrap();
+    feed.detail().queue[0].prompt_id.unwrap()
+}
+
+/// Sends the user's own "Mine." to `session` as `prompt_id`.
+async fn send_plain(world: &World, session: SessionId, prompt_id: PromptId) {
+    let commands = world.shared.sessions.commands(session).unwrap();
+    let (done, answer) = oneshot::channel();
+    let sent = commands
+        .send(Command::Send {
+            message: Message::text("Mine."),
+            how: SendHow::Steer,
+            prompt_id: Some(prompt_id),
+            armed: None,
+            claim: None,
+            done,
+        })
+        .await;
+    assert!(sent.is_ok());
+    answer.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_plain_send_with_a_queued_rows_prompt_id_takes_no_claim() {
+    let world = world().await;
+    let root = running_root(&world).await;
+    let other = running_root(&world).await;
+    queue_steer(&world, "task-2", root).await;
+    let prompt = queued_prompt(&world, root);
+
+    for session in [other, root] {
+        send_plain(&world, session, prompt).await;
+
+        assert_eq!(route(&world, session), None);
+        let held = prompts_after(&world, session, 2).await;
+        assert_eq!(last_briefed(&held), None, "{held:?}");
+    }
+    world.close();
+}
+
+#[tokio::test]
+async fn a_start_dropped_during_the_harness_start_leaves_no_reply_target() {
+    let slow = FakeConfig {
+        start_delay: Some(Duration::from_secs(1)),
+        ..fake()
+    };
+    let world = world_with_fake(slow).await;
+    let known = sessions_of(&world);
+    let args = json!({
+        "prompt": "Work on it.",
+        "model": "fake/hello",
+        "workspaceId": world.workspace.to_string(),
+    });
+    let opening = concierge("task-1");
+
+    let new = {
+        let mut open = pin!(world.call(&opening, Op::StartConversation, args));
+        loop {
+            let waited = timeout(Duration::from_millis(10), open.as_mut()).await;
+            assert!(waited.is_err(), "still starting: {waited:?}");
+            if let Some(new) = session_beyond(&world, &known) {
+                assert_eq!(route(&world, new), Some("task-1".into()));
+                break new;
+            }
+        }
+    };
+
+    assert_eq!(route(&world, new), None);
+    world.close();
+}
+
 #[tokio::test]
 async fn a_queued_steer_the_user_removes_commits_nothing() {
     let world = world().await;
     let root = running_root(&world).await;
     spend_message_budget(&world, root);
     queue_steer(&world, "task-2", root).await;
+    let prompt = queued_prompt(&world, root);
 
     let removed = Request::EditQueue {
         session: root,
@@ -379,6 +453,8 @@ async fn a_queued_steer_the_user_removes_commits_nothing() {
     };
     ops::handle(&world.shared, removed).await.unwrap();
 
+    let started = &world.shared.control.bridge.started;
+    assert_eq!(started.release(root, prompt), None, "the claim went too");
     assert_eq!(route(&world, root), None);
     assert_eq!(message_budget(&world, root), Err(Some(Code::DeniedQuota)));
     follow_up(&world, &concierge("task-2"), root).await.unwrap();

@@ -213,13 +213,23 @@ pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
     })
 }
 
-/// Drops `session`'s queue; how many messages went with it.
+/// Drops the Concierge claims of `session`'s `removed` rows (ADR 0253).
+fn drop_claims(shared: &Shared, session: SessionId, removed: impl IntoIterator<Item = PromptId>) {
+    for prompt_id in removed {
+        shared.control.bridge.started.release(session, prompt_id);
+    }
+}
+
+/// Drops `session`'s queue and its rows' claims; how many messages went
+/// with it.
 pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure> {
     let mut dropped = 0;
+    let mut removed = Vec::new();
     shared
         .state
         .store()
         .local(|sql| {
+            removed = read(sql, session)?;
             dropped = sql.execute(
                 "DELETE FROM queued_messages WHERE session = ?1",
                 [session.to_string()],
@@ -227,6 +237,11 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
             Ok(())
         })
         .map_err(|error| workspaces::internal(&error))?;
+    drop_claims(
+        shared,
+        session,
+        removed.into_iter().filter_map(|row| row.prompt_id),
+    );
     Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
 }
 
@@ -261,6 +276,7 @@ pub(super) fn edit(
     if *claimed {
         return Err(Failure::TurnRunning);
     }
+    let mut removed = Vec::new();
     let replaced = shared
         .state
         .store()
@@ -272,7 +288,9 @@ pub(super) fn edit(
                     return Ok(false);
                 }
             }
+            removed = before.iter().filter_map(|row| row.prompt_id).collect();
             let kept = edited(before, (queue, prompt_ids), base);
+            removed.retain(|id| !kept.iter().any(|(_, kept)| *kept == Some(*id)));
             let parked: i64 = sql.query_row(
                 "SELECT COALESCE(MAX(parked), 0) FROM queued_messages WHERE session = ?1",
                 [&id],
@@ -299,6 +317,7 @@ pub(super) fn edit(
             field: "prompt_ids".into(),
         });
     }
+    drop_claims(shared, session, removed);
     drop(claimed);
     publish(shared, &feed);
     Ok(Response::Done)
