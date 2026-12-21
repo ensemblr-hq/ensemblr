@@ -182,6 +182,7 @@ async fn authenticated_hundred_task_delta_stays_within_budget() {
 #[tokio::test]
 async fn label_failure_returns_created_issue_without_second_post() {
     let fake = fake().await;
+    fake.without_rate_headers();
     fake.set(
         "/label/workspace/org",
         json!([{"id":"label","name":"Important","color":"red","createdAt":"x","updatedAt":"x"}]),
@@ -194,7 +195,7 @@ async fn label_failure_returns_created_issue_without_second_post() {
     {
         let mut budget = lane.lock().await;
         let now = tokio::time::Instant::now();
-        budget.observe(now, Some(1), None);
+        budget.observe(now, left(1), None);
     }
     let created = port::create(
         shared,
@@ -279,6 +280,7 @@ async fn agent_comments_are_ordered_and_bounded() {
 #[tokio::test(start_paused = true)]
 async fn project_discovery_keeps_organization_cursor_across_pause() {
     let fake = fake().await;
+    fake.without_rate_headers();
     fake.seed(ensemblr_kaneo::model::Organization {
         id: "other".into(),
         name: "Other".into(),
@@ -298,7 +300,7 @@ async fn project_discovery_keeps_organization_cursor_across_pause() {
     call::lane(shared, account)
         .lock()
         .await
-        .observe(tokio::time::Instant::now(), Some(5), None);
+        .observe(tokio::time::Instant::now(), left(5), None);
     assert!(sync::refresh(shared, account, true).await.is_err());
     assert!(
         fake.requests()
@@ -366,6 +368,7 @@ async fn related_board_pages_retain_tasks_and_labels() {
 #[tokio::test(start_paused = true)]
 async fn related_labels_resume_after_quota_pause() {
     let fake = fake().await;
+    fake.without_rate_headers();
     for number in 1..=39 {
         fake.set(&format!("/task/planned-{number}"), json!({"id":format!("planned-{number}"),"projectId":"project","number":number+1,"title":"Planned","status":"planned","priority":"low","createdAt":"x"}));
     }
@@ -383,7 +386,7 @@ async fn related_labels_resume_after_quota_pause() {
     call::lane(shared, account)
         .lock()
         .await
-        .observe(tokio::time::Instant::now(), Some(7), None);
+        .observe(tokio::time::Instant::now(), left(7), None);
     assert!(sync::refresh(shared, account, true).await.is_err());
     assert!(
         fake.requests()

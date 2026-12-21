@@ -42,6 +42,8 @@ pub(crate) struct Kaneo {
     said: std::sync::Mutex<std::collections::HashSet<(ensemblr_core::ProjectId, String)>>,
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,
     syncs: std::sync::Mutex<HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<sync::Progress>>>>,
+    /// Successful full syncs so far, across accounts; see [`sync::mark`].
+    full_syncs: std::sync::atomic::AtomicU64,
 }
 /// Dispatches Kaneo `request` using `shared`, returning its integration response.
 /// # Errors
@@ -148,8 +150,8 @@ pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::Track
         .into_iter()
         .flat_map(|account| {
             let result = (|| {
-                let tables = cache::tables(shared, account.id)?;
-                cache::tasks(shared, account.id)?
+                let (tables, tasks) = reads::reachable(shared, &account)?;
+                tasks
                     .iter()
                     .filter(|task| {
                         task.status != "archived"

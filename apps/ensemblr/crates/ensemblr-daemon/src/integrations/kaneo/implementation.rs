@@ -80,8 +80,8 @@ impl TrackerAccounts for Implementation {
                 account: a.id.into(),
                 local_id: TrackerAccountRef::Kaneo(a.id).to_string(),
                 owner: IssueOwner {
+                    name: a.label().to_owned(),
                     id: a.address.clone(),
-                    name: format!("{} · {}", a.user.name, a.address),
                 },
                 viewer: a.user,
                 state: if usable(&a.state) {
@@ -120,8 +120,9 @@ impl TrackerAccounts for Implementation {
         force: bool,
     ) -> Answer<'a, Vec<SourceFreshness>> {
         Box::pin(async move {
+            let asked = sync::mark(shared);
             for a in accounts::all(shared) {
-                let _result = sync::refresh(shared, a.id, force).await;
+                let _result = sync::refresh_since(shared, a.id, force, asked).await;
             }
             self.freshness(shared)
         })
@@ -171,13 +172,14 @@ impl TrackerAccounts for Implementation {
                 control_rows: Vec::new(),
                 notices: Vec::new(),
             };
+            let asked = filter.asked.unwrap_or_else(|| sync::mark(shared));
             for account in accounts::all(shared).into_iter().filter(|a| {
                 filter
                     .account
                     .is_none_or(|id| id == TrackerAccountRef::Kaneo(a.id))
             }) {
                 let failure = if let Some(force) = refresh {
-                    sync::refresh(shared, account.id, force)
+                    sync::refresh_since(shared, account.id, force, asked)
                         .await
                         .err()
                         .map(|error| problem::code(&error))
@@ -187,21 +189,18 @@ impl TrackerAccounts for Implementation {
                 if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
                         account: account.id.into(),
-                        organization_name: account.address.clone(),
+                        organization_name: account.label().to_owned(),
                         problem,
                     });
-                    if !matches!(
-                        problem,
-                        TrackerProblem::SyncPaused | TrackerProblem::RateLimited { .. }
-                    ) {
+                    if !problem::paced(problem) {
                         continue;
                     }
                 }
                 let Ok(account) = accounts::get(shared, account.id) else {
                     continue;
                 };
-                let tables = cache::tables(shared, account.id)?;
-                for task in cache::tasks(shared, account.id)? {
+                let (tables, tasks) = reads::reachable(shared, &account)?;
+                for task in tasks {
                     if filter
                         .container
                         .as_ref()
@@ -429,7 +428,14 @@ impl TrackerAccounts for Implementation {
 }
 
 /// Emits one notice for newly omitted accounts in `filter`'s `failures` from `shared`, unless `quiet`.
+/// A paced account is not one: its cached rows are listed and its pause ends by
+/// itself, so only the list's own answer carries it.
 fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], quiet: bool) {
+    let failures: Vec<_> = failures
+        .iter()
+        .filter(|f| !problem::paced(f.problem))
+        .cloned()
+        .collect();
     let mut previous = crate::state::lock(&shared.integrations.kaneo.narrowed);
     let selected = accounts::all(shared)
         .into_iter()
@@ -447,7 +453,7 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
                 .any(|f| f.account == TrackerAccountRef::Kaneo(*account))
     });
     let mut changed = false;
-    for failure in failures {
+    for failure in &failures {
         if let TrackerAccountRef::Kaneo(account) = failure.account {
             changed |= previous.insert(account, failure.problem) != Some(failure.problem);
         }
@@ -457,9 +463,7 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
         super::super::feed::notice(
             shared,
             None,
-            ensemblr_protocol::IntegrationsNotice::KaneoNarrowed {
-                failures: failures.to_vec(),
-            },
+            ensemblr_protocol::IntegrationsNotice::KaneoNarrowed { failures },
         );
     }
 }

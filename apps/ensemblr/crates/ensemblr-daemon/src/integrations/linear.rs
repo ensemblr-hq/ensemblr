@@ -229,14 +229,11 @@ async fn list_request(
             force,
             quiet,
         } => {
-            registry
-                .issues(
-                    shared,
-                    &selected_filter(filter, account),
-                    Some(force),
-                    quiet,
-                )
-                .await
+            let filter = super::tracker::IssueFilter {
+                asked: Some(super::kaneo::sync::mark(shared)),
+                ..selected_filter(filter, account)
+            };
+            registry.issues(shared, &filter, Some(force), quiet).await
         }
         R::IssuesCached { account, filter } => {
             registry
@@ -253,6 +250,7 @@ async fn list_request(
                 account,
                 container: team,
                 control: false,
+                asked: None,
                 scope: if started {
                     IssueScope::Started
                 } else {

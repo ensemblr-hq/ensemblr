@@ -1,8 +1,8 @@
 //! One paced call lane per account, shared by sync, reads and writes.
 use super::{Arc, Failure, KaneoAccountId, Shared, accounts, changed, problem, tokens};
 use ensemblr_kaneo::{
-    Endpoints, KaneoError, client,
-    pacing::{Decision, Pacer},
+    Credential, Endpoints, KaneoError, client,
+    pacing::{Decision, Pacer, Spender},
 };
 use ensemblr_protocol::KaneoAccountState;
 use serde::de::DeserializeOwned;
@@ -17,7 +17,8 @@ pub(crate) fn lane(shared: &Shared, id: KaneoAccountId) -> Arc<tokio::sync::Mute
             .or_default(),
     )
 }
-/// Reads or writes `path` using `method` and `body` as `id` in `shared`.
+/// Reads or writes `path` using `method` and `body` as `id` in `shared`, for
+/// the user or an agent.
 /// # Errors
 /// Returns service failures; 401 marks Reconnect required. Short 429s are retried once.
 pub(super) async fn request<T: DeserializeOwned + Send + 'static>(
@@ -27,8 +28,30 @@ pub(super) async fn request<T: DeserializeOwned + Send + 'static>(
     path: &str,
     body: Option<Value>,
 ) -> Result<T, Failure> {
-    let answer = bytes_or_json(shared, id, method, path, body, false).await?;
-    serde_json::from_slice(&answer).map_err(|_| problem::failure(&KaneoError::Malformed))
+    let call = Call {
+        method,
+        path,
+        body,
+        binary: false,
+    };
+    decode(&send(shared, id, Spender::User, &call).await?)
+}
+/// Reads `path` as `id` in `shared` for a sync, which leaves part of the
+/// instance's limit to the user.
+/// # Errors
+/// As `request`.
+pub(super) async fn for_sync<T: DeserializeOwned + Send + 'static>(
+    shared: &Arc<Shared>,
+    id: KaneoAccountId,
+    path: &str,
+) -> Result<T, Failure> {
+    let call = Call {
+        method: "GET",
+        path,
+        body: None,
+        binary: false,
+    };
+    decode(&send(shared, id, Spender::Sync, &call).await?)
 }
 /// Fetches binary `path` through `id`'s lane in `shared`.
 /// # Errors
@@ -38,60 +61,94 @@ pub(super) async fn bytes(
     id: KaneoAccountId,
     path: &str,
 ) -> Result<Vec<u8>, Failure> {
-    bytes_or_json(shared, id, "GET", path, None, true).await
+    let call = Call {
+        method: "GET",
+        path,
+        body: None,
+        binary: true,
+    };
+    send(shared, id, Spender::User, &call).await
 }
-/// Executes `method` and `body` at `path` for `id` in `shared`, returning bounded bytes; `binary` selects raw assets.
+/// Decodes `answer` as JSON.
 /// # Errors
-/// Returns local, pacing, authentication or REST failures.
-async fn bytes_or_json(
-    shared: &Arc<Shared>,
-    id: KaneoAccountId,
-    method: &str,
-    path: &str,
+/// Returns a malformed-answer failure.
+fn decode<T: DeserializeOwned>(answer: &[u8]) -> Result<T, Failure> {
+    serde_json::from_slice(answer).map_err(|_| problem::failure(&KaneoError::Malformed))
+}
+/// One REST operation; `binary` selects a raw asset.
+struct Call<'a> {
+    method: &'a str,
+    path: &'a str,
     body: Option<Value>,
     binary: bool,
+}
+impl Call<'_> {
+    /// Sends the operation to `endpoints` as `credential`, returning its bytes
+    /// and pacing headers.
+    /// # Errors
+    /// Returns transport, HTTP or decoding failures.
+    async fn answer(
+        &self,
+        endpoints: &Endpoints,
+        credential: &Credential,
+    ) -> Result<client::Answer<Vec<u8>>, KaneoError> {
+        if self.binary {
+            return client::get_bytes(endpoints, credential, self.path).await;
+        }
+        let answer = client::request::<Value>(
+            endpoints,
+            Some(credential),
+            self.method,
+            self.path,
+            self.body.clone(),
+        )
+        .await?;
+        Ok(client::Answer {
+            data: serde_json::to_vec(&answer.data).map_err(|_| KaneoError::Malformed)?,
+            quota: answer.quota,
+            retry_after: answer.retry_after,
+        })
+    }
+}
+/// Runs `call` for `id` in `shared` on `spender`'s share of the budget,
+/// returning bounded bytes.
+/// # Errors
+/// Returns local, pacing, authentication or REST failures.
+async fn send(
+    shared: &Arc<Shared>,
+    id: KaneoAccountId,
+    spender: Spender,
+    call: &Call<'_>,
 ) -> Result<Vec<u8>, Failure> {
     let lane = lane(shared, id);
     let mut budget = lane.lock().await;
     let row = accounts::get(shared, id)?;
     if matches!(row.state, KaneoAccountState::SpecRefused { .. })
-        && !(method == "GET" && path == "/openapi")
+        && !(call.method == "GET" && call.path == "/openapi")
     {
         return Err(problem::shared_failure(
             ensemblr_protocol::TrackerProblem::SpecRefused,
         ));
     }
     let credential = tokens::get(shared, id).await?;
+    budget.counted(matches!(credential, Credential::ApiKey(_)));
     let endpoints = Endpoints {
         web: row.address,
         api: row.api_address,
     };
     for attempt in 0..2 {
-        reserve(&mut budget).await?;
-        let result = if binary {
-            client::get_bytes(&endpoints, &credential, path).await
-        } else {
-            client::request::<Value>(&endpoints, Some(&credential), method, path, body.clone())
-                .await
-                .and_then(|a| {
-                    Ok(client::Answer {
-                        data: serde_json::to_vec(&a.data).map_err(|_| KaneoError::Malformed)?,
-                        remaining: a.remaining,
-                        retry_after: a.retry_after,
-                    })
-                })
-        };
-        match result {
+        reserve(&mut budget, spender).await?;
+        match call.answer(&endpoints, &credential).await {
             Ok(answer) => {
                 budget.observe(
                     tokio::time::Instant::now(),
-                    answer.remaining,
+                    answer.quota,
                     answer.retry_after,
                 );
                 return Ok(answer.data);
             }
             Err(KaneoError::RateLimited { retry_after }) => {
-                budget.observe(tokio::time::Instant::now(), None, retry_after);
+                budget.refused(tokio::time::Instant::now(), retry_after);
                 if attempt == 0 && retry_after.is_some_and(|d| d <= Duration::from_secs(2)) {
                     tokio::time::sleep(retry_after.unwrap_or_default()).await;
                     continue;
@@ -108,17 +165,18 @@ async fn bytes_or_json(
     }
     Err(Failure::Internal)
 }
-/// Takes one request from `budget`, sleeping through a wait of up to two seconds.
+/// Takes one of `spender`'s requests from `budget`, sleeping through a wait of
+/// up to two seconds.
 ///
 /// # Errors
 /// Returns a paused sync when the budget can't be had that soon.
-async fn reserve(budget: &mut Pacer) -> Result<(), Failure> {
+async fn reserve(budget: &mut Pacer, spender: Spender) -> Result<(), Failure> {
     let paused = || problem::shared_failure(ensemblr_protocol::TrackerProblem::SyncPaused);
-    match budget.reserve(tokio::time::Instant::now()) {
+    match budget.reserve(tokio::time::Instant::now(), spender) {
         Decision::Ready => Ok(()),
         Decision::Wait(wait) if wait <= Duration::from_secs(2) => {
             tokio::time::sleep(wait).await;
-            if budget.reserve(tokio::time::Instant::now()) == Decision::Ready {
+            if budget.reserve(tokio::time::Instant::now(), spender) == Decision::Ready {
                 Ok(())
             } else {
                 Err(paused())

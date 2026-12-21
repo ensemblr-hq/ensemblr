@@ -5,8 +5,8 @@ use ensemblr_core::integrations::{
     IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, KaneoStates, Person,
     TrackerAccountRef, TrackerIssue, TrackerKey,
 };
-use ensemblr_kaneo::model::Task;
-use ensemblr_protocol::KaneoAccountInfo;
+use ensemblr_kaneo::model::{KaneoProject, Task};
+use ensemblr_protocol::{KaneoAccountInfo, KaneoOrganization};
 
 /// Maps Kaneo `priority` onto the common zero-to-four scale.
 pub(super) fn priority(priority: &str) -> u8 {
@@ -28,6 +28,34 @@ pub(super) fn priority_name(priority: u8) -> &'static str {
         _ => "no-priority",
     }
 }
+/// Returns the project of `task` in `tables` and that project's organization,
+/// or `None` when `account` no longer reaches either.
+fn home<'a>(
+    account: &'a KaneoAccountInfo,
+    tables: &'a cache::Tables,
+    task: &Task,
+) -> Option<(&'a KaneoProject, &'a KaneoOrganization)> {
+    let project = tables.projects.iter().find(|p| p.id == task.project_id)?;
+    let owner = account
+        .organizations
+        .iter()
+        .find(|o| o.id == project.workspace_id)?;
+    Some((project, owner))
+}
+/// Returns `account`'s cached tables in `shared`, and the cached tasks of the
+/// projects it still reaches, for a list to show. A sync that paused after
+/// reading a smaller membership leaves the others cached until it ends.
+/// # Errors
+/// Returns Internal for corrupt storage.
+pub(super) fn reachable(
+    shared: &Shared,
+    account: &KaneoAccountInfo,
+) -> Result<(cache::Tables, Vec<Task>), Failure> {
+    let tables = cache::tables(shared, account.id)?;
+    let mut tasks = cache::tasks(shared, account.id)?;
+    tasks.retain(|task| home(account, &tables, task).is_some());
+    Ok((tables, tasks))
+}
 /// Builds a neutral row for `task`, using account `account` and cached `tables`.
 /// # Errors
 /// Returns Internal if the project or organization cannot be resolved.
@@ -36,16 +64,7 @@ pub(super) fn row(
     tables: &cache::Tables,
     task: &Task,
 ) -> Result<TrackerIssue, Failure> {
-    let project = tables
-        .projects
-        .iter()
-        .find(|p| p.id == task.project_id)
-        .ok_or(Failure::Internal)?;
-    let owner = account
-        .organizations
-        .iter()
-        .find(|o| o.id == project.workspace_id)
-        .ok_or(Failure::Internal)?;
+    let (project, owner) = home(account, tables, task).ok_or(Failure::Internal)?;
     let column = tables.columns.iter().find(|c| {
         c.project_id == task.project_id && (c.slug == task.status || c.id == task.status)
     });

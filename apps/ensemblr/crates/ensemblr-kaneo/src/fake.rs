@@ -35,12 +35,25 @@ struct Data {
     now: u64,
     last: u64,
     count: u32,
+    window: u64,
+    limit: Option<u32>,
+    headerless: bool,
     expired: bool,
     expected_bearer: Option<String>,
     assets: HashMap<String, Vec<u8>>,
     clients: HashMap<String, Vec<String>>,
     codes: HashMap<String, (String, String, String)>,
 }
+/// The fake's clock at zero, in epoch seconds: years behind any host's, so
+/// a client that reads it against its own clock is caught.
+const EPOCH: u64 = 1_000_000_000;
+/// How long a key's rate window lasts, in seconds.
+const WINDOW: u64 = 60;
+/// Kaneo's default requests per window.
+const LIMIT: u32 = 100;
+/// The token the fake's sign-in issues; like a browser session's, it is never counted.
+const SESSION: &[u8] = b"Bearer fake-session";
+
 /// A live fake with isolated mutable fixture state.
 #[derive(Debug)]
 pub struct FakeKaneo {
@@ -130,6 +143,27 @@ impl FakeKaneo {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .failure = None;
+    }
+    /// Sets the requests a key may spend per window.
+    pub fn rate_limit(&self, limit: u32) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .limit = Some(limit);
+    }
+    /// Spends `calls` of the current window, as another client of the same key would.
+    pub fn spend(&self, calls: u32) {
+        let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+        roll(&mut d);
+        d.count = d.count.saturating_add(calls);
+    }
+    /// Behaves as the floor release does: no rate headers, and a window that
+    /// slides from the last request.
+    pub fn without_rate_headers(&self) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .headerless = true;
     }
     /// Advances the fake's rate-limit clock by `duration`.
     pub fn advance(&self, duration: Duration) {
@@ -250,13 +284,17 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
                 .as_ref()
                 .is_some_and(|actual| actual.as_bytes() == expected.as_bytes())
         });
-    let (status, value) = if !bearer && !path.starts_with("/mcp/") && path != "/openapi" {
+    let public = path.starts_with("/mcp/") || matches!(path.as_str(), "/openapi" | "/config");
+    let session = authorization
+        .as_ref()
+        .is_some_and(|actual| actual.as_bytes() == SESSION);
+    let (status, value) = if !bearer && !public {
         (
             StatusCode::UNAUTHORIZED,
             json!({"message":"missing credential","code":"UNAUTHORIZED"}),
         )
     } else {
-        route(&mut d, &method, &path, body)
+        route(&mut d, &method, &path, body, session)
     };
     let short_retry = value["code"] == "SHORT_RATE_LIMIT";
     let mut response = if status == StatusCode::OK && path.starts_with("/asset/") {
@@ -270,21 +308,70 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
     } else {
         (status, axum::Json(value)).into_response()
     };
-    if let Ok(value) = 100u32.saturating_sub(d.count).to_string().parse() {
-        response
-            .headers_mut()
-            .insert("X-RateLimit-Remaining", value);
+    if bearer && !public && !session && !d.headerless {
+        rate_headers(&d, response.headers_mut());
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        response.headers_mut().insert(
-            "Retry-After",
-            axum::http::HeaderValue::from_static(if short_retry { "1" } else { "60" }),
-        );
+        let wait = if short_retry { 1 } else { backoff(&d) };
+        response
+            .headers_mut()
+            .insert("Retry-After", axum::http::HeaderValue::from(wait));
     }
     response
 }
-/// Applies clock and resource state in `d` to `method`, `path` and JSON `body`, returning status and JSON.
-fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+/// Writes `d`'s window into `headers` as Kaneo does for a key: the limit,
+/// what is left, when it resets and the answer's own `Date`.
+fn rate_headers(d: &Data, headers: &mut axum::http::HeaderMap) {
+    let limit = d.limit.unwrap_or(LIMIT);
+    let date = i64::try_from(EPOCH + d.now)
+        .ok()
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+        .map(|at| at.format("%a, %d %b %Y %H:%M:%S GMT").to_string());
+    for (name, value) in [
+        ("X-RateLimit-Limit", Some(limit.to_string())),
+        (
+            "X-RateLimit-Remaining",
+            Some(limit.saturating_sub(d.count).to_string()),
+        ),
+        (
+            "X-RateLimit-Reset",
+            Some((EPOCH + d.window + WINDOW).to_string()),
+        ),
+        ("Date", date),
+    ] {
+        if let Some(Ok(value)) = value.map(|value| value.parse()) {
+            headers.insert(name, value);
+        }
+    }
+}
+/// Returns the `Retry-After` seconds of a refusal: what is left of `d`'s
+/// spent window, else a whole window.
+fn backoff(d: &Data) -> u64 {
+    if d.count >= d.limit.unwrap_or(LIMIT) {
+        (d.window + WINDOW).saturating_sub(d.now).max(1)
+    } else {
+        WINDOW
+    }
+}
+/// Starts a new window in `d` when the last one ended: fixed from its first
+/// request, or, without rate headers, sliding from the last one.
+fn roll(d: &mut Data) {
+    let since = if d.headerless { d.last } else { d.window };
+    if d.count == 0 || d.now.saturating_sub(since) >= WINDOW {
+        d.count = 0;
+        d.window = d.now;
+    }
+    d.last = d.now;
+}
+/// Applies clock and resource state in `d` to `method`, `path` and JSON `body`,
+/// counting it unless it is a `session`'s; returns status and JSON.
+fn route(
+    d: &mut Data,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    session: bool,
+) -> (StatusCode, Value) {
     if path == "/openapi" {
         if let Some(document) = d.resources.get(path).filter(|v| !v.is_null()) {
             return (StatusCode::OK, document.clone());
@@ -297,10 +384,14 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         }
         return (StatusCode::OK, json!({"paths":paths}));
     }
+    if path == "/config" {
+        let config = d.resources.get(path).cloned();
+        return (StatusCode::OK, config.unwrap_or_else(|| json!({})));
+    }
     if path.starts_with("/mcp/") {
         return oauth_route(d, path, body);
     }
-    if let Some(refused) = refusal(d) {
+    if let Some(refused) = refusal(d, session) {
         return refused;
     }
     if !contract::valid(method, path, body.as_ref()) {
@@ -327,8 +418,8 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
 }
 
 /// Returns the answer `d` refuses a request with, counting an admitted one
-/// against the minute's budget.
-fn refusal(d: &mut Data) -> Option<(StatusCode, Value)> {
+/// against the window unless it is a `session`'s.
+fn refusal(d: &mut Data, session: bool) -> Option<(StatusCode, Value)> {
     if d.expired || matches!(d.failure, Some(Failure::Unauthorized)) {
         return Some((
             StatusCode::UNAUTHORIZED,
@@ -341,20 +432,20 @@ fn refusal(d: &mut Data) -> Option<(StatusCode, Value)> {
             json!({"message":"offline","code":"UNAVAILABLE"}),
         ));
     }
-    if d.now.saturating_sub(d.last) >= 60 {
-        d.count = 0;
-    }
-    d.last = d.now;
+    roll(d);
     if let Some(response) = short_rate_limit(d) {
         return Some(response);
     }
-    if d.count >= 100 || matches!(d.failure, Some(Failure::RateLimited)) {
+    let spent = !session && d.count >= d.limit.unwrap_or(LIMIT);
+    if spent || matches!(d.failure, Some(Failure::RateLimited)) {
         return Some((
             StatusCode::TOO_MANY_REQUESTS,
             json!({"message":"slow down","code":"RATE_LIMITED"}),
         ));
     }
-    d.count += 1;
+    if !session {
+        d.count += 1;
+    }
     None
 }
 

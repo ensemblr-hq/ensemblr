@@ -142,7 +142,8 @@ fn summary(task: &Value) -> Value {
     result
 }
 
-/// Returns the task page and its bounded related records from fixtures `d` for request `path`.
+/// Returns the task page and its bounded related records from fixtures `d` for
+/// request `path`, or the answer set for the project's board, whatever its query.
 fn board(d: &Data, path: &str) -> (StatusCode, Value) {
     let url = url::Url::parse(&format!("http://fake{path}")).ok();
     let clean = path.split('?').next().unwrap_or(path);
@@ -154,6 +155,9 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         })
     };
 
+    if let Some(value) = d.resources.get(clean) {
+        return (StatusCode::OK, value.clone());
+    }
     let project = clean.trim_start_matches("/task/tasks/");
     let page = query("page")
         .and_then(|v| v.parse::<usize>().ok())

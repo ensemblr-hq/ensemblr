@@ -1,5 +1,8 @@
 //! Bounded blocking HTTP, off the async runtime, using system certificate trust.
-use crate::{Credential, Endpoints, KaneoError};
+use crate::{
+    Credential, Endpoints, KaneoError,
+    pacing::{self, Quota},
+};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::time::Duration;
@@ -8,7 +11,7 @@ use std::time::Duration;
 #[derive(Debug)]
 pub struct Answer<T> {
     pub data: T,
-    pub remaining: Option<u32>,
+    pub quota: Quota,
     pub retry_after: Option<Duration>,
 }
 /// Builds the shared transport configuration with platform trust and no redirects.
@@ -110,11 +113,7 @@ async fn request_body(
             .map_err(|_| KaneoError::Transport)?;
         let mut response = agent.run(req).map_err(|_| KaneoError::Transport)?;
         let status = response.status().as_u16();
-        let remaining = response
-            .headers()
-            .get("X-RateLimit-Remaining")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok());
+        let quota = quota(response.headers());
         let retry_after = response
             .headers()
             .get("Retry-After")
@@ -130,13 +129,73 @@ async fn request_body(
         check_status(status, retry_after, &bytes)?;
         Ok(Answer {
             data: bytes,
-            remaining,
+            quota,
             retry_after,
         })
     })
     .await
     .map_err(|_| KaneoError::Transport)?
 }
+/// Returns the header `name` of `headers`, trimmed text only.
+fn header<'a>(headers: &'a ureq::http::HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok().map(str::trim)
+}
+
+/// The most windows away a reset may be and still be believed.
+const RESET_WINDOWS: u32 = 5;
+
+/// Returns the time `seconds` from an answer to its window's end, or `None`
+/// when that is before the answer or more than five windows after it, as a
+/// skewed or mistaken header says. The pacer then waits one window.
+fn until_reset(seconds: i64) -> Option<Duration> {
+    u64::try_from(seconds)
+        .ok()
+        .map(Duration::from_secs)
+        .filter(|wait| *wait <= pacing::WINDOW * RESET_WINDOWS)
+}
+
+/// Returns what `headers` say about the key's rate window. The reset is timed
+/// against the answer's own `Date`, so this host's clock plays no part, and is
+/// left out when implausible.
+fn quota(headers: &ureq::http::HeaderMap) -> Quota {
+    let reset = header(headers, "X-RateLimit-Reset").and_then(|v| v.parse::<i64>().ok());
+    let date = header(headers, "Date")
+        .and_then(|v| chrono::DateTime::parse_from_rfc2822(v).ok())
+        .map(|at| at.timestamp());
+    Quota {
+        limit: header(headers, "X-RateLimit-Limit").and_then(|v| v.parse().ok()),
+        remaining: header(headers, "X-RateLimit-Remaining").and_then(|v| v.parse().ok()),
+        resets_in: reset
+            .zip(date)
+            .and_then(|(reset, date)| until_reset(reset.saturating_sub(date))),
+    }
+}
+
+/// The most characters of an instance's name that are kept.
+const NAME_MAX: usize = 80;
+
+/// Reads the name the instance at `endpoints` calls itself from its public
+/// `/config`, without a credential. The name is untrusted text: control
+/// characters are dropped, it is trimmed and capped. `None` when there is none.
+/// # Errors
+/// Returns typed transport, HTTP or decoding errors.
+pub async fn instance_name(endpoints: &Endpoints) -> Result<Option<String>, KaneoError> {
+    let config = request::<Value>(endpoints, None, "GET", "/config", None).await?;
+    Ok(config
+        .data
+        .get("instanceName")
+        .and_then(Value::as_str)
+        .and_then(clean_name))
+}
+
+/// Returns `name` fit to show, or `None` when nothing is left of it.
+fn clean_name(name: &str) -> Option<String> {
+    let printable: String = name.chars().filter(|c| !c.is_control()).collect();
+    let capped: String = printable.trim().chars().take(NAME_MAX).collect();
+    let cleaned = capped.trim_end();
+    (!cleaned.is_empty()).then(|| cleaned.to_owned())
+}
+
 /// Error fields are parsed but never exposed, since servers may echo credentials.
 #[derive(serde::Deserialize)]
 struct ApiError {
@@ -212,7 +271,7 @@ pub async fn delete<T: DeserializeOwned + Send + 'static>(
 fn decode<T: DeserializeOwned>(answer: &Answer<Vec<u8>>) -> Result<Answer<T>, KaneoError> {
     Ok(Answer {
         data: serde_json::from_slice(&answer.data).map_err(|_| KaneoError::Malformed)?,
-        remaining: answer.remaining,
+        quota: answer.quota,
         retry_after: answer.retry_after,
     })
 }
@@ -248,6 +307,78 @@ fn check_status(
         status => KaneoError::Http { status },
     })
 }
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    /// Returns a header map holding `pairs`.
+    fn headers(pairs: &[(&'static str, &'static str)]) -> ureq::http::HeaderMap {
+        pairs
+            .iter()
+            .map(|(name, value)| {
+                (
+                    ureq::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                    ureq::http::HeaderValue::from_static(value),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_reset_is_timed_against_the_answers_date() {
+        let answered = headers(&[
+            ("X-RateLimit-Limit", "100"),
+            ("X-RateLimit-Remaining", "7"),
+            ("X-RateLimit-Reset", "1000000042"),
+            ("Date", "Sun, 09 Sep 2001 01:46:40 GMT"),
+        ]);
+        assert_eq!(
+            quota(&answered),
+            Quota {
+                limit: Some(100),
+                remaining: Some(7),
+                resets_in: Some(Duration::from_secs(42)),
+            }
+        );
+    }
+
+    #[test]
+    fn a_reset_without_a_date_or_in_the_past_is_not_trusted_to_this_clock() {
+        let undated = headers(&[("X-RateLimit-Reset", "1000000042")]);
+        assert_eq!(quota(&undated).resets_in, None);
+        let past = headers(&[
+            ("X-RateLimit-Reset", "5"),
+            ("Date", "Sun, 09 Sep 2001 01:46:40 GMT"),
+        ]);
+        assert_eq!(quota(&past).resets_in, None);
+    }
+
+    #[test]
+    fn a_reset_more_than_five_windows_away_is_not_believed() {
+        for (reset, expected) in [
+            ("1000000000", Some(0)),
+            ("1000000300", Some(300)),
+            ("1000000301", None),
+            ("1000086400", None),
+            ("1000000042000", None),
+        ] {
+            let answer = headers(&[
+                ("X-RateLimit-Reset", reset),
+                ("Date", "Sun, 09 Sep 2001 01:46:40 GMT"),
+            ]);
+            let expected = expected.map(Duration::from_secs);
+            assert_eq!(quota(&answer).resets_in, expected, "{reset}");
+        }
+    }
+
+    #[test]
+    fn an_instance_name_is_stripped_and_capped() {
+        assert_eq!(clean_name(" A\u{7}\nB ").as_deref(), Some("AB"));
+        assert_eq!(clean_name(" \t "), None);
+        assert_eq!(clean_name(&"x".repeat(200)), Some("x".repeat(80)));
+    }
+}
+
 #[cfg(test)]
 mod envelope_tests {
     use super::*;

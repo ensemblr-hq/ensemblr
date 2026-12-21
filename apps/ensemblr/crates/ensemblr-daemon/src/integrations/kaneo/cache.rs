@@ -39,6 +39,13 @@ pub(super) fn tables(shared: &Shared, id: KaneoAccountId) -> Result<Tables, Fail
         |data| serde_json::from_str(&data).map_err(|_| Failure::Internal),
     )
 }
+/// Returns all `id` has cached in `shared` as one value, to tell whether a
+/// sync moved it: equal maps compare equal whatever order they were kept in.
+/// # Errors
+/// Returns Internal for database, decoding or encoding failures.
+pub(super) fn snapshot(shared: &Shared, id: KaneoAccountId) -> Result<serde_json::Value, Failure> {
+    serde_json::to_value((tables(shared, id)?, tasks(shared, id)?)).map_err(|_| Failure::Internal)
+}
 /// Saves `tables` for `id` in `shared`, returning metadata reconciled with surviving issue rows.
 /// # Errors
 /// Returns Internal for encoding or database failures.
@@ -174,7 +181,9 @@ pub(super) fn source(shared: &Shared, id: KaneoAccountId) -> Result<SourceRecord
         since,
     ))
 }
-/// Records `id`'s refresh result in `shared`, keeping the last good timestamp on `failure`.
+/// Records `id`'s refresh result in `shared`, keeping the last good timestamp on
+/// `failure`. Writes nothing for an account that is gone, in the one statement,
+/// so that a sync outliving a sign-out leaves no source behind.
 /// # Errors
 /// Returns Internal for encoding or storage errors.
 pub(super) fn put_source(
@@ -186,10 +195,24 @@ pub(super) fn put_source(
     let encoded = failure
         .map(|p| serde_json::to_string(&p).map_err(|_| Failure::Internal))
         .transpose()?;
-    shared.state.store().local(|sql| {
-        if let Some(error)=&encoded {sql.execute("INSERT INTO tracker_sources(source,fetched_at,failure,failure_since) VALUES(?1,NULL,?2,?3) ON CONFLICT(source) DO UPDATE SET failure=excluded.failure,failure_since=coalesce(tracker_sources.failure_since,excluded.failure_since)",params![format!("kaneo:{id}"),error,now])?;} else {sql.execute("INSERT INTO tracker_sources(source,fetched_at,failure,failure_since) VALUES(?1,?2,NULL,NULL) ON CONFLICT(source) DO UPDATE SET fetched_at=excluded.fetched_at,failure=NULL,failure_since=NULL",params![format!("kaneo:{id}"),now])?;}
-        Ok(())
-    }).map_err(|_|Failure::Internal)
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "INSERT INTO tracker_sources(source,fetched_at,failure,failure_since) \
+             SELECT ?1, CASE WHEN ?2 IS NULL THEN ?3 END, ?2, CASE WHEN ?2 IS NOT NULL THEN ?3 END \
+             WHERE EXISTS (SELECT 1 FROM kaneo_accounts WHERE id=?4) \
+             ON CONFLICT(source) DO UPDATE SET \
+             fetched_at=coalesce(excluded.fetched_at,tracker_sources.fetched_at), \
+             failure=excluded.failure, \
+             failure_since=CASE WHEN excluded.failure IS NOT NULL \
+             THEN coalesce(tracker_sources.failure_since,excluded.failure_since) END",
+                params![format!("kaneo:{id}"), encoded, now, id.to_string()],
+            )?;
+            Ok(())
+        })
+        .map_err(|_| Failure::Internal)
 }
 
 /// A source timestamp, shared failure and failure onset.
