@@ -39,13 +39,16 @@ async fn a_reconnect_waiting_for_a_sync_holds_up_no_other_sign_out() {
     let other = connect(shared, &second).await;
     let lane = sync::lane(shared, account);
     let held = lane.lock().await;
-    let (reconnected, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(connect(shared, &first), async {
-            queued_on(&lane).await;
-            sign_out(shared, other).await;
-            drop(held);
-        })
-    })
+    let (reconnected, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        Box::pin(async {
+            tokio::join!(Box::pin(connect(shared, &first)), async {
+                queued_on(&lane).await;
+                sign_out(shared, other).await;
+                drop(held);
+            })
+        }),
+    )
     .await
     .expect("the sign-out waited for the sync");
     assert_eq!(reconnected, account);
@@ -59,13 +62,16 @@ async fn a_reconnect_starts_over_when_its_account_is_signed_out_while_it_waits()
     let account = connect(shared, &fake).await;
     let lane = sync::lane(shared, account);
     let held = lane.lock().await;
-    let (reconnected, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(connect(shared, &fake), async {
-            queued_on(&lane).await;
-            sign_out(shared, account).await;
-            drop(held);
-        })
-    })
+    let (reconnected, ()) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        Box::pin(async {
+            tokio::join!(Box::pin(connect(shared, &fake)), async {
+                queued_on(&lane).await;
+                sign_out(shared, account).await;
+                drop(held);
+            })
+        }),
+    )
     .await
     .expect("the sign-out waited for the sync");
     assert_ne!(reconnected, account);
