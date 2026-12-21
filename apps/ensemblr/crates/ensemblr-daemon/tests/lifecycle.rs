@@ -10,15 +10,18 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::{Holder, Ownership};
+use ensemblr_core::{Holder, Ownership, ProjectId};
+use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{
     Failure, NewWorkspace, Notice, RefreshSkip, Request, Response, SetupState, SourceRequest,
 };
 use support::{
-    Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, setup_done,
+    Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, path, setup_done,
 };
 
 fn branch(name: &str, duplicate: bool) -> SourceRequest {
@@ -116,7 +119,7 @@ async fn creating_works_offline() {
     let nowhere = fixture.temp.path().join("nowhere.git");
     git(
         &fixture.root,
-        &["remote", "set-url", "origin", support::path(&nowhere)],
+        &["remote", "set-url", "origin", path(&nowhere)],
     );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
@@ -556,7 +559,7 @@ async fn the_first_layer_that_declares_files_to_copy_wins() {
     .unwrap();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
-    let copied = |worktree: &std::path::Path| {
+    let copied = |worktree: &Path| {
         [
             "secret.txt",
             "app.local.yml",
@@ -706,7 +709,7 @@ exit 1
     )
     .unwrap();
     fs::set_permissions(&config.gh, fs::Permissions::from_mode(0o700)).unwrap();
-    let daemon = ensemblr_daemon::testing::InProcess::open(config).unwrap();
+    let daemon = InProcess::open(config).unwrap();
     let destination = fixture.places.repos().join("demo");
     let request = |repository: &str| Request::CloneProject {
         repository: repository.to_owned(),
@@ -827,7 +830,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
     fs::create_dir_all(&nested).unwrap();
     fs::create_dir_all(repos.join("plain")).unwrap();
     fs::write(repos.join("file"), "keep me").unwrap();
-    std::os::unix::fs::symlink(repos.join("missing"), repos.join("broken")).unwrap();
+    symlink(repos.join("missing"), repos.join("broken")).unwrap();
     fs::create_dir_all(repos.join("other")).unwrap();
     git(&repos.join("other"), &["init", "-q"]);
     git(
@@ -842,7 +845,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
     fs::create_dir_all(repos.join("no-origin")).unwrap();
     git(&repos.join("no-origin"), &["init", "-q"]);
 
-    std::os::unix::fs::symlink(&fixture.root, repos.join("demo")).unwrap();
+    symlink(&fixture.root, repos.join("demo")).unwrap();
 
     for (name, parent, repository) in [
         ("other", &repos, "octocat/other"),
@@ -881,7 +884,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
 #[tokio::test]
 async fn a_new_workspace_gets_its_port_from_the_configured_range() {
     let fixture = Fixture::new();
-    let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {
+    let daemon = InProcess::open(ensemblr_daemon::Config {
         ports: 50000..=50019,
         ..fixture.config()
     })
@@ -991,5 +994,143 @@ async fn an_edit_to_config_json_applies_to_the_next_workspace() {
             .unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    daemon.close();
+}
+
+/// Cuts a Workspace of `project`, whose checkout is `root`, and names the
+/// folder under `workspaces/` its worktree landed in.
+#[expect(clippy::unwrap_used, reason = "a broken fixture fails here")]
+async fn lands_in(daemon: &InProcess, project: ProjectId, root: &Path) -> String {
+    let (summary, _) = create(daemon, new_workspace(project, SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+    let listed = git_out(root, &["worktree", "list", "--porcelain"]);
+    let held = format!("branch refs/heads/{}", summary.branch.as_str());
+    let worktree = listed
+        .split("\n\n")
+        .find(|block| block.lines().any(|line| line == held))
+        .and_then(|block| block.lines().next()?.strip_prefix("worktree "))
+        .map(Path::new)
+        .unwrap();
+    let folder = worktree.parent().unwrap().file_name().unwrap();
+    folder.to_str().unwrap().to_owned()
+}
+
+/// A second clone of the fixture's origin, in a folder also named `demo`.
+#[expect(clippy::unwrap_used, reason = "a broken fixture fails here")]
+fn namesake(fixture: &Fixture) -> PathBuf {
+    let root = fixture.root.parent().unwrap().join("other/demo");
+    fs::create_dir_all(root.parent().unwrap()).unwrap();
+    git(
+        &fixture.seed,
+        &["clone", "--quiet", path(&fixture.origin), path(&root)],
+    );
+    root
+}
+
+#[tokio::test]
+async fn a_project_added_again_gets_its_plain_folder_back() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let first = add_project(&daemon, &fixture.root).await;
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(first.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    daemon
+        .request(Request::DeleteWorkspace {
+            workspace: summary.id,
+        })
+        .await
+        .unwrap();
+    daemon
+        .request(Request::RemoveProject { project: first.id })
+        .await
+        .unwrap();
+
+    let again = add_project(&daemon, &fixture.root).await;
+
+    assert_eq!(lands_in(&daemon, again.id, &fixture.root).await, "demo");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn leftovers_that_are_no_worktree_stay_in_the_reused_folder() {
+    let fixture = Fixture::new();
+    let folder = fixture.places.workspaces().join("demo");
+    let leftovers = [
+        ".DS_Store",
+        "stray.txt",
+        "balakirev/.context/setup.local.json",
+    ]
+    .map(|name| folder.join(name));
+    for leftover in &leftovers {
+        fs::create_dir_all(leftover.parent().unwrap()).unwrap();
+        fs::write(leftover, "left\n").unwrap();
+    }
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let landed = lands_in(&daemon, project.id, &fixture.root).await;
+
+    assert_eq!(landed, "demo");
+    for leftover in &leftovers {
+        assert_eq!(fs::read_to_string(leftover).unwrap(), "left\n");
+    }
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_file_or_a_symlink_at_the_name_is_not_reused() {
+    for symlinked in [false, true] {
+        let fixture = Fixture::new();
+        let folder = fixture.places.workspaces().join("demo");
+        fs::create_dir_all(folder.parent().unwrap()).unwrap();
+        if symlinked {
+            let elsewhere = fixture.root.parent().unwrap().join("elsewhere");
+            fs::create_dir(&elsewhere).unwrap();
+            symlink(elsewhere, &folder).unwrap();
+        } else {
+            fs::write(&folder, "a file\n").unwrap();
+        }
+        let daemon = fixture.open();
+        let project = add_project(&daemon, &fixture.root).await;
+
+        let landed = lands_in(&daemon, project.id, &fixture.root).await;
+
+        assert_eq!(landed, "demo-2", "symlinked: {symlinked}");
+        daemon.close();
+    }
+}
+
+#[tokio::test]
+async fn two_projects_of_one_name_get_a_folder_each() {
+    let fixture = Fixture::new();
+    let other = namesake(&fixture);
+    let daemon = fixture.open();
+
+    let first = add_project(&daemon, &fixture.root).await;
+    let second = add_project(&daemon, &other).await;
+
+    assert_eq!(lands_in(&daemon, second.id, &other).await, "demo-2");
+    assert_eq!(lands_in(&daemon, first.id, &fixture.root).await, "demo");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_folder_holding_another_repositorys_worktree_is_not_reused() {
+    let fixture = Fixture::new();
+    let other = namesake(&fixture);
+    let theirs = fixture.places.workspaces().join("demo/theirs");
+    git(
+        &other,
+        &["worktree", "add", "--quiet", "--detach", path(&theirs)],
+    );
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    assert_eq!(lands_in(&daemon, project.id, &fixture.root).await, "demo-2");
     daemon.close();
 }

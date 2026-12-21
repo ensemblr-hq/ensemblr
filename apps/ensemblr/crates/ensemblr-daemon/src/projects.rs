@@ -1,13 +1,15 @@
 //! Projects: open a checkout in place, clone one into `repos/`, list them,
 //! and forget one, never its files (phase 4, Builder C).
 
+mod folder;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::naming::{self, Taken};
+use ensemblr_core::naming;
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
 use ensemblr_core::{Lifecycle, ProjectId, ProjectName, SessionId, WorkspaceId};
@@ -687,21 +689,8 @@ fn register(
         .unwrap_or(FALLBACK_SLUG)
         .to_owned();
     let name = ProjectName::new(folder_name).map_err(|problem| Failure::InvalidName { problem })?;
-    let mut taken = Taken::default();
-    if let Ok(entries) = std::fs::read_dir(crate::root::places(shared).workspaces()) {
-        taken
-            .slugs
-            .extend(entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok()));
-    }
-    taken.slugs.extend(
-        shared
-            .state
-            .records()
-            .projects
-            .values()
-            .map(|entry| entry.place.slug.clone()),
-    );
     let slug = naming::slug(name.as_str()).unwrap_or_else(|| FALLBACK_SLUG.to_owned());
+    let taken = folder::taken(shared, &slug, &path);
     let place = ProjectPlace {
         path,
         slug: naming::allocate(&slug, &taken),

@@ -19,6 +19,13 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · A new Project reuses the folder of its name
+
+- **Decision:** chosen without the user: registering a Project reuses `workspaces/<name>/` unless a Project holds it, a Workspace record returns into it, it isn't a readable real directory of exactly that name, or a direct subfolder is a checkout of another repository. A symlinked subfolder isn't followed. A record counts when its worktree's parent is `<name>` and that parent's parent is named `workspaces`.
+- **Why:** every entry of `workspaces/` counted as taken, so removing and re-adding a Project, or the cutover from 0.2, gave `-2`.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/projects/folder.rs` and its call in `register`.
+- **ADR:** 0258.
+
 ### 2026-12-21 · A Kaneo Refresh costs one full sync, and a sync keeps a fifth of the limit for the user
 - **Phase:** 30, Kaneo (PS-423).
 - **Decision:** chosen without the user: a forced refresh is skipped when a full sync of that account succeeded after the request was asked, counted by a sync number taken as the request arrives. Every sync, a clicked Refresh included, leaves a fifth of the instance's limit unspent; only reads, writes and agents' tools may spend it. Without an `X-RateLimit-Limit` header nothing is kept back, and a reset without a `Date` header counts as a minute.
