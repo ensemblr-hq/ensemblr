@@ -75,6 +75,8 @@ pub(crate) struct Opened {
     /// The Concierge Task that starts it, recorded as its tree's reply
     /// target before its tab is visible to anyone.
     pub(crate) started_by: Option<StartedBy>,
+    /// The brief that goes before `prompt` for `started_by`.
+    pub(crate) brief: Option<String>,
 }
 
 /// `StartSession`: opens a Session the user asked for, a root, →
@@ -115,6 +117,7 @@ pub(super) async fn start_on(
         prompt_id,
         start: true,
         started_by: None,
+        brief: None,
     };
     let feed = open(shared, opened).await?;
     Ok(Response::SessionStarted {
@@ -212,9 +215,18 @@ pub(crate) async fn open(
         settings,
         prompt: opened.prompt,
         prompt_id: opened.prompt_id,
+        claim: opened.started_by.clone().map(|by| Claim {
+            by,
+            brief: opened.brief,
+        }),
     };
-    begin(shared, first, &feed, start_lock).await?;
-    Ok(feed)
+    let begun = begin(shared, first, &feed, start_lock).await;
+    if begun.is_err()
+        && let Some(by) = &opened.started_by
+    {
+        shared.control.bridge.started.forget_untold(id, by);
+    }
+    begun.map(|()| feed)
 }
 
 /// Whether a Session has `id` already, live or recorded.
@@ -280,6 +292,8 @@ struct First {
     settings: SpawnSettings,
     prompt: Option<Message>,
     prompt_id: Option<PromptId>,
+    /// What a Concierge Task's first message asks of the actor.
+    claim: Option<Claim>,
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
@@ -297,6 +311,7 @@ async fn begin(
         settings,
         prompt,
         prompt_id,
+        claim,
     } = first;
     let harness = backend.harness();
     let own = HarnessSessionId::from_uuid(id.uuid());
@@ -326,7 +341,7 @@ async fn begin(
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
-        let how = Delivery::Prompt(SendHow::Auto, prompt_id, None);
+        let how = Delivery::Prompt(SendHow::Auto, prompt_id, claim);
         deliver(
             shared,
             (workspace, id),
@@ -504,34 +519,24 @@ pub(crate) fn check_agent_message(message: &Message) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Delivers an agent-authored prompt through the normal send checks.
+/// Delivers an agent-authored prompt through the normal send checks. A
+/// Concierge Task's to a root it steers carries `claim`, which the root's
+/// Session actor commits when the message reaches the Harness, so a caller
+/// that goes away after the enqueue changes nothing and one that goes away
+/// before it records nothing.
 pub(crate) async fn send_agent(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
     how: SendHow,
-) -> Result<Response, Failure> {
-    check_agent_message(&message)?;
-    send(shared, session, message, (how, None)).await
-}
-
-/// [`send_agent`] for a Concierge Task's follow-up to a root it steers:
-/// `claim` is committed by the root's Session actor when it accepts the
-/// message, so a caller that goes away after the enqueue changes nothing
-/// and one that goes away before it records nothing.
-pub(crate) async fn send_claiming(
-    shared: &Arc<Shared>,
-    session: SessionId,
-    message: Message,
-    how: SendHow,
-    claim: Claim,
+    claim: Option<Claim>,
 ) -> Result<Response, Failure> {
     check_agent_message(&message)?;
     send_message(
         shared,
         session,
         message,
-        Delivery::Prompt(how, None, Some(claim)),
+        Delivery::Prompt(how, None, claim),
         None,
     )
     .await

@@ -260,6 +260,9 @@ impl Actor {
     /// edit can't race it (a failed one never holds the turn back: a
     /// notice says so), then the preamble the Session's modes, plan,
     /// linked directories and a restore make goes before the prompt.
+    ///
+    /// A Concierge claim held for `prompt_id` briefs `message` here and is
+    /// committed once the Harness takes it (ADR 0253).
     async fn start_admitted_turn(
         &mut self,
         message: Message,
@@ -276,6 +279,11 @@ impl Actor {
             self.out.id,
         );
         let checkpoint = crate::checkpoints::capture(&shared, workspace, id, turn).await;
+        let message = shared
+            .control
+            .bridge
+            .started
+            .briefed(id, prompt_id, message);
         let started = Started {
             linked: crate::links::dirs(&shared, id),
             checkpoint: checkpoint.as_ref().ok().copied().flatten(),
@@ -304,6 +312,7 @@ impl Actor {
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
             self.stop_hold.release();
+            crate::control::bridge::commit(&shared, id, prompt_id);
         }
         if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id);
@@ -393,6 +402,9 @@ impl Actor {
 impl Actor {
     /// Steers `message` with its optional prompt ID. A temporary refusal
     /// queues it for another turn or leaves it in place if already `queued`.
+    /// A Concierge claim held for `prompt_id` briefs what is steered and is
+    /// committed once the Harness takes it; the queue keeps `message` without
+    /// the brief (ADR 0253).
     async fn steer(
         &mut self,
         message: Message,
@@ -400,14 +412,21 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
-        let text = message.compose();
+        let briefed =
+            self.out
+                .shared
+                .control
+                .bridge
+                .started
+                .briefed(self.out.id, prompt_id, message.clone());
+        let text = briefed.compose();
         let started = Started {
             linked: crate::links::dirs(&self.out.shared, self.out.id),
             checkpoint: None,
             prompt_id,
             continued_by: None,
         };
-        let kind = user_prompt(message.clone(), true, started);
+        let kind = user_prompt(briefed, true, started);
         let pending = self.out.persist_prompt(kind, self.out.turn).await?;
         if let Err(error) = modes::check_send(&self.out.shared, self.out.id) {
             self.out.discard_prepared(pending).await?;
@@ -428,6 +447,7 @@ impl Actor {
             tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
             return Err(self.live_request_failed(&error));
         }
+        crate::control::bridge::commit(&self.out.shared, self.out.id, prompt_id);
         self.stop_hold.release();
         self.out.unkept.push(self.out.seq);
         conversation::steered(&self.out.shared, self.out.id);

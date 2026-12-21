@@ -406,18 +406,16 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
             tool(origin, "start_conversation")
         )));
     }
-    let running = shared.control.conversations.started(target);
     let claim = if is_concierge_root(origin, &record) {
         bridge::claim(origin, ensemblr_policy::Spelling::of(record.harness))
     } else {
         None
     };
     let prompt = Message::text(args.prompt);
-    let sent = match claim {
-        Some(claim) => sessions::send_claiming(shared, target, prompt, SendHow::Steer, claim).await,
-        None => sessions::send_agent(shared, target, prompt, SendHow::Steer).await,
-    }
-    .map_err(|failure| failed(origin, &failure))?;
+    let sent = sessions::send_agent(shared, target, prompt, SendHow::Steer, claim)
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
+    let running = shared.control.conversations.started(target);
     let (delivered, turn) = match sent {
         Response::Sent {
             disposition: Disposition::Steer,
@@ -425,7 +423,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         Response::Sent {
             disposition: Disposition::Queue,
         } => ("queued", running + 1),
-        _ => ("started", running + 1),
+        _ => ("started", running),
     };
     let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
     if record.closed {

@@ -59,6 +59,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         prompt_id: None,
         start: false,
         started_by: None,
+        brief: None,
     };
     let feed = sessions::open(shared, opened)
         .await
@@ -88,14 +89,15 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     let modes = modes(origin, &caller, &args)?;
     let placed = place(shared, origin, &caller, workspace, &args).await?;
     let started_by = started_by(origin);
-    let prompt = briefed(
-        origin,
-        &caller,
-        peer,
-        started_by.as_ref(),
-        &picked,
-        args.prompt,
-    );
+    let brief = started_by.as_ref().filter(|_| !peer).map(|by| {
+        let spelling = ensemblr_policy::Spelling::of(picked.harness);
+        bridge::brief(&by.title, spelling)
+    });
+    let prompt = if peer {
+        format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
+    } else {
+        args.prompt
+    };
     let title = scope::title(args.title.as_deref());
     let session = if let Some(tab) = args.chat_tab_id.as_deref() {
         let into = Tab {
@@ -104,7 +106,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             picked: &picked,
             title: title.clone(),
         };
-        into_tab(shared, origin, tab, into, prompt, started_by.as_ref()).await?
+        let claim = started_by.map(|by| bridge::Claim { by, brief });
+        into_tab(shared, origin, tab, into, prompt, claim).await?
     } else {
         let kind = if peer {
             SpawnKind::Peer
@@ -125,7 +128,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             prompt: Some(Message::text(prompt)),
             prompt_id: None,
             start: true,
-            started_by: started_by.clone(),
+            started_by,
+            brief,
         };
         match sessions::open(shared, opened).await {
             Ok(feed) => feed.id(),
@@ -151,26 +155,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         );
     }
     Ok(answer)
-}
-
-/// What a sub-agent's first message says: the peer brief, the Concierge
-/// Task's, or `prompt` alone.
-fn briefed(
-    origin: &Origin,
-    caller: &Caller,
-    peer: bool,
-    started_by: Option<&StartedBy>,
-    picked: &Picked,
-    prompt: String,
-) -> String {
-    if peer {
-        format!("{}\n\n{prompt}", peer_brief(origin, caller.session))
-    } else if let Some(by) = started_by {
-        let spelling = ensemblr_policy::Spelling::of(picked.harness);
-        format!("{}\n\n{prompt}", bridge::brief(&by.title, spelling))
-    } else {
-        prompt
-    }
 }
 
 /// A child no agent works in is not left behind.
@@ -321,6 +305,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         prompt_id: None,
         start: true,
         started_by,
+        brief: None,
     };
     let feed = sessions::open(shared, opened)
         .await
@@ -691,15 +676,15 @@ struct Tab<'a> {
 
 /// Starts a conversation in an empty tab the caller opened with
 /// `spawn_chat_tab`: on the model and level asked for, named as asked. A
-/// Concierge Task that starts it is recorded before the message is sent,
-/// unless another Task holds the tab already.
+/// Concierge Task's `claim` goes with the message, and a tab another Task
+/// holds is refused before anything about it changes.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,
     tab: &str,
     into: Tab<'_>,
     prompt: String,
-    started_by: Option<&StartedBy>,
+    claim: Option<bridge::Claim>,
 ) -> Result<SessionId, Envelope> {
     let tab = scope::session_id(tab)?;
     let (workspace, record) = scope::recorded(shared, origin, tab)?;
@@ -713,6 +698,13 @@ async fn into_tab(
         return Err(denied(format!(
             "`{tab}` isn't an empty tab you opened with {}. Leave out `chatTabId` to open a new one.",
             tool(origin, "spawn_chat_tab")
+        )));
+    }
+    if let Some(claim) = &claim
+        && !shared.control.bridge.started.open_to(tab, &claim.by)
+    {
+        return Err(denied(format!(
+            "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
         )));
     }
     let mut changes = Vec::new();
@@ -736,14 +728,7 @@ async fn into_tab(
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
-    if let Some(by) = started_by
-        && !shared.control.bridge.started.adopt(tab, by)
-    {
-        return Err(denied(format!(
-            "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
-        )));
-    }
-    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto)
+    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto, claim)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     Ok(tab)

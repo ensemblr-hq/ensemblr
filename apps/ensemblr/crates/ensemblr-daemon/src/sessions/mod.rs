@@ -76,7 +76,7 @@ pub(crate) use self::edit::close_when_idle;
 pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
-pub(crate) use self::open::{Opened, check_agent_message, open, send_agent, send_claiming};
+pub(crate) use self::open::{Opened, check_agent_message, open, send_agent};
 
 pub(crate) use self::actor::{
     Command,

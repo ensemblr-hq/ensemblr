@@ -192,10 +192,13 @@ impl Actor {
     /// the first starts the turn, here, and the rest go behind it. A turn
     /// that didn't start leaves the Task free, so the replies from Ensemblr
     /// held meanwhile go next.
+    ///
+    /// A preparation cancelled meanwhile only lets go the lease it took, so
+    /// it isn't left to run out. The turn is refused when the Task was
+    /// archived or the user removed while it was prepared, or when catching up
+    /// brought a Folder this Machine has no place for (ADR 0076).
     pub(super) async fn prepared(&mut self, prepared: Prepared) {
         let Some(mut preparing) = self.preparing.take() else {
-            // Cancelled meanwhile: a lease it took is let go, not left to run
-            // out.
             if let Ok(Claim::Granted { lease, .. }) = prepared.outcome {
                 tokio::spawn(async move { lease.release().await });
             }
@@ -208,9 +211,6 @@ impl Actor {
         {
             self.take_fresh(fresh, Reload::default()).await;
         }
-        // Archived, or the user removed, while the turn was prepared; or
-        // catching up brought a Folder this Machine has no place for
-        // (ADR 0076).
         let refused = match (self.refuse_closed(), messages.first()) {
             (Ok(()), Some(first)) => refuse_unmapped(&self.shared, &self.task, first).await,
             (closed, _) => closed,
@@ -278,14 +278,13 @@ impl Actor {
     }
 
     /// Ends the preparation of a turn, if one runs: its messages fail with
-    /// `failure` and their Attachments are removed.
+    /// `failure` and their Attachments are removed. A lease the preparation
+    /// had already taken is let go, not left to run out.
     pub(super) async fn cancel_preparing(&mut self, failure: Failure) {
         let Some(mut preparing) = self.preparing.take() else {
             return;
         };
         preparing.task.abort();
-        // A lease the preparation had already taken is let go, not left to
-        // run out.
         if let Ok(Prepared {
             outcome: Ok(Claim::Granted { lease, .. }),
             ..

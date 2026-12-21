@@ -2,8 +2,9 @@
 //! linked Projects; ADR 0253): a root `start_conversation` opened from a
 //! Concierge Task token remembers that Task and is told so in its brief, and
 //! a `send_follow_up` from a Concierge Task token to a root makes that Task
-//! the reply target of the root's tree once the root's Session actor accepts
-//! the message, which tells the root so when the Task changes. Every
+//! the reply target of the root's tree once the message reaches the root's
+//! Harness, as a turn or a Steer. A brief goes before it when the last brief
+//! the Harness received named another Task, or none did. Every
 //! `message_concierge` from the tree names the Task, so Concierge hands the
 //! message to it.
 //!
@@ -18,7 +19,7 @@ use std::sync::Mutex;
 use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Origin, OriginKind, Tree};
 use ensemblr_core::SessionId;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_policy::Spelling;
 
 use crate::control::ledger;
@@ -34,25 +35,43 @@ pub(crate) struct StartedBy {
     pub(crate) title: String,
 }
 
+/// A root a Concierge Task reaches.
+#[derive(Debug)]
+struct Root {
+    /// The reply target of its tree.
+    by: StartedBy,
+    /// The Task named in the last brief its Harness received.
+    told: Option<String>,
+}
+
 /// The roots Concierge Tasks started or last steered in this daemon run.
 #[derive(Debug, Default)]
 pub(crate) struct Started {
-    /// The recorded Task of each root.
-    roots: Mutex<HashMap<SessionId, StartedBy>>,
+    /// Each root's reply target and last brief.
+    roots: Mutex<HashMap<SessionId, Root>>,
+    /// The claims of accepted messages that haven't reached their Harness,
+    /// by prompt id. A queued row the user removes leaves its claim here,
+    /// where nothing reads it again.
+    waiting: Mutex<HashMap<PromptId, Claim>>,
 }
 
 impl Started {
-    /// `by` started or steered `root`; the last Task to do either wins.
-    ///
-    /// # Returns
-    /// The Task recorded for `root` before, if any.
-    pub(crate) fn record(&self, root: SessionId, by: StartedBy) -> Option<StartedBy> {
-        lock(&self.roots).insert(root, by)
+    /// `by` started `root`: it is the reply target, and `root` has read no
+    /// brief that wasn't recorded before.
+    pub(crate) fn record(&self, root: SessionId, by: StartedBy) {
+        let mut roots = lock(&self.roots);
+        let told = roots.remove(&root).and_then(|known| known.told);
+        roots.insert(root, Root { by, told });
     }
 
     /// The Task that started or last steered `root`, if one did.
     pub(crate) fn of(&self, root: SessionId) -> Option<StartedBy> {
-        lock(&self.roots).get(&root).cloned()
+        lock(&self.roots).get(&root).map(|known| known.by.clone())
+    }
+
+    /// Whether no Task but `by`'s holds `root`.
+    pub(crate) fn open_to(&self, root: SessionId, by: &StartedBy) -> bool {
+        self.of(root).is_none_or(|known| known.task == by.task)
     }
 
     /// Adopts `root` for `by` in one step: it records `by` when no Task is
@@ -63,11 +82,63 @@ impl Started {
     /// Whether `by` now holds `root`.
     pub(crate) fn adopt(&self, root: SessionId, by: &StartedBy) -> bool {
         let mut roots = lock(&self.roots);
-        if let Some(starter) = roots.get(&root) {
-            return starter.task == by.task;
+        if let Some(known) = roots.get(&root) {
+            return known.by.task == by.task;
         }
-        roots.insert(root, by.clone());
+        let by = by.clone();
+        roots.insert(root, Root { by, told: None });
         true
+    }
+
+    /// Drops `root`'s record after a failed start, if it is still `by`'s and
+    /// `root` never read a brief.
+    pub(crate) fn forget_untold(&self, root: SessionId, by: &StartedBy) {
+        let mut roots = lock(&self.roots);
+        if roots
+            .get(&root)
+            .is_some_and(|known| known.by.task == by.task && known.told.is_none())
+        {
+            roots.remove(&root);
+        }
+    }
+
+    /// Keeps `claim` until the message sent as `prompt` reaches its Harness.
+    pub(crate) fn hold(&self, prompt: PromptId, claim: Claim) {
+        lock(&self.waiting).insert(prompt, claim);
+    }
+
+    /// Takes back the claim held for `prompt`, if one is.
+    pub(crate) fn release(&self, prompt: PromptId) -> Option<Claim> {
+        lock(&self.waiting).remove(&prompt)
+    }
+
+    /// `message` as `root`'s Harness gets it now: briefed when a claim is
+    /// held for `prompt` and asks for it ([`Claim::briefed`]).
+    pub(crate) fn briefed(
+        &self,
+        root: SessionId,
+        prompt: Option<PromptId>,
+        message: Message,
+    ) -> Message {
+        let Some(claim) = prompt.and_then(|prompt| lock(&self.waiting).get(&prompt).cloned())
+        else {
+            return message;
+        };
+        let told = lock(&self.roots)
+            .get(&root)
+            .and_then(|known| known.told.clone());
+        claim.briefed(told.as_deref(), message)
+    }
+
+    /// Makes the Task of `claim` `root`'s reply target, and the one `root`
+    /// was last told of when the claim carries a brief.
+    fn steered(&self, root: SessionId, claim: Claim) {
+        let mut roots = lock(&self.roots);
+        let told = match claim.brief {
+            Some(_) => Some(claim.by.task.clone()),
+            None => roots.remove(&root).and_then(|known| known.told),
+        };
+        roots.insert(root, Root { by: claim.by, told });
     }
 }
 
@@ -109,17 +180,17 @@ pub(crate) fn steering_brief(title: &str, spelling: Spelling) -> String {
     )
 }
 
-/// What a follow-up from a Concierge Task to a root it steers asks of the
-/// root's Session actor: when the actor accepts the message it records `by`
-/// as the root's reply target and starts the root's `message_concierge`
-/// budget over, and when `by` differs from the recorded Task it puts `brief`
-/// before the message.
+/// What a message from a Concierge Task to a root asks of the root's
+/// Session actor: when the message reaches the Harness it records `by` as the
+/// root's reply target and starts the root's `message_concierge` budget over,
+/// and `brief` goes before it unless the root was last told of `by`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Claim {
     /// The Task to record as the root's reply target.
     pub(crate) by: StartedBy,
-    /// The steering brief to prefix, as the root's Harness spells its tools.
-    pub(crate) brief: String,
+    /// The brief to prefix, as the root's Harness spells its tools; `None`
+    /// for a message that has its own, a peer's first.
+    pub(crate) brief: Option<String>,
 }
 
 /// What `origin`'s follow-up to a root it may steer asks of the root's
@@ -139,27 +210,29 @@ pub(crate) fn claim(origin: &Origin, spelling: Spelling) -> Option<Claim> {
             task: task.clone(),
             title: title.clone(),
         },
-        brief: steering_brief(title, spelling),
+        brief: Some(steering_brief(title, spelling)),
     })
 }
 
 impl Claim {
-    /// `message` as the root's Session actor sends it for this claim: the
-    /// steering brief first when the Task recorded for the root is not the
-    /// claim's.
+    /// `message` as the root's Harness gets it for this claim: the brief
+    /// first unless the root was last told of the claim's Task.
     ///
     /// # Arguments
-    /// `recorded` is the Task recorded for the root now; `message` is what
-    /// the Task wrote.
+    /// `told` is the Task named in the last brief the root received;
+    /// `message` is what the Task wrote.
     ///
     /// # Returns
     /// `message` as it is, or with the brief and a blank line before its
     /// text, every token's range moved past them.
-    pub(crate) fn briefed(&self, recorded: Option<&StartedBy>, message: Message) -> Message {
-        if recorded.is_some_and(|known| known.task == self.by.task) {
+    pub(crate) fn briefed(&self, told: Option<&str>, message: Message) -> Message {
+        let Some(brief) = &self.brief else {
+            return message;
+        };
+        if told == Some(self.by.task.as_str()) {
             return message;
         }
-        let prefix = format!("{}\n\n", self.brief);
+        let prefix = format!("{brief}\n\n");
         let shift = u32::try_from(prefix.len()).unwrap_or(u32::MAX);
         Message {
             text: format!("{prefix}{}", message.text),
@@ -177,15 +250,19 @@ impl Claim {
     }
 }
 
-/// Makes the Task of `claim` the reply target of `root`'s tree and starts
-/// `root`'s `message_concierge` budget over: its actor accepted the
-/// follow-up.
+/// The message sent as `prompt` reached `root`'s Harness: when a claim is
+/// held for it, its Task becomes the reply target of `root`'s tree and
+/// `root`'s `message_concierge` budget starts over.
 ///
 /// # Arguments
 /// `shared` holds the map and the ledger; `root` is the Session the actor
-/// runs; `claim` is the follow-up's claim.
-pub(crate) fn commit(shared: &Shared, root: SessionId, claim: Claim) {
-    shared.control.bridge.started.record(root, claim.by);
+/// runs; `prompt` is the delivered message's id.
+pub(crate) fn commit(shared: &Shared, root: SessionId, prompt: Option<PromptId>) {
+    let started = &shared.control.bridge.started;
+    let Some(claim) = prompt.and_then(|prompt| started.release(prompt)) else {
+        return;
+    };
+    started.steered(root, claim);
     ledger::reset_lifetime(shared, Spend::ConciergeMessage, &root.to_string());
 }
 
@@ -282,22 +359,20 @@ mod tests {
         assert_eq!(claim(&origin(id(2), Lineage::ROOT), Spelling::Mcp), None);
         let claimed = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
         assert_eq!(claimed.by, by("task-1"));
-        assert!(claimed.brief.contains("\"Title task-1\""));
+        assert!(claimed.brief.unwrap().contains("\"Title task-1\""));
     }
 
     #[test]
-    fn a_claim_briefs_the_message_unless_its_task_is_the_recorded_one() {
+    fn a_claim_briefs_the_message_unless_the_root_was_told_of_its_task() {
         let claimed = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
         let message = Message::text("Go on.");
 
         let none = claimed.briefed(None, message.clone());
-        assert_eq!(none.text, format!("{}\n\nGo on.", claimed.brief));
-        let other = claimed.briefed(Some(&by("task-2")), message.clone());
+        let brief = claimed.brief.as_deref().unwrap();
+        assert_eq!(none.text, format!("{brief}\n\nGo on."));
+        let other = claimed.briefed(Some("task-2"), message.clone());
         assert_eq!(other.text, none.text);
-        assert_eq!(
-            claimed.briefed(Some(&by("task-1")), message.clone()),
-            message
-        );
+        assert_eq!(claimed.briefed(Some("task-1"), message.clone()), message);
     }
 
     #[test]
@@ -328,6 +403,21 @@ mod tests {
             &briefed.text[range.start as usize..range.end as usize],
             "a.txt"
         );
+    }
+
+    #[test]
+    fn a_failed_start_forgets_only_its_own_untold_root() {
+        let started = Started::default();
+        started.record(id(1), by("task-1"));
+        started.forget_untold(id(1), &by("task-2"));
+        assert_eq!(started.of(id(1)), Some(by("task-1")), "another Task's");
+        started.forget_untold(id(1), &by("task-1"));
+        assert_eq!(started.of(id(1)), None);
+
+        let told = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+        started.steered(id(1), told);
+        started.forget_untold(id(1), &by("task-1"));
+        assert_eq!(started.of(id(1)), Some(by("task-1")), "it read the brief");
     }
 
     #[test]

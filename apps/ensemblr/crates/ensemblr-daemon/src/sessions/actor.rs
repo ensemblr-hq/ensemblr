@@ -473,9 +473,9 @@ impl Actor {
     }
 
     /// Handles a prompt command and replies to its sender, deferring a goal
-    /// clear with its prompt id while a turn is active. A `claim` briefs the
-    /// message when the root's recorded Task differs, and is committed when
-    /// the message is accepted, whether or not its sender still waits.
+    /// clear with its prompt id while a turn is active. A `claim` is
+    /// committed when the message reaches the Harness, whether or not its
+    /// sender still waits.
     async fn send_command(
         &mut self,
         message: Message,
@@ -508,11 +508,10 @@ impl Actor {
         }
     }
 
-    /// Sends `message` as [`Actor::message`] does, for a Concierge Task's
-    /// `claim` when there is one: the steering brief goes first when the
-    /// Task recorded for this Session differs, and an accepted message
-    /// records the Task and starts the Session's `message_concierge` budget
-    /// over. A refused one changes nothing.
+    /// Sends `message` as [`Actor::message`] does, holding a Concierge
+    /// Task's `claim`, when there is one, under the message's prompt id
+    /// until it reaches the Harness: at once, or when the queue delivers its
+    /// row. A refused one changes nothing.
     async fn claimed_message(
         &mut self,
         message: Message,
@@ -523,12 +522,14 @@ impl Actor {
         let Some(claim) = claim else {
             return self.message(message, how, prompt_id, None).await;
         };
+        let prompt_id = prompt_id.unwrap_or_else(|| PromptId::from_uuid(uuid::Uuid::now_v7()));
         let shared = Arc::clone(&self.out.shared);
-        let recorded = shared.control.bridge.started.of(self.out.id);
-        let briefed = claim.briefed(recorded.as_ref(), message);
-        let accepted = self.message(briefed, how, prompt_id, None).await?;
-        crate::control::bridge::commit(&shared, self.out.id, claim);
-        Ok(accepted)
+        shared.control.bridge.started.hold(prompt_id, claim);
+        let accepted = self.message(message, how, Some(prompt_id), None).await;
+        if accepted.is_err() {
+            shared.control.bridge.started.release(prompt_id);
+        }
+        accepted
     }
 }
 

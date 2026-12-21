@@ -1,27 +1,30 @@
 //! What a Concierge Task may do to the trees it reaches (PS-425, ADR 0253):
 //! resume a stopped root and reopen a closed one but not a stopped
 //! sub-agent, become the reply target of a root and start its message budget
-//! over when the root's Session accepts a follow-up, and adopt a review whose
+//! over when a follow-up reaches the root's Harness, and adopt a review whose
 //! starter is unknown.
 
+use std::path::Path;
 use std::pin::pin;
 use std::task::{Context, Waker};
+use std::time::Duration;
 
 use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Code, Op, Origin, OriginKind};
 use ensemblr_core::SessionId;
 use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::control::Lineage;
-use ensemblr_core::followup::SendHow;
+use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::EntryKind;
+use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{Request, Response};
 use serde_json::json;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
-use super::{PATIENCE, World, code, config, id, world};
+use super::{PATIENCE, World, code, config, fake, id, world, world_with_fake};
 use crate::control::bridge::{self, StartedBy};
 use crate::control::dispatch::spend;
 use crate::control::ledger::{self, Ask};
@@ -235,7 +238,7 @@ async fn prompts_after(world: &World, session: SessionId, count: usize) -> Vec<S
             if held.len() >= count {
                 return held;
             }
-            sleep(std::time::Duration::from_millis(20)).await;
+            sleep(Duration::from_millis(20)).await;
         }
     })
     .await;
@@ -291,25 +294,218 @@ fn spend_message_budget(world: &World, session: SessionId) {
     ledger::settle(&world.shared, reservation);
 }
 
+/// Sends `task`'s "Second." to `root` under Queue, as a follow-up the Harness
+/// can't take into its turn goes.
+async fn queue_steer(world: &World, task: &str, root: SessionId) {
+    let claim = bridge::claim(&concierge(task), Spelling::Mcp);
+    let message = Message::text("Second.");
+    let sent = sessions::send_agent(&world.shared, root, message, SendHow::Queue, claim).await;
+    let queued = matches!(
+        sent,
+        Ok(Response::Sent {
+            disposition: Disposition::Queue
+        })
+    );
+    assert!(queued, "{sent:?}");
+}
+
+/// The Task that is `root`'s reply target, if one is.
+fn route(world: &World, root: SessionId) -> Option<String> {
+    let started = &world.shared.control.bridge.started;
+    started.of(root).map(|by| by.task)
+}
+
+/// A root whose first turn runs for as long as a test does.
+async fn running_root(world: &World) -> SessionId {
+    let root = world.root("fake/long", None, Some("Work.")).await;
+    world
+        .until("the turn runs", |shared| {
+            super::super::running(shared, root)
+        })
+        .await;
+    root
+}
+
 #[tokio::test]
-async fn two_tasks_steering_one_root_leave_the_last_brief_naming_the_recorded_task() {
+async fn a_queued_steer_commits_when_the_queue_delivers_it() {
     let world = world().await;
-    let root = world.root("fake/hello", None, None).await;
-    let (first, second) = (concierge("task-1"), concierge("task-2"));
+    let root = running_root(&world).await;
 
-    let (one, two) = tokio::join!(
-        follow_up(&world, &first, root),
-        follow_up(&world, &second, root)
-    );
-
-    assert!(one.is_ok() && two.is_ok(), "{one:?} {two:?}");
+    queue_steer(&world, "task-2", root).await;
+    assert_eq!(route(&world, root), None, "queued, not delivered");
+    let steered = follow_up(&world, &concierge("task-1"), root).await.unwrap();
+    assert_eq!(steered["delivered"], "steered", "{steered}");
+    assert_eq!(route(&world, root), Some("task-1".into()));
     let held = prompts_after(&world, root, 2).await;
-    let recorded = world.shared.control.bridge.started.of(root).unwrap();
-    assert_eq!(
-        last_briefed(&held),
-        Some(recorded.title),
-        "the root reports to the Task its last brief names: {held:?}"
+    assert_eq!(last_briefed(&held), Some("Title task-1".into()), "{held:?}");
+    spend_message_budget(&world, root);
+    ops::handle(&world.shared, Request::InterruptSession { session: root })
+        .await
+        .unwrap();
+    world
+        .until("the turn stopped", |shared| {
+            !super::super::running(shared, root)
+        })
+        .await;
+    ops::handle(&world.shared, Request::ResumeQueue { session: root })
+        .await
+        .unwrap();
+
+    world
+        .until("the queued row's Task is the reply target", |shared| {
+            let started = &shared.control.bridge.started;
+            started.of(root).is_some_and(|by| by.task == "task-2")
+        })
+        .await;
+    let held = prompts_after(&world, root, 3).await;
+    assert_eq!(last_briefed(&held), Some("Title task-2".into()), "{held:?}");
+    assert!(held[2].ends_with("Second."), "{held:?}");
+    assert_eq!(message_budget(&world, root), Ok(()));
+    world.close();
+}
+
+#[tokio::test]
+async fn a_queued_steer_the_user_removes_commits_nothing() {
+    let world = world().await;
+    let root = running_root(&world).await;
+    spend_message_budget(&world, root);
+    queue_steer(&world, "task-2", root).await;
+
+    let removed = Request::EditQueue {
+        session: root,
+        queue: Vec::new(),
+        prompt_ids: Vec::new(),
+        base: None,
+    };
+    ops::handle(&world.shared, removed).await.unwrap();
+
+    assert_eq!(route(&world, root), None);
+    assert_eq!(message_budget(&world, root), Err(Some(Code::DeniedQuota)));
+    follow_up(&world, &concierge("task-2"), root).await.unwrap();
+    let held = prompts_after(&world, root, 2).await;
+    assert_eq!(last_briefed(&held), Some("Title task-2".into()), "{held:?}");
+    world.close();
+}
+
+/// The fixture's fake with a `broken` script, whose new Sessions fail to
+/// start and whose resumed ones answer.
+fn with_broken_start() -> FakeConfig {
+    let text = concat!(
+        r#"{"step":"script","name":"broken","version":1,"start_failure":"#,
+        r#"{"cause":"unready","exit":9,"stderr":"Start fixture"}}"#,
+        "\n",
+        r#"{"step":"text","literal":"Hello."}"#,
     );
+    let script = Script::parse(Path::new("broken.jsonl"), text).unwrap();
+    let mut scripts = (*fake().scripts).clone();
+    scripts.insert("broken".to_owned(), script);
+    FakeConfig {
+        scripts: scripts.into(),
+        ..fake()
+    }
+}
+
+/// Task-1's `start_conversation` on the `broken` script, a peer when `peer`:
+/// the tab its failed start leaves.
+async fn failed_start(world: &World, peer: bool) -> SessionId {
+    let known = sessions_of(world);
+    let args = json!({
+        "prompt": "Work on it.",
+        "model": "fake/broken",
+        "peer": peer,
+        "title": "Failed",
+        "workspaceId": world.workspace.to_string(),
+    });
+    let failed = world
+        .call(&concierge("task-1"), Op::StartConversation, args)
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    session_beyond(world, &known).unwrap()
+}
+
+#[tokio::test]
+async fn a_failed_start_leaves_the_same_tasks_follow_up_to_brief_the_root() {
+    let world = world_with_fake(with_broken_start()).await;
+    let root = failed_start(&world, false).await;
+    assert_eq!(route(&world, root), None);
+
+    follow_up(&world, &concierge("task-1"), root).await.unwrap();
+
+    assert_eq!(route(&world, root), Some("task-1".into()));
+    let held = prompts_after(&world, root, 1).await;
+    assert_eq!(last_briefed(&held), Some("Title task-1".into()), "{held:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn another_tasks_tab_is_refused_before_anything_about_it_changes() {
+    let world = world_with_fake(with_broken_start()).await;
+    let tab = failed_start(&world, true).await;
+    let holder = StartedBy {
+        task: "task-1".to_owned(),
+        title: "Title task-1".to_owned(),
+    };
+    assert!(world.shared.control.bridge.started.adopt(tab, &holder));
+    let args = json!({
+        "prompt": "Mine now.",
+        "chatTabId": tab.to_string(),
+        "title": "Theirs",
+        "workspaceId": world.workspace.to_string(),
+    });
+
+    let refused = world
+        .call(&concierge("task-2"), Op::StartConversation, args)
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::DeniedScope), "{refused:?}");
+    assert_ne!(world.record(tab).name.as_deref(), Some("Theirs"));
+    world.close();
+}
+
+#[tokio::test]
+async fn a_started_root_is_not_briefed_again_by_the_task_that_started_it() {
+    let world = world().await;
+    let args = json!({
+        "prompt": "Work on it.",
+        "model": "fake/hello",
+        "workspaceId": world.workspace.to_string(),
+        "wait": true,
+    });
+    let opened = world
+        .call(&concierge("task-1"), Op::StartConversation, args)
+        .await
+        .unwrap();
+    let root = id(&opened["agentSessionId"]);
+
+    follow_up(&world, &concierge("task-1"), root).await.unwrap();
+
+    let held = prompts_after(&world, root, 2).await;
+    assert!(held[0].contains("\"Title task-1\" started you"), "{held:?}");
+    assert_eq!(held[1], "Go on.");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_waiting_follow_up_that_lost_the_start_race_waits_for_the_running_turn() {
+    let world = world().await;
+    let root = world.root("fake/long", None, None).await;
+    let world = restarted(world);
+    let (one, two) = (concierge("task-1"), concierge("task-2"));
+    let args = json!({"agentSessionId": root.to_string(), "prompt": "And me.", "wait": true});
+    {
+        let held = world.shared.sessions.reopening(root).await;
+        let mut first = pin!(follow_up(&world, &one, root));
+        let mut second = pin!(world.call(&two, Op::SendFollowUp, args));
+        let cx = &mut Context::from_waker(Waker::noop());
+        assert!(first.as_mut().poll(cx).is_pending());
+        assert!(second.as_mut().poll(cx).is_pending());
+        drop(held);
+
+        first.await.unwrap();
+        let early = timeout(Duration::from_secs(2), second).await;
+
+        assert!(early.is_err(), "the turn still runs: {early:?}");
+    }
     world.close();
 }
 
@@ -317,24 +513,39 @@ async fn two_tasks_steering_one_root_leave_the_last_brief_naming_the_recorded_ta
 async fn a_refused_follow_up_keeps_the_previous_task_and_the_budget() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
-    let started = &world.shared.control.bridge.started;
+    let child = world.child(root, "fake/hello").await;
+    world.settled(child).await;
     follow_up(&world, &concierge("task-1"), root).await.unwrap();
-    assert_eq!(started.of(root).map(|by| by.task), Some("task-1".into()));
+    assert_eq!(route(&world, root), Some("task-1".into()));
     spend_message_budget(&world, root);
+    let second = concierge("task-2");
 
-    world.shared.updates.set_installing_for_test(true);
-    let refused = follow_up(&world, &concierge("task-2"), root).await;
+    let refused = {
+        let held = world.shared.sessions.reopening(root).await;
+        let mut pending = pin!(follow_up(&world, &second, root));
+        let cx = &mut Context::from_waker(Waker::noop());
+        assert!(pending.as_mut().poll(cx).is_pending());
+        let seen = bridge::task_of(&world.shared, &world.origin(child));
+        assert_eq!(
+            seen.map(|by| by.task),
+            Some("task-1".into()),
+            "while pending"
+        );
+        world.shared.updates.set_installing_for_test(true);
+        drop(held);
+        pending.await
+    };
     world.shared.updates.set_installing_for_test(false);
 
     assert!(refused.is_err(), "{refused:?}");
-    assert_eq!(started.of(root).map(|by| by.task), Some("task-1".into()));
+    assert_eq!(route(&world, root), Some("task-1".into()));
     assert_eq!(
         message_budget(&world, root),
         Err(Some(Code::DeniedQuota)),
         "a refused follow-up starts nothing over"
     );
-    follow_up(&world, &concierge("task-2"), root).await.unwrap();
-    assert_eq!(started.of(root).map(|by| by.task), Some("task-2".into()));
+    follow_up(&world, &second, root).await.unwrap();
+    assert_eq!(route(&world, root), Some("task-2".into()));
     assert_eq!(message_budget(&world, root), Ok(()));
     world.close();
 }
@@ -345,7 +556,7 @@ async fn a_caller_that_goes_away_after_the_enqueue_still_commits_the_route_and_t
     let root = world.root("fake/hello", None, None).await;
     spend_message_budget(&world, root);
     assert_eq!(message_budget(&world, root), Err(Some(Code::DeniedQuota)));
-    let claim = bridge::claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+    let claim = bridge::claim(&concierge("task-1"), Spelling::Mcp);
     let commands = world.shared.sessions.commands(root).unwrap();
     let (done, answer) = oneshot::channel();
     drop(answer);
@@ -355,29 +566,24 @@ async fn a_caller_that_goes_away_after_the_enqueue_still_commits_the_route_and_t
             how: SendHow::Steer,
             prompt_id: None,
             armed: None,
-            claim: Some(claim),
+            claim,
             done,
         })
         .await;
     assert!(enqueued.is_ok());
 
     world
-        .until("the actor accepted the message", |shared| {
+        .until("the actor delivered the message", |shared| {
             shared.control.bridge.started.of(root).is_some()
         })
         .await;
 
-    assert_eq!(
-        world
-            .shared
-            .control
-            .bridge
-            .started
-            .of(root)
-            .map(|by| by.task),
-        Some("task-1".into())
-    );
-    assert_eq!(message_budget(&world, root), Ok(()));
+    assert_eq!(route(&world, root), Some("task-1".into()));
+    world
+        .until("the budget started over", |_| {
+            message_budget(&world, root).is_ok()
+        })
+        .await;
     world.close();
 }
 
@@ -385,23 +591,17 @@ async fn a_caller_that_goes_away_after_the_enqueue_still_commits_the_route_and_t
 async fn a_caller_that_goes_away_before_the_enqueue_records_nothing() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
-    let claim = bridge::claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+    let origin = concierge("task-1");
     {
-        let mut send = pin!(sessions::send_claiming(
-            &world.shared,
-            root,
-            Message::text("Go on."),
-            SendHow::Steer,
-            claim
-        ));
         let held = world.shared.sessions.reopening(root).await;
+        let mut send = pin!(follow_up(&world, &origin, root));
         let cx = &mut Context::from_waker(Waker::noop());
         assert!(send.as_mut().poll(cx).is_pending());
         drop(held);
     }
-    sleep(std::time::Duration::from_millis(100)).await;
+    sleep(Duration::from_millis(100)).await;
 
-    assert_eq!(world.shared.control.bridge.started.of(root), None);
+    assert_eq!(route(&world, root), None);
     world.close();
 }
 
@@ -414,40 +614,53 @@ async fn a_live_review_a_session_owns_keeps_its_route_and_hears_no_brief_from_a_
         .await
         .unwrap();
     let review = id(&opened["agentSessionId"]);
-    let started = &world.shared.control.bridge.started;
 
     follow_up(&world, &concierge("task-1"), review)
         .await
         .unwrap();
 
-    assert_eq!(started.of(review), None);
-    assert_eq!(started.of(owner), None);
-    let held = prompts_after(&world, review, 1).await;
+    assert_eq!(route(&world, review), None);
+    assert_eq!(route(&world, owner), None);
+    let waited = timeout(PATIENCE, async {
+        loop {
+            let held = prompts(&world, review).await;
+            if held.iter().any(|text| text.contains("Go on.")) {
+                return held;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let held = waited.await.expect("the follow-up arrives");
     assert_eq!(last_briefed(&held), None, "{held:?}");
-    assert!(held.iter().any(|text| text.contains("Go on.")), "{held:?}");
     world.close();
+}
+
+/// Every Session the fixture's Workspace records.
+fn sessions_of(world: &World) -> Vec<SessionId> {
+    world.shared.state.records().workspaces[&world.workspace]
+        .workspace
+        .sessions
+        .keys()
+        .copied()
+        .collect()
 }
 
 /// The Session of the fixture's Workspace that is not among `known`, if one
 /// is recorded.
 fn session_beyond(world: &World, known: &[SessionId]) -> Option<SessionId> {
-    let records = world.shared.state.records();
-    let sessions = &records.workspaces[&world.workspace].workspace.sessions;
-    sessions
-        .keys()
+    sessions_of(world)
+        .into_iter()
         .find(|session| !known.contains(session))
-        .copied()
 }
 
 #[tokio::test]
 async fn a_task_that_starts_a_root_is_recorded_before_another_tasks_follow_up_can_commit() {
-    let world = world().await;
-    let known: Vec<SessionId> = world.shared.state.records().workspaces[&world.workspace]
-        .workspace
-        .sessions
-        .keys()
-        .copied()
-        .collect();
+    let slow = FakeConfig {
+        start_delay: Some(Duration::from_secs(1)),
+        ..fake()
+    };
+    let world = world_with_fake(slow).await;
+    let known = sessions_of(&world);
     let args = json!({
         "prompt": "Work on it.",
         "model": "fake/hello",
@@ -466,6 +679,7 @@ async fn a_task_that_starts_a_root_is_recorded_before_another_tasks_follow_up_ca
         })
         .await
         .unwrap();
+        assert_eq!(route(&world, new), Some("task-1".into()), "while it starts");
         let reply = follow_up(&world, &concierge("task-2"), new).await;
         (new, reply)
     };
@@ -474,13 +688,7 @@ async fn a_task_that_starts_a_root_is_recorded_before_another_tasks_follow_up_ca
 
     assert!(opened.is_ok() && reply.is_ok(), "{opened:?} {reply:?}");
     assert_eq!(
-        world
-            .shared
-            .control
-            .bridge
-            .started
-            .of(new)
-            .map(|by| by.task),
+        route(&world, new),
         Some("task-2".into()),
         "the later follow-up is the reply target, not the starter"
     );
