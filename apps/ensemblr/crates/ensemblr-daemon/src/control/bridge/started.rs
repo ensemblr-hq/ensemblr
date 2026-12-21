@@ -1,10 +1,11 @@
 //! Which root Sessions a Concierge Task started or last steered (phase 13's
 //! linked Projects; ADR 0253): a root `start_conversation` opened from a
 //! Concierge Task token remembers that Task and is told so in its brief, and
-//! a `send_follow_up` from a Concierge Task token makes that Task the
-//! reply target of the target's tree, telling the root so when the Task
-//! changes. Every `message_concierge` from the tree names the Task, so
-//! Concierge hands the message to it.
+//! a `send_follow_up` from a Concierge Task token to a root makes that Task
+//! the reply target of the root's tree once the root's Session actor accepts
+//! the message, which tells the root so when the Task changes. Every
+//! `message_concierge` from the tree names the Task, so Concierge hands the
+//! message to it.
 //!
 //! shortcut: kept in memory for the daemon's run, so after an Ensemblr
 //! restart the tree's messages carry no Task until the next follow-up
@@ -14,10 +15,13 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Origin, OriginKind, Tree};
 use ensemblr_core::SessionId;
+use ensemblr_core::message::Message;
 use ensemblr_policy::Spelling;
 
+use crate::control::ledger;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -30,17 +34,11 @@ pub(crate) struct StartedBy {
     pub(crate) title: String,
 }
 
-/// The roots Concierge Tasks started or last steered in this daemon run, and
-/// the lock that makes deciding, recording and sending one steer a single
-/// step.
+/// The roots Concierge Tasks started or last steered in this daemon run.
 #[derive(Debug, Default)]
 pub(crate) struct Started {
     /// The recorded Task of each root.
     roots: Mutex<HashMap<SessionId, StartedBy>>,
-    /// Held by a Concierge follow-up from its decision to the send it makes,
-    /// and by a Concierge review from its adoption check to its record, so two
-    /// Tasks never decide on the same record. Never held across a turn wait.
-    steering: tokio::sync::Mutex<()>,
 }
 
 impl Started {
@@ -57,25 +55,6 @@ impl Started {
         lock(&self.roots).get(&root).cloned()
     }
 
-    /// Puts `previous` back for `root` after a send that failed, but only
-    /// while `claimed` is still the recorded Task: another record since is
-    /// left alone.
-    pub(crate) fn restore(
-        &self,
-        root: SessionId,
-        claimed: &StartedBy,
-        previous: Option<StartedBy>,
-    ) {
-        let mut roots = lock(&self.roots);
-        if roots.get(&root) != Some(claimed) {
-            return;
-        }
-        match previous {
-            Some(previous) => roots.insert(root, previous),
-            None => roots.remove(&root),
-        };
-    }
-
     /// Adopts `root` for `by` in one step: it records `by` when no Task is
     /// recorded, keeps the record when it is `by`'s and refuses another
     /// Task's.
@@ -89,23 +68,6 @@ impl Started {
         }
         roots.insert(root, by.clone());
         true
-    }
-}
-
-/// Takes the steering lock for a Concierge `origin`, so deciding, recording
-/// and sending of one steer, or one review's adoption, can't interleave with
-/// another Task's.
-///
-/// # Returns
-/// The guard for a Concierge Task; `None` for any other caller, which never
-/// records a Task.
-pub(crate) async fn hold<'a>(
-    started: &'a Started,
-    origin: &Origin,
-) -> Option<tokio::sync::MutexGuard<'a, ()>> {
-    match origin.kind {
-        OriginKind::Concierge { .. } => Some(started.steering.lock().await),
-        _ => None,
     }
 }
 
@@ -147,61 +109,105 @@ pub(crate) fn steering_brief(title: &str, spelling: Spelling) -> String {
     )
 }
 
-/// What a follow-up from a Concierge Task to a tree's root does to the tree.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Steer {
-    /// The Task to record as the root's reply target once the message is
-    /// accepted.
+/// What a follow-up from a Concierge Task to a root it steers asks of the
+/// root's Session actor: when the actor accepts the message it records `by`
+/// as the root's reply target and starts the root's `message_concierge`
+/// budget over, and when `by` differs from the recorded Task it puts `brief`
+/// before the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Claim {
+    /// The Task to record as the root's reply target.
     pub(crate) by: StartedBy,
-    /// The steering brief to prefix, when the Task differs from the one
-    /// recorded for the root.
-    pub(crate) brief: Option<String>,
+    /// The steering brief to prefix, as the root's Harness spells its tools.
+    pub(crate) brief: String,
 }
 
-/// What `origin`'s follow-up to a tree rooted at `root` records and says.
+/// What `origin`'s follow-up to a root it may steer asks of the root's
+/// actor.
 ///
 /// # Arguments
-/// `started` is the map to read; `origin` is the caller; `root` is the
-/// target's tree root; `spelling` is the root's Harness spelling.
+/// `origin` is the caller; `spelling` is the root's Harness spelling.
 ///
 /// # Returns
-/// `None` for any caller that is no Concierge Task; else the Task to record
-/// and, when it differs from the recorded one, the steering brief.
-pub(crate) fn steer(
-    started: &Started,
-    origin: &Origin,
-    root: SessionId,
-    spelling: Spelling,
-) -> Option<Steer> {
+/// `None` for any caller that is no Concierge Task; else its claim.
+pub(crate) fn claim(origin: &Origin, spelling: Spelling) -> Option<Claim> {
     let OriginKind::Concierge { task, title, .. } = &origin.kind else {
         return None;
     };
-    let changed = started.of(root).is_none_or(|known| known.task != *task);
-    Some(Steer {
+    Some(Claim {
         by: StartedBy {
             task: task.clone(),
             title: title.clone(),
         },
-        brief: changed.then(|| steering_brief(title, spelling)),
+        brief: steering_brief(title, spelling),
     })
+}
+
+impl Claim {
+    /// `message` as the root's Session actor sends it for this claim: the
+    /// steering brief first when the Task recorded for the root is not the
+    /// claim's.
+    ///
+    /// # Arguments
+    /// `recorded` is the Task recorded for the root now; `message` is what
+    /// the Task wrote.
+    ///
+    /// # Returns
+    /// `message` as it is, or with the brief and a blank line before its
+    /// text, every token's range moved past them.
+    pub(crate) fn briefed(&self, recorded: Option<&StartedBy>, message: Message) -> Message {
+        if recorded.is_some_and(|known| known.task == self.by.task) {
+            return message;
+        }
+        let prefix = format!("{}\n\n", self.brief);
+        let shift = u32::try_from(prefix.len()).unwrap_or(u32::MAX);
+        Message {
+            text: format!("{prefix}{}", message.text),
+            tokens: message
+                .tokens
+                .into_iter()
+                .map(|mut token| {
+                    token.range = token.range.start.saturating_add(shift)
+                        ..token.range.end.saturating_add(shift);
+                    token
+                })
+                .collect(),
+            tray: message.tray,
+        }
+    }
+}
+
+/// Makes the Task of `claim` the reply target of `root`'s tree and starts
+/// `root`'s `message_concierge` budget over: its actor accepted the
+/// follow-up.
+///
+/// # Arguments
+/// `shared` holds the map and the ledger; `root` is the Session the actor
+/// runs; `claim` is the follow-up's claim.
+pub(crate) fn commit(shared: &Shared, root: SessionId, claim: Claim) {
+    shared.control.bridge.started.record(root, claim.by);
+    ledger::reset_lifetime(shared, Spend::ConciergeMessage, &root.to_string());
 }
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_control::{LeaseId, OriginKind};
+    use ensemblr_control::{LeaseId, Origin, OriginKind};
     use ensemblr_core::HarnessId;
+    use ensemblr_core::attachment::{Attachment, AttachmentKind};
     use ensemblr_core::control::{Lineage, SpawnKind};
+    use ensemblr_core::message::{Message, Token};
     use ensemblr_policy::Spelling;
 
-    use super::{Started, StartedBy, brief, steer, steering_brief};
-    use ensemblr_control::Origin;
+    use super::{Started, StartedBy, brief, claim, steering_brief};
 
+    /// A Session id ending in `n`.
     fn id(n: u8) -> ensemblr_core::SessionId {
         format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
             .parse()
             .unwrap()
     }
 
+    /// A Session's origin.
     fn origin(session: ensemblr_core::SessionId, lineage: Lineage) -> Origin {
         Origin {
             kind: OriginKind::Session {
@@ -213,35 +219,6 @@ mod tests {
             has_chat_tab: true,
             spelling: Spelling::Mcp,
         }
-    }
-
-    #[test]
-    fn a_tree_a_concierge_task_started_names_that_task() {
-        let started = Started::default();
-        let by = StartedBy {
-            task: "task-1".to_owned(),
-            title: "Plan".to_owned(),
-        };
-        started.record(id(1), by.clone());
-        let child = Lineage::spawned(id(1), Some(&Lineage::ROOT), true, SpawnKind::Child);
-        for member in [origin(id(1), Lineage::ROOT), origin(id(2), child)] {
-            let ensemblr_control::Tree::Session(root) = member.tree() else {
-                panic!("a Session's tree");
-            };
-            assert_eq!(started.of(root), Some(by.clone()));
-        }
-        assert_eq!(started.of(id(3)), None, "a tree no Task started");
-    }
-
-    #[test]
-    fn the_brief_names_message_concierge_as_the_harness_holds_it() {
-        let mcp = brief("Plan", Spelling::Mcp);
-        assert!(mcp.contains("\"Plan\""), "{mcp}");
-        assert!(
-            mcp.contains("`mcp__ensemblr__ensemblr_message_concierge`"),
-            "{mcp}"
-        );
-        assert!(brief("Plan", Spelling::Bare).contains("`ensemblr_message_concierge`"));
     }
 
     /// A Concierge Task token's origin for `task`.
@@ -260,64 +237,6 @@ mod tests {
         }
     }
 
-    /// Plays one accepted follow-up from `origin` to `root`: what the
-    /// daemon does around the send.
-    fn follow_up(
-        started: &Started,
-        origin: &Origin,
-        root: ensemblr_core::SessionId,
-    ) -> Option<String> {
-        let steer = steer(started, origin, root, Spelling::Mcp)?;
-        started.record(root, steer.by);
-        steer.brief
-    }
-
-    #[test]
-    fn a_concierge_follow_up_makes_its_task_the_reply_target_of_the_whole_tree() {
-        let started = Started::default();
-        let brief = follow_up(&started, &concierge("task-1"), id(1));
-        assert!(brief.is_some_and(|text| text.contains("\"Title task-1\"")));
-        let child = Lineage::spawned(id(1), Some(&Lineage::ROOT), true, SpawnKind::Child);
-        for member in [origin(id(1), Lineage::ROOT), origin(id(2), child)] {
-            let ensemblr_control::Tree::Session(root) = member.tree() else {
-                panic!("a Session's tree");
-            };
-            assert_eq!(
-                started.of(root).map(|by| by.task),
-                Some("task-1".to_owned())
-            );
-        }
-    }
-
-    #[test]
-    fn a_second_task_replaces_the_first_and_the_same_task_is_briefed_once() {
-        let started = Started::default();
-        assert!(follow_up(&started, &concierge("task-1"), id(1)).is_some());
-        assert!(follow_up(&started, &concierge("task-1"), id(1)).is_none());
-        assert!(follow_up(&started, &concierge("task-2"), id(1)).is_some());
-        assert_eq!(
-            started.of(id(1)).map(|by| by.task),
-            Some("task-2".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_session_follow_up_records_nothing() {
-        let started = Started::default();
-        assert_eq!(
-            follow_up(&started, &origin(id(2), Lineage::ROOT), id(1)),
-            None
-        );
-        assert_eq!(started.of(id(1)), None);
-    }
-
-    #[test]
-    fn the_steering_brief_names_the_task_and_the_tool() {
-        let text = steering_brief("Plan", Spelling::Bare);
-        assert!(text.contains("\"Plan\" is steering you now"), "{text}");
-        assert!(text.contains("`ensemblr_message_concierge`"), "{text}");
-    }
-
     /// A `StartedBy` for `task`.
     fn by(task: &str) -> StartedBy {
         StartedBy {
@@ -327,27 +246,88 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_send_restores_the_previous_task_only_while_the_claim_is_still_recorded() {
+    fn a_tree_a_concierge_task_started_names_that_task() {
         let started = Started::default();
-        let previous = started.record(id(1), by("task-1"));
-        assert_eq!(previous, None);
-        let before = started.record(id(1), by("task-2"));
-        started.restore(id(1), &by("task-2"), before);
-        assert_eq!(started.of(id(1)), Some(by("task-1")));
+        started.record(id(1), by("task-1"));
+        let child = Lineage::spawned(id(1), Some(&Lineage::ROOT), true, SpawnKind::Child);
+        for member in [origin(id(1), Lineage::ROOT), origin(id(2), child)] {
+            let ensemblr_control::Tree::Session(root) = member.tree() else {
+                panic!("a Session's tree");
+            };
+            assert_eq!(started.of(root), Some(by("task-1")));
+        }
+        assert_eq!(started.of(id(3)), None, "a tree no Task started");
+    }
 
-        let before = started.record(id(1), by("task-2"));
-        started.record(id(1), by("task-3"));
-        started.restore(id(1), &by("task-2"), before);
-        assert_eq!(
-            started.of(id(1)),
-            Some(by("task-3")),
-            "another record stays"
+    #[test]
+    fn the_brief_names_message_concierge_as_the_harness_holds_it() {
+        let mcp = brief("Plan", Spelling::Mcp);
+        assert!(mcp.contains("\"Plan\""), "{mcp}");
+        assert!(
+            mcp.contains("`mcp__ensemblr__ensemblr_message_concierge`"),
+            "{mcp}"
         );
+        assert!(brief("Plan", Spelling::Bare).contains("`ensemblr_message_concierge`"));
+    }
 
-        let started = Started::default();
-        let before = started.record(id(2), by("task-1"));
-        started.restore(id(2), &by("task-1"), before);
-        assert_eq!(started.of(id(2)), None, "nothing was recorded before");
+    #[test]
+    fn the_steering_brief_names_the_task_and_the_tool() {
+        let text = steering_brief("Plan", Spelling::Bare);
+        assert!(text.contains("\"Plan\" is steering you now"), "{text}");
+        assert!(text.contains("`ensemblr_message_concierge`"), "{text}");
+    }
+
+    #[test]
+    fn only_a_concierge_task_claims() {
+        assert_eq!(claim(&origin(id(2), Lineage::ROOT), Spelling::Mcp), None);
+        let claimed = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+        assert_eq!(claimed.by, by("task-1"));
+        assert!(claimed.brief.contains("\"Title task-1\""));
+    }
+
+    #[test]
+    fn a_claim_briefs_the_message_unless_its_task_is_the_recorded_one() {
+        let claimed = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+        let message = Message::text("Go on.");
+
+        let none = claimed.briefed(None, message.clone());
+        assert_eq!(none.text, format!("{}\n\nGo on.", claimed.brief));
+        let other = claimed.briefed(Some(&by("task-2")), message.clone());
+        assert_eq!(other.text, none.text);
+        assert_eq!(
+            claimed.briefed(Some(&by("task-1")), message.clone()),
+            message
+        );
+    }
+
+    #[test]
+    fn a_brief_moves_the_tokens_of_the_message_with_the_text() {
+        let claimed = claim(&concierge("task-1"), Spelling::Mcp).unwrap();
+        let attachment = Attachment {
+            kind: AttachmentKind::File,
+            name: "a.txt".to_owned(),
+            path: "a.txt".into(),
+            bytes: 1,
+            preview: None,
+        };
+        let message = Message {
+            text: "See a.txt".to_owned(),
+            tokens: vec![Token {
+                range: 4..9,
+                attachment,
+            }],
+            tray: Vec::new(),
+        };
+
+        let briefed = claimed.briefed(None, message);
+
+        assert!(briefed.check().is_ok(), "{briefed:?}");
+        assert!(briefed.text.ends_with("See a.txt"));
+        let range = &briefed.tokens[0].range;
+        assert_eq!(
+            &briefed.text[range.start as usize..range.end as usize],
+            "a.txt"
+        );
     }
 
     #[test]

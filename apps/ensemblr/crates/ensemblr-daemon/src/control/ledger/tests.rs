@@ -317,3 +317,43 @@ async fn a_reset_ignores_the_rows_before_it_even_when_they_are_recent() {
     );
     shared.close();
 }
+
+#[tokio::test]
+async fn a_late_refund_cannot_erase_a_reset_marker_that_took_its_row_id() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let limits = ControlConfig {
+        concierge_messages_per_session: 1,
+        ..capped()
+    };
+    let queue = ask(Spend::Queue, "root");
+    let first = code(&shared, queue, T0).unwrap();
+    let second = code(&shared, queue, T0 + 1).unwrap();
+    let messages = ask(Spend::ConciergeMessage, "session");
+    let later = T0 + 2 * WINDOW_MS;
+    settle(&shared, reserve(&shared, messages, &limits, later).unwrap());
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", later + 1);
+
+    settle(&shared, first);
+    refund(&shared, second);
+
+    let capped = ControlConfig {
+        concierge_messages_per_session: 3,
+        ..capped()
+    };
+    let rows = |at: i64| reserve(&shared, messages, &capped, at).map_err(|envelope| envelope.code);
+    settle(
+        &shared,
+        rows(later + 2).expect("the reset kept the budget open"),
+    );
+    settle(
+        &shared,
+        rows(later + 3).expect("the second row of the minute"),
+    );
+    assert_eq!(
+        rows(later + 4).err(),
+        Some(Code::DeniedRate),
+        "the minute's rows survive the reset: the message, then two more"
+    );
+    shared.close();
+}

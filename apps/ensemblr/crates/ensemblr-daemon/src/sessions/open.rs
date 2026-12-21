@@ -30,6 +30,7 @@ use super::actor::{self, Command, Spawn, continue_at::Armed};
 use super::harness::{HarnessBackend, HarnessSession};
 use super::launch::{self, Launch};
 use super::naming;
+use crate::control::bridge::{Claim, StartedBy};
 use crate::control::launch::Caller;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
@@ -71,6 +72,9 @@ pub(crate) struct Opened {
     /// Its Harness starts now; else it starts with its first message, as
     /// a recorded Session's does (`spawn_chat_tab`'s empty tab).
     pub(crate) start: bool,
+    /// The Concierge Task that starts it, recorded as its tree's reply
+    /// target before its tab is visible to anyone.
+    pub(crate) started_by: Option<StartedBy>,
 }
 
 /// `StartSession`: opens a Session the user asked for, a root, →
@@ -110,6 +114,7 @@ pub(super) async fn start_on(
         prompt,
         prompt_id,
         start: true,
+        started_by: None,
     };
     let feed = open(shared, opened).await?;
     Ok(Response::SessionStarted {
@@ -225,6 +230,8 @@ pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
 
 /// Records a Session [`open`] opens, and its name if it has one, and puts
 /// its feed in the hub: `Starting` when its Harness starts now, else idle.
+/// The Concierge Task that starts it is recorded in `Started` first, so no
+/// one who finds its tab can steer it before its starter is known.
 fn record_opened(
     shared: &Shared,
     opened: &Opened,
@@ -243,6 +250,9 @@ fn record_opened(
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
+    if let Some(by) = &opened.started_by {
+        shared.control.bridge.started.record(id, by.clone());
+    }
     let rank = super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
         let named = WorkspaceEvent::SessionRenamed {
@@ -316,7 +326,7 @@ async fn begin(
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
-        let how = Delivery::Prompt(SendHow::Auto, prompt_id);
+        let how = Delivery::Prompt(SendHow::Auto, prompt_id, None);
         deliver(
             shared,
             (workspace, id),
@@ -381,7 +391,7 @@ pub(crate) async fn send(
         shared,
         session,
         message,
-        Delivery::Prompt(how.0, how.1),
+        Delivery::Prompt(how.0, how.1, None),
         None,
     )
     .await
@@ -398,9 +408,9 @@ pub(super) async fn send_queued(
 }
 
 /// Which actor command uses the message's routing and validation.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Delivery {
-    Prompt(SendHow, Option<PromptId>),
+    Prompt(SendHow, Option<PromptId>, Option<Claim>),
     Queued(PromptId),
 }
 
@@ -416,7 +426,7 @@ pub(super) async fn send_reset(
         shared,
         session,
         message,
-        Delivery::Prompt(SendHow::Auto, None),
+        Delivery::Prompt(SendHow::Auto, None, None),
         Some(armed),
     )
     .await
@@ -505,6 +515,28 @@ pub(crate) async fn send_agent(
     send(shared, session, message, (how, None)).await
 }
 
+/// [`send_agent`] for a Concierge Task's follow-up to a root it steers:
+/// `claim` is committed by the root's Session actor when it accepts the
+/// message, so a caller that goes away after the enqueue changes nothing
+/// and one that goes away before it records nothing.
+pub(crate) async fn send_claiming(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    how: SendHow,
+    claim: Claim,
+) -> Result<Response, Failure> {
+    check_agent_message(&message)?;
+    send_message(
+        shared,
+        session,
+        message,
+        Delivery::Prompt(how, None, Some(claim)),
+        None,
+    )
+    .await
+}
+
 /// Refuses a message whose tokens don't fit its text, before anything
 /// starts: the prompt is composed by cutting the text at them.
 pub(super) fn checked(message: &Message) -> Result<(), Failure> {
@@ -529,12 +561,13 @@ async fn deliver(
 ) -> Result<Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
     let gone = Failure::SessionNotRunning { session };
-    let send = |message, done| match delivery {
-        Delivery::Prompt(how, prompt_id) => Command::Send {
+    let send = |message, done| match delivery.clone() {
+        Delivery::Prompt(how, prompt_id, claim) => Command::Send {
             message,
             how,
             prompt_id,
             armed,
+            claim,
             done,
         },
         Delivery::Queued(prompt_id) => Command::SendQueued { prompt_id, done },

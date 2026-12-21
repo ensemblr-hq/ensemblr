@@ -26,6 +26,7 @@ use super::approvals::Gate;
 use super::harness::HarnessSession;
 use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
+use crate::control::bridge::Claim;
 use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
 use crate::metrics::add;
@@ -63,6 +64,9 @@ pub(crate) enum Command {
         /// The id its client picked, for its `UserPrompt` (r12).
         prompt_id: Option<PromptId>,
         armed: Option<continue_at::Armed>,
+        /// A Concierge Task's follow-up to this root: committed when the
+        /// message is accepted, and never when it is refused.
+        claim: Option<Claim>,
         done: Reply<Disposition>,
     },
     /// Delivers a stored follow-up without removing it before admission.
@@ -369,9 +373,10 @@ impl Actor {
                 how,
                 prompt_id,
                 armed,
+                claim,
                 done,
             } => {
-                self.send_command(message, how, prompt_id, armed, done)
+                self.send_command(message, (how, prompt_id), (armed, claim), done)
                     .await;
             }
             Command::SendQueued { prompt_id, done } => {
@@ -468,13 +473,14 @@ impl Actor {
     }
 
     /// Handles a prompt command and replies to its sender, deferring a goal
-    /// clear with its prompt id while a turn is active.
+    /// clear with its prompt id while a turn is active. A `claim` briefs the
+    /// message when the root's recorded Task differs, and is committed when
+    /// the message is accepted, whether or not its sender still waits.
     async fn send_command(
         &mut self,
         message: Message,
-        how: SendHow,
-        prompt_id: Option<PromptId>,
-        armed: Option<continue_at::Armed>,
+        (how, prompt_id): (SendHow, Option<PromptId>),
+        (armed, claim): (Option<continue_at::Armed>, Option<Claim>),
         done: Reply<Disposition>,
     ) {
         if self.gate.closing {
@@ -497,8 +503,32 @@ impl Actor {
             self.defer_clear(activity::ClearReply::Prompt(prompt_id, done, admitted))
                 .await;
         } else {
-            let _gone = done.send(self.message(message, how, prompt_id, None).await);
+            let result = self.claimed_message(message, how, prompt_id, claim).await;
+            let _gone = done.send(result);
         }
+    }
+
+    /// Sends `message` as [`Actor::message`] does, for a Concierge Task's
+    /// `claim` when there is one: the steering brief goes first when the
+    /// Task recorded for this Session differs, and an accepted message
+    /// records the Task and starts the Session's `message_concierge` budget
+    /// over. A refused one changes nothing.
+    async fn claimed_message(
+        &mut self,
+        message: Message,
+        how: SendHow,
+        prompt_id: Option<PromptId>,
+        claim: Option<Claim>,
+    ) -> Result<Disposition, Failure> {
+        let Some(claim) = claim else {
+            return self.message(message, how, prompt_id, None).await;
+        };
+        let shared = Arc::clone(&self.out.shared);
+        let recorded = shared.control.bridge.started.of(self.out.id);
+        let briefed = claim.briefed(recorded.as_ref(), message);
+        let accepted = self.message(briefed, how, prompt_id, None).await?;
+        crate::control::bridge::commit(&shared, self.out.id, claim);
+        Ok(accepted)
     }
 }
 

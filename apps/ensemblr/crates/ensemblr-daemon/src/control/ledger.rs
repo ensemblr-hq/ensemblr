@@ -66,7 +66,9 @@ pub(crate) struct Ask<'a> {
 }
 
 /// Reserves one of `ask`'s budget at `now` (milliseconds since the epoch),
-/// counted and written under the ledger's lock.
+/// counted and written under the ledger's lock. What the services hold is
+/// observed before the store's lock is taken, because the services take
+/// locks of their own.
 ///
 /// # Errors
 ///
@@ -80,7 +82,6 @@ pub(crate) fn reserve(
 ) -> Result<Reservation, Envelope> {
     let ledger = &shared.control.policy.ledger;
     let mut held = lock(&ledger.held);
-    // Before the store's lock: the services take locks of their own.
     let observed = (ask.observed)();
     let mut store = shared.state.store();
     let (lifetime, last_minute) = store
@@ -123,12 +124,18 @@ pub(crate) fn settle(shared: &Shared, reservation: Reservation) {
     release(shared, spend, key);
 }
 
-/// The call that reserved `reservation` created nothing: its row goes.
+/// The call that reserved `reservation` created nothing: its row goes. The
+/// row is matched by its kind and key as well as its id, because a row id can
+/// be reused once the rows below it are pruned or reset, and a refund must
+/// never delete a reset marker or another call's spend that took the id.
 pub(crate) fn refund(shared: &Shared, reservation: Reservation) {
     let Reservation { spend, key, row } = reservation;
     let deleted = shared.state.store().local(|sql| {
-        sql.execute("DELETE FROM control_ledger WHERE id = ?1", params![row])
-            .map_err(StoreError::from)?;
+        sql.execute(
+            "DELETE FROM control_ledger WHERE id = ?1 AND kind = ?2 AND key = ?3",
+            params![row, spend.kind(), key],
+        )
+        .map_err(StoreError::from)?;
         Ok(())
     });
     if let Err(error) = deleted {

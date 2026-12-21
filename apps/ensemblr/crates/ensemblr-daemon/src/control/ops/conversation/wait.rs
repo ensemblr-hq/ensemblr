@@ -15,7 +15,6 @@ use ensemblr_control::args::conversation::{
     NotifyOrchestrator, Reports, SendFollowUp, WaitForAgents, WaitMode,
 };
 use ensemblr_control::fit::{self, BRIEF_REPORT_CHARS, MAX_AGENT_PAYLOAD_CHARS};
-use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Origin, OriginKind, Reply};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
@@ -28,7 +27,7 @@ use tokio::time::{Instant, sleep_until};
 use super::read::{self, status_word, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
-use crate::control::{bridge, ledger};
+use crate::control::bridge;
 use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
@@ -371,7 +370,10 @@ fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
 /// the sender's resumes, and its closed tab opens again first
 /// (`reopened: true`). A Harness that can't take a Steer now queues it
 /// (`delivered: "queued"`). With `wait`, the report is of the turn that
-/// took it.
+/// took it. A follow-up from a Concierge Task to a root carries a claim the
+/// root's Session actor commits when it accepts the message: the Task
+/// becomes the reply target of the root's tree and its `message_concierge`
+/// budget starts over. Any other follow-up is a plain message.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
@@ -405,40 +407,17 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         )));
     }
     let running = shared.control.conversations.started(target);
-    let root = record.lineage.tree_root(target);
-    let started = &shared.control.bridge.started;
-    let steering = bridge::hold(started, origin).await;
-    let steer = bridge::steer(
-        started,
-        origin,
-        root,
-        ensemblr_policy::Spelling::of(record.harness),
-    );
-    let concierge = steer.is_some();
-    let claimed = steer
-        .filter(|_| target == root)
-        .map(|steer| (started.record(root, steer.by.clone()), steer));
-    let brief = claimed
-        .as_ref()
-        .and_then(|(_, steer)| steer.brief.as_deref());
-    let prompt = match brief {
-        Some(brief) => format!("{brief}\n\n{}", args.prompt),
-        None => args.prompt,
+    let claim = if is_concierge_root(origin, &record) {
+        bridge::claim(origin, ensemblr_policy::Spelling::of(record.harness))
+    } else {
+        None
     };
-    let sent =
-        match sessions::send_agent(shared, target, Message::text(prompt), SendHow::Steer).await {
-            Ok(sent) => sent,
-            Err(failure) => {
-                if let Some((previous, steer)) = claimed {
-                    started.restore(root, &steer.by, previous);
-                }
-                return Err(failed(origin, &failure));
-            }
-        };
-    drop(steering);
-    if concierge {
-        ledger::reset_lifetime(shared, Spend::ConciergeMessage, &target.to_string());
+    let prompt = Message::text(args.prompt);
+    let sent = match claim {
+        Some(claim) => sessions::send_claiming(shared, target, prompt, SendHow::Steer, claim).await,
+        None => sessions::send_agent(shared, target, prompt, SendHow::Steer).await,
     }
+    .map_err(|failure| failed(origin, &failure))?;
     let (delivered, turn) = match sent {
         Response::Sent {
             disposition: Disposition::Steer,

@@ -303,6 +303,7 @@ impl Actor {
 
 #[cfg(test)]
 mod tests {
+    use concierge_event::{Author, Event, TaskActivity};
     use concierge_protocol::{Failure, FailureKind};
     use tokio::sync::mpsc::UnboundedReceiver;
     use tokio::sync::oneshot;
@@ -345,14 +346,15 @@ mod tests {
         released
     }
 
-    /// Everything the Task's history holds, as text, newest first.
+    /// The text of every message the Task's history holds as the user's,
+    /// oldest first: what was delivered, never a notice about a failure.
     ///
     /// # Arguments
     /// `actor` is the Task's actor.
     ///
     /// # Returns
-    /// One debug line per recorded event.
-    fn history_text(actor: &Actor) -> String {
+    /// The texts of its `TaskActivity::Message` events with `Author::User`.
+    fn user_messages(actor: &Actor) -> Vec<String> {
         let task = actor.task.id();
         let page = actor
             .shared
@@ -361,9 +363,16 @@ mod tests {
             .unwrap();
         page.entries
             .iter()
-            .map(|recorded| format!("{:?}", recorded.event))
-            .collect::<Vec<_>>()
-            .join("\n")
+            .rev()
+            .filter_map(|recorded| match &recorded.event {
+                Event::Activity(TaskActivity::Message {
+                    author: Author::User,
+                    text,
+                    ..
+                }) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[tokio::test]
@@ -382,9 +391,7 @@ mod tests {
 
         assert_eq!(released, 2);
         assert!(actor.held_bridge.is_empty());
-        let history = history_text(&actor);
-        assert!(history.contains("first reply"), "{history}");
-        assert!(history.contains("second reply"), "{history}");
+        assert_eq!(user_messages(&actor), ["first reply", "second reply"]);
     }
 
     #[tokio::test]

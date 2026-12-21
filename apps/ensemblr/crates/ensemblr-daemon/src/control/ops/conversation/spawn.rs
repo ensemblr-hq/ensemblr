@@ -58,6 +58,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         prompt: None,
         prompt_id: None,
         start: false,
+        started_by: None,
     };
     let feed = sessions::open(shared, opened)
         .await
@@ -103,7 +104,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             picked: &picked,
             title: title.clone(),
         };
-        into_tab(shared, origin, tab, into, prompt).await?
+        into_tab(shared, origin, tab, into, prompt, started_by.as_ref()).await?
     } else {
         let kind = if peer {
             SpawnKind::Peer
@@ -124,6 +125,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             prompt: Some(Message::text(prompt)),
             prompt_id: None,
             start: true,
+            started_by: started_by.clone(),
         };
         match sessions::open(shared, opened).await {
             Ok(feed) => feed.id(),
@@ -135,9 +137,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     };
     if let Some(title) = &title {
         super::named(shared, session, title);
-    }
-    if let Some(by) = started_by {
-        shared.control.bridge.started.record(session, by);
     }
     let mut answer = json!({
         "chatTabId": scope::id(session),
@@ -295,7 +294,6 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     }
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
-    let steering = bridge::hold(&shared.control.bridge.started, origin).await;
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
         if let Some(by) = &started_by
             && !shared.control.bridge.started.adopt(existing, by)
@@ -322,16 +320,13 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         prompt: None,
         prompt_id: None,
         start: true,
+        started_by,
     };
     let feed = sessions::open(shared, opened)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
     super::named(shared, review, &name);
-    if let Some(by) = started_by {
-        shared.control.bridge.started.record(review, by);
-    }
-    drop(steering);
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
@@ -695,13 +690,16 @@ struct Tab<'a> {
 }
 
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model and level asked for, named as asked.
+/// `spawn_chat_tab`: on the model and level asked for, named as asked. A
+/// Concierge Task that starts it is recorded before the message is sent,
+/// unless another Task holds the tab already.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,
     tab: &str,
     into: Tab<'_>,
     prompt: String,
+    started_by: Option<&StartedBy>,
 ) -> Result<SessionId, Envelope> {
     let tab = scope::session_id(tab)?;
     let (workspace, record) = scope::recorded(shared, origin, tab)?;
@@ -737,6 +735,13 @@ async fn into_tab(
         sessions::handle(shared, change)
             .await
             .map_err(|failure| failed(origin, &failure))?;
+    }
+    if let Some(by) = started_by
+        && !shared.control.bridge.started.adopt(tab, by)
+    {
+        return Err(denied(format!(
+            "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
+        )));
     }
     sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto)
         .await

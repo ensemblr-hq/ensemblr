@@ -55,8 +55,8 @@ pub(crate) fn parse_workspace(text: &str) -> Option<WorkspaceId> {
 /// The Workspace a call acts in, as far as the policy goes: the caller's
 /// own, or the one the Concierge or an automation run names. A caller with
 /// no Workspace of its own that names none, as a Concierge `send_follow_up`
-/// does, acts in the Workspace of the Session it targets, so that Workspace's
-/// Permission mode and confirmation apply.
+/// or `close_tab` does, acts in the Workspace of the Session it targets, so
+/// that Workspace's Permission mode and confirmation apply.
 ///
 /// # Arguments
 ///
@@ -79,18 +79,29 @@ pub(super) fn workspace_of(shared: &Shared, origin: &Origin, args: &OpArgs) -> O
         origin
             .workspace
             .is_none()
-            .then(|| follow_up_home(shared, args))
+            .then(|| session_home(shared, args))
             .flatten()
     })
 }
 
-/// The Workspace of the Session a `send_follow_up` targets, if it parses and
-/// is recorded.
-fn follow_up_home(shared: &Shared, args: &OpArgs) -> Option<WorkspaceId> {
-    let OpArgs::Conversation(conversation::Args::SendFollowUp(follow)) = args else {
-        return None;
+/// The Workspace of the Session a `send_follow_up` or `close_tab` targets,
+/// if it parses and is recorded.
+///
+/// # Arguments
+///
+/// `shared` is the daemon's state; `args` are the call's arguments.
+///
+/// # Returns
+///
+/// The target's Workspace; `None` for any other call, an id that doesn't
+/// parse or a Session no Workspace records.
+fn session_home(shared: &Shared, args: &OpArgs) -> Option<WorkspaceId> {
+    let named = match args {
+        OpArgs::Conversation(conversation::Args::SendFollowUp(follow)) => &follow.agent_session_id,
+        OpArgs::Conversation(conversation::Args::CloseTab(close)) => &close.chat_tab_id,
+        _ => return None,
     };
-    let target = follow.agent_session_id.trim().parse().ok()?;
+    let target = named.trim().parse().ok()?;
     super::linked::home(shared, target)
 }
 

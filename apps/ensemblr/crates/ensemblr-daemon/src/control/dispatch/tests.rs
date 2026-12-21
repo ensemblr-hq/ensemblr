@@ -480,3 +480,44 @@ async fn a_concierge_follow_up_is_refused_in_a_read_only_target_workspace() {
         "a read only Workspace asks nobody"
     );
 }
+
+#[tokio::test]
+async fn a_concierge_close_tab_is_refused_in_a_read_only_target_workspace() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ReadOnly);
+    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let origin = concierge_for(&fixture, "task-1");
+
+    let reply = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::CloseTab, json!({"chatTabId": target.to_string()})),
+    )
+    .await;
+
+    assert_eq!(code(&reply), Some(Code::DeniedPermission));
+    assert!(
+        feed::pending(&fixture.shared).is_empty(),
+        "a read only Workspace asks nobody"
+    );
+}
+
+#[tokio::test]
+async fn a_concierge_close_tab_asks_in_the_target_workspace_when_it_requires_approval() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ApprovalRequired);
+    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let origin = concierge_for(&fixture, "task-1");
+
+    let asked = call(
+        &fixture.shared,
+        &origin,
+        Op::CloseTab,
+        json!({"chatTabId": target.to_string()}),
+    );
+    let pending = waiting(&fixture.shared).await;
+
+    assert_eq!(pending.len(), 1, "the Workspace's app is asked");
+    feed::answer(&fixture.shared, pending[0].id, false).unwrap();
+    assert_eq!(code(&asked.await.unwrap()), Some(Code::DeniedPermission));
+}

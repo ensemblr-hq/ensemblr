@@ -18,7 +18,7 @@
 //! - Phase 13: `bridge` (the Concierge Bridge's control file, its token's
 //!   five ops, the mailbox `message_concierge` posts to; ADRs 0124 and 0126).
 
-mod bridge;
+pub(crate) mod bridge;
 mod dispatch;
 mod feed;
 pub(crate) mod launch;

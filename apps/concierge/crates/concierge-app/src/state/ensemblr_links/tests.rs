@@ -2,7 +2,9 @@
 //! the picker offers while Ensemblr runs and while it doesn't, and what a
 //! check sends.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
@@ -382,4 +384,58 @@ fn reading_again_while_ensemblr_isnt_running_asks_nothing(cx: &mut TestAppContex
     model.update(cx, EnsemblrLinksModel::refresh_listed);
 
     assert_eq!(fake.requests("list_ensemblr_projects").len(), 0);
+}
+
+/// A daemon whose Ensemblr runs and whose list of Ensemblr's Projects is
+/// held until the returned channel is sent on; whether that request arrived.
+fn daemon_holding_the_list() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>) {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let arrived = Arc::new(AtomicBool::new(false));
+    let arrival = Arc::clone(&arrived);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": {
+            "connectors": [],
+            "named": [],
+            "ensemblr": {"state": running()},
+        }}}),
+        Some("list_projects") => json!({"ok": {"type": "projects", "projects": [{
+            "id": PROJECT,
+            "name": "Launch",
+            "folders": [],
+            "places": [],
+            "conflicts": [],
+            "ensemblr_projects": [],
+        }]}}),
+        Some("list_ensemblr_projects") => {
+            arrival.store(true, Ordering::SeqCst);
+            let _waited = held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(Duration::from_secs(5));
+            json!({"ok": {"type": "ensemblr_projects", "projects": []}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    (fake, release, arrived)
+}
+
+#[gpui::test]
+fn a_first_read_that_is_abandoned_offers_try_again_instead_of_nothing(cx: &mut TestAppContext) {
+    let (fake, release, arrived) = daemon_holding_the_list();
+    let (_app, model, runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+    assert_eq!(
+        model.read_with(cx, |model, _| model.listing().clone()),
+        Listing::Reading
+    );
+
+    drop(runtime);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert!(
+        model.read_with(cx, |model, _| matches!(model.listing(), Listing::Failed(_))),
+        "a retry is on screen"
+    );
+    let _released = release.send(());
 }

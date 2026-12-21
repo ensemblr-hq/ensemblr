@@ -189,7 +189,7 @@ impl EnsemblrLinksModel {
                     }
                     None => {
                         if this.listing == Listing::Reading {
-                            this.listing = Listing::Unread;
+                            this.listing = Listing::Failed(COULDNT_READ.into());
                         }
                     }
                 }
