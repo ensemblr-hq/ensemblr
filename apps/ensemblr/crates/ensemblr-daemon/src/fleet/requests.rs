@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, check_hostname};
 use ensemblr_protocol::{
     Failure, FleetFailure, FleetItem, FleetRequest, FleetResponse, FleetView, Response,
@@ -56,18 +57,8 @@ async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response,
         FleetRequest::SetHostnames { hostnames } => {
             FleetResponse::View(set_hostnames(shared, hostnames).await?)
         }
-        FleetRequest::Exchange { stamps } => {
-            let me = exchanging(shared).await?;
-            let (items, want) = items::answer(shared, me, stamps)
-                .await
-                .map_err(|error| store_failed(&error))?;
-            #[cfg(test)]
-            shared.fleet.count_values(&items);
-            FleetResponse::Exchanged { items, want }
-        }
-        FleetRequest::Give { items } => {
-            give(shared, None, items).await?;
-            FleetResponse::Given
+        FleetRequest::Exchange { .. } | FleetRequest::Give { .. } => {
+            return Err(Failure::Unsupported);
         }
     };
     Ok(Response::Fleet(answer))
@@ -89,26 +80,24 @@ async fn exchanging(shared: &Shared) -> Result<MachineKey, Failure> {
     Ok(me)
 }
 
-/// Takes `sender`'s `items` into `shared` and ends a complete exchange by raising
-/// what was left unshared. Returns success only when every received item is applied.
-/// A change is passed on to the members.
+/// Takes `sender`'s `items` into `shared` and ends the exchange by raising what
+/// was left unshared, but for what `sender` or this Machine left out.
 ///
 /// # Errors
 ///
-/// As [`exchanging`].
+/// As [`exchanging`], and `NotJoined` once either was removed.
 async fn give(
     shared: &Arc<Shared>,
-    sender: Option<MachineKey>,
+    sender: MachineKey,
     items: Vec<FleetItem>,
+    left_out: Vec<ItemKey>,
 ) -> Result<(), Failure> {
     let me = exchanging(shared).await?;
-    let changed = items::apply_complete(shared, me, sender, items)
+    let taken = items::take_in(shared, me, Some(sender), items)
         .await
-        .map_err(|_| Failure::Internal)?;
-    items::raise(shared, me).await;
-    if changed {
-        super::share_soon(shared);
-    }
+        .map_err(|_| not_joined())?;
+    let left_out = left_out.into_iter().chain(taken.left_out).collect();
+    items::raise(shared, me, &left_out).await;
     Ok(())
 }
 
@@ -439,28 +428,32 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
 
 /// Answers an authenticated `sender`'s item `request` against `shared` without detaching it.
 /// # Errors
-/// Returns a removed-member, keyring or incomplete exchange failure.
+/// Returns a removed-member, keyring or storage failure.
 pub(crate) async fn from_member(
     shared: &Arc<Shared>,
     sender: MachineKey,
     request: FleetRequest,
 ) -> Result<Response, Failure> {
     let response = match request {
-        FleetRequest::Give { items } => {
-            give(shared, Some(sender), items).await?;
+        FleetRequest::Give { items, left_out } => {
+            give(shared, sender, items, left_out).await?;
             FleetResponse::Given
         }
         FleetRequest::Exchange { stamps } => {
             let me = exchanging(shared).await?;
-            let (items, want) = items::answer(shared, me, stamps)
+            let answer = items::answer(shared, me, Some(sender), stamps)
                 .await
-                .map_err(|_| Failure::Internal)?;
-            if !items::admits_sender(shared, Some(sender)) {
-                return Err(not_joined());
-            }
+                .map_err(|reason| {
+                    tracing::warn!(%reason, "couldn't answer a member's exchange");
+                    Failure::Internal
+                })?;
             #[cfg(test)]
-            shared.fleet.count_values(&items);
-            FleetResponse::Exchanged { items, want }
+            shared.fleet.count_values(&answer.items);
+            FleetResponse::Exchanged {
+                items: answer.items,
+                want: answer.want,
+                left_out: answer.left_out,
+            }
         }
         _ => return handle(shared, request).await,
     };

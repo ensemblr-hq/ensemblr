@@ -12,13 +12,13 @@ pub enum RefreshStep {
     ReconnectRequired,
 }
 
-/// How many other members a Machine asked, and how many of them completed
-/// the exchange.
+/// How many other members a Machine asked about one account, and how many of
+/// them can hold no newer pair for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Asked {
     /// The other members of the Fleet.
     pub members: usize,
-    /// Those that completed the exchange.
+    /// Those that completed the exchange with this account in it.
     pub completed: usize,
 }
 
@@ -29,8 +29,8 @@ pub struct Asked {
 ///
 /// ADR 0259 names a stricter variant for the case where Linear turns out to
 /// end the whole authorization when an old refresh token is used again:
-/// `Wait` instead of `Refresh` until every other member has completed the
-/// exchange. This function is the one place to change.
+/// `Wait` instead of `Refresh` until every other member was heard about the
+/// account. This function is the one place to change.
 #[must_use]
 pub const fn refresh_step(asked: Asked, refused: bool) -> RefreshStep {
     match (refused, asked.completed >= asked.members) {

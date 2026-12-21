@@ -67,7 +67,7 @@ pub enum FleetRequest {
     /// (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
     /// Machine whose keyring doesn't answer.
     Exchange {
-        /// Every item's name and stamp.
+        /// The name and stamp of every item it can send.
         stamps: Vec<(ItemKey, Stamp)>,
     },
     /// What `Exchanged` asked for, which ends the exchange; the list may be
@@ -75,6 +75,9 @@ pub enum FleetRequest {
     Give {
         /// The items.
         items: Vec<FleetItem>,
+        /// Items the caller has, or was asked for, whose value it couldn't
+        /// read.
+        left_out: Vec<ItemKey>,
     },
 }
 
@@ -92,6 +95,9 @@ pub enum FleetResponse {
         items: Vec<FleetItem>,
         /// The names of those the caller has newer.
         want: Vec<ItemKey>,
+        /// Items it has, some of them newer than the caller's, whose value it
+        /// couldn't read.
+        left_out: Vec<ItemKey>,
     },
     /// The items of a `Give` were taken in.
     Given,

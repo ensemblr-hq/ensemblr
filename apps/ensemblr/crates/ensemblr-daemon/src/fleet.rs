@@ -49,6 +49,7 @@ use crate::shared::Shared;
 use crate::state::{State, lock};
 use crate::store::StoreError;
 
+pub(crate) use gossip::Heard;
 pub(crate) use store::MIGRATION;
 
 /// How many connections may be in their handshake at once; a caller past it
@@ -264,7 +265,7 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
     }
 }
 
-/// Asks every member of `shared` for newer items, returning the completion counts.
-pub(crate) async fn ask_members(shared: &Arc<Shared>) -> ensemblr_core::fleet::refresh::Asked {
+/// Asks every member of `shared` for newer items → what was heard of them.
+pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     gossip::ask_members(shared).await
 }

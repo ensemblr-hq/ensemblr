@@ -1,9 +1,9 @@
 //! Each account's tokens (plan §2.5 Tokens): the access token from the
 //! keyring while it has five minutes left, else one refresh behind the
 //! account's lock, so ten callers refresh once. Linear rotates the refresh
-//! token: the new one is stored before the new access token is used (a
-//! crash between is covered by Linear's 30-minute replay). A refused
-//! refresh marks the account Reconnect required; its rows stay cached.
+//! token: the new pair is stored, in one keyring entry, before its access
+//! token is used. A refused refresh marks the account Reconnect required;
+//! its rows stay cached.
 
 use std::sync::Arc;
 
@@ -11,10 +11,13 @@ use ensemblr_core::fleet::refresh::{RefreshStep, refresh_step};
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::oauth::Tokens;
 use ensemblr_linear::{LinearError, Token, oauth};
+use ensemblr_protocol::Failure;
 use ensemblr_secrets::Secret;
+use serde::{Deserialize, Serialize};
 
 use super::problem::Problem;
 use super::{accounts, now_ms};
+use crate::integrations::keyring::Keyring;
 use crate::integrations::local::keys;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -28,9 +31,91 @@ pub(super) fn expires_at(tokens: &Tokens) -> i64 {
     now_ms().saturating_add(lives)
 }
 
-/// What the keyring calls an account's tokens.
-fn label(account: LinearAccountId, what: &str) -> String {
-    format!("Ensemblr: Linear {what} ({account})")
+/// An account's two tokens, either of them absent when the keyring lacks it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Pair {
+    pub(crate) access: Option<Token>,
+    pub(crate) refresh: Option<Token>,
+}
+
+/// A [`Pair`] as its keyring entry spells it, in JSON.
+#[derive(Serialize, Deserialize)]
+struct Entry<T> {
+    access: Option<T>,
+    refresh: Option<T>,
+}
+
+/// Reads `account`'s tokens from `keyring`: one entry, or the two it had
+/// before that. An entry nothing can decode holds no token, so the account
+/// asks to be connected again.
+///
+/// # Errors
+///
+/// Returns a keyring failure, which never counts as an absent token.
+pub(crate) async fn pair(keyring: &Keyring, account: LinearAccountId) -> Result<Pair, Failure> {
+    let key = keys::linear_tokens(account);
+    let mut entry = keyring.get(&key).await?;
+    if entry.is_none() {
+        let [access, refresh] = keys::linear_apart(account);
+        let [again, access, refresh] = keyring.get_together([&key, &access, &refresh]).await?;
+        if again.is_none() {
+            let token = |secret: Option<Secret>| {
+                secret
+                    .as_ref()
+                    .and_then(Secret::as_str)
+                    .map(|token| Token::new(token.to_owned()))
+            };
+            return Ok(Pair {
+                access: token(access),
+                refresh: token(refresh),
+            });
+        }
+        entry = again;
+    }
+    let entry = entry
+        .as_ref()
+        .and_then(Secret::as_str)
+        .and_then(|text| serde_json::from_str::<Entry<String>>(text).ok());
+    Ok(entry.map_or_else(Pair::default, |entry| Pair {
+        access: entry.access.map(Token::new),
+        refresh: entry.refresh.map(Token::new),
+    }))
+}
+
+/// Stores `pair` as `account`'s one entry in `keyring`, then runs `commit`,
+/// whose failure puts the entry back as it was. The two entries an account
+/// had before go last: until then the new one wins over them, and one that
+/// can't be deleted goes with the next pair.
+///
+/// # Errors
+///
+/// Returns a keyring failure or `commit`'s.
+pub(crate) async fn keep_pair(
+    keyring: &Keyring,
+    account: LinearAccountId,
+    pair: &Pair,
+    commit: impl FnOnce() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let entry = serde_json::to_string(&Entry {
+        access: pair.access.as_ref().map(Token::expose),
+        refresh: pair.refresh.as_ref().map(Token::expose),
+    })
+    .map_err(|_| Failure::Internal)?;
+    let label = format!("Ensemblr: Linear tokens ({account})");
+    keyring
+        .set_and_commit(
+            &keys::linear_tokens(account),
+            &label,
+            &Secret::from(entry),
+            commit,
+        )
+        .await?;
+    for apart in keys::linear_apart(account) {
+        if let Err(error) = keyring.delete(&apart).await {
+            tracing::warn!(%error, "couldn't remove a Linear token's old entry");
+        }
+    }
+    Ok(())
 }
 
 /// Returns `account`'s access token from `shared`, refreshing when due.
@@ -48,7 +133,7 @@ pub(crate) async fn access(
         return refresh(shared, account, None).await;
     }
     if row.access_expires_at.saturating_sub(now_ms()) > MARGIN_MS
-        && let Some(token) = stored(shared, keys::linear_access(account)).await?
+        && let Some(token) = stored(shared, account).await?.access
     {
         return Ok(token);
     }
@@ -76,7 +161,7 @@ pub(crate) async fn refresh(
     if row.reconnect {
         return Err(Problem::ReconnectRequired);
     }
-    let current = stored(shared, keys::linear_access(account)).await?;
+    let current = stored(shared, account).await?.access;
     let fresh = row.access_expires_at.saturating_sub(now_ms()) > MARGIN_MS;
     if let Some(current) = &current
         && fresh
@@ -87,14 +172,7 @@ pub(crate) async fn refresh(
     }
     let was_waiting = row.waiting;
     let fleet = crate::fleet::items::me(shared);
-    let asked = if fleet.is_some() {
-        crate::fleet::ask_members(shared).await
-    } else {
-        ensemblr_core::fleet::refresh::Asked {
-            members: 0,
-            completed: 0,
-        }
-    };
+    let asked = crate::fleet::ask_members(shared).await.about(&row.item());
     after_asking(shared, account, current.as_ref(), was_waiting, fleet, asked).await
 }
 
@@ -123,9 +201,14 @@ async fn after_asking(
     if row.reconnect {
         return Err(Problem::ReconnectRequired);
     }
-    let newer = stored(shared, keys::linear_access(account)).await?;
-    if (!row.waiting && was_waiting) || newer.as_ref().is_some_and(|token| current != Some(token)) {
-        return newer.ok_or(Problem::NotConnected);
+    let held = stored(shared, account).await?;
+    if (!row.waiting && was_waiting)
+        || held
+            .access
+            .as_ref()
+            .is_some_and(|token| current != Some(token))
+    {
+        return held.access.ok_or(Problem::NotConnected);
     }
     if row.waiting {
         return Err(refused(shared, account, asked));
@@ -135,7 +218,7 @@ async fn after_asking(
         RefreshStep::Wait => return Err(Problem::WaitingForFleet),
         RefreshStep::ReconnectRequired => return Err(refused(shared, account, asked)),
     }
-    let Some(refresh) = stored(shared, keys::linear_refresh(account)).await? else {
+    let Some(refresh) = held.refresh else {
         return Err(refused(shared, account, asked));
     };
     let client_id = row
@@ -143,15 +226,11 @@ async fn after_asking(
         .clone()
         .or_else(|| super::client_id(shared))
         .ok_or(Problem::NotConnected)?;
-    let key = ensemblr_core::fleet::sync::ItemKey::Linear {
-        organization: row.organization.as_str().to_owned(),
-    };
-    let version = crate::fleet::items::version(shared, &key).map_err(|_| Problem::Unreachable)?;
+    let key = row.item();
     let renewal = Renewal {
         account,
         fleet,
         key,
-        version,
         client_id,
         refresh,
     };
@@ -159,12 +238,11 @@ async fn after_asking(
     renewal.run(shared, asked).await
 }
 
-/// The exact pair and stamp used for one refresh; token Debug is redacted.
+/// What one refresh started from; token Debug is redacted.
 struct Renewal {
     account: LinearAccountId,
     fleet: Option<ensemblr_core::fleet::MachineKey>,
     key: ensemblr_core::fleet::sync::ItemKey,
-    version: Option<ensemblr_core::fleet::sync::Stamp>,
     client_id: String,
     refresh: Token,
 }
@@ -202,7 +280,8 @@ impl Renewal {
         }
     }
 
-    /// Returns a newer token from `shared` if this snapshot was superseded.
+    /// Returns the access token `shared` holds if another pair replaced the one
+    /// this refresh sent, which its refresh token tells.
     /// Inside a Fleet the caller holds the item lock through the following write.
     /// # Errors
     /// Returns `NotConnected` after removal, or `Unreachable` for a failed read.
@@ -212,17 +291,11 @@ impl Renewal {
         {
             return Err(Problem::NotConnected);
         }
-        let current =
-            crate::fleet::items::version(shared, &self.key).map_err(|_| Problem::Unreachable)?;
-        let pair =
-            |stamp: ensemblr_core::fleet::sync::Stamp| (stamp.renewal, stamp.fresh, stamp.by);
-        if current.map(pair) != self.version.map(pair) {
-            return stored(shared, keys::linear_access(self.account))
-                .await?
-                .map(Some)
-                .ok_or(Problem::NotConnected);
+        let held = stored(shared, self.account).await?;
+        if held.refresh.as_ref() == Some(&self.refresh) {
+            return Ok(None);
         }
-        Ok(None)
+        held.access.map(Some).ok_or(Problem::NotConnected)
     }
 
     /// Stores `tokens` in `shared` only while this snapshot is current, then
@@ -239,7 +312,16 @@ impl Renewal {
         if let Some(newer) = self.newer(shared).await? {
             return Ok(newer);
         }
-        keep_pair(shared, self.account, &tokens).await?;
+        let pair = Pair {
+            access: Some(tokens.access.clone()),
+            refresh: tokens
+                .refresh
+                .clone()
+                .or_else(|| Some(self.refresh.clone())),
+        };
+        keep_pair(&shared.integrations.keyring, self.account, &pair, || Ok(()))
+            .await
+            .map_err(|_| Problem::Unreachable)?;
         shared.state.store().local(|sql| {
             sql.execute("UPDATE linear_accounts SET access_expires_at = ?2, state = 'connected', client_id = ?3 WHERE id = ?1", rusqlite::params![self.account.to_string(), expires_at(&tokens), self.client_id])?;
             if let Some(me) = self.fleet { crate::fleet::items::renew(sql, &self.key, self.account, me, expires_at(&tokens))?; }
@@ -275,51 +357,13 @@ fn refused(
     }
 }
 
-/// Stores `tokens` for `account` in `shared`'s keyring, refresh first.
-/// # Errors
-/// Returns Unreachable when the keyring refuses a write.
-pub(super) async fn keep_pair(
-    shared: &Shared,
-    account: LinearAccountId,
-    tokens: &Tokens,
-) -> Result<(), Problem> {
-    let keyring = &shared.integrations.keyring;
-    let unavailable = |_| Problem::Unreachable;
-    if let Some(refresh) = &tokens.refresh {
-        keyring
-            .set(
-                &keys::linear_refresh(account),
-                &label(account, "refresh token"),
-                &Secret::from(refresh.expose().to_owned()),
-            )
-            .await
-            .map_err(unavailable)?;
-    }
-    keyring
-        .set(
-            &keys::linear_access(account),
-            &label(account, "access token"),
-            &Secret::from(tokens.access.expose().to_owned()),
-        )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
-}
-
-/// Returns the token under `key` in `shared`, or None if absent.
+/// Returns `account`'s tokens from `shared`'s keyring.
 /// # Errors
 /// Returns Unreachable when the keyring refuses the read.
-async fn stored(shared: &Shared, key: ensemblr_secrets::Key) -> Result<Option<Token>, Problem> {
-    let found = shared
-        .integrations
-        .keyring
-        .get(&key)
+async fn stored(shared: &Shared, account: LinearAccountId) -> Result<Pair, Problem> {
+    pair(&shared.integrations.keyring, account)
         .await
-        .map_err(|_| Problem::Unreachable)?;
-    Ok(found
-        .as_ref()
-        .and_then(Secret::as_str)
-        .map(|token| Token::new(token.to_owned())))
+        .map_err(|_| Problem::Unreachable)
 }
 
 /// Marks `account` Reconnect required and tells the Integrations feed.
@@ -330,14 +374,15 @@ pub(super) fn reconnect(shared: &Shared, account: LinearAccountId) {
     }
 }
 
-/// Ends waits on `shared` when `asked` reached every member and no pair arrived.
-/// The item lock prevents a newly received pair from being marked for reconnect.
-pub(crate) async fn settle_waiting(shared: &Shared, asked: ensemblr_core::fleet::refresh::Asked) {
-    if asked.completed < asked.members {
-        return;
-    }
+/// Ends the wait of each account of `shared` that every member was `heard`
+/// about, none of them with a newer pair. The item lock prevents a newly
+/// received pair from being marked for reconnect.
+pub(crate) async fn settle_waiting(shared: &Shared, heard: &crate::fleet::Heard) {
     let _guard = shared.fleet.items.lock().await;
     for row in accounts::all(shared).into_iter().filter(|row| row.waiting) {
-        reconnect(shared, row.id);
+        let asked = heard.about(&row.item());
+        if refresh_step(asked, true) == RefreshStep::ReconnectRequired {
+            reconnect(shared, row.id);
+        }
     }
 }

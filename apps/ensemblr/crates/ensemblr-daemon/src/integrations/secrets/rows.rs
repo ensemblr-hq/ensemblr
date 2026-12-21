@@ -248,10 +248,18 @@ fn find(sql: &Connection, place: &Place, name: &str) -> Result<Option<Stored>, S
 }
 
 /// When the row `name` at `place` of `shared` was set; `None` when there is no
-/// such row or it can't be read.
-pub(crate) fn updated_at(shared: &Shared, place: &Place, name: &str) -> Option<String> {
-    let read = shared.state.store().read(|sql| find(sql, place, name));
-    read.ok().flatten().map(|row| row.updated_at)
+/// such row.
+///
+/// # Errors
+///
+/// When the table can't be read.
+pub(crate) fn updated_at(
+    shared: &Shared,
+    place: &Place,
+    name: &str,
+) -> Result<Option<String>, StoreError> {
+    let read = shared.state.store().read(|sql| find(sql, place, name))?;
+    Ok(read.map(|row| row.updated_at))
 }
 
 /// The length `secret_rows` keeps for `value`.
@@ -412,22 +420,21 @@ fn listed(shared: &Shared, place: &Place) -> Result<Vec<(SecretRow, bool)>, Fail
         .map_err(|error| internal(&error))
 }
 
-/// Whether the Fleet has stamped an item of the name `name` in `place`, a
-/// tombstone too.
-fn stamped(shared: &Shared, place: &Place, name: &str) -> bool {
+/// Whether an unmarked own row `name` is what this Machine offers the Fleet
+/// for `place`: no shared row of that name is here and no stamp, a tombstone's
+/// neither, was ever filed for it.
+///
+/// # Errors
+///
+/// `Internal` when the tables can't be read.
+fn offers(shared: &Shared, place: &Place, name: &str) -> Result<bool, Failure> {
     let Some(key) = place.item(name) else {
-        return false;
+        return Ok(false);
     };
-    let read = shared.state.store().read(|sql| {
-        Ok(sql
-            .query_row(
-                "SELECT 1 FROM fleet_items WHERE item = ?1",
-                [key.to_text()],
-                |_| Ok(()),
-            )
-            .optional()?)
-    });
-    matches!(read, Ok(Some(())))
+    Ok(stored(shared, place, name)?.is_none()
+        && items::version(shared, &key)
+            .map_err(|error| internal(&error))?
+            .is_none())
 }
 
 /// `scope`'s rows, by name: the shared ones and this Machine's own, the latter
@@ -449,7 +456,7 @@ pub(crate) async fn list(shared: &Shared, scope: SecretScope) -> Result<Vec<Secr
         let covers_shared = rows.contains_key(&row.name);
         let reach = match &place {
             None => SecretRowReach::Alone,
-            Some(place) if only_here || covers_shared || stamped(shared, place, &row.name) => {
+            Some(place) if only_here || !offers(shared, place, &row.name)? => {
                 SecretRowReach::OnlyHere { covers_shared }
             }
             Some(_) => SecretRowReach::Shared,
@@ -461,8 +468,9 @@ pub(crate) async fn list(shared: &Shared, scope: SecretScope) -> Result<Vec<Secr
 
 /// Sets `name` in `scope` to `value`: the value to the keyring, then the row.
 /// `only_here` keeps it on this Machine or shares it with the Fleet; `None`
-/// leaves a row as it is and shares a new one. Where nothing can be shared the
-/// row is the Machine's own.
+/// leaves a row as it is and shares a new one, or one this Machine
+/// [`offers`]: another member may have the old value already. Where nothing
+/// can be shared the row is the Machine's own.
 ///
 /// # Errors
 ///
@@ -482,8 +490,13 @@ pub(crate) async fn set(
     let turn = shared.fleet.items.lock().await;
     let own = Place::Own(scope);
     let held = stored(shared, &own, name)?;
-    let target = items::shared_place(shared, scope)
-        .filter(|_| only_here.map_or(held.is_none(), |only_here| !only_here));
+    let target = match (items::shared_place(shared, scope), only_here, &held) {
+        (Some(place), Some(false), _) | (Some(place), None, None) => Some(place),
+        (Some(place), None, Some(row)) if !row.only_here && offers(shared, &place, name)? => {
+            Some(place)
+        }
+        _ => None,
+    };
     let now = chrono::Utc::now().to_rfc3339();
     let label = format!("Secret {name}");
     if let Some(place) = target {
@@ -644,6 +657,8 @@ async fn move_row(
 
 /// Removes the row in effect for `name` in `scope`: the Machine's own when it
 /// has one, which uncovers a shared one, else the shared one, on every member.
+/// An own row this Machine [`offers`] leaves a tombstone, since another member
+/// may have it already.
 ///
 /// # Errors
 ///
@@ -669,6 +684,7 @@ pub(crate) async fn delete(
         && items::me(shared).is_some()
         && stored(shared, &place, name)?.is_some_and(|row| !row.only_here)
         && let Some(shared_place) = items::shared_place(shared, scope)
+        && offers(shared, &shared_place, name)?
     {
         change = self::change(shared, &shared_place, name, true)?;
     }

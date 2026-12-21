@@ -14,7 +14,7 @@ use ensemblr_core::setup::CheckId;
 use ensemblr_linear::callback::{Callback, CallbackError};
 use ensemblr_linear::model::Viewer;
 use ensemblr_linear::pkce::{self, Pkce};
-use ensemblr_linear::{Endpoints, LinearError, Token, client, oauth, queries};
+use ensemblr_linear::{Endpoints, LinearError, client, oauth, queries};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, IssueScope, Response,
 };
@@ -332,54 +332,38 @@ async fn install(
         })?;
         sync::forget(shared, account);
         changed(shared);
-        if tokens.refresh.is_none() {
-            shared
-                .integrations
-                .keyring
-                .delete(&keys::linear_refresh(account))
-                .await?;
-        }
     }
+    let keyring = &shared.integrations.keyring;
+    let refresh = match &tokens.refresh {
+        None if previous.is_some() && !replacing_viewer => {
+            tokens::pair(keyring, account).await?.refresh
+        }
+        refresh => refresh.clone(),
+    };
+    let pair = tokens::Pair {
+        access: Some(tokens.access.clone()),
+        refresh,
+    };
     let turn = shared.fleet.items.lock().await;
     let fleet = crate::fleet::items::me(shared);
-    if let Err(problem) = tokens::keep_pair(shared, account, tokens).await {
-        tracing::warn!(?problem, "couldn't install a Linear account's tokens");
-        if previous.is_none() {
-            forget_keys(shared, account).await;
-        }
-        let keyring = match shared.integrations.keyring.state() {
-            ensemblr_protocol::KeyringState::Unavailable { problem } => problem,
-            _ => ensemblr_protocol::KeyringProblem::NoKeyring,
-        };
-        return Err(failure(IntegrationsFailure::KeyringUnavailable { keyring }));
-    }
-    let saved = shared
-        .state
-        .store()
-        .local(|sql| {
-            accounts::save(sql, &row)?;
-            crate::fleet::items::Change {
-                key: ensemblr_core::fleet::sync::ItemKey::Linear {
-                    organization: row.organization.as_str().to_owned(),
-                },
-                me: fleet,
-                deleted: false,
-                existing: previous.is_some(),
-                fresh: row.access_expires_at,
-            }
-            .record(sql, Some(&account.to_string()))
-        })
-        .map(|()| account);
-    let account = match saved {
-        Ok(account) => account,
-        Err(error) => {
-            if previous.is_none() {
-                forget_keys(shared, account).await;
-            }
-            tracing::warn!(%error, "couldn't keep a Linear account");
-            return Err(Failure::Internal);
-        }
+    let item = crate::fleet::items::Change {
+        key: row.item(),
+        me: fleet,
+        deleted: false,
+        existing: previous.is_some(),
+        fresh: row.access_expires_at,
     };
+    tokens::keep_pair(keyring, account, &pair, || {
+        let saved = shared.state.store().local(|sql| {
+            accounts::save(sql, &row)?;
+            item.record(sql, Some(&account.to_string()))
+        });
+        saved.map_err(|error| {
+            tracing::warn!(%error, "couldn't keep a Linear account");
+            Failure::Internal
+        })
+    })
+    .await?;
     drop(turn);
     crate::fleet::share_soon(shared);
     tracing::info!(%account, "a Linear account is connected");
@@ -398,18 +382,6 @@ async fn install(
     Ok(Response::Integrations(
         IntegrationsResponse::LinearSignedIn { account: info },
     ))
-}
-
-/// Removes provisional keys for `account` if its initial install failed.
-async fn forget_keys(shared: &Shared, account: LinearAccountId) {
-    if let Err(error) = shared
-        .integrations
-        .keyring
-        .delete_prefix(&keys::linear_all(account))
-        .await
-    {
-        tracing::warn!(%error, "couldn't remove a failed Linear account install's tokens");
-    }
 }
 
 /// An account came or went: the feed, the Backlog and the setup check
@@ -438,14 +410,10 @@ pub(super) async fn sign_out(
         }));
     }
     let _credentials = accounts::credentials(shared, account).write_owned().await;
-    let access = shared
-        .integrations
-        .keyring
-        .get(&keys::linear_access(account))
+    let access = tokens::pair(&shared.integrations.keyring, account)
         .await
         .ok()
-        .flatten()
-        .and_then(|secret| secret.as_str().map(|token| Token::new(token.to_owned())));
+        .and_then(|pair| pair.access);
     let revoked = match (access, call::endpoints(shared)) {
         (Some(token), Ok(endpoints)) => oauth::revoke(&endpoints, &token).await.is_ok(),
         _ => false,
@@ -465,9 +433,7 @@ pub(super) async fn sign_out(
                 .local(|sql| {
                     accounts::delete_rows(sql, account)?;
                     crate::fleet::items::Change {
-                        key: ensemblr_core::fleet::sync::ItemKey::Linear {
-                            organization: existing.organization.as_str().to_owned(),
-                        },
+                        key: existing.item(),
                         me: crate::fleet::items::me(shared),
                         deleted: true,
                         existing: true,

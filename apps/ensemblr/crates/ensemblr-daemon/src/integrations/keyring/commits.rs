@@ -36,40 +36,21 @@ impl Keyring {
         Err(failure)
     }
 
-    /// Stores the two `(key, value)` entries in `pair` under `label`, then runs `commit`.
-    /// Both old values are restored on failure before other keyring readers proceed.
+    /// The secrets under `keys`, read with no write in between.
+    ///
     /// # Errors
-    /// Returns a failed keyring operation or metadata commit.
-    pub(crate) async fn set_pair_and_commit(
+    ///
+    /// Returns a keyring failure for any of them.
+    pub(crate) async fn get_together<const N: usize>(
         &self,
-        pair: [(&Key, &Secret); 2],
-        label: &str,
-        commit: impl FnOnce() -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
+        keys: [&Key; N],
+    ) -> Result<[Option<Secret>; N], Failure> {
         let _change = self.inner.changes.lock().await;
-        let previous = [
-            self.get_unlocked(pair[0].0).await?,
-            self.get_unlocked(pair[1].0).await?,
-        ];
-        let outcome = async {
-            for (key, value) in pair {
-                self.set_unlocked(key, label, value).await?;
-            }
-            commit()
+        let mut found = [const { None }; N];
+        for (found, key) in found.iter_mut().zip(keys) {
+            *found = self.get_unlocked(key).await?;
         }
-        .await;
-        if outcome.is_err() {
-            for ((key, _), previous) in pair.into_iter().zip(previous) {
-                let restored = match previous {
-                    Some(value) => self.set_unlocked(key, label, &value).await,
-                    None => self.delete_unlocked(key).await,
-                };
-                if let Err(cleanup) = restored {
-                    tracing::error!(%cleanup, family = "linear", "couldn't compensate a token pair write");
-                }
-            }
-        }
-        outcome
+        Ok(found)
     }
 
     /// Removes a value before committing its metadata removal. If the

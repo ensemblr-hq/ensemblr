@@ -50,14 +50,15 @@ pub(crate) mod keys {
     use ensemblr_core::integrations::{InfisicalAccountId, LinearAccountId, SecretScope};
     use ensemblr_secrets::Key;
 
-    /// A Linear account's access token.
-    pub(crate) fn linear_access(account: LinearAccountId) -> Key {
-        Key::new(format!("linear:{account}:access"))
+    /// A Linear `account`'s access and refresh token, in one entry.
+    pub(crate) fn linear_tokens(account: LinearAccountId) -> Key {
+        Key::new(format!("linear:{account}:tokens"))
     }
 
-    /// A Linear account's refresh token.
-    pub(crate) fn linear_refresh(account: LinearAccountId) -> Key {
-        Key::new(format!("linear:{account}:refresh"))
+    /// Where a Linear `account` had its access and its refresh token before
+    /// they shared an entry.
+    pub(crate) fn linear_apart(account: LinearAccountId) -> [Key; 2] {
+        ["access", "refresh"].map(|token| Key::new(format!("linear:{account}:{token}")))
     }
 
     /// Every secret of a Linear account.

@@ -2,25 +2,23 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::fleet::{
-    MachineKey,
-    sync::{ItemKey, Meet},
-};
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
+use ensemblr_linear::Token;
 use ensemblr_protocol::{Failure, FleetItem, ItemValue};
-use ensemblr_secrets::Secret;
 use rusqlite::params;
 
-use super::{commit, held, put};
-use crate::integrations::{linear::accounts, local::keys};
+use super::take::{Met, meet};
+use super::{commit, put, still_members};
+use crate::integrations::linear::{accounts, tokens};
+use crate::integrations::local::keys;
 use crate::shared::Shared;
-
-/// The age of a received authorization whose keyring installation has not committed.
-pub(super) const INSTALLING_FRESH: i64 = i64::MIN;
 
 /// Applies `item` from the Fleet of `me` to `shared`. A replacement blocked
 /// by a reader continues on its own task; Exchange never waits for it. `sender`
-/// is checked again under the items lock. Returns whether the item changed.
+/// is checked again under the items lock. What is held here wins at once, with
+/// no wait for a reader. Returns whether the item changed.
 /// # Errors
 /// Returns failed reads, writes or an authorization still pending.
 pub(super) async fn receive(
@@ -36,18 +34,9 @@ pub(super) async fn receive(
     let id = local_id(shared, &organization)?;
     {
         let _items = shared.fleet.items.lock().await;
-        if super::me(shared) != Some(me) || !super::admits_sender(shared, sender) {
-            return Err("a member was removed".into());
-        }
-        let held = held(shared, me).map_err(|_| "couldn't read items")?;
-        if ensemblr_core::fleet::sync::meet_account(
-            held.get(&item.key)
-                .map(|held| &held.stamp)
-                .filter(|stamp| stamp.fresh != INSTALLING_FRESH),
-            &item.stamp,
-        ) != Meet::Take
-        {
-            return take(shared, me, &item, id, false).await;
+        still_members(shared, me, sender)?;
+        if let Met::Kept(changed) = meet(shared, me, &item).await? {
+            return Ok(changed);
         }
         *crate::state::lock(&shared.fleet.pending_items)
             .entry(item.key.clone())
@@ -57,8 +46,7 @@ pub(super) async fn receive(
         shared: Arc::clone(shared),
         key: item.key.clone(),
     };
-    let same_connection = same_connection(shared, &item, id)?;
-    if same_connection {
+    if same_connection(shared, &item, id)? {
         return apply(shared, me, sender, item, id, true).await;
     }
     if let Ok(_connecting) = shared.integrations.linear.connecting.try_lock() {
@@ -76,12 +64,17 @@ pub(super) async fn receive(
             return;
         };
         let _guard = accounts::credentials(&applying, id).write_owned().await;
-        if apply(&applying, me, sender, item, id, false).await.is_err() {
-            tracing::warn!("couldn't take in a deferred Linear account");
+        match apply(&applying, me, sender, item, id, false).await {
+            Ok(true) => {
+                super::publish(&applying);
+                crate::fleet::share_soon(&applying);
+            }
+            Ok(false) => {}
+            Err(_) => tracing::warn!("couldn't take in a deferred Linear account"),
         }
     });
     shared.state.keep_task(task.abort_handle());
-    Err("a received authorization is not yet applied".into())
+    Err("it waits for a sync that uses the account".into())
 }
 
 /// Returns the id of `organization` on `shared`, allocating one if absent.
@@ -146,10 +139,8 @@ async fn apply(
     id: LinearAccountId,
     tokens_only: bool,
 ) -> Result<bool, String> {
-    let guard = shared.fleet.items.lock().await;
-    if super::me(shared) != Some(me) || !super::admits_sender(shared, sender) {
-        return Err("no longer a member".into());
-    }
+    let _items = shared.fleet.items.lock().await;
+    still_members(shared, me, sender)?;
     let ItemKey::Linear { organization } = &item.key else {
         return Ok(false);
     };
@@ -161,61 +152,18 @@ async fn apply(
     {
         return Err("the account changed".into());
     }
-    let result = take(shared, me, &item, id, tokens_only).await;
-    drop(guard);
-    match &result {
-        Ok(true) => {
-            super::publish(shared);
-            crate::fleet::share_soon(shared);
-        }
-        Ok(false) => {}
-        Err(_) => tracing::warn!("couldn't take in a shared Linear account"),
+    if tokens_only && !same_connection(shared, &item, id)? {
+        return Err("the account changed".into());
     }
-    result
-}
-
-/// Stores `item` as `id` after comparing it to `shared`'s current version
-/// for `me`. `tokens_only` refuses an authorization replacement.
-/// # Errors
-/// Returns a keyring or database failure without any secret.
-async fn take(
-    shared: &Arc<Shared>,
-    me: MachineKey,
-    item: &FleetItem,
-    id: LinearAccountId,
-    tokens_only: bool,
-) -> Result<bool, String> {
-    let held = held(shared, me).map_err(|_| "couldn't read items")?;
-    let ours = held
-        .get(&item.key)
-        .map(|held| &held.stamp)
-        .filter(|stamp| stamp.fresh != INSTALLING_FRESH);
-    if tokens_only && !same_connection(shared, item, id)? {
-        return Ok(false);
-    }
-    match ensemblr_core::fleet::sync::meet_account(ours, &item.stamp) {
-        Meet::KeepNext => {
-            let Some(ours) = ours else { return Ok(false) };
-            commit(shared, |sql| {
-                put(
-                    sql,
-                    &item.key,
-                    &ensemblr_core::fleet::sync::Stamp {
-                        revision: item.stamp.revision.saturating_add(1),
-                        ..*ours
-                    },
-                    Some(&id.to_string()),
-                )
-            })?;
-            return Ok(true);
-        }
-        Meet::Take => {}
-        _ => return Ok(false),
-    }
+    let stamp = match meet(shared, me, &item).await? {
+        Met::Kept(changed) => return Ok(changed),
+        Met::Taken(stamp) => stamp,
+    };
+    let item = FleetItem { stamp, ..item };
     if item.stamp.deleted {
-        forget(shared, item, id).await?;
+        forget(shared, &item, id).await?;
     } else {
-        store(shared, item, id, tokens_only).await?;
+        store(shared, &item, id, tokens_only).await?;
     }
     Ok(true)
 }
@@ -299,49 +247,15 @@ async fn store(
     let replacing_viewer = previous
         .as_ref()
         .is_some_and(|held| held.viewer_id != row.viewer_id);
-    let keyring = shared.integrations.keyring.quiet();
-    let missing = previous.is_none();
-    commit(shared, |sql| {
-        if missing {
-            accounts::save(sql, &row)?;
-            put(
-                sql,
-                &item.key,
-                &ensemblr_core::fleet::sync::Stamp {
-                    revision: 0,
-                    renewal: 0,
-                    fresh: INSTALLING_FRESH,
-                    ..item.stamp
-                },
-                Some(&id.to_string()),
-            )?;
-        }
-        sql.execute(
-            "UPDATE linear_accounts SET state = 'reconnect_required' WHERE id = ?1",
-            [id.to_string()],
-        )?;
-        Ok(())
-    })?;
-    keyring
-        .set_pair_and_commit(
-            [
-                (
-                    &keys::linear_refresh(id),
-                    &Secret::from(refresh_token.expose().to_owned()),
-                ),
-                (
-                    &keys::linear_access(id),
-                    &Secret::from(access_token.expose().to_owned()),
-                ),
-            ],
-            "Linear tokens",
-            || {
-                save(shared, &row, item, tokens_only, replacing_viewer)
-                    .map_err(|_| Failure::Internal)
-            },
-        )
-        .await
-        .map_err(|_| "couldn't store account")?;
+    let pair = tokens::Pair {
+        access: Some(Token::new(access_token.expose().to_owned())),
+        refresh: Some(Token::new(refresh_token.expose().to_owned())),
+    };
+    tokens::keep_pair(&shared.integrations.keyring.quiet(), id, &pair, || {
+        save(shared, &row, item, tokens_only, replacing_viewer).map_err(|_| Failure::Internal)
+    })
+    .await
+    .map_err(|_| "couldn't store account")?;
     if replacing_viewer {
         crate::integrations::linear::sync::forget(shared, id);
     }

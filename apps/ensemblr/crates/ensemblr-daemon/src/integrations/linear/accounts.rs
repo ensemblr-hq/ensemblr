@@ -2,6 +2,7 @@
 //! access token expires and whether it must be connected again. The
 //! tokens are in the keyring, never here.
 
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
 use ensemblr_protocol::LinearAccountInfo;
 use rusqlite::{Connection, OptionalExtension as _, Row as SqlRow, params};
@@ -29,6 +30,13 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    /// What a Fleet calls it.
+    pub(crate) fn item(&self) -> ItemKey {
+        ItemKey::Linear {
+            organization: self.organization.as_str().to_owned(),
+        }
+    }
+
     /// It, as the Integrations pane shows it.
     pub(crate) fn info(&self) -> LinearAccountInfo {
         LinearAccountInfo {

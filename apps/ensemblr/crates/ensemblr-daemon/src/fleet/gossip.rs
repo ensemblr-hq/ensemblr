@@ -14,12 +14,13 @@
 //! protocol's codec: the daemon doesn't depend on `ensemblr-client`
 //! (ADR 0195, D9).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ensemblr_core::fleet::refresh::Asked;
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::product::Channel;
 use ensemblr_fleet::MachineSecret;
@@ -142,7 +143,7 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
         tellings.spawn(async move {
             match tell(&shared, &secret, channel, &member, list, exchange).await {
-                Ok(()) => None,
+                Ok(_) => None,
                 Err(reason) => {
                     tracing::debug!(
                         member = %member.name,
@@ -171,22 +172,44 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
             .iter()
             .any(|row| row.waiting)
     {
-        let asked = ask_members(shared).await;
-        crate::integrations::linear::tokens::settle_waiting(shared, asked).await;
+        let heard = ask_members(shared).await;
+        crate::integrations::linear::tokens::settle_waiting(shared, &heard).await;
     }
 }
 
-/// Exchanges with every other member at once and says how many there are and
-/// how many completed it within [`EACH`]. One that takes longer isn't cut
-/// off: what it brings is still taken in.
-pub(super) async fn ask_members(shared: &Arc<Shared>) -> Asked {
+/// What came of asking every other member for newer items.
+#[derive(Debug, Default)]
+pub(crate) struct Heard {
+    /// The other members of the Fleet.
+    pub(super) members: usize,
+    /// For each member whose exchange went through, the items it left out or
+    /// this Machine couldn't take in: it may hold a newer version of those.
+    pub(super) completed: Vec<BTreeSet<ItemKey>>,
+}
+
+impl Heard {
+    /// How many members there are, and how many of them hold no newer version
+    /// of `key` than this Machine now has.
+    pub(crate) fn about(&self, key: &ItemKey) -> Asked {
+        Asked {
+            members: self.members,
+            completed: self
+                .completed
+                .iter()
+                .filter(|left_out| !left_out.contains(key))
+                .count(),
+        }
+    }
+}
+
+/// Exchanges with every other member at once and says which completed it
+/// within [`EACH`]. One that takes longer isn't cut off: what it brings is
+/// still taken in.
+pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     let fleet = &shared.fleet;
     let list = fleet.list();
     let Some(me) = items::me(shared) else {
-        return Asked {
-            members: 0,
-            completed: 0,
-        };
+        return Heard::default();
     };
     let others: Vec<FleetMember> = list
         .members
@@ -196,9 +219,9 @@ pub(super) async fn ask_members(shared: &Arc<Shared>) -> Asked {
         .collect();
     let members = others.len();
     let Some(secret) = fleet.secret() else {
-        return Asked {
+        return Heard {
             members,
-            completed: 0,
+            ..Heard::default()
         };
     };
     let channel = shared.config.product.channel;
@@ -210,16 +233,13 @@ pub(super) async fn ask_members(shared: &Arc<Shared>) -> Asked {
         })
         .collect();
     let deadline = Instant::now() + EACH;
-    let mut completed = 0;
+    let mut completed = Vec::new();
     for task in asked {
-        if matches!(
-            tokio::time::timeout_at(deadline, task).await,
-            Ok(Ok(Ok(())))
-        ) {
-            completed += 1;
+        if let Ok(Ok(Ok(left_out))) = tokio::time::timeout_at(deadline, task).await {
+            completed.push(left_out);
         }
     }
-    Asked { members, completed }
+    Heard { members, completed }
 }
 
 /// Sends `request` over `reader` and `writer` under `id` → its answer about
@@ -303,7 +323,8 @@ async fn greet(
 /// Dials `member`, says hello, sends it one `Merge` of `list` and takes in the
 /// list it answers with; then, with `exchange` and while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
-/// tells it so, and nothing else.
+/// tells it so, and nothing else. Answers the items the member left out or this
+/// Machine couldn't take in, which hold up no other.
 ///
 /// # Errors
 ///
@@ -315,7 +336,7 @@ async fn tell(
     member: &FleetMember,
     list: FleetList,
     exchange: bool,
-) -> Result<(), String> {
+) -> Result<BTreeSet<ItemKey>, String> {
     let request = tunnel::request_for(member);
     let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
         .await
@@ -327,23 +348,23 @@ async fn tell(
     let merge = FleetRequest::Merge { list };
     let answer = ask(&mut reader, &mut writer, 1, merge).await?;
     if !exchange {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     let FleetResponse::View(view) = answer else {
         return Err("it answered the list with something else".to_owned());
     };
     if !shared.fleet.list().members.contains_key(&member.key) {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     requests::merge(shared, &view.list)
         .await
         .map_err(|failure| failure.to_string())?;
     let Some(me) = items::me(shared) else {
-        return Ok(());
+        return Ok(BTreeSet::new());
     };
     let list = shared.fleet.list();
     if !list.members.contains_key(&member.key) || !view.list.members.contains_key(&me) {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     if !shared.integrations.keyring.unlocked().await {
         return Err("this Machine's keyring doesn't answer".to_owned());
@@ -352,29 +373,25 @@ async fn tell(
         .await
         .map_err(|error| error.to_string())?;
     let exchange = FleetRequest::Exchange { stamps };
-    let FleetResponse::Exchanged { items, want } =
-        ask(&mut reader, &mut writer, 2, exchange).await?
+    let FleetResponse::Exchanged {
+        items,
+        want,
+        left_out,
+    } = ask(&mut reader, &mut writer, 2, exchange).await?
     else {
         return Err("it answered the exchange with something else".to_owned());
     };
-    let given = items::give(shared, me, &want, pending)
-        .await
-        .map_err(|error| error.to_string())?;
+    let given = items::give(shared, me, Some(member.key), &want, pending).await?;
     #[cfg(test)]
-    shared.fleet.count_values(&given);
-    let given = ask(
-        &mut reader,
-        &mut writer,
-        3,
-        FleetRequest::Give { items: given },
-    )
-    .await;
-    let changed = items::apply_complete(shared, me, Some(member.key), items).await?;
-    if given.is_ok() {
-        items::raise(shared, me).await;
-    }
-    if changed {
-        super::share_soon(shared);
-    }
-    given.map(drop)
+    shared.fleet.count_values(&given.items);
+    let give = FleetRequest::Give {
+        items: given.items,
+        left_out: given.left_out,
+    };
+    let given = ask(&mut reader, &mut writer, 3, give).await;
+    let taken = items::take_in(shared, me, Some(member.key), items).await?;
+    let left_out = left_out.into_iter().chain(taken.left_out).collect();
+    given?;
+    items::raise(shared, me, &left_out).await;
+    Ok(left_out)
 }

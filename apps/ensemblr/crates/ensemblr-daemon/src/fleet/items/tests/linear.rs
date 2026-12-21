@@ -6,7 +6,7 @@ use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::fake::{Failure as LinearFailure, FakeLinear, Organization};
 
 /// Starts `fake`'s Machine, with `other_client` selecting a different local client.
-async fn node(fake: &FakeLinear, other_client: bool) -> Node {
+pub(super) async fn node(fake: &FakeLinear, other_client: bool) -> Node {
     let mut endpoints = fake.endpoints();
     if other_client {
         endpoints.client_id = Some("another-client".into());
@@ -15,7 +15,7 @@ async fn node(fake: &FakeLinear, other_client: bool) -> Node {
 }
 
 /// Seeds one organization in a new loopback fake and returns it.
-async fn fake() -> FakeLinear {
+pub(super) async fn fake() -> FakeLinear {
     let fake = FakeLinear::start().await.unwrap();
     fake.seed(Organization {
         id: "org".into(),
@@ -28,18 +28,12 @@ async fn fake() -> FakeLinear {
 }
 
 /// Signs `node` into `fake` and waits for its cache warm-up, returning its id.
-async fn connect(node: &Node, fake: &FakeLinear) -> LinearAccountId {
+pub(super) async fn connect(node: &Node, fake: &FakeLinear) -> LinearAccountId {
     crate::integrations::linear::tests::sign_in(node.shared(), fake, "org").await
 }
 
-/// Stops a node's periodic gossip, leaving explicit exchanges available.
-fn stop(node: &Node) {
-    lock(&node.shared().fleet.tasks)[0].abort();
-    node.shared().fleet.gossip.clear();
-}
-
 /// Two members holding one authorization, with background gossip stopped.
-async fn world() -> (FakeLinear, Node, Node, LinearAccountId, LinearAccountId) {
+pub(super) async fn world() -> (FakeLinear, Node, Node, LinearAccountId, LinearAccountId) {
     let fake = fake().await;
     let (a, b) = (node(&fake, false).await, node(&fake, true).await);
     let a_id = connect(&a, &fake).await;
@@ -52,27 +46,24 @@ async fn world() -> (FakeLinear, Node, Node, LinearAccountId, LinearAccountId) {
 }
 
 /// Forces `id`'s next token use on `node` to refresh.
-fn expire(node: &Node, id: LinearAccountId) {
+pub(super) fn expire(node: &Node, id: LinearAccountId) {
     accounts::set_expiry(node.shared(), id, 0).unwrap();
 }
 
 /// The stored access or refresh token for `id` on `node`.
-async fn token(node: &Node, id: LinearAccountId, refresh: bool) -> String {
-    let key = if refresh {
-        keys::linear_refresh(id)
-    } else {
-        keys::linear_access(id)
-    };
-    node.shared()
-        .integrations
-        .keyring
-        .get(&key)
+pub(super) async fn token(node: &Node, id: LinearAccountId, refresh: bool) -> String {
+    let pair = tokens::pair(&node.shared().integrations.keyring, id)
         .await
-        .unwrap()
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned()
+        .unwrap();
+    let token = if refresh { pair.refresh } else { pair.access };
+    token.unwrap().expose().to_owned()
+}
+
+/// What the Fleet calls the fake's organization.
+pub(super) fn organization() -> ItemKey {
+    ItemKey::Linear {
+        organization: "org".into(),
+    }
 }
 
 /// Number of actual OAuth refresh requests, including refused ones.
@@ -278,24 +269,8 @@ async fn a_refresh_that_ends_after_leaving_stores_nothing() {
     release.notify_one();
     assert_eq!(refreshing.await.unwrap(), Err(Problem::NotConnected));
     assert_eq!(accounts::all(a.shared()).len(), 0);
-    assert!(
-        a.shared()
-            .integrations
-            .keyring
-            .get(&keys::linear_access(a_id))
-            .await
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        a.shared()
-            .integrations
-            .keyring
-            .get(&keys::linear_refresh(a_id))
-            .await
-            .unwrap()
-            .is_none()
-    );
+    let left = tokens::pair(&a.shared().integrations.keyring, a_id).await;
+    assert_eq!(left.unwrap(), tokens::Pair::default());
     assert_eq!(accounts::all(b.shared()).len(), 1);
 }
 
@@ -352,7 +327,8 @@ async fn a_new_authorization_waits_for_credentials_outside_the_exchange() {
     let asked = tokio::time::timeout(Duration::from_secs(3), gossip::ask_members(b.shared()))
         .await
         .unwrap();
-    assert_eq!(asked.completed, 0);
+    assert_eq!(asked.about(&organization()).completed, 0);
+    assert_eq!(asked.completed.len(), 1, "only this account waits");
     assert_eq!(token(&b, b_id, true).await, old);
     drop(reader);
     until("the deferred authorization is applied", || async {
@@ -418,8 +394,8 @@ async fn a_joining_account_beats_an_old_tombstone_while_credentials_are_read() {
         },
         value: None,
     };
-    super::super::apply(a.shared(), a.key(), vec![item.clone()]).await;
-    super::super::raise(a.shared(), a.key()).await;
+    apply(a.shared(), a.key(), vec![item.clone()]).await;
+    raise(a.shared(), a.key()).await;
     assert_eq!(
         super::super::version(a.shared(), &item.key)
             .unwrap()
@@ -437,9 +413,7 @@ async fn failed_authorization_metadata_restores_both_tokens() {
     let (_fake, a, b, _a_id, b_id) = world().await;
     let old_access = token(&b, b_id, false).await;
     let old_refresh = token(&b, b_id, true).await;
-    let (mut items, _) = super::super::answer(a.shared(), a.key(), vec![])
-        .await
-        .unwrap();
+    let mut items = everything(&a).await;
     let item = &mut items[0];
     item.stamp.revision += 1;
     if let Some(ItemValue::Linear {
@@ -457,55 +431,33 @@ async fn failed_authorization_metadata_restores_both_tokens() {
         sql.execute_batch("CREATE TEMP TRIGGER fail_account BEFORE INSERT ON linear_accounts BEGIN SELECT RAISE(FAIL, 'injected'); END")?;
         Ok(())
     }).unwrap();
-    super::super::apply(b.shared(), b.key(), items).await;
+    apply(b.shared(), b.key(), items).await;
     assert_eq!(token(&b, b_id, false).await, old_access);
     assert_eq!(token(&b, b_id, true).await, old_refresh);
+    let row = accounts::get(b.shared(), b_id).unwrap();
+    assert!(
+        !row.reconnect,
+        "the account that still works stays connected"
+    );
 }
 
-/// Verifies a crash between authorization keys never exposes the half pair.
+/// Verifies that a stop between a received pair and its row leaves no account
+/// disabled, and that the next exchange completes the receipt.
 #[tokio::test]
-async fn a_crash_between_authorization_keys_never_exposes_the_half_pair() {
-    let (_fake, a, b, _a_id, b_id) = world().await;
-    let (mut items, _) = super::super::answer(a.shared(), a.key(), vec![])
+async fn a_stop_between_a_received_pair_and_its_row_is_repaired_by_the_next_exchange() {
+    let (fake, a, b, a_id, b_id) = world().await;
+    connect(&a, &fake).await;
+    let received = tokens::pair(&a.shared().integrations.keyring, a_id)
         .await
         .unwrap();
-    items[0].stamp.revision += 1;
-    b.shared()
-        .state
-        .store()
-        .local(|sql| {
-            sql.execute(
-                "UPDATE linear_accounts SET state = 'reconnect_required' WHERE id = ?1",
-                [b_id.to_string()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    b.shared()
-        .integrations
-        .keyring
-        .set(
-            &keys::linear_refresh(b_id),
-            "Linear",
-            &ensemblr_secrets::Secret::from("half-pair".to_owned()),
-        )
+    tokens::keep_pair(&b.shared().integrations.keyring, b_id, &received, || Ok(()))
         .await
         .unwrap();
-    assert_eq!(
-        tokens::access(b.shared(), b_id).await,
-        Err(Problem::ReconnectRequired)
-    );
-    assert!(
-        super::super::answer(b.shared(), b.key(), vec![])
-            .await
-            .is_err()
-    );
-    super::super::apply(b.shared(), b.key(), items).await;
-    assert!(!accounts::get(b.shared(), b_id).unwrap().reconnect);
-    assert_eq!(
-        token(&a, accounts::all(a.shared())[0].id, true).await,
-        token(&b, b_id, true).await
-    );
+    assert!(tokens::access(b.shared(), b_id).await.is_ok());
+    gossip::ask_members(b.shared()).await;
+    let version = |node: &Node| super::super::version(node.shared(), &organization()).unwrap();
+    assert_eq!(version(&a), version(&b));
+    assert_eq!(token(&a, a_id, true).await, token(&b, b_id, true).await);
 }
 
 /// Verifies a revision raise during refresh does not discard the rotated pair.
@@ -542,6 +494,28 @@ async fn a_revision_raise_during_refresh_does_not_discard_the_rotated_pair() {
     assert_ne!(token(&a, a_id, true).await, old);
 }
 
+/// Verifies that a first stamp filed during a refresh doesn't discard the
+/// rotated pair either.
+#[tokio::test]
+async fn a_first_raise_during_refresh_does_not_discard_the_rotated_pair() {
+    let fake = fake().await;
+    let a = node(&fake, false).await;
+    let id = connect(&a, &fake).await;
+    a.client.fleet_join().await.unwrap();
+    stop(&a);
+    expire(&a, id);
+    let old = token(&a, id, true).await;
+    let (arrived, release) = fake.pause_refresh();
+    let shared = Arc::clone(a.shared());
+    let refreshing = tokio::spawn(async move { tokens::access(&shared, id).await });
+    arrived.notified().await;
+    raise(a.shared(), a.key()).await;
+    release.notify_one();
+    let used = refreshing.await.unwrap().unwrap();
+    assert_ne!(token(&a, id, true).await, old);
+    assert_eq!(token(&a, id, false).await, used.expose());
+}
+
 /// Verifies an interrupted new receipt is not mistaken for an own joining account.
 #[tokio::test]
 async fn a_tombstone_repairs_an_interrupted_new_authorization() {
@@ -553,22 +527,20 @@ async fn a_tombstone_repairs_an_interrupted_new_authorization() {
     let b = node(&fake, false).await;
     b.client.fleet_join().await.unwrap();
     stop(&b);
-    let (items, _) = super::super::answer(a.shared(), a.key(), vec![])
-        .await
-        .unwrap();
+    let items = everything(&a).await;
     let original = items[0].clone();
     b.shared()
         .integrations
         .keyring
         .replace_for_tests(Store::memory_failing(StoreError::Denied));
-    super::super::apply(b.shared(), b.key(), items).await;
-    assert!(accounts::all(b.shared())[0].reconnect);
+    apply(b.shared(), b.key(), items).await;
+    assert_eq!(accounts::all(b.shared()), []);
     b.shared()
         .integrations
         .keyring
         .replace_for_tests(Store::memory());
-    super::super::raise(b.shared(), b.key()).await;
-    super::super::apply(
+    raise(b.shared(), b.key()).await;
+    apply(
         b.shared(),
         b.key(),
         vec![FleetItem {

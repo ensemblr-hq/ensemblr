@@ -31,14 +31,12 @@ use ensemblr_secrets::Key;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
 pub(super) use leave::{forget, leftovers};
-#[cfg(test)]
-pub(super) use take::apply;
-pub(super) use take::{apply_complete, raise};
+pub(super) use take::{raise, take_in};
 
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
-use crate::integrations::{feed, infisical, kaneo, trackers};
+use crate::integrations::{feed, infisical, kaneo, linear as tracker, trackers};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -57,6 +55,19 @@ pub(crate) enum Place {
     Gone,
 }
 
+impl Place {
+    /// The local id of the account here, as `fleet_items` keeps it; `None`
+    /// for a row and a tombstone.
+    fn account(&self) -> Option<String> {
+        match self {
+            Self::Linear(id) => Some(id.to_string()),
+            Self::Infisical(id) => Some(id.to_string()),
+            Self::Kaneo(id) => Some(id.to_string()),
+            Self::Row(_) | Self::Gone => None,
+        }
+    }
+}
+
 /// One item this Machine holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Held {
@@ -64,6 +75,9 @@ pub(crate) struct Held {
     pub(crate) stamp: Stamp,
     /// Where it is.
     pub(crate) place: Place,
+    /// Whether it still works: `false` for an account that is Reconnect
+    /// required, which is offered to no member.
+    pub(crate) usable: bool,
 }
 
 /// This Machine's key while it is a member of a Fleet, else `None`. Read from
@@ -218,8 +232,8 @@ struct Account {
     place: Place,
     /// Its credential's age.
     fresh: i64,
-    /// Whether it may be offered before it is shared.
-    offered: bool,
+    /// Whether it still works, as [`Held::usable`].
+    usable: bool,
 }
 
 /// The age of a Kaneo credential that expires at `expires_at`: an API key,
@@ -228,8 +242,7 @@ pub(crate) fn kaneo_fresh(expires_at: Option<i64>) -> i64 {
     expires_at.unwrap_or(i64::MAX)
 }
 
-/// Returns the Linear, Infisical and Kaneo accounts of `shared`. An account
-/// that is Reconnect required is not offered before its first sync.
+/// Returns the Linear, Infisical and Kaneo accounts of `shared`.
 /// # Errors
 /// Returns failed account reads and decoding errors.
 fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
@@ -243,7 +256,7 @@ fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
             id: identity.id.to_string(),
             place: Place::Infisical(identity.id),
             fresh: identity.added_at,
-            offered: true,
+            usable: true,
         });
     let kaneo = kaneo::accounts::try_all(shared)?
         .into_iter()
@@ -251,7 +264,7 @@ fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
             id: account.id.to_string(),
             place: Place::Kaneo(account.id),
             fresh: kaneo_fresh(account.expires_at),
-            offered: account.state != KaneoAccountState::ReconnectRequired,
+            usable: account.state != KaneoAccountState::ReconnectRequired,
             key: ItemKey::Kaneo {
                 address: account.address,
                 user: account.user.id,
@@ -266,14 +279,15 @@ fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
             id: row.id.to_string(),
             place: Place::Linear(row.id),
             fresh: row.access_expires_at,
-            offered: !row.reconnect,
+            usable: !row.reconnect,
         });
     Ok(infisical.chain(kaneo).chain(linear).collect())
 }
 
 /// Everything this Machine, whose key is `me`, holds as an item. A stamp
 /// whose value is gone ([`leftovers`]) is no item, and neither is a row
-/// marked "Only on this Machine".
+/// marked "Only on this Machine", nor an account that was Reconnect required
+/// before it was shared.
 ///
 /// # Errors
 ///
@@ -285,23 +299,24 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
     let mut held = BTreeMap::new();
     for (key, (stamp, account)) in &stamps {
         let place = if stamp.deleted {
-            Some(Place::Gone)
+            Some((Place::Gone, true))
         } else if key.is_row() {
             RowPlace::shared(key)
                 .filter(|(place, name)| rows.iter().any(|row| row.is(place, name)))
-                .map(|(place, _)| Place::Row(place))
+                .map(|(place, _)| (Place::Row(place), true))
         } else {
             accounts
                 .iter()
                 .find(|held| Some(&held.id) == account.as_ref())
-                .map(|held| held.place.clone())
+                .map(|held| (held.place.clone(), held.usable))
         };
-        if let Some(place) = place {
+        if let Some((place, usable)) = place {
             held.insert(
                 key.clone(),
                 Held {
                     stamp: *stamp,
                     place,
+                    usable,
                 },
             );
         }
@@ -314,10 +329,11 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
         by: me,
     };
     for account in accounts {
-        if account.offered {
+        if account.usable {
             held.entry(account.key).or_insert(Held {
                 stamp: unshared(account.fresh),
                 place: account.place,
+                usable: true,
             });
         }
     }
@@ -333,126 +349,189 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
             held.entry(key).or_insert(Held {
                 stamp: unshared(0),
                 place: Place::Row(row.place),
+                usable: true,
             });
         }
     }
     Ok(held)
 }
 
-/// Reads the Linear account `id` with its tokens from `keyring`, storing the
-/// configured client id in a row from before it was kept. `None` when it can't
-/// be had.
+/// Reads the Linear account `id` of `shared` with its tokens from `keyring`,
+/// storing the configured client id in a row from before it was kept. `None`
+/// when there is no such account or it lacks a token or a client id.
+///
+/// # Errors
+///
+/// When the store or the keyring refuses.
 async fn linear_value(
     shared: &Shared,
     id: LinearAccountId,
     keyring: &Keyring,
-) -> Option<ItemValue> {
-    let row = crate::integrations::linear::accounts::get(shared, id)?;
-    if row.reconnect {
-        return None;
+) -> Result<Option<ItemValue>, String> {
+    let row = tracker::accounts::try_all(shared)
+        .map_err(|_| UNREADABLE)?
+        .into_iter()
+        .find(|row| row.id == id);
+    let Some(row) = row else { return Ok(None) };
+    let known = row.client_id.is_some();
+    let Some(client_id) = row.client_id.or_else(|| tracker::client_id(shared)) else {
+        return Ok(None);
+    };
+    let pair = tracker::tokens::pair(keyring, id)
+        .await
+        .map_err(|_| UNREADABLE)?;
+    let (Some(access), Some(refresh)) = (pair.access, pair.refresh) else {
+        return Ok(None);
+    };
+    if !known {
+        commit(shared, |sql| {
+            sql.execute(
+                "UPDATE linear_accounts SET client_id = ?2 WHERE id = ?1",
+                params![id.to_string(), client_id],
+            )?;
+            Ok(())
+        })?;
     }
-    let client_id = row
-        .client_id
-        .clone()
-        .or_else(|| crate::integrations::linear::client_id(shared))?;
-    if row.client_id.is_none() {
-        shared
-            .state
-            .store()
-            .local(|sql| {
-                sql.execute(
-                    "UPDATE linear_accounts SET client_id = ?2 WHERE id = ?1",
-                    params![id.to_string(), client_id],
-                )?;
-                Ok(())
-            })
-            .ok()?;
-    }
-    Some(ItemValue::Linear {
+    Ok(Some(ItemValue::Linear {
         organization_name: row.organization_name,
         url_key: row.url_key,
         viewer_id: row.viewer_id,
         viewer_name: row.viewer_name,
         client_id,
         access_expires_at: row.access_expires_at,
-        access_token: read(keyring, &keys::linear_access(id)).await?,
-        refresh_token: read(keyring, &keys::linear_refresh(id)).await?,
-    })
+        access_token: SecretValue::new(access.expose().to_owned()),
+        refresh_token: SecretValue::new(refresh.expose().to_owned()),
+    }))
 }
 
-/// Reads the value of the item `key` held at `place`; `None` when it can't be
-/// had, so the item isn't sent.
-async fn value_of(shared: &Shared, key: &ItemKey, place: &Place) -> Option<ItemValue> {
+/// Why an item whose value the store or the keyring refused is left out.
+const UNREADABLE: &str = "its value couldn't be read";
+
+/// Reads the value of the item `key` that `shared` holds at `place`; `None`
+/// when there is none, as for a tombstone. An item without its value counts
+/// as not held: it isn't offered, and any received version replaces it.
+///
+/// # Errors
+///
+/// When the store or the keyring refuses, which never counts as no value.
+async fn value_of(
+    shared: &Shared,
+    key: &ItemKey,
+    place: &Place,
+) -> Result<Option<ItemValue>, String> {
     let keyring = shared.integrations.keyring.quiet();
-    match (key, place) {
-        (_, Place::Linear(id)) => linear_value(shared, *id, &keyring).await,
+    let value = match (key, place) {
+        (_, Place::Linear(id)) => return linear_value(shared, *id, &keyring).await,
         (ItemKey::AppRow { name } | ItemKey::ProjectRow { name, .. }, Place::Row(place)) => {
+            let updated_at = rows::updated_at(shared, place, name).map_err(|_| UNREADABLE)?;
             let value = read(&keyring, &place.key(name)).await?;
-            let updated_at = rows::updated_at(shared, place, name)?;
-            Some(ItemValue::Row { value, updated_at })
+            value
+                .zip(updated_at)
+                .map(|(value, updated_at)| ItemValue::Row { value, updated_at })
         }
         (_, Place::Infisical(id)) => {
-            let identity = infisical::account::identities(shared)
+            let secret = read(&keyring, &keys::infisical_client_secret(*id)).await?;
+            infisical::account::try_identities(shared)
+                .map_err(|_| UNREADABLE)?
                 .into_iter()
-                .find(|identity| identity.id == *id)?;
-            Some(ItemValue::Infisical {
-                label: identity.label,
-                added_at: identity.added_at,
-                client_secret: read(&keyring, &keys::infisical_client_secret(*id)).await?,
-            })
+                .find(|identity| identity.id == *id)
+                .zip(secret)
+                .map(|(identity, client_secret)| ItemValue::Infisical {
+                    label: identity.label,
+                    added_at: identity.added_at,
+                    client_secret,
+                })
         }
         (_, Place::Kaneo(id)) => {
-            let account = kaneo::accounts::get(shared, *id).ok()?;
-            let credential_kind = kaneo::accounts::kind(shared, *id).ok()?;
-            let credential = read(&keyring, &kaneo_key(*id, &account.api_address)).await?;
-            Some(ItemValue::Kaneo {
-                account: Box::new(account),
-                credential_kind,
-                credential,
-            })
+            let account = kaneo::accounts::try_all(shared)
+                .map_err(|_| UNREADABLE)?
+                .into_iter()
+                .find(|account| account.id == *id);
+            let Some(account) = account else {
+                return Ok(None);
+            };
+            let credential_kind = kaneo::accounts::kind(shared, *id).map_err(|_| UNREADABLE)?;
+            read(&keyring, &kaneo_key(*id, &account.api_address))
+                .await?
+                .map(|credential| ItemValue::Kaneo {
+                    account: Box::new(account),
+                    credential_kind,
+                    credential,
+                })
         }
         _ => None,
-    }
+    };
+    Ok(value)
 }
 
-/// The text `keyring` holds under `key`; `None` when there is none, it isn't
-/// text, or the store refuses.
-async fn read(keyring: &Keyring, key: &Key) -> Option<SecretValue> {
-    let secret = keyring.get(key).await.ok().flatten()?;
-    Some(SecretValue::new(secret.as_str()?.to_owned()))
-}
-
-/// Returns the items `keys` name from `held` on `shared`, with no value for a tombstone.
+/// The text `keyring` holds under `key`; `None` when there is none or it isn't
+/// text.
+///
 /// # Errors
-/// Returns a missing item or unreadable value instead of omitting it.
+///
+/// When the keyring refuses.
+async fn read(keyring: &Keyring, key: &Key) -> Result<Option<SecretValue>, String> {
+    let secret = keyring.get(key).await.map_err(|_| UNREADABLE)?;
+    Ok(secret
+        .as_ref()
+        .and_then(ensemblr_secrets::Secret::as_str)
+        .map(|text| SecretValue::new(text.to_owned())))
+}
+
+/// What `shared` offers the Fleet as `me`: what it holds, without an account
+/// that is Reconnect required and without an item whose value is gone. The
+/// names of the rows whose value is gone come beside it, so a member with a
+/// row of its own holds that back until it has heard the Fleet's.
+///
+/// # Errors
+///
+/// When the tables can't be read.
+async fn offered(
+    shared: &Shared,
+    me: MachineKey,
+) -> Result<(BTreeMap<ItemKey, Held>, Vec<ItemKey>), StoreError> {
+    let mut offered = BTreeMap::new();
+    let mut without_value = Vec::new();
+    for (key, item) in held(shared, me)? {
+        if !item.usable {
+            continue;
+        }
+        if item.stamp.deleted || !matches!(value_of(shared, &key, &item.place).await, Ok(None)) {
+            offered.insert(key, item);
+        } else if key.is_row() {
+            without_value.push(key);
+        }
+    }
+    Ok((offered, without_value))
+}
+
+/// The items `keys` name from `held` on `shared`, with no value for a
+/// tombstone, and the names of those that are gone or couldn't be read.
 async fn pack(
     shared: &Shared,
     held: &BTreeMap<ItemKey, Held>,
     keys: &[ItemKey],
-) -> Result<Vec<FleetItem>, StoreError> {
+) -> (Vec<FleetItem>, Vec<ItemKey>) {
     let mut items = Vec::new();
+    let mut left_out = Vec::new();
     for key in keys {
         let Some(item) = held.get(key) else {
-            return Err(StoreError::Encode(
-                "an offered item is no longer available".into(),
-            ));
+            left_out.push(key.clone());
+            continue;
         };
-        let value = if item.stamp.deleted {
-            None
-        } else {
-            let Some(value) = value_of(shared, key, &item.place).await else {
-                tracing::warn!(kind = key.kind(), "a shared item's value couldn't be read");
-                return Err(StoreError::Encode("a shared value couldn't be read".into()));
-            };
-            Some(value)
-        };
+        let value = value_of(shared, key, &item.place).await.unwrap_or_default();
+        if value.is_none() && !item.stamp.deleted {
+            tracing::warn!(kind = key.kind(), "a shared item's value couldn't be read");
+            left_out.push(key.clone());
+            continue;
+        }
         items.push(FleetItem {
             key: key.clone(),
             stamp: item.stamp,
             value,
         });
     }
-    Ok(items)
+    (items, left_out)
 }
 
 /// Returns the stamps to offer from `shared` as `me`, and a snapshot of its
@@ -467,69 +546,99 @@ pub(super) async fn offer(
     me: MachineKey,
 ) -> Result<(Vec<(ItemKey, Stamp)>, Vec<FleetItem>), StoreError> {
     let _items = shared.fleet.items.lock().await;
-    let held = held(shared, me)?;
-    let unshared = held
+    let (offered, _) = offered(shared, me).await?;
+    let unshared = offered
         .iter()
         .filter(|(key, item)| key.is_row() && item.stamp.revision == 0)
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
-    let pending = pack(shared, &held, &unshared).await?;
+    let (pending, _) = pack(shared, &offered, &unshared).await;
     Ok((
-        held.into_iter()
+        offered
+            .into_iter()
             .map(|(key, item)| (key, item.stamp))
             .collect(),
         pending,
     ))
 }
 
-/// The answer to a caller that holds `theirs`: the items it lacks or holds
-/// older, and the names of those it has newer.
+/// What one side of an exchange answers the other with.
+#[derive(Debug, Default)]
+pub(super) struct Answer {
+    /// The items to send.
+    pub(super) items: Vec<FleetItem>,
+    /// The names to ask for.
+    pub(super) want: Vec<ItemKey>,
+    /// The names of items whose value couldn't be read.
+    pub(super) left_out: Vec<ItemKey>,
+}
+
+/// The answer of `shared`, as `me`, to `caller`, which holds `theirs`: the
+/// items it lacks or holds older, and the names of those it has newer.
 ///
 /// # Errors
 ///
-/// When the tables can't be read.
+/// When the tables can't be read or `caller` is no longer a member.
 pub(super) async fn answer(
     shared: &Shared,
     me: MachineKey,
+    caller: Option<MachineKey>,
     theirs: Vec<(ItemKey, Stamp)>,
-) -> Result<(Vec<FleetItem>, Vec<ItemKey>), StoreError> {
+) -> Result<Answer, String> {
     let _items = shared.fleet.items.lock().await;
-    let held = held(shared, me)?;
-    let ours = held
+    still_members(shared, me, caller)?;
+    let (offered, mut left_out) = offered(shared, me)
+        .await
+        .map_err(|error| error.to_string())?;
+    let ours = offered
         .iter()
         .map(|(key, held)| (key.clone(), held.stamp))
         .collect();
     let comparison = compare(&theirs.into_iter().collect(), &ours);
-    Ok((pack(shared, &held, &comparison.send).await?, comparison.ask))
+    let (items, unread) = pack(shared, &offered, &comparison.send).await;
+    left_out.extend(unread);
+    Ok(Answer {
+        items,
+        want: comparison.ask,
+        left_out,
+    })
 }
 
-/// Returns the items `keys` asks for from `shared` as `me`, using `pending`
-/// for rows offered before a simultaneous first exchange marked them.
+/// What `member` asked `shared`, as `me`, for by `keys`, using `pending` for
+/// rows offered before a simultaneous first exchange marked them.
 ///
 /// # Errors
 ///
-/// When the tables can't be read.
+/// When the tables can't be read or `member` is no longer one.
 pub(super) async fn give(
     shared: &Shared,
     me: MachineKey,
+    member: Option<MachineKey>,
     keys: &[ItemKey],
     pending: Vec<FleetItem>,
-) -> Result<Vec<FleetItem>, StoreError> {
+) -> Result<Answer, String> {
     let _items = shared.fleet.items.lock().await;
-    let held = held(shared, me)?;
-    let live_keys = keys
+    still_members(shared, me, member)?;
+    let (offered, mut left_out) = offered(shared, me)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut items: Vec<_> = pending
+        .into_iter()
+        .filter(|item| keys.contains(&item.key))
+        .collect();
+    let live = keys
         .iter()
-        .filter(|key| !pending.iter().any(|item| item.key == **key))
+        .filter(|key| !items.iter().any(|item| item.key == **key))
         .cloned()
         .collect::<Vec<_>>();
-    let mut given = pack(shared, &held, &live_keys).await?;
-    for item in pending {
-        if keys.contains(&item.key) {
-            given.retain(|held| held.key != item.key);
-            given.push(item);
-        }
-    }
-    Ok(given)
+    let (packed, unread) = pack(shared, &offered, &live).await;
+    items.extend(packed);
+    left_out.extend(unread);
+    Ok(Answer {
+        items,
+        want: Vec::new(),
+        left_out,
+    })
 }
 
 /// Runs `work` in one transaction of the local tables of `shared`.
@@ -612,9 +721,20 @@ pub(crate) fn renew(
     )
 }
 
-/// Whether `sender` still belongs to `shared`'s Fleet; local test applications have none.
-pub(super) fn admits_sender(shared: &Shared, sender: Option<MachineKey>) -> bool {
-    sender.is_none_or(|sender| shared.fleet.list().members.contains_key(&sender))
+/// Checks that this Machine is still the member `me` of `shared`'s Fleet and
+/// `other` still another; tests that play both sides name no other. The caller
+/// holds the items lock, which a removal takes too.
+///
+/// # Errors
+///
+/// When either was removed.
+fn still_members(shared: &Shared, me: MachineKey, other: Option<MachineKey>) -> Result<(), String> {
+    let members = shared.fleet.list().members;
+    if self::me(shared) == Some(me) && other.is_none_or(|other| members.contains_key(&other)) {
+        Ok(())
+    } else {
+        Err("a member was removed".to_owned())
+    }
 }
 
 /// Records the keyring `source` left by moving row `key` in transaction `sql`.
