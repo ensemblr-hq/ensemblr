@@ -277,18 +277,6 @@ pub(crate) fn delete_rows(
     Ok(())
 }
 
-/// Whether `shared` has a Linear account `id`, as its text form.
-pub(crate) fn has(shared: &Shared, id: &str) -> bool {
-    let read = shared.state.store().read(|sql| {
-        Ok(sql.query_row(
-            "SELECT count(*) FROM linear_accounts WHERE id = ?1",
-            [id],
-            |row| row.get::<_, u32>(0),
-        )?)
-    });
-    !matches!(read, Ok(0))
-}
-
 /// Clears the cached rows, tables and Backlog source for `account` in `sql`.
 fn clear_cache(
     sql: &rusqlite::Transaction<'_>,

@@ -118,7 +118,7 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
             continue;
         }
         let Some(deleted) =
-            delete_value(shared, &keyring, &rows, &accounts, &key, account.as_deref()).await
+            delete_value(&keyring, &rows, &accounts, &key, account.as_deref()).await
         else {
             continue;
         };
@@ -139,10 +139,8 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
 
 /// Deletes from `keyring` the value of `key`, unless the tables still hold
 /// it: a row among `rows`, or the account with the local id `account` among
-/// `accounts` or in the store of `shared`. `None` when it is held, else how
-/// the deletion went.
+/// `accounts`. `None` when it is held, else how the deletion went.
 async fn delete_value(
-    shared: &Shared,
     keyring: &Keyring,
     rows: &[rows::Row],
     accounts: &BTreeSet<String>,
@@ -155,10 +153,7 @@ async fn delete_value(
         }
         return Some(keyring.delete(&place.key(&name)).await);
     }
-    let linear = matches!(key, ItemKey::Linear { .. });
-    if account
-        .is_some_and(|id| accounts.contains(id) || (linear && linear::accounts::has(shared, id)))
-    {
+    if account.is_some_and(|id| accounts.contains(id)) {
         return None;
     }
     Some(
