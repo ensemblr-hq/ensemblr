@@ -1,7 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Kaneo 로그인
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = 연결된 Kaneo 계정이 없어요
 integrations-kaneo-description = 각 계정으로 소속된 모든 Kaneo 조직과 Kaneo 프로젝트에 접근합니다.
 integrations-kaneo-connect = Kaneo 연결
 integrations-kaneo-connect-key = API 키로 연결
@@ -18,7 +18,9 @@ integrations-kaneo-reconnect-required = 다시 연결 필요
 integrations-kaneo-unreachable = 연결할 수 없음
 integrations-kaneo-spec-refused = 사양 거부됨
 integrations-kaneo-disconnect = 연결 해제
-integrations-kaneo-disconnect-body = 이 Kaneo 계정의 연결을 해제하고 캐시된 이슈를 삭제할까요?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = 이 Kaneo 계정의 연결을 해제할까요?
+integrations-kaneo-disconnect-body = 이 기기에서 해당 계정의 토큰과 캐시된 이슈를 제거해요.
 integrations-kaneo-address-invalid = 유효한 HTTPS 주소를 입력하세요. HTTP는 localhost 또는 루프백만 허용됩니다.
 integrations-kaneo-spec-notice = 이 Kaneo 인스턴스에 { $missing } 작업이 없습니다. { $floor }부터 지원됩니다.
 integrations-kaneo-unauthorized = Kaneo가 자격 증명을 거부했습니다. 계정을 다시 연결하세요.
@@ -41,7 +43,6 @@ integrations-kaneo-account-line = { $user } 계정으로 로그인 · { $state }
        *[no] { "" }
     }
 integrations-kaneo-expires = 세션 만료: { $expiry }
-integrations-kaneo-copy = 복사
 integrations-kaneo-copy-note = Kaneo 자격 증명은 선택한 환경의 비밀 저장소에 한 번 복사됩니다.
 
 # Same as English.
@@ -49,4 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = 이 계정을 복사하려면 다른 환경을 추가하세요.

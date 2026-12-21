@@ -21,13 +21,9 @@ pub(super) fn scenes() -> Vec<Scene> {
             let notice = crate::strings::integrations::kaneo::notice(
                 &ensemblr_client::integrations::IntegrationsNotice::KaneoSignInTimedOut,
             );
-            settings(
-                super::issues_view::mixed_fixture(Some(notice)),
-                false,
-                c,
-                w,
-                x,
-            )
+            let mut model = super::issues_view::mixed_fixture(Some(notice));
+            model.kaneo_notice_fails = true;
+            settings(model, false, c, w, x)
         }),
         scene("kaneo-issues-mixed", super::issues_view::issues_view_mixed),
         scene(

@@ -67,9 +67,7 @@ integrations-linear-disconnect = Αποσύνδεση
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = Αποσύνδεση αυτού του οργανισμού Linear;
 # What disconnecting removes.
-integrations-linear-disconnect-body = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από αυτό το μηχάνημα.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = Επιβεβαίωση αποσύνδεσης
+integrations-linear-disconnect-body = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από αυτόν τον υπολογιστή.
 # Reconnect.
 integrations-linear-reconnect = Επανασύνδεση
 # The open issue's Edit, beside its title.
@@ -94,9 +92,9 @@ integrations-linear-priority = Προτεραιότητα
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Οργανισμοί συνδεδεμένοι σε αυτό το μηχάνημα. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
-# Not connected.
-integrations-linear-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Linear.
+integrations-linear-accounts-line = Οργανισμοί συνδεδεμένοι σε αυτόν τον υπολογιστή. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Linear
 # All organizations.
 integrations-linear-all-organizations = Όλοι οι οργανισμοί
 # Organization.
@@ -170,8 +168,6 @@ integrations-linear-store-first = Επιλέξτε πρώτα έναν χώρο 
 integrations-linear-reconnect-required = Απαιτείται επανασύνδεση
 # An account that signs in fine.
 integrations-linear-connected = Συνδεδεμένο
-# The sign-in row's name.
-integrations-linear-sign-in = Σύνδεση στο Linear
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = Ακύρωση σύνδεσης
 # An organization's line: who is signed in, and its state.
@@ -221,7 +217,7 @@ integrations-linear-script-refused-several-projects-unnamed = Το { $identifier
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Το Ensemblr δεν μπορεί να διαβάσει το αρχείο εργαλείων κώδικα του Linear στο { $path } και το άφησε ως έχει.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Το Custom script του Linear εκτελεί το { $path }, γι' αυτό το Ensemblr το άφησε ως έχει. Αντικαταστήστε το από τις Ρυθμίσεις → Ενσωματώσεις → Linear.
+integrations-linear-script-refused-other-command = Το Custom script του Linear εκτελεί το { $path }, γι' αυτό το Ensemblr το άφησε ως έχει. Αντικαταστήστε το από τις Ρυθμίσεις › Ενσωματώσεις › Linear.
 
 integrations-linear-open-integrations = Άνοιγμα ενσωματώσεων
 integrations-linear-new-workspace = Νέος χώρος εργασίας

@@ -179,6 +179,8 @@ integrations-secrets-scope-project = Κάθε χώρο εργασίας σε α�
 integrations-secrets-scope-workspace = Μόνο τον επιλεγμένο χώρο εργασίας.
 # The empty list of machine identities.
 integrations-secrets-no-identities = Δεν υπάρχουν ακόμη Machine Identities
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Άλλη Machine Identity
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = Μια Machine Identity επιτρέπει στο Ensemblr να διαβάζει τα μυστικά των έργων σας από το Infisical σε αυτόν τον υπολογιστή, όταν ξεκινά ένα τερματικό ή σενάριο.
 # Under the client secret field.

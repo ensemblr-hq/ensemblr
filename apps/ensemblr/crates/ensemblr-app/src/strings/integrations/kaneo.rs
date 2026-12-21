@@ -1,17 +1,13 @@
 //! Localized Kaneo account states, connect fields and notice codes.
 use ensemblr_client::integrations::{IntegrationsNotice, KaneoAccountInfo, TrackerProblem};
 use ensemblr_lang::Msg;
-/// Copies an account to another Environment.
-pub(crate) const COPY: Msg = msg("integrations-kaneo-copy");
-/// Explains why Copy needs another Environment.
-pub(crate) const COPY_NEEDS_TARGET: Msg = msg("integrations-kaneo-copy-needs-target");
 /// Explains that Kaneo credentials can be copied without rotation.
 pub(crate) const COPY_NOTE: Msg = msg("integrations-kaneo-copy-note");
 use crate::strings::{msg, tr, tr_with};
 /// The localized name text.
 pub(crate) const NAME: Msg = msg("integrations-kaneo-name");
-/// The connect row's name while no account is connected.
-pub(crate) const SIGN_IN: Msg = msg("integrations-kaneo-sign-in");
+/// The connect row's name while no account is listed.
+pub(crate) const NOT_CONNECTED: Msg = msg("integrations-kaneo-not-connected");
 /// The localized description text.
 pub(crate) const DESCRIPTION: Msg = msg("integrations-kaneo-description");
 /// The localized connect text.
@@ -44,6 +40,8 @@ pub(crate) const UNREACHABLE: Msg = msg("integrations-kaneo-unreachable");
 pub(crate) const SPEC_REFUSED: Msg = msg("integrations-kaneo-spec-refused");
 /// The localized disconnect text.
 pub(crate) const DISCONNECT: Msg = msg("integrations-kaneo-disconnect");
+/// The question the disconnect dialog asks.
+pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-kaneo-disconnect-title");
 /// The localized disconnect body text.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body");
 /// The localized address invalid text.

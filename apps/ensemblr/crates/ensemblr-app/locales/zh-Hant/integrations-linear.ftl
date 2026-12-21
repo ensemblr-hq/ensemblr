@@ -67,9 +67,7 @@ integrations-linear-disconnect = 中斷連線
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = 要中斷與此 Linear 組織的連線嗎？
 # What disconnecting removes.
-integrations-linear-disconnect-body = 此裝置會移除該組織的權杖與快取議題。
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = 確認中斷連線
+integrations-linear-disconnect-body = 此電腦會移除該組織的權杖與快取議題。
 # Reconnect.
 integrations-linear-reconnect = 重新連線
 # The open issue's Edit, beside its title.
@@ -94,9 +92,9 @@ integrations-linear-priority = 優先順序
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 在此裝置上連線的組織。 在 { settings-rows-repository } › { settings-pane-settings-file } 中設定 [linear] teams，將議題連結至專案。
-# Not connected.
-integrations-linear-not-connected = 尚未連線至任何 Linear 帳號。
+integrations-linear-accounts-line = 在此電腦上連線的組織。 在 { settings-rows-repository } › { settings-pane-settings-file } 中設定 [linear] teams，將議題連結至專案。
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = 尚未連線至任何 Linear 帳號
 # All organizations.
 integrations-linear-all-organizations = 所有組織
 # Organization.
@@ -170,8 +168,6 @@ integrations-linear-store-first = 請先在上方選擇機密資料儲存方式�
 integrations-linear-reconnect-required = 需要重新連線
 # An account that signs in fine.
 integrations-linear-connected = 已連線
-# The sign-in row's name.
-integrations-linear-sign-in = Linear 登入
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = 取消登入
 # An organization's line: who is signed in, and its state.
@@ -221,7 +217,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } �
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr 無法讀取位於 { $path } 的 Linear 編碼工具檔案，已保持原樣。
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linear 的 Custom script 執行的是 { $path }，因此 Ensemblr 保持原樣。請在設定 → 整合 → Linear 中取代它。
+integrations-linear-script-refused-other-command = Linear 的 Custom script 執行的是 { $path }，因此 Ensemblr 保持原樣。請在設定 › 整合 › Linear 中取代它。
 
 integrations-linear-open-integrations = 開啟整合設定
 integrations-linear-new-workspace = 新增工作區

@@ -1,7 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Kaneo へのサインイン
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = 接続している Kaneo アカウントはありません
 integrations-kaneo-description = 各アカウントで所属するすべての Kaneo 組織と Kaneo プロジェクトにアクセスできます。
 integrations-kaneo-connect = Kaneo に接続
 integrations-kaneo-connect-key = API キーで接続
@@ -18,7 +18,9 @@ integrations-kaneo-reconnect-required = 再接続が必要
 integrations-kaneo-unreachable = 接続できません
 integrations-kaneo-spec-refused = 仕様が拒否されました
 integrations-kaneo-disconnect = 切断
-integrations-kaneo-disconnect-body = この Kaneo アカウントを切断し、キャッシュされた課題を削除しますか？
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = この Kaneo アカウントとの接続を解除しますか？
+integrations-kaneo-disconnect-body = そのトークンとキャッシュした課題が、このコンピューターから削除されます。
 integrations-kaneo-address-invalid = 有効な HTTPS アドレスを入力してください。HTTP は localhost とループバックのみ使用できます。
 integrations-kaneo-spec-notice = この Kaneo インスタンスには { $missing } がありません。{ $floor } 以降で対応しています。
 integrations-kaneo-unauthorized = Kaneo が認証情報を拒否しました。アカウントを再接続してください。
@@ -41,7 +43,6 @@ integrations-kaneo-account-line = { $user } としてサインイン中 · { $st
        *[no] { "" }
     }
 integrations-kaneo-expires = セッション有効期限：{ $expiry }
-integrations-kaneo-copy = コピー
 integrations-kaneo-copy-note = Kaneo の認証情報は選択した環境のシークレットストアに一度だけコピーされます。
 
 # Same as English.
@@ -49,4 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = このアカウントをコピーするには、別の環境を追加してください。

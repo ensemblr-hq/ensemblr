@@ -114,6 +114,22 @@ pub(crate) const fn about_kaneo(notice: &IntegrationsNotice) -> bool {
     )
 }
 
+/// Returns whether Kaneo's `notice` says something failed. The others report
+/// what was left out or put off, or what the user canceled.
+pub(crate) const fn kaneo_failed(notice: &IntegrationsNotice) -> bool {
+    use IntegrationsNotice as N;
+    about_kaneo(notice)
+        && !matches!(
+            notice,
+            N::KaneoNarrowed { .. }
+                | N::KaneoCloseOutSkipped { .. }
+                | N::KaneoProjectKeyAmbiguous { .. }
+                | N::KaneoRateLimited
+                | N::KaneoSyncPaused
+                | N::KaneoSignInCanceled
+        )
+}
+
 /// What a phase 14 notice says, in a toast or a banner.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;

@@ -4,11 +4,10 @@
 use std::path::Path;
 
 use ensemblr_client::integrations::LinearScriptKind;
-use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{note, row};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, Subscription, Window, div,
@@ -37,7 +36,7 @@ pub(crate) fn script_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
         .child(row(
             words::TITLE.get(),
             Some(description.into()),
-            control(app, kind, script, cx),
+            control(app, kind, script),
             Some(below(script.failure.as_ref(), cx)),
             cx,
         ))
@@ -51,21 +50,16 @@ fn control(
     app: &Entity<AppState>,
     kind: Option<&LinearScriptKind>,
     script: &ScriptRow,
-    cx: &App,
 ) -> AnyElement {
     let (writing, busy) = (script.writing, script.busy());
     let other = script.other_command().map(Path::to_path_buf);
     let Some(label) = kind.and_then(words::button) else {
         return h_flex().into_any_element();
     };
-    let fresh = matches!(kind, Some(LinearScriptKind::Missing));
     let app = app.clone();
     let button = Button::new("linear-script-set-up")
-        .when_else(
-            fresh,
-            |button: Button| button.primary_action(!busy, cx),
-            |button| button.outline().disabled(busy),
-        )
+        .outline()
+        .disabled(busy)
         .dense()
         .label(if writing { words::WORKING.get() } else { label })
         .on_click(move |_, window, cx| {

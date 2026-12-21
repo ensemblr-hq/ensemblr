@@ -254,18 +254,8 @@ impl AddView {
         .detach();
     }
 
-    fn labelled(label: &'static str, field: impl IntoElement, cx: &App) -> gpui::Div {
-        v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
-            .child(field)
-    }
-
+    /// Returns the private key's field, the key chosen and the buttons that
+    /// choose or clear it, their clicks handled through `cx`.
     fn key_row(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
         let shown = self.key.as_ref().map_or_else(
             || {
@@ -287,7 +277,7 @@ impl AddView {
                     cx.notify();
                 }))
         });
-        Self::labelled(
+        crate::ui::field_fault::labelled(
             words::FIELD_KEY.get(),
             h_flex()
                 .gap_2()
@@ -305,6 +295,8 @@ impl AddView {
         )
     }
 
+    /// Returns the Advanced toggle and, when open, the fields under it, their
+    /// clicks handled through `cx`.
     fn advanced(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
         let open = self.advanced;
         v_flex()
@@ -330,7 +322,7 @@ impl AddView {
             )
             .when(open, |column| {
                 column
-                    .child(Self::labelled(
+                    .child(crate::ui::field_fault::labelled(
                         words::FIELD_COMMAND.get(),
                         Input::new(&self.command),
                         cx,
@@ -435,6 +427,8 @@ impl AddView {
 }
 
 impl Render for AddView {
+    /// Returns the dialog's body: the fields, what the last dial found and the
+    /// buttons, drawn through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         v_flex()
             .debug_selector(|| "environment-add".to_owned())
@@ -445,7 +439,7 @@ impl Render for AddView {
                     .text_color(cx.theme().muted_foreground)
                     .child(words::ADD_BODY),
             )
-            .child(Self::labelled(
+            .child(crate::ui::field_fault::labelled(
                 words::FIELD_HOST.get(),
                 Input::new(&self.host),
                 cx,
@@ -454,16 +448,23 @@ impl Render for AddView {
                 h_flex()
                     .gap_3()
                     .items_start()
-                    .child(div().flex_1().min_w_0().child(Self::labelled(
-                        words::FIELD_USER.get(),
-                        Input::new(&self.user),
-                        cx,
-                    )))
-                    .child(div().w(px(PORT_WIDTH)).flex_none().child(Self::labelled(
-                        words::FIELD_PORT.get(),
-                        Input::new(&self.port),
-                        cx,
-                    ))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(crate::ui::field_fault::labelled(
+                                words::FIELD_USER.get(),
+                                Input::new(&self.user),
+                                cx,
+                            )),
+                    )
+                    .child(div().w(px(PORT_WIDTH)).flex_none().child(
+                        crate::ui::field_fault::labelled(
+                            words::FIELD_PORT.get(),
+                            Input::new(&self.port),
+                            cx,
+                        ),
+                    )),
             )
             .child(self.key_row(cx))
             .child(self.advanced(cx))

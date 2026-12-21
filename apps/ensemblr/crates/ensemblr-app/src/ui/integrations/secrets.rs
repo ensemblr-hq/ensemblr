@@ -8,7 +8,6 @@ use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -27,7 +26,7 @@ use crate::state::ask::said;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
 use crate::ui::field_fault;
-use ensemblr_ui::dialog::{Question, confirm};
+use ensemblr_ui::dialog::{Question, confirm, footer};
 use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
@@ -157,10 +156,12 @@ pub(crate) fn sections(
 }
 
 impl Render for AccountsPanel {
+    /// Returns the Secret storage and Infisical sections from the state read
+    /// through `cx`, spaced as the pane spaces its sections.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         v_flex()
-            .gap_6()
+            .gap(px(ensemblr_ui::settings_parts::SECTION_GAP))
             .child(self.keyring_section(state, cx))
             .child(self.identities_section(state, cx))
     }
@@ -223,6 +224,8 @@ impl AccountsPanel {
         .into_any_element()
     }
 
+    /// Returns the Infisical section of `state` in the theme of `cx`: one row
+    /// per identity, then the row that adds one.
     fn identities_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
         let rows = state.accounts.iter().map(|account| {
             let id = account.id;
@@ -235,9 +238,15 @@ impl AccountsPanel {
                 Some(InfisicalProblem::KeyringUnavailable) => words::KEYRING_UNAVAILABLE,
                 Some(InfisicalProblem::SecretMissing) => words::SECRET_MISSING,
             };
+            let identity = format!("{} · {}", account.site_url, account.client_id);
+            let healthy = account.problem.is_none();
             row(
                 account.label.clone(),
-                Some(format!("{} · {}", account.site_url, account.client_id).into()),
+                Some(if healthy {
+                    format!("{identity} · {status}").into()
+                } else {
+                    identity.into()
+                }),
                 identity_controls(
                     id,
                     account.label.clone(),
@@ -245,14 +254,11 @@ impl AccountsPanel {
                     (check, remove),
                     cx,
                 ),
-                Some(
+                (!healthy).then(|| {
                     note(status, cx)
-                        // An identity that can't log in reads as a failure.
-                        .when(account.problem.is_some(), |note| {
-                            note.text_color(cx.theme().danger)
-                        })
-                        .into_any_element(),
-                ),
+                        .text_color(cx.theme().danger)
+                        .into_any_element()
+                }),
                 cx,
             )
         });
@@ -267,25 +273,12 @@ impl AccountsPanel {
             .dense()
             .label(words::ADD_IDENTITY)
             .on_click(move |_, window, cx| add_identity(accounts.clone(), window, cx));
-        // Inside the card, as Linear's Connect is: on the empty line while
-        // there is none, else the list's last row.
-        let empty = state.accounts.is_empty();
-        let add_row = h_flex()
-            .px(px(ensemblr_ui::space::CARD))
-            .py_2()
-            .gap_4()
-            .when(empty, |line| {
-                line.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::NO_IDENTITIES),
-                )
-            })
-            .child(add)
-            .into_any_element();
+        let title = if state.accounts.is_empty() {
+            words::NO_IDENTITIES
+        } else {
+            words::ANOTHER_IDENTITY
+        };
+        let add_row = row(title, None, add.into_any_element(), None, cx);
         section(
             words::IDENTITIES.get(),
             Some(words::IDENTITIES_LINE.get()),
@@ -459,6 +452,8 @@ impl AddIdentity {
 }
 
 impl Render for AddIdentity {
+    /// Returns the form: its fields, why adding failed, and the dialog
+    /// footer, in the theme of `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let refused = self.refused;
         let fault =
@@ -508,27 +503,17 @@ impl Render for AddIdentity {
                     .clone()
                     .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
             )
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("infisical-add-cancel")
-                            .ghost()
-                            .dense()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("infisical-add-confirm")
-                            .probe("infisical-add-confirm")
-                            .primary()
-                            .dense()
-                            .label(words::ADD)
-                            .loading(self.adding)
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    ),
-            )
+            .child(footer(
+                words::CANCEL,
+                Button::new("infisical-add-confirm")
+                    .probe("infisical-add-confirm")
+                    .primary()
+                    .dense()
+                    .label(words::ADD)
+                    .loading(self.adding)
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                self.adding,
+            ))
     }
 }
 

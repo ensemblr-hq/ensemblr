@@ -164,7 +164,6 @@ pub(crate) const DISCONNECT: Msg = msg("integrations-linear-disconnect");
 pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-linear-disconnect-title");
 /// What disconnecting removes.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-linear-disconnect-body");
-pub(crate) const CONFIRM_DISCONNECT: Msg = msg("integrations-linear-confirm-disconnect");
 pub(crate) const RECONNECT: Msg = msg("integrations-linear-reconnect");
 /// The open issue's Edit, beside its title.
 pub(crate) const EDIT_ISSUE: Msg = msg("integrations-linear-edit-issue");
@@ -272,9 +271,6 @@ pub(crate) const STORE_FIRST: Msg = msg("integrations-linear-store-first");
 pub(crate) const RECONNECT_REQUIRED: Msg = msg("integrations-linear-reconnect-required");
 /// An account that signs in fine.
 pub(crate) const CONNECTED: Msg = msg("integrations-linear-connected");
-
-/// The sign-in row's name.
-pub(crate) const SIGN_IN: Msg = msg("integrations-linear-sign-in");
 
 /// Stops a sign-in under way.
 pub(crate) const CANCEL_SIGN_IN: Msg = msg("integrations-linear-cancel-sign-in");

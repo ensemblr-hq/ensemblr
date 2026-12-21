@@ -67,9 +67,7 @@ integrations-linear-disconnect = Trennen
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = Diese Linear-Organisation trennen?
 # What disconnecting removes.
-integrations-linear-disconnect-body = Ihr Token und die zwischengespeicherten Issues werden von diesem Rechner entfernt.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = Trennen
+integrations-linear-disconnect-body = Ihr Token und die zwischengespeicherten Issues werden von diesem Computer entfernt.
 # Reconnect.
 integrations-linear-reconnect = Neu verbinden
 # The open issue's Edit, beside its title.
@@ -94,9 +92,9 @@ integrations-linear-priority = Priorität
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Auf diesem Rechner verbundene Organisationen. Lege [linear] teams unter { settings-rows-repository } › { settings-pane-settings-file } fest, um Issues einem Projekt zuzuordnen.
-# Not connected.
-integrations-linear-not-connected = Kein Linear-Konto verbunden.
+integrations-linear-accounts-line = Auf diesem Computer verbundene Organisationen. Lege [linear] teams unter { settings-rows-repository } › { settings-pane-settings-file } fest, um Issues einem Projekt zuzuordnen.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = Kein Linear-Konto verbunden
 # All organizations.
 integrations-linear-all-organizations = Alle Organisationen
 # Organization.
@@ -173,8 +171,6 @@ integrations-linear-store-first = Wählen Sie oben zuerst einen Secret-Speicher.
 integrations-linear-reconnect-required = Neue Verbindung nötig
 # An account that signs in fine.
 integrations-linear-connected = Verbunden
-# The sign-in row's name.
-integrations-linear-sign-in = Linear-Anmeldung
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = Anmeldung abbrechen
 # An organization's line: who is signed in, and its state.
@@ -224,7 +220,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } pa
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr kann Linears Coding-Tools-Datei unter { $path } nicht lesen und hat sie unverändert gelassen.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linears Custom script startet { $path }, daher hat Ensemblr es unverändert gelassen. Ersetzen Sie es unter Einstellungen → Integrationen → Linear.
+integrations-linear-script-refused-other-command = Linears Custom script startet { $path }, daher hat Ensemblr es unverändert gelassen. Ersetzen Sie es unter Einstellungen › Integrationen › Linear.
 
 integrations-linear-open-integrations = Integrationen öffnen
 integrations-linear-new-workspace = Neuer Workspace

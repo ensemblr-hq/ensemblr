@@ -69,8 +69,6 @@ integrations-linear-disconnect = Desconectar
 integrations-linear-disconnect-title = ¿Desconectar esta organización de Linear?
 # What disconnecting removes.
 integrations-linear-disconnect-body = Se eliminarán de este equipo el token y las incidencias en caché.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = Confirmar desconexión
 # Reconnect.
 integrations-linear-reconnect = Volver a conectar
 # The open issue's Edit, beside its title.
@@ -96,8 +94,8 @@ integrations-linear-priority = Prioridad
 integrations-linear-accounts = Linear
 # Accounts line.
 integrations-linear-accounts-line = Organizaciones conectadas en este equipo. Configura [linear] teams en { settings-rows-repository } › { settings-pane-settings-file } para asignar incidencias a un proyecto.
-# Not connected.
-integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada
 # All organizations.
 integrations-linear-all-organizations = Todas las organizaciones
 # Organization.
@@ -171,8 +169,6 @@ integrations-linear-store-first = Elige primero arriba dónde guardar los secret
 integrations-linear-reconnect-required = Hace falta volver a conectar
 # An account that signs in fine.
 integrations-linear-connected = Conectado
-# The sign-in row's name.
-integrations-linear-sign-in = Inicio de sesión en Linear
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = Cancelar inicio de sesión
 # An organization's line: who is signed in, and its state.
@@ -222,7 +218,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } en
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr no puede leer el archivo de herramientas de programación de Linear en { $path } y lo dejó como estaba.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Custom script de Linear ejecuta { $path }, así que Ensemblr lo dejó como estaba. Reemplázalo desde Ajustes → Integraciones → Linear.
+integrations-linear-script-refused-other-command = Custom script de Linear ejecuta { $path }, así que Ensemblr lo dejó como estaba. Reemplázalo desde Ajustes › Integraciones › Linear.
 
 integrations-linear-open-integrations = Abrir integraciones
 integrations-linear-new-workspace = Nuevo espacio de trabajo

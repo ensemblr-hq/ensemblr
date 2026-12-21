@@ -69,8 +69,6 @@ integrations-linear-disconnect = 연결 해제
 integrations-linear-disconnect-title = 이 Linear 조직의 연결을 해제할까요?
 # What disconnecting removes.
 integrations-linear-disconnect-body = 이 기기에서 해당 조직의 토큰과 캐시된 이슈를 제거해요.
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = 연결 해제 확인
 # Reconnect.
 integrations-linear-reconnect = 다시 연결
 # The open issue's Edit, beside its title.
@@ -96,8 +94,8 @@ integrations-linear-priority = 우선순위
 integrations-linear-accounts = Linear
 # Accounts line.
 integrations-linear-accounts-line = 이 기기에 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 { settings-rows-repository } › { settings-pane-settings-file }에서 [linear] teams를 설정하세요.
-# Not connected.
-integrations-linear-not-connected = 연결된 Linear 계정이 없어요.
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = 연결된 Linear 계정이 없어요
 # All organizations.
 integrations-linear-all-organizations = 모든 조직
 # Organization.
@@ -171,8 +169,6 @@ integrations-linear-store-first = 먼저 위에서 시크릿 저장소를 선택
 integrations-linear-reconnect-required = 다시 연결 필요
 # An account that signs in fine.
 integrations-linear-connected = 연결됨
-# The sign-in row's name.
-integrations-linear-sign-in = Linear 로그인
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = 로그인 취소
 # An organization's line: who is signed in, and its state.
@@ -222,7 +218,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier }은
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr가 { $path }에 있는 Linear 코딩 도구 파일을 읽을 수 없어 그대로 두었어요.
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linear의 Custom script가 { $path }을(를) 실행해서 Ensemblr는 그대로 두었어요. 설정 → 연동 → Linear에서 교체하세요.
+integrations-linear-script-refused-other-command = Linear의 Custom script가 { $path }을(를) 실행해서 Ensemblr는 그대로 두었어요. 설정 › 연동 › Linear에서 교체하세요.
 
 integrations-linear-open-integrations = 연동 설정 열기
 integrations-linear-new-workspace = 새 작업 공간

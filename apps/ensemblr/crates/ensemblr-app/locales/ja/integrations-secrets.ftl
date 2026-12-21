@@ -179,6 +179,8 @@ integrations-secrets-scope-project = このプロジェクトのすべてのワ�
 integrations-secrets-scope-workspace = 選択したワークスペースのみ。
 # The empty list of machine identities.
 integrations-secrets-no-identities = マシンアイデンティティはまだありません
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 別のマシンアイデンティティ
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = マシンアイデンティティを使うと、ターミナルやスクリプトの起動時に、Ensemblr がこのコンピューター上でプロジェクトのシークレットを Infisical から読み取れます。
 # Under the client secret field.

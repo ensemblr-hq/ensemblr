@@ -1,6 +1,6 @@
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Kaneo sign-in
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = No Kaneo account is connected
 integrations-kaneo-description = Each Kaneo account reaches every Kaneo organization and Kaneo project you belong to.
 integrations-kaneo-connect = Connect Kaneo
 integrations-kaneo-connect-key = Connect with API key
@@ -17,7 +17,9 @@ integrations-kaneo-reconnect-required = Reconnect required
 integrations-kaneo-unreachable = Unreachable
 integrations-kaneo-spec-refused = Spec refused
 integrations-kaneo-disconnect = Disconnect
-integrations-kaneo-disconnect-body = Disconnect this Kaneo account and remove its cached issues?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = Disconnect this Kaneo account?
+integrations-kaneo-disconnect-body = Its token and cached issues are removed from this computer.
 integrations-kaneo-address-invalid = Enter a valid HTTPS address, or HTTP on localhost or loopback.
 integrations-kaneo-spec-notice = This Kaneo instance lacks { $missing }. Supported since { $floor }.
 integrations-kaneo-unauthorized = Kaneo refused the credential. Reconnect this account.
@@ -39,7 +41,6 @@ integrations-kaneo-account-line = Signed in as { $user } · { $state }{ $has-ref
        *[no] { "" }
     }
 integrations-kaneo-expires = Session expires: { $expiry }
-integrations-kaneo-copy = Copy
 integrations-kaneo-copy-note = The Kaneo credential is copied once to the selected Environment and kept in its secret store.
 
 # Same as English.
@@ -47,4 +48,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Add another Environment to copy this account.

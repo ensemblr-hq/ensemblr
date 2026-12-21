@@ -180,6 +180,8 @@ integrations-secrets-scope-project = Tous les espaces de travail de ce projet.
 integrations-secrets-scope-workspace = Uniquement l'espace de travail sélectionné.
 # The empty list of machine identities.
 integrations-secrets-no-identities = Aucune identité machine pour l'instant
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = Autre identité machine
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = Une identité machine permet à Ensemblr de lire les secrets de vos projets depuis Infisical sur cet ordinateur, au démarrage d'un terminal ou d'un script.
 # Under the client secret field.

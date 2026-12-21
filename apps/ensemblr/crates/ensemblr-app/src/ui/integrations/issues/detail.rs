@@ -542,14 +542,14 @@ fn comments(detail: &IssueDetail, pictures: Option<&Arc<dyn Resolver>>, cx: &App
                 .py_2()
                 .border_t_1()
                 .border_color(cx.theme().border)
-                .child(
-                    div().text_small().font_weight(FontWeight::MEDIUM).child(
-                        comment
-                            .author
-                            .clone()
-                            .unwrap_or_else(|| words::ACCOUNTS.to_string()),
-                    ),
-                )
+                .child(div().text_small().font_weight(FontWeight::MEDIUM).child(
+                    comment.author.clone().unwrap_or_else(|| {
+                        super::tracker_mark(detail.issue.account).map_or_else(
+                            || words::ACCOUNTS.to_string(),
+                            |(_, tracker)| tracker.to_string(),
+                        )
+                    }),
+                ))
                 .child(
                     div().text_reading().child(
                         TextView::markdown(

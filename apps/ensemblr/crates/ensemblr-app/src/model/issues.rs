@@ -296,6 +296,8 @@ pub(crate) struct IssuesModel {
     pub(crate) notice: Option<String>,
     /// The latest non-fatal Kaneo notice.
     pub(crate) kaneo_notice: Option<String>,
+    /// Whether [`Self::kaneo_notice`] says something failed.
+    pub(crate) kaneo_notice_fails: bool,
     /// The issues, by account and identifier, whose Workspace the daemon is
     /// making or opening for the New Workspace button.
     pub(crate) opening: BTreeSet<(IssueAccountId, String)>,

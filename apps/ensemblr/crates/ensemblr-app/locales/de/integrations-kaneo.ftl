@@ -1,7 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Kaneo-Anmeldung
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = Kein Kaneo-Konto verbunden
 integrations-kaneo-description = Jedes Kaneo-Konto erreicht alle deine Kaneo-Organisationen und Kaneo-Projekte.
 integrations-kaneo-connect = Kaneo verbinden
 integrations-kaneo-connect-key = Mit API-Schlüssel verbinden
@@ -18,7 +18,9 @@ integrations-kaneo-reconnect-required = Erneute Verbindung erforderlich
 integrations-kaneo-unreachable = Nicht erreichbar
 integrations-kaneo-spec-refused = Spezifikation abgelehnt
 integrations-kaneo-disconnect = Trennen
-integrations-kaneo-disconnect-body = Dieses Kaneo-Konto trennen und seine zwischengespeicherten Issues entfernen?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = Dieses Kaneo-Konto trennen?
+integrations-kaneo-disconnect-body = Sein Token und die zwischengespeicherten Issues werden von diesem Computer entfernt.
 integrations-kaneo-address-invalid = Gültige HTTPS-Adresse eingeben; HTTP nur für localhost oder Loopback.
 integrations-kaneo-spec-notice = Dieser Kaneo-Instanz fehlt { $missing }. Unterstützt seit { $floor }.
 integrations-kaneo-unauthorized = Kaneo hat die Zugangsdaten abgelehnt. Konto erneut verbinden.
@@ -41,7 +43,6 @@ integrations-kaneo-account-line = Angemeldet als { $user } · { $state }{ $has-r
        *[no] { "" }
     }
 integrations-kaneo-expires = Sitzung läuft ab: { $expiry }
-integrations-kaneo-copy = Kopieren
 integrations-kaneo-copy-note = Die Kaneo-Zugangsdaten werden einmal in den Geheimnisspeicher der gewählten Umgebung kopiert.
 
 # Same as English.
@@ -49,4 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Füge eine weitere Umgebung hinzu, um dieses Konto zu kopieren.

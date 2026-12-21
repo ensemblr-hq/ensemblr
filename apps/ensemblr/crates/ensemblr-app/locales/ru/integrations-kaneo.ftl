@@ -1,7 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Вход в Kaneo
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = Ни один аккаунт Kaneo не подключён
 integrations-kaneo-description = Учётная запись открывает доступ ко всем вашим организациям Kaneo и проектам Kaneo.
 integrations-kaneo-connect = Подключить Kaneo
 integrations-kaneo-connect-key = Подключить по ключу API
@@ -18,7 +18,9 @@ integrations-kaneo-reconnect-required = Требуется переподклю�
 integrations-kaneo-unreachable = Недоступно
 integrations-kaneo-spec-refused = Спецификация отклонена
 integrations-kaneo-disconnect = Отключить
-integrations-kaneo-disconnect-body = Отключить эту учётную запись Kaneo и удалить кеш её задач?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = Отключить эту учётную запись Kaneo?
+integrations-kaneo-disconnect-body = Её токен и кэшированные задачи будут удалены с этого компьютера.
 integrations-kaneo-address-invalid = Введите адрес HTTPS; HTTP разрешён только для localhost и петлевых адресов.
 integrations-kaneo-spec-notice = В этом экземпляре Kaneo отсутствует { $missing }. Поддерживается с { $floor }.
 integrations-kaneo-unauthorized = Kaneo отклонил данные доступа. Переподключите учётную запись.
@@ -41,7 +43,6 @@ integrations-kaneo-account-line = Вход выполнен как { $user } · 
        *[no] { "" }
     }
 integrations-kaneo-expires = Сессия истекает: { $expiry }
-integrations-kaneo-copy = Копировать
 integrations-kaneo-copy-note = Данные Kaneo однократно копируются в хранилище секретов выбранного окружения.
 
 # Same as English.
@@ -49,4 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Добавьте другое окружение, чтобы скопировать эту учётную запись.

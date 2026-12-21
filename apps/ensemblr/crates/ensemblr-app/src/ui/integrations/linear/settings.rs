@@ -3,7 +3,7 @@
 use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{group, row, section as settings_section};
+use ensemblr_ui::settings_parts::{alert, group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -11,7 +11,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
@@ -20,17 +20,11 @@ use crate::strings::integrations::linear as words;
 
 /// Renders every signed-in organization and the connect action.
 ///
-/// `app` holds the accounts, `armed` is the account whose Disconnect waits
-/// for a second click, and `cx` reads the theme. Returns the section.
+/// `app` holds the accounts and `cx` reads the theme. Returns the section.
 ///
-/// Why Connect and Reconnect are off is said on each row that has one. The
-/// empty line sits on the card's inset, as the rows under it. A failure
-/// reads as one; a notice stays quiet.
-pub(crate) fn section(
-    app: &Entity<AppState>,
-    armed: Option<LinearAccountId>,
-    cx: &App,
-) -> AnyElement {
+/// Why Connect and Reconnect are off is said on each row that has one. A
+/// failure reads above the card as one; a notice stays a quiet row in it.
+pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
     let shown = app.read(cx);
     let model = shown.issues();
     let linear = shown.linear();
@@ -54,7 +48,6 @@ pub(crate) fn section(
                     state: account.state,
                     organization: &account.organization_name,
                     viewer: &account.viewer_name,
-                    armed,
                     blocked,
                     signing_in: linear.sign_in_starting || linear.sign_in.is_some(),
                 },
@@ -62,30 +55,18 @@ pub(crate) fn section(
             )
         })
         .collect();
-    if rows.is_empty() {
+    let quiet = model
+        .notice
+        .as_ref()
+        .filter(|_| model.linear_failure.is_none());
+    if let Some(notice) = quiet {
         rows.push(
             div()
                 .px(px(ensemblr_ui::space::CARD))
                 .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
-                .child(words::NOT_CONNECTED)
-                .into_any_element(),
-        );
-    }
-    if let Some(message) = model.linear_failure.as_ref().or(model.notice.as_ref()) {
-        let ink = if model.linear_failure.is_some() {
-            cx.theme().danger
-        } else {
-            cx.theme().muted_foreground
-        };
-        rows.push(
-            div()
-                .px(px(ensemblr_ui::space::CARD))
-                .py_2()
-                .text_body()
-                .text_color(ink)
-                .child(message.clone())
+                .child(notice.clone())
                 .into_any_element(),
         );
     }
@@ -94,7 +75,15 @@ pub(crate) fn section(
     settings_section(
         words::ACCOUNTS.get(),
         Some(words::ACCOUNTS_LINE.get()),
-        group(rows, cx),
+        v_flex()
+            .gap_2()
+            .children(
+                model
+                    .linear_failure
+                    .clone()
+                    .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
+            )
+            .child(group(rows, cx)),
         cx,
     )
     .into_any_element()
@@ -106,35 +95,46 @@ struct AccountRow<'a> {
     state: TrackerAccountState,
     organization: &'a str,
     viewer: &'a str,
-    armed: Option<LinearAccountId>,
     /// Why signing in can't start now.
     blocked: Option<&'static str>,
     signing_in: bool,
 }
 
-/// Renders the connected organization described by `row_data`; actions update
-/// `app` and rendering uses `cx`. A blocked reconnect says why in the row.
+/// Renders the organization described by `row_data`: Disconnect, and before
+/// it Reconnect when the account asks for one. Actions update `app` and
+/// rendering uses `cx`. A blocked reconnect says why in the row. Returns the
+/// Settings row.
 fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> AnyElement {
     let AccountRow {
         id,
         state,
         organization,
         viewer,
-        armed,
         blocked,
         signing_in,
     } = row_data;
     let reconnect = state == TrackerAccountState::ReconnectRequired;
     let blocked = blocked.filter(|_| reconnect);
+    let renew = reconnect.then(|| {
+        let action = app.clone();
+        let name = organization.to_owned();
+        Button::new(SharedString::from(format!("linear-reconnect-{id}")))
+            .outline()
+            .dense()
+            .label(words::RECONNECT)
+            .disabled(signing_in || blocked.is_some())
+            .on_click(move |_, _, cx| {
+                action.update(cx, |app, cx| app.reconnect_linear(name.clone(), cx));
+            })
+    });
     let action = app.clone();
-    let name = organization.to_owned();
-    let label = if state == TrackerAccountState::ReconnectRequired {
-        words::RECONNECT
-    } else if armed == Some(id) {
-        words::CONFIRM_DISCONNECT
-    } else {
-        words::DISCONNECT
-    };
+    let disconnect = crate::ui::destructive::quiet_ghost(
+        Button::new(SharedString::from(format!("linear-account-{id}"))),
+        cx,
+    )
+    .dense()
+    .label(words::DISCONNECT)
+    .on_click(move |_, window, cx| disconnect_confirm(action.clone(), id, window, cx));
     let state_label = match state {
         TrackerAccountState::Connected => words::CONNECTED,
         TrackerAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
@@ -142,25 +142,10 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     row(
         organization.to_owned(),
         Some(words::account_line(viewer, state_label.get(), blocked).into()),
-        // Reconnect is what the row asks for, so it looks like a button;
-        // Disconnect destroys the token: neutral at rest, the danger tint
-        // under the pointer.
-        Button::new(SharedString::from(format!("linear-account-{id}")))
-            .when_else(
-                reconnect,
-                |button: Button| button.outline(),
-                |button| crate::ui::destructive::quiet_ghost(button, cx),
-            )
-            .dense()
-            .label(label)
-            .disabled(reconnect && (signing_in || blocked.is_some()))
-            .on_click(move |_, window, cx| {
-                if reconnect {
-                    action.update(cx, |app, cx| app.reconnect_linear(name.clone(), cx));
-                } else {
-                    disconnect_confirm(action.clone(), id, window, cx);
-                }
-            })
+        h_flex()
+            .gap_2()
+            .children(renew)
+            .child(disconnect)
             .into_any_element(),
         None,
         cx,
@@ -180,21 +165,20 @@ fn connect_row(
     let connect = app.clone();
     let sign_in = linear.sign_in;
     let starting = linear.sign_in_starting;
-    let connected = model.info.as_ref().is_some_and(|info| {
-        info.linear
-            .iter()
-            .any(|account| account.state == TrackerAccountState::Connected)
-    });
+    let listed = model
+        .info
+        .as_ref()
+        .is_some_and(|info| !info.linear.is_empty());
     let reconnect = linear
         .reconnect_organization
         .as_deref()
         .filter(|_| sign_in.is_some())
         .map(words::waiting_for_organization);
     row(
-        if connected {
+        if listed {
             words::ANOTHER_ORGANIZATION
         } else {
-            words::SIGN_IN
+            words::NOT_CONNECTED
         },
         reconnect
             .map(SharedString::from)

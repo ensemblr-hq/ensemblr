@@ -178,6 +178,8 @@ integrations-secrets-scope-project = 이 프로젝트의 모든 워크스페이�
 integrations-secrets-scope-workspace = 선택한 워크스페이스에만 적용돼요.
 # The empty list of machine identities.
 integrations-secrets-no-identities = 머신 ID 없음
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 다른 머신 ID
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = 머신 ID를 설정하면 이 기기에서 터미널이나 스크립트를 시작할 때 Ensemblr가 Infisical에서 프로젝트의 시크릿을 읽을 수 있어요.
 # Under the client secret field.

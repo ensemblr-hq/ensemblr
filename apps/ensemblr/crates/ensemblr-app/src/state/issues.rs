@@ -731,6 +731,7 @@ impl AppState {
         let text = integrations::notice(notice);
         if integrations::about_kaneo(notice) {
             self.issues.kaneo_notice = Some(text);
+            self.issues.kaneo_notice_fails = integrations::kaneo_failed(notice);
         } else if !integrations::about_secrets(notice) {
             self.issues.notice = Some(text);
         } else if let Some(workspace) = workspace {

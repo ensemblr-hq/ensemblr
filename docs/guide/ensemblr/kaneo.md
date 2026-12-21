@@ -1,6 +1,6 @@
 # Kaneo
 
-Connect a Kaneo account in **Settings → Integrations → Connect Kaneo**, or in
+Connect a Kaneo account in **Settings › Integrations › Connect Kaneo**, or in
 the Setup wizard's optional **Trackers** step. One account reaches every Kaneo
 organization and Kaneo project you belong to on that Kaneo instance.
 
@@ -35,8 +35,11 @@ account reaches.
 
 Ensemblr calls an account by its instance's name. When the instance has no name
 of its own, it uses the host, with the port if the address has one. Settings shows who is signed in, the state and
-the browser session expiry. **Copy** copies its sign-in to another Environment;
-**Disconnect** removes the account and its cached issues from this Environment.
+the browser session expiry. **Copy sign-in** copies its sign-in to another
+Environment and shows when there is one to copy to. **Reconnect** appears when the
+account needs it or its session ends within 7 days. **Disconnect** removes the
+account and its cached issues from this Environment. If something goes wrong, the
+section says so above its card.
 Credentials stay in the Environment's secret store and never enter repository
 settings.
 

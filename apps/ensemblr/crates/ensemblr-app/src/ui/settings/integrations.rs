@@ -64,7 +64,7 @@ impl Render for IntegrationsPane {
             &self.app, window, cx,
         ));
         sections.push(crate::ui::integrations::linear::settings::section(
-            &self.app, None, cx,
+            &self.app, cx,
         ));
         sections.push(crate::ui::integrations::kaneo::section(&self.app, cx));
         stack(sections)

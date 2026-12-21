@@ -67,9 +67,7 @@ integrations-linear-disconnect = 接続を解除
 # The question before a Linear organization is disconnected.
 integrations-linear-disconnect-title = この Linear 組織との接続を解除しますか？
 # What disconnecting removes.
-integrations-linear-disconnect-body = そのトークンとキャッシュした課題が、このマシンから削除されます。
-# Confirm disconnect.
-integrations-linear-confirm-disconnect = 接続解除を確定
+integrations-linear-disconnect-body = そのトークンとキャッシュした課題が、このコンピューターから削除されます。
 # Reconnect.
 integrations-linear-reconnect = 再接続
 # The open issue's Edit, beside its title.
@@ -94,9 +92,9 @@ integrations-linear-priority = 優先度
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = このマシンに接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
-# Not connected.
-integrations-linear-not-connected = 接続している Linear アカウントはありません。
+integrations-linear-accounts-line = このコンピューターに接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
+# The connect row's name while no account is listed.
+integrations-linear-not-connected = 接続している Linear アカウントはありません
 # All organizations.
 integrations-linear-all-organizations = すべての組織
 # Organization.
@@ -170,8 +168,6 @@ integrations-linear-store-first = 先に上でシークレットストアを選�
 integrations-linear-reconnect-required = 再接続が必要
 # An account that signs in fine.
 integrations-linear-connected = 接続済み
-# The sign-in row's name.
-integrations-linear-sign-in = Linear へのサインイン
 # Stops a sign-in under way.
 integrations-linear-cancel-sign-in = サインインをキャンセル
 # An organization's line: who is signed in, and its state.
@@ -221,7 +217,7 @@ integrations-linear-script-refused-several-projects-unnamed = { $identifier } �
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr は { $path } にある Linear のコーディングツールのファイルを読めないため、そのままにしました。
 # A toast: another program's command is in Linear's file and was left alone.
-integrations-linear-script-refused-other-command = Linear の Custom script は { $path } を実行するため、Ensemblr はそのままにしました。設定 → 連携 → Linear から置き換えてください。
+integrations-linear-script-refused-other-command = Linear の Custom script は { $path } を実行するため、Ensemblr はそのままにしました。設定 › 連携 › Linear から置き換えてください。
 
 integrations-linear-open-integrations = 連携設定を開く
 integrations-linear-new-workspace = 新規ワークスペース

@@ -178,6 +178,8 @@ integrations-secrets-scope-project = 此项目下的所有工作区。
 integrations-secrets-scope-workspace = 仅限所选工作区。
 # The empty list of machine identities.
 integrations-secrets-no-identities = 暂无计算机身份
+# The add row's name once an identity is listed.
+integrations-secrets-another-identity = 其他计算机身份
 # The add dialog's line: what a machine identity is for.
 integrations-secrets-add-identity-line = 借助计算机身份，Ensemblr 可在本机启动终端或脚本时从 Infisical 读取项目机密。
 # Under the client secret field.

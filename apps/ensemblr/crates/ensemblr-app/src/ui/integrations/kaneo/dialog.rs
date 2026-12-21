@@ -3,6 +3,7 @@ use crate::state::app::AppState;
 use crate::strings::integrations::kaneo as words;
 use ensemblr_client::integrations::{KaneoAccountInfo, SecretValue};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::{alert, note};
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Window,
@@ -10,7 +11,7 @@ use gpui::{
 use gpui::{Focusable as _, Styled as _};
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::{
-    Disableable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _,
     button::Button,
     h_flex,
     input::{Input, InputState},
@@ -270,50 +271,55 @@ enum Outcome {
 impl Render for Connect {
     /// Renders the retained fields and actions in `window` with `cx`; returns the form element.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let field =
+            |label: ensemblr_lang::Msg, id: &'static str, state: &Entity<InputState>, at: Field| {
+                let input = crate::ui::field_fault::field(
+                    Input::new(state).id(id).disabled(self.busy),
+                    self.refused == Some(at),
+                    cx,
+                );
+                crate::ui::field_fault::labelled(label.get(), input, cx).children(self.why(at, cx))
+            };
+        let address = field(
+            words::ADDRESS,
+            "kaneo-address",
+            &self.address,
+            Field::Address,
+        )
+        .child(note(words::ADDRESS_HELP, cx));
+        let api = field(
+            words::API_ADDRESS,
+            "kaneo-api-address",
+            &self.api,
+            Field::Api,
+        );
+        let key = field(words::KEY, "kaneo-api-key", &self.key, Field::Key)
+            .child(note(words::KEY_HELP, cx));
+        let failure = self
+            .failure
+            .clone()
+            .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx));
         v_flex()
-            .gap_3()
-            .child(words::ADDRESS)
-            .child(crate::ui::field_fault::field(
-                Input::new(&self.address)
-                    .id("kaneo-address")
-                    .disabled(self.busy),
-                self.refused == Some(Field::Address),
-                cx,
-            ))
-            .children(self.why(Field::Address, cx))
-            .child(ensemblr_ui::settings_parts::note(words::ADDRESS_HELP, cx))
-            .child(words::API_ADDRESS)
-            .child(crate::ui::field_fault::field(
-                Input::new(&self.api)
-                    .id("kaneo-api-address")
-                    .disabled(self.busy),
-                self.refused == Some(Field::Api),
-                cx,
-            ))
-            .children(self.why(Field::Api, cx))
-            .child(words::KEY)
-            .child(crate::ui::field_fault::field(
-                Input::new(&self.key)
-                    .id("kaneo-api-key")
-                    .disabled(self.busy),
-                self.refused == Some(Field::Key),
-                cx,
-            ))
-            .children(self.why(Field::Key, cx))
-            .child(ensemblr_ui::settings_parts::note(words::KEY_HELP, cx))
-            .children(self.failure.clone())
+            .gap_4()
+            .child(address)
+            .child(api)
+            .child(key)
+            .children(failure)
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("kaneo-key-submit")
-                            .primary()
+                        Button::new("kaneo-close")
+                            .outline()
                             .dense()
-                            .label(words::CONNECT_KEY)
-                            .disabled(self.busy)
-                            .on_click(
-                                cx.listener(|form, _, window, cx| form.submit(false, window, cx)),
-                            ),
+                            .label(crate::strings::copy::CANCEL)
+                            .on_click(cx.listener(|form, _, window, cx| {
+                                form.cancel(cx);
+                                window.close_dialog(cx);
+                            })),
                     )
                     .child(
                         Button::new("kaneo-browser-submit")
@@ -326,15 +332,16 @@ impl Render for Connect {
                             ),
                     )
                     .child(
-                        Button::new("kaneo-close")
-                            .ghost()
+                        Button::new("kaneo-key-submit")
+                            .primary()
                             .dense()
-                            .label(crate::strings::copy::CANCEL)
-                            .on_click(cx.listener(|form, _, window, cx| {
-                                form.cancel(cx);
-                                window.close_dialog(cx);
-                            })),
-                    ),
+                            .label(words::CONNECT_KEY)
+                            .disabled(self.busy)
+                            .on_click(
+                                cx.listener(|form, _, window, cx| form.submit(false, window, cx)),
+                            ),
+                    )
+                    .children(ensemblr_ui::dialog::footer_mark()),
             )
     }
 }

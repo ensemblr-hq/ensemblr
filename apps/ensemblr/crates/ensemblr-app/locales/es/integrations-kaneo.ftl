@@ -1,7 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-# The sign-in row's name.
-integrations-kaneo-sign-in = Inicio de sesión en Kaneo
+# The connect row's name while no account is listed.
+integrations-kaneo-not-connected = No hay ninguna cuenta de Kaneo conectada
 integrations-kaneo-description = Cada cuenta accede a tus organizaciones y proyectos de Kaneo.
 integrations-kaneo-connect = Conectar Kaneo
 integrations-kaneo-connect-key = Conectar con clave API
@@ -18,7 +18,9 @@ integrations-kaneo-reconnect-required = Debes volver a conectar
 integrations-kaneo-unreachable = Inaccesible
 integrations-kaneo-spec-refused = Especificación rechazada
 integrations-kaneo-disconnect = Desconectar
-integrations-kaneo-disconnect-body = ¿Desconectar esta cuenta de Kaneo y eliminar sus incidencias almacenadas?
+# The question the disconnect dialog asks.
+integrations-kaneo-disconnect-title = ¿Desconectar esta cuenta de Kaneo?
+integrations-kaneo-disconnect-body = Se eliminarán de este equipo el token y las incidencias en caché.
 integrations-kaneo-address-invalid = Introduce una dirección HTTPS válida; HTTP solo en localhost o bucle local.
 integrations-kaneo-spec-notice = Falta { $missing } en esta instancia de Kaneo. Compatible desde { $floor }.
 integrations-kaneo-unauthorized = Kaneo rechazó la credencial. Vuelve a conectar.
@@ -41,7 +43,6 @@ integrations-kaneo-account-line = Sesión iniciada como { $user } · { $state }{
        *[no] { "" }
     }
 integrations-kaneo-expires = La sesión caduca: { $expiry }
-integrations-kaneo-copy = Copiar
 integrations-kaneo-copy-note = La credencial de Kaneo se copia una vez al almacén secreto del entorno seleccionado.
 
 # Same as English.
@@ -49,4 +50,3 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
-integrations-kaneo-copy-needs-target = Añade otro entorno para copiar esta cuenta.

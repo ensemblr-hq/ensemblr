@@ -31,9 +31,9 @@ You can connect Linear from the setup wizard (**Connect Linear**, which you may 
 2. Click **Connect Linear**. Ensemblr opens Linear's sign-in in your browser and waits for it on a local callback port.
 3. Approve access in the browser. Ensemblr asks for read and write access.
 
-Each Linear organization is its own account, and the section lists the organizations connected on this computer. Connect Linear again to add another organization. An account shows **Signed in as** your name with a state: **Connected**, or **Reconnect required** when Linear no longer accepts the token. **Reconnect** signs in again. **Cancel sign-in** stops a sign-in in progress.
+Each Linear organization is its own account, and the section lists the organizations connected on this computer. Connect Linear again to add another organization. An account shows **Signed in as** your name with a state: **Connected**, or **Reconnect required** when Linear no longer accepts the token. **Reconnect** signs in again, and **Disconnect** is next to it. **Cancel sign-in** stops a sign-in in progress.
 
-**Disconnect** asks for confirmation (**Confirm disconnect**) and then removes the account's token and cached issues from this computer. Ensemblr also asks Linear to revoke the token. If Linear doesn't confirm that, a notice says the account was removed here but not confirmed revoked there.
+**Disconnect** asks for confirmation and then removes the account's token and cached issues from this computer. Ensemblr also asks Linear to revoke the token. If Linear doesn't confirm that, a notice says the account was removed here but not confirmed revoked there.
 
 Sign-in failures are named: timed out, denied, canceled, or no free local callback port. If the build has no Linear app configured, the section says **This build has no Linear app to sign in with** and points to the `app.linear.clientId` setting in `config.json`.
 
