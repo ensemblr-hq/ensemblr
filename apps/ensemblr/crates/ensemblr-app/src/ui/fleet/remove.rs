@@ -1,6 +1,6 @@
 //! "Remove <name> from the Fleet?": the confirmation, which names the
-//! Machines that one added, and what to replace if it is lost, since it
-//! keeps its copies of what the Fleet shares (ADR 0259).
+//! Machines that one added, and what to replace if it is lost, since a lost
+//! one keeps its copies of what the Fleet shares (ADR 0259).
 
 use ensemblr_client::integrations::IntegrationsInfo;
 use ensemblr_core::fleet::MachineKey;

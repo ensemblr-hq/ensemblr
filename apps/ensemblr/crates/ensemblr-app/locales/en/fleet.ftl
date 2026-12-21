@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = this Machine needs an update: it speaks Fleet versio
 fleet-tunnel-timeout = { $name } took too long to answer.
 
 # Remove dialog, above what to replace. { $name } is the Machine's name.
-fleet-remove-lost = { $name } keeps its copies of what your Fleet shares. If it is lost:
+fleet-remove-lost = { $name } forgets what your Fleet shares as soon as it hears of this. If it is lost, it keeps its copies:
 
 # One line per Linear account. { $name } is the organization.
 fleet-remove-lost-linear = Linear, { $name }: disconnect it and connect it again.

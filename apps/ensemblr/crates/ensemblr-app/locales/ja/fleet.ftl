@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = このマシンは更新が必要です。相手の�
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } の応答に時間がかかりすぎました。
 
-fleet-remove-lost = { $name } には、フリートで共有しているものの控えが残ります。紛失した場合は次の対応をしてください。
+fleet-remove-lost = { $name } は、この削除を知るとすぐに、フリートで共有しているものを消去します。紛失した場合は控えが残ります。
 
 fleet-remove-lost-linear = Linear（{ $name }）: 接続を解除してから、もう一度接続します。
 

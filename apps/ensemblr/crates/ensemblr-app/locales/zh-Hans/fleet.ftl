@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = 此计算机需要更新：其设备群协议版本�
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = 等待 { $name } 响应超时。
 
-fleet-remove-lost = { $name } 保留设备群共享内容的副本。如果它丢失：
+fleet-remove-lost = { $name } 得知后会立即清除设备群共享的内容。如果它丢失，副本仍会保留：
 
 fleet-remove-lost-linear = Linear（{ $name }）：断开连接后重新连接。
 

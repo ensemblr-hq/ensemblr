@@ -185,7 +185,7 @@ fleet-tunnel-version-ours = αυτό το μηχάνημα χρειάζεται 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = Το { $name } άργησε πολύ να απαντήσει.
 
-fleet-remove-lost = Το { $name } κρατά τα αντίγραφα όσων μοιράζεται το Fleet σας. Αν χαθεί:
+fleet-remove-lost = Το { $name } ξεχνά όσα μοιράζεται το Fleet σας μόλις το μάθει. Αν χαθεί, κρατά τα αντίγραφά του:
 
 fleet-remove-lost-linear = Linear, { $name }: αποσυνδέστε το και συνδέστε το ξανά.
 

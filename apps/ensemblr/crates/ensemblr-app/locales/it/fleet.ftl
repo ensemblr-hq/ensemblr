@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = questa macchina richiede un aggiornamento. Usa la ve
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } non ha risposto in tempo.
 
-fleet-remove-lost = { $name } conserva le copie di ciò che la flotta condivide. Se viene smarrita:
+fleet-remove-lost = { $name } dimentica ciò che la flotta condivide appena lo viene a sapere. Se viene smarrita, conserva le sue copie:
 
 fleet-remove-lost-linear = Linear, { $name }: disconnettilo e connettilo di nuovo.
 

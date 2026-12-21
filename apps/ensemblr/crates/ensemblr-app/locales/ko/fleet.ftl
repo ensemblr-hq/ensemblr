@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = 이 기기를 업데이트해 주세요. 상대 기�
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } 기기의 응답 시간이 초과됐어요.
 
-fleet-remove-lost = { $name } 기기에는 플릿에서 공유한 항목의 사본이 남아요. 기기를 잃어버렸다면:
+fleet-remove-lost = { $name } 기기는 이 사실을 알게 되는 즉시 플릿에서 공유한 항목을 지워요. 기기를 잃어버렸다면 사본이 남아요:
 
 fleet-remove-lost-linear = Linear, { $name }: 연결을 해제한 뒤 다시 연결하세요.
 

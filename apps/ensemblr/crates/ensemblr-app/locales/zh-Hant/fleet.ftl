@@ -183,7 +183,7 @@ fleet-tunnel-version-ours = 此裝置需要更新：另一端使用裝置群組�
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = 等候 { $name } 回應逾時。
 
-fleet-remove-lost = { $name } 會保留群組共用內容的副本。如果它遺失：
+fleet-remove-lost = { $name } 得知後會立即清除群組共用的內容。如果它遺失，副本仍會保留：
 
 fleet-remove-lost-linear = Linear（{ $name }）：中斷連線後重新連線。
 

@@ -185,7 +185,7 @@ fleet-tunnel-version-ours = эту систему нужно обновить: �
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } слишком долго отвечала.
 
-fleet-remove-lost = На { $name } остаются копии того, что общее в вашем Fleet. Если эта система потеряна:
+fleet-remove-lost = { $name } забудет всё общее в вашем Fleet, как только узнает об этом. Если эта система потеряна, копии на ней остаются:
 
 fleet-remove-lost-linear = Linear, { $name }: отключите и подключите снова.
 

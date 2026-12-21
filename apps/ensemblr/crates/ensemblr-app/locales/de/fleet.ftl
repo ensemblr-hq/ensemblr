@@ -123,7 +123,7 @@ fleet-tunnel-version-ours = Dieser Rechner braucht ein Update: Er verwendet Flot
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } hat zu lange für die Antwort gebraucht.
 
-fleet-remove-lost = { $name } behält seine Kopien dessen, was Ihre Flotte teilt. Falls der Rechner verloren geht:
+fleet-remove-lost = { $name } verwirft, was Ihre Flotte teilt, sobald er davon erfährt. Geht der Rechner verloren, behält er seine Kopien:
 
 fleet-remove-lost-linear = Linear, { $name }: trennen und erneut verbinden.
 
