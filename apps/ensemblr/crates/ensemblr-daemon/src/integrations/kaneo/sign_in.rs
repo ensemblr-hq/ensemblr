@@ -379,7 +379,10 @@ async fn finish(
 }
 
 /// Emits `notice` through `shared` and returns the shared tracker refusal.
-fn refused(shared: &Arc<Shared>, notice: ensemblr_protocol::IntegrationsNotice) -> Failure {
+pub(super) fn refused(
+    shared: &Arc<Shared>,
+    notice: ensemblr_protocol::IntegrationsNotice,
+) -> Failure {
     tracing::info!(?notice, "Kaneo sign-in ended without a connection");
     crate::integrations::feed::notice(shared, None, notice);
     Failure::Integrations(IntegrationsFailure::Tracker {

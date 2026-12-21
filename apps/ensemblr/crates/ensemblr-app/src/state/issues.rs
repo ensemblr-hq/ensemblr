@@ -113,6 +113,11 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.issues.set_account(account);
+        self.redraw_and_refresh(cx);
+    }
+
+    /// Redraws the changed filter at once, then refreshes the list.
+    fn redraw_and_refresh(&mut self, cx: &mut Context<'_, Self>) {
         cx.notify();
         self.refresh_issues(cx);
     }

@@ -26,21 +26,7 @@ pub(super) async fn handle(
     match request {
         IntegrationsRequest::ExportSignIn {
             what: SignInRef::Kaneo { account },
-        } => {
-            let lane = super::kaneo::call::lane(shared, account);
-            let _guard = lane.lock().await;
-            let credential = super::kaneo::tokens::get(shared, account).await?;
-            let row = super::kaneo::accounts::get(shared, account)?;
-            Ok(Response::Integrations(
-                IntegrationsResponse::SignInExported(SignInExport::Kaneo {
-                    address: row.address,
-                    api_address: row.api_address,
-                    credential: SecretValue::new(credential.token().expose().to_owned()),
-                    kind: super::kaneo::accounts::kind(shared, account)?,
-                    expires_at: row.expires_at,
-                }),
-            ))
-        }
+        } => export_kaneo(shared, account).await,
         IntegrationsRequest::ExportSignIn {
             what: SignInRef::Infisical { account },
         } => {
@@ -75,28 +61,7 @@ pub(super) async fn handle(
             ))
         }
         IntegrationsRequest::ImportGlabToken { host, token } => {
-            validate_host(&host)?;
-            if token.expose().trim().is_empty() || token.expose().contains(['\n', '\r']) {
-                return Err(Failure::InvalidRequest {
-                    field: "token".into(),
-                });
-            }
-            glab_secret(
-                &shared.config,
-                &["auth", "login", "--hostname", &host, "--stdin"],
-                Some(token.expose()),
-            )
-            .await?;
-            crate::forge::refresh_hosts(shared).await;
-            if crate::setup::git_identity::after_glab_sign_in(&shared.config, &host)
-                .await
-                .is_err()
-            {
-                tracing::warn!(
-                    "GitLab sign-in was copied, but the missing global git identity could not be filled"
-                );
-            }
-            Ok(Response::Done)
+            import_glab(shared, &host, &token).await
         }
         IntegrationsRequest::ImportGhToken { token } => {
             if token.expose().trim().is_empty() {
@@ -109,6 +74,62 @@ pub(super) async fn handle(
         }
         _ => Err(Failure::Unsupported),
     }
+}
+
+/// Exports `account`'s Kaneo sign-in from `shared`, holding its request lane.
+///
+/// # Errors
+/// Returns expired credentials or keyring errors.
+async fn export_kaneo(
+    shared: &Arc<Shared>,
+    account: ensemblr_core::integrations::KaneoAccountId,
+) -> Result<Response, Failure> {
+    let lane = super::kaneo::call::lane(shared, account);
+    let _guard = lane.lock().await;
+    let credential = super::kaneo::tokens::get(shared, account).await?;
+    let row = super::kaneo::accounts::get(shared, account)?;
+    Ok(Response::Integrations(
+        IntegrationsResponse::SignInExported(SignInExport::Kaneo {
+            address: row.address,
+            api_address: row.api_address,
+            credential: SecretValue::new(credential.token().expose().to_owned()),
+            kind: super::kaneo::accounts::kind(shared, account)?,
+            expires_at: row.expires_at,
+        }),
+    ))
+}
+
+/// Signs glab in to `host` with `token` through `shared`, returning the acknowledgement.
+///
+/// # Errors
+/// Returns invalid hosts, empty or multi-line tokens, or glab failures.
+async fn import_glab(
+    shared: &Arc<Shared>,
+    host: &str,
+    token: &SecretValue,
+) -> Result<Response, Failure> {
+    validate_host(host)?;
+    if token.expose().trim().is_empty() || token.expose().contains(['\n', '\r']) {
+        return Err(Failure::InvalidRequest {
+            field: "token".into(),
+        });
+    }
+    glab_secret(
+        &shared.config,
+        &["auth", "login", "--hostname", host, "--stdin"],
+        Some(token.expose()),
+    )
+    .await?;
+    crate::forge::refresh_hosts(shared).await;
+    if crate::setup::git_identity::after_glab_sign_in(&shared.config, host)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            "GitLab sign-in was copied, but the missing global git identity could not be filled"
+        );
+    }
+    Ok(Response::Done)
 }
 
 /// Validates the explicit `host` before passing it to glab; returns a typed refusal.

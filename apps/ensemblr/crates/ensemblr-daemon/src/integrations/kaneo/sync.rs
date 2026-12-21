@@ -287,10 +287,12 @@ async fn reconcile_full(
     Ok(())
 }
 
-/// Advances `p` for `id` in `shared`, checking the full contract when `force` is true; returns completion.
+/// Readies `p` for `id` in `shared`: reconciles a resumed cycle when `force`,
+/// and starts a new cycle when none is pending.
+///
 /// # Errors
-/// Returns service or storage errors, preserving pending page data for retry.
-async fn run(
+/// Returns service or storage errors.
+async fn start(
     shared: &Arc<Shared>,
     id: KaneoAccountId,
     force: bool,
@@ -307,29 +309,43 @@ async fn run(
         }
         reconcile_full(shared, id, p).await?;
     }
-    if p.tables.is_none() {
-        p.full = force;
-        if force {
-            if !spec_checked {
-                check_spec(shared, id).await?;
-            }
-            refresh_memberships(shared, id).await?;
-        }
-        let tables = cache::Tables {
-            issue_labels: cache::tables(shared, id)?.issue_labels,
-            ..cache::Tables::default()
-        };
-        p.tables = Some(tables);
-        p.metadata_ready = false;
-        p.organization = 0;
-        p.organization_stage = OrganizationStage::Projects;
-        p.column = 0;
-        p.project = 0;
-        p.page = 1;
-        p.related_page = 1;
-        p.staged.clear();
-        p.current_revision = None;
+    if p.tables.is_some() {
+        return Ok(());
     }
+    p.full = force;
+    if force {
+        if !spec_checked {
+            check_spec(shared, id).await?;
+        }
+        refresh_memberships(shared, id).await?;
+    }
+    let tables = cache::Tables {
+        issue_labels: cache::tables(shared, id)?.issue_labels,
+        ..cache::Tables::default()
+    };
+    p.tables = Some(tables);
+    p.metadata_ready = false;
+    p.organization = 0;
+    p.organization_stage = OrganizationStage::Projects;
+    p.column = 0;
+    p.project = 0;
+    p.page = 1;
+    p.related_page = 1;
+    p.staged.clear();
+    p.current_revision = None;
+    Ok(())
+}
+
+/// Advances `p` for `id` in `shared`, checking the full contract when `force` is true; returns completion.
+/// # Errors
+/// Returns service or storage errors, preserving pending page data for retry.
+async fn run(
+    shared: &Arc<Shared>,
+    id: KaneoAccountId,
+    force: bool,
+    p: &mut Progress,
+) -> Result<(), Failure> {
+    start(shared, id, force, p).await?;
     if !p.metadata_ready {
         metadata(shared, id, p).await?;
     }

@@ -67,22 +67,7 @@ async fn bytes_or_json(
         api: row.api_address,
     };
     for attempt in 0..2 {
-        match budget.reserve(tokio::time::Instant::now()) {
-            Decision::Ready => {}
-            Decision::Wait(wait) if wait <= Duration::from_secs(2) => {
-                tokio::time::sleep(wait).await;
-                if budget.reserve(tokio::time::Instant::now()) != Decision::Ready {
-                    return Err(problem::shared_failure(
-                        ensemblr_protocol::TrackerProblem::SyncPaused,
-                    ));
-                }
-            }
-            _ => {
-                return Err(problem::shared_failure(
-                    ensemblr_protocol::TrackerProblem::SyncPaused,
-                ));
-            }
-        }
+        reserve(&mut budget).await?;
         let result = if binary {
             client::get_bytes(&endpoints, &credential, path).await
         } else {
@@ -122,6 +107,25 @@ async fn bytes_or_json(
         }
     }
     Err(Failure::Internal)
+}
+/// Takes one request from `budget`, sleeping through a wait of up to two seconds.
+///
+/// # Errors
+/// Returns a paused sync when the budget can't be had that soon.
+async fn reserve(budget: &mut Pacer) -> Result<(), Failure> {
+    let paused = || problem::shared_failure(ensemblr_protocol::TrackerProblem::SyncPaused);
+    match budget.reserve(tokio::time::Instant::now()) {
+        Decision::Ready => Ok(()),
+        Decision::Wait(wait) if wait <= Duration::from_secs(2) => {
+            tokio::time::sleep(wait).await;
+            if budget.reserve(tokio::time::Instant::now()) == Decision::Ready {
+                Ok(())
+            } else {
+                Err(paused())
+            }
+        }
+        Decision::Wait(_) | Decision::StopForNow => Err(paused()),
+    }
 }
 /// Encodes `text` as a single safe path or query value.
 pub(super) fn segment(text: &str) -> String {

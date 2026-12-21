@@ -20,7 +20,6 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
-tracing.workspace = true
 ureq.workspace = true
 rustls-native-certs.workspace = true
 url.workspace = true

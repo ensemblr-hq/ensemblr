@@ -305,46 +305,34 @@ impl Reader {
 
     /// `[linear]`.
     fn linear(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
-        let mut teams = None;
-        for (key, item) in self.table(path, item).into_iter().flatten() {
-            let path = child(path, key);
-            match key {
-                "teams" => {
-                    teams = self.notes.strings(&path, item).filter(|teams| {
-                        let empty = teams.iter().position(String::is_empty);
-                        if let Some(index) = empty {
-                            self.notes
-                                .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
-                        }
-                        empty.is_none()
-                    });
-                }
-                _ => self.notes.unknown(&path),
-            }
-        }
-        teams
+        self.string_list(path, item, "teams")
     }
 
     /// Reads `[kaneo]` at `path` from `item`, returning valid project claims or none.
     fn kaneo(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
-        let mut projects = None;
+        self.string_list(path, item, "projects")
+    }
+
+    /// Reads the one list `name` of the table `item` at `path`, returning it
+    /// unless an entry is empty; every other key is unknown.
+    fn string_list(&mut self, path: &str, item: &Item, name: &str) -> Option<Vec<String>> {
+        let mut list = None;
         for (key, item) in self.table(path, item).into_iter().flatten() {
             let path = child(path, key);
-            match key {
-                "projects" => {
-                    projects = self.notes.strings(&path, item).filter(|projects| {
-                        let empty = projects.iter().position(String::is_empty);
-                        if let Some(index) = empty {
-                            self.notes
-                                .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
-                        }
-                        empty.is_none()
-                    });
-                }
-                _ => self.notes.unknown(&path),
+            if key == name {
+                list = self.notes.strings(&path, item).filter(|list| {
+                    let empty = list.iter().position(String::is_empty);
+                    if let Some(index) = empty {
+                        self.notes
+                            .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
+                    }
+                    empty.is_none()
+                });
+            } else {
+                self.notes.unknown(&path);
             }
         }
-        projects
+        list
     }
 
     /// `[prompts]`, each alias read into its canonical key; the first one

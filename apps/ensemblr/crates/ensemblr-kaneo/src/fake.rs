@@ -300,32 +300,9 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
     if path.starts_with("/mcp/") {
         return oauth_route(d, path, body);
     }
-    if d.expired || matches!(d.failure, Some(Failure::Unauthorized)) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            json!({"message":"refused","code":"UNAUTHORIZED"}),
-        );
+    if let Some(refused) = refusal(d) {
+        return refused;
     }
-    if matches!(d.failure, Some(Failure::Unreachable)) {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"message":"offline","code":"UNAVAILABLE"}),
-        );
-    }
-    if d.now.saturating_sub(d.last) >= 60 {
-        d.count = 0;
-    }
-    d.last = d.now;
-    if let Some(response) = short_rate_limit(d) {
-        return response;
-    }
-    if d.count >= 100 || matches!(d.failure, Some(Failure::RateLimited)) {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            json!({"message":"slow down","code":"RATE_LIMITED"}),
-        );
-    }
-    d.count += 1;
     if !contract::valid(method, path, body.as_ref()) {
         return (
             StatusCode::BAD_REQUEST,
@@ -341,26 +318,66 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
     if path.starts_with("/task/by-ticket-id/") {
         return ticket(d, path);
     }
-    if let Some(old) = d
-        .resources
-        .get(path)
-        .cloned()
-        .filter(|_| matches!(method, "GET" | "PATCH"))
+    if matches!(method, "GET" | "PATCH")
+        && let Some(old) = d.resources.get(path).cloned()
     {
-        if method == "PATCH" {
-            let mut updated = old;
-            if let (Some(target), Some(fields)) = (
-                updated.as_object_mut(),
-                body.and_then(|v| v.as_object().cloned()),
-            ) {
-                target.extend(fields);
-            }
-            d.resources.insert(path.into(), updated.clone());
-            return (StatusCode::OK, updated);
-        }
-        return (StatusCode::OK, old);
+        return stored(d, method, path, old, body);
     }
     rest::serve(d, method, path, body)
+}
+
+/// Returns the answer `d` refuses a request with, counting an admitted one
+/// against the minute's budget.
+fn refusal(d: &mut Data) -> Option<(StatusCode, Value)> {
+    if d.expired || matches!(d.failure, Some(Failure::Unauthorized)) {
+        return Some((
+            StatusCode::UNAUTHORIZED,
+            json!({"message":"refused","code":"UNAUTHORIZED"}),
+        ));
+    }
+    if matches!(d.failure, Some(Failure::Unreachable)) {
+        return Some((
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"message":"offline","code":"UNAVAILABLE"}),
+        ));
+    }
+    if d.now.saturating_sub(d.last) >= 60 {
+        d.count = 0;
+    }
+    d.last = d.now;
+    if let Some(response) = short_rate_limit(d) {
+        return Some(response);
+    }
+    if d.count >= 100 || matches!(d.failure, Some(Failure::RateLimited)) {
+        return Some((
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"message":"slow down","code":"RATE_LIMITED"}),
+        ));
+    }
+    d.count += 1;
+    None
+}
+
+/// Returns the resource `old` kept in `d` at `path`, merging `body` into it on a `PATCH` `method`.
+fn stored(
+    d: &mut Data,
+    method: &str,
+    path: &str,
+    old: Value,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    if method != "PATCH" {
+        return (StatusCode::OK, old);
+    }
+    let mut updated = old;
+    if let (Some(target), Some(fields)) = (
+        updated.as_object_mut(),
+        body.and_then(|v| v.as_object().cloned()),
+    ) {
+        target.extend(fields);
+    }
+    d.resources.insert(path.into(), updated.clone());
+    (StatusCode::OK, updated)
 }
 
 /// Applies dynamic public-client registration and one-time PKCE exchange.

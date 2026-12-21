@@ -11,12 +11,12 @@ use ensemblr_core::branch::{self, BranchFacts, BranchPlan, Placement, WorktreeEn
 use ensemblr_core::events::{self, WorkspaceEvent};
 use ensemblr_core::naming;
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, Tracker,
-    WorkspaceId, WorkspaceName, layers, port,
+    BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId,
+    WorkspaceName, layers, port,
 };
-use ensemblr_protocol::{
-    Failure, NewWorkspace, Notice, Response, SetupState, SourceRequest, WorkState,
-};
+use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, WorkState};
+
+mod resolve;
 
 use super::{base, copy_files, names, setup};
 use crate::git::cli;
@@ -24,20 +24,9 @@ use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::state::WorkspaceEntry;
 use crate::store::{self, WorkspacePlace};
-use crate::{gh, workspaces};
+use crate::workspaces;
 
-/// What a source request comes to once `gh` has answered.
-#[derive(Debug)]
-struct Resolved {
-    source: Source,
-    /// The Base branch the source names: a pull request's, or the branch a
-    /// new one is cut from.
-    base: Option<String>,
-    /// What an adopted branch's Workspace is called.
-    label: Option<String>,
-    /// What names a cut Workspace provisionally, an issue's title.
-    prompt: Option<String>,
-}
+use resolve::{Resolved, resolve};
 
 /// The Project's checkout, its folder under `workspaces/` and its GitHub
 /// repository.
@@ -469,204 +458,6 @@ fn base_for(
     (base, fork_source)
 }
 
-/// Resolves the `request` in `shared` for the checkout at `root` and its
-/// `repository`, using GitHub or the Project's allowed Linear `teams` as
-/// needed. Returns the source or a validation or lookup failure. A duplicate
-/// uses its source branch as the Base branch so its diff shows only new work.
-///
-/// # Errors
-/// Returns invalid source selectors, repository failures or Tracker lookup refusals.
-async fn resolve(
-    shared: &Arc<Shared>,
-    (root, repository): (&Path, Option<&str>),
-    (project, teams): (ProjectId, Option<Vec<String>>),
-    request: SourceRequest,
-) -> Result<Resolved, Failure> {
-    let resolved = unresolved_source;
-    Ok(match request {
-        SourceRequest::KaneoIssue { account, issue } => {
-            resolve_kaneo(shared, project, root, account, &issue).await?
-        }
-        SourceRequest::DefaultBranch => resolved(Source::DefaultBranch),
-        SourceRequest::Branch { name, duplicate } => {
-            let branch = BranchName::new(name.clone())
-                .map_err(|_| Failure::InvalidBranchName { branch: name })?;
-            Resolved {
-                base: duplicate.then(|| branch.to_string()),
-                label: branch.as_str().rsplit('/').next().map(str::to_owned),
-                ..resolved(Source::Branch {
-                    name: branch,
-                    duplicate,
-                })
-            }
-        }
-        SourceRequest::PullRequest { number } => {
-            let pull = source_pull_request(shared, root, repository, project, number).await?;
-            if pull.is_cross_repository {
-                return Err(Failure::PullRequestFromFork { number });
-            }
-            let head = BranchName::new(pull.head_ref_name.clone()).map_err(|_| {
-                Failure::InvalidBranchName {
-                    branch: pull.head_ref_name,
-                }
-            })?;
-            Resolved {
-                base: Some(pull.base_ref_name),
-                label: Some(pull.title.clone()),
-                ..resolved(Source::PullRequest {
-                    number: pull.number,
-                    url: pull.url,
-                    title: pull.title,
-                    head,
-                })
-            }
-        }
-        SourceRequest::Issue { repo, number } => {
-            if let Some(forge) = crate::forge::resolve(shared, project)
-                && forge.forge == ensemblr_core::forge::Forge::Gitlab
-            {
-                return resolve_gitlab_issue(shared, project, forge, repo.as_deref(), number).await;
-            }
-
-            let selected = match repo.as_deref() {
-                Some(asked)
-                    if crate::integrations::trackers::has_github_issue(
-                        shared, project, asked, number,
-                    ) =>
-                {
-                    Some(asked)
-                }
-                Some(_) => {
-                    return Err(Failure::InvalidRequest {
-                        field: "source.repo".to_owned(),
-                    });
-                }
-                None => repository,
-            };
-            let issue = gh::issue_view(&shared.config, root, selected, number).await?;
-            Resolved {
-                prompt: Some(issue.title.clone()),
-                ..resolved(Source::Issue {
-                    title: issue.title,
-                    url: issue.url,
-                    tracker: Tracker::Github {
-                        number: issue.number,
-                    },
-                })
-            }
-        }
-        SourceRequest::LinearIssue { account, issue } => {
-            let linked = crate::integrations::trackers::linear_source(
-                shared,
-                project,
-                teams.as_deref(),
-                account,
-                &issue,
-            )
-            .await?;
-            Resolved {
-                prompt: Some(linked.prompt),
-                ..resolved(linked.source)
-            }
-        }
-        SourceRequest::IssueLink { title, url } => Resolved {
-            prompt: Some(title.clone()),
-            ..resolved(Source::Issue {
-                title,
-                url,
-                tracker: Tracker::Other,
-            })
-        },
-    })
-}
-
-/// Reads pull request `number` for `project` through `shared`'s forge CLI,
-/// resolving GitHub's repository from `root` and optional `repository`.
-/// Returns its branch metadata or a typed CLI/read failure.
-async fn source_pull_request(
-    shared: &Arc<Shared>,
-    root: &Path,
-    repository: Option<&str>,
-    project: ProjectId,
-    number: u64,
-) -> Result<gh::PullRequest, Failure> {
-    Ok(
-        if let Some(repo) = crate::forge::resolve(shared, project)
-            && repo.forge == ensemblr_core::forge::Forge::Gitlab
-        {
-            let row = super::sources::gitlab_rows(
-                shared,
-                &repo,
-                "merge_requests",
-                Some(number),
-                true,
-                "",
-            )
-            .await?
-            .into_iter()
-            .find(|row| row.iid == number)
-            .ok_or(Failure::InvalidRequest {
-                field: "source.number".into(),
-            })?;
-            gh::PullRequest {
-                number: row.iid,
-                title: row.title,
-                url: row.web_url,
-                head_ref_name: row.source_branch,
-                base_ref_name: row.target_branch,
-                is_cross_repository: row.source_project_id != row.target_project_id
-                    || row.source_project_id.is_none(),
-            }
-        } else {
-            gh::pr_view(&shared.config, root, repository, number).await?
-        },
-    )
-}
-
-/// Resolves `number` on `forge` for `project`, authorizing `asked_repo` against
-/// `shared`'s Backlog cache. Returns its linked issue or a typed refusal.
-async fn resolve_gitlab_issue(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    forge: ensemblr_core::forge::ForgeRepo,
-    asked_repo: Option<&str>,
-    number: u64,
-) -> Result<Resolved, Failure> {
-    let forge = match asked_repo {
-        Some(asked)
-            if crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number) =>
-        {
-            let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
-                field: "source.repo".into(),
-            })?;
-            ensemblr_core::forge::ForgeRepo::new(ensemblr_core::forge::Forge::Gitlab, host, path)
-        }
-        Some(_) => {
-            return Err(Failure::InvalidRequest {
-                field: "source.repo".into(),
-            });
-        }
-        None => forge,
-    };
-    let row = super::sources::gitlab_rows(shared, &forge, "issues", Some(number), true, "")
-        .await?
-        .into_iter()
-        .find(|row| row.iid == number)
-        .ok_or(Failure::InvalidRequest {
-            field: "source.number".into(),
-        })?;
-    Ok(Resolved {
-        prompt: Some(row.title.clone()),
-        source: Source::Issue {
-            title: row.title,
-            url: row.web_url,
-            tracker: Tracker::Gitlab { iid: row.iid },
-        },
-        base: None,
-        label: None,
-    })
-}
-
 /// Refuses `branch` when another worktree has it checked out, naming who
 /// (ADR 0043 R2).
 pub(super) fn refuse_held(
@@ -995,36 +786,4 @@ pub(super) fn write_context_ignore(worktree: &Path) -> std::io::Result<()> {
 fn io_failed(error: &std::io::Error, path: &Path) -> Failure {
     tracing::warn!(%error, path = %path.display(), "couldn't prepare a folder");
     Failure::Internal
-}
-
-/// Resolves `issue` as `account` through `shared` for repository `project` at `root`.
-/// # Errors
-/// Returns Tracker lookup failures or a repository claim refusal.
-async fn resolve_kaneo(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    root: &Path,
-    account: ensemblr_core::integrations::KaneoAccountId,
-    issue: &ensemblr_core::integrations::KaneoIssueId,
-) -> Result<Resolved, Failure> {
-    let claims = settings::read(root).settings.kaneo_projects;
-    let linked =
-        crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
-            .await?;
-    Ok(Resolved {
-        source: linked.source,
-        base: None,
-        label: None,
-        prompt: Some(linked.prompt),
-    })
-}
-
-/// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
-fn unresolved_source(source: Source) -> Resolved {
-    Resolved {
-        source,
-        base: None,
-        label: None,
-        prompt: None,
-    }
 }

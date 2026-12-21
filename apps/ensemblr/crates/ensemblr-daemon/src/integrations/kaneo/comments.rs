@@ -49,8 +49,9 @@ pub(super) async fn write(
     )
     .await?;
     changed(shared);
-    value["id"]
-        .as_str()
+    value
+        .get("id")
+        .and_then(serde_json::Value::as_str)
         .map(str::to_owned)
         .ok_or(Failure::Internal)
 }

@@ -215,7 +215,10 @@ pub(super) async fn detail(
                 None,
             )
             .await?;
-            task.description = description["content"].as_str().map(str::to_owned);
+            task.description = description
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
         }
         comments::read(shared, account, &task.id).await?
     } else {

@@ -140,9 +140,7 @@ impl TrackerAccounts for Implementation {
                 };
                 let failure = match a.state {
                     KaneoAccountState::Connected => failure,
-                    KaneoAccountState::ReconnectRequired => Some(TrackerProblem::ReconnectRequired),
-                    KaneoAccountState::SpecRefused { .. } => Some(TrackerProblem::SpecRefused),
-                    KaneoAccountState::Unreachable => Some(TrackerProblem::Unreachable),
+                    ref state => state_problem(state),
                 };
                 SourceFreshness {
                     source: TrackerSource::Kaneo { account: a.id },
@@ -184,14 +182,7 @@ impl TrackerAccounts for Implementation {
                         .err()
                         .map(|error| problem::code(&error))
                 } else {
-                    match account.state {
-                        KaneoAccountState::Connected => None,
-                        KaneoAccountState::ReconnectRequired => {
-                            Some(TrackerProblem::ReconnectRequired)
-                        }
-                        KaneoAccountState::SpecRefused { .. } => Some(TrackerProblem::SpecRefused),
-                        KaneoAccountState::Unreachable => Some(TrackerProblem::Unreachable),
-                    }
+                    state_problem(&account.state)
                 };
                 if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
@@ -219,14 +210,7 @@ impl TrackerAccounts for Implementation {
                         continue;
                     }
                     let row = reads::row(&account, &tables, &task)?;
-                    let included = match filter.scope {
-                        IssueScope::Unstarted => {
-                            matches!(row.state, IssueState::Backlog | IssueState::Unstarted)
-                        }
-                        IssueScope::Started => row.state == IssueState::Started,
-                        IssueScope::Window => true,
-                    };
-                    if !included {
+                    if !in_scope(filter.scope, row.state) {
                         continue;
                     }
                     if filter.control {
@@ -276,20 +260,12 @@ impl TrackerAccounts for Implementation {
                 rows: merged
                     .rows
                     .into_iter()
-                    .filter(|r| {
-                        format!("{} {}", r.identifier, r.title)
-                            .to_lowercase()
-                            .contains(&query)
-                    })
+                    .filter(|r| mentions(&r.identifier, &r.title, &query))
                     .collect(),
                 control_rows: merged
                     .control_rows
                     .into_iter()
-                    .filter(|r| {
-                        format!("{} {}", r.identifier, r.title)
-                            .to_lowercase()
-                            .contains(&query)
-                    })
+                    .filter(|r| mentions(&r.identifier, &r.title, &query))
                     .collect(),
                 notices: merged.notices,
             })
@@ -501,4 +477,30 @@ fn repository_claims(shared: &Shared) -> Vec<String> {
                 .kaneo_projects
         })
         .collect::<Vec<_>>()
+}
+
+/// Returns the problem an account in `state` reports, none while it is connected.
+fn state_problem(state: &KaneoAccountState) -> Option<TrackerProblem> {
+    match state {
+        KaneoAccountState::Connected => None,
+        KaneoAccountState::ReconnectRequired => Some(TrackerProblem::ReconnectRequired),
+        KaneoAccountState::SpecRefused { .. } => Some(TrackerProblem::SpecRefused),
+        KaneoAccountState::Unreachable => Some(TrackerProblem::Unreachable),
+    }
+}
+
+/// Reports whether an issue in `state` belongs to `scope`.
+fn in_scope(scope: IssueScope, state: IssueState) -> bool {
+    match scope {
+        IssueScope::Unstarted => matches!(state, IssueState::Backlog | IssueState::Unstarted),
+        IssueScope::Started => state == IssueState::Started,
+        IssueScope::Window => true,
+    }
+}
+
+/// Reports whether `identifier` or `title` holds the lowercase `query`.
+fn mentions(identifier: &str, title: &str, query: &str) -> bool {
+    format!("{identifier} {title}")
+        .to_lowercase()
+        .contains(query)
 }

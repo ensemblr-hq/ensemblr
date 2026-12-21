@@ -143,8 +143,8 @@ pub(super) async fn create(
         })
         .map_or("planned", |c| c.slug.as_str());
     let mut body = json!({"title":new.title,"description":new.description.as_deref().unwrap_or_default(),"status":status,"priority":reads::priority_name(new.priority.unwrap_or_default())});
-    if let Some(assignee) = &new.assignee_id {
-        body["userId"] = json!(assignee);
+    if let (Some(assignee), Some(fields)) = (&new.assignee_id, body.as_object_mut()) {
+        fields.insert("userId".to_owned(), json!(assignee));
     }
     let value = call::request::<ensemblr_kaneo::model::Task>(
         shared,
@@ -188,7 +188,7 @@ pub(super) async fn create(
     })
 }
 /// Returns the created `task`'s control identity using snapshot `info` and `tables`, even if row conversion fails.
-fn created_identity(
+pub(super) fn created_identity(
     info: &ensemblr_protocol::KaneoAccountInfo,
     tables: &cache::Tables,
     task: &ensemblr_kaneo::model::Task,
@@ -199,6 +199,7 @@ fn created_identity(
             tracing::warn!(%error, issue = %task.id, "couldn't interpret the created Kaneo issue");
             Issue {
                 id: task.id.clone(),
+                identifier: task.id.clone(),
                 title: task.title.clone(),
                 team_id: task.project_id.clone(),
                 account_id: ensemblr_core::integrations::TrackerAccountRef::Kaneo(info.id)

@@ -128,10 +128,10 @@ fn same_template(required: &str, actual: &str) -> bool {
 }
 /// Reports whether a path segment consists of one nonempty template parameter.
 fn parameter(segment: &str) -> bool {
-    segment.starts_with('{')
-        && segment.ends_with('}')
-        && segment.len() > 2
-        && !segment[1..segment.len() - 1].contains(['{', '}'])
+    segment
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'))
+        .is_some_and(|name| !name.is_empty() && !name.contains(['{', '}']))
 }
 
 #[cfg(test)]

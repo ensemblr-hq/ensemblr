@@ -6,11 +6,11 @@ use tokio::time::Instant;
 use ensemblr_core::CallbackId;
 use ensemblr_kaneo::callback::{Callback, CallbackError};
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
+    Failure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
 use tokio::sync::oneshot;
 
-use super::sign_in;
+use super::sign_in::{self, refused};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -26,6 +26,17 @@ pub(super) struct Bound {
     canceled: Option<oneshot::Receiver<()>>,
     started: Instant,
     stopped: bool,
+}
+
+impl Bound {
+    /// Stops this callback: wakes its wait and frees its port.
+    fn stop(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            let _gone = cancel.send(());
+        }
+        self.stopped = true;
+        self.callback.take();
+    }
 }
 
 /// Returns the refusal for an unknown callback.
@@ -154,19 +165,6 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
 fn cancel(shared: &Shared, id: CallbackId) -> Result<Response, Failure> {
     let mut callbacks = lock(&shared.integrations.kaneo.callbacks);
     let held = callbacks.get_mut(&id).ok_or_else(unknown)?;
-    if let Some(cancel) = held.cancel.take() {
-        let _gone = cancel.send(());
-    }
-    held.stopped = true;
-    held.callback.take();
+    held.stop();
     Ok(Response::Done)
-}
-
-/// Emits `notice` through `shared` and returns the shared tracker refusal.
-fn refused(shared: &Arc<Shared>, notice: ensemblr_protocol::IntegrationsNotice) -> Failure {
-    tracing::info!(?notice, "Kaneo sign-in ended without a connection");
-    crate::integrations::feed::notice(shared, None, notice);
-    Failure::Integrations(IntegrationsFailure::Tracker {
-        tracker: ensemblr_protocol::TrackerProblem::PermissionDenied,
-    })
 }

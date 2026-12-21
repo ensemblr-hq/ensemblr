@@ -67,12 +67,30 @@ fn matches_schema(schema: &Value, value: &Value) -> bool {
     {
         return false;
     }
+    if !matches_type(schema, value) {
+        return false;
+    }
+    if let Some(fields) = value.as_object()
+        && !matches_fields(schema, fields)
+    {
+        return false;
+    }
+    if let Some(items) = value.as_array()
+        && items.iter().any(|v| !matches_schema(&schema["items"], v))
+    {
+        return false;
+    }
+    true
+}
+
+/// Checks `value` against the type or types `schema` names; a schema naming none takes any.
+fn matches_type(schema: &Value, value: &Value) -> bool {
     let types: Vec<_> = schema["type"].as_array().map_or_else(
         || schema["type"].as_str().into_iter().collect(),
         |v| v.iter().filter_map(Value::as_str).collect(),
     );
-    if !types.is_empty()
-        && !types.iter().any(|t| match *t {
+    types.is_empty()
+        || types.iter().any(|t| match *t {
             "string" => value.is_string(),
             "null" => value.is_null(),
             "object" => value.is_object(),
@@ -82,32 +100,21 @@ fn matches_schema(schema: &Value, value: &Value) -> bool {
             "integer" => value.is_i64() || value.is_u64(),
             _ => false,
         })
-    {
-        return false;
-    }
-    if let Some(fields) = value.as_object() {
-        if schema["required"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|k| k.as_str().is_none_or(|name| !fields.contains_key(name)))
-        {
-            return false;
-        }
-        if fields.iter().any(|(k, v)| {
+}
+
+/// Checks an object's `fields` for `schema`'s required names and property types.
+fn matches_fields(schema: &Value, fields: &serde_json::Map<String, Value>) -> bool {
+    let missing = schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|k| k.as_str().is_none_or(|name| !fields.contains_key(name)));
+    !missing
+        && fields.iter().all(|(k, v)| {
             schema["properties"]
                 .get(k)
-                .is_some_and(|s| !matches_schema(s, v))
-        }) {
-            return false;
-        }
-    }
-    if let Some(items) = value.as_array()
-        && items.iter().any(|v| !matches_schema(&schema["items"], v))
-    {
-        return false;
-    }
-    true
+                .is_none_or(|s| matches_schema(s, v))
+        })
 }
 
 #[cfg(test)]

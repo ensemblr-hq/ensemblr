@@ -592,3 +592,19 @@ async fn create_cache_failure_keeps_created_identity() {
         1
     );
 }
+
+/// Verifies a created task whose row can't be interpreted is still named by its id.
+#[tokio::test]
+async fn unreadable_created_task_is_identified_by_id() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    let info = accounts::get(&fixture.shared, account).unwrap();
+    let task = serde_json::from_value(serde_json::json!({
+        "id": "task-9", "projectId": "unknown", "title": "Keep me", "number": null,
+        "status": "planned", "priority": "no-priority", "createdAt": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    let issue = port::created_identity(&info, &cache::Tables::default(), &task);
+    assert_eq!(issue.identifier, "task-9");
+}

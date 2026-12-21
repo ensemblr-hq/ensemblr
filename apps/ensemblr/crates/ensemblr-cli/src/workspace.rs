@@ -1,6 +1,5 @@
 //! `ensemblr workspace create|list|rename|mode|archive|restore|delete`.
 
-#[path = "workspace_issue.rs"]
 mod issue_source;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};

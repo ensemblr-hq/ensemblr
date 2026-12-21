@@ -14,43 +14,10 @@ pub(super) fn serve(
     }
     let clean = path.split('?').next().unwrap_or(path);
     if method == "POST" && clean.starts_with("/task/") {
-        let id = format!("task-{}", d.resources.len());
-        let mut task = json!({"title":"Issue","priority":"no-priority","status":"planned","position":0,"number":null,"userId":null,"description":null,"startDate":null,"dueDate":null,"createdAt":"2026-01-01T00:00:00Z"});
-        if let (Some(target), Some(fields)) = (
-            task.as_object_mut(),
-            body.and_then(|v| v.as_object().cloned()),
-        ) {
-            target.extend(fields);
-        }
-        task["id"] = json!(id);
-        task["projectId"] = json!(clean.trim_start_matches("/task/"));
-        d.resources.insert(format!("/task/{id}"), task.clone());
-        return (StatusCode::OK, task);
+        return create_task(d, clean, body);
     }
     if method == "POST" && clean.starts_with("/comment/") {
-        let mut comment = body.unwrap_or_else(|| json!({}));
-        comment["taskId"] = json!(clean.trim_start_matches("/comment/"));
-        comment["id"] = json!(format!("comment-{}", d.requests.len()));
-        comment["type"] = json!("comment");
-        comment["createdAt"] = json!("2026-01-01T00:00:00Z");
-        comment["updatedAt"] = comment["createdAt"].clone();
-        comment["userId"] = json!("user");
-        for field in [
-            "externalUserName",
-            "externalUserAvatar",
-            "externalSource",
-            "externalUrl",
-            "eventData",
-        ] {
-            comment[field] = Value::Null;
-        }
-        let list = d.resources.entry(clean.into()).or_insert_with(|| json!([]));
-        if let Some(list) = list.as_array_mut() {
-            let mut listed = comment.clone();
-            listed["user"] = json!({"name":"User","image":null});
-            list.push(listed);
-        }
-        return (StatusCode::OK, comment);
+        return create_comment(d, clean, body);
     }
     if clean.starts_with("/label/")
         && clean.ends_with("/task")
@@ -59,42 +26,13 @@ pub(super) fn serve(
         return write_label(d, method, clean, body.as_ref());
     }
     if clean == "/project" {
-        let owner = url::Url::parse(&format!("http://fake{path}"))
-            .ok()
-            .and_then(|url| {
-                url.query_pairs()
-                    .find(|(k, _)| k == "workspaceId")
-                    .map(|(_, v)| v.into_owned())
-            })
-            .unwrap_or_default();
-        let value = d.resources.get(clean).cloned().unwrap_or_else(|| json!([]));
-        return (
-            StatusCode::OK,
-            value.as_array().map_or(value.clone(), |rows| {
-                json!(
-                    rows.iter()
-                        .filter(|v| v["workspaceId"] == owner)
-                        .collect::<Vec<_>>()
-                )
-            }),
-        );
+        return projects(d, path, clean);
     }
     if let Some(value) = d.resources.get(clean) {
         return (StatusCode::OK, value.clone());
     }
     if clean == "/search" {
-        let query = url::Url::parse(&format!("http://fake{path}"))
-            .ok()
-            .and_then(|u| {
-                u.query_pairs()
-                    .find(|(k, _)| k == "q")
-                    .map(|(_, v)| v.into_owned())
-            })
-            .unwrap_or_default();
-        return (
-            StatusCode::OK,
-            json!({"results":[],"totalCount":0,"searchQuery":query}),
-        );
+        return search(path);
     }
     if clean == "/project"
         || clean.ends_with("/members")
@@ -107,6 +45,84 @@ pub(super) fn serve(
     (
         StatusCode::NOT_FOUND,
         json!({"message":"not found","code":"NOT_FOUND"}),
+    )
+}
+/// Creates a task in `d` under `clean`'s project from `body`.
+fn create_task(d: &mut Data, clean: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let id = format!("task-{}", d.resources.len());
+    let mut task = json!({"title":"Issue","priority":"no-priority","status":"planned","position":0,"number":null,"userId":null,"description":null,"startDate":null,"dueDate":null,"createdAt":"2026-01-01T00:00:00Z"});
+    if let (Some(target), Some(fields)) = (
+        task.as_object_mut(),
+        body.and_then(|v| v.as_object().cloned()),
+    ) {
+        target.extend(fields);
+    }
+    task["id"] = json!(id);
+    task["projectId"] = json!(clean.trim_start_matches("/task/"));
+    d.resources.insert(format!("/task/{id}"), task.clone());
+    (StatusCode::OK, task)
+}
+
+/// Adds the comment `body` to `clean`'s task in `d`, listed with its author.
+fn create_comment(d: &mut Data, clean: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut comment = body.unwrap_or_else(|| json!({}));
+    comment["taskId"] = json!(clean.trim_start_matches("/comment/"));
+    comment["id"] = json!(format!("comment-{}", d.requests.len()));
+    comment["type"] = json!("comment");
+    comment["createdAt"] = json!("2026-01-01T00:00:00Z");
+    comment["updatedAt"] = comment["createdAt"].clone();
+    comment["userId"] = json!("user");
+    for field in [
+        "externalUserName",
+        "externalUserAvatar",
+        "externalSource",
+        "externalUrl",
+        "eventData",
+    ] {
+        comment[field] = Value::Null;
+    }
+    let list = d.resources.entry(clean.into()).or_insert_with(|| json!([]));
+    if let Some(list) = list.as_array_mut() {
+        let mut listed = comment.clone();
+        listed["user"] = json!({"name":"User","image":null});
+        list.push(listed);
+    }
+    (StatusCode::OK, comment)
+}
+
+/// Returns the value of `path`'s query parameter `name`, empty without one.
+fn query(path: &str, name: &str) -> String {
+    url::Url::parse(&format!("http://fake{path}"))
+        .ok()
+        .and_then(|url| {
+            url.query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+        })
+        .unwrap_or_default()
+}
+
+/// Lists `d`'s projects at `clean` that belong to `path`'s workspace.
+fn projects(d: &Data, path: &str, clean: &str) -> (StatusCode, Value) {
+    let owner = query(path, "workspaceId");
+    let value = d.resources.get(clean).cloned().unwrap_or_else(|| json!([]));
+    (
+        StatusCode::OK,
+        value.as_array().map_or(value.clone(), |rows| {
+            json!(
+                rows.iter()
+                    .filter(|v| v["workspaceId"] == owner)
+                    .collect::<Vec<_>>()
+            )
+        }),
+    )
+}
+
+/// Answers `path`'s search with no hits, echoing its query.
+fn search(path: &str) -> (StatusCode, Value) {
+    (
+        StatusCode::OK,
+        json!({"results":[],"totalCount":0,"searchQuery":query(path, "q")}),
     )
 }
 /// Builds a board summary while deferring descriptions above the REST limit.

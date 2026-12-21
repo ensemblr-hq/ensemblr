@@ -84,9 +84,9 @@ pub(crate) fn stand_in_state(state: &CheckState) -> &'static str {
 /// and the wizard.
 pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
-        CheckProblem::KaneoReconnect => tr("setup-word-kaneo-reconnect"),
-        CheckProblem::KaneoSpecRefused => tr("setup-word-kaneo-spec-refused"),
-        CheckProblem::KaneoUnreachable { .. } => tr("setup-word-kaneo-unreachable"),
+        CheckProblem::KaneoReconnect
+        | CheckProblem::KaneoSpecRefused
+        | CheckProblem::KaneoUnreachable { .. } => kaneo_problem_word(problem),
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),
@@ -109,6 +109,16 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::LinearReconnect { .. } => tr("setup-word-linear-reconnect"),
         CheckProblem::TimedOut => tr("setup-word-timed-out"),
         CheckProblem::Exited { .. } => tr("setup-word-exited"),
+    }
+}
+
+/// A Kaneo check's `problem` in a pill's few words; anything but a refused
+/// spec or a lost sign-in reads as unreachable.
+fn kaneo_problem_word(problem: &CheckProblem) -> &'static str {
+    match problem {
+        CheckProblem::KaneoReconnect => tr("setup-word-kaneo-reconnect"),
+        CheckProblem::KaneoSpecRefused => tr("setup-word-kaneo-spec-refused"),
+        _ => tr("setup-word-kaneo-unreachable"),
     }
 }
 

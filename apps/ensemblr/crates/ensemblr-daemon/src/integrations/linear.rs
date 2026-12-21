@@ -77,8 +77,8 @@ use ensemblr_core::integrations::{
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
     AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
-    IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem, TrackerAccountState,
-    TrackerProblem, TrackerSource,
+    IssuePatch, IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem,
+    TrackerAccountState, TrackerProblem, TrackerSource,
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
@@ -143,63 +143,20 @@ pub(super) async fn handle(
             identifier,
             account,
         } => resolve(shared, &identifier, account).await,
-        R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
-            state: script::read(&shared.config.harness_homes.home)?,
-        })),
-        R::SetUpLinearScript { replace } => {
-            Ok(Response::Integrations(IntegrationsResponse::LinearScript {
-                state: script::write(&shared.config.harness_homes.home, replace)?,
-            }))
+        request @ (R::LinearScript | R::SetUpLinearScript { .. }) => {
+            script_request(shared, &request)
         }
-        R::LinearSignIn { relay: None } => sign_in::start(shared),
-        request @ (R::LinearSignIn { relay: Some(_) }
+        request @ (R::LinearSignIn { .. }
         | R::FinishLinearSignIn { .. }
         | R::BindLinearCallback
         | R::AwaitLinearCallback { .. }
-        | R::CancelLinearCallback { .. }) => relay::handle(shared, request).await,
-        R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
-        R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
-        R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
-        R::Issues {
-            account,
-            filter,
-            force,
-            quiet,
-        } => super::tracker::TrackerRegistry
-            .issues(
-                shared,
-                &selected_filter(filter, account),
-                Some(force),
-                quiet,
-            )
-            .await
-            .map(list_response),
-        R::IssuesCached { account, filter } => super::tracker::TrackerRegistry
-            .issues(shared, &selected_filter(filter, account), None, true)
-            .await
-            .map(list_response),
-        R::SearchIssues {
-            term,
-            account,
-            team,
-            started,
-        } => super::tracker::TrackerRegistry
-            .search(
-                shared,
-                &term,
-                &super::tracker::IssueFilter {
-                    account,
-                    container: team,
-                    control: false,
-                    scope: if started {
-                        IssueScope::Started
-                    } else {
-                        IssueScope::Unstarted
-                    },
-                },
-            )
-            .await
-            .map(list_response),
+        | R::CancelLinearCallback { .. }
+        | R::AwaitLinearSignIn { .. }
+        | R::CancelLinearSignIn { .. }
+        | R::LinearSignOut { .. }) => sign_in_request(shared, request).await,
+        request @ (R::Issues { .. } | R::IssuesCached { .. } | R::SearchIssues { .. }) => {
+            list_request(shared, request).await
+        }
         R::Issue { account, issue } => super::tracker::TrackerRegistry
             .issue(shared, account, &issue, super::tracker::ReadDepth::Detail)
             .await
@@ -212,21 +169,133 @@ pub(super) async fn handle(
             account,
             issue,
             patch,
+        } => update_issue(shared, account, issue, patch).await,
+        R::IssueAsset { account, url } => issue_asset(shared, account, &url).await,
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// Reads or writes the host's `linear` script for `request`.
+///
+/// # Errors
+/// Returns script failures, or unsupported for another request.
+fn script_request(
+    shared: &Arc<Shared>,
+    request: &IntegrationsRequest,
+) -> Result<Response, Failure> {
+    let home = &shared.config.harness_homes.home;
+    let state = match request {
+        IntegrationsRequest::LinearScript => script::read(home)?,
+        IntegrationsRequest::SetUpLinearScript { replace } => script::write(home, *replace)?,
+        _ => return Err(Failure::Unsupported),
+    };
+    Ok(Response::Integrations(IntegrationsResponse::LinearScript {
+        state,
+    }))
+}
+
+/// Runs the Linear sign-in or sign-out `request` on `shared`.
+///
+/// # Errors
+/// Returns sign-in, callback or account failures.
+async fn sign_in_request(
+    shared: &Arc<Shared>,
+    request: IntegrationsRequest,
+) -> Result<Response, Failure> {
+    use IntegrationsRequest as R;
+    match request {
+        R::LinearSignIn { relay: None } => sign_in::start(shared),
+        R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
+        R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
+        R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
+        request => relay::handle(shared, request).await,
+    }
+}
+
+/// Answers the issue list `request` on `shared` from every selected tracker.
+///
+/// # Errors
+/// Returns account or read failures, or unsupported for another request.
+async fn list_request(
+    shared: &Arc<Shared>,
+    request: IntegrationsRequest,
+) -> Result<Response, Failure> {
+    use IntegrationsRequest as R;
+    let registry = super::tracker::TrackerRegistry;
+    match request {
+        R::Issues {
+            account,
+            filter,
+            force,
+            quiet,
         } => {
-            let selected = selected_account(shared, account)?;
-            if let TrackerAccountRef::Kaneo(id) = selected {
-                return super::kaneo::update_user(shared, id, issue.as_str(), &patch).await;
-            }
-            reads::update(shared, linear_account(selected)?, &issue, &patch).await
-        }
-        R::IssueAsset { account, url } => {
-            super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
-                .asset(shared, selected_account(shared, account)?, &url)
+            registry
+                .issues(
+                    shared,
+                    &selected_filter(filter, account),
+                    Some(force),
+                    quiet,
+                )
                 .await
-                .map(|path| Response::Integrations(IntegrationsResponse::AssetFile { path }))
+        }
+        R::IssuesCached { account, filter } => {
+            registry
+                .issues(shared, &selected_filter(filter, account), None, true)
+                .await
+        }
+        R::SearchIssues {
+            term,
+            account,
+            team,
+            started,
+        } => {
+            let filter = super::tracker::IssueFilter {
+                account,
+                container: team,
+                control: false,
+                scope: if started {
+                    IssueScope::Started
+                } else {
+                    IssueScope::Unstarted
+                },
+            };
+            registry.search(shared, &term, &filter).await
         }
         _ => Err(Failure::Unsupported),
     }
+    .map(list_response)
+}
+
+/// Applies `patch` to `issue` with the selected `account`'s tracker.
+///
+/// # Errors
+/// Returns account selection or write failures.
+async fn update_issue(
+    shared: &Arc<Shared>,
+    account: Option<TrackerAccountRef>,
+    issue: LinearIssueId,
+    patch: IssuePatch,
+) -> Result<Response, Failure> {
+    let selected = selected_account(shared, account)?;
+    if let TrackerAccountRef::Kaneo(id) = selected {
+        return super::kaneo::update_user(shared, id, issue.as_str(), &patch).await;
+    }
+    reads::update(shared, linear_account(selected)?, &issue, &patch).await
+}
+
+/// Fetches the image at `url` through the selected `account`'s tracker.
+///
+/// # Errors
+/// Returns account selection or download failures.
+async fn issue_asset(
+    shared: &Arc<Shared>,
+    account: Option<TrackerAccountRef>,
+    url: &str,
+) -> Result<Response, Failure> {
+    super::tracker::TrackerRegistry::account(selected_account(shared, account)?)
+        .asset(shared, selected_account(shared, account)?, url)
+        .await
+        .map(|path| Response::Integrations(IntegrationsResponse::AssetFile { path }))
 }
 
 /// Resolves a Linear issue identifier to the issue and the account that
