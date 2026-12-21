@@ -94,6 +94,7 @@ In `ensemblr-daemon/src/fleet/items/tests/whole_fleet.rs`, exchanges in which so
 - `a_member_that_syncs_while_another_refreshes_is_never_asked_to_reconnect`
 - `a_member_that_cant_read_its_newer_pair_keeps_only_that_account_waiting`
 - `a_joining_machines_working_account_repairs_the_fleets`
+- `a_repair_never_undoes_a_disconnect_it_has_not_heard`
 - `a_member_without_a_value_gets_it_back_from_another`
 - `a_joining_machines_row_isnt_shared_over_one_whose_value_is_missing`, in both calling directions
 - `deleting_an_own_row_beside_a_shared_one_leaves_the_shared_one_everywhere`

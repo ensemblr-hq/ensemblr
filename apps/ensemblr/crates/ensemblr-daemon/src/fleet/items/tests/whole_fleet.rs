@@ -291,7 +291,7 @@ async fn a_joining_machines_working_account_repairs_the_fleets() {
 
         assert!(!accounts::get(a.shared(), a_id).unwrap().reconnect);
         assert_eq!(stamp(&a, &organization()), stamp(&c, &organization()));
-        assert_eq!(stamp(&a, &organization()).unwrap().revision, 2);
+        assert_eq!(stamp(&a, &organization()).unwrap().revision, 1);
         assert_eq!(token(&a, a_id, true).await, token(&c, c_id, true).await);
     }
 }
@@ -317,7 +317,7 @@ async fn connecting_on_a_machine_that_never_got_a_refused_account_repairs_the_fl
 
         assert!(!accounts::get(a.shared(), a_id).unwrap().reconnect);
         assert_eq!(stamp(&a, &organization()), stamp(&c, &organization()));
-        assert_eq!(stamp(&a, &organization()).unwrap().revision, 2);
+        assert_eq!(stamp(&a, &organization()).unwrap().revision, 1);
         assert_eq!(token(&a, a_id, true).await, token(&c, c_id, true).await);
     }
 }
@@ -336,6 +336,49 @@ async fn members_holding_one_refused_pair_dont_raise_each_others_revision() {
         assert_eq!(stamp(node, &organization()), before);
         assert!(accounts::get(node.shared(), id).unwrap().reconnect);
         assert_eq!(node.shared().fleet.gossip.pending_len(), 0);
+    }
+}
+
+/// A repair isn't an act of the user, so it never outranks the disconnect of
+/// the refused account that it hadn't heard yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repair_never_undoes_a_disconnect_it_has_not_heard() {
+    let linear = fake().await;
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        let node = node(&linear, false).await;
+        node.client.fleet_join().await.unwrap();
+        stop(&node);
+        nodes.push(node);
+    }
+    let [a, b, c] = &nodes[..] else {
+        unreachable!("three nodes were started")
+    };
+    let a_id = connect(a, &linear).await;
+    raise(a.shared(), a.key()).await;
+    let first = stamp(a, &organization()).unwrap();
+    restamp(
+        a,
+        a_id,
+        Stamp {
+            revision: 2,
+            ..first
+        },
+    );
+    connect(b, &linear).await;
+    raise(b.shared(), b.key()).await;
+    apply(c.shared(), c.key(), everything(a).await).await;
+    let c_id = accounts::all(c.shared())[0].id;
+    c.client.linear_sign_out(c_id).await.unwrap();
+    accounts::require_reconnect(a.shared(), a_id);
+
+    apply(a.shared(), a.key(), everything(b).await).await;
+    assert!(!accounts::get(a.shared(), a_id).unwrap().reconnect);
+    apply(c.shared(), c.key(), everything(a).await).await;
+    apply(a.shared(), a.key(), everything(c).await).await;
+
+    for node in [a, c] {
+        assert_eq!(accounts::all(node.shared()), []);
     }
 }
 
@@ -406,8 +449,10 @@ async fn meeting_a_received_account_in_every_state() {
                     }
                 };
                 let expected = match (ours, theirs, revision) {
-                    (Side::Refused, Side::Other, _) | (_, _, 3) => Some(3),
-                    (Side::Gone, Side::Same | Side::Other, 2) => Some(2),
+                    (_, _, 3) => Some(3),
+                    (Side::Refused, Side::Other, _) | (Side::Gone, Side::Same | Side::Other, 2) => {
+                        Some(2)
+                    }
                     _ => None,
                 };
                 assert_eq!(taken, expected, "{ours:?} meets {theirs:?} at {revision}");
@@ -424,14 +469,16 @@ async fn meeting_a_received_account_in_every_state() {
         stamp: at(1, false),
         ..item.clone()
     };
-    for received in [tombstone, same] {
-        restamp(&a, id, at(0, false));
-        let met = super::super::take::meet(a.shared(), a.key(), &received).await;
-        assert!(matches!(
-            met.unwrap(),
-            super::super::take::Met::Taken(stamp) if stamp == received.stamp
-        ));
-    }
+    restamp(&a, id, at(0, false));
+    let met = super::super::take::meet(a.shared(), a.key(), &same).await;
+    assert!(matches!(
+        met.unwrap(),
+        super::super::take::Met::Taken(stamp) if stamp == same.stamp
+    ));
+    restamp(&a, id, at(0, false));
+    let met = super::super::take::meet(a.shared(), a.key(), &tombstone).await;
+    assert!(matches!(met.unwrap(), super::super::take::Met::Kept(true)));
+    assert_eq!(stamp(&a, &organization()), Some(at(2, false)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

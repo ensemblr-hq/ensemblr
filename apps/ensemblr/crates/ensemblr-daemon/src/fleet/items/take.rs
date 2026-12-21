@@ -150,24 +150,23 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
 /// another credential, whatever the revisions say: that is how signing in on
 /// a Machine that never got the refused one repairs the Fleet. With the same
 /// credential only the stamps decide, so two members that hold one refused
-/// pair don't raise each other's revision. An account without its secret
+/// pair don't raise each other's renewal. An account without its secret
 /// takes any other version that has one, ahead of its own where either was
 /// never shared. One that was refused before it was shared takes any shared
-/// version, a tombstone included.
+/// version. A tombstone on either side is left to the stamps' order.
 ///
 /// # Remarks
 ///
-/// A received version that already wins keeps its revision: one more would
-/// let a refreshed pair beat a disconnect (ADR 0259).
+/// A repair isn't an act of the user, so a received version that doesn't
+/// already win is stored at the held revision with the next renewal (1 where
+/// neither was shared). A higher revision would beat a disconnect that hadn't
+/// arrived yet (ADR 0259).
 fn out_of_order(ours: &Held, value: Option<&ItemValue>, item: &FleetItem) -> Option<Stamp> {
-    if ours.stamp.deleted {
+    if ours.stamp.deleted || item.stamp.deleted {
         return None;
     }
     if !ours.usable && ours.stamp.revision == 0 && item.stamp.revision > 0 {
         return Some(item.stamp);
-    }
-    if item.stamp.deleted {
-        return None;
     }
     let empty = value.is_none();
     let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
@@ -176,16 +175,12 @@ fn out_of_order(ours: &Held, value: Option<&ItemValue>, item: &FleetItem) -> Opt
     if !(repairs || (empty && unshared)) {
         return empty.then_some(item.stamp);
     }
-    let wins = item.stamp.revision > 0 && item.stamp > ours.stamp;
-    let revision = if wins {
-        item.stamp.revision
-    } else {
-        item.stamp
-            .revision
-            .max(ours.stamp.revision.saturating_add(1))
-    };
+    if item.stamp.revision > 0 && item.stamp > ours.stamp {
+        return Some(item.stamp);
+    }
     Some(Stamp {
-        revision,
+        revision: ours.stamp.revision.max(1),
+        renewal: ours.stamp.renewal.max(item.stamp.renewal).saturating_add(1),
         ..item.stamp
     })
 }
@@ -759,14 +754,14 @@ async fn receive_kaneo(
     let ItemKey::Kaneo { address, user } = item.key.clone() else {
         return Ok(false);
     };
-    {
+    let pending = {
         let _items = shared.fleet.items.lock().await;
         still_members(shared, me, sender)?;
         if let Met::Kept(changed) = meet(shared, me, &item).await? {
             return Ok(changed);
         }
-    }
-    let pending = Pending::new(shared, &item.key);
+        Pending::new(shared, &item.key)
+    };
     if let Some(claim) = kaneo::connect::try_claim(shared, &address, &user)
         && let Ok(budget) = kaneo::call::lane(shared, claim.id).try_lock_owned()
     {

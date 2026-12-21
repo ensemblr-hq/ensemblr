@@ -33,14 +33,14 @@ pub(super) async fn receive(
     };
     let organization = LinearOrganizationId::new(organization.clone());
     let id = local_id(shared, &organization)?;
-    {
+    let pending = {
         let _items = shared.fleet.items.lock().await;
         still_members(shared, me, sender)?;
         if let Met::Kept(changed) = meet(shared, me, &item).await? {
             return Ok(changed);
         }
-    }
-    let pending = Pending::new(shared, &item.key);
+        Pending::new(shared, &item.key)
+    };
     if same_connection(shared, &item, id)? {
         return apply(shared, me, sender, item, id, true).await;
     }
