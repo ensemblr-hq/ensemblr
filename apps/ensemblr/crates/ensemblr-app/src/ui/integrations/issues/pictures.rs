@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_ui::markdown::{Media, NOT_SHOWN, Resolver, Resolving, is_web, name_of};
+use ensemblr_ui::markdown::{Media, NOT_SHOWN, Resolver, Resolving, name_of};
 use gpui::{App, SharedString};
+
+use crate::model::issues::pictures::fetchable;
 
 /// What the model holds of an issue's pictures, as `IssuesModel::assets`.
 struct IssuePictures(BTreeMap<String, Result<PathBuf, String>>);
@@ -37,7 +39,7 @@ impl Resolver for IssuePictures {
 
     /// Returns what `reference` shows as: its file, why the daemon couldn't
     /// read it, or pending while it is on its way. A `link` stays a link, and
-    /// a reference that isn't a web address was never asked for.
+    /// a reference that isn't [`fetchable`] was never asked for.
     fn known(&self, reference: &str, link: bool) -> Option<Media> {
         let blocked = |reason: SharedString| Media::Blocked {
             name: name_of(reference).into(),
@@ -48,7 +50,7 @@ impl Resolver for IssuePictures {
             _ if link => Media::Link,
             Some(Ok(path)) => Media::file(path),
             Some(Err(reason)) => blocked(reason.clone().into()),
-            None if is_web(reference) => Media::Pending,
+            None if fetchable(reference) => Media::Pending,
             None => blocked(NOT_SHOWN.into()),
         })
     }
@@ -84,7 +86,9 @@ mod tests {
             shows("https://uploads.linear.app/c.png"),
             Some(Media::Pending)
         );
-        assert!(matches!(shows("graph.png"), Some(Media::Blocked { .. })));
+        for unasked in ["graph.png", "https://[bad/a.png"] {
+            assert!(matches!(shows(unasked), Some(Media::Blocked { .. })));
+        }
         assert_eq!(pictures.known(READ, true), Some(Media::Link));
     }
 }

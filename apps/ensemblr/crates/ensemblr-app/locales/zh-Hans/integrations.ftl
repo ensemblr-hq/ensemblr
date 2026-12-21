@@ -2,8 +2,6 @@
 
 # What a phase 14 command is called in every menu. Case: show-linear.
 integrations-label-show-linear = 前往事项
-# What a phase 14 command is called in every menu: it opens Settings' Integrations pane. Case: manage.
-integrations-label-manage = 集成…
 # What a phase 14 command is called in every menu. Case: show-repo-secrets.
 integrations-label-show-repo-secrets = 仓库机密…
 # What a phase 14 command is called in every menu. Case: refresh-issues.

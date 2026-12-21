@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Kaneo アカウント
+# The sign-in row's name.
+integrations-kaneo-sign-in = Kaneo へのサインイン
 integrations-kaneo-description = 各アカウントで所属するすべての Kaneo 組織と Kaneo プロジェクトにアクセスできます。
 integrations-kaneo-connect = Kaneo に接続
 integrations-kaneo-connect-key = API キーで接続

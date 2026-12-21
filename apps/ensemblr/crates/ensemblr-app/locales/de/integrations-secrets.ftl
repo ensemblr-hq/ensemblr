@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Secrets in einer verschlüsselten Datei spe
 # Weak warning.
 integrations-secrets-weak-warning = Die Datei ist verschlüsselt, aber ihr Schlüssel liegt daneben. Wer beide Dateien lesen kann, kann die Secrets wiederherstellen.
 # Identities.
-integrations-secrets-identities = Infisical Machine Identities
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Jede Identity gehört nur zu diesem Computer und liest nur die Infisical-Projekte, für die sie freigegeben ist.
 # Add identity.

@@ -639,6 +639,7 @@ pub(crate) struct Saving {
     pub(crate) draft: u64,
 }
 
+pub(crate) mod pictures;
 mod view;
 
 #[cfg(test)]

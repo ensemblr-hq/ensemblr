@@ -46,6 +46,8 @@ settings-pane-variables = 변수
 settings-pane-git = Git
 settings-pane-appearance = 모양
 settings-pane-integrations = 연동
+# The app menu's item that opens the Integrations pane.
+settings-pane-integrations-menu = 연동…
 # The pane of Machines (Environments).
 settings-pane-environments = 환경
 settings-pane-diagnostics = 진단

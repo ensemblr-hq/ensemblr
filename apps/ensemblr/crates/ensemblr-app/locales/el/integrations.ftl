@@ -2,8 +2,6 @@
 
 # What a phase 14 command is called in every menu. Case: show-linear.
 integrations-label-show-linear = Μετάβαση στα Ζητήματα
-# What a phase 14 command is called in every menu: it opens Settings' Integrations pane. Case: manage.
-integrations-label-manage = Ενσωματώσεις…
 # What a phase 14 command is called in every menu. Case: show-repo-secrets.
 integrations-label-show-repo-secrets = Μυστικά αποθετηρίου…
 # What a phase 14 command is called in every menu. Case: refresh-issues.

@@ -100,7 +100,8 @@ pub(crate) const APPLY_IMMEDIATELY: Msg = msg("integrations-linear-apply-immedia
 pub(crate) const OPEN_IN_ISSUES_VIEW: Msg = msg("integrations-linear-open-in-view");
 /// Tooltip action for a linked issue that opens a website.
 pub(crate) const OPEN_IN_BROWSER: Msg = msg("integrations-linear-open-in-browser");
-/// The connect row's name when another account is already connected.
+/// The connect row's name, Linear's and Kaneo's alike, when an account is
+/// already connected.
 pub(crate) const ANOTHER_ORGANIZATION: Msg = msg("integrations-linear-another-organization");
 
 /// Returns instructions for the browser sign-in targeting `organization`.

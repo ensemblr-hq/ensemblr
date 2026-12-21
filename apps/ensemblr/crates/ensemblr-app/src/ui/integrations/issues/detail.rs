@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::model::issues::pictures::placed;
 use ensemblr_client::integrations::{IssueDetail, IssuePatch};
 use ensemblr_core::integrations::IssueAccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -270,7 +271,7 @@ impl IssuesView {
         let markdown = match &self.body {
             Some((text, state)) if text == description => state.clone(),
             _ => {
-                let state = cx.new(|cx| TextViewState::markdown(description, cx));
+                let state = cx.new(|cx| TextViewState::markdown(&placed(description), cx));
                 self.body = Some((description.to_owned(), state.clone()));
                 state
             }
@@ -553,7 +554,7 @@ fn comments(detail: &IssueDetail, pictures: Option<&Arc<dyn Resolver>>, cx: &App
                     div().text_reading().child(
                         TextView::markdown(
                             SharedString::from(format!("issue-comment-{}", comment.id)),
-                            comment.body.clone(),
+                            placed(&comment.body).into_owned(),
                         )
                         .plugin(Titled(pictures.cloned())),
                     ),

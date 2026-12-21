@@ -17,8 +17,6 @@ pub(crate) mod trackers;
 use gpui::{App, Entity, Window};
 
 use crate::command::integrations::IntegrationsCommand;
-use crate::model::View;
-use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 
 /// Runs `id` on `app` in the part that owns its view, in `window` and `cx`.
@@ -30,10 +28,6 @@ pub(crate) fn run(
 ) {
     use IntegrationsCommand as C;
     match id {
-        C::Manage => app.update(cx, |app, cx| {
-            let route = Route::opened_from(app.view(), Pane::Integrations);
-            app.show(View::Settings(route), cx);
-        }),
         C::ShowRepoSecrets => secrets::show_selected_repo_secrets(app, cx),
         C::ShowLinear | C::FindIssues | C::OpenLinkedIssue => issues::run(id, app, cx),
         C::RefreshIssues

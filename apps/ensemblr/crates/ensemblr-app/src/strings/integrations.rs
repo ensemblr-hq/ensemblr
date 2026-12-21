@@ -18,7 +18,6 @@ use crate::strings::tr;
 pub(crate) fn label(id: IntegrationsCommand) -> &'static str {
     match id {
         IntegrationsCommand::ShowLinear => tr("integrations-label-show-linear"),
-        IntegrationsCommand::Manage => tr("integrations-label-manage"),
         IntegrationsCommand::ShowRepoSecrets => tr("integrations-label-show-repo-secrets"),
         IntegrationsCommand::RefreshIssues => tr("integrations-label-refresh-issues"),
         IntegrationsCommand::OpenLinkedIssue => tr("integrations-label-open-linked-issue"),

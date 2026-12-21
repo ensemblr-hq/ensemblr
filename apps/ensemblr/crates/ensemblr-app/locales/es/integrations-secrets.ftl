@@ -63,7 +63,8 @@ integrations-secrets-weak-question = ¿Guardar los secretos en un archivo cifrad
 # Weak warning.
 integrations-secrets-weak-warning = La clave se guarda junto al archivo cifrado. Cualquiera que pueda leer ambos archivos puede recuperar los secretos.
 # Identities.
-integrations-secrets-identities = Identidades de equipo de Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Cada identidad es local a este equipo y solo puede leer los proyectos de Infisical para los que tiene autorización.
 # Add identity.

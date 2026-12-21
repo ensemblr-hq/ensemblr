@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Λογαριασμοί Kaneo
+# The sign-in row's name.
+integrations-kaneo-sign-in = Σύνδεση στο Kaneo
 integrations-kaneo-description = Κάθε λογαριασμός έχει πρόσβαση σε κάθε οργανισμό Kaneo και έργο Kaneo σας.
 integrations-kaneo-connect = Σύνδεση Kaneo
 integrations-kaneo-connect-key = Σύνδεση με κλειδί API

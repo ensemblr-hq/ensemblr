@@ -16,6 +16,7 @@ pub(crate) use dialog::open;
 
 use crate::state::app::AppState;
 use crate::strings::integrations::kaneo as words;
+use crate::strings::integrations::linear as linear_words;
 use ensemblr_client::integrations::{KaneoAccountInfo, KaneoAccountState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
@@ -71,9 +72,18 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
                 .into_any_element(),
         );
     }
+    let connected = app.read(cx).issues().info.as_ref().is_some_and(|info| {
+        info.kaneo
+            .iter()
+            .any(|account| account.state == KaneoAccountState::Connected)
+    });
     let action = app.clone();
     rows.push(row(
-        words::NAME,
+        if connected {
+            linear_words::ANOTHER_ORGANIZATION
+        } else {
+            words::SIGN_IN
+        },
         None,
         Button::new("kaneo-connect")
             .probe("kaneo-connect")
@@ -87,7 +97,7 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
         cx,
     ));
     settings_section(
-        words::ACCOUNTS.get(),
+        words::NAME.get(),
         Some(words::DESCRIPTION.get()),
         group(rows, cx),
         cx,

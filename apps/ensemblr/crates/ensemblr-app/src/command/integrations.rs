@@ -1,5 +1,6 @@
-//! Phase 14's commands (Builder C's after step 0): the Issues view,
-//! Settings' Integrations pane, a repository's Secrets, refreshing the Backlog, the linked issue, and the commands on the
+//! Phase 14's commands (Builder C's after step 0): the Issues view, a
+//! repository's Secrets, refreshing the Backlog, the linked issue, and the
+//! commands on the
 //! Board's selected Tracker issue. Phase 7's table gets them through one
 //! [`CommandId::Integrations`]; each is in a menu, so the macOS menu bar
 //! and the palette stay complete. Each runs `ui::integrations::run`,
@@ -19,7 +20,6 @@ actions!(
         /// Puts the keyboard in the Issues view's search box.
         FindIssues,
         /// Opens Settings on its Integrations pane.
-        ManageIntegrations,
         /// Shows the selected Workspace's repository's Secrets.
         ShowRepoSecrets,
         /// Refreshes the Backlog's Tracker issues from every source.
@@ -46,7 +46,6 @@ pub(crate) const ISSUES_CONTEXT: &str = "Issues";
 pub(crate) enum IntegrationsCommand {
     ShowLinear,
     FindIssues,
-    Manage,
     ShowRepoSecrets,
     RefreshIssues,
     OpenLinkedIssue,
@@ -59,11 +58,10 @@ pub(crate) enum IntegrationsCommand {
 impl IntegrationsCommand {
     /// Every one, in the table's order: what the tests hold the table to.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::ShowLinear,
         Self::FindIssues,
         Self::RefreshIssues,
-        Self::Manage,
         Self::NewWorkspaceFromIssue,
         Self::OpenIssue,
         Self::CreateWorkspaceFromIssue,
@@ -92,9 +90,8 @@ const fn command(id: IntegrationsCommand, places: &'static [(MenuPlace, u8)]) ->
     }
 }
 
-/// Phase 14's table: the views in View's group 12, the accounts' pane in
-/// the app menu's group 2 beside the Environments', the issues' in File's group 1,
-/// and the Workspace's own in its menu's group 2.
+/// Phase 14's table: the views in View's group 12, the issues' in File's
+/// group 1, and the Workspace's own in its menu's group 2.
 pub(crate) const COMMANDS: &[Command] = &[
     Command {
         id: CommandId::Integrations(IntegrationsCommand::ShowLinear),
@@ -109,7 +106,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         scope: Scope::Window,
     },
     command(IntegrationsCommand::RefreshIssues, &[(MenuPlace::View, 12)]),
-    command(IntegrationsCommand::Manage, &[(MenuPlace::App, 2)]),
     Command {
         id: CommandId::Integrations(IntegrationsCommand::NewWorkspaceFromIssue),
         places: &[(MenuPlace::File, 1)],
@@ -132,10 +128,9 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
 ];
 
-/// Whether `id` can run in `ctx`: with the window open and, but for the
-/// Integrations pane, the daemon connected; the Workspace's on a selected
-/// Workspace, its linked issue's when it has one; the issue's on a
-/// selected Tracker issue.
+/// Returns whether `id` can run in `ctx`: with the window open and the daemon
+/// connected; the Workspace's on a selected Workspace, its linked issue's when
+/// it has one; the issue's on a selected Tracker issue.
 pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
     use Availability::{Disabled, Live};
     use IntegrationsCommand as C;
@@ -149,7 +144,6 @@ pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
     let why = |reason| Disabled(DisabledReason::Integrations(reason));
     let facts = &ctx.integrations;
     match (id, open) {
-        (C::Manage, _) if ctx.window_open => Live,
         (_, Disabled(why)) => Disabled(why),
         (C::ShowRepoSecrets | C::OpenLinkedIssue, _) if ctx.selected.is_none() => {
             Disabled(DisabledReason::NothingSelected)
@@ -169,7 +163,6 @@ pub(crate) fn action(id: IntegrationsCommand) -> Box<dyn Action> {
     match id {
         IntegrationsCommand::ShowLinear => Box::new(ShowLinear),
         IntegrationsCommand::FindIssues => Box::new(FindIssues),
-        IntegrationsCommand::Manage => Box::new(ManageIntegrations),
         IntegrationsCommand::ShowRepoSecrets => Box::new(ShowRepoSecrets),
         IntegrationsCommand::RefreshIssues => Box::new(RefreshIssues),
         IntegrationsCommand::OpenLinkedIssue => Box::new(OpenLinkedIssue),
@@ -229,11 +222,5 @@ mod tests {
         }
         assert!(!availability(IntegrationsCommand::DismissIssue, selected).is_live());
         assert!(availability(IntegrationsCommand::ShowLinear, selected).is_live());
-        let offline = Ctx {
-            connected: false,
-            ..selected.clone()
-        };
-        assert!(availability(IntegrationsCommand::Manage, &offline).is_live());
-        assert!(!availability(IntegrationsCommand::ShowLinear, &offline).is_live());
     }
 }

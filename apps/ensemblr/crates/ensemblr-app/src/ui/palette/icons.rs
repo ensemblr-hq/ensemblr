@@ -220,7 +220,6 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
         &[
             CommandId::Settings(settings::SettingsCommand::OpenSettings),
             CommandId::Settings(settings::SettingsCommand::OpenRepoSettings),
-            CommandId::Integrations(integrations::IntegrationsCommand::Manage),
         ],
         Lucide::Settings,
     ),

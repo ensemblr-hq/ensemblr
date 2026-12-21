@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 将机密保存在加密文件中？
 # Weak warning.
 integrations-secrets-weak-warning = 文件已加密，但密钥存放在同一目录。能读取这两个文件的人都能恢复机密。
 # Identities.
-integrations-secrets-identities = Infisical 计算机身份
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 每个身份仅在本机使用，只能读取已获授权的 Infisical 项目。
 # Add identity.

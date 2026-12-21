@@ -25,7 +25,7 @@ Linear gives Ensemblr issues to read, edit and start Workspaces from. It is opti
 
 ### Connect Linear
 
-You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), or from **Settings**, **Integrations**, **Linear**. **Integrations…** in the app menu and the command palette opens that pane.
+You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), or from **Settings**, **Integrations**, **Linear**. **Integrations…** in the app menu opens that pane, and so does **Settings: Integrations** in the command palette.
 
 1. Choose a secret store first (see [Secret storage](#secret-storage)). Linear's tokens need one, and the button says **Choose a secret store above first** until you do.
 2. Click **Connect Linear**. Ensemblr opens Linear's sign-in in your browser and waits for it on a local callback port.
@@ -148,7 +148,7 @@ Linear also passes the issue's branch name, its project name, a pull request com
 
 Infisical supplies a repository's secrets to the terminals and scripts Ensemblr starts. You set it up in three parts: a place to keep credentials, a Machine Identity per Infisical instance, and a Secrets link per repository.
 
-![The Integrations pane of Settings with the Dictation, Secret storage, Infisical machine identities and Linear sections](images/integrations-settings-pane.png)
+![The Integrations pane of Settings with the Dictation, Secret storage, Infisical and Linear sections](images/integrations-settings-pane.png)
 
 ### Secret storage
 
@@ -165,7 +165,7 @@ When no keyring answers, saving a secret is refused until you choose **Use encry
 
 ### Machine identities
 
-The **Infisical machine identities** section lists the identities on this computer. Each is local to the computer and reads only the Infisical projects it was granted. To add one:
+The **Infisical** section lists the identities on this computer. Each is local to the computer and reads only the Infisical projects it was granted. To add one:
 
 1. Click **Add machine identity**.
 2. Fill in **Name** (for example `production`), **Instance**, **Client ID** and **Client secret**. The instance address must start with `https://`, except for an instance on this computer. The hint lists the US and EU cloud addresses.

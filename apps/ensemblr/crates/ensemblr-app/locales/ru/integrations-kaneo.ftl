@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Учётные записи Kaneo
+# The sign-in row's name.
+integrations-kaneo-sign-in = Вход в Kaneo
 integrations-kaneo-description = Учётная запись открывает доступ ко всем вашим организациям Kaneo и проектам Kaneo.
 integrations-kaneo-connect = Подключить Kaneo
 integrations-kaneo-connect-key = Подключить по ключу API

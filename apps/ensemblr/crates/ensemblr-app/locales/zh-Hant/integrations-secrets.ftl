@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 要將機密資料存入加密檔案嗎？
 # Weak warning.
 integrations-secrets-weak-warning = 檔案會加密，金鑰則存放在同一處。能讀取這兩個檔案的人都可以還原機密資料。
 # Identities.
-integrations-secrets-identities = Infisical 裝置身分
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 每個身分僅在此電腦上可用，且只能讀取獲准存取的 Infisical 專案。
 # Add identity.

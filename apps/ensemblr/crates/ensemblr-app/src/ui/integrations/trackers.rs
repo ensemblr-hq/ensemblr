@@ -37,11 +37,7 @@ pub(crate) fn run(
                 crate::state::trackers::dismiss(app, key, Some(window.window_handle()), cx);
             }
         }
-        other @ (C::ShowLinear
-        | C::FindIssues
-        | C::Manage
-        | C::ShowRepoSecrets
-        | C::OpenLinkedIssue) => {
+        other @ (C::ShowLinear | C::FindIssues | C::ShowRepoSecrets | C::OpenLinkedIssue) => {
             tracing::warn!(?other, "command reached the wrong integrations handler");
         }
     }

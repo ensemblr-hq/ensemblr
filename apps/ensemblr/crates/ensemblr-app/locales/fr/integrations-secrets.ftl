@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Conserver les secrets dans un fichier chiff
 # Weak warning.
 integrations-secrets-weak-warning = Le fichier est chiffré, mais sa clé est stockée à côté. Quiconque peut lire les deux fichiers peut récupérer les secrets.
 # Identities.
-integrations-secrets-identities = Identités machine Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Chaque identité est locale à cet ordinateur et ne peut lire que les projets Infisical auxquels elle a accès.
 # Add identity.

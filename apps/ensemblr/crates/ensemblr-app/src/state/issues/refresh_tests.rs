@@ -473,6 +473,27 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
 }
 
 #[gpui::test]
+fn a_quiet_refresh_reads_a_picture_that_failed_again(cx: &mut TestAppContext) {
+    const PICTURE: &str = "https://uploads.linear.app/a.png";
+    let fresh = detail("Fresh title", &format!("![a]({PICTURE})"));
+    let harness = harness(cx, list(&[]), one(&fresh));
+    harness.open(detail("Old title", &format!("![a]({PICTURE})")), cx);
+    harness.app.update(cx, |app, cx| {
+        app.issues
+            .assets
+            .insert(PICTURE.to_owned(), Err("Offline.".to_owned()));
+        app.refresh_open_issue(cx);
+    });
+
+    harness.wait_for("linear_asset", 1, cx);
+    wait_until(cx, |cx| {
+        harness
+            .app
+            .read_with(cx, |app, _| app.issues.assets[PICTURE].is_ok())
+    });
+}
+
+#[gpui::test]
 fn nothing_reads_the_open_issue_while_it_is_edited_or_saved(cx: &mut TestAppContext) {
     let harness = harness(cx, list(&[]), one(&detail("Fresh title", "## Goal")));
     harness.open(detail("Old title", "## Goal"), cx);

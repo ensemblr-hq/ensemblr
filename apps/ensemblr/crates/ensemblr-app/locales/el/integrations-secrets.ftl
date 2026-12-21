@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Να κρατηθούν τα μυστικά
 # Weak warning.
 integrations-secrets-weak-warning = Το αρχείο είναι κρυπτογραφημένο, αλλά το κλειδί του αποθηκεύεται δίπλα του. Όποιος μπορεί να διαβάσει και τα δύο αρχεία μπορεί να ανακτήσει τα μυστικά.
 # Identities.
-integrations-secrets-identities = Machine Identities του Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Κάθε ταυτότητα είναι τοπική σε αυτόν τον υπολογιστή και διαβάζει μόνο τα έργα Infisical στα οποία έχει πρόσβαση.
 # Add identity.

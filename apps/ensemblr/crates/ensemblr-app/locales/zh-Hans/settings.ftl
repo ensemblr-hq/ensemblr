@@ -46,6 +46,8 @@ settings-pane-variables = 变量
 settings-pane-git = Git
 settings-pane-appearance = 外观
 settings-pane-integrations = 集成
+# The app menu's item that opens the Integrations pane.
+settings-pane-integrations-menu = 集成…
 # The pane of Machines (Environments).
 settings-pane-environments = 环境
 settings-pane-diagnostics = 诊断

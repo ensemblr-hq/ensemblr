@@ -47,6 +47,8 @@ settings-pane-variables = Variablen
 settings-pane-git = Git
 settings-pane-appearance = Erscheinungsbild
 settings-pane-integrations = Integrationen
+# The app menu's item that opens the Integrations pane.
+settings-pane-integrations-menu = Integrationen…
 # The pane of Machines (Environments).
 settings-pane-environments = Umgebungen
 settings-pane-diagnostics = Diagnose

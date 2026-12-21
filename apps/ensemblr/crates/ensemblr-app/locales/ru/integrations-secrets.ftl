@@ -63,7 +63,8 @@ integrations-secrets-weak-question = Хранить секреты в зашиф
 # Weak warning.
 integrations-secrets-weak-warning = Файл зашифрован, но его ключ хранится рядом. Тот, кто может прочитать оба файла, сможет восстановить секреты.
 # Identities.
-integrations-secrets-identities = Machine Identity Infisical
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Каждая Machine Identity действует только в этой системе и даёт доступ лишь к разрешённым для неё проектам Infisical.
 # Add identity.

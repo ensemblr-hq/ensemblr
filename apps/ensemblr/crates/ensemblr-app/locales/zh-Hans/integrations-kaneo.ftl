@@ -1,6 +1,7 @@
 # Same as English.
 integrations-kaneo-name = Kaneo
-integrations-kaneo-accounts = Kaneo 账户
+# The sign-in row's name.
+integrations-kaneo-sign-in = 登录 Kaneo
 integrations-kaneo-description = 每个账户可访问你所属的所有 Kaneo 组织和 Kaneo 项目。
 integrations-kaneo-connect = 连接 Kaneo
 integrations-kaneo-connect-key = 使用 API 密钥连接

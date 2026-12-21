@@ -63,7 +63,8 @@ integrations-secrets-weak-question = 시크릿을 암호화 파일에 저장할�
 # Weak warning.
 integrations-secrets-weak-warning = 파일은 암호화되지만 키가 그 옆에 저장돼요. 두 파일을 모두 읽을 수 있으면 시크릿을 복구할 수 있어요.
 # Identities.
-integrations-secrets-identities = Infisical 머신 ID
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 각 ID는 이 기기에만 있으며 권한을 받은 Infisical 프로젝트만 읽을 수 있어요.
 # Add identity.

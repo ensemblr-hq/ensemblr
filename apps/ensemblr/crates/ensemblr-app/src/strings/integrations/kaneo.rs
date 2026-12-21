@@ -10,8 +10,8 @@ pub(crate) const COPY_NOTE: Msg = msg("integrations-kaneo-copy-note");
 use crate::strings::{msg, tr, tr_with};
 /// The localized name text.
 pub(crate) const NAME: Msg = msg("integrations-kaneo-name");
-/// The localized accounts text.
-pub(crate) const ACCOUNTS: Msg = msg("integrations-kaneo-accounts");
+/// The connect row's name while no account is connected.
+pub(crate) const SIGN_IN: Msg = msg("integrations-kaneo-sign-in");
 /// The localized description text.
 pub(crate) const DESCRIPTION: Msg = msg("integrations-kaneo-description");
 /// The localized connect text.

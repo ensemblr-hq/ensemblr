@@ -81,14 +81,16 @@ mod system {
 
     /// Returns `date` as `locale` writes it, a name such as `en_GB.UTF-8`.
     ///
-    /// A locale glibc doesn't have, `C`, or one whose digits chrono can't
-    /// write gets 2027-01-20, which reads the same everywhere.
+    /// A locale glibc doesn't have, `C` or its other name `POSIX`, or one
+    /// whose digits chrono can't write gets 2027-01-20, which reads the same
+    /// everywhere. chrono knows `POSIX` and would give it the US order.
     fn short_in(locale: &str, date: NaiveDate) -> String {
         let name = locale.split('.').next().unwrap_or_default();
         let mut text = String::new();
-        let written = name
-            .parse::<Locale>()
-            .is_ok_and(|locale| write!(text, "{}", date.format_localized("%x", locale)).is_ok());
+        let written = name != "POSIX"
+            && name.parse::<Locale>().is_ok_and(|locale| {
+                write!(text, "{}", date.format_localized("%x", locale)).is_ok()
+            });
         if written { text } else { date.to_string() }
     }
 
@@ -109,7 +111,7 @@ mod system {
         #[test]
         fn a_locale_it_cannot_write_reads_the_same_everywhere() {
             let date = NaiveDate::from_ymd_opt(2027, 1, 20).expect("a day");
-            for locale in ["", "C.UTF-8", "en_CY.UTF-8", "fa_IR.UTF-8"] {
+            for locale in ["", "C.UTF-8", "POSIX", "en_CY.UTF-8", "fa_IR.UTF-8"] {
                 assert_eq!(short_in(locale, date), "2027-01-20", "{locale}");
             }
         }

@@ -63,7 +63,8 @@ integrations-secrets-weak-question = シークレットを暗号化ファイル�
 # Weak warning.
 integrations-secrets-weak-warning = ファイルは暗号化されますが、鍵はその隣に保存されます。両方のファイルを読める人なら、シークレットを復元できます。
 # Identities.
-integrations-secrets-identities = Infisical マシンアイデンティティ
+# Same as English.
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = 各アイデンティティはこのコンピューター専用で、許可された Infisical プロジェクトだけを読めます。
 # Add identity.

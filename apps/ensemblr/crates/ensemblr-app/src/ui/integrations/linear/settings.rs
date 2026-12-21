@@ -3,7 +3,6 @@
 use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -201,7 +200,8 @@ fn connect_row(
             .map(SharedString::from)
             .or_else(|| blocked.map(SharedString::from)),
         Button::new("linear-connect-settings")
-            .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
+            .outline()
+            .disabled(starting || (blocked.is_some() && sign_in.is_none()))
             .dense()
             .when(!starting && sign_in.is_none(), |button| {
                 button.icon(Icon::default().path("icons/linear.svg"))

@@ -63,7 +63,7 @@ integrations-secrets-weak-question = Keep secrets in an encrypted file?
 # Weak warning.
 integrations-secrets-weak-warning = The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.
 # Identities.
-integrations-secrets-identities = Infisical machine identities
+integrations-secrets-identities = Infisical
 # Identities line.
 integrations-secrets-identities-line = Each identity is local to this computer and can read only the Infisical projects it was granted.
 # Add identity.
