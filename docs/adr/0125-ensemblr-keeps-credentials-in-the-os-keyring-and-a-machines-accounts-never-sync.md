@@ -28,3 +28,5 @@ Phase 14 adds the first credentials Ensemblr holds: Linear's OAuth tokens, the c
 Update (ADR 0175): a Workspace's `[infisical]` link, and its detected `.infisical.json`, are read from its Project's checkout, never from its worktree.
 
 Update (ADR 0191): accounts still never sync, but the user can copy a Linear, Infisical or `gh` sign-in from one Environment to another. Harness credentials never move.
+
+Update (ADR 0259): inside a Fleet, Linear, Kaneo and Infisical accounts and the Secret rows of the app and of Projects are now shared with every member. The rest of this ADR stands: values stay in each Machine's keyring, and no table holds one.

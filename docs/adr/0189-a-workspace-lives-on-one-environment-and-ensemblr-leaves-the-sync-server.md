@@ -41,3 +41,5 @@ Phase 16 let a Workspace follow the user from Machine to Machine through the Syn
 - A Move is sized by the work that isn't on origin, and it crosses two connections, so it is slower than a direct link between the two daemons would be.
 - A Workspace that depends on a gitignored file, such as `.env`, needs it on the target too, or the value comes from Infisical.
 - ADR 0125's rule that a Machine's accounts never sync still holds. ADR 0191 adds a copy the user asks for.
+
+Update (ADR 0259): the daemons of a Fleet share its accounts and Secret rows directly, as they already pass on its list (ADR 0195). They still exchange nothing about Workspaces or Sessions, and an agent still stays inside its Environment.

@@ -25,7 +25,7 @@ One Ensemblr daemon and the Projects and Workspaces it holds. A Machine hosts on
 _Avoid_: Server, Host, Node, Instance
 
 **Fleet**:
-One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there.
+One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts and its Secret rows, and a Machine that leaves forgets them (ADR 0259).
 _Avoid_: Group, Mesh, Cluster, Account
 
 **Cutover plan**:
@@ -292,7 +292,7 @@ The Tracker issue a Workspace was created from. It names the issue's Linear orga
 _Avoid_: Source issue, Attached issue
 
 **Linear account**:
-One Linear organization connected on one Environment. Each Environment has its own, connected there or copied to it when the user asks (ADR 0191). It isn't Concierge's Account.
+One Linear organization connected on an Environment. Every Environment of a Fleet has the same ones, whichever of them the user connected it on, and disconnecting it on one disconnects it on all (ADR 0259). Outside a Fleet each Environment has its own. It isn't Concierge's Account.
 _Avoid_: Linear workspace, Linear connection
 
 **Kaneo instance**:
@@ -300,7 +300,7 @@ One Kaneo server at its own address, either Kaneo's cloud or one that someone ho
 _Avoid_: Kaneo server, Kaneo host
 
 **Kaneo account**:
-One user of one Kaneo instance, connected on one Environment. It reaches every Kaneo organization that user belongs to. It isn't Concierge's Account.
+One user of one Kaneo instance, connected on an Environment and shared with its Fleet as a Linear account is (ADR 0259). It reaches every Kaneo organization that user belongs to. It isn't Concierge's Account.
 _Avoid_: Kaneo connection, Kaneo login
 
 **Kaneo organization**:
@@ -312,7 +312,7 @@ One project of a Kaneo organization. Its key, such as `KAN`, numbers its issues 
 _Avoid_: Kaneo board
 
 **Infisical account**:
-A Machine Identity, Infisical's name for a client id and secret, added on one Environment to read projects' secrets. It reaches another Environment only as a copy the user asks for (ADR 0191), and it isn't Concierge's Account.
+A Machine Identity, Infisical's name for a client id and secret, added on an Environment to read projects' secrets. It is shared with the Fleet as a Linear account is (ADR 0259), and it reaches an Environment outside the Fleet only as a copy the user asks for (ADR 0191). Which account a Project uses is each Environment's own choice. It isn't Concierge's Account.
 _Avoid_: Infisical login, Service token
 
 **Secrets link**:
@@ -320,7 +320,7 @@ What ties a repository to one Infisical project, environment and path: the commi
 _Avoid_: Infisical binding, Infisical config
 
 **Secret row**:
-An environment variable whose value Ensemblr keeps in the keyring, set for the app, one Project or one Workspace. Only its name and length are shown again.
+An environment variable whose value Ensemblr keeps in the keyring, set for the app, one Project or one Workspace. Only its name and length are shown again. The app's and a Project's rows are shared with the Fleet unless the user marks one "Only on this Machine"; a Workspace's never are (ADR 0259).
 _Avoid_: Env secret, Secret variable
 
 ### Control
