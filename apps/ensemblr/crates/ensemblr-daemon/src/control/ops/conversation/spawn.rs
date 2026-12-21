@@ -22,7 +22,7 @@ use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
@@ -674,6 +674,34 @@ struct Tab<'a> {
     title: Option<String>,
 }
 
+/// The changes that put an empty tab on what a spawn asked for: each of the
+/// model and thinking level in `picked` that differs from `record`'s, and
+/// the name in `title`, as requests on `tab`.
+fn asked_changes(
+    tab: SessionId,
+    record: &SessionRecord,
+    picked: &Picked,
+    title: Option<String>,
+) -> Vec<Request> {
+    let mut changes = Vec::new();
+    if picked.model.is_some() && picked.model != record.model {
+        changes.push(Request::SetSessionModel {
+            session: tab,
+            model: picked.model.clone(),
+        });
+    }
+    if picked.thinking.is_some() && picked.thinking != record.thinking {
+        changes.push(Request::SetSessionThinking {
+            session: tab,
+            thinking: picked.thinking,
+        });
+    }
+    if let Some(name) = title {
+        changes.push(Request::RenameSession { session: tab, name });
+    }
+    changes
+}
+
 /// Starts a conversation in an empty tab the caller opened with
 /// `spawn_chat_tab`: on the model and level asked for, named as asked. A
 /// Concierge Task's `claim` goes with the message, and a tab another Task
@@ -707,22 +735,7 @@ async fn into_tab(
             "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
         )));
     }
-    let mut changes = Vec::new();
-    if into.picked.model.is_some() && into.picked.model != record.model {
-        changes.push(Request::SetSessionModel {
-            session: tab,
-            model: into.picked.model.clone(),
-        });
-    }
-    if into.picked.thinking.is_some() && into.picked.thinking != record.thinking {
-        changes.push(Request::SetSessionThinking {
-            session: tab,
-            thinking: into.picked.thinking,
-        });
-    }
-    if let Some(name) = into.title {
-        changes.push(Request::RenameSession { session: tab, name });
-    }
+    let changes = asked_changes(tab, &record, into.picked, into.title);
     for change in changes {
         sessions::handle(shared, change)
             .await

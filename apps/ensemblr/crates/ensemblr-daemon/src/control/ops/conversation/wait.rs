@@ -365,6 +365,20 @@ fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
         && record.lineage.parent.is_none()
 }
 
+/// How a sent follow-up reached its target, given the `running` turn's
+/// number: the `delivered` word and the turn whose report a wait is for.
+fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
+    match sent {
+        Response::Sent {
+            disposition: Disposition::Steer,
+        } => ("steered", running),
+        Response::Sent {
+            disposition: Disposition::Queue,
+        } => ("queued", running + 1),
+        _ => ("started", running),
+    }
+}
+
 /// `send_follow_up`: the message skips the target's queue: a turn that
 /// runs takes it as a Steer, else it starts one; a stopped sub-agent of
 /// the sender's resumes, and its closed tab opens again first
@@ -416,15 +430,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         .await
         .map_err(|failure| failed(origin, &failure))?;
     let running = shared.control.conversations.started(target);
-    let (delivered, turn) = match sent {
-        Response::Sent {
-            disposition: Disposition::Steer,
-        } => ("steered", running),
-        Response::Sent {
-            disposition: Disposition::Queue,
-        } => ("queued", running + 1),
-        _ => ("started", running),
-    };
+    let (delivered, turn) = delivery(&sent, running);
     let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
     if record.closed {
         scope::put(&mut answer, "reopened", json!(true));
