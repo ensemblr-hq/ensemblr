@@ -183,21 +183,17 @@ fn listed_by(source: &Source) -> Vec<ForgeRepoInfo> {
     }
 }
 
-/// GitHub and two GitLab hosts, the rows grouped by host, nothing typed: two
-/// repositories of each of the first two hosts and one of the third show
-/// together.
+/// GitHub, gitlab.com and a self-managed GitLab, the rows grouped by host,
+/// nothing typed: one repository of each, so all three show together.
 fn hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     with(chrome, window, cx, everything(), |dialog, _, cx| {
-        let first_two = |mut listed: Vec<ForgeRepoInfo>| {
-            listed.truncate(2);
-            listed
-        };
+        let first = |listed: Vec<ForgeRepoInfo>| listed.into_iter().take(1).collect();
         for source in everything() {
-            let listed = match source.host.as_str() {
-                "github.com" => first_two(github_repositories()),
-                "gitlab.com" => first_two(gitlab_projects()),
-                _ => self_managed_projects().into_iter().take(1).collect(),
-            };
+            let listed = first(match source.host.as_str() {
+                "github.com" => github_repositories(),
+                "gitlab.com" => gitlab_projects(),
+                _ => self_managed_projects(),
+            });
             dialog.receive(&source, listed, cx);
         }
     })

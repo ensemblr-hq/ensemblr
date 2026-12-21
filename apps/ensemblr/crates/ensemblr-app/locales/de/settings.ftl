@@ -142,13 +142,12 @@ settings-gitlab-internal = Intern
 settings-open-signed-out = Melden Sie sich bei gh oder glab an, um Ihre Repositories aufzulisten. Eine Adresse zum Klonen können Sie trotzdem einfügen.
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = Eigentümer
-# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
-settings-forge-choice = { $forge ->
+settings-forge-mark = { $forge ->
     [github] GitHub
-    [gitlab] GitLab · { $host }
-   *[other] { $host }
-}
+    [gitlab] GitLab
+   *[other] Git
+} · { $host }
 # The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
 settings-quick-start-loading = { $forge ->
     [gitlab] GitLab wird nach Ihren Gruppen gefragt…

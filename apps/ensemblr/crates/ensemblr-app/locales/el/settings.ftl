@@ -144,13 +144,12 @@ settings-gitlab-internal = Εσωτερικό
 settings-open-signed-out = Συνδεθείτε με το gh ή το glab για να δείτε τα αποθετήριά σας. Μπορείτε και να επικολλήσετε μια διεύθυνση για να κλωνοποιήσετε.
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = Κάτοχος
-# Quick start: a forge and the host it is on, in the forge menu. $forge is `github`, `gitlab` or `other`; $host is the host.
 # Same as English.
-settings-forge-choice = { $forge ->
+settings-forge-mark = { $forge ->
     [github] GitHub
-    [gitlab] GitLab · { $host }
-   *[other] { $host }
-}
+    [gitlab] GitLab
+   *[other] Git
+} · { $host }
 # The owner select while a forge is asked for its owners. $forge is `github` or `gitlab`.
 settings-quick-start-loading = { $forge ->
     [gitlab] Ζητούνται από το GitLab οι ομάδες σας…

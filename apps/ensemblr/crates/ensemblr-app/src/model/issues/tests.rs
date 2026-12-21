@@ -942,3 +942,89 @@ fn kaneo_open_selection_preserves_organization() {
         assert!(!open.is(other));
     }
 }
+
+/// Builds a Kaneo account numbered `n`, signed in as `person` on `address`, the instance `name`d.
+fn kaneo_account(
+    n: u128,
+    person: &str,
+    address: &str,
+    name: Option<&str>,
+) -> ensemblr_client::integrations::KaneoAccountInfo {
+    serde_json::from_value(serde_json::json!({"id": uuid::Uuid::from_u128(n),
+        "address": address, "instance_name": name,
+        "user": {"id": person, "name": person}}))
+    .expect("a readable Kaneo account")
+}
+
+/// Returns the organization filter's labels over two Linear accounts and `kaneo`.
+fn account_labels(kaneo: Vec<ensemblr_client::integrations::KaneoAccountInfo>) -> Vec<String> {
+    let (mut model, _, _) = two_accounts(all_on(), all_on());
+    if let Some(info) = model.info.as_mut() {
+        info.kaneo = kaneo;
+    }
+    model
+        .account_options()
+        .into_iter()
+        .skip(3)
+        .map(|(_, label)| label)
+        .collect()
+}
+
+#[test]
+fn a_kaneo_option_is_named_by_its_instance_and_never_by_an_address() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(7, "Ada", "https://kaneo.example.test", Some("Northstar")),
+            kaneo_account(8, "Ada", "https://tasks.example.test/x", None),
+        ]),
+        ["Northstar", "tasks.example.test"]
+    );
+}
+
+/// One instance read with and without its name still tells its people apart.
+#[test]
+fn two_accounts_at_one_address_add_the_person_whatever_their_labels() {
+    let address = "https://kaneo.example.test";
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(7, "Ada", address, Some("Northstar")),
+            kaneo_account(8, "Grace", address, None),
+        ]),
+        ["Northstar · Ada", "kaneo.example.test · Grace"]
+    );
+}
+
+/// Two instances of one name on one host are told apart by their ports.
+#[test]
+fn two_instances_of_one_name_add_the_host_and_port() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(7, "Ada", "https://tasks.example:8443", Some("Team")),
+            kaneo_account(8, "Grace", "https://tasks.example:9443", Some("Team")),
+        ]),
+        ["Team · tasks.example:8443", "Team · tasks.example:9443"]
+    );
+}
+
+#[test]
+fn two_accounts_of_one_kaneo_instance_add_the_persons_name() {
+    let address = "https://kaneo.example.test";
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(7, "Ada", address, Some("Northstar")),
+            kaneo_account(8, "Grace", address, Some("Northstar")),
+        ]),
+        ["Northstar · Ada", "Northstar · Grace"]
+    );
+}
+
+#[test]
+fn two_instances_of_one_name_add_the_host() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(7, "Ada", "https://one.example.test", Some("Team")),
+            kaneo_account(8, "Ada", "https://two.example.test", Some("Team")),
+        ]),
+        ["Team · one.example.test", "Team · two.example.test"]
+    );
+}

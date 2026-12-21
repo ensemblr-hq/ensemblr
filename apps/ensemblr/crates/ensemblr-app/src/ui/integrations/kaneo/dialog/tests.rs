@@ -17,6 +17,7 @@ fn account(state: KaneoAccountState) -> KaneoAccountInfo {
             id: "u30".into(),
             name: "Alex".into(),
         },
+        instance_name: None,
         organizations: vec![],
         state,
         expires_at: None,

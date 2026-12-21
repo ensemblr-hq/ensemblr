@@ -95,6 +95,28 @@ pub(crate) const fn about_secrets(notice: &IntegrationsNotice) -> bool {
     )
 }
 
+/// Returns whether `notice` is Kaneo's, shown in Kaneo's section.
+pub(crate) const fn about_kaneo(notice: &IntegrationsNotice) -> bool {
+    use IntegrationsNotice as N;
+    matches!(
+        notice,
+        N::KaneoAddressInvalid
+            | N::KaneoSpecRefused { .. }
+            | N::KaneoUnauthorized
+            | N::KaneoUnreachable
+            | N::KaneoRateLimited
+            | N::KaneoSignInTimedOut
+            | N::KaneoSignInDenied
+            | N::KaneoSignInCanceled
+            | N::KaneoPortsBusy
+            | N::KaneoAssetHostRefused
+            | N::KaneoNarrowed { .. }
+            | N::KaneoCloseOutSkipped { .. }
+            | N::KaneoProjectKeyAmbiguous { .. }
+            | N::KaneoSyncPaused
+    )
+}
+
 /// What a phase 14 notice says, in a toast or a banner.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;

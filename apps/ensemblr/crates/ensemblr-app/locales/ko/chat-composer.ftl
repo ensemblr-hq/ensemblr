@@ -239,10 +239,4 @@ chat-composer-issue-closed-tag = { $forge ->
    *[other] 닫힌 이슈
 }
 
-# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
-chat-composer-issue-tag = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] 이슈
-}
 chat-composer-open-in-kaneo = Kaneo에서 { $name } 열기

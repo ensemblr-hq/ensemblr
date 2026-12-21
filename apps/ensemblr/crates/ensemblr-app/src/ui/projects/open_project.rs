@@ -39,7 +39,7 @@ use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
 use crate::ui::avatar::repository_avatar;
-use crate::ui::forge_mark::forge_icon;
+use crate::ui::forge_mark::{forge_icon, forge_tag, self_managed_host};
 use crate::ui::setup::{PillTone, pill};
 
 /// One signed-in forge host and what it listed.
@@ -458,7 +458,7 @@ fn mark(forge: Option<Forge>, cx: &App) -> AnyElement {
 }
 
 /// The row that clones what was typed: the detected forge's mark, what
-/// will be cloned, and the host under it.
+/// will be cloned, and a self-managed host under it.
 fn address_row(typed: &Typed, cx: &App) -> AnyElement {
     h_flex()
         .size_full()
@@ -478,13 +478,18 @@ fn address_row(typed: &Typed, cx: &App) -> AnyElement {
                         .font_weight(FontWeight::MEDIUM)
                         .child(words::clone_typed(&typed.path)),
                 )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(typed.host.clone()),
+                .when_some(
+                    self_managed_host(typed.forge, &typed.host),
+                    |lines, host| {
+                        lines.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(host.to_owned()),
+                        )
+                    },
                 ),
         )
         .into_any_element()
@@ -507,6 +512,16 @@ fn repository_row(
         cx,
     );
     let muted = cx.theme().muted_foreground;
+    let mark = forge_tag(
+        SharedString::from(format!(
+            "repository-forge-{}-{}",
+            source.host, repository.path
+        )),
+        Some(source.forge),
+        &source.host,
+        cx,
+    );
+    let host = self_managed_host(Some(source.forge), &source.host).map(str::to_owned);
     let pill_for = |visibility: ForgeVisibility, cx: &App| match visibility {
         ForgeVisibility::Private => Some(pill(PillTone::Neutral, words::PRIVATE, cx)),
         ForgeVisibility::Internal => Some(pill(PillTone::Neutral, open_words::GITLAB_INTERNAL, cx)),
@@ -526,6 +541,7 @@ fn repository_row(
                     h_flex()
                         .min_w_0()
                         .gap_2()
+                        .child(mark)
                         .child(
                             div()
                                 .min_w_0()
@@ -535,14 +551,16 @@ fn repository_row(
                                 .child(repository.path.clone()),
                         )
                         .children(pill_for(repository.visibility, cx))
-                        .child(
-                            div()
-                                .flex_none()
-                                .ml_auto()
-                                .text_small()
-                                .text_color(muted)
-                                .child(source.host.clone()),
-                        ),
+                        .when_some(host, |line, host| {
+                            line.child(
+                                div()
+                                    .flex_none()
+                                    .ml_auto()
+                                    .text_small()
+                                    .text_color(muted)
+                                    .child(host),
+                            )
+                        }),
                 )
                 .when_some(repository.description.clone(), |row, description| {
                     row.child(

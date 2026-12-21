@@ -133,9 +133,9 @@ pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
         account: account.id,
         label: account.label,
     }));
-    what.extend(info.kaneo.into_iter().map(|account| What::Kaneo {
+    what.extend(info.kaneo.iter().map(|account| What::Kaneo {
         account: account.id,
-        label: crate::strings::integrations::kaneo::account_name(&account),
+        label: crate::strings::integrations::kaneo::account_name(account, &info.kaneo),
         expires_at: account.expires_at,
     }));
     Ok(SignIns { what })

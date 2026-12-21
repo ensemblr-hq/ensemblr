@@ -88,14 +88,10 @@ pub(crate) const NO_TRACKER: Msg = msg("chat-composer-no-tracker");
 pub(crate) const NO_ISSUES: Msg = msg("chat-composer-no-issues");
 /// The `#` popup while the daemon looks for issues and pull requests.
 pub(crate) const LISTING_ISSUES: Msg = msg("chat-composer-listing-issues");
-/// A `#` row's tag for an issue of `forge` (GitHub's, GitLab's, or
-/// neutral when it isn't known), and whether it is closed.
-pub(crate) fn issue_tag(forge: Option<Forge>, closed: bool) -> String {
-    if closed {
-        tr_with("chat-composer-issue-closed-tag", &[forge_arg(forge)])
-    } else {
-        tr_with("chat-composer-issue-tag", &[forge_arg(forge)])
-    }
+/// A `#` row's tag for a closed issue of `forge` (GitHub's, GitLab's, or
+/// neutral when it isn't known).
+pub(crate) fn closed_issue_tag(forge: Option<Forge>) -> String {
+    tr_with("chat-composer-issue-closed-tag", &[forge_arg(forge)])
 }
 /// A `#` row's tag for a Linear issue: its `organization` (`Linear` when
 /// it has no name) and its state as its team names it (`In Progress`).
@@ -317,7 +313,7 @@ pub(crate) fn kaneo_tag(organization: Option<&str>, state: &str) -> String {
 mod tests {
     use ensemblr_core::forge::Forge;
 
-    use super::{issue_tag, pull_request, queued, tokens};
+    use super::{closed_issue_tag, pull_request, queued, tokens};
     use crate::model::chat::composer::PullState;
 
     #[test]
@@ -338,7 +334,6 @@ mod tests {
             pull_request(Some(Forge::Github), PullState::Merged),
             "Merged pull request"
         );
-        assert_eq!(issue_tag(Some(Forge::Gitlab), true), "Closed GitLab issue");
-        assert_eq!(issue_tag(Some(Forge::Github), false), "GitHub");
+        assert_eq!(closed_issue_tag(Some(Forge::Gitlab)), "Closed GitLab issue");
     }
 }

@@ -78,9 +78,7 @@ pub(crate) fn sign_in_body(from: &str) -> String {
 
 /// The what picker's label.
 pub(crate) const WHAT: Msg = msg("copy-what");
-/// GitHub's row.
-pub(crate) const GITHUB: &str = "GitHub";
-/// Its note.
+/// GitHub's note.
 pub(crate) const GITHUB_NOTE: Msg = msg("copy-github-note");
 /// Its note.
 pub(crate) const GITLAB_NOTE: Msg = msg("copy-gitlab-note");

@@ -22,8 +22,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
-    px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored,
+    deferred, div, px,
 };
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -40,6 +40,7 @@ use super::signed_in::{follow_setup, settled};
 use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
+use crate::ui::forge_mark::{forge_tag, self_managed_host};
 
 /// The owner menu's width: the select's.
 const MENU_WIDTH: f32 = super::WIDTH - 2. * super::PADDING;
@@ -48,6 +49,69 @@ const MENU_WIDTH: f32 = super::WIDTH - 2. * super::PADDING;
 struct Group {
     target: Target,
     owners: Loaded<ForgeOwners>,
+}
+
+/// What one owner's row in the owner menu draws.
+struct OwnerLine {
+    app: Entity<AppState>,
+    forge: Forge,
+    host: String,
+    /// The owner's path, which its avatar is read by.
+    login: String,
+    label: String,
+    /// Why the owner can't take a repository.
+    reason: Option<&'static str>,
+}
+
+/// One row of the owner menu.
+struct OwnerRow {
+    /// The forge host's group it belongs to.
+    group: usize,
+    line: OwnerLine,
+    /// It is the owner chosen.
+    checked: bool,
+    /// The owner can't take a repository.
+    blocked: bool,
+}
+
+/// The name `owner`'s row reads on `forge`: the user's own account says so.
+fn owner_label(owner: &ForgeOwner, forge: Forge) -> String {
+    match (owner.kind, forge) {
+        (ForgeOwnerKind::User, Forge::Github) => words::owner_you(&owner.path),
+        (ForgeOwnerKind::User, Forge::Gitlab) => forge_words::gitlab_you(&owner.path),
+        (ForgeOwnerKind::Group, _) => owner.path.clone(),
+    }
+}
+
+/// The menu row for `line`: the owner's avatar, its forge's mark, its name, a
+/// self-managed host and why it is blocked.
+fn owner_item(line: OwnerLine) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let OwnerLine {
+            app,
+            forge,
+            host,
+            login,
+            label,
+            reason,
+        } = &line;
+        let muted = cx.theme().muted_foreground;
+        let quiet = move |text: String| div().text_small().text_color(muted).child(text);
+        h_flex()
+            .gap_2()
+            .child(owner_mark(app, *forge, host, login, cx))
+            .child(forge_tag(
+                SharedString::from(format!("owner-forge-{host}-{login}")),
+                Some(*forge),
+                host,
+                cx,
+            ))
+            .child(label.clone())
+            .when_some(self_managed_host(Some(*forge), host), |row, host| {
+                row.child(quiet(host.to_owned()))
+            })
+            .when_some(*reason, |row, reason| row.child(quiet(reason.to_owned())))
+    })
 }
 
 /// What the dialog keeps.
@@ -322,77 +386,56 @@ impl QuickStartDialog {
         }
     }
 
-    /// Opens the owner picker: a heading for each host when there are
-    /// several, the blocked owners disabled with their reason.
+    /// The picker's rows: each group's `entries`, group after group.
+    fn owner_rows(&self, entries: &[Entry]) -> Vec<OwnerRow> {
+        let chosen = self.chosen.as_ref();
+        self.groups
+            .iter()
+            .enumerate()
+            .flat_map(|(index, group)| {
+                let Target { forge, host } = &group.target;
+                entries
+                    .iter()
+                    .filter(move |entry| entry.group == index)
+                    .map(move |entry| {
+                        let owner = &entry.owner;
+                        OwnerRow {
+                            group: index,
+                            checked: chosen
+                                .is_some_and(|(at, path)| *at == index && *path == owner.path),
+                            blocked: owner.blocked.is_some(),
+                            line: OwnerLine {
+                                app: self.app.clone(),
+                                forge: *forge,
+                                host: host.clone(),
+                                login: owner.path.clone(),
+                                label: owner_label(owner, *forge),
+                                reason: owner.blocked.map(words::blocked),
+                            },
+                        }
+                    })
+            })
+            .collect()
+    }
+
+    /// Opens the owner picker in `window` with `cx`: each owner after its
+    /// forge's mark, a self-managed host beside it, the blocked owners
+    /// disabled with their reason.
     fn open_owners(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let OwnerChoice::Picker { entries } = self.choice() else {
             return;
         };
-        let sections: Vec<(usize, Forge, String, String, Vec<ForgeOwner>)> = self
-            .groups
-            .iter()
-            .enumerate()
-            .filter_map(|(index, group)| {
-                let owners: Vec<ForgeOwner> = entries
-                    .iter()
-                    .filter(|entry| entry.group == index)
-                    .map(|entry| entry.owner.clone())
-                    .collect();
-                (!owners.is_empty()).then(|| {
-                    let heading =
-                        forge_words::forge_choice(Some(group.target.forge), &group.target.host);
-                    (
-                        index,
-                        group.target.forge,
-                        group.target.host.clone(),
-                        heading,
-                        owners,
-                    )
-                })
-            })
-            .collect();
-        let titled = sections.len() > 1;
-        let chosen = self.chosen.clone();
+        let owners = self.owner_rows(&entries);
         let this = cx.entity().downgrade();
-        let app = self.app.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let mut rows = Menu::new();
-            for (group, forge, host, heading, owners) in sections {
-                if titled {
-                    rows = rows.heading(heading);
-                }
-                for owner in owners {
-                    let login = owner.path.clone();
-                    let label = match (owner.kind, forge) {
-                        (ForgeOwnerKind::User, Forge::Github) => words::owner_you(&owner.path),
-                        (ForgeOwnerKind::User, Forge::Gitlab) => {
-                            forge_words::gitlab_you(&owner.path)
-                        }
-                        (ForgeOwnerKind::Group, _) => owner.path.clone(),
-                    };
-                    let reason = owner.blocked.map(words::blocked);
-                    let checked = chosen
-                        .as_ref()
-                        .is_some_and(|(at, path)| *at == group && *path == owner.path);
-                    let (this, app, shown, host) =
-                        (this.clone(), app.clone(), login.clone(), host.clone());
-                    rows = rows.item_with_icon(
-                        PopupMenuItem::element(move |_, cx| {
-                            h_flex()
-                                .gap_2()
-                                .child(owner_mark(&app, forge, &host, &shown, cx))
-                                .child(label.clone())
-                                .when_some(reason, |row, reason| {
-                                    row.child(
-                                        div()
-                                            .text_small()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(reason),
-                                    )
-                                })
-                        })
-                        .checked(checked)
-                        .disabled(owner.blocked.is_some())
+            for owner in owners {
+                let this = this.clone();
+                let (group, login) = (owner.group, owner.line.login.clone());
+                rows = rows.item_with_icon(
+                    owner_item(owner.line)
+                        .checked(owner.checked)
+                        .disabled(owner.blocked)
                         .on_click(move |_, _, cx| {
                             let _gone = this.update(cx, |this, cx| {
                                 this.chosen = Some((group, login.clone()));
@@ -401,8 +444,7 @@ impl QuickStartDialog {
                                 cx.notify();
                             });
                         }),
-                    );
-                }
+                );
             }
             rows.build(menu.min_w(px(MENU_WIDTH)), window, cx)
         });
@@ -505,8 +547,9 @@ impl QuickStartDialog {
 }
 
 impl QuickStartDialog {
-    /// The owner select: the chosen owner's avatar and login, the host when
-    /// there are several, and a chevron, with the menu under it while open.
+    /// The owner select: the chosen owner's avatar, forge mark and login, a
+    /// self-managed host, and a chevron, with the menu under it while open.
+    /// `cx` reads the theme.
     fn owner_select(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let (forge, host) = self
             .publish_to()
@@ -522,7 +565,8 @@ impl QuickStartDialog {
             cx,
         );
         let (ring, muted) = (cx.theme().ring, cx.theme().muted_foreground);
-        let several = self.groups.len() > 1;
+        let mark = forge_tag("owner-forge", Some(forge), &host, cx);
+        let own_host = self_managed_host(Some(forge), &host).map(str::to_owned);
         let trigger = select_frame(cx)
             .id("owner")
             .track_focus(&self.owner_focus)
@@ -532,6 +576,7 @@ impl QuickStartDialog {
             .cursor_pointer()
             .when(self.creating, |trigger| trigger.opacity(0.5))
             .child(avatar)
+            .child(mark)
             .child(
                 div()
                     .flex_1()
@@ -540,13 +585,8 @@ impl QuickStartDialog {
                     .text_body()
                     .child(selected.unwrap_or_default()),
             )
-            .when(several, |trigger| {
-                trigger.child(
-                    div()
-                        .text_small()
-                        .text_color(muted)
-                        .child(forge_words::forge_choice(Some(forge), &host)),
-                )
+            .when_some(own_host, |trigger, host| {
+                trigger.child(div().text_small().text_color(muted).child(host))
             })
             .child(
                 Icon::new(IconName::ChevronDown)
@@ -775,7 +815,7 @@ impl QuickStartDialog {
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(match self.failure() {
-                        Some(why) => gpui::SharedString::from(words::kept_local(why)),
+                        Some(why) => SharedString::from(words::kept_local(why)),
                         None => forge_words::QUICK_START_LOCAL_ONLY.get().into(),
                     })
                     .into_any_element()

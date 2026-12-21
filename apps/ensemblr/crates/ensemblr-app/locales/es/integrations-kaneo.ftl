@@ -32,7 +32,7 @@ integrations-kaneo-close-out-skipped = No se pudo cerrar la incidencia vinculada
 integrations-kaneo-project-key-ambiguous = La clave coincide con varios proyectos de Kaneo. Indica el id del proyecto de Kaneo.
 integrations-kaneo-sync-paused = Sincronización pausada por el límite. Continuará al actualizar.
 # Same as English.
-integrations-kaneo-account-line = { $state } · API: { $api }{ $has-refusal ->
+integrations-kaneo-account-line = Sesión iniciada como { $user } · { $state }{ $has-refusal ->
         [yes] { " " }· { $refusal }
        *[no] { "" }
     }{ $has-expiry ->
@@ -44,7 +44,8 @@ integrations-kaneo-copy = Copiar
 integrations-kaneo-copy-note = La credencial de Kaneo se copia una vez al almacén secreto del entorno seleccionado.
 
 # Same as English.
-integrations-kaneo-account-name = { $user } · { $address }
+integrations-kaneo-account-name = { $name } · { $detail }
+integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = Añade otro entorno para copiar esta cuenta.

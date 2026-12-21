@@ -6,12 +6,12 @@ mod pickers;
 mod strip;
 
 use ensemblr_client::integrations::{IssueDetail, IssueScope};
-use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{IssueAccountId, IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
-use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, segmented};
 use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -46,6 +46,25 @@ const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
+
+/// The mark and tracker name of `account`, or none for every account's row.
+fn tracker_mark(account: Option<IssueAccountId>) -> Option<(&'static str, ensemblr_lang::Msg)> {
+    account.map(|account| match account {
+        IssueAccountId::Linear(_) => ("icons/linear.svg", crate::strings::onboarding::LINEAR),
+        IssueAccountId::Kaneo(_) => ("icons/kaneo.svg", crate::strings::integrations::kaneo::NAME),
+    })
+}
+
+/// What the Issues view's strip says: a Linear sign-in that failed, else
+/// which accounts `model`'s list left out, else a tracker's notice.
+pub(crate) fn notice_text(model: &IssuesModel) -> Option<String> {
+    model
+        .linear_failure
+        .clone()
+        .or_else(|| model.narrowed_message())
+        .or_else(|| model.notice.clone())
+        .or_else(|| model.kaneo_notice.clone())
+}
 
 /// Below this window width an open issue replaces the list, which a
 /// "Back to issues" control brings back; the list and the issue side by
@@ -89,8 +108,6 @@ pub(crate) struct IssuesView {
     revealed: u64,
     /// The toolbar's filters, which scroll sideways.
     strip: FilterStrip,
-    /// The account filter's keyboard focus: one Tab stop for its segments.
-    account_focus: RadioFocus,
     _app: Subscription,
 }
 
@@ -172,7 +189,6 @@ impl IssuesView {
             list_scroll: UniformListScrollHandle::new(),
             revealed: 0,
             strip: FilterStrip::new(cx),
-            account_focus: RadioFocus::new(cx),
             _app: subscription,
         }
     }
@@ -294,7 +310,7 @@ impl IssuesView {
     ///
     /// The filters sit in a strip that scrolls sideways, so a language whose
     /// filter words run long never pushes the actions off the window.
-    fn toolbar(&self, model: &IssuesModel, compact: bool, window: &Window, cx: &App) -> AnyElement {
+    fn toolbar(&self, model: &IssuesModel, compact: bool, cx: &App) -> AnyElement {
         let app = self.app.clone();
         let reload = self.app.clone();
         let reset_layout = self.layout.clone();
@@ -316,7 +332,7 @@ impl IssuesView {
                 self.strip.render([
                     model
                         .offers_account_filter()
-                        .then(|| self.account_filter(model, window, cx)),
+                        .then(|| self.account_filter(model).into_any_element()),
                     model
                         .offers_in_view(|capabilities| capabilities.container_filter)
                         .then(|| self.team_filter(model).into_any_element()),
@@ -365,43 +381,26 @@ impl IssuesView {
         }
     }
 
-    /// The account filter: every account's issues, or one account's, as
-    /// segments of one track. Picking the one chosen writes nothing.
-    ///
-    /// `window` and `cx` are the ones the toolbar draws in.
-    fn account_filter(&self, model: &IssuesModel, window: &Window, cx: &App) -> AnyElement {
-        let (accounts, choices): (Vec<_>, Vec<_>) = model
-            .account_options()
-            .into_iter()
-            .map(|(account, label)| {
-                let choice = Choice {
-                    label: label.into(),
-                    detail: SharedString::default(),
-                    enabled: true,
-                };
-                (account, choice)
-            })
-            .unzip();
-        let chosen = model.account_position();
-        let pick = self.setter(AppState::set_issues_account);
-        segmented(
-            Radios {
-                id: "issues-account-filter",
-                focus: &self.account_focus,
-                chosen: Some(chosen),
-                locked: false,
-            },
-            choices,
-            move |index, _, cx| {
-                if index != chosen
-                    && let Some(account) = accounts.get(index)
-                {
-                    pick(*account, cx);
-                }
-            },
-            window,
-            cx,
-        )
+    /// The account filter: every account's issues, or one account's, each
+    /// named after its tracker's mark. Picking the one chosen writes nothing.
+    fn account_filter(&self, model: &IssuesModel) -> impl IntoElement {
+        let choices = model.account_options();
+        let label = choices
+            .get(model.account_position())
+            .map(|(_, label)| label.clone())
+            .unwrap_or_default();
+        div()
+            .probe("issues-account-filter")
+            .debug_selector(|| "issues-account-filter".to_owned())
+            .child(pickers::marked_picker(
+                "issues-account-filter",
+                &label,
+                tracker_mark(model.filter.account),
+                choices,
+                |account| tracker_mark(*account),
+                Some(model.filter.account),
+                self.setter(AppState::set_issues_account),
+            ))
     }
 
     /// Builds the container picker from `model` and returns its element.
@@ -557,47 +556,44 @@ impl IssuesView {
             failure.problem != ensemblr_client::integrations::TrackerProblem::ReconnectRequired
         });
         let retry = self.app.clone();
-        model
-            .narrowed_message()
-            .or_else(|| model.notice.clone())
-            .map(|notice| {
-                h_flex()
-                    .px_3()
-                    .py_1()
-                    .gap_3()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().secondary.opacity(0.45))
-                    .text_body()
-                    .child(div().flex_1().min_w_0().py_1().child(notice))
-                    .when(reconnect, |strip| {
-                        strip.child(
-                            Button::new("linear-open-integrations")
-                                .outline()
-                                .dense()
-                                .label(words::OPEN_INTEGRATIONS)
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(
-                                        Box::new(crate::command::settings::OpenSettingsPane {
-                                            pane: ensemblr_core::setup::SettingsPane::Integrations,
-                                        }),
-                                        cx,
-                                    );
-                                }),
-                        )
-                    })
-                    .when(retryable, |strip| {
-                        strip.child(
-                            Button::new("linear-retry")
-                                .outline()
-                                .dense()
-                                .label(words::RETRY)
-                                .on_click(move |_, _, cx| {
-                                    retry.update(cx, AppState::refresh_issues);
-                                }),
-                        )
-                    })
-            })
+        notice_text(model).map(|notice| {
+            h_flex()
+                .px_3()
+                .py_1()
+                .gap_3()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary.opacity(0.45))
+                .text_body()
+                .child(div().flex_1().min_w_0().py_1().child(notice))
+                .when(reconnect, |strip| {
+                    strip.child(
+                        Button::new("linear-open-integrations")
+                            .outline()
+                            .dense()
+                            .label(words::OPEN_INTEGRATIONS)
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(
+                                    Box::new(crate::command::settings::OpenSettingsPane {
+                                        pane: ensemblr_core::setup::SettingsPane::Integrations,
+                                    }),
+                                    cx,
+                                );
+                            }),
+                    )
+                })
+                .when(retryable, |strip| {
+                    strip.child(
+                        Button::new("linear-retry")
+                            .outline()
+                            .dense()
+                            .label(words::RETRY)
+                            .on_click(move |_, _, cx| {
+                                retry.update(cx, AppState::refresh_issues);
+                            }),
+                    )
+                })
+        })
     }
 }
 
@@ -651,7 +647,7 @@ impl Render for IssuesView {
                     .child(failure)
             });
         let top = v_flex()
-            .child(self.toolbar(&model, width < SIDE_BY_SIDE, window, cx))
+            .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
             .children(failure)
             .children(self.notice(&model, cx));
         v_flex()

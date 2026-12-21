@@ -17,6 +17,27 @@ use gpui::{AnyView, App, AppContext as _, Window};
 /// Returns Kaneo scenes for each connect and account state.
 pub(super) fn scenes() -> Vec<Scene> {
     vec![
+        scene("kaneo-account-mixed", |c, w, x| {
+            let notice = crate::strings::integrations::kaneo::notice(
+                &ensemblr_client::integrations::IntegrationsNotice::KaneoSignInTimedOut,
+            );
+            settings(
+                super::issues_view::mixed_fixture(Some(notice)),
+                false,
+                c,
+                w,
+                x,
+            )
+        }),
+        scene("kaneo-issues-mixed", super::issues_view::issues_view_mixed),
+        scene(
+            "kaneo-issues-mixed-chosen",
+            super::issues_view::issues_view_mixed_chosen,
+        ),
+        scene(
+            "kaneo-issues-mixed-menu",
+            super::issues_view::issues_view_mixed_chosen,
+        ),
         scene("kaneo-connect", |c, w, x| build(None, true, c, w, x)),
         scene("kaneo-connect-invalid", |c, w, x| {
             let view = build(None, false, c, w, x);
@@ -76,6 +97,7 @@ pub(crate) fn account(state: KaneoAccountState) -> KaneoAccountInfo {
             id: "person-30".into(),
             name: "Alex".into(),
         },
+        instance_name: None,
         organizations: vec![],
         state,
         expires_at: Some(1_801_000_000_000),
@@ -91,22 +113,30 @@ fn build(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let model = IssuesModel {
+        info: Some(IntegrationsInfo {
+            kaneo: state.map(account).into_iter().collect(),
+            linear: vec![],
+            infisical: vec![],
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+        }),
+        ..Default::default()
+    };
+    settings(model, dialog, chrome, window, cx)
+}
+
+/// Renders Settings → Integrations over `model`, the connect `dialog` open
+/// when asked, in `chrome`, `window` and `cx`.
+fn settings(
+    model: IssuesModel,
+    dialog: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let app = cx.new(|_| super::fixtures::empty());
-    app.update(cx, |app, cx| {
-        app.set_issues_fixture(
-            IssuesModel {
-                info: Some(IntegrationsInfo {
-                    kaneo: state.map(account).into_iter().collect(),
-                    linear: vec![],
-                    infisical: vec![],
-                    keyring: KeyringState::Memory,
-                    linear_client_id: true,
-                }),
-                ..Default::default()
-            },
-            cx,
-        );
-    });
+    app.update(cx, |app, cx| app.set_issues_fixture(model, cx));
     let view = super::settings::on_settings_in(
         &app,
         Pane::Integrations,
@@ -167,7 +197,9 @@ pub(super) fn surfaces() -> Vec<super::surface::Surface> {
         .map(|scene| {
             let account = scene.name.starts_with("kaneo-account-");
             let mut surface = super::surface::Surface::from(scene);
-            if account {
+            if surface.name == "kaneo-issues-mixed-menu" {
+                surface.act = Some(|driver| driver.click("issues-account-filter"));
+            } else if account {
                 surface.act =
                     Some(|driver| driver.scroll_into_view("kaneo-accounts", "settings-pane"));
             }

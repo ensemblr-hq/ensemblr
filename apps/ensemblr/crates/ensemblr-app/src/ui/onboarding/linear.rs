@@ -26,7 +26,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .iter()
                 .any(|account| account.state == TrackerAccountState::Connected)
         });
-    let failure = linear.failure.clone().or_else(|| {
+    let failure = linear.linear_failure.clone().or_else(|| {
         (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.get().to_owned())
     });
     let enabled = linear.has_client_id()

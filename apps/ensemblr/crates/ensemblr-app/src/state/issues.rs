@@ -715,16 +715,23 @@ impl AppState {
         cx.notify();
     }
 
-    /// Files a notice where it belongs: Linear's on the Issues view and its
-    /// settings; a Workspace's Secrets notice in that Workspace, never on
-    /// the Issues view.
+    /// Files a notice where it belongs: a tracker's on the Issues view and in
+    /// its own settings section; a Workspace's Secrets notice in that
+    /// Workspace, never on the Issues view.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The Workspace a Secrets notice is about.
+    /// * `notice` - What the daemon said.
     pub(crate) fn take_integrations_notice(
         &mut self,
         workspace: Option<WorkspaceId>,
         notice: &IntegrationsNotice,
     ) {
         let text = integrations::notice(notice);
-        if !integrations::about_secrets(notice) {
+        if integrations::about_kaneo(notice) {
+            self.issues.kaneo_notice = Some(text);
+        } else if !integrations::about_secrets(notice) {
             self.issues.notice = Some(text);
         } else if let Some(workspace) = workspace {
             let key = self.key(workspace);

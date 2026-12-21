@@ -20,6 +20,7 @@ use crate::ui::open_in;
 use crate::ui::settings::copy_settings;
 use crate::ui::snapshots::{Chromes, Scene};
 
+/// Returns this module's scenes, each at every size in both chromes.
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
@@ -31,10 +32,13 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("environment-copy-settings", settings),
         scene("environment-copy-sign-in", sign_in),
         scene("copy-sign-in-gitlab", sign_in_gitlab),
+        scene("copy-sign-in-self-managed", sign_in_self_managed),
         scene("environment-open-in-remote", open_in_remote),
     ]
 }
 
+/// The Copy settings dialog over the General pane: takes the `chrome`, the
+/// `window` and `cx` to build it, and returns the view behind the dialog.
 fn settings(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (view, app) = on_pane(state(), Pane::General, chrome, window, cx);
     window.defer(cx, move |window, cx| {
@@ -66,6 +70,11 @@ fn what() -> Vec<What> {
             host: "gitlab.com".to_owned(),
         },
         What::Linear,
+        What::Kaneo {
+            account: ensemblr_core::integrations::KaneoAccountId::default(),
+            label: "Northstar".to_owned(),
+            expires_at: None,
+        },
         What::Infisical {
             account: InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(7)),
             label: "Acme platform".to_owned(),
@@ -73,7 +82,9 @@ fn what() -> Vec<What> {
     ]
 }
 
-/// The Copy sign-in dialog with the row at `chosen` picked.
+/// The Copy sign-in dialog with the row at `chosen` picked: takes the
+/// `chrome`, the `window` and `cx` to build it, and returns the view behind
+/// the dialog.
 fn sign_in_at(chosen: usize, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (view, app) = on_pane(state(), Pane::Integrations, chrome, window, cx);
     window.defer(cx, move |window, cx| {
@@ -84,15 +95,34 @@ fn sign_in_at(chosen: usize, chrome: Chrome, window: &mut Window, cx: &mut App) 
     view
 }
 
-/// The dialog with `gh` picked.
+/// The dialog with `gh` picked: takes the `chrome`, the `window` and `cx` to
+/// build it, and returns the view behind the dialog.
 fn sign_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     sign_in_at(0, chrome, window, cx)
 }
 
 /// The dialog with GitLab picked: the host field, and the notes on a browser
-/// sign-in's expiry and on the other computer's environment token.
+/// sign-in's expiry and on the other computer's environment token. Takes the
+/// `chrome`, the `window` and `cx` to build it, and returns the view behind
+/// the dialog.
 fn sign_in_gitlab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     sign_in_at(1, chrome, window, cx)
+}
+
+/// The dialog with a self-managed host typed for GitLab, which stands beside
+/// the row's name: takes the `chrome`, the `window` and `cx` to build it, and
+/// returns the view behind the dialog.
+fn sign_in_self_managed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (view, app) = on_pane(state(), Pane::Integrations, chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        if let Some(dialog) = copy_sign_in::open(&app, window, cx) {
+            dialog.update(cx, |dialog, cx| {
+                dialog.fixture(what(), 1, false, cx);
+                dialog.type_host("git.acme.dev", window, cx);
+            });
+        }
+    });
+    view
 }
 
 /// Three editors that can open a folder over SSH, a terminal and a file

@@ -157,12 +157,6 @@ chat-composer-issue-closed-tag = { $forge ->
     [gitlab] Incidencia de GitLab cerrada
    *[other] Incidencia cerrada
 }
-# A `#` row's tag for an open issue. $forge is github, gitlab or other; GitHub and GitLab are product names.
-chat-composer-issue-tag = { $forge ->
-    [github] GitHub
-    [gitlab] GitLab
-   *[other] Incidencia
-}
 
 # A `#` row's tag for a Linear issue when its organization has no name; Linear is a product name.
 # Same as English.
