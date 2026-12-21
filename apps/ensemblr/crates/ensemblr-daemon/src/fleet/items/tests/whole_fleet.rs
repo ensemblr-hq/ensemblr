@@ -313,6 +313,37 @@ async fn a_member_without_a_value_gets_it_back_from_another() {
     assert_eq!(a.client_secret().await.as_deref(), Some(CLIENT_SECRET));
 }
 
+/// The Fleet's value may still be on a member that is away, so a joining
+/// Machine keeps its own row to itself until it hears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_joining_machines_row_isnt_shared_over_one_whose_value_is_missing() {
+    for calls in [true, false] {
+        let (a, c) = (Node::start().await, Node::start().await);
+        a.set(SecretScope::App, "LOST", "the Fleet's").await;
+        a.client.fleet_join().await.unwrap();
+        raise(a.shared(), a.key()).await;
+        lose_row(&a, "LOST").await;
+        c.set(SecretScope::App, "LOST", "typed here").await;
+        join(&a, &c, calls).await;
+        let callers = [if calls { &c } else { &a }];
+
+        rounds(&callers, 2).await;
+        assert_eq!(stamp(&c, &app_row("LOST")), None);
+        assert_eq!(a.value(None, "LOST").await, None);
+
+        a.set(SecretScope::App, "LOST", "set again").await;
+        rounds(&callers, 2).await;
+        assert_eq!(a.value(None, "LOST").await.as_deref(), Some("set again"));
+        assert_eq!(c.value(None, "LOST").await.as_deref(), Some("typed here"));
+        assert_eq!(
+            c.rows(SecretScope::App).await["LOST"].reach,
+            SecretRowReach::OnlyHere {
+                covers_shared: true
+            }
+        );
+    }
+}
+
 /// B holds a newer Linear pair it can't read, and a Kaneo account it can't
 /// either: only the first says anything about A's Linear account.
 #[tokio::test(flavor = "multi_thread")]

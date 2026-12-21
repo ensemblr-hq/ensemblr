@@ -104,10 +104,10 @@ pub(super) enum Met {
 /// `me`, and files the next stamp when ours is kept over the Fleet's. The
 /// caller holds the items lock.
 ///
-/// An account without its secret takes any version that has one. One that is Reconnect
-/// required gives way to a working one when either was never shared, whatever
-/// the revisions say: that is how a Machine that joins with its own repairs
-/// the Fleet's.
+/// An account that is Reconnect required or without its secret gives way to a
+/// working one when either was never shared, whatever the revisions say: that
+/// is how a Machine that joins with its own repairs the Fleet's. One without
+/// its secret takes any other version that has one too.
 ///
 /// # Errors
 ///
@@ -117,19 +117,19 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
     let Some(ours) = held.remove(&item.key) else {
         return Ok(Met::Taken(item.stamp));
     };
-    if !ours.stamp.deleted
-        && !item.stamp.deleted
-        && value_of(shared, &item.key, &ours.place).await?.is_none()
-    {
-        return Ok(Met::Taken(item.stamp));
-    }
     let next = |stamp: Stamp| stamp.revision.saturating_add(1);
-    if !ours.usable && !item.stamp.deleted && (ours.stamp.revision == 0 || item.stamp.revision == 0)
-    {
-        return Ok(Met::Taken(Stamp {
-            revision: item.stamp.revision.max(next(ours.stamp)),
-            ..item.stamp
-        }));
+    if !ours.stamp.deleted && !item.stamp.deleted {
+        let empty = value_of(shared, &item.key, &ours.place).await?.is_none();
+        let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
+        if (empty || !ours.usable) && unshared {
+            return Ok(Met::Taken(Stamp {
+                revision: item.stamp.revision.max(next(ours.stamp)),
+                ..item.stamp
+            }));
+        }
+        if empty {
+            return Ok(Met::Taken(item.stamp));
+        }
     }
     match meet_account(Some(&ours.stamp), &item.stamp) {
         Meet::Take => Ok(Met::Taken(item.stamp)),
@@ -380,8 +380,11 @@ async fn keep_row_next(
 }
 
 /// Applies a received row `item` in `shared` as `me`, over what is held here.
-/// A row whose value is missing here takes any version that has one, and an
-/// unshared one a tombstone too. Returns whether anything changed.
+/// A row whose value is missing here takes the same version or a higher one
+/// that has it, and an unshared one a tombstone too. It takes no lower one: a
+/// member that is away may have the Fleet's value, which would then replace
+/// one typed on a Machine that joined meanwhile. Returns whether anything
+/// changed.
 ///
 /// # Errors
 ///
@@ -409,7 +412,10 @@ async fn take_row(shared: &Shared, me: MachineKey, item: &FleetItem) -> Result<b
         _ => None,
     };
     let ours = ours.filter(|held| {
-        value.is_some() || held.stamp.deleted || (received.is_none() && held.stamp.revision > 0)
+        value.is_some()
+            || held.stamp.deleted
+            || item.stamp.revision < held.stamp.revision
+            || (received.is_none() && held.stamp.revision > 0)
     });
     let same = received.is_some_and(|(received, _)| Some(received) == value.as_ref());
     let met = meet_row(ours.map(|held| (&held.stamp, same)), &item.stamp, me);

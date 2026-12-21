@@ -22,9 +22,9 @@ Newest first.
 ### 2026-12-21 · A joining Machine's working account repairs one that needs reconnecting
 
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427).
-- **Decision:** chosen without the user: when the Fleet's Linear or Kaneo account is Reconnect required, a Machine that joins with a working account of the same organization or instance replaces it, whatever the stamps say. This applies only while one of the two was never shared.
+- **Decision:** chosen without the user: when the Fleet's account is Reconnect required, or its secret is gone from the keyring, a Machine that joins with a working one of the same name replaces it, whatever the stamps say. This applies only while one of the two was never shared.
 - **Why:** the Fleet's account can't be offered, so the joining Machine would raise its own to `revision` 1. The Fleet's higher `revision` would then keep the working one away from the other members until the user connected again on one of them.
-- **How to undo:** the check of `Held::usable` in `meet`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
+- **How to undo:** the `unshared` case of `meet`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
 - **ADR:** 0259.
 
 ### 2026-12-21 · Linear's two tokens share one keyring entry

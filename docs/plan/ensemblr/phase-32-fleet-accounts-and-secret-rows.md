@@ -95,6 +95,7 @@ In `ensemblr-daemon/src/fleet/items/tests/whole_fleet.rs`, exchanges in which so
 - `a_member_that_cant_read_its_newer_pair_keeps_only_that_account_waiting`
 - `a_joining_machines_working_account_repairs_the_fleets`
 - `a_member_without_a_value_gets_it_back_from_another`
+- `a_joining_machines_row_isnt_shared_over_one_whose_value_is_missing`, in both calling directions
 - `deleting_an_own_row_beside_a_shared_one_leaves_the_shared_one_everywhere`
 - `editing_an_offered_row_reaches_a_member_that_already_has_the_old_value`
 - `a_losing_row_keeps_the_record_of_the_old_value_still_to_delete`

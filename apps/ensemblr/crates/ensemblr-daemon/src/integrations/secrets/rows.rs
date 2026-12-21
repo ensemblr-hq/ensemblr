@@ -466,6 +466,31 @@ pub(crate) async fn list(shared: &Shared, scope: SecretScope) -> Result<Vec<Secr
     Ok(rows.into_values().collect())
 }
 
+/// The shared place a value set for `name` in `scope` goes to, or `None` for
+/// the Machine's own. `held` is the Machine's own row, if there is one, and
+/// `only_here` is what [`set`] was asked.
+///
+/// # Errors
+///
+/// `Internal` when the tables can't be read.
+fn shared_target(
+    shared: &Shared,
+    scope: SecretScope,
+    name: &str,
+    held: Option<&Stored>,
+    only_here: Option<bool>,
+) -> Result<Option<Place>, Failure> {
+    let Some(place) = items::shared_place(shared, scope) else {
+        return Ok(None);
+    };
+    let share = match (only_here, held) {
+        (Some(only_here), _) => !only_here,
+        (None, None) => true,
+        (None, Some(row)) => !row.only_here && offers(shared, &place, name)?,
+    };
+    Ok(share.then_some(place))
+}
+
 /// Sets `name` in `scope` to `value`: the value to the keyring, then the row.
 /// `only_here` keeps it on this Machine or shares it with the Fleet; `None`
 /// leaves a row as it is and shares a new one, or one this Machine
@@ -490,13 +515,7 @@ pub(crate) async fn set(
     let turn = shared.fleet.items.lock().await;
     let own = Place::Own(scope);
     let held = stored(shared, &own, name)?;
-    let target = match (items::shared_place(shared, scope), only_here, &held) {
-        (Some(place), Some(false), _) | (Some(place), None, None) => Some(place),
-        (Some(place), None, Some(row)) if !row.only_here && offers(shared, &place, name)? => {
-            Some(place)
-        }
-        _ => None,
-    };
+    let target = shared_target(shared, scope, name, held.as_ref(), only_here)?;
     let now = chrono::Utc::now().to_rfc3339();
     let label = format!("Secret {name}");
     if let Some(place) = target {
