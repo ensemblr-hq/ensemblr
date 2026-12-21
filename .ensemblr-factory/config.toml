@@ -49,7 +49,9 @@ paths = [
   "apps/concierge/crates/concierge-app/locales/**/*.ftl",
   "crates/ensemblr-ui/src/**/*.rs",
   "crates/ensemblr-ui/locales/**/*.ftl",
+  "crates/ensemblr-ui/assets/**",
+  "apps/ensemblr/crates/ensemblr-app/assets/**",
 ]
-widths = [ 800, 1280, 1920 ]
+widths = [ 960, 1440, 2560 ]
 states = [ "default", "hover", "focus", "open", "loading", "empty", "error" ]
 themes = [ "light", "dark" ]

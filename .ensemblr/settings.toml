@@ -4,8 +4,6 @@
 # same line works in fish, bash and zsh, on Linux and on macOS. Platform
 # differences live in the justfile, not here.
 
-file_include_globs = [".env*", "!.env.example"]
-
 [scripts]
 # Builds the dev shell, allows .envrc and fetches crates.
 setup = "nix develop -c just setup"

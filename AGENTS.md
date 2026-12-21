@@ -490,8 +490,9 @@ base branch `master`, maintenance runner `local`.
 | --- | --- |
 | `.ensemblr-factory/config.toml` | gates, forge, trackers, runner, visual matrix |
 | `.ensemblr-factory/verify.md` | the verify checklist a change passes before it is done |
+| `.ensemblr-factory/engine/` | the vendored engine `factory-dispatch` runs, and its third-party licenses (ADR 0263) |
 | `.ensemblr/settings.toml` | setup and run scripts, the `factory-dispatch` automation |
-| `.env.example` | every environment variable the code reads, without values |
+| `.env.example` | every variable a developer, a test or a release sets, without values |
 | `.out-of-scope/<slug>.md` | one rejected idea per file; read them before proposing one |
 
 Where the `gpui-desktop` pack's guide differs from this repo, the repo wins:
@@ -501,9 +502,9 @@ Where the `gpui-desktop` pack's guide differs from this repo, the repo wins:
 - Captures come from `just ui-snapshots` (or `ui-snapshots-fast`), narrowed
   with `ENSEMBLR_SCENES` or `CONCIERGE_SCENES`. This repo has no
   `scripts/capture.sh`.
-- The gates are `just check` split in three: format, lint, test. The lint and
-  test gates build, so they run locally, never in CI (ADR 0019).
+- The gates are `just check` split in three: format, lint, test. Their parts
+  that build run locally only; `just ci` runs the rest (ADR 0019).
 
 An `.out-of-scope/` file holds a `# <title>` heading, then
 `**Decision:**` in one sentence, `**Why:**` as a list, and `**Rejected in:**`
-with the item or change request.
+with the Tracker issue or pull request.
