@@ -129,7 +129,7 @@ fn row_of(what: &What, typed: &str) -> RowText {
     let host = forge_host(what, typed);
     let name = match (&host, what) {
         (Some((forge, _)), _) => forge_name(*forge).to_owned(),
-        (None, What::Kaneo { label, .. }) => label.clone(),
+        (None, What::Kaneo { label, .. } | What::Infisical { label, .. }) => label.clone(),
         (None, _) => SignInView::what_name(what),
     };
     let beside = host
@@ -139,9 +139,9 @@ fn row_of(what: &What, typed: &str) -> RowText {
     RowText { name, host, beside }
 }
 
-/// The mark of `what`'s provider, its tooltip naming it and `host`, the one a
-/// forge's row signs in to; an Infisical row gets the same room, empty, so
-/// names line up. `index` keeps the ids apart and `cx` reads the theme.
+/// The mark of `what`'s provider, its tooltip naming it, a forge's also the
+/// host of `host`, the one its row signs in to. `index` keeps the ids apart and
+/// `cx` reads the theme.
 fn what_mark(index: usize, what: &What, host: Option<&(Forge, String)>, cx: &App) -> AnyElement {
     let id = ("copy-sign-in-mark", index);
     let ink = cx.theme().muted_foreground;
@@ -153,14 +153,17 @@ fn what_mark(index: usize, what: &What, host: Option<&(Forge, String)>, cx: &App
             .tip(name)
             .into_any_element()
     };
-    let mark = match (what, host) {
-        (_, Some((forge, host))) => forge_tag(id, Some(*forge), host, cx).into_any_element(),
-        (What::Linear, None) => tracker("icons/linear.svg", words::LINEAR),
-        (What::Kaneo { .. }, None) => tracker(
+    let signs_in_to = host.map(|(_, host)| host.as_str());
+    let forge = |forge, host| forge_tag(id, Some(forge), host, cx).into_any_element();
+    let mark = match what {
+        What::Gh => forge(Forge::Github, signs_in_to.unwrap_or(GITHUB_HOST)),
+        What::Glab { host } => forge(Forge::Gitlab, signs_in_to.unwrap_or(host)),
+        What::Linear => tracker("icons/linear.svg", words::LINEAR),
+        What::Kaneo { .. } => tracker(
             "icons/kaneo.svg",
             crate::strings::integrations::kaneo::NAME.get(),
         ),
-        _ => Icon::empty().small().into_any_element(),
+        What::Infisical { .. } => tracker("icons/infisical.svg", words::INFISICAL),
     };
     div()
         .flex_none()
@@ -470,10 +473,10 @@ impl SignInView {
     }
 
     /// What a screen reader says for `what`'s `row`: the name and the host
-    /// beside it, a Kaneo row's saying what it is.
+    /// beside it, a Kaneo or Infisical row's saying what it is.
     fn spoken(what: &What, row: &RowText) -> String {
         match (what, &row.beside) {
-            (What::Kaneo { .. }, _) => Self::what_name(what),
+            (What::Kaneo { .. } | What::Infisical { .. }, _) => Self::what_name(what),
             (_, Some(beside)) => [row.name.as_str(), beside].join(" "),
             (_, None) => row.name.clone(),
         }

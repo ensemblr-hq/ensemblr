@@ -55,6 +55,22 @@ fn a_forge_row_is_named_by_its_forge_and_a_self_managed_host() {
     );
 }
 
+/// An Infisical row reads its identity's label, its mark saying the brand, and
+/// a screen reader still hears it; takes and returns nothing.
+#[test]
+fn an_infisical_row_is_named_by_its_identity() {
+    let infisical = What::Infisical {
+        account: ensemblr_core::integrations::InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(
+            1,
+        )),
+        label: "Acme".to_owned(),
+    };
+    let row = row_of(&infisical, "");
+    assert_eq!(row.name, "Acme");
+    assert!(row.host.is_none() && row.beside.is_none());
+    assert_eq!(SignInView::spoken(&infisical, &row), "Infisical: Acme");
+}
+
 /// Every row draws its provider's mark beside its name; `cx` is the test
 /// app.
 #[gpui::test]
@@ -79,9 +95,16 @@ fn every_row_draws_its_mark(cx: &mut TestAppContext) {
     let gitlab = What::Glab {
         host: DEFAULT_GITLAB_HOST.to_owned(),
     };
+    let infisical = What::Infisical {
+        account: ensemblr_core::integrations::InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(
+            1,
+        )),
+        label: "Acme".to_owned(),
+    };
     if let Some(view) = &shown {
         view.update(cx, |view, cx| {
-            view.fixture(vec![What::Gh, gitlab, What::Linear, kaneo], 0, false, cx);
+            let what = vec![What::Gh, gitlab, What::Linear, kaneo, infisical];
+            view.fixture(what, 0, false, cx);
         });
     }
     cx.run_until_parked();
@@ -90,6 +113,7 @@ fn every_row_draws_its_mark(cx: &mut TestAppContext) {
         "copy-sign-in-mark-1",
         "copy-sign-in-mark-2",
         "copy-sign-in-mark-3",
+        "copy-sign-in-mark-4",
     ] {
         let size = cx.debug_bounds(mark).map(|bounds| bounds.size.width);
         assert!(size.is_some_and(|width| width > gpui::px(0.)), "{mark}");
