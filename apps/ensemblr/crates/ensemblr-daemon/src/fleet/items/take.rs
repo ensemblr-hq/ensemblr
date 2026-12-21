@@ -108,19 +108,6 @@ pub(super) enum Met {
 /// `me`, and files the next stamp when ours is kept over the Fleet's. The
 /// caller holds the items lock.
 ///
-/// An account that is Reconnect required gives way to a received one with
-/// another credential, whatever the revisions say: that is how signing in on
-/// a Machine that never got the refused one repairs the Fleet. With the same
-/// credential only the stamps decide, so two members that hold one refused
-/// pair don't raise each other's revision. An account without its secret
-/// takes any other version that has one, ahead of its own where either was
-/// never shared.
-///
-/// # Remarks
-///
-/// A received version that already wins keeps its revision: one more would
-/// let a refreshed pair beat a disconnect (ADR 0259).
-///
 /// # Errors
 ///
 /// When the store or the keyring refuses.
@@ -129,32 +116,15 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
     let Some(ours) = held.remove(&item.key) else {
         return Ok(Met::Taken(item.stamp));
     };
+    let value = if ours.stamp.deleted || item.stamp.deleted {
+        None
+    } else {
+        value_of(shared, &item.key, &ours.place).await?
+    };
+    if let Some(stamp) = out_of_order(&ours, value.as_ref(), item) {
+        return Ok(Met::Taken(stamp));
+    }
     let next = |stamp: Stamp| stamp.revision.saturating_add(1);
-    if !ours.stamp.deleted && !item.stamp.deleted {
-        let value = value_of(shared, &item.key, &ours.place).await?;
-        let empty = value.is_none();
-        let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
-        let repairs = !ours.usable
-            && value.as_ref().and_then(credential) != item.value.as_ref().and_then(credential);
-        if repairs || (empty && unshared) {
-            let wins = item.stamp.revision > 0 && item.stamp > ours.stamp;
-            let revision = if wins {
-                item.stamp.revision
-            } else {
-                item.stamp.revision.max(next(ours.stamp))
-            };
-            return Ok(Met::Taken(Stamp {
-                revision,
-                ..item.stamp
-            }));
-        }
-        if empty {
-            return Ok(Met::Taken(item.stamp));
-        }
-    }
-    if !ours.usable && ours.stamp.revision == 0 && item.stamp.deleted {
-        return Ok(Met::Taken(item.stamp));
-    }
     match meet_account(Some(&ours.stamp), &item.stamp) {
         Meet::Take => Ok(Met::Taken(item.stamp)),
         Meet::KeepNext => {
@@ -170,6 +140,51 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
         }
         Meet::Keep | Meet::Mark | Meet::MarkAndTake => Ok(Met::Kept(false)),
     }
+}
+
+/// The stamp under which the received account `item` replaces `ours`, whose
+/// secret is `value`, when the stamps' order alone doesn't decide; `None` when
+/// it does. `value` counts only where neither side is a tombstone.
+///
+/// An account that is Reconnect required gives way to a received one with
+/// another credential, whatever the revisions say: that is how signing in on
+/// a Machine that never got the refused one repairs the Fleet. With the same
+/// credential only the stamps decide, so two members that hold one refused
+/// pair don't raise each other's revision. An account without its secret
+/// takes any other version that has one, ahead of its own where either was
+/// never shared. One that was refused before it was shared loses to a
+/// tombstone.
+///
+/// # Remarks
+///
+/// A received version that already wins keeps its revision: one more would
+/// let a refreshed pair beat a disconnect (ADR 0259).
+fn out_of_order(ours: &Held, value: Option<&ItemValue>, item: &FleetItem) -> Option<Stamp> {
+    if ours.stamp.deleted {
+        return None;
+    }
+    if item.stamp.deleted {
+        return (!ours.usable && ours.stamp.revision == 0).then_some(item.stamp);
+    }
+    let empty = value.is_none();
+    let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
+    let repairs =
+        !ours.usable && value.and_then(credential) != item.value.as_ref().and_then(credential);
+    if !(repairs || (empty && unshared)) {
+        return empty.then_some(item.stamp);
+    }
+    let wins = item.stamp.revision > 0 && item.stamp > ours.stamp;
+    let revision = if wins {
+        item.stamp.revision
+    } else {
+        item.stamp
+            .revision
+            .max(ours.stamp.revision.saturating_add(1))
+    };
+    Some(Stamp {
+        revision,
+        ..item.stamp
+    })
 }
 
 /// The secret of `value` that says which authorization it is: Linear's
