@@ -10,7 +10,7 @@ pub(super) async fn read(
 ) -> Result<Vec<ensemblr_protocol::IssueComment>, Failure> {
     let task = super::reads::task(shared, account, id).await?;
     let id = task.id.as_str();
-    let comments: Vec<ensemblr_kaneo::model::Comment> = call::request(
+    let mut comments: Vec<ensemblr_kaneo::model::Comment> = call::request(
         shared,
         account,
         "GET",
@@ -18,6 +18,7 @@ pub(super) async fn read(
         None,
     )
     .await?;
+    comments.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     Ok(comments
         .into_iter()
         .map(|c| ensemblr_protocol::IssueComment {

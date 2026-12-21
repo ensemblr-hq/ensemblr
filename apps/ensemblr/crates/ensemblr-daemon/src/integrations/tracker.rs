@@ -398,7 +398,17 @@ impl TrackerAccounts for TrackerRegistry {
         } else {
             let accounts = self.accounts(shared);
             if let [account] = accounts.as_slice() {
-                Self::account(account.account).issue(shared, Some(account.account), id, depth)
+                match account.account {
+                    TrackerAccountRef::Kaneo(_) => Self::account(account.account).issue(
+                        shared,
+                        Some(account.account),
+                        id,
+                        depth,
+                    ),
+                    TrackerAccountRef::Linear(_) => {
+                        super::linear::Implementation.issue(shared, None, id, depth)
+                    }
+                }
             } else {
                 super::linear::Implementation.issue(shared, None, id, depth)
             }

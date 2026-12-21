@@ -1,5 +1,6 @@
 //! Account contract checks against the real REST mechanism and its loopback fake.
 mod consumers;
+mod delivery;
 mod regressions;
 mod sign_in;
 use super::*;
@@ -274,6 +275,10 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
     for number in 2..=130 {
         fake.set(&format!("/task/issue-{number}"),json!({"id":format!("issue-{number}"),"projectId":"project","number":number,"title":"Issue","status":"to-do","priority":"low","createdAt":"x"}));
     }
+    call::lane(shared, account)
+        .lock()
+        .await
+        .observe(tokio::time::Instant::now(), Some(5), None);
     let failure = sync::refresh(shared, account, true).await.unwrap_err();
     assert_eq!(
         failure,

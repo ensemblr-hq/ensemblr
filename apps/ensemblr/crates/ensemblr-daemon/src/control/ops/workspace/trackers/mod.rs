@@ -412,20 +412,23 @@ pub(super) async fn get_issue(
     port.seen_teams(&account, [issue.team_id.clone()]);
     issue.description = issue.description.map(|text| clamp(&text, DESCRIPTION_MAX));
     let mut comments = std::mem::take(&mut issue.comments);
-    let mut budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(json!(issue).to_string().len());
     let total = comments.len();
-    let mut kept = Vec::new();
     while let Some(comment) = comments.pop() {
-        let size = json!(comment).to_string().len();
-        if size > budget {
+        issue.comments.insert(0, comment);
+        if issue_reply(&issue, total - issue.comments.len())
+            .to_string()
+            .len()
+            > MAX_AGENT_PAYLOAD_CHARS
+        {
+            issue.comments.remove(0);
             break;
         }
-        budget -= size;
-        kept.push(comment);
     }
-    kept.reverse();
-    let omitted = total - kept.len();
-    issue.comments = kept;
+    issue_reply(&issue, total - issue.comments.len())
+}
+
+/// Returns the complete agent detail envelope for `issue` and its `omitted` comment count.
+fn issue_reply(issue: &Issue, omitted: usize) -> Value {
     json!({
         "status": "ok",
         "message": "The issue, its description and its latest comments.",
@@ -596,7 +599,7 @@ pub(super) async fn create_issue(
     match backend.create(shared, &account, &new).await {
         Ok(issue) => json!({
             "status": "ok",
-            "message": format!("Filed {}.", issue.identifier),
+            "message": if issue.failed_labels.is_empty() { format!("Filed {}.", issue.identifier) } else { format!("Filed {} ({}). Labels failed: {}. Keep this issue; do not create it again.",issue.identifier,issue.id,issue.failed_labels.join(", ")) },
             "issue": issue,
         }),
         Err(problem) => trouble(problem, origin),

@@ -64,6 +64,7 @@ pub(super) fn issue(
         priority: cache::priority(found.priority),
         url: Some(found.url.clone()),
         account_id: account.to_owned(),
+        failed_labels: Vec::new(),
         description: found
             .description
             .as_deref()

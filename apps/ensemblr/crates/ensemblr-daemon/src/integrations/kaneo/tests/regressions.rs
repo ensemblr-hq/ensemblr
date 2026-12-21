@@ -83,7 +83,7 @@ async fn issue_label_associations_are_retained_and_returned() {
         .unwrap();
     assert_eq!(current.labels.len(), 0);
 }
-/// Verifies only a changed project receives label/task work, and removed projects are pruned with metadata.
+/// Verifies authenticated deltas avoid label requests and prune removed projects with metadata.
 #[tokio::test(start_paused = true)]
 async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
     let fake = fake().await;
@@ -105,7 +105,7 @@ async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
     sync::refresh(&fixture.shared, account, false)
         .await
         .unwrap();
-    assert_eq!(count("one"), one + 1);
+    assert_eq!(count("one"), one);
     assert_eq!(count("two"), two);
     fake.set("/project", json!([project("one")]));
     sync::refresh(&fixture.shared, account, true).await.unwrap();
@@ -157,6 +157,11 @@ async fn forced_spec_check_survives_a_pending_delta() {
     }
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
     fake.advance(std::time::Duration::from_secs(31));
+    call::lane(&fixture.shared, account).lock().await.observe(
+        tokio::time::Instant::now(),
+        Some(1),
+        None,
+    );
     assert!(
         sync::refresh(&fixture.shared, account, false)
             .await
@@ -718,7 +723,11 @@ async fn paused_full_sync_recovers_after_departure() {
             sync::refresh(shared, account, true).await.unwrap_err(),
             problem::shared_failure(ensemblr_protocol::TrackerProblem::SyncPaused)
         );
-        assert!(fake.requests().iter().any(|r| r == "GET /project"));
+        assert!(
+            fake.requests()
+                .iter()
+                .any(|r| r == "GET /project?workspaceId=org")
+        );
         tokio::time::advance(std::time::Duration::from_secs(61)).await;
         fake.advance(std::time::Duration::from_secs(61));
         if invalidated {
@@ -729,7 +738,7 @@ async fn paused_full_sync_recovers_after_departure() {
             assert_eq!(
                 fake.requests()
                     .iter()
-                    .filter(|r| *r == "GET /project")
+                    .filter(|r| *r == "GET /project?workspaceId=org")
                     .count(),
                 2
             );

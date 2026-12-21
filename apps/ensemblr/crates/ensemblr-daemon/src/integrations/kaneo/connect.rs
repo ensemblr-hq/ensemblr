@@ -86,13 +86,13 @@ pub(super) async fn connect(
     shared
         .integrations
         .keyring
-        .set(
-            &super::super::keyring::kaneo_key(id),
+        .set_and_commit(
+            &super::super::keyring::kaneo_key(id, &info.api_address),
             "Kaneo",
             &ensemblr_secrets::Secret::from(key.expose().to_owned()),
+            || accounts::save(shared, &info, kind),
         )
         .await?;
-    accounts::save(shared, &info, kind)?;
     changed(shared);
     Ok(Response::Integrations(
         IntegrationsResponse::KaneoSignedIn { account: info },

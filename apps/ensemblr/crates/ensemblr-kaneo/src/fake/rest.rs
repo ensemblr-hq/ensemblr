@@ -2,7 +2,7 @@
 use super::Data;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-/// Handles collection reads and task, label and comment writes using seeded resources.
+/// Answers `method` at `path` with optional JSON `body` against fixtures in `d`, returning status and JSON.
 pub(super) fn serve(
     d: &mut Data,
     method: &str,
@@ -58,6 +58,27 @@ pub(super) fn serve(
     {
         return write_label(d, method, clean, body.as_ref());
     }
+    if clean == "/project" {
+        let owner = url::Url::parse(&format!("http://fake{path}"))
+            .ok()
+            .and_then(|url| {
+                url.query_pairs()
+                    .find(|(k, _)| k == "workspaceId")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .unwrap_or_default();
+        let value = d.resources.get(clean).cloned().unwrap_or_else(|| json!([]));
+        return (
+            StatusCode::OK,
+            value.as_array().map_or(value.clone(), |rows| {
+                json!(
+                    rows.iter()
+                        .filter(|v| v["workspaceId"] == owner)
+                        .collect::<Vec<_>>()
+                )
+            }),
+        );
+    }
     if let Some(value) = d.resources.get(clean) {
         return (StatusCode::OK, value.clone());
     }
@@ -105,7 +126,7 @@ fn summary(task: &Value) -> Value {
     result
 }
 
-/// Builds one board page from task fixtures and the requested page size.
+/// Returns a board response from `d` for the independent primary and related pages in request `path`.
 fn board(d: &Data, path: &str) -> (StatusCode, Value) {
     let url = url::Url::parse(&format!("http://fake{path}")).ok();
     let clean = path.split('?').next().unwrap_or(path);
@@ -132,12 +153,49 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .filter(|(k, v)| {
             k.starts_with("/task/") && v["projectId"] == project && v.get("title").is_some()
         })
-        .map(|(_, v)| summary(v))
+        .map(|(_, v)| {
+            let mut row = summary(v);
+            row["labels"] = d
+                .resources
+                .get(&format!(
+                    "/label/task/{}",
+                    v["id"].as_str().unwrap_or_default()
+                ))
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            row
+        })
         .collect();
     let mut tasks = tasks;
     tasks.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    let total = tasks.len();
-    let tasks: Vec<_> = tasks
+    let related_page = query("relatedPage")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let planned: Vec<_> = tasks
+        .iter()
+        .filter(|t| t["status"] == "planned")
+        .cloned()
+        .collect();
+    let archived: Vec<_> = tasks
+        .iter()
+        .filter(|t| t["status"] == "archived")
+        .cloned()
+        .collect();
+    let related_total = planned.len().max(archived.len()).div_ceil(100).max(1);
+    let related_offset = related_page.saturating_sub(1).saturating_mul(100);
+    let planned: Vec<_> = planned.into_iter().skip(related_offset).take(100).collect();
+    let archived: Vec<_> = archived
+        .into_iter()
+        .skip(related_offset)
+        .take(100)
+        .collect();
+    let primary: Vec<_> = tasks
+        .into_iter()
+        .filter(|t| t["status"] != "planned" && t["status"] != "archived")
+        .collect();
+    let total = primary.len();
+    let tasks: Vec<_> = primary
         .into_iter()
         .skip(page.saturating_sub(1).saturating_mul(limit))
         .take(limit)
@@ -163,7 +221,7 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .collect();
     (
         StatusCode::OK,
-        json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":tasks.iter().filter(|t|t["status"]=="planned").collect::<Vec<_>>(),"archivedTasks":tasks.iter().filter(|t|t["status"]=="archived").collect::<Vec<_>>()},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit),"relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1,"revision":d.resources.get(&format!("/revision/{project}")).cloned().unwrap_or_else(||json!(d.now.to_string()))}}),
+        json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":planned,"archivedTasks":archived},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit).max(1),"relatedPage":related_page,"relatedPageSize":100,"relatedTotalPages":related_total}}),
     )
 }
 

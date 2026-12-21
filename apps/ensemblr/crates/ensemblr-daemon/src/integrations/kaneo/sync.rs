@@ -17,6 +17,15 @@ enum RefreshRequest {
     Full,
 }
 
+/// The next metadata request within the current organization.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum OrganizationStage {
+    #[default]
+    Projects,
+    Members,
+    Labels,
+}
+
 /// The cursor survives a paced pause without exposing a partial project replacement.
 #[derive(Debug, Default)]
 pub(super) struct Progress {
@@ -27,7 +36,7 @@ pub(super) struct Progress {
     tables: Option<cache::Tables>,
     metadata_ready: bool,
     organization: usize,
-    members_ready: bool,
+    organization_stage: OrganizationStage,
     column: usize,
     project: usize,
     page: usize,
@@ -87,6 +96,12 @@ pub(super) async fn refresh(
 /// # Errors
 /// Returns account storage errors.
 fn failed(shared: &Arc<Shared>, id: KaneoAccountId, failure: &Failure) -> Result<(), Failure> {
+    if matches!(
+        accounts::get(shared, id)?.state,
+        KaneoAccountState::SpecRefused { .. }
+    ) {
+        return Ok(());
+    }
     let code = problem::code(failure);
     let health = match code {
         TrackerProblem::SpecRefused => return Ok(()),
@@ -105,7 +120,15 @@ fn failed(shared: &Arc<Shared>, id: KaneoAccountId, failure: &Failure) -> Result
 pub(super) async fn check_spec(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<(), Failure> {
     let document = call::request(shared, id, "GET", "/openapi", None).await?;
     match spec::check(&document) {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            if matches!(
+                accounts::get(shared, id)?.state,
+                KaneoAccountState::SpecRefused { .. }
+            ) {
+                accounts::state(shared, id, KaneoAccountState::Connected)?;
+            }
+            Ok(())
+        }
         Err(ensemblr_kaneo::KaneoError::SpecMismatch { missing, floor }) => {
             super::super::feed::notice(
                 shared,
@@ -152,7 +175,20 @@ async fn metadata_steps(
 ) -> Result<(), Failure> {
     let account = accounts::get(shared, id)?;
     while let Some(organization) = account.organizations.get(p.organization) {
-        if !p.members_ready {
+        if p.organization_stage == OrganizationStage::Projects {
+            tables.projects.extend(
+                call::request::<Vec<ensemblr_kaneo::model::KaneoProject>>(
+                    shared,
+                    id,
+                    "GET",
+                    &format!("/project?workspaceId={}", call::segment(&organization.id)),
+                    None,
+                )
+                .await?,
+            );
+            p.organization_stage = OrganizationStage::Members;
+        }
+        if p.organization_stage == OrganizationStage::Members {
             let members = call::request::<Vec<ensemblr_kaneo::model::Member>>(
                 shared,
                 id,
@@ -165,7 +201,7 @@ async fn metadata_steps(
                 .organization_users
                 .insert(organization.id.clone(), members.clone());
             tables.users.extend(members);
-            p.members_ready = true;
+            p.organization_stage = OrganizationStage::Labels;
         }
         let labels = call::request::<Vec<ensemblr_kaneo::model::Label>>(
             shared,
@@ -180,7 +216,7 @@ async fn metadata_steps(
             .insert(organization.id.clone(), labels.clone());
         tables.labels.extend(labels);
         p.organization += 1;
-        p.members_ready = false;
+        p.organization_stage = OrganizationStage::Projects;
     }
     while let Some(project) = tables.projects.get(p.column) {
         tables.columns.extend(
@@ -250,7 +286,7 @@ async fn reconcile_full(
     Ok(())
 }
 
-/// Advances `p`'s pending full or delta read for `id` in `shared`.
+/// Advances `p` for `id` in `shared`, checking the full contract when `force` is true; returns completion.
 /// # Errors
 /// Returns service or storage errors, preserving pending page data for retry.
 async fn run(
@@ -260,6 +296,12 @@ async fn run(
     p: &mut Progress,
 ) -> Result<(), Failure> {
     if force {
+        if matches!(
+            accounts::get(shared, id)?.state,
+            KaneoAccountState::SpecRefused { .. }
+        ) {
+            check_spec(shared, id).await?;
+        }
         reconcile_full(shared, id, p).await?;
     }
     if p.tables.is_none() {
@@ -269,14 +311,13 @@ async fn run(
             refresh_memberships(shared, id).await?;
         }
         let tables = cache::Tables {
-            projects: call::request(shared, id, "GET", "/project", None).await?,
             issue_labels: cache::tables(shared, id)?.issue_labels,
             ..cache::Tables::default()
         };
         p.tables = Some(tables);
         p.metadata_ready = false;
         p.organization = 0;
-        p.members_ready = false;
+        p.organization_stage = OrganizationStage::Projects;
         p.column = 0;
         p.project = 0;
         p.page = 1;
@@ -314,8 +355,9 @@ async fn project_page(
         id,
         "GET",
         &format!(
-            "/task/tasks/{}?page={}&limit=100",
+            "/task/tasks/{}?page={}&limit=100&relatedPage={}",
             call::segment(&project.id),
+            p.page,
             p.page
         ),
         None,
@@ -341,14 +383,20 @@ async fn project_page(
         if p.staged.iter().any(|t| t.id == task.id) {
             continue;
         }
-        let labels: Vec<ensemblr_kaneo::model::Label> = call::request(
-            shared,
-            id,
-            "GET",
-            &format!("/label/task/{}", call::segment(&task.id)),
-            None,
-        )
-        .await?;
+        let labels = task
+            .labels
+            .iter()
+            .map(|label| ensemblr_kaneo::model::Label {
+                id: label.id.clone(),
+                name: label.name.clone(),
+                color: label.color.clone(),
+                created_at: String::new(),
+                updated_at: String::new(),
+                deletion_started_at: None,
+                task_id: Some(task.id.clone()),
+                workspace_id: Some(project.workspace_id.clone()),
+            })
+            .collect();
         p.tables
             .as_mut()
             .ok_or(Failure::Internal)?
@@ -356,7 +404,12 @@ async fn project_page(
             .insert(task.id.clone(), labels);
         p.staged.push(from_board(task));
     }
-    if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX)) >= page.pagination.total_pages {
+    if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX))
+        >= page
+            .pagination
+            .total_pages
+            .max(page.pagination.related_total_pages)
+    {
         let tables = cache::replace(
             shared,
             id,

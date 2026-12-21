@@ -116,7 +116,7 @@ pub(super) async fn metadata_scoped(
         control,
     })
 }
-/// Creates `new` as `account` through `shared`, returning the neutral control row.
+/// Creates `new` as `account` through `shared`, returning its identity and any labels that failed after creation.
 /// # Errors
 /// Returns validation, service or metadata failures.
 pub(super) async fn create(
@@ -141,21 +141,48 @@ pub(super) async fn create(
                 .find(|c| c.id == *id && c.project_id == new.team_id)
         })
         .map_or("planned", |c| c.slug.as_str());
-    let value=call::request::<ensemblr_kaneo::model::Task>(shared,account,"POST",&format!("/task/{}",call::segment(&new.team_id)),Some(json!({"title":new.title,"description":new.description,"status":status,"priority":reads::priority_name(new.priority.unwrap_or_default()),"userId":new.assignee_id}))).await?;
+    let mut body = json!({"title":new.title,"description":new.description.as_deref().unwrap_or_default(),"status":status,"priority":reads::priority_name(new.priority.unwrap_or_default())});
+    if let Some(assignee) = &new.assignee_id {
+        body["userId"] = json!(assignee);
+    }
+    let value = call::request::<ensemblr_kaneo::model::Task>(
+        shared,
+        account,
+        "POST",
+        &format!("/task/{}", call::segment(&new.team_id)),
+        Some(body),
+    )
+    .await?;
+    cache::upsert(shared, account, &value)?;
+    let mut failed_labels = Vec::new();
     for label in &new.label_ids {
-        let _: Value = call::request(
+        let result = call::request::<Value>(
             shared,
             account,
             "PUT",
             &format!("/label/{}/task", call::segment(label)),
             Some(json!({"taskId":value.id})),
         )
-        .await?;
+        .await;
+        if result.is_err() {
+            failed_labels.push(
+                tables
+                    .labels
+                    .iter()
+                    .find(|known| known.id == *label)
+                    .map_or_else(
+                        || label.clone(),
+                        |known| format!("{} ({label})", known.name),
+                    ),
+            );
+        }
     }
-    cache::upsert(shared, account, &value)?;
     let row = reads::row(&accounts::get(shared, account)?, &tables, &value)?;
     changed(shared);
-    Ok(reads::control(&value, &row, account, &tables))
+    Ok(Issue {
+        failed_labels,
+        ..reads::control(&value, &row, account, &tables)
+    })
 }
 /// Applies `change` to `id` through `account` in `shared`.
 /// # Errors

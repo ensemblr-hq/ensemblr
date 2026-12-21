@@ -683,9 +683,15 @@ fn refused(error: StoreError) -> Failure {
     })
 }
 
-/// Returns the local key for Kaneo `account`'s bearer credential.
-pub(crate) fn kaneo_key(account: ensemblr_core::integrations::KaneoAccountId) -> Key {
-    Key::new(format!("kaneo:{account}:credential"))
+/// Returns the credential key bound to Kaneo `account` and its exact `api_address`.
+pub(crate) fn kaneo_key(
+    account: ensemblr_core::integrations::KaneoAccountId,
+    api_address: &str,
+) -> Key {
+    Key::new(format!(
+        "kaneo:{account}:credential:{}",
+        url::form_urlencoded::byte_serialize(api_address.as_bytes()).collect::<String>()
+    ))
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! In-process REST test server, with controllable failures and clock.
+mod contract;
 mod rest;
 
 use crate::{Endpoints, model::Organization, spec::REQUIRED};
@@ -35,6 +36,7 @@ struct Data {
     last: u64,
     count: u32,
     expired: bool,
+    expected_bearer: Option<String>,
     assets: HashMap<String, Vec<u8>>,
     clients: HashMap<String, Vec<String>>,
     codes: HashMap<String, (String, String, String)>,
@@ -70,6 +72,13 @@ impl FakeKaneo {
             data,
             task,
         })
+    }
+    /// Requires the synthetic fixture `token` for authenticated requests, returning no value.
+    pub fn expect_bearer(&self, token: &str) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .expected_bearer = Some(format!("Bearer {token}"));
     }
     /// Adds an organization returned by the workspace list.
     pub fn seed(&self, organization: Organization) {
@@ -134,6 +143,14 @@ impl FakeKaneo {
             .dropped
             .push(format!("{method} {path}"));
     }
+    /// Restores `method` at `path` in the published spec, returning no value.
+    pub fn restore_operation(&self, method: &str, path: &str) {
+        self.data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dropped
+            .retain(|op| op != &format!("{method} {path}"));
+    }
     /// Invalidates all bearer credentials.
     pub fn expire_tokens(&self) {
         self.data
@@ -187,7 +204,7 @@ impl FakeKaneo {
         )
     }
 }
-/// Handles one request with bounded input and redacted request recording.
+/// Answers `request` against fixture `data`, returning a bounded response and recording only method and path.
 async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Response {
     let method = request.method().to_string();
     let path = request
@@ -196,6 +213,7 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
         .map_or("/", |v| v.as_str())
         .trim_start_matches("/api")
         .to_owned();
+    let authorization = request.headers().get("authorization").cloned();
     let bearer = request
         .headers()
         .get("authorization")
@@ -226,6 +244,12 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
             Err(_) => StatusCode::BAD_REQUEST.into_response(),
         };
     }
+    let bearer = bearer
+        && d.expected_bearer.as_ref().is_none_or(|expected| {
+            authorization
+                .as_ref()
+                .is_some_and(|actual| actual.as_bytes() == expected.as_bytes())
+        });
     let (status, value) = if !bearer && !path.starts_with("/mcp/") && path != "/openapi" {
         (
             StatusCode::UNAUTHORIZED,
@@ -259,9 +283,12 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
     }
     response
 }
-/// Applies fake clock, failure and resource semantics to a REST operation.
+/// Applies clock and resource state in `d` to `method`, `path` and JSON `body`, returning status and JSON.
 fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
     if path == "/openapi" {
+        if let Some(document) = d.resources.get(path).filter(|v| !v.is_null()) {
+            return (StatusCode::OK, document.clone());
+        }
         let mut paths = json!({});
         for op in REQUIRED {
             if !d.dropped.contains(&format!("{} {}", op.method, op.path)) {
@@ -299,6 +326,12 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         );
     }
     d.count += 1;
+    if !contract::valid(method, path, body.as_ref()) {
+        return (
+            StatusCode::BAD_REQUEST,
+            json!({"message":"validation failed","code":"VALIDATION"}),
+        );
+    }
     if d.assets.contains_key(path) {
         return (StatusCode::OK, Value::Null);
     }
@@ -306,39 +339,7 @@ fn route(d: &mut Data, method: &str, path: &str, body: Option<Value>) -> (Status
         return (StatusCode::OK, organizations(d));
     }
     if path.starts_with("/task/by-ticket-id/") {
-        let url = url::Url::parse(&format!("http://fake{path}")).ok();
-        let ticket = path
-            .trim_start_matches("/task/by-ticket-id/")
-            .split('?')
-            .next()
-            .unwrap_or_default();
-        let slug = url.as_ref().and_then(|u| {
-            u.query_pairs()
-                .find(|(k, _)| k == "workspaceSlug")
-                .map(|(_, v)| v.into_owned())
-        });
-        let found: Vec<_> = d
-            .resources
-            .iter()
-            .filter(|(k, _)| k.starts_with("/task/") && !k.contains("/description"))
-            .filter_map(|(_, v)| {
-                let key = v.get("ticketId")?.as_str()?;
-                (key.eq_ignore_ascii_case(ticket)
-                    && slug.as_ref().is_none_or(|s| v["workspaceSlug"] == *s))
-                .then(|| v.clone())
-            })
-            .collect();
-        return match found.as_slice() {
-            [one] => (StatusCode::OK, one.clone()),
-            [] => (
-                StatusCode::NOT_FOUND,
-                json!({"message":"not found","code":"NOT_FOUND"}),
-            ),
-            _ => (
-                StatusCode::CONFLICT,
-                json!({"message":"workspaceSlug required","code":"AMBIGUOUS"}),
-            ),
-        };
+        return ticket(d, path);
     }
     if let Some(old) = d
         .resources
@@ -468,4 +469,41 @@ fn organizations(data: &Data) -> Value {
         .get("/workspace")
         .cloned()
         .unwrap_or_else(|| json!(data.organizations))
+}
+
+/// Resolves ticket request `path` against `d`, returning one scoped task or a typed HTTP refusal.
+fn ticket(d: &Data, path: &str) -> (StatusCode, Value) {
+    let url = url::Url::parse(&format!("http://fake{path}")).ok();
+    let ticket = path
+        .trim_start_matches("/task/by-ticket-id/")
+        .split('?')
+        .next()
+        .unwrap_or_default();
+    let slug = url.as_ref().and_then(|u| {
+        u.query_pairs()
+            .find(|(k, _)| k == "workspaceSlug")
+            .map(|(_, v)| v.into_owned())
+    });
+    let found: Vec<_> = d
+        .resources
+        .iter()
+        .filter(|(k, _)| k.starts_with("/task/") && !k.contains("/description"))
+        .filter_map(|(_, v)| {
+            let key = v.get("ticketId")?.as_str()?;
+            (key.eq_ignore_ascii_case(ticket)
+                && slug.as_ref().is_none_or(|s| v["workspaceSlug"] == *s))
+            .then(|| v.clone())
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => (StatusCode::OK, one.clone()),
+        [] => (
+            StatusCode::NOT_FOUND,
+            json!({"message":"not found","code":"NOT_FOUND"}),
+        ),
+        _ => (
+            StatusCode::CONFLICT,
+            json!({"message":"workspaceSlug required","code":"AMBIGUOUS"}),
+        ),
+    }
 }

@@ -1,0 +1,156 @@
+//! Request validation from Kaneo v2.53.0's pinned `OpenAPI` operations.
+use serde_json::Value;
+
+/// Validates `method`, `path` and optional JSON `body`, returning whether Kaneo accepts their shapes.
+pub(super) fn valid(method: &str, path: &str, body: Option<&Value>) -> bool {
+    let Ok(url) = url::Url::parse(&format!("http://fake{path}")) else {
+        return false;
+    };
+    if let Some(ticket) = url.path().strip_prefix("/task/by-ticket-id/")
+        && !ticket.rsplit_once('-').is_some_and(|(prefix, number)| {
+            !prefix.is_empty() && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
+        })
+    {
+        return false;
+    }
+    let Ok(contract) = serde_json::from_str::<Value>(include_str!("contract.json")) else {
+        return false;
+    };
+    let Some(operation) = contract["paths"].as_object().and_then(|paths| {
+        paths.iter().find_map(|(template, ops)| {
+            let a: Vec<_> = template.split('/').collect();
+            let b: Vec<_> = url.path().split('/').collect();
+            (a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.starts_with('{') || *a == b))
+                .then(|| ops.get(method.to_ascii_lowercase()))
+                .flatten()
+        })
+    }) else {
+        return true;
+    };
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    if operation["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|p| {
+            p["in"] == "query"
+                && p["required"] == true
+                && p["name"]
+                    .as_str()
+                    .is_none_or(|name| !query.contains_key(name))
+        })
+    {
+        return false;
+    }
+    let schema = &operation["requestBody"]["content"]["application/json"]["schema"];
+    schema.is_null() || body.is_some_and(|v| matches_schema(schema, v))
+}
+
+/// Checks JSON `value` recursively against the pinned `schema`, returning false for missing or mistyped fields.
+fn matches_schema(schema: &Value, value: &Value) -> bool {
+    if let Some(reference) = schema["$ref"].as_str() {
+        let Ok(contract) = serde_json::from_str::<Value>(include_str!("contract.json")) else {
+            return false;
+        };
+        return contract
+            .pointer(&reference[1..])
+            .is_some_and(|s| matches_schema(s, value));
+    }
+    if let Some(parts) = schema["allOf"].as_array()
+        && !parts.iter().all(|s| matches_schema(s, value))
+    {
+        return false;
+    }
+    let types: Vec<_> = schema["type"].as_array().map_or_else(
+        || schema["type"].as_str().into_iter().collect(),
+        |v| v.iter().filter_map(Value::as_str).collect(),
+    );
+    if !types.is_empty()
+        && !types.iter().any(|t| match *t {
+            "string" => value.is_string(),
+            "null" => value.is_null(),
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "boolean" => value.is_boolean(),
+            "number" => value.is_number(),
+            "integer" => value.is_i64() || value.is_u64(),
+            _ => false,
+        })
+    {
+        return false;
+    }
+    if let Some(fields) = value.as_object() {
+        if schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|k| k.as_str().is_none_or(|name| !fields.contains_key(name)))
+        {
+            return false;
+        }
+        if fields.iter().any(|(k, v)| {
+            schema["properties"]
+                .get(k)
+                .is_some_and(|s| !matches_schema(s, v))
+        }) {
+            return false;
+        }
+    }
+    if let Some(items) = value.as_array()
+        && items.iter().any(|v| !matches_schema(&schema["items"], v))
+    {
+        return false;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Verifies required queries and ticket syntax against the pinned API's validation behavior.
+    #[test]
+    fn required_queries_and_ticket_suffix() {
+        assert!(!valid("GET", "/project", None));
+        assert!(valid("GET", "/project?workspaceId=org", None));
+        assert!(!valid("GET", "/search?q=x", None));
+        assert!(!valid("GET", "/search?workspaceId=org", None));
+        assert!(!valid("GET", "/task/by-ticket-id/opaque", None));
+        assert!(valid("GET", "/task/by-ticket-id/ENG-12", None));
+    }
+
+    /// Verifies missing required fields and null or wrong field types on every required write.
+    #[test]
+    fn required_write_shapes() {
+        let contract: Value = serde_json::from_str(include_str!("contract.json")).unwrap();
+        for (path, operations) in contract["paths"].as_object().unwrap() {
+            for (method, operation) in operations.as_object().unwrap() {
+                let schema = &operation["requestBody"]["content"]["application/json"]["schema"];
+                if schema.is_null() {
+                    continue;
+                }
+                assert!(!valid(&method.to_uppercase(), path, None));
+                for (field, shape) in schema["properties"].as_object().unwrap() {
+                    let mut body = json!({});
+                    for required in schema["required"].as_array().into_iter().flatten() {
+                        body[required.as_str().unwrap()] = json!("value");
+                    }
+                    body[field] = if shape["type"] == "array" {
+                        json!({})
+                    } else {
+                        json!([])
+                    };
+                    assert!(
+                        !valid(&method.to_uppercase(), path, Some(&body)),
+                        "{method} {path}: {field}"
+                    );
+                    if shape["type"] == "string" {
+                        body[field] = Value::Null;
+                        assert!(!valid(&method.to_uppercase(), path, Some(&body)));
+                    }
+                }
+            }
+        }
+    }
+}

@@ -43,7 +43,7 @@ pub(crate) struct Kaneo {
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,
     syncs: std::sync::Mutex<HashMap<KaneoAccountId, Arc<tokio::sync::Mutex<sync::Progress>>>>,
 }
-/// Dispatches Kaneo connection requests from `shared`.
+/// Dispatches Kaneo `request` using `shared`, returning its integration response.
 /// # Errors
 /// Returns typed connection, keyring or unsupported-operation failures.
 pub(crate) async fn handle(
@@ -81,9 +81,11 @@ pub(crate) async fn handle(
             shared
                 .integrations
                 .keyring
-                .delete(&super::keyring::kaneo_key(account))
+                .delete_prefix_and_commit(
+                    &ensemblr_secrets::Key::new(format!("kaneo:{account}:credential")),
+                    || accounts::delete(shared, account),
+                )
                 .await?;
-            accounts::delete(shared, account)?;
             changed(shared);
             Ok(super::feed::overview(shared))
         }

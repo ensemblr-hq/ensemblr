@@ -217,7 +217,20 @@ pub(super) async fn detail(
         Vec::new()
     };
     let row = row(&accounts::get(shared, account)?, &tables, &task)?;
-    let control = control(&task, &row, account, &tables);
+    let control = Issue {
+        comments: comments
+            .iter()
+            .map(
+                |comment| crate::control::ops::workspace::linear::IssueComment {
+                    id: comment.id.clone(),
+                    body: comment.body.clone(),
+                    author: comment.author.clone(),
+                    created_at: comment.created_at.clone(),
+                },
+            )
+            .collect(),
+        ..control(&task, &row, account, &tables)
+    };
     Ok(super::super::tracker::IssueDetail {
         wire: Some(ensemblr_protocol::IssueDetail {
             due_date: task.due_date.clone(),

@@ -111,6 +111,9 @@ struct EditorFields {
 }
 
 impl std::fmt::Debug for IssuesView {
+    /// Writes a redacted view summary to `f`, returning its formatting result.
+    /// # Errors
+    /// Returns an error when the formatter refuses the output.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IssuesView").finish_non_exhaustive()
     }

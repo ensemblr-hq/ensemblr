@@ -40,7 +40,7 @@ pub(super) async fn bytes(
 ) -> Result<Vec<u8>, Failure> {
     bytes_or_json(shared, id, "GET", path, None, true).await
 }
-/// Executes one account request, returning bounded response bytes.
+/// Executes `method` and `body` at `path` for `id` in `shared`, returning bounded bytes; `binary` selects raw assets.
 /// # Errors
 /// Returns local, pacing, authentication or REST failures.
 async fn bytes_or_json(
@@ -53,8 +53,15 @@ async fn bytes_or_json(
 ) -> Result<Vec<u8>, Failure> {
     let lane = lane(shared, id);
     let mut budget = lane.lock().await;
-    let credential = tokens::get(shared, id).await?;
     let row = accounts::get(shared, id)?;
+    if matches!(row.state, KaneoAccountState::SpecRefused { .. })
+        && !(method == "GET" && path == "/openapi")
+    {
+        return Err(problem::shared_failure(
+            ensemblr_protocol::TrackerProblem::SpecRefused,
+        ));
+    }
+    let credential = tokens::get(shared, id).await?;
     let endpoints = Endpoints {
         web: row.address,
         api: row.api_address,

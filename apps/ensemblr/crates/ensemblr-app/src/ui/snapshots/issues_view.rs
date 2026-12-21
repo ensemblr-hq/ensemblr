@@ -28,6 +28,7 @@ use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
 
+/// Returns the Issues snapshot scenes; takes no inputs.
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
@@ -56,6 +57,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+/// Returns a Linear account fixture for ordinal `n` and connection `state`.
 fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {

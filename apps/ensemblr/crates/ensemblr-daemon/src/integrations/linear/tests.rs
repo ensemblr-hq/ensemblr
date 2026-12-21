@@ -745,3 +745,46 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
         None
     );
 }
+
+/// Verifies the registry keeps Linear's unnamed and explicit reconnect failure codes distinct.
+#[tokio::test]
+async fn unnamed_linear_lookup_preserves_not_connected() {
+    use super::accounts::{self as linear_accounts, Row};
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+    use crate::integrations::tracker::{ReadDepth, TrackerAccounts as _, TrackerRegistry};
+    use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
+    use ensemblr_protocol::IntegrationsFailure;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let id = LinearAccountId::from_uuid(uuid::Uuid::now_v7());
+    linear_accounts::upsert(
+        shared,
+        &Row {
+            id,
+            organization: LinearOrganizationId::new("org"),
+            organization_name: "Org".into(),
+            url_key: "org".into(),
+            viewer_id: "user".into(),
+            viewer_name: "User".into(),
+            access_expires_at: 0,
+            reconnect: false,
+        },
+    )
+    .unwrap();
+    assert!(linear_accounts::require_reconnect(shared, id));
+    assert_eq!(
+        TrackerRegistry
+            .issue(shared, None, "issue", ReadDepth::Detail)
+            .await
+            .unwrap_err(),
+        Failure::Integrations(IntegrationsFailure::LinearNotConnected)
+    );
+    assert!(matches!(
+        TrackerRegistry
+            .issue(shared, Some(id.into()), "issue", ReadDepth::Detail)
+            .await,
+        Err(Failure::Integrations(
+            IntegrationsFailure::LinearReconnectRequired { .. }
+        ))
+    ));
+}

@@ -23,6 +23,9 @@ pub(crate) struct Issue {
     pub(crate) cycle: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) comments: Vec<IssueComment>,
+    /// Labels that could not be attached after the issue was created.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) failed_labels: Vec<String>,
 }
 
 /// A comment on an issue.

@@ -19,7 +19,7 @@ pub(crate) async fn get(shared: &Arc<Shared>, id: KaneoAccountId) -> Result<Cred
     let secret = shared
         .integrations
         .keyring
-        .get(&super::super::keyring::kaneo_key(id))
+        .get(&super::super::keyring::kaneo_key(id, &row.api_address))
         .await?
         .ok_or(problem::failure(&ensemblr_kaneo::KaneoError::Unauthorized))?;
     let token = Token::new(secret.as_str().ok_or(Failure::Internal)?.to_owned());
