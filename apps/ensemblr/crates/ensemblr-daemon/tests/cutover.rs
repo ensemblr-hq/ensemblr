@@ -27,7 +27,7 @@ use ensemblr_core::{HarnessId, ProjectId};
 use ensemblr_daemon::{Config, Daemon, testing::InProcess};
 use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
-    CutoverScanProblem, Failure, NewWorkspace, Request, Response, SourceRequest,
+    CutoverScanProblem, Failure, Request, Response,
 };
 use support::legacy_root::{ConfigCase, LegacyRoot, git_text};
 use support::manifest::Manifest;
@@ -601,10 +601,10 @@ fn names(folder: &Path) -> BTreeSet<OsString> {
 /// Cuts a Workspace of `project` from its default branch.
 async fn cut(daemon: &InProcess, project: ProjectId) {
     daemon
-        .request(Request::CreateWorkspace(NewWorkspace {
+        .request(Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
             id: None,
             project,
-            source: SourceRequest::DefaultBranch,
+            source: ensemblr_protocol::SourceRequest::DefaultBranch,
             base: None,
             name: None,
             prompt: None,
@@ -1688,10 +1688,10 @@ async fn confirmed_cutover_root_survives_restart() {
         .unwrap()
         .id;
     let workspace = client
-        .create_workspace(NewWorkspace {
+        .create_workspace(ensemblr_protocol::NewWorkspace {
             id: None,
             project,
-            source: SourceRequest::DefaultBranch,
+            source: ensemblr_protocol::SourceRequest::DefaultBranch,
             base: None,
             name: Some("after-cutover".to_owned()),
             prompt: None,

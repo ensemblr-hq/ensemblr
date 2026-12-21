@@ -70,9 +70,11 @@ fn blocked(workspaces: &Path, slug: &str, repository: &Path) -> BTreeSet<String>
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let lower = name.to_ascii_lowercase();
-            let clashes = lower == slug || lower.starts_with(&suffixed);
+            if lower != slug && !lower.starts_with(&suffixed) {
+                return None;
+            }
             let free = name == lower && reusable(&entry, ours.as_deref());
-            (clashes && !free).then_some(name)
+            (!free).then_some(name)
         })
         .collect()
 }
@@ -80,10 +82,11 @@ fn blocked(workspaces: &Path, slug: &str, repository: &Path) -> BTreeSet<String>
 /// Whether the Project whose repository keeps its data at `ours` may use the
 /// folder `entry`.
 ///
-/// Returns `false` for anything that isn't a readable real directory, and for
-/// one with a direct child that is a checkout of another repository.
+/// Returns `false` for anything that isn't a readable real directory, for one
+/// that is itself a repository, and for one with a direct child that is a
+/// checkout of another repository.
 fn reusable(entry: &fs::DirEntry, ours: Option<&Path>) -> bool {
-    if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+    if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || common_dir(&entry.path()).is_some() {
         return false;
     }
     let Ok(children) = fs::read_dir(entry.path()) else {

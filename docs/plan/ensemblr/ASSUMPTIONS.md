@@ -21,7 +21,7 @@ Newest first.
 
 ### 2026-12-21 · A new Project reuses the folder of its name
 
-- **Decision:** chosen without the user: registering a Project reuses `workspaces/<name>/` unless a Project holds it, a Workspace record returns into it, it isn't a readable real directory of exactly that name, or a direct subfolder is a checkout of another repository. A symlinked subfolder isn't followed. A record counts when its worktree's parent is `<name>` and that parent's parent is named `workspaces`.
+- **Decision:** chosen without the user: registering a Project reuses `workspaces/<name>/` unless a Project holds it, a Workspace record returns into it, it isn't a readable real directory of exactly that name, it is itself a repository, or a direct subfolder is a checkout of another repository. A symlinked subfolder isn't followed. A record counts when its worktree's parent is `<name>` and that parent's parent is named `workspaces`.
 - **Why:** every entry of `workspaces/` counted as taken, so removing and re-adding a Project, or the cutover from 0.2, gave `-2`.
 - **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/projects/folder.rs` and its call in `register`.
 - **ADR:** 0258.

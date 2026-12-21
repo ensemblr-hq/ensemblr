@@ -9,6 +9,7 @@ A new Project takes an existing `workspaces/<name>/` as it is, unless:
 - a registered Project already has that folder;
 - a Workspace record, live or archived, has its worktree directly inside it, because a restore puts an archived Workspace back there;
 - it is not a readable real directory of exactly that name. A file, a symlink, an unreadable folder or a variant such as `Artian` counts, and the symlink is not followed. On a case-insensitive file system, a variant's recorded paths would differ from the real ones;
+- the folder is itself a repository, this one's included: a clone, a linked worktree or a bare repository there would get Workspaces cut inside it;
 - one of its direct subfolders is a checkout of another repository.
 
 Nothing in a reused folder is deleted, moved or renamed. A subfolder that isn't a repository, or whose `.git` is broken, doesn't block: cutting a Workspace already skips names that exist. Only entries the new name could clash with (`<name>` and `<name>-…`) are looked at, so adding a Project doesn't open every other Project's worktrees.
@@ -22,3 +23,5 @@ Nothing in a reused folder is deleted, moved or renamed. A subfolder that isn't 
 ## Consequences
 
 Projects already on a `-2` folder stay there. Removing such a Project and adding it again gives it the plain name, and also forgets its archived Workspaces.
+
+A Concierge Task still running with a removed Project's `workspaces/<name>` in its directories can read another repository's Workspaces there once that repository takes the name, until its Harness starts again. ADR 0187 already accepts reading a moved directory until then. Leftovers in a reused folder also become readable to Tasks linked to the new Project.

@@ -10,18 +10,16 @@
 mod support;
 
 use std::fs;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::{Holder, Ownership, ProjectId};
-use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{
     Failure, NewWorkspace, Notice, RefreshSkip, Request, Response, SetupState, SourceRequest,
 };
 use support::{
-    Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, path, setup_done,
+    Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, setup_done,
 };
 
 fn branch(name: &str, duplicate: bool) -> SourceRequest {
@@ -119,7 +117,7 @@ async fn creating_works_offline() {
     let nowhere = fixture.temp.path().join("nowhere.git");
     git(
         &fixture.root,
-        &["remote", "set-url", "origin", path(&nowhere)],
+        &["remote", "set-url", "origin", support::path(&nowhere)],
     );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
@@ -559,7 +557,7 @@ async fn the_first_layer_that_declares_files_to_copy_wins() {
     .unwrap();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
-    let copied = |worktree: &Path| {
+    let copied = |worktree: &std::path::Path| {
         [
             "secret.txt",
             "app.local.yml",
@@ -709,7 +707,7 @@ exit 1
     )
     .unwrap();
     fs::set_permissions(&config.gh, fs::Permissions::from_mode(0o700)).unwrap();
-    let daemon = InProcess::open(config).unwrap();
+    let daemon = ensemblr_daemon::testing::InProcess::open(config).unwrap();
     let destination = fixture.places.repos().join("demo");
     let request = |repository: &str| Request::CloneProject {
         repository: repository.to_owned(),
@@ -830,7 +828,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
     fs::create_dir_all(&nested).unwrap();
     fs::create_dir_all(repos.join("plain")).unwrap();
     fs::write(repos.join("file"), "keep me").unwrap();
-    symlink(repos.join("missing"), repos.join("broken")).unwrap();
+    std::os::unix::fs::symlink(repos.join("missing"), repos.join("broken")).unwrap();
     fs::create_dir_all(repos.join("other")).unwrap();
     git(&repos.join("other"), &["init", "-q"]);
     git(
@@ -845,7 +843,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
     fs::create_dir_all(repos.join("no-origin")).unwrap();
     git(&repos.join("no-origin"), &["init", "-q"]);
 
-    symlink(&fixture.root, repos.join("demo")).unwrap();
+    std::os::unix::fs::symlink(&fixture.root, repos.join("demo")).unwrap();
 
     for (name, parent, repository) in [
         ("other", &repos, "octocat/other"),
@@ -884,7 +882,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
 #[tokio::test]
 async fn a_new_workspace_gets_its_port_from_the_configured_range() {
     let fixture = Fixture::new();
-    let daemon = InProcess::open(ensemblr_daemon::Config {
+    let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {
         ports: 50000..=50019,
         ..fixture.config()
     })
@@ -1000,7 +998,11 @@ async fn an_edit_to_config_json_applies_to_the_next_workspace() {
 /// Cuts a Workspace of `project`, whose checkout is `root`, and names the
 /// folder under `workspaces/` its worktree landed in.
 #[expect(clippy::unwrap_used, reason = "a broken fixture fails here")]
-async fn lands_in(daemon: &InProcess, project: ProjectId, root: &Path) -> String {
+async fn lands_in(
+    daemon: &ensemblr_daemon::testing::InProcess,
+    project: ProjectId,
+    root: &std::path::Path,
+) -> String {
     let (summary, _) = create(daemon, new_workspace(project, SourceRequest::DefaultBranch))
         .await
         .unwrap();
@@ -1010,7 +1012,7 @@ async fn lands_in(daemon: &InProcess, project: ProjectId, root: &Path) -> String
         .split("\n\n")
         .find(|block| block.lines().any(|line| line == held))
         .and_then(|block| block.lines().next()?.strip_prefix("worktree "))
-        .map(Path::new)
+        .map(std::path::Path::new)
         .unwrap();
     let folder = worktree.parent().unwrap().file_name().unwrap();
     folder.to_str().unwrap().to_owned()
@@ -1023,7 +1025,12 @@ fn namesake(fixture: &Fixture) -> PathBuf {
     fs::create_dir_all(root.parent().unwrap()).unwrap();
     git(
         &fixture.seed,
-        &["clone", "--quiet", path(&fixture.origin), path(&root)],
+        &[
+            "clone",
+            "--quiet",
+            support::path(&fixture.origin),
+            support::path(&root),
+        ],
     );
     root
 }
@@ -1083,26 +1090,49 @@ async fn leftovers_that_are_no_worktree_stay_in_the_reused_folder() {
 }
 
 #[tokio::test]
-async fn a_file_or_a_symlink_at_the_name_is_not_reused() {
-    for symlinked in [false, true] {
+async fn a_file_a_symlink_or_a_case_variant_at_the_name_is_not_reused() {
+    for kind in ["file", "symlink", "case variant"] {
         let fixture = Fixture::new();
         let folder = fixture.places.workspaces().join("demo");
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
-        if symlinked {
-            let elsewhere = fixture.root.parent().unwrap().join("elsewhere");
-            fs::create_dir(&elsewhere).unwrap();
-            symlink(elsewhere, &folder).unwrap();
-        } else {
-            fs::write(&folder, "a file\n").unwrap();
+        match kind {
+            "symlink" => {
+                let elsewhere = fixture.root.parent().unwrap().join("elsewhere");
+                fs::create_dir(&elsewhere).unwrap();
+                std::os::unix::fs::symlink(elsewhere, &folder).unwrap();
+            }
+            "file" => fs::write(&folder, "a file\n").unwrap(),
+            _ => fs::create_dir(folder.with_file_name("Demo")).unwrap(),
         }
         let daemon = fixture.open();
         let project = add_project(&daemon, &fixture.root).await;
 
         let landed = lands_in(&daemon, project.id, &fixture.root).await;
 
-        assert_eq!(landed, "demo-2", "symlinked: {symlinked}");
+        assert_eq!(landed, "demo-2", "{kind}");
         daemon.close();
     }
+}
+
+#[tokio::test]
+async fn a_checkout_at_the_name_is_not_reused() {
+    let fixture = Fixture::new();
+    let own = fixture.places.workspaces().join("demo");
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    git(
+        &fixture.seed,
+        &[
+            "clone",
+            "--quiet",
+            support::path(&fixture.origin),
+            support::path(&own),
+        ],
+    );
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &own).await;
+
+    assert_eq!(lands_in(&daemon, project.id, &own).await, "demo-2");
+    daemon.close();
 }
 
 #[tokio::test]
@@ -1126,7 +1156,13 @@ async fn a_folder_holding_another_repositorys_worktree_is_not_reused() {
     let theirs = fixture.places.workspaces().join("demo/theirs");
     git(
         &other,
-        &["worktree", "add", "--quiet", "--detach", path(&theirs)],
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            support::path(&theirs),
+        ],
     );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
