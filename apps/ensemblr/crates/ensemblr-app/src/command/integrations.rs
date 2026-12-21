@@ -19,7 +19,6 @@ actions!(
         ShowLinear,
         /// Puts the keyboard in the Issues view's search box.
         FindIssues,
-        /// Opens Settings on its Integrations pane.
         /// Shows the selected Workspace's repository's Secrets.
         ShowRepoSecrets,
         /// Refreshes the Backlog's Tracker issues from every source.

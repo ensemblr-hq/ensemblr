@@ -52,10 +52,11 @@ fn valid_address(address: &str) -> bool {
 const RENEW_WINDOW_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 /// Returns whether an account in `state`, its session ending at `expires_at`
-/// (none for an API key), offers Reconnect at `now_ms`.
+/// (none for an API key), offers Reconnect at `now_ms`. An instance that is
+/// unreachable or refused doesn't: signing in again mends neither.
 fn offers_reconnect(state: &KaneoAccountState, expires_at: Option<i64>, now_ms: u64) -> bool {
     let soon = now_ms.saturating_add(RENEW_WINDOW_MS);
-    *state != KaneoAccountState::Connected
+    *state == KaneoAccountState::ReconnectRequired
         || expires_at.is_some_and(|end| u64::try_from(end).map_or(true, |end| end <= soon))
 }
 

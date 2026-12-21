@@ -73,7 +73,9 @@ fn trackers_pass_when_either_is_connected_and_can_be_skipped() {
 #[test]
 fn reconnect_is_offered_only_when_it_is_due() {
     use super::{RENEW_WINDOW_MS, offers_reconnect};
-    use ensemblr_client::integrations::KaneoAccountState::{Connected, ReconnectRequired};
+    use ensemblr_client::integrations::KaneoAccountState::{
+        Connected, ReconnectRequired, Unreachable,
+    };
     const NOW: u64 = 1_800_000_000_000;
     let at = |ms: u64| i64::try_from(ms).ok();
     assert!(!offers_reconnect(&Connected, None, NOW));
@@ -85,4 +87,5 @@ fn reconnect_is_offered_only_when_it_is_due() {
     assert!(offers_reconnect(&Connected, at(NOW + RENEW_WINDOW_MS), NOW));
     assert!(offers_reconnect(&Connected, at(NOW - 1), NOW));
     assert!(offers_reconnect(&ReconnectRequired, None, NOW));
+    assert!(!offers_reconnect(&Unreachable, None, NOW));
 }
