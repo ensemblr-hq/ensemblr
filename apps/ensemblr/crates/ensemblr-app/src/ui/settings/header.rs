@@ -1,10 +1,11 @@
 //! Settings names the Environment it edits (phase 19 §7.1): beside a pane's
 //! title, a picker named for that Environment's Machine, and Copy settings
-//! to… beside it. A user with only this computer sees neither.
+//! to… beside it. A user with only this computer sees neither. A Repository
+//! pane has the picker alone, when several computers hold its repository.
 
 use std::rc::Rc;
 
-use ensemblr_core::EnvironmentId;
+use ensemblr_core::{EnvironmentId, ProjectId};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
@@ -14,7 +15,10 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{IconName, h_flex};
 
+use super::nav;
 use crate::command::environments::CopySettings;
+use crate::model::project;
+use crate::model::settings::Route;
 use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
 use crate::strings::environments as words;
@@ -100,6 +104,63 @@ pub(super) fn switcher(
                     .child(picker),
             )
             .child(copy)
+            .into_any_element(),
+    )
+}
+
+/// Which computer's copy of `project` the Repository pane of `route` shows,
+/// as a picker for the right of its title. Picking another computer opens
+/// the pane on that computer's clone.
+///
+/// Returns `None` when fewer than two connected Environments of `app`, read
+/// through `cx`, hold a clone, unless another computer's copy of the repository
+/// `route` picked stands in as `project`: then the picker stays to name the
+/// computer edits go to. A pane that fell back to an unrelated repository has
+/// no such picker.
+pub(super) fn copies(
+    app: &Entity<AppState>,
+    route: Route,
+    project: ProjectId,
+    cx: &App,
+) -> Option<AnyElement> {
+    let state = app.read(cx);
+    let held = project::merge(state.project_stores())
+        .into_iter()
+        .find(|held| held.holds(project))?;
+    let choices: Vec<Choice> = state
+        .environment_choices()
+        .into_iter()
+        .filter(|choice| held.clone_in(choice.id).is_some())
+        .collect();
+    let stands_in = route
+        .project
+        .is_some_and(|picked| picked != project && state.connected_copy(picked) == Some(project));
+    if choices.len() < 2 && !stands_in {
+        return None;
+    }
+    let env = state.project_key(project).env;
+    let shown = choices.iter().find(|choice| choice.id == env)?.clone();
+    let app = app.clone();
+    Some(
+        div()
+            .flex_none()
+            .child(crate::ui::environments::picker::picker(
+                "settings-repository-environment",
+                words::SWITCH_TIP.get(),
+                choices,
+                &shown,
+                Anchor::TopRight,
+                move |entry: &Choice, cx: &mut App| {
+                    let clone = held.clone_in(entry.id).filter(|_| entry.id != env);
+                    if let Some(clone) = clone {
+                        let route = Route {
+                            pane: route.pane,
+                            project: Some(clone.id),
+                        };
+                        nav::show(&app, route, cx);
+                    }
+                },
+            ))
             .into_any_element(),
     )
 }

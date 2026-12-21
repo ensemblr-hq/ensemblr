@@ -205,7 +205,7 @@ fn scripts_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
 
 /// The Main window on Settings at `pane` for the concierge Project, its
 /// pane's state fed `view` and `merge`.
-fn framed(
+pub(super) fn framed(
     pane: Pane,
     app: AppState,
     view: RepoSettingsView,

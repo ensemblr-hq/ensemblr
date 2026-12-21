@@ -621,9 +621,10 @@ pub(crate) mod diagnostics {
     /// The wizard never finished.
     pub(crate) const NOT_FINISHED: Msg = msg("settings-rows-diagnostics-not-finished");
 
-    /// The wizard finished at `at`, as `config.json` writes it.
+    /// The wizard finished at `at`, as `config.json` writes it, worded with
+    /// the local day in the system's date format.
     pub(crate) fn finished(at: &str) -> String {
-        let day = at.split('T').next().unwrap_or(at);
+        let day = ensemblr_ui::clock::day_of(at);
         tr_with("settings-rows-diagnostics-finished", &[("day", day.into())])
     }
 
@@ -785,6 +786,17 @@ mod tests {
     fn an_empty_model_list_with_no_filter_says_none_is_offered() {
         assert_eq!(models::no_match("  "), "No Harness offers a model yet.");
         assert_eq!(models::no_match(" opus "), "No model matches “opus”.");
+    }
+
+    #[test]
+    fn the_wizards_day_is_the_systems() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 9, 27).expect("a day");
+        let noon = day
+            .and_hms_opt(12, 0, 0)
+            .and_then(|noon| noon.and_local_timezone(chrono::Local).single())
+            .expect("a local noon");
+        let line = super::diagnostics::finished(&noon.to_rfc3339());
+        assert!(line.contains(&ensemblr_ui::clock::date(day)), "{line}");
     }
 
     #[test]

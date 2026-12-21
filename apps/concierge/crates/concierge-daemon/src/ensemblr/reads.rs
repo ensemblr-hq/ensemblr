@@ -82,13 +82,14 @@ mod tests {
     use ensemblr_bridge::ops::EnsemblrProject;
 
     use super::{directories, readable};
-
+    /// Returns an Ensemblr Project fixture for the supplied identifiers.
     fn linked(
         name: &str,
         checkout: Option<PathBuf>,
         workspaces: Option<PathBuf>,
     ) -> EnsemblrProject {
         EnsemblrProject {
+            origin: None,
             project_id: name.to_owned(),
             name: name.to_owned(),
             checkout,

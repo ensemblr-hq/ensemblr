@@ -25,6 +25,7 @@ use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
+use crate::model::project;
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
@@ -181,6 +182,24 @@ impl IssuePicker {
             .into_any_element()
     }
 
+    /// The row of `rows` for the repository the picker shows, found in `app`.
+    ///
+    /// Returns `None` when no row's repository holds the picker's Project.
+    /// A row stands for its repository's first clone, so the match is by
+    /// repository: the picker's own clone may be another one, and which one
+    /// is first changes as Environments connect.
+    fn chosen<'a>(
+        &self,
+        rows: &'a [(ProjectId, SharedString)],
+        app: &AppState,
+    ) -> Option<&'a (ProjectId, SharedString)> {
+        let selected = self.project?;
+        let held = project::merge(app.project_stores())
+            .into_iter()
+            .find(|held| held.holds(selected))?;
+        rows.iter().find(|(id, _)| held.holds(*id))
+    }
+
     /// Builds the repository menu for `projects` with `label` on its button.
     /// The checked item is `current` and `cx` routes selection to the picker.
     fn project_button(
@@ -290,16 +309,10 @@ impl Render for IssuePicker {
     /// Renders the picker, its current filters, and visible rows using `cx`.
     /// The dialog owns the supplied window.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let projects: Vec<(ProjectId, SharedString)> = self
-            .app
-            .read(cx)
-            .store()
-            .projects()
-            .map(|project| (project.id, project.name.as_str().to_owned().into()))
-            .collect();
-        let project_name = self
-            .project
-            .and_then(|selected| projects.iter().find(|(id, _)| *id == selected))
+        let projects = super::repositories(self.app.read(cx), None);
+        let chosen = self.chosen(&projects, self.app.read(cx)).cloned();
+        let project_name = chosen
+            .as_ref()
             .map_or_else(|| words::PICKER_NO_PROJECT.into(), |(_, name)| name.clone());
         let assignees = trackers::assignees(self.app.read(cx).trackers.backlog.issues());
         let assignee_name: SharedString = match &self.assignee {
@@ -322,7 +335,8 @@ impl Render for IssuePicker {
         };
         let can_create = trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
         let list = self.issue_list(rows, empty.get(), cx);
-        let project_button = Self::project_button(projects, project_name, self.project, cx);
+        let project_button =
+            Self::project_button(projects, project_name, chosen.map(|(id, _)| id), cx);
         let assignee_button =
             Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
         v_flex()
@@ -572,5 +586,52 @@ mod tests {
             "Sam Rivera · Acme · Helix"
         );
         assert_eq!(super::detail_line(&issue, false), "Sam Rivera · Helix");
+    }
+
+    /// A picker opened on 101 while Project 1's computer is away keeps its
+    /// name and its check once that computer connects.
+    #[gpui::test]
+    fn a_picker_keeps_its_repository_when_an_earlier_clone_connects(cx: &mut TestAppContext) {
+        use ensemblr_client::WorkspacesEvent;
+        use gpui::AppContext as _;
+
+        use crate::state::app::{AppState, Feed};
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let app = cx.new(|_| AppState::two_environments());
+        app.update(cx, |app, _| {
+            app.fold(Feed::Event(WorkspacesEvent::Disconnected));
+        });
+        let (picker, cx) =
+            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+        assert_eq!(
+            picker.read_with(cx, |picker, _| picker.project),
+            Some(project_id(101))
+        );
+
+        let mut mine = project(1, "r");
+        mine.origin = Some("github.com/o/r".to_owned());
+        app.update(cx, |app, _| {
+            app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![mine],
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }));
+        });
+
+        picker.read_with(cx, |picker, cx| {
+            let app = picker.app.read(cx);
+            let rows = super::super::repositories(app, None);
+            let chosen = picker.chosen(&rows, app).map(|(id, _)| *id);
+            assert_eq!(
+                chosen,
+                Some(project_id(1)),
+                "the row of the shown repository"
+            );
+        });
     }
 }

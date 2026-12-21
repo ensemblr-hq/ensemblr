@@ -25,6 +25,7 @@ pub(crate) mod machines;
 pub(crate) mod prompt_file;
 pub(crate) mod simple_schedule;
 pub(crate) mod tabs;
+pub(crate) mod words;
 
 use form::Field;
 
@@ -150,7 +151,10 @@ impl fmt::Display for DraftError {
         match self {
             Self::BlankName => f.write_str(tr("automations-error-blank-name")),
             Self::BlankPrompt => f.write_str(tr("automations-error-blank-prompt")),
-            Self::BlankSchedule => f.write_str(tr("automations-error-blank-schedule")),
+            Self::BlankSchedule => f.write_str(&tr_with(
+                "automations-error-blank-schedule",
+                &[("time", words::nine().into())],
+            )),
             Self::BadSchedule(why) => f.write_str(&tr_with(
                 "automations-error-bad-schedule",
                 &[("why", why.to_string().into())],

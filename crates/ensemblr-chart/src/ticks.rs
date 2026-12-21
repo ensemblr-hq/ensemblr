@@ -1,6 +1,6 @@
 //! Nice axis ticks: round steps that cover the data, and their labels.
 
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDate, NaiveDateTime};
 
 use crate::spec::{ChartSpec, FieldType, Mark};
 
@@ -10,6 +10,20 @@ const TARGET_TICKS: usize = 5;
 /// The most ticks an axis ever gets, whatever the data.
 const MAX_TICKS: usize = 50;
 
+/// The moment a label names, to the precision it shows, in the chart's UTC.
+/// A renderer writes it the way the system writes dates and times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// A day.
+    Day(NaiveDate),
+    /// A day and the time within it.
+    DayAndTime(NaiveDateTime),
+    /// A time of day, to the minute.
+    Time(NaiveDateTime),
+    /// A time of day, to the second.
+    Seconds(NaiveDateTime),
+}
+
 /// One tick of an axis, before it is placed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AxisTick {
@@ -17,6 +31,10 @@ pub struct AxisTick {
     pub value: f64,
     /// Its label.
     pub label: String,
+    /// The moment it names, for a time axis whose step a system has a form
+    /// for. `None` for a number, for steps under a second and for whole
+    /// years: the label stands.
+    pub moment: Option<Moment>,
 }
 
 /// A continuous axis: the domain it covers, from its first tick to its
@@ -93,6 +111,7 @@ fn number_axis(min: f64, max: f64) -> Axis {
         .map(|&value| AxisTick {
             value,
             label: tick_label(value, step),
+            moment: None,
         })
         .collect();
     let (min, max) = ends(&values);
@@ -268,6 +287,7 @@ fn time_axis(min: f64, max: f64) -> Axis {
         ticks.push(AxisTick {
             value,
             label: time_label(value, format),
+            moment: moment_of(value, step),
         });
         if value >= max {
             break;
@@ -282,7 +302,9 @@ fn time_axis(min: f64, max: f64) -> Axis {
     }
 }
 
-fn time_label(millis: f64, format: &str) -> String {
+/// The time `millis` since the Unix epoch names, in UTC, or `None` when
+/// chrono can't place it.
+fn instant(millis: f64) -> Option<DateTime<chrono::Utc>> {
     let millis = if millis.is_finite() {
         millis.round()
     } else {
@@ -291,8 +313,32 @@ fn time_label(millis: f64, format: &str) -> String {
     // Any time chrono can show is well inside i64's range.
     let whole = format!("{millis:.0}").parse::<i64>().unwrap_or(0);
     DateTime::from_timestamp_millis(whole)
+}
+
+/// The label of the tick at `millis`, written with `format`.
+fn time_label(millis: f64, format: &str) -> String {
+    instant(millis)
         .map(|time| time.format(format).to_string())
         .unwrap_or_default()
+}
+
+/// What the tick at `millis` of a time axis with this `step`, in
+/// milliseconds, names: a second, a minute, a day and time, or a day. A
+/// month step is a day on purpose: it is 30 days wide and drifts off the
+/// first of the month, so the day is what the tick stands on.
+fn moment_of(millis: f64, step: f64) -> Option<Moment> {
+    let at = instant(millis)?.naive_utc();
+    if step < 1_000.0 || step >= 31_536_000_000.0 {
+        None
+    } else if step < 60_000.0 {
+        Some(Moment::Seconds(at))
+    } else if step < 10_800_000.0 {
+        Some(Moment::Time(at))
+    } else if step < DAY {
+        Some(Moment::DayAndTime(at))
+    } else {
+        Some(Moment::Day(at.date()))
+    }
 }
 
 /// `n` as a float, saturating at `u32::MAX`, exact below it.
@@ -307,7 +353,9 @@ fn whole(value: f64) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimals, format_number, nice_ticks, tick_label};
+    use chrono::NaiveDate;
+
+    use super::{Moment, decimals, format_number, nice_ticks, tick_label};
     use crate::parse;
 
     #[test]
@@ -391,6 +439,27 @@ mod tests {
         let axis = spec.x_axis().unwrap();
         let labels: Vec<&str> = axis.ticks.iter().map(|tick| tick.label.as_str()).collect();
         assert_eq!(labels, ["Mar 1", "Mar 3", "Mar 5", "Mar 7", "Mar 9"]);
+    }
+
+    #[test]
+    fn a_time_axis_names_its_moments() {
+        let axis = |first: &str, last: &str| {
+            parse(&format!(
+                r#"{{"mark":"line","data":{{"values":[{{"d":"{first}","v":1}},{{"d":"{last}","v":2}}]}},
+                "encoding":{{"x":{{"field":"d","type":"temporal"}},"y":{{"field":"v","type":"quantitative"}}}}}}"#
+            ))
+            .unwrap()
+            .x_axis()
+            .unwrap()
+        };
+        let days = axis("2026-03-01", "2026-03-09");
+        let day = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        assert_eq!(days.ticks[0].moment, Some(Moment::Day(day)));
+        let seconds = axis("2026-03-01T12:00:00Z", "2026-03-01T12:00:05Z");
+        let noon = day.and_hms_opt(12, 0, 0).unwrap();
+        assert_eq!(seconds.ticks[0].moment, Some(Moment::Seconds(noon)));
+        let years = axis("2020-01-01", "2030-01-01");
+        assert!(years.ticks.iter().all(|tick| tick.moment.is_none()));
     }
 
     #[test]

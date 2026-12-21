@@ -13,7 +13,7 @@ use gpui::{App, AppContext as _, Entity, Global};
 
 mod dates;
 
-pub use dates::date;
+pub use dates::{date, date_time, day_of, time, time_with_seconds};
 
 /// How often the views that read the time are drawn again.
 pub const TICK: Duration = Duration::from_secs(10);
@@ -55,8 +55,8 @@ pub fn now_ms(cx: &App) -> u64 {
 }
 
 /// The local time of day of `ms`, in milliseconds since the Unix epoch, as
-/// "14:05": what a view says about a moment later today. An instant chrono
-/// can't place reads "--:--".
+/// the system writes a time: what a view says about a moment later today.
+/// An instant chrono can't place reads "--:--".
 #[must_use]
 pub fn time_of_day(ms: u64) -> String {
     i64::try_from(ms)
@@ -64,7 +64,7 @@ pub fn time_of_day(ms: u64) -> String {
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map_or_else(
             || "--:--".to_owned(),
-            |at| at.with_timezone(&chrono::Local).format("%H:%M").to_string(),
+            |at| time(at.with_timezone(&chrono::Local).naive_local()),
         )
 }
 

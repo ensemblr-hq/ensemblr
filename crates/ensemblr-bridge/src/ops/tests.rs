@@ -12,9 +12,10 @@ use super::{
 };
 
 const PROJECT: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71";
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn project(id: &str, name: &str) -> EnsemblrProject {
     EnsemblrProject {
+        origin: None,
         project_id: id.to_owned(),
         name: name.to_owned(),
         checkout: None,
@@ -64,11 +65,13 @@ fn mint_carries_the_task_its_title_and_its_projects_and_answers_a_token() {
     assert!(older.is_ok_and(|minted| minted.projects.is_empty()));
 }
 
+/// Verifies a minted project names its checkout and its workspaces directory.
 #[test]
 fn a_minted_project_names_its_checkout_and_its_workspaces_directory() {
     let minted = Minted {
         token: TOKEN.to_owned(),
         projects: vec![EnsemblrProject {
+            origin: None,
             checkout: Some("/home/u/Ensemblr/repos/api".into()),
             workspaces: Some("/home/u/Ensemblr/workspaces/api".into()),
             ..project(PROJECT, "api")
@@ -331,4 +334,25 @@ fn an_answer_is_its_result_or_its_refusal() {
     assert_eq!(answer::<Released>(b"<html>"), Err(AnswerError::Malformed));
     let wrong = br#"{"ok": true, "result": {"token": 1}}"#;
     assert_eq!(answer::<Released>(wrong), Err(AnswerError::Malformed));
+}
+
+/// Origins survive the Bridge wire, and older answers remain readable.
+#[test]
+fn a_project_origin_is_optional_and_round_trips() {
+    let older = json!({"projectId": "a", "name": "Website"});
+    let read: EnsemblrProject = serde_json::from_value(older.clone()).unwrap();
+    assert_eq!(read.origin, None);
+    let with_origin = EnsemblrProject {
+        origin: Some("github.com/owner/repo".to_owned()),
+        ..read
+    };
+    assert_eq!(
+        serde_json::from_value::<EnsemblrProject>(serde_json::to_value(&with_origin).unwrap())
+            .unwrap(),
+        with_origin
+    );
+    assert_eq!(
+        serde_json::to_value(project("a", "Website")).unwrap(),
+        older
+    );
 }

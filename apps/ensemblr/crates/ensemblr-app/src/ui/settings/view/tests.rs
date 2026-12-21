@@ -5,14 +5,17 @@ use ensemblr_ui::theme::{self, Look};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, WindowControls};
 
+use ensemblr_client::WorkspacesEvent;
 use ensemblr_core::EnvironmentId;
 
 use crate::model::environment::Reach;
 use crate::model::onboarding::testing::snapshot;
 use crate::model::settings::{Pane, Route};
+use crate::model::workspaces::testing::project_id;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
-use crate::state::environments::EnvironmentConn;
+use crate::state::app::Feed;
+use crate::state::environments::{EnvironmentConn, Slot};
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
@@ -196,6 +199,91 @@ fn the_picker_sits_beside_the_title_of_a_pane_with_an_environments_settings(
             "{pane:?} is this app's"
         );
     }
+}
+
+/// [`settings_over`] two Environments that share a repository, on the
+/// Scripts pane of this computer's Project `project`.
+fn on_repository(
+    project: u128,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, &mut VisualTestContext) {
+    let (app, cx) = settings_over(AppState::two_environments(), cx);
+    let route = Route {
+        pane: Pane::RepoScripts,
+        project: Some(project_id(project)),
+    };
+    app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+    cx.run_until_parked();
+    (app, cx)
+}
+
+#[gpui::test]
+fn a_repository_pane_names_the_computer_only_when_several_have_it(cx: &mut TestAppContext) {
+    let (app, cx) = on_repository(1, cx);
+    assert!(
+        cx.debug_bounds("settings-repository-environment").is_some(),
+        "both computers hold it"
+    );
+
+    let route = Route {
+        pane: Pane::RepoScripts,
+        project: Some(project_id(102)),
+    };
+    app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("settings-repository-environment").is_none());
+
+    app.update(cx, |app, cx| {
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("settings-repository-environment").is_none(),
+        "the pane fell back to another repository, which no computer picker names"
+    );
+}
+
+#[gpui::test]
+fn the_computer_picker_names_the_standing_in_computer_when_the_picked_one_drops_out(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = on_repository(101, cx);
+    assert!(cx.debug_bounds("settings-repository-environment").is_some());
+
+    app.update(cx, |app, cx| {
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("settings-repository-environment").is_some(),
+        "the one computer left is named, as the picked one isn't"
+    );
+}
+
+#[gpui::test]
+fn picking_a_computer_shows_its_copy(cx: &mut TestAppContext) {
+    let (app, cx) = on_repository(1, cx);
+    let button = cx
+        .debug_bounds("settings-repository-environment")
+        .expect("the computer picker shows");
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
+
+    assert_eq!(
+        app.read_with(cx, |app, _| app.view()),
+        View::Settings(Route {
+            pane: Pane::RepoScripts,
+            project: Some(project_id(101)),
+        })
+    );
 }
 
 #[gpui::test]

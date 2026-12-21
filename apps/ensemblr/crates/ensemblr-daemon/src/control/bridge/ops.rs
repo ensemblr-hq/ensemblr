@@ -64,12 +64,12 @@ pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
 
 /// Every Project Ensemblr has, by name.
 fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
-    let mut projects: Vec<EnsemblrProject> = shared
-        .state
-        .records()
-        .projects
-        .values()
+    let entries: Vec<_> = shared.state.records().projects.values().cloned().collect();
+    let mut projects: Vec<EnsemblrProject> = entries
+        .iter()
         .map(|entry| EnsemblrProject {
+            origin: crate::projects::origin_key_of(&entry.place.path)
+                .filter(|origin| !origin.contains(['?', '#'])),
             project_id: entry.project.id.to_string(),
             name: entry.project.name.as_str().to_owned(),
             checkout: None,
@@ -88,23 +88,30 @@ fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
 /// Task may read (ADR 0187).
 fn kept(shared: &Shared, asked: &[String]) -> Vec<(ProjectId, EnsemblrProject)> {
     let workspaces = crate::root::places(shared).workspaces();
-    let records = shared.state.records();
+    let entries: Vec<_> = {
+        let records = shared.state.records();
+        asked
+            .iter()
+            .filter_map(|id| id.parse::<ProjectId>().ok())
+            .filter_map(|id| records.projects.get(&id).cloned().map(|entry| (id, entry)))
+            .collect()
+    };
     let mut seen = HashSet::new();
-    asked
-        .iter()
-        .filter_map(|id| id.parse::<ProjectId>().ok())
-        .filter(|id| seen.insert(*id))
-        .filter_map(|id| {
-            let entry = records.projects.get(&id)?;
-            Some((
+    entries
+        .into_iter()
+        .filter(|(id, _)| seen.insert(*id))
+        .map(|(id, entry)| {
+            (
                 id,
                 EnsemblrProject {
+                    origin: crate::projects::origin_key_of(&entry.place.path)
+                        .filter(|origin| !origin.contains(['?', '#'])),
                     project_id: id.to_string(),
                     name: entry.project.name.as_str().to_owned(),
                     checkout: Some(entry.place.path.clone()),
                     workspaces: Some(workspaces.join(&entry.place.slug)),
                 },
-            ))
+            )
         })
         .collect()
 }

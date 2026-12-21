@@ -23,15 +23,12 @@ use gpui_component::{
 use super::{AutomationView, copy_button, field, field_error};
 use crate::model::automations::form::{Field, schedule_line};
 use crate::model::automations::simple_schedule::SimpleSchedule;
+use crate::model::automations::words;
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::parts::{RING_ROOM, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
-use crate::words::{msg, tr};
-use ensemblr_lang::Msg;
-
-/// How the cron field reads.
-const CRON_HINT: Msg = msg("automations-trigger-cron-hint");
+use crate::words::{msg, tr, tr_with};
 
 /// What the secret is drawn as. It is copied, not read off the screen.
 const SECRET_MASK: &str = "••••••••••••••••";
@@ -167,7 +164,7 @@ impl AutomationView {
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
-        let cron = v_flex().gap_1().child(note(CRON_HINT.get(), cx)).child(
+        let cron = v_flex().gap_1().child(note(cron_hint(), cx)).child(
             Input::new(&self.schedule)
                 .font_family(mono)
                 .disabled(!editable)
@@ -354,12 +351,21 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
 }
 
 /// A sentence about the Trigger, with the kind's icon.
-fn note(text: &'static str, cx: &gpui::App) -> AnyElement {
+fn note(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> AnyElement {
     h_flex()
         .gap_2()
         .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::Info).small().flex_none())
-        .child(div().flex_1().min_w_0().child(text))
+        .child(div().flex_1().min_w_0().child(text.into()))
         .into_any_element()
+}
+
+/// Returns how the cron field reads, with nine o'clock as the system
+/// writes it.
+fn cron_hint() -> String {
+    tr_with(
+        "automations-trigger-cron-hint",
+        &[("time", words::nine().into())],
+    )
 }

@@ -30,7 +30,7 @@ pub use layout::{Marker, Plot, Position, Rect, SeriesPlot, Shape, Tick, plot};
 pub use spec::{ChartSpec, Datum, Encoding, FieldType, MAX_POINTS, Mark, XValue, parse};
 pub use svg::{Palette, to_svg};
 pub use table::{Table, to_tsv};
-pub use ticks::{Axis, AxisTick, format_number, nice_ticks};
+pub use ticks::{Axis, AxisTick, Moment, format_number, nice_ticks};
 
 /// The language of a fenced block that holds a chart.
 pub const LANGUAGE: &str = "chart";

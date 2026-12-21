@@ -5,9 +5,10 @@ mod repository;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
-use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, Window};
+use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, SharedString, Window};
 
 use crate::command::integrations::IntegrationsCommand;
+use crate::model::project;
 use crate::state::app::AppState;
 
 /// Refreshes the Backlog, opens the Issues tab, or acts on the selected Tracker issue.
@@ -49,27 +50,56 @@ pub(crate) fn confirms(event: &ClickEvent) -> bool {
         || matches!(event, ClickEvent::Keyboard(key) if key.button == KeyboardButton::Enter)
 }
 
+/// Each repository of `app` once, with its name: as its first clone among
+/// `takes`, or its first clone when any will do. A repository with no clone
+/// in `takes` is left out.
+fn repositories(app: &AppState, takes: Option<&[ProjectId]>) -> Vec<(ProjectId, SharedString)> {
+    project::merge(app.project_stores())
+        .into_iter()
+        .filter_map(|held| {
+            let id = held
+                .clones
+                .iter()
+                .map(|clone| clone.id)
+                .find(|id| takes.is_none_or(|takes| takes.contains(id)))?;
+            Some((id, held.name.to_string().into()))
+        })
+        .collect()
+}
+
 /// Finds the preferred repository in `app` for `selected`, or any Project
-/// when opening the picker without a preselected issue.
+/// when opening the picker without a preselected issue. The Board's facet
+/// and the selected Workspace count for their repository, whichever clone
+/// they name.
+///
+/// Returns `None` when the selected issue is gone or nothing takes it.
 fn default_repository(app: &AppState, selected: Option<&TrackerKey>) -> Option<ProjectId> {
     let backlog = &app.trackers.backlog;
     let issue = match selected {
         Some(key) => Some(backlog.issue(key)?),
         None => None,
     };
-    let eligible: Vec<_> = app
-        .store()
-        .projects()
-        .map(|project| project.id)
-        .filter(|id| issue.is_none_or(|issue| issue.takers.contains(id)))
+    let takers = issue.map(|issue| issue.takers.as_slice());
+    let eligible: Vec<_> = repositories(app, takers)
+        .into_iter()
+        .map(|(id, _)| id)
         .collect();
+    let merged = project::merge(app.project_stores());
+    let here = |project| {
+        let held = merged.iter().find(|held| held.holds(project))?;
+        eligible.iter().copied().find(|id| held.holds(*id))
+    };
     let on_board = app.view() == crate::model::View::Board;
     let facet = on_board.then_some(backlog.board_project).flatten();
     let workspace = app
         .selected()
         .and_then(|id| app.store().workspace(id))
         .map(|workspace| workspace.project);
-    crate::model::trackers::preferred_repository(&eligible, facet, workspace)
+    crate::model::trackers::preferred_repository(
+        &eligible,
+        facet.and_then(here),
+        workspace.and_then(here),
+    )
 }
 
 /// Opens New Workspace on Issues. `selected` preselects a card or drag;
@@ -83,7 +113,7 @@ pub(crate) fn choose(
     let several = selected
         .as_ref()
         .and_then(|key| app.read(cx).trackers.backlog.issue(key))
-        .is_some_and(|issue| issue.takers.len() > 1);
+        .is_some_and(|issue| repositories(app.read(cx), Some(&issue.takers)).len() > 1);
     match selected {
         Some(issue) if several => {
             repository::show(app, repository::Target::Backlog(issue), window, cx);
@@ -183,4 +213,51 @@ pub(crate) fn choose_issue(
         window,
         cx,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::WorkspacesEvent;
+
+    use super::*;
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
+    use crate::state::app::Feed;
+
+    /// [`AppState::two_environments`] with another repository listed first on
+    /// this computer, so the plain fallback isn't the shared one.
+    fn with_another_first() -> AppState {
+        let mut app = AppState::two_environments();
+        let mut mine = project(1, "r");
+        mine.origin = Some("github.com/o/r".to_owned());
+        app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![project(2, "another"), mine],
+            workspaces: vec![workspace(1, 1, "mine")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        app
+    }
+
+    #[test]
+    fn repositories_lists_each_once_as_a_clone_that_takes_the_issue() {
+        let app = AppState::two_environments();
+        let ids = |takes| -> Vec<ProjectId> {
+            repositories(&app, takes)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        assert_eq!(ids(None), [project_id(1), project_id(102)]);
+        assert_eq!(ids(Some(&[project_id(101)])), [project_id(101)]);
+    }
+
+    #[gpui::test]
+    fn a_workspace_elsewhere_prefers_its_repository_here(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        let app = cx.new(|_| with_another_first());
+        app.update(cx, |app, cx| {
+            app.select(workspace_id(101), cx);
+            assert_eq!(default_repository(app, None), Some(project_id(1)));
+        });
+    }
 }

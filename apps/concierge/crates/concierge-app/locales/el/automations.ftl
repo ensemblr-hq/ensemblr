@@ -124,7 +124,7 @@ automations-error-blank-name = Δώστε ένα όνομα στον αυτομ�
 # The error under an empty prompt.
 automations-error-blank-prompt = Γράψτε τι πρέπει να κάνει ο πράκτορας σε κάθε εκτέλεση.
 # The error under an empty schedule.
-automations-error-blank-schedule = Εισαγάγετε ένα πρόγραμμα, όπως 0 9 * * MON για Δευτέρες στις 09:00.
+automations-error-blank-schedule = Εισαγάγετε ένα πρόγραμμα, όπως 0 9 * * MON για Δευτέρες στις { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Το Concierge δεν μπορεί να διαβάσει αυτό το πρόγραμμα: { $why }.
 # The error under a Watched Folder Trigger with no Folder.
@@ -205,7 +205,7 @@ automations-trigger-line = Πότε εκτελείται αυτός ο αυτο�
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = Μια εκτέλεση ξεκινά όταν συνδέεστε και όταν αυτός ο υπολογιστής ξυπνά από την αναστολή λειτουργίας.
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = Λεπτό, ώρα, ημέρα του μήνα, μήνας και ημέρα της εβδομάδας. Το `0 9 * * 1-5` είναι κάθε εργάσιμη στις 09:00.
+automations-trigger-cron-hint = Λεπτό, ώρα, ημέρα του μήνα, μήνας και ημέρα της εβδομάδας. Το `0 9 * * 1-5` είναι κάθε εργάσιμη στις { $time }.
 # The label of the schedule field.
 automations-field-schedule-label = Πρόγραμμα
 # The button that shows or hides the cron field.
@@ -348,3 +348,52 @@ automations-history-runs-failed = Δεν ήταν δυνατή η ανάγνωσ
 automations-history-try-again = Επανάληψη
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Οι εκτελέσεις εμφανίζονται εδώ μόλις αποθηκευτεί ο αυτοματισμός.
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] Κάθε λεπτό
+   *[other] Κάθε { $step } λεπτά
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] Κάθε ώρα
+   *[other] Κάθε { $step } ώρες
+} { $minute ->
+    [0] ακριβώς
+   *[other] στο λεπτό { $past }
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = Κάθε μέρα στις { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = Κάθε εργάσιμη ημέρα στις { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = Κάθε { $days } στις { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = Κάθε μήνα, ημέρα { $day }, στις { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = Κάθε χρόνο, { $day } { $month ->
+    [1] Ιανουαρίου
+    [2] Φεβρουαρίου
+    [3] Μαρτίου
+    [4] Απριλίου
+    [5] Μαΐου
+    [6] Ιουνίου
+    [7] Ιουλίου
+    [8] Αυγούστου
+    [9] Σεπτεμβρίου
+    [10] Οκτωβρίου
+    [11] Νοεμβρίου
+   *[12] Δεκεμβρίου
+}, στις { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = Προσαρμοσμένο πρόγραμμα: { $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] Δευτέρα
+    [2] Τρίτη
+    [3] Τετάρτη
+    [4] Πέμπτη
+    [5] Παρασκευή
+    [6] Σάββατο
+   *[0] Κυριακή
+}

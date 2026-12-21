@@ -5,7 +5,9 @@
 
 use chrono::{DateTime, Datelike as _, Duration, TimeZone, Utc};
 use concierge_core::{ApprovalMode, Schedule};
+use ensemblr_ui::clock;
 
+use super::words::{joined, schedule_words, weekday};
 use super::{AutomationDraft, DraftError, relative};
 use crate::model::defaults::APPROVAL_MODES;
 use crate::words::{msg, tr, tr_with};
@@ -90,17 +92,10 @@ pub(crate) fn refusal(problems: &[DraftError]) -> Option<String> {
         .iter()
         .map(|problem| problem.field().label().to_owned())
         .collect();
-    let named = match fields.as_slice() {
-        [] => return None,
-        [one] => one.clone(),
-        [rest @ .., last] => tr_with(
-            "automations-join-and",
-            &[
-                ("rest", rest.join(tr("automations-join-comma")).into()),
-                ("last", last.as_str().into()),
-            ],
-        ),
-    };
+    if fields.is_empty() {
+        return None;
+    }
+    let named = joined(&fields);
     Some(tr_with("automations-refusal", &[("fields", named.into())]))
 }
 
@@ -150,7 +145,7 @@ pub(crate) fn schedule_line<Tz: TimeZone>(
         (false, _) => TURNED_OFF.to_string(),
     };
     Some(ScheduleLine {
-        words: schedule.describe(),
+        words: schedule_words(&schedule),
         next,
         upcoming: upcoming.is_some(),
     })
@@ -169,44 +164,40 @@ fn next_run<Tz: TimeZone>(next: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz) ->
 }
 
 /// `at` as a person says it on the day `now` is: "today at 09:00",
-/// "tomorrow at 09:00", "Monday at 09:00" within the week, then the date,
-/// with the year when it isn't this one.
+/// "tomorrow at 09:00", "Monday at 09:00" within the week, then the
+/// system's date.
 fn when<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz) -> String {
     let at = at.with_timezone(zone).naive_local();
     let today = now.with_timezone(zone).naive_local().date();
-    let time = at.format("%H:%M");
+    let time = clock::time(at);
     let day = at.date();
     if day == today {
-        tr_with(
-            "automations-when-today",
-            &[("time", time.to_string().into())],
-        )
+        tr_with("automations-when-today", &[("time", time.into())])
     } else if Some(day) == today.checked_add_signed(Duration::days(1)) {
-        tr_with(
-            "automations-when-tomorrow",
-            &[("time", time.to_string().into())],
-        )
+        tr_with("automations-when-tomorrow", &[("time", time.into())])
     } else if day > today && day - today < Duration::days(7) {
-        day_at(at.format("%A").to_string(), &time)
-    } else if day.year() == today.year() {
-        day_at(at.format("%A %-d %B").to_string(), &time)
+        day_at(
+            weekday(u8::try_from(day.weekday().num_days_from_sunday()).unwrap_or_default()),
+            &time,
+        )
     } else {
-        day_at(at.format("%-d %B %Y").to_string(), &time)
+        day_at(clock::date(day), &time)
     }
 }
 
 /// `day` and `time` as one phrase: "Monday at 09:00".
-fn day_at(day: String, time: &impl std::fmt::Display) -> String {
+fn day_at(day: String, time: &str) -> String {
     tr_with(
         "automations-when-day",
-        &[("day", day.into()), ("time", time.to_string().into())],
+        &[("day", day.into()), ("time", time.into())],
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, FixedOffset, TimeZone as _, Utc};
+    use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone as _, Utc};
     use concierge_core::ApprovalMode;
+    use ensemblr_ui::clock;
 
     use super::{Field, Shown, approval_note, field_error, refusal, schedule_line};
     use crate::model::automations::{AutomationDraft, DraftError, TriggerKind};
@@ -314,35 +305,50 @@ mod tests {
         );
     }
 
+    /// The system's time for `hour`:00.
+    fn at(hour: u32) -> String {
+        clock::time(
+            NaiveDate::from_ymd_opt(2026, 10, 12)
+                .unwrap()
+                .and_hms_opt(hour, 0, 0)
+                .unwrap(),
+        )
+    }
+
+    /// The system's date for `year`-`month`-`day`.
+    fn on(year: i32, month: u32, day: u32) -> String {
+        clock::date(NaiveDate::from_ymd_opt(year, month, day).unwrap())
+    }
+
     #[test]
     fn the_schedule_says_in_words_when_it_runs_next() {
         let line = schedule_line("0 9 * * 1-5", true, saturday(12), &zurich()).unwrap();
 
-        assert_eq!(line.words, "Every weekday at 09:00");
-        assert_eq!(line.next, "Next Run Monday at 09:00, in 2 d.");
+        assert_eq!(line.words, format!("Every weekday at {}", at(9)));
+        assert_eq!(line.next, format!("Next Run Monday at {}, in 2 d.", at(9)));
     }
 
     #[test]
     fn the_next_run_says_today_tomorrow_the_weekday_or_the_date() {
         assert_eq!(
             next("0 18 * * *", saturday(12)),
-            "Next Run today at 18:00, in 6 h."
+            format!("Next Run today at {}, in 6 h.", at(18))
         );
         assert_eq!(
             next("0 9 * * *", saturday(12)),
-            "Next Run tomorrow at 09:00, in 21 h."
+            format!("Next Run tomorrow at {}, in 21 h.", at(9))
         );
         assert_eq!(
             next("0 9 * * FRI", saturday(12)),
-            "Next Run Friday at 09:00, in 6 d."
+            format!("Next Run Friday at {}, in 6 d.", at(9))
         );
         assert_eq!(
             next("0 9 1 * *", saturday(12)),
-            "Next Run Sunday 1 November at 09:00, in 22 d."
+            format!("Next Run {} at {}, in 22 d.", on(2026, 11, 1), at(9))
         );
         assert_eq!(
             next("0 9 1 1 *", saturday(12)),
-            "Next Run 1 January 2027 at 09:00, in 83 d."
+            format!("Next Run {} at {}, in 83 d.", on(2027, 1, 1), at(9))
         );
     }
 
@@ -350,7 +356,7 @@ mod tests {
     fn a_turned_off_or_unreadable_schedule_has_no_next_run() {
         let off = schedule_line("0 9 * * *", false, saturday(12), &zurich()).unwrap();
 
-        assert_eq!(off.words, "Every day at 09:00");
+        assert_eq!(off.words, format!("Every day at {}", at(9)));
         assert!(off.next.starts_with("Turned off"));
         assert_eq!(
             schedule_line("0 9 * *", true, saturday(12), &zurich()),

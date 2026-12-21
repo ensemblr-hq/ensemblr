@@ -25,11 +25,14 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 
 /// Ensemblr's views, each with its source before its own tests.
 fn views() -> Vec<(String, String)> {
+    code_under("src/ui")
+}
+
+/// Every source file under `dir`, a folder of this crate, each with its
+/// source before its own tests.
+fn code_under(dir: &str) -> Vec<(String, String)> {
     let mut files = Vec::new();
-    sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui"),
-        &mut files,
-    );
+    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut files);
     files
         .into_iter()
         .map(|file| {
@@ -42,6 +45,39 @@ fn views() -> Vec<(String, String)> {
             (file.display().to_string(), code)
         })
         .collect()
+}
+
+/// What writes a date or a time by hand: every one belongs to
+/// `ensemblr_ui::clock`, which writes it the way the system does.
+const HAND_WRITTEN_DATES: [&str; 5] = [
+    ".format(\"%",
+    ".format_localized(",
+    "split('T')",
+    "split_once('T')",
+    "[..10]",
+];
+
+#[test]
+fn every_date_comes_from_the_clock() {
+    let found: Vec<String> = code_under("src")
+        .into_iter()
+        .flat_map(|(file, code)| {
+            HAND_WRITTEN_DATES
+                .iter()
+                .flat_map(move |call| {
+                    let file = file.clone();
+                    code.match_indices(call)
+                        .map(|(at, _)| format!("{file}:{}: {call}", code[..at].lines().count()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "a date or time written by hand; use ensemblr_ui::clock:\n{}",
+        found.join("\n")
+    );
 }
 
 /// Where a call from `banned` sits, but in a file ending with one of

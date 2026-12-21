@@ -278,7 +278,12 @@ impl EnsemblrLinksModel {
             cx.notify();
             return;
         }
-        self.pending = Some(toggled(&self.own(cx), project, checked));
+        self.pending = Some(toggled(
+            &self.own(cx),
+            project,
+            checked,
+            self.listed.as_deref(),
+        ));
         self.refusal = None;
         self.send(cx);
         cx.notify();

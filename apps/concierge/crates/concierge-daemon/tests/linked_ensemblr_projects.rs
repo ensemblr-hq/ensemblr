@@ -11,9 +11,10 @@ mod support;
 use concierge_client::{ClientError, EnsemblrProjectInfo, FailureKind};
 use concierge_core::{AccessLevel, ApprovalMode};
 use support::Harness;
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
+        origin: None,
         id: id.to_owned(),
         name: name.to_owned(),
     }

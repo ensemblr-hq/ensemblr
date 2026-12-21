@@ -79,9 +79,10 @@ impl Scene {
         }
     }
 }
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
+        origin: None,
         id: id.to_owned(),
         name: name.to_owned(),
     }

@@ -105,6 +105,7 @@ fn the_ensemblr_bridge_button_shows_only_where_ensemblr_was_run(cx: &mut TestApp
     assert!(shown_in(EnsemblrState::Running, cx));
 }
 
+/// Verifies the bridge menu searches only while there is a project to link.
 #[gpui::test]
 fn the_bridge_menu_searches_only_while_there_is_a_project_to_link(cx: &mut TestAppContext) {
     let (app, _dictation, _models, _runtime) = app(cx);
@@ -120,7 +121,6 @@ fn the_bridge_menu_searches_only_while_there_is_a_project_to_link(cx: &mut TestA
         ensemblr: Some(EnsemblrBridge { state, task: None }),
     };
 
-    // Stopped, the menu draws no search, so the keyboard stays with it.
     defaults.update(cx, |model, cx| {
         model.loaded_report(report(EnsemblrState::NotRunning), cx);
     });
@@ -130,6 +130,7 @@ fn the_bridge_menu_searches_only_while_there_is_a_project_to_link(cx: &mut TestA
         model.loaded_report(report(EnsemblrState::Running), cx);
     });
     let website = EnsemblrProjectInfo {
+        origin: None,
         id: "0190f0e2-6c1e-7b1a-9f00-00000000e001".to_owned(),
         name: "Website".to_owned(),
     };

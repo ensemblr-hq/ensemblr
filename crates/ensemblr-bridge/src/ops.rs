@@ -145,7 +145,10 @@ fn is_id(id: &str, max: usize) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EnsemblrProject {
-    /// Its id, the same on every Machine.
+    /// Normalised repository origin, without credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Its id on this Machine.
     pub project_id: String,
     /// Its name.
     pub name: String,

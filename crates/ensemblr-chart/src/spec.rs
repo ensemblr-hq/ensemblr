@@ -3,10 +3,11 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike as _};
 use serde_json::{Map, Value};
 
 use crate::error::{Channel, ChartError};
+use crate::ticks::Moment;
 
 /// The most points a spec may hold.
 pub const MAX_POINTS: usize = 1_000;
@@ -137,6 +138,30 @@ impl XValue {
             Self::Number(number) => XKey::Number((number + 0.0).to_bits()),
             Self::Time { millis, text } => XKey::Time((millis + 0.0).to_bits(), text),
         }
+    }
+
+    /// The moment a band of this value names, when its text is a day or a
+    /// day with a time of day to the minute, as the spec wrote it; a year,
+    /// a month, a number, a category or a time with seconds or a fraction
+    /// of one keeps its text.
+    #[must_use]
+    pub fn moment(&self) -> Option<Moment> {
+        let Self::Time { text, .. } = self else {
+            return None;
+        };
+        let text = text.trim();
+        if let Ok(day) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+            return Some(Moment::Day(day));
+        }
+        let written = DateTime::parse_from_rfc3339(text)
+            .map(|time| time.naive_local())
+            .ok()
+            .or_else(|| {
+                ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M"]
+                    .iter()
+                    .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
+            })?;
+        (written.second() == 0 && written.nanosecond() == 0).then_some(Moment::DayAndTime(written))
     }
 
     /// How a table cell or a band's label shows it.

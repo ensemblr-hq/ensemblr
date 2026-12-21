@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::spec::{ChartSpec, Datum, Mark, XKey};
-use crate::ticks::{Axis, count};
+use crate::ticks::{Axis, Moment, count};
 
 /// The share of a band its bars leave empty, half on each side.
 const BAND_PADDING: f64 = 0.2;
@@ -47,6 +47,9 @@ pub struct Tick {
     pub at: f64,
     /// Its label.
     pub label: String,
+    /// The moment it names, for a renderer that writes it the way the
+    /// system does. `None` keeps the label.
+    pub moment: Option<Moment>,
 }
 
 /// The shape a line chart draws at each point of a series, so series tell
@@ -144,6 +147,7 @@ pub fn plot(spec: &ChartSpec, area: Rect) -> Plot {
         .map(|tick| Tick {
             at: y_at(tick.value),
             label: tick.label.clone(),
+            moment: tick.moment,
         })
         .collect();
     let across = Across::of(spec, area);
@@ -254,6 +258,7 @@ impl<'a> Across<'a> {
                 .map(|(band, value)| Tick {
                     at: Self::band_middle(*left, *width, band),
                     label: value.text(),
+                    moment: value.moment(),
                 })
                 .collect(),
             Self::Line { axis, area } => axis
@@ -262,6 +267,7 @@ impl<'a> Across<'a> {
                 .map(|tick| Tick {
                     at: area.x + axis.fraction(tick.value) * area.width,
                     label: tick.label.clone(),
+                    moment: tick.moment,
                 })
                 .collect(),
         }
@@ -323,7 +329,7 @@ fn shape(
 
 #[cfg(test)]
 mod tests {
-    use super::{Marker, Rect, Shape, plot};
+    use super::{Marker, Moment, Rect, Shape, plot};
     use crate::parse;
 
     const AREA: Rect = Rect {
@@ -335,6 +341,24 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn a_band_names_its_day_and_keeps_a_month_as_written() {
+        let band_ticks = |first: &str, second: &str| {
+            let spec = parse(&format!(
+                r#"{{"mark":"bar","data":{{"values":[{{"d":"{first}","v":1}},{{"d":"{second}","v":2}}]}},
+                "encoding":{{"x":{{"field":"d","type":"temporal"}},"y":{{"field":"v","type":"quantitative"}}}}}}"#
+            ))
+            .unwrap();
+            plot(&spec, AREA).x_ticks
+        };
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        assert_eq!(
+            band_ticks("2026-03-01", "2026-03-02")[0].moment,
+            Some(Moment::Day(day))
+        );
+        assert_eq!(band_ticks("2026-03", "2026-04")[0].moment, None);
     }
 
     #[test]

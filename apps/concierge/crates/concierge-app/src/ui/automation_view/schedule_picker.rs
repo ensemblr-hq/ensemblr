@@ -14,6 +14,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex
 use super::AutomationView;
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
+use crate::model::automations::words::hour_label;
 use crate::state::automation::AutomationModel;
 use crate::words::msg;
 
@@ -105,13 +106,16 @@ fn time(
     editable: bool,
 ) -> impl IntoElement {
     let (hours, minutes) = (model.clone(), model.clone());
+    let bare_digits = hour_label(schedule.hour)
+        .bytes()
+        .all(|byte| byte.is_ascii_digit());
     h_flex()
         .gap_1()
         .child(
             Button::new("schedule-hour")
                 .outline()
                 .dense()
-                .label(format!("{:02}", schedule.hour))
+                .label(hour_label(schedule.hour))
                 .dropdown_caret(true)
                 .disabled(!editable)
                 .tip(msg("automations-schedule-hour"))
@@ -119,7 +123,7 @@ fn time(
                     Menu::new()
                         .rows((0..24).map(|hour| {
                             let model = hours.clone();
-                            Row::new(format!("{hour:02}"))
+                            Row::new(hour_label(hour))
                                 .checked(hour == schedule.hour)
                                 .on_click(move |_, _, cx| {
                                     write(&model, schedule.at(hour, schedule.minute), cx);
@@ -128,7 +132,7 @@ fn time(
                         .build(menu, window, cx)
                 }),
         )
-        .child(div().child(":"))
+        .when(bare_digits, |row| row.child(div().child(":")))
         .child(
             Button::new("schedule-minute")
                 .outline()

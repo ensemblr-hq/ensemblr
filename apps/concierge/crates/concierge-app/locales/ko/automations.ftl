@@ -125,7 +125,7 @@ automations-error-blank-name = 자동화 이름을 입력하세요.
 # The error under an empty prompt.
 automations-error-blank-prompt = 실행할 때마다 에이전트가 할 일을 적어 주세요.
 # The error under an empty schedule.
-automations-error-blank-schedule = 일정을 입력하세요. 매주 월요일 09:00은 0 9 * * MON으로 설정해요.
+automations-error-blank-schedule = 일정을 입력하세요. 매주 월요일 { $time }은 0 9 * * MON으로 설정해요.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge에서 이 일정을 읽을 수 없어요 ({ $why }).
 # The error under a Watched Folder Trigger with no Folder.
@@ -205,7 +205,7 @@ automations-trigger-line = 자동화가 스스로 실행되는 조건이에요. 
 # The note under a Login or wake Trigger.
 automations-trigger-login-note = 로그인하거나 이 컴퓨터가 절전 모드에서 깨어나면 실행을 시작해요.
 # The hint above the cron field. The text in backticks is a cron line and stays as it is.
-automations-trigger-cron-hint = 분, 시, 일, 월, 요일 순서예요. `0 9 * * 1-5`는 평일마다 09:00에 실행해요.
+automations-trigger-cron-hint = 분, 시, 일, 월, 요일 순서예요. `0 9 * * 1-5`는 평일마다 { $time }에 실행해요.
 # The label of the schedule field.
 automations-field-schedule-label = 일정
 # The button that shows or hides the cron field.
@@ -347,3 +347,39 @@ automations-history-runs-failed = 실행 기록을 읽지 못했어요.
 automations-history-try-again = 다시 시도
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = 자동화를 저장하면 실행 기록이 여기에 표시돼요.
+
+# A schedule that runs every few minutes, all day. $step is the number of minutes.
+automations-words-minutes = { $step ->
+    [1] 매분
+   *[other] { $step }분마다
+}
+# A schedule that runs every few hours. $step is the number of hours, $minute the minute past the hour, $past that minute with two digits, such as "05".
+automations-words-hours = { $step ->
+    [1] 매시간
+   *[other] { $step }시간마다
+} { $minute ->
+    [0] 정각
+   *[other] { $past }분
+}
+# A schedule that runs every day. $times is the time or times as the system writes them, such as "09:00 and 17:00".
+automations-words-daily = 매일 { $times }
+# A schedule that runs Monday to Friday. $times is such as "09:00".
+automations-words-working-days = 평일마다 { $times }
+# A schedule that runs on some weekdays. $days is such as "Monday and Friday", $times such as "09:00".
+automations-words-weekly = 매주 { $days } { $times }
+# A schedule that runs on one day of every month. $day is the day of the month, $times such as "09:00".
+automations-words-monthly = 매월 { $day }일 { $times }
+# A schedule that runs on one day of every year. $day is the day of the month, $month the month from 1 to 12, $times such as "09:00".
+automations-words-yearly = 매년 { $month }월 { $day }일 { $times }
+# A schedule with no sentence of its own. $cron is its cron expression.
+automations-words-custom = 사용자 지정 일정: { $cron }
+# A weekday inside a sentence: "Every Monday", "Next Run Monday at 09:00". $day is the weekday, 0 for Sunday.
+automations-weekday = { $day ->
+    [1] 월요일
+    [2] 화요일
+    [3] 수요일
+    [4] 목요일
+    [5] 금요일
+    [6] 토요일
+   *[0] 일요일
+}

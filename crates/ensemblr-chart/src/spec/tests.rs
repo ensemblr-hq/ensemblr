@@ -267,3 +267,25 @@ fn a_spec_that_stops_part_way_is_unfinished_not_wrong() {
         Err(ChartError::Unfinished)
     );
 }
+
+#[test]
+fn a_band_names_the_wall_clock_the_spec_wrote_and_keeps_seconds_as_written() {
+    let band = |text: &str| {
+        XValue::Time {
+            millis: 0.0,
+            text: text.to_owned(),
+        }
+        .moment()
+    };
+    let wall = chrono::NaiveDate::from_ymd_opt(2026, 3, 1)
+        .and_then(|day| day.and_hms_opt(0, 0, 0))
+        .unwrap();
+    assert_eq!(
+        band("2026-03-01T00:00:00+02:00"),
+        Some(crate::Moment::DayAndTime(wall))
+    );
+    assert_eq!(band("2026-03-01T12:00:05Z"), None);
+    assert_eq!(band("2026-03-01T12:00:10"), None);
+    assert_eq!(band("2026-03-01T12:00:00.125Z"), None);
+    assert_eq!(band("2026-03-01T12:00:00.875Z"), None);
+}

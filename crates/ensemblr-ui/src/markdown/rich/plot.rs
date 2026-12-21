@@ -3,12 +3,13 @@
 //! The arithmetic is `ensemblr_chart`'s; this places the axes' labels on
 //! the type ramp around its plot area.
 
-use ensemblr_chart::{ChartSpec, Marker, Rect, Shape};
+use ensemblr_chart::{ChartSpec, Marker, Moment, Rect, Shape};
 use gpui::{
     App, Bounds, Font, Hsla, PathBuilder, Pixels, SharedString, TextAlign, TextRun, Window, fill,
     point, px, size,
 };
 
+use crate::clock;
 use crate::type_ramp::SMALL;
 
 /// How tall a chart's plot is, its axes' labels in it.
@@ -67,6 +68,18 @@ pub(crate) enum Mark {
     },
 }
 
+/// The text of `tick`: the moment it names written the way the system
+/// writes dates and times, or its label when it names none.
+fn tick_text(tick: &ensemblr_chart::Tick) -> String {
+    match tick.moment {
+        Some(Moment::Day(day)) => clock::date(day),
+        Some(Moment::DayAndTime(at)) => clock::date_time(at),
+        Some(Moment::Time(at)) => clock::time(at),
+        Some(Moment::Seconds(at)) => clock::time_with_seconds(at),
+        None => tick.label.clone(),
+    }
+}
+
 /// A chart laid out in its box.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Drawing {
@@ -83,6 +96,12 @@ pub(crate) struct Drawing {
 
 /// `spec` laid out in the box at `(x, y)` of `(width, height)`, `measure`
 /// giving a label's width.
+///
+/// An `x` label that would touch the one before it is left out. A tick that
+/// sits inside the last kept label and its room can't fit, so it is skipped
+/// before its text is written; the other ticks are written and measured, and
+/// the clock reuses its formatter between them (see [`crate::clock`]), which
+/// is what keeps a bar chart's thousand ticks cheap at every paint.
 pub(crate) fn draw(
     spec: &ChartSpec,
     (x, y, width, height): (f32, f32, f32, f32),
@@ -117,15 +136,18 @@ pub(crate) fn draw(
         .collect();
     let mut kept_right = f32::MIN;
     for tick in &plot.x_ticks {
-        let half = measure(&tick.label) / 2.;
         let at = narrow(tick.at);
-        // A label that would touch the one before it is left out.
+        if at < kept_right + LABEL_ROOM {
+            continue;
+        }
+        let text = tick_text(tick);
+        let half = measure(&text) / 2.;
         if at - half < kept_right + LABEL_ROOM {
             continue;
         }
         kept_right = at + half;
         labels.push(Label {
-            text: tick.label.clone(),
+            text,
             x: at,
             y: bottom + GAP / 2.,
             anchor: Anchor::Middle,

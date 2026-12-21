@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · One row per repository in the Project pickers (phase 19)
+
+- **Phase:** 19, Environments and the Fleet.
+- **Decision:** chosen without the user: the Settings nav's Project picker, the issue dialogs' repository lists and the default repository treat clones with one `origin` as one repository, as ADR 0189 says, and list it only while a connected Environment has it. A Repository pane has a computer picker beside its title when several connected Environments hold a clone, or when another computer's copy stands in for the one picked, so the title names where edits go. This replaces "the Repository panes keep reading the Environment that holds the Project's clone", with no picker, under "Settings edits another Environment's settings (2026-11-16)": the panes still read the Environment of the clone shown, and the picker chooses the clone.
+- **Why:** the picker listed a repository once per Machine. Repository settings differ per Machine, so the other copies still need a way to be reached.
+- **Known limits:** two clones on one Environment are one row and the computer picker can't tell them apart; the second is reached from one of its Workspaces with Open Repository Settings. A Project with no `origin` keeps one row per Environment.
+- **How to undo:** `rows` and `project_of` in `ui/settings/nav.rs`, `copies` in `ui/settings/header.rs`, `repositories` in `ui/integrations/trackers.rs` and `connected_copy` in `state/app.rs`, all in `apps/ensemblr/crates/ensemblr-app/src/`.
+
 ### 2026-12-21 · A working account repairs one that needs reconnecting
 
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427).
@@ -4368,3 +4376,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** a checkout that had to be made again loses the untracked files earlier runs left in it.
 - **How to undo:** `automation/checkout.rs`'s `MOVE_TIMEOUT` and `place`, and `automation/engine.rs`'s `needs_recovery`.
 - **ADR:** 0260.
+
+### 2026-12-21 · Dates and times follow the system, in numeric forms only
+
+- **Decision:** chosen without the user: every date and time the UIs show comes from `ensemblr_ui::clock` in the system's short numeric form with no month names, chart axes included. The chart's *View data* table, its *Copy* and its SVG keep the spec's own text. A stamp shows its local day, not its UTC day. Month-step ticks of a chart stand on a day.
+- **Why:** a month name would bring the system's language in beside the app's, and most of the app is numeric already.
+- **Known limits:** Linux reads `LC_TIME` and no desktop clock setting. A region change shows at the first draw after a second on macOS (the formatter is reused for that long) and at the next start on Linux. A reset more than a day away still shows only a time.
+- **How to undo:** the forms in `crates/ensemblr-ui/src/clock/dates.rs`, `Moment` in `crates/ensemblr-chart/src/ticks.rs` and `tick_text` in `crates/ensemblr-ui/src/markdown/rich/plot.rs`.
+- **ADR:** 0261.

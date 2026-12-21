@@ -52,9 +52,10 @@ async fn the_bridge_task_reaches_the_daemon_and_a_refusal_comes_back() {
         }))
     ));
 }
-
+/// Returns an Ensemblr Project fixture for the supplied identifiers.
 fn website() -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
+        origin: None,
         id: "4f1c2b7e".to_owned(),
         name: "Website".to_owned(),
     }

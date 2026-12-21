@@ -1,5 +1,7 @@
 # Core reads a schedule, and the editor checks it as it is typed
 
+Partly superseded by ADR 0261: `describe` and croner's wording are gone. The core returns a `ScheduleShape` and the app words it, in its own language, with the times as the system writes them. The text below is kept as the record of the earlier decision.
+
 The New Automation screen says what a schedule means in words ("Every weekday at 09:00") and when its next Run is, and it marks a field that is wrong while the user fills in the form, not only after Save. Both UIs need this, so it lives in Rust, and the schedule part needs the same parser the daemon fires schedules with. Otherwise the editor could accept an expression the daemon then refuses, or the other way round.
 
 `concierge-core` now reads a `Schedule`. `Schedule::parse` returns a `ParsedSchedule` or an `InvalidSchedule` (blank, the wrong number of fields, or the parser's reason). `ParsedSchedule::next_after` finds the next match on the wall clock of a time zone the caller passes in, and `ParsedSchedule::describe` gives the words. The daemon's `schedule::parse_cron` and `next_after` call these, so the daemon and the editors read an expression the same way. Core still does no I/O and reads no clock: the caller passes `now` and the zone, the daemon and the Linux UI both pass `chrono::Local`. That brings croner and chrono into core. croner moves there from the daemon. chrono comes with the workspace's `clock` feature, which core compiles but never calls.
