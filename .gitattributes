@@ -1,3 +1,6 @@
 # Fixtures are byte for byte what an older build wrote; git must never touch them.
 apps/concierge/crates/*/tests/fixtures/** -text
 crates/*/tests/fixtures/** -text
+
+# The vendored ensemblr-factory engine, a bundled build of another repository.
+.ensemblr-factory/engine/cli.mjs linguist-generated

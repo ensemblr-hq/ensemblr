@@ -480,3 +480,30 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
   `chore:`, `perf:`, `ci:`.
 - Never commit generated files: `target/`.
+
+## Factory
+
+This repo follows the ensemblr-factory repo contract: pack `gpui-desktop`,
+base branch `master`, maintenance runner `local`.
+
+| File | Holds |
+| --- | --- |
+| `.ensemblr-factory/config.toml` | gates, forge, trackers, runner, visual matrix |
+| `.ensemblr-factory/verify.md` | the verify checklist a change passes before it is done |
+| `.ensemblr/settings.toml` | setup and run scripts, the `factory-dispatch` automation |
+| `.env.example` | every environment variable the code reads, without values |
+| `.out-of-scope/<slug>.md` | one rejected idea per file; read them before proposing one |
+
+Where the `gpui-desktop` pack's guide differs from this repo, the repo wins:
+
+- Every command runs as `nix develop -c just <recipe>`. This repo has no
+  `scripts/dev.sh`.
+- Captures come from `just ui-snapshots` (or `ui-snapshots-fast`), narrowed
+  with `ENSEMBLR_SCENES` or `CONCIERGE_SCENES`. This repo has no
+  `scripts/capture.sh`.
+- The gates are `just check` split in three: format, lint, test. The lint and
+  test gates build, so they run locally, never in CI (ADR 0019).
+
+An `.out-of-scope/` file holds a `# <title>` heading, then
+`**Decision:**` in one sentence, `**Why:**` as a list, and `**Rejected in:**`
+with the item or change request.

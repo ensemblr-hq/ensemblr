@@ -1,0 +1,55 @@
+schema = 1
+pack = "gpui-desktop"
+base_branch = "master"
+
+[runner]
+maintenance = "local"
+
+[forge]
+kind = "github"
+project = "ensemblr-hq/ensemblr"
+
+[[trackers]]
+kind = "github"
+
+[[trackers]]
+kind = "linear"
+team = "PS"
+label = "repo:ensemblr"
+
+[[gates]]
+name = "format"
+kind = "format"
+command = "nix develop -c just nix-fmt-check rust-fmt-check"
+heavy = true
+local = true
+ci = true
+
+[[gates]]
+name = "lint"
+kind = "lint"
+command = "nix develop -c just flake-check workflow-lint boundaries deny clippy doctor"
+heavy = true
+local = true
+ci = false
+
+[[gates]]
+name = "test"
+kind = "test"
+command = "nix develop -c just test ensemblr-macos-packaging-test concierge-macos-packaging-test release-shell-test"
+heavy = true
+local = true
+ci = false
+
+[visual]
+paths = [
+  "apps/ensemblr/crates/ensemblr-app/src/**/*.rs",
+  "apps/ensemblr/crates/ensemblr-app/locales/**/*.ftl",
+  "apps/concierge/crates/concierge-app/src/**/*.rs",
+  "apps/concierge/crates/concierge-app/locales/**/*.ftl",
+  "crates/ensemblr-ui/src/**/*.rs",
+  "crates/ensemblr-ui/locales/**/*.ftl",
+]
+widths = [ 800, 1280, 1920 ]
+states = [ "default", "hover", "focus", "open", "loading", "empty", "error" ]
+themes = [ "light", "dark" ]

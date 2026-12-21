@@ -4,9 +4,12 @@
 # same line works in fish, bash and zsh, on Linux and on macOS. Platform
 # differences live in the justfile, not here.
 
+file_include_globs = [".env*", "!.env.example"]
+
 [scripts]
 # Builds the dev shell, allows .envrc and fetches crates.
 setup = "nix develop -c just setup"
+auto_run_after_setup = false
 
 [scripts.run.check]
 command = "nix develop -c just check"
@@ -79,3 +82,25 @@ project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"
 environment = "dev"
 site_url = "https://infisical.theswisscheese.com"
 project_name = "Apple Developer Secrets"
+
+# The ensemblr-factory repo contract (.ensemblr-factory/config.toml).
+[linear]
+teams = ["PS"]
+
+[git]
+branch_from = "master"
+archive_after_merge = true
+delete_local_branch_on_archive = true
+update_base_after_merge = true
+
+[prompts]
+general = "This repo follows the ensemblr-factory repo contract: read AGENTS.md, GLOSSARY.md, docs/adr/ and .ensemblr-factory/verify.md before you change anything. Never add AI attribution to commits or MR bodies."
+code_review = "Review against .ensemblr-factory/verify.md and docs/adr/. Severity: blocker, should, nit."
+create_pr = "Write the body with the pr skill, then humanizer. No AI attribution."
+
+# The factory's local runner. Off until enabled for the Project in one
+# Environment only (Settings, or `ensemblr automation enable`).
+[automations.factory-dispatch]
+every = "15m"
+command = "node .ensemblr-factory/engine/cli.mjs dispatch --json"
+timeout = "10m"

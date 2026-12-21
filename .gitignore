@@ -21,3 +21,4 @@
 
 # Playwright
 .playwright-mcp/
+.context/
