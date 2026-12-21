@@ -587,26 +587,44 @@ pub(crate) async fn share(
     let Some(row) = stored(shared, &from, name)? else {
         return Ok(());
     };
+    move_row(shared, &from, &to, name, marked.then_some(row.updated_at)).await?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
+    Ok(())
+}
+
+/// Writes the row `name` of `from` to `to`. With `kept`, the row's own
+/// `updated_at`, the copy is marked "Only on this Machine" and `from` stays;
+/// without it the row moves and counts as updated now. The caller holds the
+/// lock on items.
+///
+/// # Errors
+///
+/// `keyring_unavailable` or `Internal`.
+async fn move_row(
+    shared: &Arc<Shared>,
+    from: &Place,
+    to: &Place,
+    name: &str,
+    kept: Option<String>,
+) -> Result<(), Failure> {
     let value = shared
         .integrations
         .keyring
         .get(&from.key(name))
         .await?
         .ok_or(Failure::Internal)?;
-    let change = change(shared, &to, name, false)?;
-    let updated_at = if marked {
-        row.updated_at
-    } else {
-        chrono::Utc::now().to_rfc3339()
-    };
+    let change = change(shared, to, name, false)?;
+    let marked = kept.is_some();
+    let updated_at = kept.unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
     shared
         .integrations
         .keyring
         .set_and_commit(&to.key(name), &format!("Secret {name}"), &value, || {
             commit(shared, |sql| {
-                upsert(sql, &to, name, length(&value), &updated_at, marked)?;
+                upsert(sql, to, name, length(&value), &updated_at, marked)?;
                 if !marked {
-                    remove(sql, &from, name)?;
+                    remove(sql, from, name)?;
                 }
                 change
                     .iter()
@@ -621,8 +639,6 @@ pub(crate) async fn share(
     if !marked {
         drop(shared.integrations.keyring.delete(&from.key(name)).await);
     }
-    drop(turn);
-    crate::fleet::share_soon(shared);
     Ok(())
 }
 

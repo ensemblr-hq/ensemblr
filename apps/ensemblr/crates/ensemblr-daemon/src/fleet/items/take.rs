@@ -405,25 +405,8 @@ async fn take_row(
     };
     let check_value =
         received.is_some() || (own.is_some() && ours.is_some_and(|held| held.stamp.revision == 0));
-    let ours = if check_value
-        && let Some(Held {
-            place: Place::Row(place),
-            ..
-        }) = ours
-    {
-        if shared
-            .integrations
-            .keyring
-            .quiet()
-            .get(&place.key(&name))
-            .await
-            .map_err(|_| "the value held here couldn't be read")?
-            .is_none()
-        {
-            None
-        } else {
-            ours
-        }
+    let ours = if check_value {
+        with_value(shared, ours, &name).await?
     } else {
         ours
     };
@@ -433,21 +416,75 @@ async fn take_row(
         same_row(shared, ours, &name, received.map(|(value, _)| value)).await?
     };
     let met = meet_row(ours.map(|held| (&held.stamp, same)), &item.stamp, me);
+    apply_row(
+        shared,
+        met,
+        (&shared_place, &name),
+        received,
+        item,
+        ours,
+        own,
+    )
+    .await
+}
+
+/// `ours` while the keyring holds the value of its row `name`: a row whose
+/// value is missing counts as not held. Anything but a row passes through.
+///
+/// # Errors
+///
+/// When the value couldn't be read.
+async fn with_value<'a>(
+    shared: &Shared,
+    ours: Option<&'a Held>,
+    name: &str,
+) -> Result<Option<&'a Held>, String> {
+    let Some(Place::Row(place)) = ours.map(|held| &held.place) else {
+        return Ok(ours);
+    };
+    let value = shared
+        .integrations
+        .keyring
+        .quiet()
+        .get(&place.key(name))
+        .await
+        .map_err(|_| "the value held here couldn't be read")?;
+    Ok(value.and(ours))
+}
+
+/// Does what `met` decided with the received row `item`, whose shared place
+/// and name are `to`: `received` is its value and `updated_at`, `ours` what
+/// is held here and `own` the Machine's own row, if that is what is held.
+/// Returns whether anything changed.
+///
+/// # Errors
+///
+/// Why the keyring or the store refused.
+async fn apply_row(
+    shared: &Shared,
+    met: Meet,
+    to: (&RowPlace, &str),
+    received: Option<(&SecretValue, &str)>,
+    item: &FleetItem,
+    ours: Option<&Held>,
+    own: Option<RowPlace>,
+) -> Result<bool, String> {
+    let (shared_place, name) = to;
     match met {
         Meet::Keep => return Ok(false),
-        Meet::Take => write_shared(shared, &shared_place, &name, received, item, own).await?,
+        Meet::Take => write_shared(shared, shared_place, name, received, item, own).await?,
         Meet::KeepNext => {
             let Some(ours) = ours else { return Ok(false) };
             let stamp = Stamp {
                 revision: item.stamp.revision.saturating_add(1),
                 ..ours.stamp
             };
-            keep_row_next(shared, own, (&shared_place, &name), &item.key, &stamp).await?;
+            keep_row_next(shared, own, to, &item.key, &stamp).await?;
         }
-        Meet::Mark => keep_here(shared, &shared_place, &name, &item.key, own.is_some()).await?,
+        Meet::Mark => keep_here(shared, shared_place, name, &item.key, own.is_some()).await?,
         Meet::MarkAndTake => {
-            keep_here(shared, &shared_place, &name, &item.key, own.is_some()).await?;
-            write_shared(shared, &shared_place, &name, received, item, None).await?;
+            keep_here(shared, shared_place, name, &item.key, own.is_some()).await?;
+            write_shared(shared, shared_place, name, received, item, None).await?;
         }
     }
     Ok(true)

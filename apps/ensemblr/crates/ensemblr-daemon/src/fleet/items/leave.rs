@@ -7,6 +7,7 @@ use ensemblr_core::fleet::FleetList;
 use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::{InfisicalAccountId, KaneoAccountId, LinearAccountId};
 use ensemblr_protocol::Failure;
+use rusqlite::Transaction;
 
 use super::{accounts, commit, kaneo_family, stamps};
 use crate::fleet::store::insert_list;
@@ -34,38 +35,48 @@ pub(in crate::fleet) async fn forget<'a>(
 ) -> Result<tokio::sync::MutexGuard<'a, ()>, StoreError> {
     let turn = shared.fleet.items.lock().await;
     let stamps = stamps(shared)?;
+    let me = super::me(shared);
     shared.state.store().local(|sql| {
         insert_list(sql, list)?;
         for (key, (stamp, account)) in &stamps {
-            if (!key.is_row() && stamp.deleted)
-                || (stamp.revision == 0 && super::me(shared) == Some(stamp.by))
-            {
+            if (!key.is_row() && stamp.deleted) || (stamp.revision == 0 && me == Some(stamp.by)) {
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
-                continue;
-            }
-            let Some(account) = account else { continue };
-            match key {
-                ItemKey::Infisical { .. } => {
-                    if let Ok(id) = account.parse::<InfisicalAccountId>() {
-                        infisical::account::delete_rows(sql, id)?;
-                    }
-                }
-                ItemKey::Kaneo { .. } => {
-                    if let Ok(id) = account.parse::<KaneoAccountId>() {
-                        kaneo::accounts::delete_rows(sql, id)?;
-                    }
-                }
-                ItemKey::Linear { .. } => {
-                    if let Ok(id) = account.parse::<LinearAccountId>() {
-                        linear::accounts::delete_rows(sql, id)?;
-                    }
-                }
-                ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => {}
+            } else if let Some(account) = account {
+                forget_account(sql, key, account)?;
             }
         }
         rows::remove_shared(sql)
     })?;
     Ok(turn)
+}
+
+/// Removes in `sql` the rows and caches of the account `key` names, whose
+/// local id is `account`. A row's key, or an id that doesn't parse, removes
+/// nothing.
+///
+/// # Errors
+///
+/// When the store refuses.
+fn forget_account(sql: &Transaction<'_>, key: &ItemKey, account: &str) -> Result<(), StoreError> {
+    match key {
+        ItemKey::Infisical { .. } => {
+            if let Ok(id) = account.parse::<InfisicalAccountId>() {
+                infisical::account::delete_rows(sql, id)?;
+            }
+        }
+        ItemKey::Kaneo { .. } => {
+            if let Ok(id) = account.parse::<KaneoAccountId>() {
+                kaneo::accounts::delete_rows(sql, id)?;
+            }
+        }
+        ItemKey::Linear { .. } => {
+            if let Ok(id) = account.parse::<LinearAccountId>() {
+                linear::accounts::delete_rows(sql, id)?;
+            }
+        }
+        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => {}
+    }
+    Ok(())
 }
 
 /// Deletes from the keyring the values of what a stamp names and the tables
@@ -101,40 +112,19 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
             continue;
         }
         if stamp.deleted {
-            if super::me(shared).is_none()
-                && commit(shared, |sql| {
-                    sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
-                    Ok(())
-                })
-                .is_err()
-            {
+            if super::me(shared).is_none() && drop_stamp(shared, &key).is_err() {
                 tracing::warn!("couldn't drop a left Fleet's tombstone");
             }
             continue;
         }
-        let linear = matches!(key, ItemKey::Linear { .. });
-        let held = account.as_ref().is_some_and(|id| {
-            accounts.contains(id) || (linear && linear::accounts::has(shared, id))
-        });
-        let deleted = match (&key, RowPlace::shared(&key)) {
-            (_, Some((place, name))) => {
-                if rows.iter().any(|row| row.is(&place, &name)) {
-                    continue;
-                }
-                keyring.delete(&place.key(&name)).await
-            }
-            _ if held => continue,
-            _ => match delete_account(&keyring, &key, account.as_deref()).await {
-                Some(done) => done,
-                None => Ok(()),
-            },
+        let Some(deleted) =
+            delete_value(shared, &keyring, &rows, &accounts, &key, account.as_deref()).await
+        else {
+            continue;
         };
         match deleted {
             Ok(()) => {
-                if let Err(reason) = commit(shared, |sql| {
-                    sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
-                    Ok(())
-                }) {
+                if let Err(reason) = drop_stamp(shared, &key) {
                     tracing::warn!(%reason, "couldn't drop a deleted item's stamp");
                 }
             }
@@ -145,6 +135,49 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
             ),
         }
     }
+}
+
+/// Deletes from `keyring` the value of `key`, unless the tables still hold
+/// it: a row among `rows`, or the account with the local id `account` among
+/// `accounts` or in the store of `shared`. `None` when it is held, else how
+/// the deletion went.
+async fn delete_value(
+    shared: &Shared,
+    keyring: &Keyring,
+    rows: &[rows::Row],
+    accounts: &BTreeSet<String>,
+    key: &ItemKey,
+    account: Option<&str>,
+) -> Option<Result<(), Failure>> {
+    if let Some((place, name)) = RowPlace::shared(key) {
+        if rows.iter().any(|row| row.is(&place, &name)) {
+            return None;
+        }
+        return Some(keyring.delete(&place.key(&name)).await);
+    }
+    let linear = matches!(key, ItemKey::Linear { .. });
+    if account
+        .is_some_and(|id| accounts.contains(id) || (linear && linear::accounts::has(shared, id)))
+    {
+        return None;
+    }
+    Some(
+        delete_account(keyring, key, account)
+            .await
+            .unwrap_or(Ok(())),
+    )
+}
+
+/// Removes the stamp filed under `key`.
+///
+/// # Errors
+///
+/// Why the store refused.
+fn drop_stamp(shared: &Shared, key: &ItemKey) -> Result<(), String> {
+    commit(shared, |sql| {
+        sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
+        Ok(())
+    })
 }
 
 /// Deletes every secret of the account `key` with the local id `account`;
