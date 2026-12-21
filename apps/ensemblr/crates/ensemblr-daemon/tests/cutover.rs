@@ -6,6 +6,7 @@
 #[path = "support/cutover/mod.rs"]
 mod support;
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -15,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, connect_or_start_for_desktop};
-use ensemblr_core::HarnessId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::cutover::{CutoverPathProblem, CutoverSkipReason, CutoverVerdict};
@@ -23,6 +23,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_core::root::{RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, CheckState};
+use ensemblr_core::{HarnessId, ProjectId};
 use ensemblr_daemon::{Config, Daemon, testing::InProcess};
 use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
@@ -585,6 +586,123 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
             ..
         })
     ));
+    daemon.close();
+}
+
+/// The names of the entries of `folder`, none when it is missing.
+fn names(folder: &Path) -> BTreeSet<OsString> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name())
+        .collect()
+}
+
+/// Cuts a Workspace of `project` from its default branch.
+async fn cut(daemon: &InProcess, project: ProjectId) {
+    daemon
+        .request(Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+            id: None,
+            project,
+            source: ensemblr_protocol::SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        }))
+        .await
+        .unwrap();
+}
+
+/// Alpha's folder under `workspaces/` holds its own 0.2 worktrees, and
+/// `workspaces/demo/` one of Gamma's, which is archived before a `demo`
+/// Project turns up.
+#[tokio::test]
+async fn a_cutover_keeps_a_projects_own_folder_and_a_folder_a_restore_returns_to() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let workspaces = fixture.places.root.join("workspaces");
+    let gamma = &fixture.repositories[2];
+    let theirs = workspaces.join("demo/theirs");
+    git_text(
+        gamma,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "theirs",
+            theirs.to_str().unwrap(),
+        ],
+        fixture.command_environment(),
+    )
+    .unwrap();
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
+    let plan = dry_run(&daemon).await;
+    daemon
+        .request(Request::Cutover(CutoverRequest::ApplyReview {
+            confirmed_root: fixture.places.root.clone(),
+            fingerprint: plan.fingerprint,
+        }))
+        .await
+        .unwrap();
+    let Response::Projects { projects } = daemon.request(Request::ListProjects).await.unwrap()
+    else {
+        panic!("ListProjects answered something else");
+    };
+    let alpha = projects
+        .iter()
+        .find(|project| project.name.as_str() == "alpha")
+        .unwrap();
+    let adopted = names(&workspaces.join("alpha"));
+
+    cut(&daemon, alpha.id).await;
+
+    assert_eq!(
+        names(&workspaces.join("alpha"))
+            .difference(&adopted)
+            .count(),
+        1
+    );
+
+    let Response::Workspaces { workspaces: listed } = daemon
+        .request(Request::ListWorkspaces {
+            project: None,
+            archived: false,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("ListWorkspaces answered something else");
+    };
+    let theirs = listed
+        .iter()
+        .find(|workspace| workspace.branch.as_str() == "theirs")
+        .unwrap();
+    daemon
+        .request(Request::ArchiveWorkspace {
+            workspace: theirs.id,
+        })
+        .await
+        .unwrap();
+    let _ = fs::remove_dir(workspaces.join("demo"));
+    let demo = fixture.places.root.join("repos/demo");
+    git_text(
+        gamma,
+        &["clone", "--quiet", ".", demo.to_str().unwrap()],
+        fixture.command_environment(),
+    )
+    .unwrap();
+    let Response::Project { project } = daemon
+        .request(Request::AddProject { path: demo })
+        .await
+        .unwrap()
+    else {
+        panic!("AddProject answered something else");
+    };
+
+    cut(&daemon, project.id).await;
+
+    assert_eq!(names(&workspaces.join("demo")), BTreeSet::new());
+    assert_eq!(names(&workspaces.join("demo-2")).len(), 1);
     daemon.close();
 }
 
