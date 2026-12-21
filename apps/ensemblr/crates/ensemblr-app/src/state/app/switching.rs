@@ -350,7 +350,6 @@ mod tests {
 
     use super::*;
     use crate::model::sidebar::{self, Row};
-    use crate::model::workspaces::Everything;
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::state::environments::Slot;
     use crate::state::layout::SavedLayout;
@@ -359,34 +358,9 @@ mod tests {
         EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
-    /// Two Environments that both clone `github.com/o/r`, one Workspace each,
-    /// and a Project and Workspace only the second has.
-    fn two() -> AppState {
-        let origin = Some("github.com/o/r".to_owned());
-        let (mut mine, mut theirs) = (project(1, "r"), project(101, "r"));
-        mine.origin.clone_from(&origin);
-        theirs.origin = origin;
-        let mut app = AppState::offline();
-        app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
-            projects: vec![mine],
-            workspaces: vec![workspace(1, 1, "mine")],
-            sessions: Vec::new(),
-            harnesses: Vec::new(),
-        }));
-        app.with_own_environment(env(1)).with_ready_environment(
-            env(2),
-            "Studio",
-            Everything {
-                projects: vec![theirs, project(102, "only there")],
-                workspaces: vec![workspace(101, 101, "theirs"), workspace(102, 102, "alone")],
-                ..Everything::default()
-            },
-        )
-    }
-
     #[test]
     fn clones_of_one_origin_are_one_header_with_both_environments_workspaces() {
-        let app = two();
+        let app = AppState::two_environments();
         let layout = SavedLayout::default();
         let rows = sidebar::rows(app.store(), &app.projects(&layout), &layout, "");
         let headers = rows
@@ -412,7 +386,7 @@ mod tests {
 
     #[test]
     fn an_environment_that_drops_out_takes_its_workspaces_off_the_lists() {
-        let mut app = two();
+        let mut app = AppState::two_environments();
         assert_eq!(app.store().workspaces().count(), 3);
         app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
         let layout = SavedLayout::default();
@@ -428,11 +402,32 @@ mod tests {
 
     #[test]
     fn a_local_disconnection_keeps_the_remote_environment_usable() {
-        let mut app = two();
+        let mut app = AppState::two_environments();
         app.fold(Feed::Event(WorkspacesEvent::Disconnected));
         assert_eq!(app.store().workspaces().count(), 2);
         assert_eq!(app.projects(&SavedLayout::default()).len(), 2);
         assert_eq!(app.connection(), crate::model::Connection::Ready);
+    }
+
+    #[test]
+    fn a_disconnected_copy_gives_way_to_a_connected_clone() {
+        let mut app = AppState::two_environments();
+        let theirs = app.store().project(project_id(101)).cloned().unwrap();
+        let alone = app.store().project(project_id(102)).cloned().unwrap();
+        assert_eq!(app.connected_copy(project_id(101)), Some(project_id(101)));
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        assert_eq!(app.connected_copy(project_id(101)), Some(project_id(1)));
+        assert_eq!(app.connected_copy(project_id(102)), None);
+        app.fold_into(
+            Slot::Other(0),
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![theirs, alone],
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+        );
+        assert_eq!(app.connected_copy(project_id(101)), Some(project_id(101)));
     }
 
     #[gpui::test]
@@ -440,7 +435,7 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         use gpui::AppContext as _;
-        let app = cx.new(|_| two());
+        let app = cx.new(|_| AppState::two_environments());
         app.update(cx, |app, cx| {
             app.select(workspace_id(101), cx);
             assert_eq!(app.selected(), Some(workspace_id(101)));
@@ -450,10 +445,12 @@ mod tests {
         });
     }
 
+    /// A switch cancelled after its work had begun making the Workspace again
+    /// still moves the Workspace.
     #[gpui::test]
     fn a_cancelled_switch_still_takes_the_workspace_its_work_made(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext as _;
-        let app = cx.new(|_| two());
+        let app = cx.new(|_| AppState::two_environments());
         app.update(cx, |app, cx| {
             let (mine, cancelled) = (workspace_id(1), Arc::new(AtomicBool::new(false)));
             app.switch_tasks
@@ -481,7 +478,6 @@ mod tests {
                 refused.is_some_and(|error| error.ends_with(words::CANCEL_FINISHING.get())),
                 "no second switch starts while the first one's work runs, and the composer says why"
             );
-            // The work had begun making it again: the Workspace still moves.
             let made = Ok(Some(workspace(103, 101, "mine")));
             app.switched(mine, env(2), made, None, cx);
             assert_eq!(app.successor(mine), Some(workspace_id(103)));
@@ -490,7 +486,7 @@ mod tests {
 
     #[test]
     fn a_change_in_one_environment_reaches_the_merged_store() {
-        let mut app = two();
+        let mut app = AppState::two_environments();
         let renamed = workspace(101, 101, "renamed there");
         app.fold_into(
             Slot::Other(0),
@@ -505,7 +501,7 @@ mod tests {
 
     #[test]
     fn a_moved_workspace_stays_live_after_delayed_source_events() {
-        let mut app = two();
+        let mut app = AppState::two_environments();
         let moved = workspace(1, 101, "moved");
         app.fold_into(
             Slot::Other(0),
@@ -525,6 +521,7 @@ mod tests {
         assert!(app.store().live().any(|ws| ws.id == workspace_id(1)));
     }
 
+    /// The Move's source keeps an archived copy, its Session as it was.
     #[test]
     fn a_session_closed_after_a_move_stays_closed_whatever_the_source_copy_says() {
         use ensemblr_client::{SessionState, SessionSummary};
@@ -537,10 +534,9 @@ mod tests {
             app.store().sessions.values().map(|s| s.state).collect()
         };
         let source = Slot::Other(0);
-        // The Move's source keeps an archived copy, its Session as it was.
         let mut left = workspace(1, 101, "moved");
         left.lifecycle = ensemblr_core::Lifecycle::Archived;
-        let mut app = two();
+        let mut app = AppState::two_environments();
         app.fold_into(
             source,
             Feed::Event(WorkspacesEvent::WorkspaceChanged(left.clone())),

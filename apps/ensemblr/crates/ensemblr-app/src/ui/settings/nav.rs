@@ -23,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use crate::command::settings::{CloseSettings, OpenSettingsPane};
 use crate::model::View;
+use crate::model::project;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::strings::settings as names;
@@ -106,23 +107,41 @@ fn pane_row(pane: Pane, active: bool, enabled: bool, cx: &App) -> AnyElement {
     }
 }
 
-/// The Project the Repository panes are about: a raised button on the
-/// chrome with its avatar, name and a chevron, its menu every Project with
-/// its avatar.
+/// The nav picker's rows: one per repository on a connected Environment of
+/// `app`, by name.
+///
+/// The row of the repository `shown` is a clone of keeps that copy; every
+/// other row stands for the first listed Environment's.
+fn rows(app: &AppState, shown: Option<ProjectId>) -> Vec<(ProjectId, String)> {
+    let mut rows: Vec<_> = project::merge(app.project_stores())
+        .into_iter()
+        .map(|held| {
+            let id = shown
+                .filter(|id| held.holds(*id))
+                .unwrap_or_else(|| held.rep());
+            (id, held.name.to_string())
+        })
+        .collect();
+    rows.sort_by_key(|(_, name)| name.to_lowercase());
+    rows
+}
+
+/// The picker of the Project the Repository panes are about: a raised button
+/// on the chrome with its avatar, name and a chevron, its menu every
+/// repository with its avatar.
+///
+/// `route` says which pane a pick opens, `project` which row is checked, and
+/// `app` and `cx` what is listed. Returns the padded button.
 fn project_picker(
     route: Route,
     project: Option<ProjectId>,
     app: &Entity<AppState>,
     cx: &mut App,
 ) -> AnyElement {
-    let store = app.read(cx).store();
-    let mut projects: Vec<(ProjectId, String, Option<String>)> = store
-        .projects()
-        .map(|project| (project.id, project.name.to_string(), project.remote.clone()))
-        .collect();
-    projects.sort_by_key(|(_, name, _)| name.to_lowercase());
-    let shown_id = project.filter(|id| store.project(*id).is_some());
-    let shown = project.and_then(|id| store.project(id)).map_or_else(
+    let projects = rows(app.read(cx), project);
+    let picked = projects.iter().find(|(id, _)| Some(*id) == project);
+    let shown_id = picked.map(|(id, _)| *id);
+    let shown = picked.map_or_else(
         || {
             if projects.is_empty() {
                 words::NO_PROJECTS.to_string()
@@ -130,7 +149,7 @@ fn project_picker(
                 words::PICK_PROJECT.to_string()
             }
         },
-        |project| project.name.to_string(),
+        |(_, name)| name.clone(),
     );
     let pane = if route.pane.is_repo() {
         route.pane
@@ -161,7 +180,7 @@ fn project_picker(
             let app = app.clone();
             projects
                 .iter()
-                .fold(Menu::new(), |rows, (id, name, _)| {
+                .fold(Menu::new(), |rows, (id, name)| {
                     let (id, app) = (*id, app.clone());
                     let route = Route {
                         pane,
@@ -187,7 +206,7 @@ fn project_picker(
     div().px_1().py_1().child(button).into_any_element()
 }
 
-/// A Project's avatar as a menu item's lead.
+/// The avatar of Project `id` of `app`, as a menu item's lead.
 fn mark_lead(app: &Entity<AppState>, id: ProjectId) -> Lead {
     let app = app.clone();
     Lead {
@@ -196,27 +215,104 @@ fn mark_lead(app: &Entity<AppState>, id: ProjectId) -> Lead {
     }
 }
 
-/// The Project a Repository pane is about: the route's, else the selected
-/// Workspace's, else the first.
+/// The Project a Repository pane is about: the `route`'s, or a connected
+/// clone of it, else the selected Workspace's, else the picker's first row.
+///
+/// Returns `None` when `app` lists no Project. The route isn't rewritten, so
+/// a picked copy shows again once its Environment reconnects.
 pub(super) fn project_of(route: Route, app: &AppState) -> Option<ProjectId> {
-    let store = app.store();
     route
         .project
-        .filter(|project| store.project(*project).is_some())
+        .and_then(|project| app.connected_copy(project))
         .or_else(|| {
             app.selected()
-                .and_then(|workspace| store.workspace(workspace))
+                .and_then(|workspace| app.store().workspace(workspace))
                 .map(|workspace| workspace.project)
         })
-        .or_else(|| {
-            store
-                .projects()
-                .min_by_key(|project| project.name.to_string().to_lowercase())
-                .map(|project| project.id)
-        })
+        .or_else(|| rows(app, None).first().map(|(id, _)| *id))
 }
 
-/// Shows `route` in Settings.
+/// Shows `route` in Settings, through `app` and `cx`.
 pub(super) fn show(app: &Entity<AppState>, route: Route, cx: &mut App) {
     app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{ProjectInfo, WorkspacesEvent};
+    use ensemblr_core::EnvironmentId;
+
+    use super::*;
+    use crate::model::workspaces::Everything;
+    use crate::model::workspaces::testing::{project as fixture, project_id};
+    use crate::state::app::Feed;
+    use crate::state::environments::Slot;
+
+    /// The `n`th Environment's id.
+    fn env(n: u128) -> EnvironmentId {
+        EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// An Environment holding only `project`.
+    fn holding(project: ProjectInfo) -> Everything {
+        Everything {
+            projects: vec![project],
+            ..Everything::default()
+        }
+    }
+
+    /// The ids the picker lists over `app`, `shown` being the pane's Project.
+    fn ids(app: &AppState, shown: Option<ProjectId>) -> Vec<ProjectId> {
+        rows(app, shown).into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn a_repository_on_several_environments_is_one_row_for_this_computers_copy() {
+        let app = AppState::two_environments();
+        assert_eq!(ids(&app, None), [project_id(102), project_id(1)]);
+    }
+
+    #[test]
+    fn the_shown_copy_keeps_its_row() {
+        let app = AppState::two_environments();
+        assert_eq!(
+            ids(&app, Some(project_id(101))),
+            [project_id(102), project_id(101)]
+        );
+    }
+
+    #[test]
+    fn a_repository_only_elsewhere_is_listed_while_connected() {
+        let mut app = AppState::two_environments();
+        assert!(ids(&app, None).contains(&project_id(102)));
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        assert_eq!(ids(&app, None), [project_id(1)]);
+    }
+
+    #[test]
+    fn repositories_without_an_origin_or_with_another_owner_stay_apart() {
+        for (mine, theirs) in [(None, None), (Some("a/r"), Some("b/r"))] {
+            let info = |n, origin: Option<&str>| {
+                let mut info = fixture(n, "r");
+                info.origin = origin.map(str::to_owned);
+                info
+            };
+            let app = AppState::offline()
+                .with_ready_environment(env(2), "Studio", holding(info(101, theirs)))
+                .with_ready_environment(env(3), "Server", holding(info(1, mine)));
+            assert_eq!(ids(&app, None).len(), 2, "{mine:?} and {theirs:?}");
+        }
+    }
+
+    #[test]
+    fn a_pane_follows_its_repository_when_its_computer_drops_out() {
+        let mut app = AppState::two_environments();
+        let route = Route {
+            pane: Pane::RepoScripts,
+            project: Some(project_id(101)),
+        };
+        assert_eq!(project_of(route, &app), Some(project_id(101)));
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        assert_eq!(project_of(route, &app), Some(project_id(1)));
+    }
 }

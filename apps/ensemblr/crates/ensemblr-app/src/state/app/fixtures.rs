@@ -20,6 +20,38 @@ impl AppState {
         self
     }
 
+    /// Two Environments that both clone `github.com/o/r`, one Workspace each,
+    /// and a Project and Workspace only the second has.
+    ///
+    /// Returns this computer (Environment 1, Project 1, Workspace 1) with
+    /// `Studio` (Environment 2, Projects 101 and 102) connected.
+    #[cfg(test)]
+    pub(crate) fn two_environments() -> Self {
+        use crate::model::workspaces::testing::{project, workspace};
+
+        let env = |n| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+        let origin = Some("github.com/o/r".to_owned());
+        let (mut mine, mut theirs) = (project(1, "r"), project(101, "r"));
+        mine.origin.clone_from(&origin);
+        theirs.origin = origin;
+        let mut app = Self::offline();
+        app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![mine],
+            workspaces: vec![workspace(1, 1, "mine")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        app.with_own_environment(env(1)).with_ready_environment(
+            env(2),
+            "Studio",
+            Everything {
+                projects: vec![theirs, project(102, "only there")],
+                workspaces: vec![workspace(101, 101, "theirs"), workspace(102, 102, "alone")],
+                ..Everything::default()
+            },
+        )
+    }
+
     /// A saved Environment `id`, called `name`, connected and holding
     /// `everything`.
     pub(crate) fn with_ready_environment(

@@ -44,12 +44,12 @@ use crate::strings::settings_rows as words;
 type PaneKey = (Pane, Option<ProjectId>, Option<EnvironmentId>);
 
 /// What of the app's state Settings draws: the route, the selection that
-/// picks the Repository panes' Project, and the Projects' names.
+/// picks the Repository panes' Project, and the Projects' names and origins.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Seen {
     view: View,
     selected: Option<ensemblr_core::WorkspaceId>,
-    projects: Vec<(ProjectId, String)>,
+    projects: Vec<(ProjectId, String, Option<String>)>,
 }
 
 /// Settings, while it shows. The Main window makes it when Settings opens
@@ -206,7 +206,7 @@ impl SettingsView {
         Some(config)
     }
 
-    /// What of the app's state Settings shows now.
+    /// What of the app's state Settings shows now, read through `cx`.
     fn seen(&self, cx: &App) -> Seen {
         let app = self.app.read(cx);
         Seen {
@@ -215,7 +215,10 @@ impl SettingsView {
             projects: app
                 .store()
                 .projects()
-                .map(|project| (project.id, project.name.to_string()))
+                .map(|project| {
+                    let origin = project.origin.clone();
+                    (project.id, project.name.to_string(), origin)
+                })
                 .collect(),
         }
     }
@@ -376,7 +379,14 @@ impl SettingsView {
         )
     }
 
-    /// The content panel: the pane's column, centred, scrolling.
+    /// The content panel for `route`'s pane about `project`: its column,
+    /// centred, scrolling. `pick` picks the Environment a You pane edits and
+    /// `cx` reads the app.
+    ///
+    /// The column is the one every Settings page shares, Concierge's too. The
+    /// scrollbar sits at the pane's edge, outside the centred column, so it
+    /// never lies on it; the pane's probe is outside the scroll, so it stays
+    /// where the pane shows.
     fn content(
         &self,
         route: Route,
@@ -391,11 +401,15 @@ impl SettingsView {
         } else {
             self.panes.get(&(route.pane, project, env)).cloned()
         };
-        let switcher = route
-            .pane
-            .per_environment()
-            .then(|| header::switcher(&self.app, self.env, pick, cx))
-            .flatten();
+        let switcher = if route.pane.is_repo() {
+            project.and_then(|project| header::copies(&self.app, route, project, cx))
+        } else {
+            route
+                .pane
+                .per_environment()
+                .then(|| header::switcher(&self.app, self.env, pick, cx))
+                .flatten()
+        };
         let shown = match env {
             Some(env) => self.configs.get(&env).cloned(),
             None => Prefs::get(cx).map(|prefs| prefs.config.clone()),
@@ -409,7 +423,6 @@ impl SettingsView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            // The column every Settings page shares, Concierge's too.
             .child(settings_parts::page_with(
                 names::pane_name(route.pane),
                 line.map(IntoElement::into_any_element),
@@ -421,14 +434,11 @@ impl SettingsView {
                 false,
                 cx,
             ));
-        // Probed outside the scroll, so the probe stays where the pane shows.
         div()
             .relative()
             .size_full()
             .probe("settings-pane")
             .child(scrolling)
-            // The column is centred, so the bar at the pane's edge never
-            // sits on it.
             .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
             .into_any_element()
     }

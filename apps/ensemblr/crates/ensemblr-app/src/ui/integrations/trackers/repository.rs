@@ -79,28 +79,23 @@ impl RepositoryChoice {
         });
     }
 
-    /// The Projects that take the issue, in the sidebar's order.
+    /// The repositories that take the issue, each once, read through `cx`.
+    ///
+    /// Returns, for each, the clone that takes it and its name, the first
+    /// listed Environment's repositories first.
     fn takers(&self, cx: &App) -> Vec<(ProjectId, SharedString)> {
         let app = self.app.read(cx);
-        let takes: Vec<ProjectId> = match &self.target {
+        let takes: Option<&[ProjectId]> = match &self.target {
             Target::Backlog(key) => match app.trackers.backlog.issue(key) {
-                Some(issue) => issue.takers.clone(),
+                Some(issue) => Some(&issue.takers),
                 None => return Vec::new(),
             },
-            Target::Linear { projects, .. } => projects.clone(),
+            Target::Linear { projects, .. } => Some(projects),
             Target::Selected(issue) => {
-                if issue.takers.is_empty() {
-                    app.store().projects().map(|p| p.id).collect()
-                } else {
-                    issue.takers.clone()
-                }
+                Some(issue.takers.as_slice()).filter(|takers| !takers.is_empty())
             }
         };
-        app.store()
-            .projects()
-            .filter(|project| takes.contains(&project.id))
-            .map(|project| (project.id, project.name.as_str().to_owned().into()))
-            .collect()
+        super::repositories(app, takes)
     }
 
     /// Creates a Workspace in the chosen repository and closes the dialog in `window`.

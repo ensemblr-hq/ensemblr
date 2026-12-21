@@ -33,7 +33,7 @@ use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::environment::{At, ProjectAt, SavedEnvironment, WsKey};
 use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
-use crate::model::project::{self, AppProject};
+use crate::model::project::{self, AppProject, ProjectKey};
 use crate::model::sidebar;
 use crate::model::switch::Recent;
 use crate::model::work_state::{Busy, Pending, Standing, standing};
@@ -440,6 +440,30 @@ impl AppState {
             || self.client(),
             |summary| self.client_of_workspace(summary.workspace),
         )
+    }
+
+    /// What stands in for a picked copy when its Environment drops out:
+    /// `project` while a listed Store holds it, else a connected clone of
+    /// the same `origin`.
+    ///
+    /// Returns `None` for a Project with no `origin`, and when no connected
+    /// Environment has its repository.
+    pub(crate) fn connected_copy(&self, project: ProjectId) -> Option<ProjectId> {
+        if self.store().project(project).is_some() {
+            return Some(project);
+        }
+        let origin = self
+            .environments
+            .all()
+            .filter(|(_, conn)| conn.duplicate_of.is_none())
+            .find_map(|(_, conn)| conn.store.project(project))?
+            .origin
+            .clone()?;
+        let key = ProjectKey::Origin(origin);
+        project::merge(self.project_stores())
+            .into_iter()
+            .find(|held| held.key == key)
+            .map(|held| held.rep())
     }
 
     /// The client of the Environment that holds `project`: the one whose

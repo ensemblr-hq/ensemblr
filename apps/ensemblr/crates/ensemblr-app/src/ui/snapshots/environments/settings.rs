@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::{DaemonStatus, DialError, Older, SshTarget};
+use ensemblr_client::{DaemonStatus, DialError, Older, SshTarget, WorkspacesEvent};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Product;
@@ -16,15 +16,19 @@ use crate::model::Connection;
 use crate::model::View;
 use crate::model::environment::Reach;
 use crate::model::settings::{Pane, Route};
-use crate::state::app::AppState;
+use crate::model::workspaces::Everything;
+use crate::model::workspaces::testing::{project, project_id};
+use crate::state::app::{AppState, Feed};
 use crate::state::environments::EnvironmentConn;
 use crate::state::environments::add::{Failure, Progress};
 use crate::state::environments::askpass::{Context as AskContext, Incoming};
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
+use crate::state::repo_settings::Merge;
 use crate::ui::environments::{add, askpass};
 use crate::ui::main_window::MainWindow;
 use crate::ui::snapshots::fixtures::crowded;
+use crate::ui::snapshots::repo_settings as repo;
 use crate::ui::snapshots::settings as base;
 use crate::ui::snapshots::{Chromes, Scene};
 
@@ -44,6 +48,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("environment-settings-header", header),
         scene("environment-settings-remote", remote),
         scene("environment-settings-unreachable", unreachable),
+        scene("environment-settings-repository", repository),
         scene("environment-mismatch", mismatched),
     ]
 }
@@ -156,6 +161,36 @@ pub(in crate::ui::snapshots) fn on_pane(
         app.show(View::Settings(Route::to(pane)), cx);
     });
     (main.into(), app)
+}
+
+/// Scripts of a repository this computer and `studio` both hold, so the
+/// computer picker sits beside the title, over `window` with `chrome`.
+fn repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    const ORIGIN: &str = "github.com/you/concierge";
+    let mut app = crowded();
+    let mut clone = project(101, "concierge");
+    clone.origin = Some(ORIGIN.to_owned());
+    if let Some(mut info) = app.store().project(project_id(repo::PROJECT)).cloned() {
+        info.origin = Some(ORIGIN.to_owned());
+        app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(info)));
+    }
+    let app = app.with_own_environment(env(1)).with_ready_environment(
+        env(2),
+        "Studio server",
+        Everything {
+            projects: vec![clone],
+            ..Everything::default()
+        },
+    );
+    repo::framed(
+        Pane::RepoScripts,
+        app,
+        repo::on_workspace(),
+        Merge::Idle,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 fn pane(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
