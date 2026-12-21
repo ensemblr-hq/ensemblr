@@ -43,7 +43,7 @@ integrations-secrets-no-identity = Ни одна Machine Identity в этой с
 # Keyring.
 integrations-secrets-keyring = Хранилище секретов
 # Keyring line.
-integrations-secrets-keyring-line = Учётные данные и строки секретов остаются в этой системе.
+integrations-secrets-keyring-line = Где этот компьютер хранит учётные данные и секреты.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Хранятся в
 # System keyring.
@@ -66,7 +66,7 @@ integrations-secrets-weak-warning = Файл зашифрован, но его �
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Каждая Machine Identity действует только в этой системе и даёт доступ лишь к разрешённым для неё проектам Infisical.
+integrations-secrets-identities-line = Каждая Machine Identity даёт доступ лишь к разрешённым для неё проектам Infisical.
 # Add identity.
 integrations-secrets-add-identity = Добавить Machine Identity
 # Recheck.
@@ -185,3 +185,19 @@ integrations-secrets-secret-once = Он отправляется один раз
 
 # The hint under the instance field. $us and $eu are the two cloud addresses.
 integrations-secrets-site-hint = США: { $us } · ЕС: { $eu }
+
+integrations-secrets-remove-line-fleet = Она будет удалена со всех систем вашего Fleet. Связанные через неё проекты не будут получать секреты, пока вы не добавите её снова.
+
+integrations-secrets-delete-line-fleet = Его значение будет удалено со всех систем вашего Fleet без возможности восстановления.
+
+integrations-secrets-stored-shared = Общее для вашего Fleet. Значение скрыто.
+
+integrations-secrets-stored-only-here = Только в этой системе. Значение скрыто.
+
+integrations-secrets-only-here = Только в этой системе
+
+integrations-secrets-share-question = Сделать { $name } общим для Fleet?
+
+integrations-secrets-share-line = В вашем Fleet уже есть строка с таким именем. Это значение заменит её на всех системах.
+
+integrations-secrets-share-ok = Поделиться

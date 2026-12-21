@@ -152,3 +152,41 @@ fn kaneo_copy_uses_current_identity_and_expiry() {
         vec![current]
     );
 }
+
+#[test]
+fn a_fleet_member_isnt_offered_linear_kaneo_or_infisical_and_an_ssh_target_is() {
+    use ensemblr_client::{FleetMember, FleetView, ListenSetting};
+    use ensemblr_core::EnvironmentId;
+    use ensemblr_core::fleet::{FleetList, MachineKey};
+
+    use crate::state::environments::copy::{offered, same_fleet};
+
+    let member = |n: u8| FleetMember {
+        key: MachineKey([n; 32]),
+        environment: EnvironmentId::from_uuid(uuid::Uuid::from_u128(u128::from(n))),
+        name: format!("machine-{n}"),
+        added_by: MachineKey([1; 32]),
+        revision: 1,
+        addresses: Vec::new(),
+        hostnames: Vec::new(),
+        port: 1,
+    };
+    let (here, there) = (member(1), member(2));
+    let view = FleetView {
+        me: Some(here.clone()),
+        list: FleetList {
+            members: [here.clone(), there.clone()]
+                .into_iter()
+                .map(|member| (member.key, member))
+                .collect(),
+            removed: std::collections::BTreeMap::new(),
+        },
+        listening: Vec::new(),
+        setting: ListenSetting::default(),
+        listen_problem: None,
+    };
+    let held = [What::Gh, What::Linear];
+    let to = |target| offered(&held, same_fleet(Some(&view), here.environment, target));
+    assert_eq!(to(there.environment), vec![What::Gh]);
+    assert_eq!(to(EnvironmentId::from_uuid(uuid::Uuid::from_u128(9))), held);
+}

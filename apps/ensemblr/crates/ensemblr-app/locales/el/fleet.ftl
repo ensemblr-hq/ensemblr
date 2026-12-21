@@ -4,7 +4,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Τα μηχανήματα του Fleet σας φτάνουν στα περιβάλλοντα το ένα του άλλου χωρίς σύνδεση. Κάθε μηχάνημα κρατά το δικό του κλειδί· τίποτα δεν φεύγει από αυτό.
+fleet-section-note = Τα μηχανήματα του Fleet σας φτάνουν στα περιβάλλοντα το ένα του άλλου χωρίς σύνδεση και μοιράζονται τους λογαριασμούς Linear, Kaneo και Infisical και τα secrets. Κάθε μηχάνημα κρατά το δικό του κλειδί.
 
 # Heading of the card describing this computer.
 fleet-this-title = Αυτό το μηχάνημα
@@ -184,3 +184,18 @@ fleet-tunnel-version-ours = αυτό το μηχάνημα χρειάζεται 
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = Το { $name } άργησε πολύ να απαντήσει.
+
+fleet-remove-lost = Το { $name } κρατά τα αντίγραφα όσων μοιράζεται το Fleet σας. Αν χαθεί:
+
+fleet-remove-lost-linear = Linear, { $name }: αποσυνδέστε το και συνδέστε το ξανά.
+
+fleet-remove-lost-kaneo = Kaneo, { $name }: αντικαταστήστε το κλειδί API ή τερματίστε τη συνεδρία στο Kaneo.
+
+fleet-remove-lost-infisical = Infisical, { $name }: αντικαταστήστε το client secret στο Infisical.
+
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } κοινόχρηστο secret: αντικαταστήστε την τιμή του στην πηγή της.
+       *[other] { $count } κοινόχρηστα secrets: αντικαταστήστε τις τιμές τους στην πηγή τους.
+    }
+
+fleet-shared-notice = Το Fleet σας μοιράζεται πλέον λογαριασμούς Linear, Kaneo και Infisical και secrets. Όσα διέφεραν μεταξύ μηχανημάτων μένουν στο καθένα με την ένδειξη «Μόνο σε αυτό το μηχάνημα».

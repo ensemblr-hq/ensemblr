@@ -238,6 +238,7 @@ impl AccountsPanel {
                 Some(InfisicalProblem::KeyringUnavailable) => words::KEYRING_UNAVAILABLE,
                 Some(InfisicalProblem::SecretMissing) => words::SECRET_MISSING,
             };
+            let shared = state.fleet;
             let identity = format!("{} · {}", account.site_url, account.client_id);
             let healthy = account.problem.is_none();
             row(
@@ -250,7 +251,7 @@ impl AccountsPanel {
                 identity_controls(
                     id,
                     account.label.clone(),
-                    (state.busy, state.checking == Some(id)),
+                    (state.busy, state.checking == Some(id), shared),
                     (check, remove),
                     cx,
                 ),
@@ -279,11 +280,13 @@ impl AccountsPanel {
             words::ANOTHER_IDENTITY
         };
         let add_row = row(title, None, add.into_any_element(), None, cx);
+        let shared = state.fleet.then(|| crate::ui::integrations::fleet_line(cx));
         section(
             words::IDENTITIES.get(),
             Some(words::IDENTITIES_LINE.get()),
             v_flex()
                 .gap_2()
+                .children(shared)
                 .children(failure)
                 .child(group(rows.chain(std::iter::once(add_row)).collect(), cx)),
             cx,
@@ -292,10 +295,14 @@ impl AccountsPanel {
     }
 }
 
+/// Returns the Check again and Remove buttons of the identity `id` called
+/// `label`, their requests going to `check` and `remove`. `busy` turns them
+/// off, `checking` turns the check's icon, and inside a Fleet (`shared`) the
+/// question before removing names it. `cx` styles them.
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
     label: String,
-    (busy, checking): (bool, bool),
+    (busy, checking, shared): (bool, bool, bool),
     (check, remove): (Entity<SecretsAccounts>, Entity<SecretsAccounts>),
     cx: &App,
 ) -> AnyElement {
@@ -324,7 +331,11 @@ fn identity_controls(
                 confirm(
                     Question {
                         title: words::remove_question(&label).into(),
-                        description: words::REMOVE_LINE.into(),
+                        description: if shared {
+                            words::REMOVE_LINE_FLEET.into()
+                        } else {
+                            words::REMOVE_LINE.into()
+                        },
                         ok: words::REMOVE.into(),
                         variant: ButtonVariant::Danger,
                     },

@@ -12,7 +12,8 @@ pub(crate) mod trackers;
 use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice};
 
 use crate::command::integrations::{IntegrationsCommand, IntegrationsReason};
-use crate::strings::tr;
+use crate::strings::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What a phase 14 command is called in every menu.
 pub(crate) fn label(id: IntegrationsCommand) -> &'static str {
@@ -159,3 +160,6 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
         N::LinearTeamKeyAmbiguous { .. } => trackers::notice(notice),
     }
 }
+
+/// Above each account list, only inside a Fleet.
+pub(crate) const FLEET_SHARED: Msg = msg("integrations-fleet-shared");

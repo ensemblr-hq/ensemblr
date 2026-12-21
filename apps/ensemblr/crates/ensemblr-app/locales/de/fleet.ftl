@@ -1,7 +1,7 @@
 ## The Fleet's words: the Settings section, "Add to My Fleet", Remove and what a Fleet route says when it fails.
 fleet-section-title = Flotte
 # The note under the Fleet section's title.
-fleet-section-note = Rechner in Ihrer Flotte erreichen die Umgebungen der anderen ohne Anmeldung. Jeder Rechner behält seinen eigenen Schlüssel; nichts verlässt ihn.
+fleet-section-note = Rechner in Ihrer Flotte erreichen die Umgebungen der anderen ohne Anmeldung und teilen ihre Linear-, Kaneo- und Infisical-Konten und Secrets. Jeder Rechner behält seinen eigenen Schlüssel.
 # Heading of the card describing this computer.
 fleet-this-title = Dieser Rechner
 # Status when this Machine is in no Fleet.
@@ -122,3 +122,18 @@ fleet-tunnel-version-theirs = { $name } braucht ein Update: Es spricht Flottenve
 fleet-tunnel-version-ours = Dieser Rechner braucht ein Update: Er verwendet Flottenversion { $theirs }, diese Seite { $ours }.
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } hat zu lange für die Antwort gebraucht.
+
+fleet-remove-lost = { $name } behält seine Kopien dessen, was Ihre Flotte teilt. Falls der Rechner verloren geht:
+
+fleet-remove-lost-linear = Linear, { $name }: trennen und erneut verbinden.
+
+fleet-remove-lost-kaneo = Kaneo, { $name }: API-Schlüssel ersetzen oder die Sitzung in Kaneo beenden.
+
+fleet-remove-lost-infisical = Infisical, { $name }: das Client-Secret in Infisical ersetzen.
+
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } geteiltes Secret: den Wert an seiner Quelle ersetzen.
+       *[other] { $count } geteilte Secrets: die Werte an ihrer Quelle ersetzen.
+    }
+
+fleet-shared-notice = Ihre Flotte teilt jetzt Linear-, Kaneo- und Infisical-Konten und Secrets. Ein Secret, das sich zwischen Rechnern unterschied, bleibt auf jedem und ist als „Nur auf diesem Rechner“ markiert.

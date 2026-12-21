@@ -4,7 +4,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа. Каждая система хранит свой ключ; он никуда не передаётся.
+fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа и делятся аккаунтами Linear, Kaneo и Infisical и секретами. Каждая система хранит свой ключ.
 
 # Heading of the card describing this computer.
 fleet-this-title = Эта система
@@ -184,3 +184,20 @@ fleet-tunnel-version-ours = эту систему нужно обновить: �
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } слишком долго отвечала.
+
+fleet-remove-lost = На { $name } остаются копии того, что общее в вашем Fleet. Если эта система потеряна:
+
+fleet-remove-lost-linear = Linear, { $name }: отключите и подключите снова.
+
+fleet-remove-lost-kaneo = Kaneo, { $name }: замените API-ключ или завершите сеанс в Kaneo.
+
+fleet-remove-lost-infisical = Infisical, { $name }: замените секрет клиента в Infisical.
+
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } общий секрет: замените его значение там, где он получен.
+        [few] { $count } общих секрета: замените их значения там, где они получены.
+        [many] { $count } общих секретов: замените их значения там, где они получены.
+       *[other] { $count } общего секрета: замените их значения там, где они получены.
+    }
+
+fleet-shared-notice = Теперь ваш Fleet делится аккаунтами Linear, Kaneo и Infisical и секретами. Различавшиеся строки остаются на каждой системе с пометкой «Только в этой системе».

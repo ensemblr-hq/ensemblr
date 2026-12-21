@@ -92,7 +92,7 @@ integrations-linear-priority = Priorität
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Auf diesem Computer verbundene Organisationen. Lege [linear] teams unter { settings-rows-repository } › { settings-pane-settings-file } fest, um Issues einem Projekt zuzuordnen.
+integrations-linear-accounts-line = Verbundene Organisationen. Lege [linear] teams unter { settings-rows-repository } › { settings-pane-settings-file } fest, um Issues einem Projekt zuzuordnen.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Kein Linear-Konto verbunden
 # All organizations.
@@ -233,3 +233,13 @@ integrations-linear-another-organization = Weitere Organisation
 integrations-linear-waiting-for-organization = Wähle { $organization } im Browser aus, um die Verbindung wiederherzustellen.
 integrations-issues-view-refused-project = Wählen Sie einen Workspace in einem Projekt, das { $identifier } annimmt, und versuchen Sie es hier erneut. In der Einstellungsdatei des Projekts können Sie unter [linear] teams die Zuordnung festlegen.
 integrations-issues-view-refused-several-projects = { $identifier } passt zu mehreren Projekten: { $projects }. Wählen Sie einen Workspace in einem davon und versuchen Sie es hier erneut.
+
+integrations-linear-waiting = Wartet auf die Flotte
+
+integrations-linear-waiting-line = Linear hat diese Anmeldung abgelehnt, und ein Rechner Ihrer Flotte, der vielleicht eine neuere hat, hat nicht geantwortet.
+
+integrations-linear-connect-again = Erneut verbinden
+
+integrations-linear-why-waiting = sie wartet auf die Flotte
+
+integrations-linear-disconnect-body-fleet = Ihr Token und die zwischengespeicherten Issues werden von jedem Rechner Ihrer Flotte entfernt.

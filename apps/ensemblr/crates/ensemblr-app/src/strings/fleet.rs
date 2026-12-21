@@ -148,6 +148,34 @@ pub(crate) fn tunnel_failure(failure: &TunnelFailure, name: &str) -> String {
     }
 }
 
+/// The one notice after the first sync.
+pub(crate) const SHARED_NOTICE: Msg = msg("fleet-shared-notice");
+
+/// Above what to replace if the Machine `name` is lost. Returns it.
+pub(crate) fn remove_lost(name: &str) -> String {
+    tr_with("fleet-remove-lost", &[("name", name.into())])
+}
+
+/// What to do about the Linear organization `name`. Returns the line.
+pub(crate) fn remove_lost_linear(name: &str) -> String {
+    tr_with("fleet-remove-lost-linear", &[("name", name.into())])
+}
+
+/// What to do about the Kaneo account `name`. Returns the line.
+pub(crate) fn remove_lost_kaneo(name: &str) -> String {
+    tr_with("fleet-remove-lost-kaneo", &[("name", name.into())])
+}
+
+/// What to do about the Machine Identity `name`. Returns the line.
+pub(crate) fn remove_lost_infisical(name: &str) -> String {
+    tr_with("fleet-remove-lost-infisical", &[("name", name.into())])
+}
+
+/// What to do about `count` shared Secret rows. Returns the line.
+pub(crate) fn remove_lost_rows(count: u32) -> String {
+    tr_with("fleet-remove-lost-rows", &[("count", count.into())])
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{ClientError, Failure, FleetFailure};

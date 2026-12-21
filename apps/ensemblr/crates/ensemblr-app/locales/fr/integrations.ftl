@@ -22,3 +22,5 @@ integrations-label-dismiss-issue = Ignorer le ticket
 integrations-reason-no-linked-issue = Cet espace de travail n'a pas été créé à partir d'un ticket.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = Sélectionnez d'abord un ticket sur le tableau.
+
+integrations-fleet-shared = Ces comptes sont partagés avec toutes les machines de votre flotte.

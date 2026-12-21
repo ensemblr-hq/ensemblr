@@ -3,7 +3,7 @@
 fleet-section-title = 플릿
 
 # The note under the Fleet section's title.
-fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결할 수 있어요. 각 기기는 자체 키를 보관하며 밖으로 내보내지 않아요.
+fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결하고 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 각 기기는 자체 키를 보관해요.
 
 # Heading of the card describing this computer.
 fleet-this-title = 이 기기
@@ -182,3 +182,17 @@ fleet-tunnel-version-ours = 이 기기를 업데이트해 주세요. 상대 기�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } 기기의 응답 시간이 초과됐어요.
+
+fleet-remove-lost = { $name } 기기에는 플릿에서 공유한 항목의 사본이 남아요. 기기를 잃어버렸다면:
+
+fleet-remove-lost-linear = Linear, { $name }: 연결을 해제한 뒤 다시 연결하세요.
+
+fleet-remove-lost-kaneo = Kaneo, { $name }: Kaneo에서 API 키를 교체하거나 세션을 종료하세요.
+
+fleet-remove-lost-infisical = Infisical, { $name }: Infisical에서 클라이언트 시크릿을 교체하세요.
+
+fleet-remove-lost-rows = { $count ->
+       *[other] 공유 시크릿 { $count }개: 발급한 곳에서 값을 교체하세요.
+    }
+
+fleet-shared-notice = 이제 플릿에서 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 기기마다 값이 달랐던 항목은 각 기기에 남고 ‘이 기기에만’으로 표시돼요.

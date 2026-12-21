@@ -16,6 +16,7 @@ mod environments;
 mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
+mod fleet_share;
 mod forge_scenes;
 mod integrations_secrets;
 mod integrations_trackers;
@@ -86,6 +87,7 @@ fn all() -> Vec<surface::Surface> {
         .map(surface::Surface::from)
         .chain(kaneo::surfaces())
         .chain(fleet_scenes::surfaces())
+        .chain(fleet_share::surfaces())
         .chain(surfaces::scenes())
         .chain(settings_scrolled::surfaces())
         .chain(linear_script::surfaces())

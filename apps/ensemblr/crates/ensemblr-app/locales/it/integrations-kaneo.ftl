@@ -50,3 +50,5 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
+
+integrations-kaneo-disconnect-body-fleet = Il token e le issue in cache verranno rimossi da tutte le macchine della flotta.

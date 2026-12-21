@@ -12,6 +12,7 @@ use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{ContainerId, IssueAccountId, LinearIssueId, TrackerKey};
 use gpui::{App, Context};
+use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
@@ -255,6 +256,7 @@ impl AppState {
                             IntegrationFeed::Info(info) => {
                                 app.issues.set_info(info);
                                 app.secrets_notices.clear();
+                                app.announce_fleet_sharing(cx);
                             }
                             IntegrationFeed::Notice { workspace, notice } => {
                                 app.take_integrations_notice(workspace, &notice);
@@ -272,6 +274,27 @@ impl AppState {
             }
             let _gone = this.update(cx, |app, _| app.integrations_pump = None);
         }));
+    }
+
+    /// Says once, ever, that this Machine now shares its accounts and Secret
+    /// rows with its Fleet: after the daemon's first sync, in the window `cx`
+    /// has. With no window open it waits for the daemon's next update.
+    fn announce_fleet_sharing(&mut self, cx: &mut Context<'_, Self>) {
+        let synced = self
+            .issues
+            .info
+            .as_ref()
+            .and_then(|info| info.fleet)
+            .is_some_and(|fleet| fleet.synced);
+        let window = cx.active_window().or_else(|| cx.windows().first().copied());
+        let (true, Some(window), Some(places)) = (synced, window, &self.places) else {
+            return;
+        };
+        if claim_notice(&places.app_layout().with_file_name("fleet-sharing-noticed")) {
+            let note =
+                Notification::info(crate::strings::fleet::SHARED_NOTICE.get()).autohide(false);
+            crate::state::toast::push(window, note, cx);
+        }
     }
 
     /// Loads the Issues view's cached window, synced where it is stale.
@@ -825,6 +848,23 @@ enum IntegrationFeed {
     },
 }
 
+/// Creates `marker`, and returns whether this call did: `true` once per
+/// installation. A marker that can't be written counts as claimed, so the
+/// notice never repeats at every update.
+fn claim_notice(marker: &std::path::Path) -> bool {
+    let folder = marker.parent().map_or(Ok(()), std::fs::create_dir_all);
+    let claimed = folder.and_then(|()| std::fs::File::create_new(marker));
+    match claimed {
+        Ok(_) => true,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::AlreadyExists {
+                tracing::warn!(%error, "couldn't remember the Fleet sharing notice");
+            }
+            false
+        }
+    }
+}
+
 /// Follows the integrations feed on the I/O runtime, handing each change
 /// and notice to `sender`, until the feed ends or nobody listens.
 async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
@@ -857,5 +897,16 @@ async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
         if sender.send(update).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod claim_tests {
+    #[test]
+    fn the_first_sync_notice_shows_once() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let marker = folder.path().join("app").join("fleet-sharing-noticed");
+        assert!(super::claim_notice(&marker));
+        assert!(!super::claim_notice(&marker));
     }
 }

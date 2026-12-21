@@ -43,7 +43,7 @@ integrations-secrets-no-identity = No Machine Identity on this computer can read
 # Keyring.
 integrations-secrets-keyring = Secret storage
 # Keyring line.
-integrations-secrets-keyring-line = Credentials and Secret rows stay on this computer.
+integrations-secrets-keyring-line = Where this computer keeps credentials and Secret rows.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Stored in
 # System keyring.
@@ -65,7 +65,7 @@ integrations-secrets-weak-warning = The file is encrypted, but its key is stored
 # Identities.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Each identity is local to this computer and can read only the Infisical projects it was granted.
+integrations-secrets-identities-line = Each identity can read only the Infisical projects it was granted.
 # Add identity.
 integrations-secrets-add-identity = Add machine identity
 # Recheck.
@@ -184,3 +184,27 @@ integrations-secrets-another-identity = Another machine identity
 integrations-secrets-add-identity-line = A machine identity lets Ensemblr read your Projects' secrets from Infisical on this computer, when a terminal or script starts.
 # Under the client secret field.
 integrations-secrets-secret-once = It is sent once and never shown again.
+
+# What removing a Machine Identity does, inside a Fleet.
+integrations-secrets-remove-line-fleet = It is removed from every Machine in your Fleet. Projects linked through it stop getting their secrets until you add it again.
+
+# What deleting a shared row does.
+integrations-secrets-delete-line-fleet = Its value goes from every Machine in your Fleet and can't be brought back.
+
+# Under a Secret row the Fleet has.
+integrations-secrets-stored-shared = Shared with your Fleet. The value stays hidden.
+
+# Under a Secret row marked to stay on this Machine.
+integrations-secrets-stored-only-here = Only on this Machine. The value stays hidden.
+
+# Switch on a Secret row: keep it off the Fleet.
+integrations-secrets-only-here = Only on this Machine
+
+# Before a marked row replaces the Fleet's row of that name.
+integrations-secrets-share-question = Share { $name } with your Fleet?
+
+# Body of that question.
+integrations-secrets-share-line = Your Fleet already has a row with this name. This value replaces it on every Machine.
+
+# Confirms sharing the row.
+integrations-secrets-share-ok = Share

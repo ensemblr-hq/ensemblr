@@ -124,7 +124,9 @@ fn shown(
     main.into()
 }
 
-fn fixture(origin: LinkOrigin) -> Fixture {
+/// Returns the accounts, Infisical link and rows the scenes show, the link
+/// read from `origin`.
+pub(super) fn fixture(origin: LinkOrigin) -> Fixture {
     let frozen_at = i64::try_from(FROZEN_AT).unwrap_or(i64::MAX);
     let first = account_id(1);
     let second = account_id(2);

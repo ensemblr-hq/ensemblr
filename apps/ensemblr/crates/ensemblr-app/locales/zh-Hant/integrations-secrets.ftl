@@ -43,7 +43,7 @@ integrations-secrets-no-identity = 此電腦上沒有可讀取此連結的裝置
 # Keyring.
 integrations-secrets-keyring = 機密資料儲存方式
 # Keyring line.
-integrations-secrets-keyring-line = 憑證和機密項目會留在此電腦上。
+integrations-secrets-keyring-line = 此電腦保存憑證與密鑰的位置。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 儲存位置
 # System keyring.
@@ -66,7 +66,7 @@ integrations-secrets-weak-warning = 檔案會加密，金鑰則存放在同一�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = 每個身分僅在此電腦上可用，且只能讀取獲准存取的 Infisical 專案。
+integrations-secrets-identities-line = 每個身分只能讀取獲准存取的 Infisical 專案。
 # Add identity.
 integrations-secrets-add-identity = 新增裝置身分
 # Recheck.
@@ -184,3 +184,19 @@ integrations-secrets-another-identity = 其他裝置身分
 integrations-secrets-add-identity-line = 有了裝置身分，Ensemblr 就能在此電腦啟動終端機或指令碼時，從 Infisical 讀取專案的機密資料。
 # Under the client secret field.
 integrations-secrets-secret-once = 只會傳送一次，之後不會再顯示。
+
+integrations-secrets-remove-line-fleet = 它會從群組中的每部裝置移除。透過它連結的專案在您重新加入前不會再收到密鑰。
+
+integrations-secrets-delete-line-fleet = 此值會從群組中的每部裝置移除，且無法復原。
+
+integrations-secrets-stored-shared = 已與群組共用。值會保持隱藏。
+
+integrations-secrets-stored-only-here = 僅在此裝置上。值會保持隱藏。
+
+integrations-secrets-only-here = 僅限此裝置
+
+integrations-secrets-share-question = 要與群組共用 { $name } 嗎？
+
+integrations-secrets-share-line = 群組中已有同名項目。此值會在每部裝置上取代它。
+
+integrations-secrets-share-ok = 共用

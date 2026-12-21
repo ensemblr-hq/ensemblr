@@ -50,3 +50,5 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
+
+integrations-kaneo-disconnect-body-fleet = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από κάθε μηχάνημα του Fleet σας.

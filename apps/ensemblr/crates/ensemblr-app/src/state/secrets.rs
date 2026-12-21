@@ -37,6 +37,9 @@ pub(crate) struct SecretsAccounts {
     app: Entity<AppState>,
     pub(crate) keyring: Option<KeyringState>,
     pub(crate) accounts: Vec<InfisicalAccountInfo>,
+    /// Whether the Environment is in a Fleet, which its accounts are shared
+    /// with.
+    pub(crate) fleet: bool,
     pub(crate) busy: bool,
     /// The identity whose Check again is under way: its icon turns.
     pub(crate) checking: Option<InfisicalAccountId>,
@@ -44,11 +47,25 @@ pub(crate) struct SecretsAccounts {
 }
 
 impl SecretsAccounts {
+    /// Returns the state of the panel over `app`, asking through `cx`. It
+    /// takes what `app`'s integrations feed says from then on, so an account
+    /// another Machine of the Fleet added shows without reopening the pane.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        cx.observe(&app, |state, app, cx| {
+            let Some(info) = app.read(cx).issues().info.as_ref() else {
+                return;
+            };
+            if state.accounts != info.infisical || state.fleet != info.fleet.is_some() {
+                state.receive(info.clone());
+                cx.notify();
+            }
+        })
+        .detach();
         let mut state = Self {
             app,
             keyring: None,
             accounts: Vec::new(),
+            fleet: false,
             busy: false,
             checking: None,
             failure: None,
@@ -62,7 +79,9 @@ impl SecretsAccounts {
         state
     }
 
+    /// Keeps what `info` says of the keyring, the identities and the Fleet.
     fn receive(&mut self, info: IntegrationsInfo) {
+        self.fleet = info.fleet.is_some();
         self.keyring = Some(info.keyring);
         self.accounts = info.infisical;
     }
@@ -361,6 +380,21 @@ impl RepoSecrets {
         let row_scope = self.scope;
         self.rows_request(
             move |client| async move { client.delete_secret_row(scope, name).await },
+            row_scope,
+            cx,
+        );
+    }
+
+    /// Shares the row `name` of the shown scope with the Fleet, or with
+    /// `only_here` marks it "Only on this Machine", then shows the rows the
+    /// daemon answers with. `cx` sends the request.
+    pub(crate) fn share_row(&mut self, name: String, only_here: bool, cx: &mut Context<'_, Self>) {
+        let Some(scope) = self.selected_scope() else {
+            return;
+        };
+        let row_scope = self.scope;
+        self.rows_request(
+            move |client| async move { client.share_secret_row(scope, name, only_here).await },
             row_scope,
             cx,
         );

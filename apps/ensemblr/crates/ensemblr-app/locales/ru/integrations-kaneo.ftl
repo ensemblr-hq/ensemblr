@@ -50,3 +50,5 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
+
+integrations-kaneo-disconnect-body-fleet = Его токен и кэшированные задачи будут удалены со всех систем вашего Fleet.

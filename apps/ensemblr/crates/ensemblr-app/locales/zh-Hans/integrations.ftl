@@ -22,3 +22,5 @@ integrations-label-dismiss-issue = 忽略事项
 integrations-reason-no-linked-issue = 此工作区并非从事项创建。
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = 请先在看板上选择事项。
+
+integrations-fleet-shared = 这些账户与设备群中的每台计算机共享。

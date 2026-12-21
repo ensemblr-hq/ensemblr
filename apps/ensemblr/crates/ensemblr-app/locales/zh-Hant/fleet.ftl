@@ -3,7 +3,7 @@
 fleet-section-title = 裝置群組
 
 # The note under the Fleet section's title.
-fleet-section-note = 群組中的裝置無須登入即可連線至彼此的環境。每部裝置的金鑰都留在本機。
+fleet-section-note = 群組中的裝置無須登入即可連線至彼此的環境，並共用 Linear、Kaneo 與 Infisical 帳號及密鑰。每部裝置保留自己的金鑰。
 
 # Heading of the card describing this computer.
 fleet-this-title = 此裝置
@@ -182,3 +182,17 @@ fleet-tunnel-version-ours = 此裝置需要更新：另一端使用裝置群組�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = 等候 { $name } 回應逾時。
+
+fleet-remove-lost = { $name } 會保留群組共用內容的副本。如果它遺失：
+
+fleet-remove-lost-linear = Linear（{ $name }）：中斷連線後重新連線。
+
+fleet-remove-lost-kaneo = Kaneo（{ $name }）：在 Kaneo 中更換 API 金鑰或結束工作階段。
+
+fleet-remove-lost-infisical = Infisical（{ $name }）：在 Infisical 中更換用戶端密鑰。
+
+fleet-remove-lost-rows = { $count ->
+       *[other] { $count } 個共用密鑰：在其來源處更換值。
+    }
+
+fleet-shared-notice = 群組現在會共用 Linear、Kaneo 與 Infisical 帳號及密鑰。各裝置間內容不同的項目會保留在各自裝置上，並標示為「僅限此裝置」。

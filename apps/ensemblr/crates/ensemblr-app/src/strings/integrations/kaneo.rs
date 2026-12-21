@@ -44,6 +44,9 @@ pub(crate) const DISCONNECT: Msg = msg("integrations-kaneo-disconnect");
 pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-kaneo-disconnect-title");
 /// The localized disconnect body text.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body");
+
+/// What disconnecting removes, inside a Fleet.
+pub(crate) const DISCONNECT_BODY_FLEET: Msg = msg("integrations-kaneo-disconnect-body-fleet");
 /// The localized address invalid text.
 pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid");
 

@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -72,11 +73,13 @@ pub(crate) fn section(app: &Entity<AppState>, cx: &App) -> AnyElement {
     }
     rows.push(connect_row(app, model, linear, blocked, cx));
     rows.push(super::script::script_row(app, cx));
+    let shared = crate::ui::integrations::in_fleet(model.info.as_ref());
     settings_section(
         words::ACCOUNTS.get(),
         Some(words::ACCOUNTS_LINE.get()),
         v_flex()
             .gap_2()
+            .children(shared.then(|| crate::ui::integrations::fleet_line(cx)))
             .children(
                 model
                     .linear_failure
@@ -101,9 +104,10 @@ struct AccountRow<'a> {
 }
 
 /// Renders the organization described by `row_data`: Disconnect, and before
-/// it Reconnect when the account asks for one. Actions update `app` and
-/// rendering uses `cx`. A blocked reconnect says why in the row. Returns the
-/// Settings row.
+/// it Reconnect when the account asks for one, or Connect again while it
+/// waits for the Fleet, which the row explains. Both start the normal
+/// sign-in and disconnect nothing. Actions update `app` and rendering uses
+/// `cx`. A blocked sign-in says why in the row. Returns the Settings row.
 fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> AnyElement {
     let AccountRow {
         id,
@@ -113,7 +117,8 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         blocked,
         signing_in,
     } = row_data;
-    let reconnect = state == TrackerAccountState::ReconnectRequired;
+    let waiting = state == TrackerAccountState::WaitingForFleet;
+    let reconnect = waiting || state == TrackerAccountState::ReconnectRequired;
     let blocked = blocked.filter(|_| reconnect);
     let renew = reconnect.then(|| {
         let action = app.clone();
@@ -121,7 +126,11 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         Button::new(SharedString::from(format!("linear-reconnect-{id}")))
             .outline()
             .dense()
-            .label(words::RECONNECT)
+            .label(if waiting {
+                words::CONNECT_AGAIN
+            } else {
+                words::RECONNECT
+            })
             .disabled(signing_in || blocked.is_some())
             .on_click(move |_, _, cx| {
                 action.update(cx, |app, cx| app.reconnect_linear(name.clone(), cx));
@@ -136,7 +145,8 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     .label(words::DISCONNECT)
     .on_click(move |_, window, cx| disconnect_confirm(action.clone(), id, window, cx));
     let state_label = match state {
-        TrackerAccountState::WaitingForFleet | TrackerAccountState::Connected => words::CONNECTED,
+        TrackerAccountState::WaitingForFleet => words::WAITING,
+        TrackerAccountState::Connected => words::CONNECTED,
         TrackerAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
     };
     row(
@@ -147,7 +157,13 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
             .children(renew)
             .child(disconnect)
             .into_any_element(),
-        None,
+        waiting.then(|| {
+            ensemblr_ui::settings_parts::note(words::WAITING_LINE, cx)
+                .whitespace_normal()
+                .text_color(cx.theme().warning)
+                .probe("linear-waiting")
+                .into_any_element()
+        }),
         cx,
     )
 }
@@ -219,10 +235,15 @@ pub(crate) fn disconnect_confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let body = crate::ui::integrations::fleet_words(
+        app.read(cx).issues().info.as_ref(),
+        words::DISCONNECT_BODY,
+        words::DISCONNECT_BODY_FLEET,
+    );
     ensemblr_ui::dialog::confirm(
         ensemblr_ui::dialog::Question {
             title: words::DISCONNECT_TITLE.into(),
-            description: words::DISCONNECT_BODY.into(),
+            description: body.into(),
             ok: words::DISCONNECT.into(),
             variant: gpui_component::button::ButtonVariant::Danger,
         },

@@ -39,6 +39,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         ),
         scene("onboarding-gitlab-ready", gitlab_ready),
         scene("wizard-trackers", linear),
+        scene("fleet-share-wizard", linear_waiting),
         scene("wizard-ready", ready),
     ]
 }
@@ -236,6 +237,32 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                     },
                     cx,
                 );
+            });
+            onboarding.pick(Some(Start::New), cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+            onboarding.proceed(cx);
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The Trackers step of a Fleet member whose Linear account waits.
+fn linear_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        all_but_linear(),
+        |onboarding, cx| {
+            onboarding.app().update(cx, |app, cx| {
+                let mut model = super::fleet_share::shared_model();
+                if let Some(info) = model.info.as_mut() {
+                    info.linear.retain(|account| {
+                        account.state
+                            == ensemblr_client::integrations::TrackerAccountState::WaitingForFleet
+                    });
+                }
+                app.set_issues_fixture(model, cx);
             });
             onboarding.pick(Some(Start::New), cx);
             onboarding.proceed(cx);

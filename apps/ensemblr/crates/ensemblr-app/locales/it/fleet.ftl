@@ -3,7 +3,7 @@
 fleet-section-title = Flotta
 
 # The note under the Fleet section's title.
-fleet-section-note = Le macchine della flotta raggiungono i rispettivi ambienti senza effettuare l’accesso. Ogni macchina conserva la propria chiave, che non lascia mai la macchina.
+fleet-section-note = Le macchine della flotta raggiungono i rispettivi ambienti senza effettuare l’accesso e condividono gli account Linear, Kaneo e Infisical e i segreti. Ogni macchina conserva la propria chiave.
 
 # Heading of the card describing this computer.
 fleet-this-title = Questa macchina
@@ -182,3 +182,18 @@ fleet-tunnel-version-ours = questa macchina richiede un aggiornamento. Usa la ve
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } non ha risposto in tempo.
+
+fleet-remove-lost = { $name } conserva le copie di ciò che la flotta condivide. Se viene smarrita:
+
+fleet-remove-lost-linear = Linear, { $name }: disconnettilo e connettilo di nuovo.
+
+fleet-remove-lost-kaneo = Kaneo, { $name }: sostituisci la chiave API o chiudi la sessione in Kaneo.
+
+fleet-remove-lost-infisical = Infisical, { $name }: sostituisci il client secret in Infisical.
+
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } segreto condiviso: sostituisci il valore alla fonte.
+       *[other] { $count } segreti condivisi: sostituisci i valori alla fonte.
+    }
+
+fleet-shared-notice = La flotta ora condivide gli account Linear, Kaneo e Infisical e i segreti. Quelli diversi tra le macchine restano su ciascuna, contrassegnati «Solo su questa macchina».

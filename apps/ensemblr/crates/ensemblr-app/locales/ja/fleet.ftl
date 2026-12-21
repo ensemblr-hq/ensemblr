@@ -3,7 +3,7 @@
 fleet-section-title = フリート
 
 # The note under the Fleet section's title.
-fleet-section-note = フリート内のマシンは、ログインなしで互いの環境に接続できます。各マシンは自分の鍵を保持し、それがマシンの外に出ることはありません。
+fleet-section-note = フリート内のマシンは、ログインなしで互いの環境に接続でき、Linear、Kaneo、Infisical のアカウントとシークレットを共有します。各マシンは自分の鍵を保持します。
 
 # Heading of the card describing this computer.
 fleet-this-title = このマシン
@@ -182,3 +182,17 @@ fleet-tunnel-version-ours = このマシンは更新が必要です。相手の�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } の応答に時間がかかりすぎました。
+
+fleet-remove-lost = { $name } には、フリートで共有しているものの控えが残ります。紛失した場合は次の対応をしてください。
+
+fleet-remove-lost-linear = Linear（{ $name }）: 接続を解除してから、もう一度接続します。
+
+fleet-remove-lost-kaneo = Kaneo（{ $name }）: Kaneo で API キーを差し替えるか、セッションを終了します。
+
+fleet-remove-lost-infisical = Infisical（{ $name }）: Infisical でクライアントシークレットを差し替えます。
+
+fleet-remove-lost-rows = { $count ->
+       *[other] 共有シークレット { $count } 件: 発行元で値を差し替えます。
+    }
+
+fleet-shared-notice = フリートで Linear、Kaneo、Infisical のアカウントとシークレットを共有するようになりました。マシン間で異なっていた項目は各マシンに残り、「このマシンのみ」と表示されます。

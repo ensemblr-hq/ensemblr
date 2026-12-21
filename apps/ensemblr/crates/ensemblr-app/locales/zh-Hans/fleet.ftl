@@ -3,7 +3,7 @@
 fleet-section-title = 设备群
 
 # The note under the Fleet section's title.
-fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境。每台计算机都保存自己的密钥，密钥不会离开本机。
+fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境，并共享 Linear、Kaneo 和 Infisical 账户以及密钥。每台计算机都保存自己的身份密钥。
 
 # Heading of the card describing this computer.
 fleet-this-title = 此计算机
@@ -182,3 +182,17 @@ fleet-tunnel-version-ours = 此计算机需要更新：其设备群协议版本�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = 等待 { $name } 响应超时。
+
+fleet-remove-lost = { $name } 保留设备群共享内容的副本。如果它丢失：
+
+fleet-remove-lost-linear = Linear（{ $name }）：断开连接后重新连接。
+
+fleet-remove-lost-kaneo = Kaneo（{ $name }）：在 Kaneo 中更换 API 密钥或结束会话。
+
+fleet-remove-lost-infisical = Infisical（{ $name }）：在 Infisical 中更换客户端密钥。
+
+fleet-remove-lost-rows = { $count ->
+       *[other] { $count } 个共享密钥：在其来源处更换值。
+    }
+
+fleet-shared-notice = 设备群现在共享 Linear、Kaneo 和 Infisical 账户以及密钥。各计算机间值不同的条目会保留在各自计算机上，并标记为“仅此计算机”。

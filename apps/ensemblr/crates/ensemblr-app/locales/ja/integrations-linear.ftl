@@ -92,7 +92,7 @@ integrations-linear-priority = 優先度
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = このコンピューターに接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
+integrations-linear-accounts-line = 接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 接続している Linear アカウントはありません
 # All organizations.
@@ -230,3 +230,13 @@ integrations-linear-another-organization = 別の組織
 integrations-linear-waiting-for-organization = 再接続するには、ブラウザーで { $organization } を選択してください。
 integrations-issues-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトの設定ファイルで [linear] teams を指定すると、課題の振り分けを設定できます。
 integrations-issues-view-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。そのいずれかのワークスペースを選び、ここでもう一度お試しください。
+
+integrations-linear-waiting = フリートを待っています
+
+integrations-linear-waiting-line = Linear がこのサインインを拒否しました。より新しいサインインを持つ可能性があるフリート内のマシンから、まだ応答がありません。
+
+integrations-linear-connect-again = もう一度接続
+
+integrations-linear-why-waiting = フリートを待っています
+
+integrations-linear-disconnect-body-fleet = そのトークンとキャッシュした課題が、フリート内のすべてのマシンから削除されます。

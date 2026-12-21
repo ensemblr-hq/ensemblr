@@ -551,7 +551,11 @@ impl IssuesView {
     /// apply to its failure causes.
     fn notice(&self, model: &IssuesModel, cx: &App) -> Option<impl IntoElement> {
         let reconnect = model.narrowed.iter().any(|failure| {
-            failure.problem == ensemblr_client::integrations::TrackerProblem::ReconnectRequired
+            matches!(
+                failure.problem,
+                ensemblr_client::integrations::TrackerProblem::ReconnectRequired
+                    | ensemblr_client::integrations::TrackerProblem::WaitingForFleet
+            )
         });
         let retryable = model.narrowed.iter().any(|failure| {
             failure.problem != ensemblr_client::integrations::TrackerProblem::ReconnectRequired

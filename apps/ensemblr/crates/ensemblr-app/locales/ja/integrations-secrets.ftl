@@ -43,7 +43,7 @@ integrations-secrets-no-identity = このコンピューター上のどのマシ
 # Keyring.
 integrations-secrets-keyring = シークレットの保存先
 # Keyring line.
-integrations-secrets-keyring-line = 認証情報とシークレット行は、このコンピューターに保存されます。
+integrations-secrets-keyring-line = このコンピューターが認証情報とシークレットを保管する場所です。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 保存先
 # System keyring.
@@ -66,7 +66,7 @@ integrations-secrets-weak-warning = ファイルは暗号化されますが、�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = 各アイデンティティはこのコンピューター専用で、許可された Infisical プロジェクトだけを読めます。
+integrations-secrets-identities-line = 各アイデンティティは、許可された Infisical プロジェクトだけを読めます。
 # Add identity.
 integrations-secrets-add-identity = マシンアイデンティティを追加
 # Recheck.
@@ -185,3 +185,19 @@ integrations-secrets-another-identity = 別のマシンアイデンティティ
 integrations-secrets-add-identity-line = マシンアイデンティティを使うと、ターミナルやスクリプトの起動時に、Ensemblr がこのコンピューター上でプロジェクトのシークレットを Infisical から読み取れます。
 # Under the client secret field.
 integrations-secrets-secret-once = 一度だけ送信され、再表示されることはありません。
+
+integrations-secrets-remove-line-fleet = フリート内のすべてのマシンから削除されます。これを通じてリンクしたプロジェクトは、もう一度追加するまでシークレットを受け取れません。
+
+integrations-secrets-delete-line-fleet = 値はフリート内のすべてのマシンから消え、元に戻せません。
+
+integrations-secrets-stored-shared = フリートで共有されています。値は非表示です。
+
+integrations-secrets-stored-only-here = このマシンのみ。値は非表示です。
+
+integrations-secrets-only-here = このマシンのみ
+
+integrations-secrets-share-question = { $name } をフリートで共有しますか？
+
+integrations-secrets-share-line = フリートには同じ名前の項目がすでにあります。この値がすべてのマシンでそれを置き換えます。
+
+integrations-secrets-share-ok = 共有

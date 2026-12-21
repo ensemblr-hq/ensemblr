@@ -205,3 +205,32 @@ pub(crate) const ADD_IDENTITY_LINE: Msg = msg("integrations-secrets-add-identity
 
 /// Under the client secret field.
 pub(crate) const SECRET_ONCE: Msg = msg("integrations-secrets-secret-once");
+
+/// What removing a Machine Identity does, inside a Fleet.
+pub(crate) const REMOVE_LINE_FLEET: Msg = msg("integrations-secrets-remove-line-fleet");
+
+/// What deleting a shared row does.
+pub(crate) const DELETE_LINE_FLEET: Msg = msg("integrations-secrets-delete-line-fleet");
+
+/// Under a row the Fleet has.
+pub(crate) const STORED_SHARED: Msg = msg("integrations-secrets-stored-shared");
+
+/// Under a row marked to stay here.
+pub(crate) const STORED_ONLY_HERE: Msg = msg("integrations-secrets-stored-only-here");
+
+/// The switch that keeps a row off the Fleet.
+pub(crate) const ONLY_HERE: Msg = msg("integrations-secrets-only-here");
+
+/// The body of the question before a row replaces the Fleet's.
+pub(crate) const SHARE_LINE: Msg = msg("integrations-secrets-share-line");
+
+/// Confirms sharing the row.
+pub(crate) const SHARE_OK: Msg = msg("integrations-secrets-share-ok");
+
+/// The question before a marked row `name` replaces the Fleet's. Returns it.
+pub(crate) fn share_question(name: &str) -> String {
+    tr_with(
+        "integrations-secrets-share-question",
+        &[("name", name.into())],
+    )
+}

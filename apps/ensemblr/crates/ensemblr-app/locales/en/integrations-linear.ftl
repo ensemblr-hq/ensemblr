@@ -91,7 +91,7 @@ integrations-linear-priority = Priority
 # Accounts.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizations connected on this computer. Route issues to a Project by setting [linear] teams in { settings-rows-repository } › { settings-pane-settings-file }.
+integrations-linear-accounts-line = Connected organizations. Route issues to a Project by setting [linear] teams in { settings-rows-repository } › { settings-pane-settings-file }.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = No Linear account is connected
 # All organizations.
@@ -229,3 +229,18 @@ integrations-linear-another-organization = Another organization
 integrations-linear-waiting-for-organization = Choose { $organization } in your browser to reconnect.
 integrations-issues-view-refused-project = Select a Workspace in a Project that takes { $identifier }, then try again here. You can route issues with [linear] teams in the Project’s settings file.
 integrations-issues-view-refused-several-projects = { $identifier } fits several Projects: { $projects }. Select a Workspace in one of them, then try again here.
+
+# A Linear account's state while another Machine may hold a newer sign-in.
+integrations-linear-waiting = Waiting for the Fleet
+
+# Why that account waits, under its row.
+integrations-linear-waiting-line = Linear refused this sign-in, and a Machine in your Fleet that may have a newer one hasn't answered.
+
+# Button on a waiting account: starts the normal sign-in.
+integrations-linear-connect-again = Connect again
+
+# Why an organization's issues didn't load, after its name.
+integrations-linear-why-waiting = it is waiting for the Fleet
+
+# What disconnecting removes, inside a Fleet.
+integrations-linear-disconnect-body-fleet = Its token and cached issues are removed from every Machine in your Fleet.

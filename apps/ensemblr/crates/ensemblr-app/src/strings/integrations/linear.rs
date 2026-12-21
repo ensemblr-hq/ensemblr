@@ -61,9 +61,8 @@ fn why(problem: TrackerProblem) -> &'static str {
         TrackerProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
         TrackerProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
         TrackerProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),
-        TrackerProblem::WaitingForFleet | TrackerProblem::Unreachable => {
-            tr("integrations-linear-why-unreachable")
-        }
+        TrackerProblem::WaitingForFleet => tr("integrations-linear-why-waiting"),
+        TrackerProblem::Unreachable => tr("integrations-linear-why-unreachable"),
     }
 }
 
@@ -166,6 +165,18 @@ pub(crate) const DISCONNECT: Msg = msg("integrations-linear-disconnect");
 pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-linear-disconnect-title");
 /// What disconnecting removes.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-linear-disconnect-body");
+
+/// What disconnecting removes, inside a Fleet.
+pub(crate) const DISCONNECT_BODY_FLEET: Msg = msg("integrations-linear-disconnect-body-fleet");
+
+/// A waiting account's state.
+pub(crate) const WAITING: Msg = msg("integrations-linear-waiting");
+
+/// Why an account waits, under its row.
+pub(crate) const WAITING_LINE: Msg = msg("integrations-linear-waiting-line");
+
+/// A waiting account's button.
+pub(crate) const CONNECT_AGAIN: Msg = msg("integrations-linear-connect-again");
 pub(crate) const RECONNECT: Msg = msg("integrations-linear-reconnect");
 /// The open issue's Edit, beside its title.
 pub(crate) const EDIT_ISSUE: Msg = msg("integrations-linear-edit-issue");

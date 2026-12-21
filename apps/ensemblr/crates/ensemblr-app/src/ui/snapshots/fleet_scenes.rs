@@ -38,6 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("fleet-remove-confirm", remove_confirm),
+        scene("fleet-share-remove", remove_shared),
         scene("environment-row-add-to-fleet", add_to_fleet),
         scene("environment-row-not-admitted", not_admitted),
     ]
@@ -275,6 +276,20 @@ fn remove_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
             window,
             cx,
         );
+    });
+    view
+}
+
+/// Returns the removal dialog over shared accounts and rows, drawn with
+/// `chrome` in `window` and built with `cx`.
+fn remove_shared(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = with_members(view(true, all_interfaces(), None));
+    let (view, app) = on_pane(app, Pane::Environments, chrome, window, cx);
+    app.update(cx, |app, cx| {
+        app.set_issues_fixture(super::fleet_share::shared_model(), cx);
+    });
+    window.defer(cx, move |window, cx| {
+        remove::confirm(&app, key(2), "studio", &[], window, cx);
     });
     view
 }

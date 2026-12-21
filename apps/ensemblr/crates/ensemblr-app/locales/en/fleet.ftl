@@ -3,7 +3,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Machines in your Fleet reach each other's Environments without logging in. Each Machine keeps its own key; nothing leaves it.
+fleet-section-note = Machines in your Fleet reach each other's Environments without logging in, and share their Linear, Kaneo and Infisical accounts and Secret rows. Each Machine keeps its own key.
 
 # Heading of the card describing this computer.
 fleet-this-title = This Machine
@@ -181,3 +181,24 @@ fleet-tunnel-version-ours = this Machine needs an update: it speaks Fleet versio
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } took too long to answer.
+
+# Remove dialog, above what to replace. { $name } is the Machine's name.
+fleet-remove-lost = { $name } keeps its copies of what your Fleet shares. If it is lost:
+
+# One line per Linear account. { $name } is the organization.
+fleet-remove-lost-linear = Linear, { $name }: disconnect it and connect it again.
+
+# One line per Kaneo account.
+fleet-remove-lost-kaneo = Kaneo, { $name }: replace its API key or sign it out in Kaneo.
+
+# One line per Infisical Machine Identity.
+fleet-remove-lost-infisical = Infisical, { $name }: replace its client secret in Infisical.
+
+# The shared Secret rows, counted.
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } shared Secret row: replace its value where it came from.
+       *[other] { $count } shared Secret rows: replace their values where they came from.
+    }
+
+# Toast, once, after this Machine first synced with its Fleet.
+fleet-shared-notice = Your Fleet now shares Linear, Kaneo and Infisical accounts and Secret rows. A row that differed between Machines stays on each, marked Only on this Machine.

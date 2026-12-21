@@ -21,3 +21,5 @@ integrations-label-dismiss-issue = Issue verwerfen
 integrations-reason-no-linked-issue = Dieser Workspace wurde nicht aus einem Issue erstellt.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = Wählen Sie zuerst ein Issue im Board.
+
+integrations-fleet-shared = Diese Konten werden mit jedem Rechner Ihrer Flotte geteilt.

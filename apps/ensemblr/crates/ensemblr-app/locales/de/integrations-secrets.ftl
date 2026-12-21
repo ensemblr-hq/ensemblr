@@ -43,7 +43,7 @@ integrations-secrets-no-identity = Keine Machine Identity auf diesem Computer ka
 # Keyring.
 integrations-secrets-keyring = Secret-Speicher
 # Keyring line.
-integrations-secrets-keyring-line = Zugangsdaten und Secret-Zeilen bleiben auf diesem Computer.
+integrations-secrets-keyring-line = Wo dieser Computer Zugangsdaten und Secrets aufbewahrt.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Gespeichert in
 # System keyring.
@@ -66,7 +66,7 @@ integrations-secrets-weak-warning = Die Datei ist verschlüsselt, aber ihr Schl�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Jede Identity gehört nur zu diesem Computer und liest nur die Infisical-Projekte, für die sie freigegeben ist.
+integrations-secrets-identities-line = Jede Identity liest nur die Infisical-Projekte, für die sie freigegeben ist.
 # Add identity.
 integrations-secrets-add-identity = Machine Identity hinzufügen
 # Recheck.
@@ -188,3 +188,19 @@ integrations-secrets-another-identity = Weitere Machine Identity
 integrations-secrets-add-identity-line = Mit einer Machine Identity liest Ensemblr die Secrets Ihrer Projekte aus Infisical auf diesem Computer, wenn ein Terminal oder Skript startet.
 # Under the client secret field.
 integrations-secrets-secret-once = Es wird einmal gesendet und nie wieder angezeigt.
+
+integrations-secrets-remove-line-fleet = Sie wird von jedem Rechner Ihrer Flotte entfernt. Darüber verknüpfte Projekte erhalten ihre Secrets erst wieder, wenn Sie sie erneut hinzufügen.
+
+integrations-secrets-delete-line-fleet = Sein Wert wird von jedem Rechner Ihrer Flotte entfernt und lässt sich nicht wiederherstellen.
+
+integrations-secrets-stored-shared = Mit Ihrer Flotte geteilt. Der Wert bleibt verborgen.
+
+integrations-secrets-stored-only-here = Nur auf diesem Rechner. Der Wert bleibt verborgen.
+
+integrations-secrets-only-here = Nur auf diesem Rechner
+
+integrations-secrets-share-question = { $name } mit Ihrer Flotte teilen?
+
+integrations-secrets-share-line = Ihre Flotte hat bereits einen Eintrag mit diesem Namen. Dieser Wert ersetzt ihn auf jedem Rechner.
+
+integrations-secrets-share-ok = Teilen
