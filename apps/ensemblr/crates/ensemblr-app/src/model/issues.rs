@@ -214,6 +214,8 @@ impl LinkedIssue {
 pub(crate) struct IssuesModel {
     /// Accounts and keyring state, as the integrations feed last said.
     pub(crate) info: Option<IntegrationsInfo>,
+    /// Changes delivered by the integrations feed, including row-only changes.
+    pub(crate) feed_revision: u64,
     /// The filters remembered for this surface.
     pub(crate) filter: TrackerFilter,
     /// This surface's own Assignee choice.

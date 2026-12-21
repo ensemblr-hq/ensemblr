@@ -218,11 +218,21 @@ struct RepoAnswer {
 }
 
 impl RepoSecrets {
+    /// Opens the pane for `project` over `app` and follows its integrations feed through `cx`.
     pub(crate) fn new(
         app: Entity<AppState>,
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let mut revision = app.read(cx).issues().feed_revision;
+        cx.observe(&app, move |state, app, cx| {
+            let current = app.read(cx).issues().feed_revision;
+            if current != revision {
+                revision = current;
+                state.load(cx);
+            }
+        })
+        .detach();
         let workspace = project.and_then(|project| {
             app.read(cx)
                 .store()
@@ -599,6 +609,25 @@ mod tests {
 
         state.read_with(cx, |state, _| {
             assert!(!state.busy);
+            assert_eq!(
+                state.failure.as_deref(),
+                Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())
+            );
+        });
+    }
+    /// Verifies that a feed notification reloads an open pane through `cx`.
+    #[gpui::test]
+    fn an_open_pane_reloads_when_the_integrations_feed_changes(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let project = Some(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let state = cx.new(|cx| RepoSecrets::new(app.clone(), project, cx));
+        state.update(cx, |state, _| state.failure = None);
+        app.update(cx, |app, cx| {
+            app.issues.feed_revision += 1;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
             assert_eq!(
                 state.failure.as_deref(),
                 Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())

@@ -254,6 +254,7 @@ impl AppState {
                                 app.linear_cache_changed(&written, cx);
                             }
                             IntegrationFeed::Info(info) => {
+                                app.issues.feed_revision = app.issues.feed_revision.wrapping_add(1);
                                 app.issues.set_info(info);
                                 app.secrets_notices.clear();
                                 app.announce_fleet_sharing(cx);
