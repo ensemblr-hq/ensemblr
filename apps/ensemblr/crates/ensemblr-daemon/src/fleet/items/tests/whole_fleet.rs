@@ -297,6 +297,138 @@ async fn a_joining_machines_working_account_repairs_the_fleets() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn connecting_on_a_machine_that_never_got_a_refused_account_repairs_the_fleet() {
+    for calls in [true, false] {
+        let linear = fake().await;
+        let (a, c) = (node(&linear, false).await, node(&linear, false).await);
+        let a_id = connect(&a, &linear).await;
+        a.client.fleet_join().await.unwrap();
+        raise(a.shared(), a.key()).await;
+        expire(&a, a_id);
+        tokens::access(a.shared(), a_id).await.unwrap();
+        accounts::require_reconnect(a.shared(), a_id);
+        join(&a, &c, calls).await;
+        let callers = [if calls { &c } else { &a }];
+        rounds(&callers, 1).await;
+        assert_eq!(accounts::all(c.shared()), []);
+
+        let c_id = connect(&c, &linear).await;
+        rounds(&callers, 2).await;
+
+        assert!(!accounts::get(a.shared(), a_id).unwrap().reconnect);
+        assert_eq!(stamp(&a, &organization()), stamp(&c, &organization()));
+        assert_eq!(stamp(&a, &organization()).unwrap().revision, 2);
+        assert_eq!(token(&a, a_id, true).await, token(&c, c_id, true).await);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn members_holding_one_refused_pair_dont_raise_each_others_revision() {
+    let (_linear, a, b, a_id, b_id) = world().await;
+    let before = stamp(&a, &organization());
+
+    accounts::require_reconnect(a.shared(), a_id);
+    rounds(&[&a, &b], 2).await;
+    accounts::require_reconnect(b.shared(), b_id);
+    rounds(&[&a, &b], 2).await;
+
+    for (node, id) in [(&a, a_id), (&b, b_id)] {
+        assert_eq!(stamp(node, &organization()), before);
+        assert!(accounts::get(node.shared(), id).unwrap().reconnect);
+        assert_eq!(node.shared().fleet.gossip.pending_len(), 0);
+    }
+}
+
+/// What a case of [`meeting_a_received_account_in_every_state`] holds or
+/// receives.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Side {
+    /// A working account with the pair held here.
+    Same,
+    /// A working account with another pair.
+    Other,
+    /// A Reconnect required account.
+    Refused,
+    /// A tombstone.
+    Gone,
+}
+
+/// Stores `stamp` as `node`'s stamp of its Linear account `id`.
+fn restamp(node: &Node, id: LinearAccountId, stamp: Stamp) {
+    super::super::commit(node.shared(), |sql| {
+        super::super::put(sql, &organization(), &stamp, Some(&id.to_string()))
+    })
+    .unwrap();
+}
+
+/// The account held at revision 2 meets one received below, at and above it.
+#[tokio::test]
+async fn meeting_a_received_account_in_every_state() {
+    let linear = fake().await;
+    let a = node(&linear, false).await;
+    let id = connect(&a, &linear).await;
+    a.client.fleet_join().await.unwrap();
+    raise(a.shared(), a.key()).await;
+    stop(&a);
+    let item = everything(&a).await.remove(0);
+    let at = |revision, deleted| Stamp {
+        revision,
+        deleted,
+        ..item.stamp
+    };
+    let mut other = item.value.clone();
+    if let Some(ItemValue::Linear { refresh_token, .. }) = &mut other {
+        *refresh_token = SecretValue::new("another-refresh-token".into());
+    }
+
+    for ours in [Side::Same, Side::Refused, Side::Gone] {
+        if ours == Side::Refused {
+            accounts::require_reconnect(a.shared(), id);
+        }
+        for theirs in [Side::Same, Side::Other, Side::Gone] {
+            for revision in u64::from(theirs == Side::Gone)..=3 {
+                restamp(&a, id, at(2, ours == Side::Gone));
+                let received = FleetItem {
+                    stamp: at(revision, theirs == Side::Gone),
+                    value: match theirs {
+                        Side::Other => other.clone(),
+                        Side::Gone => None,
+                        _ => item.value.clone(),
+                    },
+                    ..item.clone()
+                };
+                let met = super::super::take::meet(a.shared(), a.key(), &received).await;
+                let taken = match met.unwrap() {
+                    super::super::take::Met::Taken(stamp) => Some(stamp.revision),
+                    super::super::take::Met::Kept(changed) => {
+                        assert!(!changed);
+                        None
+                    }
+                };
+                let expected = match (ours, theirs, revision) {
+                    (Side::Refused, Side::Other, _) | (_, _, 3) => Some(3),
+                    (Side::Gone, Side::Same | Side::Other, 2) => Some(2),
+                    _ => None,
+                };
+                assert_eq!(taken, expected, "{ours:?} meets {theirs:?} at {revision}");
+            }
+        }
+    }
+
+    restamp(&a, id, at(0, false));
+    let tombstone = FleetItem {
+        stamp: at(1, true),
+        value: None,
+        ..item.clone()
+    };
+    let met = super::super::take::meet(a.shared(), a.key(), &tombstone).await;
+    assert!(matches!(
+        met.unwrap(),
+        super::super::take::Met::Taken(stamp) if stamp == tombstone.stamp
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_member_without_a_value_gets_it_back_from_another() {
     let (a, b, _infisical) = sharing().await;
     stop(&a);

@@ -104,10 +104,18 @@ pub(super) enum Met {
 /// `me`, and files the next stamp when ours is kept over the Fleet's. The
 /// caller holds the items lock.
 ///
-/// An account that is Reconnect required or without its secret gives way to a
-/// working one when either was never shared, whatever the revisions say: that
-/// is how a Machine that joins with its own repairs the Fleet's. One without
-/// its secret takes any other version that has one too.
+/// An account that is Reconnect required gives way to a received one with
+/// another credential, whatever the revisions say: that is how signing in on
+/// a Machine that never got the refused one repairs the Fleet. With the same
+/// credential only the stamps decide, so two members that hold one refused
+/// pair don't raise each other's revision. An account without its secret
+/// takes any other version that has one, ahead of its own where either was
+/// never shared.
+///
+/// # Remarks
+///
+/// A received version that already wins keeps its revision: one more would
+/// let a refreshed pair beat a disconnect (ADR 0259).
 ///
 /// # Errors
 ///
@@ -119,17 +127,29 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
     };
     let next = |stamp: Stamp| stamp.revision.saturating_add(1);
     if !ours.stamp.deleted && !item.stamp.deleted {
-        let empty = value_of(shared, &item.key, &ours.place).await?.is_none();
+        let value = value_of(shared, &item.key, &ours.place).await?;
+        let empty = value.is_none();
         let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
-        if (empty || !ours.usable) && unshared {
+        let repairs = !ours.usable
+            && value.as_ref().and_then(credential) != item.value.as_ref().and_then(credential);
+        if repairs || (empty && unshared) {
+            let wins = item.stamp.revision > 0 && item.stamp > ours.stamp;
+            let revision = if wins {
+                item.stamp.revision
+            } else {
+                item.stamp.revision.max(next(ours.stamp))
+            };
             return Ok(Met::Taken(Stamp {
-                revision: item.stamp.revision.max(next(ours.stamp)),
+                revision,
                 ..item.stamp
             }));
         }
         if empty {
             return Ok(Met::Taken(item.stamp));
         }
+    }
+    if !ours.usable && ours.stamp.revision == 0 && item.stamp.deleted {
+        return Ok(Met::Taken(item.stamp));
     }
     match meet_account(Some(&ours.stamp), &item.stamp) {
         Meet::Take => Ok(Met::Taken(item.stamp)),
@@ -145,6 +165,16 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
             Ok(Met::Kept(true))
         }
         Meet::Keep | Meet::Mark | Meet::MarkAndTake => Ok(Met::Kept(false)),
+    }
+}
+
+/// The secret of `value` that says which authorization it is: Linear's
+/// refresh token, Kaneo's key or session. `None` for any other value.
+fn credential(value: &ItemValue) -> Option<&str> {
+    match value {
+        ItemValue::Linear { refresh_token, .. } => Some(refresh_token.expose()),
+        ItemValue::Kaneo { credential, .. } => Some(credential.expose()),
+        _ => None,
     }
 }
 
