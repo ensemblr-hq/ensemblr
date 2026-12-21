@@ -22,7 +22,7 @@ mod gossip;
 pub(crate) mod items;
 mod key;
 mod listen;
-mod requests;
+pub(crate) mod requests;
 mod sources;
 mod store;
 mod tunnel;
@@ -37,7 +37,9 @@ use std::time::Duration;
 
 use ensemblr_core::fleet::{FleetList, ListenSetting, MachineKey};
 use ensemblr_fleet::MachineSecret;
-use ensemblr_protocol::{Failure, FleetItem, FleetRequest, Response};
+#[cfg(test)]
+use ensemblr_protocol::FleetItem;
+use ensemblr_protocol::{Failure, FleetRequest, Response};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -86,10 +88,13 @@ pub(crate) struct Fleet {
     /// never over a network call, so two members that call each other never
     /// wait for each other.
     pub(crate) items: tokio::sync::Mutex<()>,
+    /// Linear replacements received but not yet installed, protected by the items lock.
+    pending_items: Mutex<std::collections::BTreeMap<ensemblr_core::fleet::sync::ItemKey, usize>>,
     /// Whether an exchange with a member has finished since the daemon
     /// started.
     pub(crate) synced: std::sync::atomic::AtomicBool,
     /// How many values this daemon has sent in exchanges.
+    #[cfg(test)]
     values_sent: AtomicU64,
     /// Stop and shutdown signals for new Fleet connections. The connections
     /// take their own store reference so the Fleet cannot keep its store alive.
@@ -116,7 +121,9 @@ impl Fleet {
             sources: sources::Sources::default(),
             gossip: gossip::Gossip::default(),
             items: tokio::sync::Mutex::default(),
+            pending_items: Mutex::default(),
             synced: std::sync::atomic::AtomicBool::default(),
+            #[cfg(test)]
             values_sent: AtomicU64::new(0),
             server_signals: OnceLock::new(),
             tasks: Mutex::default(),
@@ -149,6 +156,7 @@ impl Fleet {
     }
 
     /// Counts the values among `items`, which are about to be sent.
+    #[cfg(test)]
     fn count_values(&self, items: &[FleetItem]) {
         let values = items.iter().filter(|item| item.value.is_some()).count();
         self.values_sent

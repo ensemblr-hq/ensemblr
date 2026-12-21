@@ -360,6 +360,7 @@ async fn tell(
     let given = items::give(shared, me, &want, pending)
         .await
         .map_err(|error| error.to_string())?;
+    #[cfg(test)]
     shared.fleet.count_values(&given);
     let given = ask(
         &mut reader,
@@ -368,7 +369,7 @@ async fn tell(
         FleetRequest::Give { items: given },
     )
     .await;
-    let changed = items::apply(shared, me, items).await;
+    let changed = items::apply_complete(shared, me, Some(member.key), items).await?;
     if given.is_ok() {
         items::raise(shared, me).await;
     }

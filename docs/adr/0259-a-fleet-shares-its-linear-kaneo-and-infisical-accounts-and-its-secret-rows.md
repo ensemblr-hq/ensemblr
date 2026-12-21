@@ -40,6 +40,8 @@ ADR 0125 keeps a Machine's accounts on that Machine, and ADR 0191 added a copy t
 
 Every Machine raises the highest `revision` it has seen, so a later change beats an earlier one whatever the clocks say. `fresh` is a clock's reading, and it decides only between two versions that nothing else orders. Both sides compare the same number, so a wrong clock can pick the other working account but can't make two Machines disagree.
 
+A user change to an item already held here but still at revision 0 takes at least revision 2: another member may have raised its offered version to 1 even if the answer never reached this Machine. This includes deleting an unmarked own row before its move to shared storage. A newly added item takes revision 1.
+
 **A deletion leaves its stamp behind.** The tombstone holds no value and stays for good, as the list's do. Connecting the account again takes the next `revision`, so it beats the tombstone. `renewal` ranks below `revision` for the opposite case: a member that was off and kept refreshing its tokens can't bring back an account the Fleet has disconnected.
 
 ### The exchange
@@ -52,7 +54,7 @@ Every Machine raises the highest `revision` it has seen, so a later change beats
 
 Each side then applies what it received, comparing against what it holds at that moment, under one lock. A side that changed exchanges with the other members in turn, and an exchange that changes nothing sets off no other. A removed Machine still gets the `Merge` that tells it so, and never an `Exchange`. The daemon answers `Exchange` and `Give` only on a Fleet connection. On its own socket they are refused.
 
-**It runs with the list's gossip.** That is 500 ms after a change to the list or to an item, at start, when a keyring that was locked or late starts to answer, and 60 s after a member couldn't be told. Every member also exchanges with the others every ten minutes. Without that, a change made elsewhere would never reach a Machine that nobody can dial. Two members in step trade only stamps.
+**It runs with the list's gossip.** That is 500 ms after a change to the list or to an item, at start, when a keyring that was locked or late starts to answer, and 60 s after a member couldn't be told. Every member also exchanges with the others every ten minutes. Without that, a change made elsewhere would never reach a Machine that nobody can dial. Two members in step trade only stamps. Failed reads and undecodable account records refuse the exchange; they never stand for missing items. An exchange that omits an asked-for item, fails to apply one or leaves an authorization pending has not completed. A pending key stays out of the first-sync raise. `Keep` and `KeepNext` are decided under the items lock before any credential wait. The authenticated sender must still be a member when an item is applied, under the same lock as a removal.
 
 ### The first sync
 
@@ -62,7 +64,7 @@ Each side then applies what it received, comparing against what it holds at that
 - **Secret rows.** The same value on both sides becomes one shared row. Two different values, neither shared yet, both stay where they are, each marked "Only on this Machine". The caller snapshots its unshared rows with its offer and keeps them for that exchange’s `Give`, even if a simultaneous exchange marks them meanwhile. No lock is held while calling the other Machine. When one of them is already the Fleet's, only the other is marked.
 - **An old tombstone doesn't delete them.** The joining Machine's own item takes the next `revision` and is kept.
 
-One more case would overwrite something the user typed. Two Machines can each share a row of the same name with a third before they meet, or set one while they are apart. Both rows are then at `revision` 1. The stamp decides which is the Fleet's, and the Machine whose own row lost keeps it, marked "Only on this Machine".
+One more case would overwrite something the user typed. Two Machines can each share a row of the same name with a third before they meet, or set one while they are apart. Both rows are then at `revision` 1. The stamp decides which is the Fleet's, and the Machine whose own row lost keeps it, marked "Only on this Machine". If this Machine no longer has the Project, there is no own place for that copy: the losing value is lost. The daemon logs that limit without the row's name.
 
 **A row's place says whether it is shared.** Shared rows are stored apart from the Machine's own: under the app, or under an `origin` instead of a Project's id. A process gets the shared app rows, the Machine's own app rows, the Project's shared rows, the Machine's own Project rows and the Workspace's rows, a later one winning by name. A row marked "Only on this Machine" therefore covers a shared one of the same name. A Project cloned later finds its rows waiting, and removing a Project leaves its shared rows alone.
 
@@ -111,6 +113,10 @@ A daemon that stops before step 1 is still a member. One that stops after it has
 ### Keyrings and secrets
 
 **An exchange never opens a keyring.** It asks whether one answers, so no unlock prompt appears because another Machine called. A member whose keyring doesn't answer refuses the exchange. macOS has no safe call that reports the Keychain's lock state, so the daemon asks it to unlock with prompts switched off, which succeeds only when it is unlocked already. A Keychain that locks between that question and a read, or an item whose access list doesn't admit the daemon, can still prompt. A received value goes to the keyring first, and its row and stamp follow in one transaction. A keyring that fails in between leaves the old stamp, and the next exchange brings the value again.
+
+A row move records its source key in the existing item record in the same transaction that removes its own row. Upkeep deletes that key only when no own row still names it, and clears the cleanup metadata afterwards. The source survives a refused deletion, a restart and leaving. Listing process rows and reading their values, including remembering them for redaction, hold the items lock together.
+
+A received Linear pair disables its account before either keyring write. A new received account first gets a disabled row and an older stamp naming its local id. This stamp is at revision 0 with `fresh` at the reserved minimum integer; it names an interrupted receipt, is never raised, and counts as absent when meeting a received item, including a tombstone. The keyring writes and compensates both tokens under one local lock, and the account becomes usable only with the transaction that commits the complete pair's metadata and stamp. A stop during installation leaves it disabled and unable to offer a half pair; the next exchange retries the newer item. A revision-only raise during refresh does not supersede its pair.
 
 **A value is in four places and no others:** each member's keyring, or the file store its user accepted; the daemon's memory, in types whose `Debug` hides them; a `Give` or an `Exchange` answer, inside the Fleet's encrypted connection; and the environment of a process that is meant to have it. Stamps, names and lengths are in the local tables. No table holds a value or a hash of one, since a hash would let anyone test guesses against a short secret. Logs and errors name an item's kind and its Machine, and nothing more.
 

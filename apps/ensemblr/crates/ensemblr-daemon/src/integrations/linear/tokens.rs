@@ -212,9 +212,11 @@ impl Renewal {
         {
             return Err(Problem::NotConnected);
         }
-        if crate::fleet::items::version(shared, &self.key).map_err(|_| Problem::Unreachable)?
-            != self.version
-        {
+        let current =
+            crate::fleet::items::version(shared, &self.key).map_err(|_| Problem::Unreachable)?;
+        let pair =
+            |stamp: ensemblr_core::fleet::sync::Stamp| (stamp.renewal, stamp.fresh, stamp.by);
+        if current.map(pair) != self.version.map(pair) {
             return stored(shared, keys::linear_access(self.account))
                 .await?
                 .map(Some)

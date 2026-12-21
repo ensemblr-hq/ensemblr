@@ -33,7 +33,6 @@ pub(super) async fn handle(
     request: FleetRequest,
 ) -> Result<Response, Failure> {
     let shared = Arc::clone(shared);
-    // Revocation may abort the connection that delivered it.
     tokio::spawn(async move { answer(&shared, request).await })
         .await
         .map_err(|error| {
@@ -42,6 +41,9 @@ pub(super) async fn handle(
         })?
 }
 
+/// Returns the response to `request` against `shared`.
+/// # Errors
+/// Returns membership, keyring, incomplete-exchange or storage failures.
 async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response, Failure> {
     let answer = match request {
         FleetRequest::View => FleetResponse::View(view(shared).await),
@@ -59,11 +61,12 @@ async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response,
             let (items, want) = items::answer(shared, me, stamps)
                 .await
                 .map_err(|error| store_failed(&error))?;
+            #[cfg(test)]
             shared.fleet.count_values(&items);
             FleetResponse::Exchanged { items, want }
         }
         FleetRequest::Give { items } => {
-            give(shared, items).await?;
+            give(shared, None, items).await?;
             FleetResponse::Given
         }
     };
@@ -86,15 +89,22 @@ async fn exchanging(shared: &Shared) -> Result<MachineKey, Failure> {
     Ok(me)
 }
 
-/// `Give`: takes in the caller's `items`, which ends the exchange, and makes
-/// the Fleet's what was left unshared. A change is passed on to the members.
+/// Takes `sender`'s `items` into `shared` and ends a complete exchange by raising
+/// what was left unshared. Returns success only when every received item is applied.
+/// A change is passed on to the members.
 ///
 /// # Errors
 ///
 /// As [`exchanging`].
-async fn give(shared: &Arc<Shared>, items: Vec<FleetItem>) -> Result<(), Failure> {
+async fn give(
+    shared: &Arc<Shared>,
+    sender: Option<MachineKey>,
+    items: Vec<FleetItem>,
+) -> Result<(), Failure> {
     let me = exchanging(shared).await?;
-    let changed = items::apply(shared, me, items).await;
+    let changed = items::apply_complete(shared, me, sender, items)
+        .await
+        .map_err(|_| Failure::Internal)?;
     items::raise(shared, me).await;
     if changed {
         super::share_soon(shared);
@@ -146,10 +156,8 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
     let _turn = fleet.change.lock().await;
     if fleet.secret().is_none() {
         let secret = if fleet.list().members.is_empty() {
-            // Joining again makes a new key (ADR 0192).
             key::make(shared).await?
         } else {
-            // It joined before, and its key didn't load at start.
             match key::load(shared).await? {
                 Some(secret) => secret,
                 None => key::make(shared).await?,
@@ -166,7 +174,8 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
 
 /// Loads the key of a Machine that joined before and listens again. One that
 /// was removed while the daemon was down, or stopped while leaving, finishes
-/// leaving. Call it holding the change lock.
+/// leaving. Call it holding the change lock. The port is refreshed and every
+/// member hears the stored list, including removals queued before restart.
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     match key::load(shared).await {
@@ -185,13 +194,9 @@ async fn resume_held(shared: &Arc<Shared>) {
             let me = secret.public();
             *lock(&fleet.secret) = Some(Arc::new(secret));
             listen::rebind(shared).await;
-            // Its port may be another one than it listed last time.
             if let Err(failure) = commit(shared, fleet.list()).await {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
             }
-            // Who wasn't told before the daemon stopped was kept only in
-            // memory: everyone hears the stored list again, so a removal
-            // still reaches a member that was offline (ADR 0192).
             let members = fleet.list().members;
             fleet
                 .gossip
@@ -377,6 +382,7 @@ async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure
         return Ok(());
     }
     reconcile(shared, &mut next, me);
+    let _items = shared.fleet.items.lock().await;
     install(shared, &next, me)
 }
 
@@ -392,8 +398,6 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
     *lock(&fleet.list) = next.clone();
     shared.live.hub.fleet_changed();
     accept::kick(fleet, |peer| !ensemblr_fleet::admits(next, peer));
-    // Those in the list before and after: one removed by this change is told
-    // too, and a later entry's reach wins over an earlier.
     fleet.gossip.changed(
         before
             .members
@@ -422,7 +426,6 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
     })
     .await;
     if let Err(failure) = cleared {
-        // Nothing may keep it listening: it is out of the Fleet either way.
         tracing::error!(%failure, "couldn't delete the Fleet key; clearing the list anyway");
         if let Err(error) = store::write_list(&shared.state, &FleetList::default()) {
             tracing::error!(%error, "couldn't clear the Fleet's list");
@@ -432,4 +435,34 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
     shared.live.hub.fleet_changed();
     items::publish(shared);
     tracing::info!("left the Fleet");
+}
+
+/// Answers an authenticated `sender`'s item `request` against `shared` without detaching it.
+/// # Errors
+/// Returns a removed-member, keyring or incomplete exchange failure.
+pub(crate) async fn from_member(
+    shared: &Arc<Shared>,
+    sender: MachineKey,
+    request: FleetRequest,
+) -> Result<Response, Failure> {
+    let response = match request {
+        FleetRequest::Give { items } => {
+            give(shared, Some(sender), items).await?;
+            FleetResponse::Given
+        }
+        FleetRequest::Exchange { stamps } => {
+            let me = exchanging(shared).await?;
+            let (items, want) = items::answer(shared, me, stamps)
+                .await
+                .map_err(|_| Failure::Internal)?;
+            if !items::admits_sender(shared, Some(sender)) {
+                return Err(not_joined());
+            }
+            #[cfg(test)]
+            shared.fleet.count_values(&items);
+            FleetResponse::Exchanged { items, want }
+        }
+        _ => return handle(shared, request).await,
+    };
+    Ok(Response::Fleet(response))
 }

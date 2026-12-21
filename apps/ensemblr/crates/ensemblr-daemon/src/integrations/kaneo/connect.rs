@@ -207,6 +207,7 @@ async fn install(
         key: item(&info),
         me: items::me(shared),
         deleted: false,
+        existing: accounts::all(shared).iter().any(|account| account.id == id),
         fresh: items::kaneo_fresh(expires_at),
     };
     shared

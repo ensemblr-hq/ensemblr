@@ -12,7 +12,7 @@ use ensemblr_protocol::{
 use ensemblr_secrets::{Key, Secret};
 use rusqlite::{Transaction, params};
 
-use super::{Held, Place, accounts, commit, held, kaneo_family, publish, put, read, stamp_of};
+use super::{Held, Place, accounts, commit, held, kaneo_family, publish, put, stamp_of};
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
@@ -22,46 +22,72 @@ use crate::shared::Shared;
 /// Takes in the received `items`, comparing each against what is held at
 /// that moment. An item that can't be stored keeps its old stamp, so the next
 /// exchange brings it again. Returns whether anything changed here.
+#[cfg(test)]
 pub(in crate::fleet) async fn apply(
     shared: &Arc<Shared>,
     me: MachineKey,
     items: Vec<FleetItem>,
 ) -> bool {
-    if items.is_empty() {
-        return false;
-    }
+    apply_complete(shared, me, None, items)
+        .await
+        .unwrap_or(false)
+}
+
+/// Applies `items` for `me` to `shared`, rechecking authenticated `sender` at each write.
+/// Returns whether anything changed, refusing to complete while any item is pending.
+/// # Errors
+/// Returns a failed read, write or deferred authorization.
+pub(in crate::fleet) async fn apply_complete(
+    shared: &Arc<Shared>,
+    me: MachineKey,
+    sender: Option<MachineKey>,
+    items: Vec<FleetItem>,
+) -> Result<bool, String> {
     let (linear, items): (Vec<_>, Vec<_>) = items
         .into_iter()
         .partition(|item| matches!(item.key, ItemKey::Linear { .. }));
+    let mut complete = true;
+    let mut changed = false;
     for item in linear {
-        super::linear::receive(shared, me, item).await;
+        match super::linear::receive(shared, me, sender, item).await {
+            Ok(done) => changed |= done,
+            Err(_) => complete = false,
+        }
     }
     let (kaneo_items, items): (Vec<_>, Vec<_>) = items
         .into_iter()
         .partition(|item| matches!(item.key, ItemKey::Kaneo { .. }));
     for item in kaneo_items {
-        take_kaneo_serialized(shared, me, &item).await;
+        if take_kaneo_serialized(shared, me, sender, &item)
+            .await
+            .is_err()
+        {
+            complete = false;
+        }
     }
     let lock = shared.fleet.items.lock().await;
-    if super::me(shared) != Some(me) {
-        return false;
+    if super::me(shared) != Some(me) || !super::admits_sender(shared, sender) {
+        return Err("no longer a member".into());
     }
-    let mut changed = false;
     for item in items {
         match take(shared, me, &item).await {
             Ok(done) => changed |= done,
-            Err(reason) => tracing::warn!(
-                kind = item.key.kind(),
-                %reason,
-                "couldn't take in a shared item"
-            ),
+            Err(reason) => {
+                complete = false;
+                tracing::warn!(kind = item.key.kind(), %reason, "couldn't take in a shared item");
+            }
         }
     }
+    complete &= crate::state::lock(&shared.fleet.pending_items).is_empty();
     drop(lock);
     if changed {
         publish(shared);
     }
-    changed
+    if complete {
+        Ok(changed)
+    } else {
+        Err("not every received item was applied".into())
+    }
 }
 
 /// Applies one received `item`. Returns whether anything changed.
@@ -124,7 +150,11 @@ async fn take_account(
 /// The local id an account `key` is filed under: the one of the account with
 /// that name, else the one a stale stamp still names, else `None`.
 fn account_id(shared: &Shared, key: &ItemKey) -> Result<Option<String>, String> {
-    if let Some(account) = accounts(shared).into_iter().find(|held| held.key == *key) {
+    if let Some(account) = accounts(shared)
+        .map_err(|_| "couldn't read accounts")?
+        .into_iter()
+        .find(|held| held.key == *key)
+    {
         return Ok(Some(account.id));
     }
     let stale = shared
@@ -150,8 +180,10 @@ async fn take_infisical(shared: &Arc<Shared>, item: &FleetItem) -> Result<(), St
         return Ok(());
     };
     let keyring = shared.integrations.keyring.quiet();
-    let known: Option<InfisicalAccountId> =
-        account_id(shared, &item.key)?.and_then(|id| id.parse().ok());
+    let known: Option<InfisicalAccountId> = account_id(shared, &item.key)?
+        .map(|id| id.parse())
+        .transpose()
+        .map_err(|_| "invalid account id")?;
     if item.stamp.deleted {
         let Some(id) = known else {
             return commit(shared, |sql| put(sql, &item.key, &item.stamp, None));
@@ -220,8 +252,10 @@ async fn take_kaneo(
         return Ok(());
     };
     let keyring = shared.integrations.keyring.quiet();
-    let known: Option<KaneoAccountId> =
-        account_id(shared, &item.key)?.and_then(|id| id.parse().ok());
+    let known: Option<KaneoAccountId> = account_id(shared, &item.key)?
+        .map(|id| id.parse())
+        .transpose()
+        .map_err(|_| "invalid account id")?;
     if item.stamp.deleted {
         let Some(id) = known else {
             return commit(shared, |sql| put(sql, &item.key, &item.stamp, None));
@@ -311,11 +345,17 @@ async fn same_row(
     let Some(Place::Row(place)) = ours.map(|held| &held.place) else {
         return Ok(false);
     };
-    let held = read(&shared.integrations.keyring.quiet(), &place.key(name)).await;
-    let Some(held) = held else {
-        return Err("the value held here couldn't be read".to_owned());
-    };
-    Ok(received.is_some_and(|value| value.expose() == held.expose()))
+    let held = shared
+        .integrations
+        .keyring
+        .quiet()
+        .get(&place.key(name))
+        .await
+        .map_err(|_| "the value held here couldn't be read")?;
+    Ok(held
+        .as_ref()
+        .and_then(Secret::as_str)
+        .is_some_and(|held| received.is_some_and(|value| value.expose() == held)))
 }
 
 /// Keeps our version of the row `key` at the next revision, `stamp`: the
@@ -359,12 +399,40 @@ async fn take_row(
         (_, true) => None,
         _ => return Err("the item holds no Secret row".to_owned()),
     };
-    let same = same_row(shared, ours, &name, received.map(|(value, _)| value)).await?;
-    let met = meet_row(ours.map(|held| (&held.stamp, same)), &item.stamp, me);
     let own = match ours.map(|held| &held.place) {
         Some(Place::Row(place @ RowPlace::Own(_))) => Some(place.clone()),
         _ => None,
     };
+    let check_value =
+        received.is_some() || (own.is_some() && ours.is_some_and(|held| held.stamp.revision == 0));
+    let ours = if check_value
+        && let Some(Held {
+            place: Place::Row(place),
+            ..
+        }) = ours
+    {
+        if shared
+            .integrations
+            .keyring
+            .quiet()
+            .get(&place.key(&name))
+            .await
+            .map_err(|_| "the value held here couldn't be read")?
+            .is_none()
+        {
+            None
+        } else {
+            ours
+        }
+    } else {
+        ours
+    };
+    let same = if received.is_none() {
+        false
+    } else {
+        same_row(shared, ours, &name, received.map(|(value, _)| value)).await?
+    };
+    let met = meet_row(ours.map(|held| (&held.stamp, same)), &item.stamp, me);
     match met {
         Meet::Keep => return Ok(false),
         Meet::Take => write_shared(shared, &shared_place, &name, received, item, own).await?,
@@ -412,7 +480,11 @@ async fn write_shared(
         if let Some(own) = &own {
             rows::remove(sql, own, name)?;
         }
-        put(sql, &item.key, &item.stamp, None)
+        put(sql, &item.key, &item.stamp, None)?;
+        if let Some(own) = &own {
+            super::record_source(sql, &item.key, &own.key(name))?;
+        }
+        Ok(())
     };
     match received {
         Some((value, updated_at)) => {
@@ -467,7 +539,8 @@ async fn share_own(
             commit(shared, |sql| {
                 rows::upsert(sql, place, name, rows::length(&value), &updated_at, false)?;
                 rows::remove(sql, own, name)?;
-                put(sql, key, stamp, None)
+                put(sql, key, stamp, None)?;
+                super::record_source(sql, key, &own.key(name))
             })
             .map_err(|_| Failure::Internal)
         })
@@ -500,6 +573,12 @@ async fn keep_here(
     already_own: bool,
 ) -> Result<(), String> {
     let own = place.own_places(shared);
+    if own.is_empty() {
+        tracing::warn!(
+            kind = key.kind(),
+            "a losing typed row has no Project here to keep its copy"
+        );
+    }
     if already_own {
         return commit(shared, |sql| {
             own.iter()
@@ -558,7 +637,11 @@ pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
         .synced
         .swap(true, std::sync::atomic::Ordering::Relaxed);
     for (key, item) in held {
-        if item.stamp.revision != 0 {
+        if item.stamp.revision != 0
+            || (matches!(key, ItemKey::Linear { .. })
+                && item.stamp.fresh == super::linear::INSTALLING_FRESH)
+            || crate::state::lock(&shared.fleet.pending_items).contains_key(&key)
+        {
             continue;
         }
         let stamp = Stamp {
@@ -594,16 +677,24 @@ pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
 
 /// Applies Kaneo `item` from `me` to `shared` in reconnect lock order and
 /// resets its progress and call budget after a credential replacement.
-async fn take_kaneo_serialized(shared: &Arc<Shared>, me: MachineKey, item: &FleetItem) {
+/// Checks `sender` under the items lock and returns whether it changed.
+/// # Errors
+/// Returns removal, read or write failures.
+async fn take_kaneo_serialized(
+    shared: &Arc<Shared>,
+    me: MachineKey,
+    sender: Option<MachineKey>,
+    item: &FleetItem,
+) -> Result<bool, String> {
     let ItemKey::Kaneo { address, user } = &item.key else {
-        return;
+        return Ok(false);
     };
     let mut claim = kaneo::connect::claim(shared, address, user).await;
     let lane = kaneo::call::lane(shared, claim.id);
     let mut budget = lane.lock().await;
     let guard = shared.fleet.items.lock().await;
-    if super::me(shared) != Some(me) {
-        return;
+    if super::me(shared) != Some(me) || !super::admits_sender(shared, sender) {
+        return Err("no longer a member".into());
     }
     let outcome = match held(shared, me) {
         Ok(held) => take_account(shared, item, held.get(&item.key), Some(claim.id)).await,
@@ -621,4 +712,5 @@ async fn take_kaneo_serialized(shared: &Arc<Shared>, me: MachineKey, item: &Flee
     if outcome.is_err() {
         tracing::warn!("couldn't take in a shared Kaneo account");
     }
+    outcome
 }

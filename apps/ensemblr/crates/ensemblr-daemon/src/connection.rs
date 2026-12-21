@@ -541,6 +541,12 @@ async fn answer(
         {
             Err(Failure::Unsupported)
         }
+        Request::Fleet(request) if matches!(peer, Peer::Fleet(_)) => {
+            let Peer::Fleet(sender) = peer else {
+                unreachable!()
+            };
+            crate::fleet::requests::from_member(&shared, sender, request).await
+        }
         Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
         Request::Updates(request) => crate::updates::answer(&shared, request, desktop).await,
         Request::Settings(SettingsRequest::PatchConfig { changes })

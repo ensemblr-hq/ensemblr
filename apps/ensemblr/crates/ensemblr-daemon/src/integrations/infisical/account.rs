@@ -124,6 +124,41 @@ pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
         .collect()
 }
 
+/// Returns identities from `shared` without hiding failed reads or invalid ids.
+/// # Errors
+/// Returns a storage or decoding failure.
+pub(crate) fn try_identities(shared: &Shared) -> Result<Vec<Identity>, StoreError> {
+    let rows = shared.state.store().read(|sql| {
+        let mut statement = sql.prepare(
+            "SELECT id, label, site_url, client_id, added_at \
+             FROM infisical_accounts ORDER BY added_at, id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })?;
+    rows.into_iter()
+        .map(|(id, label, site_url, client_id, added_at)| {
+            Ok(Identity {
+                id: id
+                    .parse()
+                    .map_err(|_| StoreError::Encode("invalid account id".into()))?,
+                label,
+                site_url,
+                client_id,
+                added_at,
+            })
+        })
+        .collect()
+}
+
 /// Removes `account`, and every Project's choice of it, in the transaction
 /// `sql`.
 ///
@@ -325,8 +360,11 @@ fn item(site_url: &str, client_id: &str) -> ItemKey {
     }
 }
 
-/// `InfisicalAddAccount`: it logs in first, and only then is its client
-/// secret kept → the info. In a Fleet the account goes to every member.
+/// Adds the identity `client_id` at `site_url` to `shared` using `client_secret`,
+/// with optional `label`, after logging in. Returns the integrations info.
+/// In a Fleet the account goes to every member.
+/// # Errors
+/// Returns invalid identity, service, keyring or storage failures.
 pub(super) async fn add(
     shared: &Arc<Shared>,
     label: Option<String>,
@@ -345,26 +383,37 @@ pub(super) async fn add(
     let client = shared.integrations.infisical.client(&site, ASK_DEADLINE)?;
     let token = login(client, client_id, &secret).await.map_err(failure)?;
     let turn = shared.fleet.items.lock().await;
-    let existing = rows(shared)
-        .into_iter()
-        .find(|row| row.site_url == site && row.client_id == client_id);
-    let id = existing.as_ref().map_or_else(
-        || InfisicalAccountId::from_uuid(uuid::Uuid::now_v7()),
-        |row| row.id,
-    );
+    let fleet_identities = if items::me(shared).is_some() {
+        Some(try_identities(shared).map_err(|_| Failure::Internal)?)
+    } else {
+        None
+    };
+    let existing = match &fleet_identities {
+        Some(identities) => identities
+            .iter()
+            .find(|row| row.site_url == site && row.client_id == client_id)
+            .map(|row| row.id),
+        None => rows(shared)
+            .into_iter()
+            .find(|row| row.site_url == site && row.client_id == client_id)
+            .map(|row| row.id),
+    };
+    let id = existing.unwrap_or_else(|| InfisicalAccountId::from_uuid(uuid::Uuid::now_v7()));
     let label = label
         .map(|label| label.trim().to_owned())
         .filter(|label| !label.is_empty())
         .unwrap_or_else(|| host(&site));
     let now = chrono::Utc::now().timestamp_millis();
-    let added_at = identities(shared)
-        .into_iter()
+    let identities = fleet_identities.unwrap_or_else(|| identities(shared));
+    let added_at = identities
+        .iter()
         .find(|identity| identity.id == id)
         .map_or(now, |identity| identity.added_at);
     let change = Change {
         key: item(&site, client_id),
         me: items::me(shared),
         deleted: false,
+        existing: existing.is_some(),
         fresh: added_at,
     };
     shared
@@ -448,6 +497,7 @@ pub(super) async fn remove(
         key: item(&held.site_url, &held.client_id),
         me: items::me(shared),
         deleted: true,
+        existing: true,
         fresh: 0,
     };
     shared

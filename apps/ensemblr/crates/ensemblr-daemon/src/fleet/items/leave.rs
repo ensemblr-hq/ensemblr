@@ -37,8 +37,11 @@ pub(in crate::fleet) async fn forget<'a>(
     shared.state.store().local(|sql| {
         insert_list(sql, list)?;
         for (key, (stamp, account)) in &stamps {
-            if stamp.deleted {
+            if (!key.is_row() && stamp.deleted)
+                || (stamp.revision == 0 && super::me(shared) == Some(stamp.by))
+            {
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
+                continue;
             }
             let Some(account) = account else { continue };
             match key {
@@ -79,9 +82,34 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
         }
     };
     let keyring = shared.integrations.keyring.quiet();
-    let accounts: BTreeSet<String> = accounts(shared).into_iter().map(|held| held.id).collect();
+    let Ok(accounts) = accounts(shared) else {
+        tracing::warn!("couldn't read accounts for shared credential cleanup");
+        return;
+    };
+    let accounts: BTreeSet<String> = accounts.into_iter().map(|held| held.id).collect();
     for (key, (stamp, account)) in stamps {
+        if key.is_row()
+            && let Some(sources) = account.as_deref()
+            && cleanup_sources(shared, &keyring, &rows, &key, sources)
+                .await
+                .is_err()
+        {
+            tracing::debug!(
+                kind = key.kind(),
+                "moved row cleanup waits for its keyring or store"
+            );
+            continue;
+        }
         if stamp.deleted {
+            if super::me(shared).is_none()
+                && commit(shared, |sql| {
+                    sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
+                    Ok(())
+                })
+                .is_err()
+            {
+                tracing::warn!("couldn't drop a left Fleet's tombstone");
+            }
             continue;
         }
         let linear = matches!(key, ItemKey::Linear { .. });
@@ -128,10 +156,52 @@ async fn delete_account(
 ) -> Option<Result<(), Failure>> {
     let account = account?;
     let family = match key {
-        ItemKey::Infisical { .. } => keys::infisical_all(account.parse().ok()?),
-        ItemKey::Kaneo { .. } => kaneo_family(account.parse().ok()?),
-        ItemKey::Linear { .. } => keys::linear_all(account.parse().ok()?),
+        ItemKey::Infisical { .. } => keys::infisical_all(match account.parse() {
+            Ok(id) => id,
+            Err(_) => return Some(Err(Failure::Internal)),
+        }),
+        ItemKey::Kaneo { .. } => kaneo_family(match account.parse() {
+            Ok(id) => id,
+            Err(_) => return Some(Err(Failure::Internal)),
+        }),
+        ItemKey::Linear { .. } => keys::linear_all(match account.parse() {
+            Ok(id) => id,
+            Err(_) => return Some(Err(Failure::Internal)),
+        }),
         ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => return None,
     };
     Some(keyring.delete_prefix(&family).await.map(drop))
+}
+
+/// Deletes moved keys encoded in `sources` for `key` from `keyring` unless `rows` still names them,
+/// then clears their cleanup metadata in `shared`.
+/// # Errors
+/// Returns malformed cleanup metadata, keyring or store failures.
+async fn cleanup_sources(
+    shared: &Shared,
+    keyring: &Keyring,
+    rows: &[rows::Row],
+    key: &ItemKey,
+    sources: &str,
+) -> Result<(), ()> {
+    let sources: Vec<String> = serde_json::from_str(sources).map_err(|_| ())?;
+    for source in sources {
+        if !rows
+            .iter()
+            .any(|row| row.place.key(&row.name).as_str() == source)
+        {
+            keyring
+                .delete(&ensemblr_secrets::Key::new(source))
+                .await
+                .map_err(|_| ())?;
+        }
+    }
+    commit(shared, |sql| {
+        sql.execute(
+            "UPDATE fleet_items SET account = NULL WHERE item = ?1",
+            [key.to_text()],
+        )?;
+        Ok(())
+    })
+    .map_err(|_| ())
 }

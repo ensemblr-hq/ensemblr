@@ -192,13 +192,13 @@ pub(crate) fn all(shared: &Shared) -> Result<Vec<Row>, StoreError> {
         let mut all = Vec::new();
         for row in rows {
             let (scope, id, name, only_here) = row?;
-            if let Some(place) = Place::of_columns(&scope, &id) {
-                all.push(Row {
-                    place,
-                    name,
-                    only_here,
-                });
-            }
+            let place = Place::of_columns(&scope, &id)
+                .ok_or_else(|| StoreError::Encode("invalid Secret row place".into()))?;
+            all.push(Row {
+                place,
+                name,
+                only_here,
+            });
         }
         Ok(all)
     })
@@ -487,7 +487,7 @@ pub(crate) async fn set(
     let now = chrono::Utc::now().to_rfc3339();
     let label = format!("Secret {name}");
     if let Some(place) = target {
-        let change = change(shared, &place, name, false);
+        let change = change(shared, &place, name, false)?;
         shared
             .integrations
             .keyring
@@ -497,7 +497,13 @@ pub(crate) async fn set(
                     remove(sql, &own, name)?;
                     change
                         .iter()
-                        .try_for_each(|change| change.record(sql, None))
+                        .try_for_each(|change| change.record(sql, None))?;
+                    if held.is_some()
+                        && let Some(key) = place.item(name)
+                    {
+                        items::record_source(sql, &key, &own.key(name))?;
+                    }
+                    Ok(())
                 })
             })
             .await?;
@@ -521,14 +527,29 @@ pub(crate) async fn set(
     Ok(())
 }
 
-/// The change to stamp for the shared row `name` at `place`, `deleted` or set.
-fn change(shared: &Shared, place: &Place, name: &str, deleted: bool) -> Option<Change> {
-    Some(Change {
-        key: place.item(name)?,
+/// Returns the change to stamp for row `name` at `place` in `shared`, `deleted` or set.
+/// # Errors
+/// Returns a failed row read.
+fn change(
+    shared: &Shared,
+    place: &Place,
+    name: &str,
+    deleted: bool,
+) -> Result<Option<Change>, Failure> {
+    let Some(key) = place.item(name) else {
+        return Ok(None);
+    };
+    let mut existing = false;
+    for own in place.own_places(shared) {
+        existing |= stored(shared, &own, name)?.is_some();
+    }
+    Ok(Some(Change {
+        key,
         me: items::me(shared),
         deleted,
         fresh: 0,
-    })
+        existing,
+    }))
 }
 
 /// Marks the row `name` of `scope` "Only on this Machine", or shares it, as
@@ -572,7 +593,7 @@ pub(crate) async fn share(
         .get(&from.key(name))
         .await?
         .ok_or(Failure::Internal)?;
-    let change = change(shared, &to, name, false);
+    let change = change(shared, &to, name, false)?;
     let updated_at = if marked {
         row.updated_at
     } else {
@@ -589,7 +610,11 @@ pub(crate) async fn share(
                 }
                 change
                     .iter()
-                    .try_for_each(|change| change.record(sql, None))
+                    .try_for_each(|change| change.record(sql, None))?;
+                if !marked && let Some(key) = to.item(name) {
+                    items::record_source(sql, &key, &from.key(name))?;
+                }
+                Ok(())
             })
         })
         .await?;
@@ -623,7 +648,14 @@ pub(crate) async fn delete(
         _ => None,
     };
     let place = shared_row.unwrap_or(own);
-    let change = change(shared, &place, name, true);
+    let mut change = change(shared, &place, name, true)?;
+    if change.is_none()
+        && items::me(shared).is_some()
+        && stored(shared, &place, name)?.is_some_and(|row| !row.only_here)
+        && let Some(shared_place) = items::shared_place(shared, scope)
+    {
+        change = self::change(shared, &shared_place, name, true)?;
+    }
     shared
         .integrations
         .keyring

@@ -5,7 +5,20 @@ use rusqlite::{OptionalExtension as _, params};
 
 /// Reads local identities from `shared`, ordered by id; database failures are logged.
 pub(crate) fn all(shared: &Shared) -> Vec<KaneoAccountInfo> {
-    let read = shared.state.store().read(|db| {
+    match try_all(shared) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read Kaneo accounts");
+            Vec::new()
+        }
+    }
+}
+
+/// Returns every account from `shared`, preserving read and decoding failures.
+/// # Errors
+/// Returns a database or account decoding failure.
+pub(crate) fn try_all(shared: &Shared) -> Result<Vec<KaneoAccountInfo>, crate::store::StoreError> {
+    shared.state.store().read(|db| {
         let mut stmt = db.prepare("SELECT info FROM kaneo_accounts ORDER BY id")?;
         let values = stmt
             .query_map([], |r| r.get::<_, String>(0))?
@@ -17,14 +30,7 @@ pub(crate) fn all(shared: &Shared) -> Vec<KaneoAccountInfo> {
                     .map_err(|error| crate::store::StoreError::Encode(error.to_string()))
             })
             .collect()
-    });
-    match read {
-        Ok(rows) => rows,
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read Kaneo accounts");
-            Vec::new()
-        }
-    }
+    })
 }
 /// Returns the local identity for `id` from `shared`.
 /// # Errors

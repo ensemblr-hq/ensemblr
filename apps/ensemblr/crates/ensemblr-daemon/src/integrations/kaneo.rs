@@ -90,6 +90,7 @@ pub(crate) async fn handle(
                         key: connect::item(&held),
                         me: crate::fleet::items::me(shared),
                         deleted: true,
+                        existing: true,
                         fresh: 0,
                     });
             shared

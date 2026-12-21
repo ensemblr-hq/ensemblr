@@ -95,14 +95,23 @@ fn read<T>(shared: &Shared, read: impl FnOnce(&Connection) -> Result<T, StoreErr
 
 /// Every account, oldest first.
 pub(crate) fn all(shared: &Shared) -> Vec<Row> {
-    read(shared, |db| {
+    try_all(shared).unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the Linear accounts");
+        Vec::new()
+    })
+}
+
+/// Returns accounts from `shared` without hiding failed reads.
+/// # Errors
+/// Returns a database or decoding failure.
+pub(crate) fn try_all(shared: &Shared) -> Result<Vec<Row>, StoreError> {
+    shared.state.store().read(|db| {
         let mut statement = db.prepare(&format!(
             "SELECT {COLUMNS} FROM linear_accounts ORDER BY added_at, id"
         ))?;
         let rows = statement.query_map([], row)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })
-    .unwrap_or_default()
 }
 
 /// The account `id`.

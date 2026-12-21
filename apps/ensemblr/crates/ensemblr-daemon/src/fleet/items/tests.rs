@@ -1071,3 +1071,304 @@ async fn a_received_kaneo_account_resets_sync_progress_and_call_budget() {
         "a received reconnect starts a full sync"
     );
 }
+
+/// Verifies missing row value is repaired by the next exchange.
+#[tokio::test]
+async fn missing_row_value_is_repaired_by_the_next_exchange() {
+    let a = Node::start().await;
+    a.client.fleet_join().await.unwrap();
+    lock(&a.shared().fleet.tasks)[0].abort();
+    a.set(SecretScope::App, "CRASHED", "old").await;
+    let key = ItemKey::AppRow {
+        name: "CRASHED".into(),
+    };
+    let (place, _) = rows::Place::shared(&key).unwrap();
+    a.shared()
+        .integrations
+        .keyring
+        .delete(&place.key("CRASHED"))
+        .await
+        .unwrap();
+    let item = FleetItem {
+        key: key.clone(),
+        stamp: Stamp {
+            revision: 3,
+            deleted: true,
+            renewal: 0,
+            fresh: 0,
+            by: a.key(),
+        },
+        value: None,
+    };
+    super::apply(a.shared(), a.key(), vec![item.clone()]).await;
+    assert!(a.rows(SecretScope::App).await.is_empty());
+    let next = FleetItem {
+        stamp: Stamp {
+            revision: 4,
+            deleted: false,
+            ..item.stamp
+        },
+        value: Some(ItemValue::Row {
+            value: SecretValue::new("repaired".into()),
+            updated_at: String::new(),
+        }),
+        ..item
+    };
+    super::apply(a.shared(), a.key(), vec![next]).await;
+    assert_eq!(a.value(None, "CRASHED").await.as_deref(), Some("repaired"));
+}
+
+/// Verifies an undecodable account never becomes a deleted credential.
+#[tokio::test]
+async fn an_undecodable_account_never_becomes_a_deleted_credential() {
+    let fake = kaneo().await;
+    let a = Node::start().await;
+    a.client.fleet_join().await.unwrap();
+    lock(&a.shared().fleet.tasks)[0].abort();
+    let account = a
+        .client
+        .kaneo_connect(
+            fake.endpoints.web.clone(),
+            None,
+            SecretValue::new(KANEO_KEY.into()),
+        )
+        .await
+        .unwrap();
+    let key = crate::integrations::keyring::kaneo_key(account.id, &account.api_address);
+    a.shared()
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE kaneo_accounts SET info = 'broken' WHERE id = ?1",
+                [account.id.to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    leftovers(a.shared()).await;
+    assert!(
+        a.shared()
+            .integrations
+            .keyring
+            .get(&key)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(held(a.shared(), a.key()).is_err());
+}
+
+/// Verifies changing an offered unraised row beats the receivers revision one.
+#[tokio::test]
+async fn changing_an_offered_unraised_row_beats_the_receivers_revision_one() {
+    let a = Node::start().await;
+    a.set(SecretScope::App, "OFFERED", "old").await;
+    a.client.fleet_join().await.unwrap();
+    lock(&a.shared().fleet.tasks)[0].abort();
+    a.client
+        .delete_secret_row(SecretScope::App, "OFFERED".into())
+        .await
+        .unwrap();
+    let key = ItemKey::AppRow {
+        name: "OFFERED".into(),
+    };
+    let stamp = super::version(a.shared(), &key)
+        .unwrap()
+        .expect("an offered own row needs a tombstone");
+    assert_eq!(stamp.revision, 2);
+    assert!(stamp.deleted);
+}
+
+/// Verifies upkeep removes a moved rows source after a crash.
+#[tokio::test]
+async fn upkeep_removes_a_moved_rows_source_after_a_crash() {
+    let a = Node::start().await;
+    a.set(SecretScope::App, "MOVED", "value").await;
+    a.client.fleet_join().await.unwrap();
+    lock(&a.shared().fleet.tasks)[0].abort();
+    super::raise(a.shared(), a.key()).await;
+    let source = keys::secret_row(SecretScope::App, "MOVED");
+    a.shared()
+        .integrations
+        .keyring
+        .set(
+            &source,
+            "Secret",
+            &ensemblr_secrets::Secret::from("value".to_owned()),
+        )
+        .await
+        .unwrap();
+    leftovers(a.shared()).await;
+    assert!(
+        a.shared()
+            .integrations
+            .keyring
+            .get(&source)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(a.value(None, "MOVED").await.as_deref(), Some("value"));
+}
+
+/// Verifies process row snapshot waits until a move has finished.
+#[tokio::test]
+async fn process_row_snapshot_waits_until_a_move_has_finished() {
+    let a = Node::start().await;
+    a.set(SecretScope::App, "MOVING", "redact-me").await;
+    let guard = a.shared().fleet.items.lock().await;
+    let read = crate::integrations::secrets::for_project_process(
+        a.shared(),
+        ProjectId::from_uuid(uuid::Uuid::nil()),
+        None,
+    );
+    tokio::pin!(read);
+    std::future::poll_fn(|cx| {
+        assert!(
+            read.as_mut().poll(cx).is_pending(),
+            "a process must wait for the row move"
+        );
+        std::task::Poll::Ready(())
+    })
+    .await;
+    let destination = rows::Place::SharedApp;
+    a.shared()
+        .integrations
+        .keyring
+        .set(
+            &destination.key("MOVING"),
+            "Secret",
+            &ensemblr_secrets::Secret::from("redact-me".to_owned()),
+        )
+        .await
+        .unwrap();
+    a.shared()
+        .state
+        .store()
+        .local(|sql| {
+            rows::upsert(sql, &destination, "MOVING", 9, "moved", false)?;
+            rows::remove(sql, &rows::Place::Own(SecretScope::App), "MOVING")
+        })
+        .unwrap();
+    a.shared()
+        .integrations
+        .keyring
+        .delete(&keys::secret_row(SecretScope::App, "MOVING"))
+        .await
+        .unwrap();
+    drop(guard);
+    let layers = read.await;
+    assert_eq!(layers.rows[0].0, "MOVING");
+    assert_eq!(layers.rows[0].1.as_str(), Some("redact-me"));
+}
+
+/// Verifies a give waiting on items cannot apply after its sender is removed.
+#[tokio::test]
+async fn a_give_waiting_on_items_cannot_apply_after_its_sender_is_removed() {
+    let (a, b) = paired().await;
+    for node in [&a, &b] {
+        lock(&node.shared().fleet.tasks)[0].abort();
+    }
+    let item = FleetItem {
+        key: ItemKey::AppRow {
+            name: "REMOVED".into(),
+        },
+        stamp: Stamp {
+            revision: 1,
+            deleted: false,
+            renewal: 0,
+            fresh: 0,
+            by: b.key(),
+        },
+        value: Some(ItemValue::Row {
+            value: SecretValue::new("removed-sender".into()),
+            updated_at: String::new(),
+        }),
+    };
+    let guard = a.shared().fleet.items.lock().await;
+    let give = requests::from_member(
+        a.shared(),
+        b.key(),
+        FleetRequest::Give { items: vec![item] },
+    );
+    tokio::pin!(give);
+    std::future::poll_fn(|cx| {
+        assert!(give.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    lock(&a.shared().fleet.list).members.remove(&b.key());
+    drop(guard);
+    assert!(give.await.is_err());
+    assert!(a.rows(SecretScope::App).await.is_empty());
+}
+
+/// Verifies that changes to an offered identity outrank its promoted old version.
+#[tokio::test]
+async fn changing_or_disconnecting_an_unraised_account_takes_revision_two() {
+    let fake = infisical().await;
+    for deleted in [false, true] {
+        let a = Node::start().await;
+        a.add_infisical(&fake).await;
+        let id = a.client.infisical_accounts().await.unwrap()[0].id;
+        a.client.fleet_join().await.unwrap();
+        lock(&a.shared().fleet.tasks)[0].abort();
+        if deleted {
+            a.client.remove_infisical_account(id).await.unwrap();
+        } else {
+            a.add_infisical(&fake).await;
+        }
+        let (stamps, _) = super::offer(a.shared(), a.key()).await.unwrap();
+        assert_eq!(stamps.len(), 1);
+        assert_eq!(stamps[0].1.revision, 2);
+        assert_eq!(stamps[0].1.deleted, deleted);
+    }
+}
+
+/// Verifies that a missing own value leaves no covering metadata after a received repair.
+#[tokio::test]
+async fn a_missing_unshared_row_value_takes_a_replacement_or_tombstone() {
+    for deleted in [false, true] {
+        let a = Node::start().await;
+        a.set(SecretScope::App, "MISSING", "lost").await;
+        a.shared()
+            .integrations
+            .keyring
+            .delete(&keys::secret_row(SecretScope::App, "MISSING"))
+            .await
+            .unwrap();
+        a.client.fleet_join().await.unwrap();
+        lock(&a.shared().fleet.tasks)[0].abort();
+        let item = FleetItem {
+            key: ItemKey::AppRow {
+                name: "MISSING".into(),
+            },
+            stamp: Stamp {
+                revision: 3,
+                deleted,
+                renewal: 0,
+                fresh: 0,
+                by: a.key(),
+            },
+            value: (!deleted).then(|| ItemValue::Row {
+                value: SecretValue::new("replacement".into()),
+                updated_at: String::new(),
+            }),
+        };
+        super::apply(a.shared(), a.key(), vec![item]).await;
+        let layers = crate::integrations::secrets::for_project_process(
+            a.shared(),
+            ProjectId::from_uuid(uuid::Uuid::nil()),
+            None,
+        )
+        .await;
+        assert_eq!(layers.rows.len(), usize::from(!deleted));
+        assert!(
+            rows::all(a.shared())
+                .unwrap()
+                .iter()
+                .all(|row| row.place != rows::Place::Own(SecretScope::App))
+        );
+    }
+}

@@ -49,6 +49,7 @@ pub(crate) async fn remember_rows(
     let Some(project) = project else {
         return Ok(());
     };
+    let _items = shared.fleet.items.lock().await;
     let mut rows = Vec::new();
     for (place, name) in rows::names_for(shared, project, workspace) {
         match shared.integrations.keyring.get(&place.key(&name)).await {
@@ -78,6 +79,7 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
         return Layers::default();
     };
     let infisical = infisical::resolve(shared, workspace).await;
+    let _items = shared.fleet.items.lock().await;
     let rows = read_rows(shared, rows::names_for(shared, project, workspace)).await;
     let redaction = &shared.integrations.secrets.redaction;
     redaction.remember(workspace, &infisical);
@@ -97,6 +99,7 @@ pub(crate) async fn for_project_process(
     worktree_link: Option<ensemblr_core::settings::Infisical>,
 ) -> Layers {
     let infisical = infisical::resolve_for_project(shared, project, worktree_link).await;
+    let _items = shared.fleet.items.lock().await;
     let rows = read_rows(shared, rows::names_for_project(shared, project)).await;
     Layers { infisical, rows }
 }

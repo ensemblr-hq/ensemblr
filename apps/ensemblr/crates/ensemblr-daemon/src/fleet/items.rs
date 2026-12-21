@@ -31,7 +31,9 @@ use ensemblr_secrets::Key;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
 pub(super) use leave::{forget, leftovers};
-pub(super) use take::{apply, raise};
+#[cfg(test)]
+pub(super) use take::apply;
+pub(super) use take::{apply_complete, raise};
 
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
@@ -124,8 +126,8 @@ fn put(
         serde_json::to_string(stamp).map_err(|error| StoreError::Encode(error.to_string()))?;
     sql.execute(
         "INSERT INTO fleet_items (item, stamp, account) VALUES (?1, ?2, ?3) \
-         ON CONFLICT (item) DO UPDATE SET stamp = excluded.stamp, account = excluded.account",
-        params![key.to_text(), stamp, account],
+         ON CONFLICT (item) DO UPDATE SET stamp = excluded.stamp, account = CASE WHEN ?4 THEN COALESCE(excluded.account, fleet_items.account) ELSE excluded.account END",
+        params![key.to_text(), stamp, account, key.is_row()],
     )?;
     Ok(())
 }
@@ -143,6 +145,8 @@ pub(crate) struct Change {
     pub(crate) deleted: bool,
     /// The credential's age ([`Stamp::fresh`]); 0 for a row.
     pub(crate) fresh: i64,
+    /// Whether this change replaces an item already held before it was stamped.
+    pub(crate) existing: bool,
 }
 
 impl Change {
@@ -160,7 +164,9 @@ impl Change {
         let Some(me) = self.me else {
             return Ok(());
         };
-        let revision = stamp_of(sql, &self.key)?.map_or(0, |(stamp, _)| stamp.revision);
+        let revision = stamp_of(sql, &self.key)?.map_or(u64::from(self.existing), |(stamp, _)| {
+            stamp.revision.max(u64::from(self.existing))
+        });
         let stamp = Stamp {
             revision: revision.saturating_add(1),
             deleted: self.deleted,
@@ -190,7 +196,9 @@ fn stamps(shared: &Shared) -> Result<BTreeMap<ItemKey, (Stamp, Option<String>)>,
         let mut stamps = BTreeMap::new();
         for row in rows {
             let (item, stamp, account) = row?;
-            if let Some(key) = ItemKey::from_text(&item) {
+            {
+                let key = ItemKey::from_text(&item)
+                    .ok_or_else(|| StoreError::Encode("invalid item key".into()))?;
                 let stamp = serde_json::from_str(&stamp)
                     .map_err(|error| StoreError::Encode(error.to_string()))?;
                 stamps.insert(key, (stamp, account));
@@ -222,8 +230,10 @@ pub(crate) fn kaneo_fresh(expires_at: Option<i64>) -> i64 {
 
 /// Returns the Linear, Infisical and Kaneo accounts of `shared`. An account
 /// that is Reconnect required is not offered before its first sync.
-fn accounts(shared: &Shared) -> Vec<Account> {
-    let infisical = infisical::account::identities(shared)
+/// # Errors
+/// Returns failed account reads and decoding errors.
+fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
+    let infisical = infisical::account::try_identities(shared)?
         .into_iter()
         .map(|identity| Account {
             key: ItemKey::Infisical {
@@ -235,7 +245,7 @@ fn accounts(shared: &Shared) -> Vec<Account> {
             fresh: identity.added_at,
             offered: true,
         });
-    let kaneo = kaneo::accounts::all(shared)
+    let kaneo = kaneo::accounts::try_all(shared)?
         .into_iter()
         .map(|account| Account {
             id: account.id.to_string(),
@@ -247,7 +257,7 @@ fn accounts(shared: &Shared) -> Vec<Account> {
                 user: account.user.id,
             },
         });
-    let linear = crate::integrations::linear::accounts::all(shared)
+    let linear = crate::integrations::linear::accounts::try_all(shared)?
         .into_iter()
         .map(|row| Account {
             key: ItemKey::Linear {
@@ -258,7 +268,7 @@ fn accounts(shared: &Shared) -> Vec<Account> {
             fresh: row.access_expires_at,
             offered: !row.reconnect,
         });
-    infisical.chain(kaneo).chain(linear).collect()
+    Ok(infisical.chain(kaneo).chain(linear).collect())
 }
 
 /// Everything this Machine, whose key is `me`, holds as an item. A stamp
@@ -270,7 +280,7 @@ fn accounts(shared: &Shared) -> Vec<Account> {
 /// When the tables can't be read.
 pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, Held>, StoreError> {
     let stamps = stamps(shared)?;
-    let accounts = accounts(shared);
+    let accounts = accounts(shared)?;
     let rows = rows::all(shared)?;
     let mut held = BTreeMap::new();
     for (key, (stamp, account)) in &stamps {
@@ -338,6 +348,9 @@ async fn linear_value(
     keyring: &Keyring,
 ) -> Option<ItemValue> {
     let row = crate::integrations::linear::accounts::get(shared, id)?;
+    if row.reconnect {
+        return None;
+    }
     let client_id = row
         .client_id
         .clone()
@@ -409,20 +422,27 @@ async fn read(keyring: &Keyring, key: &Key) -> Option<SecretValue> {
     Some(SecretValue::new(secret.as_str()?.to_owned()))
 }
 
-/// The items `keys` name, as they cross: each tombstone without a value, and
-/// no item whose value can't be read.
-async fn pack(shared: &Shared, held: &BTreeMap<ItemKey, Held>, keys: &[ItemKey]) -> Vec<FleetItem> {
+/// Returns the items `keys` name from `held` on `shared`, with no value for a tombstone.
+/// # Errors
+/// Returns a missing item or unreadable value instead of omitting it.
+async fn pack(
+    shared: &Shared,
+    held: &BTreeMap<ItemKey, Held>,
+    keys: &[ItemKey],
+) -> Result<Vec<FleetItem>, StoreError> {
     let mut items = Vec::new();
     for key in keys {
         let Some(item) = held.get(key) else {
-            continue;
+            return Err(StoreError::Encode(
+                "an offered item is no longer available".into(),
+            ));
         };
         let value = if item.stamp.deleted {
             None
         } else {
             let Some(value) = value_of(shared, key, &item.place).await else {
                 tracing::warn!(kind = key.kind(), "a shared item's value couldn't be read");
-                continue;
+                return Err(StoreError::Encode("a shared value couldn't be read".into()));
             };
             Some(value)
         };
@@ -432,7 +452,7 @@ async fn pack(shared: &Shared, held: &BTreeMap<ItemKey, Held>, keys: &[ItemKey])
             value,
         });
     }
-    items
+    Ok(items)
 }
 
 /// Returns the stamps to offer from `shared` as `me`, and a snapshot of its
@@ -453,7 +473,7 @@ pub(super) async fn offer(
         .filter(|(key, item)| key.is_row() && item.stamp.revision == 0)
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
-    let pending = pack(shared, &held, &unshared).await;
+    let pending = pack(shared, &held, &unshared).await?;
     Ok((
         held.into_iter()
             .map(|(key, item)| (key, item.stamp))
@@ -480,7 +500,7 @@ pub(super) async fn answer(
         .map(|(key, held)| (key.clone(), held.stamp))
         .collect();
     let comparison = compare(&theirs.into_iter().collect(), &ours);
-    Ok((pack(shared, &held, &comparison.send).await, comparison.ask))
+    Ok((pack(shared, &held, &comparison.send).await?, comparison.ask))
 }
 
 /// Returns the items `keys` asks for from `shared` as `me`, using `pending`
@@ -497,7 +517,12 @@ pub(super) async fn give(
 ) -> Result<Vec<FleetItem>, StoreError> {
     let _items = shared.fleet.items.lock().await;
     let held = held(shared, me)?;
-    let mut given = pack(shared, &held, keys).await;
+    let live_keys = keys
+        .iter()
+        .filter(|key| !pending.iter().any(|item| item.key == **key))
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut given = pack(shared, &held, &live_keys).await?;
     for item in pending {
         if keys.contains(&item.key) {
             given.retain(|held| held.key != item.key);
@@ -585,4 +610,35 @@ pub(crate) fn renew(
         },
         Some(&account.to_string()),
     )
+}
+
+/// Whether `sender` still belongs to `shared`'s Fleet; local test applications have none.
+pub(super) fn admits_sender(shared: &Shared, sender: Option<MachineKey>) -> bool {
+    sender.is_none_or(|sender| shared.fleet.list().members.contains_key(&sender))
+}
+
+/// Records the keyring `source` left by moving row `key` in transaction `sql`.
+/// # Errors
+/// Returns a storage or cleanup-metadata decoding failure.
+pub(crate) fn record_source(
+    sql: &Transaction<'_>,
+    key: &ItemKey,
+    source: &Key,
+) -> Result<(), StoreError> {
+    let previous = stamp_of(sql, key)?.and_then(|(_, account)| account);
+    let mut sources: Vec<String> = previous
+        .map(|text| serde_json::from_str(&text))
+        .transpose()
+        .map_err(|_| StoreError::Encode("invalid row cleanup metadata".into()))?
+        .unwrap_or_default();
+    if !sources.iter().any(|key| key == source.as_str()) {
+        sources.push(source.as_str().to_owned());
+    }
+    let encoded = serde_json::to_string(&sources)
+        .map_err(|_| StoreError::Encode("invalid row cleanup metadata".into()))?;
+    sql.execute(
+        "UPDATE fleet_items SET account = ?2 WHERE item = ?1",
+        params![key.to_text(), encoded],
+    )?;
+    Ok(())
 }

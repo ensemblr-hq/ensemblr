@@ -479,7 +479,10 @@ impl Keyring {
 
     /// Stores a value and then commits its metadata. A failed commit puts
     /// the previous value back (or removes a newly created one) before any
-    /// other keyring call can observe the provisional value.
+    /// other keyring call can observe the provisional value. Uses `key`, `label` and
+    /// `value` for the write, and returns the result of `commit` or the keyring operation.
+    /// # Errors
+    /// Returns keyring or metadata commit failures.
     pub(crate) async fn set_and_commit(
         &self,
         key: &Key,
@@ -498,9 +501,45 @@ impl Keyring {
             None => self.delete_unlocked(key).await,
         };
         if let Err(cleanup) = restored {
-            tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a metadata write failure");
+            tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "couldn't compensate a metadata write failure");
         }
         Err(failure)
+    }
+
+    /// Stores the two `(key, value)` entries in `pair` under `label`, then runs `commit`.
+    /// Both old values are restored on failure before other keyring readers proceed.
+    /// # Errors
+    /// Returns a failed keyring operation or metadata commit.
+    pub(crate) async fn set_pair_and_commit(
+        &self,
+        pair: [(&Key, &Secret); 2],
+        label: &str,
+        commit: impl FnOnce() -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let _change = self.inner.changes.lock().await;
+        let previous = [
+            self.get_unlocked(pair[0].0).await?,
+            self.get_unlocked(pair[1].0).await?,
+        ];
+        let outcome = async {
+            for (key, value) in pair {
+                self.set_unlocked(key, label, value).await?;
+            }
+            commit()
+        }
+        .await;
+        if outcome.is_err() {
+            for ((key, _), previous) in pair.into_iter().zip(previous) {
+                let restored = match previous {
+                    Some(value) => self.set_unlocked(key, label, &value).await,
+                    None => self.delete_unlocked(key).await,
+                };
+                if let Err(cleanup) = restored {
+                    tracing::error!(%cleanup, family = "linear", "couldn't compensate a token pair write");
+                }
+            }
+        }
+        outcome
     }
 
     /// Removes a value before committing its metadata removal. If the
@@ -518,7 +557,7 @@ impl Keyring {
             if let Some(previous) = previous
                 && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
             {
-                tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a failed keyring delete");
+                tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "couldn't compensate a failed keyring delete");
             }
             return Err(failure);
         }
@@ -528,7 +567,7 @@ impl Keyring {
         if let Some(previous) = previous
             && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
         {
-            tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a metadata delete failure");
+            tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "couldn't compensate a metadata delete failure");
         }
         Err(failure)
     }
@@ -561,10 +600,12 @@ impl Keyring {
         Err(failure)
     }
 
+    /// Restores `previous` keys and values in this keyring, logging failed compensation
+    /// under the operation classification `why`. Returns nothing.
     async fn restore_family(&self, previous: &[(Key, Secret)], why: &str) {
         for (key, value) in previous {
             if let Err(cleanup) = self.set_unlocked(key, key.as_str(), value).await {
-                tracing::error!(%cleanup, key = %key.as_str(), %why, "couldn't compensate a family delete");
+                tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), %why, "couldn't compensate a family delete");
             }
         }
     }

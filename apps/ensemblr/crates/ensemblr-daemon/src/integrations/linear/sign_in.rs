@@ -364,6 +364,7 @@ async fn install(
                 },
                 me: fleet,
                 deleted: false,
+                existing: previous.is_some(),
                 fresh: row.access_expires_at,
             }
             .record(sql, Some(&account.to_string()))
@@ -421,8 +422,10 @@ fn changed(shared: &Arc<Shared>) {
     }
 }
 
-/// `LinearSignOut` → `Integrations(Info)`: the token revoked with Linear
-/// (a notice if Linear doesn't confirm it), then the account forgotten.
+/// Signs `account` out of `shared`, revoking its token and forgetting the account.
+/// Returns integrations info, with a notice if Linear did not confirm revocation.
+/// # Errors
+/// Returns an unknown account, keyring or storage failure.
 pub(super) async fn sign_out(
     shared: &Arc<Shared>,
     account: LinearAccountId,
@@ -467,6 +470,7 @@ pub(super) async fn sign_out(
                         },
                         me: crate::fleet::items::me(shared),
                         deleted: true,
+                        existing: true,
                         fresh: 0,
                     }
                     .record(sql, None)
