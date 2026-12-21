@@ -86,6 +86,9 @@ pub(crate) struct Fleet {
     /// never over a network call, so two members that call each other never
     /// wait for each other.
     pub(crate) items: tokio::sync::Mutex<()>,
+    /// Whether an exchange with a member has finished since the daemon
+    /// started.
+    pub(crate) synced: std::sync::atomic::AtomicBool,
     /// How many values this daemon has sent in exchanges.
     values_sent: AtomicU64,
     /// Stop and shutdown signals for new Fleet connections. The connections
@@ -113,6 +116,7 @@ impl Fleet {
             sources: sources::Sources::default(),
             gossip: gossip::Gossip::default(),
             items: tokio::sync::Mutex::default(),
+            synced: std::sync::atomic::AtomicBool::default(),
             values_sent: AtomicU64::new(0),
             server_signals: OnceLock::new(),
             tasks: Mutex::default(),

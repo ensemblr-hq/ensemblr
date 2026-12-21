@@ -132,6 +132,10 @@ pub(crate) fn info(shared: &Shared) -> IntegrationsInfo {
         infisical: infisical::accounts(shared),
         fleet: crate::fleet::items::me(shared).map(|_| FleetSharing {
             shared_rows: super::secrets::rows::shared_count(shared),
+            synced: shared
+                .fleet
+                .synced
+                .load(std::sync::atomic::Ordering::Relaxed),
         }),
     }
 }

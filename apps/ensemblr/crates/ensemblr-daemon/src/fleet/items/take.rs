@@ -296,6 +296,48 @@ async fn store_kaneo(
     Ok(())
 }
 
+/// Returns whether the row `name` held as `ours` has the `received` value;
+/// `false` when nothing is held or nothing was received.
+///
+/// # Errors
+///
+/// When the value held here can't be read.
+async fn same_row(
+    shared: &Shared,
+    ours: Option<&Held>,
+    name: &str,
+    received: Option<&SecretValue>,
+) -> Result<bool, String> {
+    let Some(Place::Row(place)) = ours.map(|held| &held.place) else {
+        return Ok(false);
+    };
+    let held = read(&shared.integrations.keyring.quiet(), &place.key(name)).await;
+    let Some(held) = held else {
+        return Err("the value held here couldn't be read".to_owned());
+    };
+    Ok(received.is_some_and(|value| value.expose() == held.expose()))
+}
+
+/// Keeps our version of the row `key` at the next revision, `stamp`: the
+/// Machine's `own` row moves to the shared place and name `to`, and a row
+/// already there only takes the stamp.
+///
+/// # Errors
+///
+/// Why the keyring or the store refused.
+async fn keep_row_next(
+    shared: &Shared,
+    own: Option<RowPlace>,
+    to: (&RowPlace, &str),
+    key: &ItemKey,
+    stamp: &Stamp,
+) -> Result<(), String> {
+    match own {
+        Some(own) => share_own(shared, &own, to.0, to.1, key, stamp).await,
+        None => commit(shared, |sql| put(sql, key, stamp, None)),
+    }
+}
+
 /// Applies a received row `item` over `ours`. Returns whether anything
 /// changed.
 ///
@@ -317,16 +359,7 @@ async fn take_row(
         (_, true) => None,
         _ => return Err("the item holds no Secret row".to_owned()),
     };
-    let same = match ours.map(|held| &held.place) {
-        Some(Place::Row(place)) => {
-            let held = read(&shared.integrations.keyring.quiet(), &place.key(&name)).await;
-            let Some(held) = held else {
-                return Err("the value held here couldn't be read".to_owned());
-            };
-            received.is_some_and(|(value, _)| value.expose() == held.expose())
-        }
-        _ => false,
-    };
+    let same = same_row(shared, ours, &name, received.map(|(value, _)| value)).await?;
     let met = meet_row(ours.map(|held| (&held.stamp, same)), &item.stamp, me);
     let own = match ours.map(|held| &held.place) {
         Some(Place::Row(place @ RowPlace::Own(_))) => Some(place.clone()),
@@ -341,12 +374,7 @@ async fn take_row(
                 revision: item.stamp.revision.saturating_add(1),
                 ..ours.stamp
             };
-            match own {
-                Some(own) => {
-                    share_own(shared, &own, &shared_place, &name, &item.key, &stamp).await?;
-                }
-                None => commit(shared, |sql| put(sql, &item.key, &stamp, None))?,
-            }
+            keep_row_next(shared, own, (&shared_place, &name), &item.key, &stamp).await?;
         }
         Meet::Mark => keep_here(shared, &shared_place, &name, &item.key, own.is_some()).await?,
         Meet::MarkAndTake => {
@@ -509,8 +537,10 @@ async fn keep_here(
     Ok(())
 }
 
-/// After an exchange, makes the Fleet's what is left at `revision` 0: each
-/// such item is stamped 1, and an own row moves to where shared rows are.
+/// After an exchange of `shared` as `me`, makes the Fleet's what is left at
+/// `revision` 0: each such item is stamped 1, and an own row moves to where
+/// shared rows are. The first one since the daemon started is told to the
+/// apps.
 pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
     let lock = shared.fleet.items.lock().await;
     if super::me(shared) != Some(me) {
@@ -523,7 +553,10 @@ pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
             return;
         }
     };
-    let mut raised = false;
+    let mut raised = !shared
+        .fleet
+        .synced
+        .swap(true, std::sync::atomic::Ordering::Relaxed);
     for (key, item) in held {
         if item.stamp.revision != 0 {
             continue;

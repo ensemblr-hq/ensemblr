@@ -268,6 +268,38 @@ async fn ask(
         .map_err(|_| "it took too long to answer".to_owned())?
 }
 
+/// Says hello over `reader` and `writer` and waits for the welcome.
+///
+/// # Errors
+///
+/// Why the member didn't welcome us.
+async fn greet(
+    reader: &mut (impl AsyncRead + Unpin),
+    writer: &mut (impl AsyncWrite + Unpin),
+) -> Result<(), String> {
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        client: CLIENT.to_owned(),
+        offer_cutover_review: false,
+    };
+    let welcomed = async {
+        write_message(writer, &hello)
+            .await
+            .map_err(|error| error.to_string())?;
+        read_message::<HelloReply, _>(reader)
+            .await
+            .map_err(|error| error.to_string())
+    };
+    match timeout(EACH, welcomed)
+        .await
+        .map_err(|_| "it took too long to welcome us".to_owned())??
+    {
+        Some(HelloReply::Welcome { .. }) => Ok(()),
+        Some(HelloReply::Rejected { reason, .. }) => Err(format!("it turned us away: {reason}")),
+        None => Err("it hung up before welcoming us".to_owned()),
+    }
+}
+
 /// Dials `member`, says hello, sends it one `Merge` of `list` and takes in the
 /// list it answers with; then, with `exchange` and while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
@@ -290,29 +322,7 @@ async fn tell(
         .map_err(|_| "dialing it took too long".to_owned())?
         .map_err(|failure| failure.to_string())?;
     let (mut reader, mut writer) = stream.into_split();
-    let hello = Hello {
-        protocol: PROTOCOL_VERSION,
-        client: CLIENT.to_owned(),
-        offer_cutover_review: false,
-    };
-    let welcomed = async {
-        write_message(&mut writer, &hello)
-            .await
-            .map_err(|error| error.to_string())?;
-        read_message::<HelloReply, _>(&mut reader)
-            .await
-            .map_err(|error| error.to_string())
-    };
-    match timeout(EACH, welcomed)
-        .await
-        .map_err(|_| "it took too long to welcome us".to_owned())??
-    {
-        Some(HelloReply::Welcome { .. }) => {}
-        Some(HelloReply::Rejected { reason, .. }) => {
-            return Err(format!("it turned us away: {reason}"));
-        }
-        None => return Err("it hung up before welcoming us".to_owned()),
-    }
+    greet(&mut reader, &mut writer).await?;
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
     let merge = FleetRequest::Merge { list };
     let answer = ask(&mut reader, &mut writer, 1, merge).await?;

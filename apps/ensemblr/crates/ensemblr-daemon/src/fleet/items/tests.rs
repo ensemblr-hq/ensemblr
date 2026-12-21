@@ -46,7 +46,7 @@ use crate::state::lock;
 const CLIENT_ID: &str = "machine-one";
 const CLIENT_SECRET: &str = "client-secret-one-0d2c";
 const KANEO_KEY: &str = "kaneo-api-key-91b4e";
-const ROW_VALUE: &str = "sk-live-row-value-7f3a91";
+const ROW_VALUE: &str = "live-row-value-7f3a91";
 const ORIGIN: &str = "git@github.com:acme/web.git";
 
 /// A Machine: a daemon of its own and a client of its socket.

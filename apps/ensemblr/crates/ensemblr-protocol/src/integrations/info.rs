@@ -450,6 +450,10 @@ pub enum SecretRowReach {
 pub struct FleetSharing {
     /// How many Secret rows are shared.
     pub shared_rows: u32,
+    /// Whether this daemon has finished an exchange with a member since it
+    /// started, so what it had before is the Fleet's now.
+    #[serde(default)]
+    pub synced: bool,
 }
 
 /// A source of Tracker issues.

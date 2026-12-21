@@ -329,41 +329,50 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
     Ok(held)
 }
 
+/// Reads the Linear account `id` with its tokens from `keyring`, storing the
+/// configured client id in a row from before it was kept. `None` when it can't
+/// be had.
+async fn linear_value(
+    shared: &Shared,
+    id: LinearAccountId,
+    keyring: &Keyring,
+) -> Option<ItemValue> {
+    let row = crate::integrations::linear::accounts::get(shared, id)?;
+    let client_id = row
+        .client_id
+        .clone()
+        .or_else(|| crate::integrations::linear::client_id(shared))?;
+    if row.client_id.is_none() {
+        shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute(
+                    "UPDATE linear_accounts SET client_id = ?2 WHERE id = ?1",
+                    params![id.to_string(), client_id],
+                )?;
+                Ok(())
+            })
+            .ok()?;
+    }
+    Some(ItemValue::Linear {
+        organization_name: row.organization_name,
+        url_key: row.url_key,
+        viewer_id: row.viewer_id,
+        viewer_name: row.viewer_name,
+        client_id,
+        access_expires_at: row.access_expires_at,
+        access_token: read(keyring, &keys::linear_access(id)).await?,
+        refresh_token: read(keyring, &keys::linear_refresh(id)).await?,
+    })
+}
+
 /// Reads the value of the item `key` held at `place`; `None` when it can't be
 /// had, so the item isn't sent.
 async fn value_of(shared: &Shared, key: &ItemKey, place: &Place) -> Option<ItemValue> {
     let keyring = shared.integrations.keyring.quiet();
     match (key, place) {
-        (_, Place::Linear(id)) => {
-            let row = crate::integrations::linear::accounts::get(shared, *id)?;
-            let client_id = row
-                .client_id
-                .clone()
-                .or_else(|| crate::integrations::linear::client_id(shared))?;
-            if row.client_id.is_none() {
-                shared
-                    .state
-                    .store()
-                    .local(|sql| {
-                        sql.execute(
-                            "UPDATE linear_accounts SET client_id = ?2 WHERE id = ?1",
-                            params![id.to_string(), client_id],
-                        )?;
-                        Ok(())
-                    })
-                    .ok()?;
-            }
-            Some(ItemValue::Linear {
-                organization_name: row.organization_name,
-                url_key: row.url_key,
-                viewer_id: row.viewer_id,
-                viewer_name: row.viewer_name,
-                client_id,
-                access_expires_at: row.access_expires_at,
-                access_token: read(&keyring, &keys::linear_access(*id)).await?,
-                refresh_token: read(&keyring, &keys::linear_refresh(*id)).await?,
-            })
-        }
+        (_, Place::Linear(id)) => linear_value(shared, *id, &keyring).await,
         (ItemKey::AppRow { name } | ItemKey::ProjectRow { name, .. }, Place::Row(place)) => {
             let value = read(&keyring, &place.key(name)).await?;
             let updated_at = rows::updated_at(shared, place, name)?;
