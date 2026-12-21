@@ -38,6 +38,8 @@ pub(crate) struct Kaneo {
     callback_ports: std::sync::Mutex<Option<Vec<u16>>>,
     sign_ins: std::sync::Mutex<HashMap<ensemblr_core::integrations::SignInId, sign_in::Attempt>>,
     callbacks: std::sync::Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
+    /// One install or sign-out at a time. Taken after a sync lane and before
+    /// a call lane.
     connecting: tokio::sync::Mutex<()>,
     said: std::sync::Mutex<std::collections::HashSet<(ensemblr_core::ProjectId, String)>>,
     narrowed: std::sync::Mutex<HashMap<KaneoAccountId, ensemblr_protocol::TrackerProblem>>,

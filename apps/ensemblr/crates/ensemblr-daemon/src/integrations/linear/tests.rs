@@ -10,6 +10,7 @@ mod seam;
 mod work_on_issue;
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use ensemblr_control::args;
 use ensemblr_control::{Envelope, Op, OpArgs, Origin};
@@ -99,6 +100,7 @@ pub(crate) async fn sign_in(
     organization: &str,
 ) -> LinearAccountId {
     fake.sign_in_to(organization);
+    let since = Instant::now();
     let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, url })) =
         handle(shared, R::LinearSignIn { relay: None }).await
     else {
@@ -113,20 +115,36 @@ pub(crate) async fn sign_in(
     else {
         panic!("{signed:?}");
     };
-    warm_up_synced(shared, account.id).await;
+    warm_up_synced(shared, account.id, since).await;
     account.id
 }
 
-/// Waits, for up to two seconds, until a new account's background warm-up
-/// has synced the Unstarted scope. A warm-up that runs late would otherwise
-/// read the fake's issues after the test has changed them.
-async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId) {
-    for _ in 0..200 {
-        if sync::fresh(shared, account, IssueScope::Unstarted) {
-            return;
+/// Waits until the warm-up that the sign-in of `account` started after `since`
+/// has finished its sync of the Unstarted scope. One still running would read
+/// the fake's issues after the test has changed them, or answer the test's own
+/// sync with what it read before. [`sync::fresh`] is no sign of that: it says
+/// yes once the sync is stored, before the sync hands its result out. Panics
+/// after ten seconds.
+async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId, since: Instant) {
+    let key = (account, IssueScope::Unstarted);
+    let linear = &shared.integrations.linear;
+    let finished = async {
+        loop {
+            let synced = crate::state::lock(&linear.synced)
+                .get(&key)
+                .copied()
+                .flatten();
+            if synced.is_some_and(|at| at >= since)
+                && !crate::state::lock(&linear.syncs).contains_key(&key)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), finished)
+        .await
+        .expect("the warm-up never synced");
 }
 
 /// Follows the Integrations feed as an app would.

@@ -116,10 +116,52 @@ async fn prove(
     })
 }
 
+/// The account a connect installs over, with the locks that keep it so.
+struct Claim<'a> {
+    id: KaneoAccountId,
+    /// What is on record, or `None` for an account yet to be made.
+    known: Option<KaneoAccountInfo>,
+    progress: tokio::sync::OwnedMutexGuard<sync::Progress>,
+    _connecting: tokio::sync::MutexGuard<'a, ()>,
+}
+
+/// Returns the account of the person `user` at the web address `address` in
+/// `shared`, or `None` when they have none there.
+fn account_of(shared: &Shared, address: &str, user: &str) -> Option<KaneoAccountInfo> {
+    accounts::all(shared)
+        .into_iter()
+        .find(|a| a.address == address && a.user.id == user)
+}
+
+/// Claims the account of `user` at `address` in `shared`, under a new id when
+/// they have none: takes its sync lane, then `connecting`, and looks it up
+/// again, starting over when the answer changed during the wait for the lane.
+/// So `connecting`, which every sign-in and sign-out takes, is never held
+/// while a sync is awaited.
+async fn claim<'a>(shared: &'a Shared, address: &str, user: &str) -> Claim<'a> {
+    loop {
+        let candidate = account_of(shared, address, user).map(|a| a.id);
+        let id = candidate.unwrap_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()));
+        let progress = sync::lane(shared, id).lock_owned().await;
+        let connecting = shared.integrations.kaneo.connecting.lock().await;
+        let known = account_of(shared, address, user);
+        if known.as_ref().map(|a| a.id) == candidate {
+            return Claim {
+                id,
+                known,
+                progress,
+                _connecting: connecting,
+            };
+        }
+    }
+}
+
 /// Keeps `proven`'s account and its `key` of `kind`, expiring at `expires_at`,
 /// in `shared`, over the same person's account at the same address. That
 /// account starts again with a fresh call budget, which the next answer's
 /// headers correct, and no pending sync, so its next refresh is a full one.
+/// Returns the account as kept. Takes its sync lane, `connecting` and its
+/// call lane, in that order.
 /// # Errors
 /// Returns keyring or storage failures, leaving the account as it was.
 async fn install(
@@ -129,15 +171,8 @@ async fn install(
     kind: KaneoCredentialKind,
     expires_at: Option<i64>,
 ) -> Result<KaneoAccountInfo, Failure> {
-    let _guard = shared.integrations.kaneo.connecting.lock().await;
-    let known = accounts::all(shared)
-        .into_iter()
-        .find(|a| a.address == proven.endpoints.web && a.user.id == proven.user.id);
-    let id = known
-        .as_ref()
-        .map_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()), |a| a.id);
-    let syncing = sync::lane(shared, id);
-    let mut progress = syncing.lock().await;
+    let mut claim = claim(shared, &proven.endpoints.web, &proven.user.id).await;
+    let id = claim.id;
     let calls = call::lane(shared, id);
     let mut budget = calls.lock().await;
     let info = KaneoAccountInfo {
@@ -152,7 +187,9 @@ async fn install(
         state: KaneoAccountState::Connected,
         expires_at,
         capabilities: implementation::capabilities(),
-        instance_name: proven.name.or_else(|| known.and_then(|a| a.instance_name)),
+        instance_name: proven
+            .name
+            .or_else(|| claim.known.and_then(|a| a.instance_name)),
     };
     shared
         .integrations
@@ -164,7 +201,7 @@ async fn install(
             || accounts::save(shared, &info, kind),
         )
         .await?;
-    *progress = sync::Progress::default();
+    *claim.progress = sync::Progress::default();
     *budget = Pacer::new();
     forget_other_endpoints(shared, &info).await;
     Ok(info)

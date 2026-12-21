@@ -1,6 +1,7 @@
 //! What a sign-out leaves behind when a refresh of the same account runs or
-//! waits, and that it waits for neither. A held call lane stops each at its next
-//! request, and `biased` joins fix the order they queue in.
+//! waits, that it waits for neither, and that a reconnect waiting for a sync
+//! holds no sign-out up. A held call lane stops each at its next request, and
+//! `biased` joins fix the order they queue in.
 use super::*;
 use ensemblr_protocol::TrackerProblem;
 
@@ -19,6 +20,56 @@ fn assert_gone(shared: &Shared, account: KaneoAccountId) {
         "the source row is back"
     );
     assert_eq!(cache::tables(shared, account).unwrap().projects.len(), 0);
+}
+
+/// Waits until a connect queues on the sync lane `lane`, seen as a holder
+/// beside the lane map and the caller.
+async fn queued_on(lane: &Arc<tokio::sync::Mutex<sync::Progress>>) {
+    while Arc::strong_count(lane) < 3 {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn a_reconnect_waiting_for_a_sync_holds_up_no_other_sign_out() {
+    let (first, second) = (fake().await, fake().await);
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &first).await;
+    let other = connect(shared, &second).await;
+    let lane = sync::lane(shared, account);
+    let held = lane.lock().await;
+    let (reconnected, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(connect(shared, &first), async {
+            queued_on(&lane).await;
+            sign_out(shared, other).await;
+            drop(held);
+        })
+    })
+    .await
+    .expect("the sign-out waited for the sync");
+    assert_eq!(reconnected, account);
+}
+
+#[tokio::test]
+async fn a_reconnect_starts_over_when_its_account_is_signed_out_while_it_waits() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    let lane = sync::lane(shared, account);
+    let held = lane.lock().await;
+    let (reconnected, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(connect(shared, &fake), async {
+            queued_on(&lane).await;
+            sign_out(shared, account).await;
+            drop(held);
+        })
+    })
+    .await
+    .expect("the sign-out waited for the sync");
+    assert_ne!(reconnected, account);
+    assert_eq!(accounts::all(shared).len(), 1);
 }
 
 #[tokio::test]
