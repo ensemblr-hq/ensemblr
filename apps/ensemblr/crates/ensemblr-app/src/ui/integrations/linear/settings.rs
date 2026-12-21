@@ -12,7 +12,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon};
 
 use crate::model::issues::IssuesModel;
 use crate::model::linear::LinearModel;
@@ -203,6 +203,9 @@ fn connect_row(
         Button::new("linear-connect-settings")
             .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
             .dense()
+            .when(!starting && sign_in.is_none(), |button| {
+                button.icon(Icon::default().path("icons/linear.svg"))
+            })
             .label(if starting {
                 words::STARTING
             } else if sign_in.is_some() {
