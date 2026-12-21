@@ -275,7 +275,7 @@ impl Actor {
     /// linked directories and a restore make goes before the prompt.
     ///
     /// A Concierge claim held for `prompt_id` briefs `message` here and is
-    /// committed once the Harness takes it (ADR 0253).
+    /// committed once the Harness takes it (ADR 0256).
     async fn start_admitted_turn(
         &mut self,
         message: Message,
@@ -417,7 +417,7 @@ impl Actor {
     /// queues it for another turn or leaves it in place if already `queued`.
     /// A Concierge claim held for `prompt_id` briefs what is steered and is
     /// committed once the Harness takes it; the queue keeps `message` without
-    /// the brief (ADR 0253).
+    /// the brief (ADR 0256).
     async fn steer(
         &mut self,
         message: Message,

@@ -213,7 +213,7 @@ pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
     })
 }
 
-/// Drops the Concierge claims of `session`'s `removed` rows (ADR 0253).
+/// Drops the Concierge claims of `session`'s `removed` rows (ADR 0256).
 fn drop_claims(shared: &Shared, session: SessionId, removed: impl IntoIterator<Item = PromptId>) {
     for prompt_id in removed {
         shared.control.bridge.started.release(session, prompt_id);

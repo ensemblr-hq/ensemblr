@@ -4224,7 +4224,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** a Task steering an orchestrator it did not start never heard back; its replies went to the Bridge Task or a notification.
 - **Known limits:** the map is in memory, so a restart drops it until the next follow-up. A queued message's claim is held in memory under its prompt id and committed when the queue delivers the row, and a removed or cleared row drops its claim. An edit that keeps the row's id keeps the claim, but a queued message the user edits in the app goes back to the composer, so it is the user's own message from then on and doesn't steer. So and a row that waits across a daemon restart goes out without a brief and commits nothing. A refused message changes nothing, and the actor finishes a steer whose caller has hung up. No lock spans a Harness start. `wait: true` reads the root's turn count after the send, so a turn that ends and another that starts before the read can make it wait for, and report, the later one. Concierge follow-ups to a Session now act in that Session's Workspace for its Permission mode and confirmation, resolved in dispatch only for callers with no Workspace of their own.
 - **How to undo:** remove `claim`, `briefed` and `commit` from `bridge/started.rs`, the `claim` field of `Command::Send` and its use in the actor, and `send_agent`'s `claim`.
-- **ADR:** 0253.
+- **ADR:** 0256.
 
 ### 2026-12-21 · A Concierge Task resumes, re-steers and reviews the trees it reaches (PS-425)
 
@@ -4232,4 +4232,4 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** a Task could not steer a root after a restart or `close_tab`, the ten-message budget never came back, and a review whose starter was lost locked the Task out.
 - **Known limits:** the per-minute cap still counts the last minute's rows, so a session at three messages inside one minute waits that minute. A review a Task opens is still sent the Review action with no brief to report back. A Task and a root may steer each other without end; every Concierge follow-up restores the reply channel, and the per-minute cap alone bounds the loop, as a Task could already steer a root forever. A review a Task opens is recorded as the Session is opened, before its tab is visible, so another Task cannot adopt it half made; it has read no brief, so the Task's first follow-up briefs it. A review a Session opens records no Task.
 - **How to undo:** `is_concierge_root` in `follow_up`, the `ledger::reset_lifetime` call in `bridge::commit`; the adopt branch, `reused_message` and `opened_message` in `spawn.rs`. A Task that starts a conversation or a review is recorded by `sessions::open` (`Opened::started_by`) before the tab is visible; `ledger::refund` matches a row's kind and key as well as its id.
-- **ADR:** 0253.
+- **ADR:** 0256.

@@ -21,7 +21,7 @@ pub struct EnsemblrBridge {
     pub state: EnsemblrState,
     /// The Bridge Task, or `None`. A message from an Ensemblr agent goes to
     /// the Task that started or last steered the agent's Session tree
-    /// (ADR 0253); the Bridge Task only takes the messages no such Task
+    /// (ADR 0256); the Bridge Task only takes the messages no such Task
     /// takes. With `None` that fallback is off, and a message nobody takes
     /// is saved in Ensemblr as a notification (ADR 0252). This Machine's
     /// alone; it never syncs.

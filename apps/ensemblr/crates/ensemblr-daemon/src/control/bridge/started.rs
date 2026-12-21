@@ -1,5 +1,5 @@
 //! Which root Sessions a Concierge Task started or last steered (phase 13's
-//! linked Projects; ADR 0253): a root `start_conversation` opened from a
+//! linked Projects; ADR 0256): a root `start_conversation` opened from a
 //! Concierge Task token remembers that Task and is told so in its brief, and
 //! a `send_follow_up` from a Concierge Task token to a root makes that Task
 //! the reply target of the root's tree once the message reaches the root's

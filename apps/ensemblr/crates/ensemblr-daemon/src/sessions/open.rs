@@ -235,7 +235,7 @@ pub(crate) async fn open(
 
 /// The record of the Concierge Task starting a Session, forgotten if the
 /// open ends or is dropped before the first prompt is handed to the Session's
-/// actor, whose commit decides from then on (ADR 0253).
+/// actor, whose commit decides from then on (ADR 0256).
 struct Provisional<'a> {
     shared: &'a Shared,
     id: SessionId,

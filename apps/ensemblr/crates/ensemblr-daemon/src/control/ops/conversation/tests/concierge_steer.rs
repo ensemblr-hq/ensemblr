@@ -1,4 +1,4 @@
-//! What a Concierge Task may do to the trees it reaches (PS-425, ADR 0253):
+//! What a Concierge Task may do to the trees it reaches (PS-425, ADR 0256):
 //! resume a stopped root and reopen a closed one but not a stopped
 //! sub-agent, become the reply target of a root and start its message budget
 //! over when a follow-up reaches the root's Harness, and adopt a review whose
