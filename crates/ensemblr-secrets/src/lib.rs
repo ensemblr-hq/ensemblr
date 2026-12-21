@@ -93,6 +93,9 @@ pub struct Store {
 }
 
 /// What answers behind a [`Store`].
+///
+/// Every oo7 call is boxed: its future is many KB, and unboxed it is part of
+/// every caller's future up the stack (`clippy::large_futures`, Linux only).
 #[derive(Debug)]
 enum Backend {
     #[cfg(target_os = "linux")]
@@ -220,7 +223,7 @@ impl Store {
     pub async fn is_locked(&self) -> bool {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.is_locked().await,
+            Backend::SecretService(service) => Box::pin(service.is_locked()).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(_) => macos::is_locked().await,
             Backend::Failing(_) => true,
@@ -236,9 +239,9 @@ impl Store {
     pub async fn get(&self, key: &Key) -> Result<Option<Secret>, StoreError> {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.get(key).await,
+            Backend::SecretService(service) => Box::pin(service.get(key)).await,
             #[cfg(target_os = "linux")]
-            Backend::WeakFile(weak) => weak.get(key).await,
+            Backend::WeakFile(weak) => Box::pin(weak.get(key)).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(service) => service.get(key).await,
             Backend::Memory(memory) => Ok(memory.get(key)),
@@ -255,9 +258,9 @@ impl Store {
     pub async fn set(&self, key: &Key, label: &str, value: &Secret) -> Result<(), StoreError> {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.set(key, label, value).await,
+            Backend::SecretService(service) => Box::pin(service.set(key, label, value)).await,
             #[cfg(target_os = "linux")]
-            Backend::WeakFile(weak) => weak.set(key, label, value).await,
+            Backend::WeakFile(weak) => Box::pin(weak.set(key, label, value)).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(service) => service.set(key, label, value).await,
             Backend::Memory(memory) => {
@@ -276,9 +279,9 @@ impl Store {
     pub async fn delete(&self, key: &Key) -> Result<(), StoreError> {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.delete(key).await,
+            Backend::SecretService(service) => Box::pin(service.delete(key)).await,
             #[cfg(target_os = "linux")]
-            Backend::WeakFile(weak) => weak.delete(key).await,
+            Backend::WeakFile(weak) => Box::pin(weak.delete(key)).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(service) => service.delete(key).await,
             Backend::Memory(memory) => {
@@ -297,9 +300,9 @@ impl Store {
     pub async fn delete_prefix(&self, prefix: &Key) -> Result<u32, StoreError> {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.delete_prefix(prefix).await,
+            Backend::SecretService(service) => Box::pin(service.delete_prefix(prefix)).await,
             #[cfg(target_os = "linux")]
-            Backend::WeakFile(weak) => weak.delete_prefix(prefix).await,
+            Backend::WeakFile(weak) => Box::pin(weak.delete_prefix(prefix)).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(service) => service.delete_prefix(prefix).await,
             Backend::Memory(memory) => Ok(memory.delete_prefix(prefix)),
@@ -315,9 +318,9 @@ impl Store {
     pub async fn entries_prefix(&self, prefix: &Key) -> Result<Vec<(Key, Secret)>, StoreError> {
         match &self.backend {
             #[cfg(target_os = "linux")]
-            Backend::SecretService(service) => service.entries_prefix(prefix).await,
+            Backend::SecretService(service) => Box::pin(service.entries_prefix(prefix)).await,
             #[cfg(target_os = "linux")]
-            Backend::WeakFile(weak) => weak.entries_prefix(prefix).await,
+            Backend::WeakFile(weak) => Box::pin(weak.entries_prefix(prefix)).await,
             #[cfg(target_os = "macos")]
             Backend::Keychain(service) => service.entries_prefix(prefix).await,
             Backend::Memory(memory) => Ok(memory.entries_prefix(prefix)),
