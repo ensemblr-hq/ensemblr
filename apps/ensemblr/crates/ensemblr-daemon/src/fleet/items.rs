@@ -409,8 +409,9 @@ async fn linear_value(
 const UNREADABLE: &str = "its value couldn't be read";
 
 /// Reads the value of the item `key` that `shared` holds at `place`; `None`
-/// when there is none, as for a tombstone. An item without its value counts
-/// as not held: it isn't offered, and any received version replaces it.
+/// when there is none, as for a tombstone. An item without its value isn't
+/// offered. An account takes any received version that has one; a row takes
+/// the same version or a higher one, and no lower one.
 ///
 /// # Errors
 ///
