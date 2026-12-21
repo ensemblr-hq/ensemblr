@@ -338,6 +338,33 @@ async fn automation_disable_turns_it_off() {
 }
 
 #[tokio::test]
+async fn automation_disable_of_an_undeclared_automation_says_it_is_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("d.sock");
+    let _daemon = scripted(
+        &socket,
+        answer_with(|_| {
+            refused(AutomationFailure::Unknown {
+                automation: "nightly".parse().unwrap(),
+            })
+        }),
+    );
+
+    let output = ensemblr(
+        &socket,
+        &["automation", "disable", "nightly", "--project", "demo"],
+    )
+    .await;
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("nightly is off: the Project's settings don't declare it."),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[tokio::test]
 async fn automation_run_now_is_refused_while_off_and_says_how_to_enable() {
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("d.sock");

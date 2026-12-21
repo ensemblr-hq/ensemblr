@@ -97,9 +97,7 @@ pub(crate) async fn automation(
             enable(client, project.project.resolve(client).await?, name).await
         }
         AutomationCommand::Disable { name, project } => {
-            let (_, view) =
-                on_project(client, project, |id| client.disable_automation(id, name)).await?;
-            out(&format!("{} is off.\n", view.name))
+            disable(client, project.project.resolve(client).await?, name).await
         }
         AutomationCommand::RunNow { name, project } => {
             let (_, run) =
@@ -137,6 +135,34 @@ where
     let project = project.project.resolve(client).await?;
     let answer = call(project).await.map_err(refused(project))?;
     Ok((project, answer))
+}
+
+/// Turns `name` off. An automation the settings no longer declare is turned
+/// off too, though the daemon answers that it is unknown.
+///
+/// # Arguments
+///
+/// * `client` - The connected daemon client.
+/// * `project` - The Project.
+/// * `name` - The automation.
+///
+/// # Errors
+///
+/// Returns any other refusal of the daemon, or a failure writing the answer.
+async fn disable(
+    client: &Client,
+    project: ProjectId,
+    name: AutomationName,
+) -> Result<(), CliError> {
+    match client.disable_automation(project, name).await {
+        Ok(view) => out(&format!("{} is off.\n", view.name)),
+        Err(ClientError::Daemon(Failure::Automation(AutomationFailure::Unknown {
+            automation,
+        }))) => out(&format!(
+            "{automation} is off: the Project's settings don't declare it.\n"
+        )),
+        Err(error) => Err(refused(project)(error)),
+    }
 }
 
 /// Refreshes the checkout and prints the Project's automations.

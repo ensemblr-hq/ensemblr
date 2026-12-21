@@ -13,9 +13,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use ensemblr_core::ProjectId;
 use ensemblr_core::layers;
 use ensemblr_core::settings::{FILE, RepoSettings};
+use ensemblr_core::{DiagnosticCode, ProjectId};
 
 use super::{Cached, places, store};
 use crate::config::Config;
@@ -35,6 +35,11 @@ const FETCH_TIMEOUT: Duration = if cfg!(test) {
 
 /// How long any other git command here may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long the `git checkout` that moves or fills the checkout may take. It
+/// writes the whole tree, and one killed at the limit starts from nothing next
+/// time, so the limit has to fit a large clone.
+const MOVE_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// How long a lookup of a ref may take before the fetch fails: the same
 /// deadline as any git command here, and two seconds under test so a hung
@@ -81,7 +86,8 @@ pub(crate) fn exists(shared: &Shared, project: ProjectId) -> bool {
 /// What the store says the checkout last verified: the declarations of the
 /// settings blob at the revision it was pinned to, and those settings. A
 /// Project that was never fetched, or whose row predates the store keeping
-/// it, has none until its next fetch.
+/// it, has none until its next fetch. So has one whose stored settings don't
+/// parse, which counts as never verified and carries the parse error.
 ///
 /// # Arguments
 ///
@@ -92,7 +98,12 @@ pub(crate) fn load_pinned(shared: &Shared, project: ProjectId) -> Cached {
         .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the automation checkout's settings"))
         .ok()
         .flatten();
-    found.map_or_else(Cached::default, |(_, text)| parsed(project, &text))
+    found.map_or_else(Cached::default, |(revision, text)| {
+        parsed(project, &revision, &text).unwrap_or_else(|error| Cached {
+            fetch_error: Some(error.0),
+            ..Cached::default()
+        })
+    })
 }
 
 /// The cache of `text`, a settings file at the verified revision.
@@ -100,14 +111,25 @@ pub(crate) fn load_pinned(shared: &Shared, project: ProjectId) -> Cached {
 /// # Arguments
 ///
 /// * `project` - the Project, for the log.
+/// * `revision` - the commit the file was read at, for the error.
 /// * `text` - the settings file's text.
 ///
 /// # Returns
 ///
 /// The cache holding its declarations and settings.
-fn parsed(project: ProjectId, text: &str) -> Cached {
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when the text isn't TOML. Any other problem in it is
+/// logged and ignored.
+fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, CheckoutError> {
     let parsed = ensemblr_core::settings::parse(text);
     for diagnostic in &parsed.diagnostics {
+        if let DiagnosticCode::Unparseable { line, column } = diagnostic.code {
+            return Err(CheckoutError(format!(
+                "the settings file at {revision} doesn't parse at line {line}, column {column}"
+            )));
+        }
         tracing::info!(
             %project,
             path = %diagnostic.path,
@@ -115,11 +137,11 @@ fn parsed(project: ProjectId, text: &str) -> Cached {
             "ignoring a problem in the automation checkout's settings"
         );
     }
-    Cached {
+    Ok(Cached {
         declared: Some(std::sync::Arc::new(parsed.settings.automations.clone())),
         settings: Some(std::sync::Arc::new(parsed.settings)),
         fetch_error: None,
-    }
+    })
 }
 
 /// What a fetch verified: the commit, the settings file's text there and the
@@ -136,7 +158,8 @@ pub(crate) struct Verified {
 
 /// Reads the settings file the checkout holds at `revision` as a bounded
 /// regular blob. A symbolic link, anything else that isn't a regular file, a
-/// blob over [`SMALL_FILE_MAX`] bytes and bytes that aren't UTF-8 refuse the
+/// blob over [`SMALL_FILE_MAX`] bytes, bytes that aren't UTF-8 and text that
+/// isn't TOML refuse the
 /// revision. Nothing is stored or cached: the caller keeps what this returns
 /// and publishes it once the store holds it.
 ///
@@ -151,7 +174,7 @@ pub(crate) struct Verified {
 ///
 /// # Errors
 ///
-/// A [`CheckoutError`] naming why the settings couldn't be read.
+/// A [`CheckoutError`] naming why the settings couldn't be read or parsed.
 pub(crate) async fn verify(
     shared: &Shared,
     project: ProjectId,
@@ -159,7 +182,7 @@ pub(crate) async fn verify(
 ) -> Result<Verified, CheckoutError> {
     let checkout = places::checkout_dir(&shared.config.places, project);
     let text = settings_at(&shared.config, &checkout, revision).await?;
-    let cached = parsed(project, &text);
+    let cached = parsed(project, revision, &text)?;
     Ok(Verified {
         revision: revision.to_owned(),
         text,
@@ -293,9 +316,9 @@ fn fetch_args(remote: &str, branch: &str) -> Vec<String> {
     ]
 }
 
-/// Puts the checkout at `revision`: adds it as a detached worktree of `clone`
-/// when it isn't one yet, else moves its `HEAD` there, discarding what a run
-/// left in tracked files.
+/// Puts the checkout at `revision` with [`move_to`], first making it with
+/// [`add`] when it isn't a worktree yet or can't be moved, as after a killed
+/// `git checkout` left an `index.lock`.
 ///
 /// # Arguments
 ///
@@ -314,41 +337,96 @@ async fn place(
     checkout: &Path,
     revision: &str,
 ) -> Result<(), CheckoutError> {
-    let failed = |error: CheckoutError| {
+    if checkout.join(".git").exists() {
+        match move_to(config, checkout, revision).await {
+            Ok(()) => return Ok(()),
+            Err(error) => tracing::info!(
+                checkout = %checkout.display(),
+                %error,
+                "couldn't move the automation checkout: making it again"
+            ),
+        }
+    }
+    let made = async {
+        add(config, clone, checkout, revision).await?;
+        move_to(config, checkout, revision).await
+    };
+    made.await.map_err(|error| {
         CheckoutError(format!(
             "couldn't place the automation checkout: {}",
             error.0
         ))
-    };
-    if checkout.join(".git").exists() {
-        let moved = ["checkout", "--detach", "--force", "--quiet", revision];
-        return git(config, checkout, &moved, GIT_TIMEOUT, false)
-            .await
-            .map(|_| ())
-            .map_err(failed);
-    }
-    if checkout.exists() {
-        std::fs::remove_dir_all(checkout)
-            .map_err(|error| failed(CheckoutError(error.to_string())))?;
-    }
-    git(config, clone, &["worktree", "prune"], GIT_TIMEOUT, false)
+    })
+}
+
+/// Moves the checkout's `HEAD`, detached, to `revision` and writes its tree,
+/// discarding what a run left in tracked files.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `checkout` - the automation checkout.
+/// * `revision` - the commit to put it at.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when git fails or runs past [`MOVE_TIMEOUT`].
+async fn move_to(config: &Config, checkout: &Path, revision: &str) -> Result<(), CheckoutError> {
+    let moved = ["checkout", "--detach", "--force", "--quiet", revision];
+    git(config, checkout, &moved, MOVE_TIMEOUT, false)
         .await
-        .map_err(failed)?;
+        .map(|_| ())
+}
+
+/// Registers the checkout at `revision` without writing its files, removing
+/// whatever is at its path first. [`move_to`] writes them: `git worktree add`
+/// would do it in a child `git reset` that outlives a kill.
+///
+/// `git worktree add` gets `--force` twice: one that was killed midway leaves
+/// its registration locked, which `git worktree prune` skips and a plain `add`
+/// refuses.
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `clone` - the Project's clone.
+/// * `checkout` - where the automation checkout goes.
+/// * `revision` - the commit to put it at.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when the old folder can't be removed or a git
+/// operation fails.
+async fn add(
+    config: &Config,
+    clone: &Path,
+    checkout: &Path,
+    revision: &str,
+) -> Result<(), CheckoutError> {
+    if checkout.exists() {
+        tokio::fs::remove_dir_all(checkout)
+            .await
+            .map_err(|error| CheckoutError(error.to_string()))?;
+    }
+    git(config, clone, &["worktree", "prune"], GIT_TIMEOUT, false).await?;
     if let Some(parent) = checkout.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| failed(CheckoutError(error.to_string())))?;
+        std::fs::create_dir_all(parent).map_err(|error| CheckoutError(error.to_string()))?;
     }
     let path = checkout.to_string_lossy();
-    git(
-        config,
-        clone,
-        &["worktree", "add", "--detach", "--quiet", &*path, revision],
-        GIT_TIMEOUT,
-        false,
-    )
-    .await
-    .map(|_| ())
-    .map_err(failed)
+    let added = [
+        "worktree",
+        "add",
+        "--force",
+        "--force",
+        "--detach",
+        "--no-checkout",
+        "--quiet",
+        &*path,
+        revision,
+    ];
+    git(config, clone, &added, GIT_TIMEOUT, false)
+        .await
+        .map(|_| ())
 }
 
 /// The remote and the Base branch the checkout follows: the same resolution

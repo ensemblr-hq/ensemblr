@@ -561,3 +561,102 @@ async fn a_recovery_that_waited_behind_a_disable_does_not_fetch_and_writes_no_ro
     assert_eq!(fixture.rows("automation_state"), 0);
     assert_eq!(fixture.rows("automation_checkout"), 0);
 }
+
+#[tokio::test]
+async fn a_merged_settings_file_that_does_not_parse_is_a_failed_fetch_that_keeps_the_declarations()
+{
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture.merge("not = = toml");
+
+    fixture.tick(T0 + MINUTE + 1_000).await;
+
+    let run = fixture.latest("job").unwrap();
+    assert_eq!(run.outcome, RunOutcome::FetchFailed);
+    assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
+    let error = fixture.list().await.fetch_error.unwrap();
+    assert!(error.contains("doesn't parse"), "{error}");
+
+    fixture.shared.automations.forget_project(fixture.project);
+    fixture.merge(&one("echo hello"));
+    fixture.tick(T0 + 2 * MINUTE + 2_000).await;
+
+    assert_eq!(
+        fixture.wait_ended("job").await.outcome,
+        RunOutcome::Succeeded
+    );
+}
+
+#[tokio::test]
+async fn an_automation_whose_block_was_removed_is_fetched_again_every_five_minutes() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture.merge("");
+    fixture.tick(T0 + MINUTE + 1_000).await;
+    fixture.shared.automations.forget_project(fixture.project);
+    fixture.tick(T0 + 2 * MINUTE).await;
+    assert_eq!(fixture.list().await.automations.len(), 0);
+    assert_eq!(fixture.runs("job"), 0);
+
+    fixture.merge(&one("echo hello"));
+    fixture.tick(T0 + 3 * MINUTE).await;
+    assert_eq!(
+        fixture.list().await.automations.len(),
+        0,
+        "fetched before five minutes passed"
+    );
+    fixture
+        .shared
+        .automations
+        .advance_monotonic(Duration::from_mins(5));
+    fixture.tick(T0 + 4 * MINUTE).await;
+
+    assert_eq!(
+        fixture.wait_ended("job").await.outcome,
+        RunOutcome::Succeeded
+    );
+}
+
+#[tokio::test]
+async fn a_stored_settings_file_that_does_not_parse_is_fetched_again() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    fixture
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE automation_checkout SET settings = 'not = = toml'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    fixture.shared.automations.forget_project(fixture.project);
+
+    fixture.tick(T0 + 1_000).await;
+
+    assert_eq!(fixture.view("job").await.command, "echo hello");
+    assert_eq!(fixture.list().await.fetch_error, None);
+}
+
+#[tokio::test]
+async fn a_checkout_a_killed_git_left_locked_is_made_again() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let cases: [&[&str]; 2] = [&["index.lock"], &["index.lock", "locked"]];
+
+    for (locks, run) in cases.into_iter().zip(1..) {
+        let git_dir = git(&fixture.checkout(), &["rev-parse", "--absolute-git-dir"]);
+        for lock in locks {
+            std::fs::write(std::path::Path::new(&git_dir).join(lock), "").unwrap();
+        }
+
+        fixture.tick(T0 + run * (MINUTE + 1_000)).await;
+        let ended = fixture.wait_ended("job").await;
+
+        assert_eq!(ended.outcome, RunOutcome::Succeeded, "{locks:?}");
+        assert_eq!(fixture.runs("job"), run, "{locks:?}");
+    }
+}

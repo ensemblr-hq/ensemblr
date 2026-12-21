@@ -36,11 +36,12 @@ use crate::shared::Shared;
 /// run a whole tick late.
 pub(crate) const TICK: Duration = Duration::from_secs(30);
 
-/// How long a Project with automations on but no verified settings waits
-/// between attempts to fetch them, by the daemon's monotonic clock. The
-/// settings hold each automation's `every`, so without them nothing says how
-/// soon a retry would be due. A failed attempt writes nothing to the store:
-/// the list shows the fetch error, and the next attempt waits this long.
+/// How long a Project with an automation on that its verified settings don't
+/// declare, or with no verified settings, waits between attempts to fetch
+/// them, by the daemon's monotonic clock. The settings hold each automation's
+/// `every`, so without them nothing says how soon a retry would be due. A
+/// failed attempt writes nothing to the store: the list shows the fetch error,
+/// and the next attempt waits this long.
 const RECOVERY_RETRY: Duration = Duration::from_mins(5);
 
 /// Marks the runs a stopped daemon left queued or running `cancelled`, then
@@ -269,12 +270,8 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
     let Some(first) = facts(shared, project) else {
         return;
     };
-    if shared
-        .automations
-        .cached(shared, project)
-        .declared
-        .is_none()
-        && !first.busy
+    if !first.busy
+        && needs_recovery(shared, project, &first)
         && shared.automations.recovery_due(project, RECOVERY_RETRY)
     {
         recover(shared, project).await;
@@ -401,14 +398,36 @@ async fn fire(
     }
 }
 
-/// Tries to make the checkout of a Project that has automations on but no
-/// verified settings, under the Project's gate and no more often than
-/// [`RECOVERY_RETRY`] after the last attempt, by the daemon's monotonic clock.
-/// Everything the tick read is read again under the gate: the Project may
-/// have been removed, its automations turned off, a run started or the
-/// settings verified since. A failed attempt writes nothing to the store, no
-/// run and no state row; the fetch keeps its error in memory, which the list
-/// shows.
+/// Whether the Project needs a recovery fetch: an automation that is on, its
+/// approval not invalidated, isn't in the cached declarations, or there are
+/// none.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `facts` - what the store says of the Project.
+///
+/// # Returns
+///
+/// `true` when a fetch could bring a declaration back.
+fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
+    let declared = shared.automations.cached(shared, project).declared;
+    facts.enabled.iter().any(|(name, approved)| {
+        !approved.invalidated
+            && declared
+                .as_ref()
+                .is_none_or(|declared| !declared.contains_key(name))
+    })
+}
+
+/// Tries to fetch the checkout of a Project that [`needs_recovery`], under the
+/// Project's gate and no more often than [`RECOVERY_RETRY`] after the last
+/// attempt, by the daemon's monotonic clock. Everything the tick read is read
+/// again under the gate: the Project may have been removed, its automations
+/// turned off, a run started or new settings verified since. A failed attempt
+/// writes nothing to the store, no run and no state row; the fetch keeps its
+/// error in memory, which the list shows.
 ///
 /// # Arguments
 ///
@@ -423,15 +442,8 @@ async fn recover(shared: &Arc<Shared>, project: ProjectId) {
     let Some(facts) = facts(shared, project) else {
         return;
     };
-    let approved = facts.enabled.values().any(|approved| !approved.invalidated);
-    let unverified = shared
-        .automations
-        .cached(shared, project)
-        .declared
-        .is_none();
-    if !approved
-        || facts.busy
-        || !unverified
+    if facts.busy
+        || !needs_recovery(shared, project, &facts)
         || !shared.automations.recovery_due(project, RECOVERY_RETRY)
     {
         return;

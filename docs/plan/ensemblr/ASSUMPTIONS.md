@@ -4255,3 +4255,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** a GitLab merge request merged with a merge commit or a fast-forward, and a GitHub pull request merged with a merge commit, emptied the Changes panel. A squash or a rebase never did, since those leave the branch's own commits out of the base.
 - **Known limits:** a branch merged without a request still shows no changes, since git alone can't tell it from a branch that added nothing. A fast-forward needs the fork GitLab names, so one last read before this change shows its changes after the next refresh of the Checks panel, and a GitHub branch pushed onto its base by hand shows none.
 - **How to undo:** `merged_base` in `apps/ensemblr/crates/ensemblr-daemon/src/stats.rs`, `fork_before_merge` in `git/read.rs`, and `WorkspaceGit::request`.
+
+### 2026-12-21 · A stuck or undeclared automation recovers by itself
+
+- **Decision:** chosen without the user: the `git checkout` that moves or fills the automation checkout gets five minutes, and another five when a stuck checkout is remade, with the Project's gate held meanwhile. A Project with an automation on that its verified settings don't declare is fetched again like one with no verified settings, which replaces that wording in the phase 31 entry.
+- **Why:** a large clone needs more than the 30 seconds other git commands get, and a bad merge would otherwise stop the automation until someone noticed.
+- **Known limits:** a checkout that had to be made again loses the untracked files earlier runs left in it.
+- **How to undo:** `automation/checkout.rs`'s `MOVE_TIMEOUT` and `place`, and `automation/engine.rs`'s `needs_recovery`.
+- **ADR:** 0260.
