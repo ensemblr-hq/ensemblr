@@ -144,16 +144,16 @@ connectors-ensemblr-warning = 이 컴퓨터에서 샌드박스 없이 실행되�
 connectors-ensemblr-bridge-label = Ensemblr 메시지를 받을 작업
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Ensemblr 에이전트의 메시지는 이 작업의 현재 응답이 끝날 때까지 대기한 뒤 다음 응답 차례를 시작해요.
+connectors-ensemblr-bridge-hint = Ensemblr 에이전트의 메시지는 그 에이전트의 세션 트리를 시작했거나 마지막으로 조종한 작업으로 가요. Bridge 작업은 나머지만 작업이 비었을 때 받고, 다음 응답 차례를 시작해요.
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge에서 메시지를 받지 않아요. 메시지를 보낸 Ensemblr 에이전트에게는 받는 작업이 없다고 알려요.
+connectors-ensemblr-no-bridge-hint = Ensemblr 에이전트의 메시지는 그 에이전트의 세션 트리를 시작했거나 마지막으로 조종한 작업으로 가요. Bridge 작업이 없으면 아무도 받지 않은 메시지는 Ensemblr에 알림으로 저장돼요.
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = 없음
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge에서 Ensemblr 에이전트의 메시지를 받지 않아요
+connectors-ensemblr-none-detail = 어떤 작업도 받지 않는 메시지의 대체 경로만 꺼요
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = 목록에 없는 작업
@@ -252,6 +252,9 @@ connectors-links-couldnt-read = Ensemblr 프로젝트를 읽지 못했어요
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = 다시 시도
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = Ensemblr 프로젝트 새로고침
 
 # Starts the notice when a change was refused.
 connectors-links-refused = 연결된 Ensemblr 프로젝트를 변경하지 못했어요

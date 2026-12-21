@@ -383,7 +383,7 @@ pub struct ConciergeMessage {
     /// Its id, which the next poll acknowledges.
     pub id: String,
     /// The Concierge Task whose orchestrator wrote it: the one whose token
-    /// started the root of the sender's tree. `None` from any other tree,
+    /// started the root of the sender's tree, or last sent it a follow-up. `None` from any other tree,
     /// which Concierge hands to its Bridge Task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,

@@ -189,11 +189,16 @@ impl Actor {
 
     /// The turn is ready to start: the Task is up to date and the claim
     /// ended. Another Machine running the turn holds the messages; otherwise
-    /// the first starts the turn, here, and the rest go behind it.
+    /// the first starts the turn, here, and the rest go behind it. A turn
+    /// that didn't start leaves the Task free, so the replies from Ensemblr
+    /// held meanwhile go next.
+    ///
+    /// A preparation cancelled meanwhile only lets go the lease it took, so
+    /// it isn't left to run out. The turn is refused when the Task was
+    /// archived or the user removed while it was prepared, or when catching up
+    /// brought a Folder this Machine has no place for (ADR 0076).
     pub(super) async fn prepared(&mut self, prepared: Prepared) {
         let Some(mut preparing) = self.preparing.take() else {
-            // Cancelled meanwhile: a lease it took is let go, not left to run
-            // out.
             if let Ok(Claim::Granted { lease, .. }) = prepared.outcome {
                 tokio::spawn(async move { lease.release().await });
             }
@@ -206,9 +211,6 @@ impl Actor {
         {
             self.take_fresh(fresh, Reload::default()).await;
         }
-        // Archived, or the user removed, while the turn was prepared; or
-        // catching up brought a Folder this Machine has no place for
-        // (ADR 0076).
         let refused = match (self.refuse_closed(), messages.first()) {
             (Ok(()), Some(first)) => refuse_unmapped(&self.shared, &self.task, first).await,
             (closed, _) => closed,
@@ -219,6 +221,7 @@ impl Actor {
             }
             self.not_started(messages, failure).await;
             self.refresh_held_work();
+            self.ensemblr_free();
             return;
         }
         match prepared.outcome {
@@ -231,6 +234,7 @@ impl Actor {
             Ok(claim) => self.started_here(messages, claim, prepared.notices).await,
         }
         self.refresh_held_work();
+        self.ensemblr_free();
     }
 
     /// The turn can't start: the first message fails, and the ones written
@@ -274,14 +278,13 @@ impl Actor {
     }
 
     /// Ends the preparation of a turn, if one runs: its messages fail with
-    /// `failure` and their Attachments are removed.
+    /// `failure` and their Attachments are removed. A lease the preparation
+    /// had already taken is let go, not left to run out.
     pub(super) async fn cancel_preparing(&mut self, failure: Failure) {
         let Some(mut preparing) = self.preparing.take() else {
             return;
         };
         preparing.task.abort();
-        // A lease the preparation had already taken is let go, not left to
-        // run out.
         if let Ok(Prepared {
             outcome: Ok(Claim::Granted { lease, .. }),
             ..
@@ -293,5 +296,114 @@ impl Actor {
             self.respond(message, Err(failure.clone())).await;
         }
         self.refresh_held_work();
+        self.ensemblr_free();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_event::{Author, Event, TaskActivity};
+    use concierge_protocol::{Failure, FailureKind};
+    use tokio::sync::mpsc::UnboundedReceiver;
+    use tokio::sync::oneshot;
+
+    use super::super::held::tests::waiting_actor_with_commands;
+    use super::{Actor, Prepared, Preparing};
+    use crate::task::Command;
+
+    /// Makes `actor` busy preparing a turn and has Ensemblr's agents send
+    /// `texts` meanwhile: the actor holds each one.
+    async fn hold_while_preparing(actor: &mut Actor, texts: &[&str]) {
+        let (_unused, receiver) = oneshot::channel();
+        actor.preparing = Some(Preparing {
+            receiver,
+            task: tokio::spawn(async {}),
+            messages: Vec::new(),
+        });
+        for text in texts {
+            let (reply, _answer) = oneshot::channel();
+            actor.deliver_from_ensemblr((*text).to_owned(), reply).await;
+        }
+        assert_eq!(actor.held_bridge.len(), texts.len());
+    }
+
+    /// Runs what the actor asked itself to do, as its loop would, for a few
+    /// rounds, and returns how many held replies it released.
+    async fn run_queued_releases(
+        actor: &mut Actor,
+        received: &mut UnboundedReceiver<Command>,
+    ) -> usize {
+        let mut released = 0;
+        for _ in 0..10 {
+            while let Ok(command) = received.try_recv() {
+                if matches!(command, Command::ReleaseBridge) {
+                    released += 1;
+                    actor.release_bridge().await;
+                }
+            }
+        }
+        released
+    }
+
+    /// The text of every message the Task's history holds as the user's,
+    /// oldest first: what was delivered, never a notice about a failure.
+    ///
+    /// # Arguments
+    /// `actor` is the Task's actor.
+    ///
+    /// # Returns
+    /// The texts of its `TaskActivity::Message` events with `Author::User`.
+    fn user_messages(actor: &Actor) -> Vec<String> {
+        let task = actor.task.id();
+        let page = actor
+            .shared
+            .store
+            .read_now(|reader| reader.history(task, None, 100))
+            .unwrap();
+        page.entries
+            .iter()
+            .rev()
+            .filter_map(|recorded| match &recorded.event {
+                Event::Activity(TaskActivity::Message {
+                    author: Author::User,
+                    text,
+                    ..
+                }) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_failed_preparation_still_sends_every_held_bridge_reply_to_a_free_task() {
+        let (_folder, mut actor, _sender, mut received) = waiting_actor_with_commands().await;
+        hold_while_preparing(&mut actor, &["first reply", "second reply"]).await;
+
+        actor
+            .prepared(Prepared {
+                caught_up: false,
+                notices: Vec::new(),
+                outcome: Err(Failure::new(FailureKind::Internal, "claim failed")),
+            })
+            .await;
+        let released = run_queued_releases(&mut actor, &mut received).await;
+
+        assert_eq!(released, 2);
+        assert!(actor.held_bridge.is_empty());
+        assert_eq!(user_messages(&actor), ["first reply", "second reply"]);
+    }
+
+    #[tokio::test]
+    async fn a_held_bridge_reply_that_cannot_be_sent_does_not_strand_the_next() {
+        let (_folder, mut actor, _sender, mut received) = waiting_actor_with_commands().await;
+        hold_while_preparing(&mut actor, &["one", "two", "three"]).await;
+        actor.preparing = None;
+        actor.archived = true;
+        actor.ensemblr_free();
+
+        let released = run_queued_releases(&mut actor, &mut received).await;
+
+        assert_eq!(released, 3);
+        assert!(actor.held_bridge.is_empty());
     }
 }

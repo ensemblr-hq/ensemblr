@@ -22,7 +22,7 @@ use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
@@ -58,6 +58,8 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         prompt: None,
         prompt_id: None,
         start: false,
+        started_by: None,
+        brief: None,
     };
     let feed = sessions::open(shared, opened)
         .await
@@ -87,14 +89,15 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     let modes = modes(origin, &caller, &args)?;
     let placed = place(shared, origin, &caller, workspace, &args).await?;
     let started_by = started_by(origin);
-    let prompt = briefed(
-        origin,
-        &caller,
-        peer,
-        started_by.as_ref(),
-        &picked,
-        args.prompt,
-    );
+    let brief = started_by.as_ref().filter(|_| !peer).map(|by| {
+        let spelling = ensemblr_policy::Spelling::of(picked.harness);
+        bridge::brief(&by.title, spelling)
+    });
+    let prompt = if peer {
+        format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
+    } else {
+        args.prompt
+    };
     let title = scope::title(args.title.as_deref());
     let session = if let Some(tab) = args.chat_tab_id.as_deref() {
         let into = Tab {
@@ -103,7 +106,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             picked: &picked,
             title: title.clone(),
         };
-        into_tab(shared, origin, tab, into, prompt).await?
+        let claim = started_by.map(|by| bridge::Claim { by, brief });
+        into_tab(shared, origin, tab, into, prompt, claim).await?
     } else {
         let kind = if peer {
             SpawnKind::Peer
@@ -124,6 +128,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             prompt: Some(Message::text(prompt)),
             prompt_id: None,
             start: true,
+            started_by,
+            brief,
         };
         match sessions::open(shared, opened).await {
             Ok(feed) => feed.id(),
@@ -135,9 +141,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     };
     if let Some(title) = &title {
         super::named(shared, session, title);
-    }
-    if let Some(by) = started_by {
-        shared.control.bridge.started.record(session, by);
     }
     let mut answer = json!({
         "chatTabId": scope::id(session),
@@ -152,26 +155,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         );
     }
     Ok(answer)
-}
-
-/// What a sub-agent's first message says: the peer brief, the Concierge
-/// Task's, or `prompt` alone.
-fn briefed(
-    origin: &Origin,
-    caller: &Caller,
-    peer: bool,
-    started_by: Option<&StartedBy>,
-    picked: &Picked,
-    prompt: String,
-) -> String {
-    if peer {
-        format!("{}\n\n{prompt}", peer_brief(origin, caller.session))
-    } else if let Some(by) = started_by {
-        let spelling = ensemblr_policy::Spelling::of(picked.harness);
-        format!("{}\n\n{prompt}", bridge::brief(&by.title, spelling))
-    } else {
-        prompt
-    }
 }
 
 /// A child no agent works in is not left behind.
@@ -296,19 +279,14 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
-        if let Some(by) = &started_by {
-            let recorded = shared.control.bridge.started.of(existing);
-            if recorded.as_ref().map(|starter| &starter.task) != Some(&by.task) {
-                return Err(denied(
-                    "This review belongs to another Concierge Task or its starter is unknown. Close it before opening a new review.",
-                ));
-            }
+        if let Some(by) = &started_by
+            && !shared.control.bridge.started.adopt(existing, by)
+        {
+            return Err(denied(
+                "This review belongs to another Concierge Task. Close it before opening a new review.",
+            ));
         }
-        let message = format!(
-            "This is the review you opened before; it's still open. Send it more to do with {}.",
-            tool(origin, "send_follow_up")
-        );
-        return Ok(reviewed(existing, true, &message));
+        return Ok(reviewed(existing, true, &reused_message(origin)));
     }
     let (model, thinking) = review_model(shared, &caller);
     let name = scope::title(args.title.as_deref()).unwrap_or_else(|| REVIEW.to_owned());
@@ -326,15 +304,14 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         prompt: None,
         prompt_id: None,
         start: true,
+        started_by,
+        brief: None,
     };
     let feed = sessions::open(shared, opened)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
     super::named(shared, review, &name);
-    if let Some(by) = started_by {
-        shared.control.bridge.started.record(review, by);
-    }
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
@@ -352,15 +329,53 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         || "the default model".to_owned(),
         |model| format!("`{model}`"),
     );
-    let message = format!(
+    Ok(reviewed(review, false, &opened_message(origin, &on)))
+}
+
+/// What a caller reads after `start_review` opened a review on `on`: a
+/// Concierge Task steers and waits on it; a Session also holds off writing.
+fn opened_message(origin: &Origin, on: &str) -> String {
+    if matches!(origin.kind, OriginKind::Concierge { .. }) {
+        return format!(
+            "Opened a review conversation on {on}. {}",
+            concierge_review_handling(origin)
+        );
+    }
+    let wait = tool(origin, "wait_for_agents");
+    let follow_up = tool(origin, "send_follow_up");
+    format!(
         "Opened a review conversation on {on}. It is an orchestrator of its own, not one of your \
          sub-agents: name it in `targets` of {wait} to wait for it. It reads the same worktree, so \
          hold off writing while it works. You stay the one who commits and owns the pull request; \
-         send what it should fix back to it with {follow_up}.",
-        wait = tool(origin, "wait_for_agents"),
-        follow_up = tool(origin, "send_follow_up"),
-    );
-    Ok(reviewed(review, false, &message))
+         send what it should fix back to it with {follow_up}."
+    )
+}
+
+/// What a caller reads when `start_review` hands back the review still open:
+/// a Concierge Task is told it now holds the review and how to wait on it,
+/// steer it and merge.
+fn reused_message(origin: &Origin) -> String {
+    if matches!(origin.kind, OriginKind::Concierge { .. }) {
+        return format!(
+            "This Workspace's review is still open, and this Task now holds it. {}",
+            concierge_review_handling(origin)
+        );
+    }
+    format!(
+        "This is the review you opened before; it's still open. Send it more to do with {}.",
+        tool(origin, "send_follow_up")
+    )
+}
+
+/// How a Concierge Task works with a review: wait on it, steer it, and merge
+/// only when asked.
+fn concierge_review_handling(origin: &Origin) -> String {
+    let wait = tool(origin, "wait_for_agents");
+    let follow_up = tool(origin, "send_follow_up");
+    format!(
+        "It is an orchestrator of its own: name it in `targets` of {wait} to wait for it, and \
+         send what it should fix to it with {follow_up}. Merge only when the user asked you to."
+    )
 }
 
 fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
@@ -659,14 +674,45 @@ struct Tab<'a> {
     title: Option<String>,
 }
 
+/// The changes that put an empty tab on what a spawn asked for: each of the
+/// model and thinking level in `picked` that differs from `record`'s, and
+/// the name in `title`, as requests on `tab`.
+fn asked_changes(
+    tab: SessionId,
+    record: &SessionRecord,
+    picked: &Picked,
+    title: Option<String>,
+) -> Vec<Request> {
+    let mut changes = Vec::new();
+    if picked.model.is_some() && picked.model != record.model {
+        changes.push(Request::SetSessionModel {
+            session: tab,
+            model: picked.model.clone(),
+        });
+    }
+    if picked.thinking.is_some() && picked.thinking != record.thinking {
+        changes.push(Request::SetSessionThinking {
+            session: tab,
+            thinking: picked.thinking,
+        });
+    }
+    if let Some(name) = title {
+        changes.push(Request::RenameSession { session: tab, name });
+    }
+    changes
+}
+
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model and level asked for, named as asked.
+/// `spawn_chat_tab`: on the model and level asked for, named as asked. A
+/// Concierge Task's `claim` goes with the message, and a tab another Task
+/// holds is refused before anything about it changes.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,
     tab: &str,
     into: Tab<'_>,
     prompt: String,
+    claim: Option<bridge::Claim>,
 ) -> Result<SessionId, Envelope> {
     let tab = scope::session_id(tab)?;
     let (workspace, record) = scope::recorded(shared, origin, tab)?;
@@ -682,28 +728,20 @@ async fn into_tab(
             tool(origin, "spawn_chat_tab")
         )));
     }
-    let mut changes = Vec::new();
-    if into.picked.model.is_some() && into.picked.model != record.model {
-        changes.push(Request::SetSessionModel {
-            session: tab,
-            model: into.picked.model.clone(),
-        });
+    if let Some(claim) = &claim
+        && !shared.control.bridge.started.open_to(tab, &claim.by)
+    {
+        return Err(denied(format!(
+            "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
+        )));
     }
-    if into.picked.thinking.is_some() && into.picked.thinking != record.thinking {
-        changes.push(Request::SetSessionThinking {
-            session: tab,
-            thinking: into.picked.thinking,
-        });
-    }
-    if let Some(name) = into.title {
-        changes.push(Request::RenameSession { session: tab, name });
-    }
+    let changes = asked_changes(tab, &record, into.picked, into.title);
     for change in changes {
         sessions::handle(shared, change)
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
-    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto)
+    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto, claim)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     Ok(tab)

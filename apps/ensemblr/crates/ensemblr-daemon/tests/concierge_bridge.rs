@@ -787,3 +787,30 @@ async fn a_concierge_task_reaches_only_the_projects_it_links() {
     assert_eq!(message.sender.project_id, linked.project_id);
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_steers_a_root_it_did_not_start_becomes_its_reply_target() {
+    let world = World::new(control_fake(), None).await;
+    let file = control_file(&world);
+    let first_token = mint(&file, "task-b").await.unwrap();
+    let second_token = mint(&file, "task-a").await.unwrap();
+    let workspace = create_workspace_as_concierge(&world, &file, &first_token).await;
+    let start = json!({
+        "workspaceId": workspace,
+        "prompt": "Dump the environment.",
+        "model": "fake/control-env",
+        "title": "Orchestrator",
+    });
+    let (started, error) = tool(&file, &first_token, "ensemblr_start_conversation", &start).await;
+    assert!(!error, "{started}");
+    let agent: SessionId = started["agentSessionId"].as_str().unwrap().parse().unwrap();
+    let (orchestrator, _) = endpoint_of(&world, agent).await;
+
+    let steer = json!({"agentSessionId": agent.to_string(), "prompt": "Take this over."});
+    let (reply, error) = tool(&file, &second_token, "ensemblr_send_follow_up", &steer).await;
+    assert!(!error, "{reply}");
+
+    let message = written_by(&file, orchestrator).await;
+    assert_eq!(message.task.as_deref(), Some("task-a"));
+    world.shutdown().await;
+}

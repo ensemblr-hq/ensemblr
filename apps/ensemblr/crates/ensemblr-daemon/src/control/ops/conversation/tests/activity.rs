@@ -103,7 +103,8 @@ async fn native_goal_mutations_respect_pending_plan_review() {
             &world.shared,
             id,
             Message::text("/goal clear"),
-            SendHow::Steer
+            SendHow::Steer,
+            None
         )
         .await,
         Err(Failure::Unsupported)

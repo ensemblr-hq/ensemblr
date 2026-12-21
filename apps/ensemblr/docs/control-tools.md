@@ -57,7 +57,7 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 
 Op `sendFollowUp`. Gate: write. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history, and if its chat tab was closed, the tab opens again first and the answer adds `reopened: true`. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab that isn't your own sub-agent's answers `not-found`.
+Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history, and if its chat tab was closed, the tab opens again first and the answer adds `reopened: true`. Another Orchestrator's sub-agent, or a stopped root (a Concierge Task may resume the stopped root of any tree it reaches, and reopen its closed tab), is refused with `denied-scope`; a closed chat tab that isn't your own sub-agent's answers `not-found`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ Tells the Session that started you something, with `reason` and `message`. `need
 
 Op `messageConcierge`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute. When a Concierge Task started your tree, it reaches that Task.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers `{status: "delivered", delivered: "concierge" | "notification"}`: `concierge` means Concierge took it; `notification` means it didn't, and the user sees it in Ensemblr, so put it in your final message too. A conversation may send 10 and 3 a minute; a Concierge follow-up to this Session starts the 10 over. When a Concierge Task started your tree or last steered its root, your message reaches that Task, and sub-agents started after it may send too.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

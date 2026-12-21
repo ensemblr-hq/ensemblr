@@ -30,6 +30,7 @@ use super::actor::{self, Command, Spawn, continue_at::Armed};
 use super::harness::{HarnessBackend, HarnessSession};
 use super::launch::{self, Launch};
 use super::naming;
+use crate::control::bridge::{Claim, StartedBy};
 use crate::control::launch::Caller;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
@@ -71,6 +72,11 @@ pub(crate) struct Opened {
     /// Its Harness starts now; else it starts with its first message, as
     /// a recorded Session's does (`spawn_chat_tab`'s empty tab).
     pub(crate) start: bool,
+    /// The Concierge Task that starts it, recorded as its tree's reply
+    /// target before its tab is visible to anyone.
+    pub(crate) started_by: Option<StartedBy>,
+    /// The brief that goes before `prompt` for `started_by`.
+    pub(crate) brief: Option<String>,
 }
 
 /// `StartSession`: opens a Session the user asked for, a root, →
@@ -110,6 +116,8 @@ pub(super) async fn start_on(
         prompt,
         prompt_id,
         start: true,
+        started_by: None,
+        brief: None,
     };
     let feed = open(shared, opened).await?;
     Ok(Response::SessionStarted {
@@ -193,11 +201,17 @@ pub(crate) async fn open(
     } else {
         None
     };
+    let mut provisional = Provisional {
+        shared,
+        id,
+        by: opened.started_by.clone(),
+    };
     let feed = {
         let _order = shared.sessions.tab_order(opened.workspace).await;
         record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
     };
     let Some(settings) = settings else {
+        provisional.by = None;
         return Ok(feed);
     };
     let first = First {
@@ -207,9 +221,39 @@ pub(crate) async fn open(
         settings,
         prompt: opened.prompt,
         prompt_id: opened.prompt_id,
+        claim: opened.started_by.clone().map(|by| Claim {
+            by,
+            brief: opened.brief,
+        }),
     };
-    begin(shared, first, &feed, start_lock).await?;
-    Ok(feed)
+    let begun = begin(shared, first, &feed, start_lock, &mut provisional).await;
+    begun.map(|()| {
+        provisional.by = None;
+        feed
+    })
+}
+
+/// The record of the Concierge Task starting a Session, forgotten if the
+/// open ends or is dropped before the first prompt is handed to the Session's
+/// actor, whose commit decides from then on (ADR 0256).
+struct Provisional<'a> {
+    shared: &'a Shared,
+    id: SessionId,
+    /// The starter; `None` once the record is no longer provisional.
+    by: Option<StartedBy>,
+}
+
+impl Drop for Provisional<'_> {
+    /// Forgets the record if it is still the starter's and untold.
+    fn drop(&mut self) {
+        if let Some(by) = &self.by {
+            self.shared
+                .control
+                .bridge
+                .started
+                .forget_untold(self.id, by);
+        }
+    }
 }
 
 /// Whether a Session has `id` already, live or recorded.
@@ -225,6 +269,8 @@ pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
 
 /// Records a Session [`open`] opens, and its name if it has one, and puts
 /// its feed in the hub: `Starting` when its Harness starts now, else idle.
+/// The Concierge Task that starts it is recorded in `Started` first, so no
+/// one who finds its tab can steer it before its starter is known.
 fn record_opened(
     shared: &Shared,
     opened: &Opened,
@@ -243,6 +289,9 @@ fn record_opened(
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
+    if let Some(by) = &opened.started_by {
+        shared.control.bridge.started.record(id, by.clone());
+    }
     let rank = super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
         let named = WorkspaceEvent::SessionRenamed {
@@ -270,15 +319,19 @@ struct First {
     settings: SpawnSettings,
     prompt: Option<Message>,
     prompt_id: Option<PromptId>,
+    /// What a Concierge Task's first message asks of the actor.
+    claim: Option<Claim>,
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
-/// Releases `start_lock` after enqueueing the first message, if any.
+/// Releases `start_lock` after enqueueing the first message, if any, and
+/// disarms `provisional` as it hands that message to the actor.
 async fn begin(
     shared: &Arc<Shared>,
     first: First,
     feed: &Arc<SessionFeed>,
     start_lock: OwnedMutexGuard<()>,
+    provisional: &mut Provisional<'_>,
 ) -> Result<(), Failure> {
     let First {
         workspace,
@@ -287,6 +340,7 @@ async fn begin(
         settings,
         prompt,
         prompt_id,
+        claim,
     } = first;
     let harness = backend.harness();
     let own = HarnessSessionId::from_uuid(id.uuid());
@@ -316,7 +370,8 @@ async fn begin(
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
-        let how = Delivery::Prompt(SendHow::Auto, prompt_id);
+        let how = Delivery::Prompt(SendHow::Auto, prompt_id, claim);
+        let starter = provisional.by.take();
         deliver(
             shared,
             (workspace, id),
@@ -326,7 +381,8 @@ async fn begin(
             None,
             start_lock,
         )
-        .await?;
+        .await
+        .inspect_err(|_| provisional.by = starter)?;
     }
     Ok(())
 }
@@ -381,7 +437,7 @@ pub(crate) async fn send(
         shared,
         session,
         message,
-        Delivery::Prompt(how.0, how.1),
+        Delivery::Prompt(how.0, how.1, None),
         None,
     )
     .await
@@ -398,9 +454,9 @@ pub(super) async fn send_queued(
 }
 
 /// Which actor command uses the message's routing and validation.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Delivery {
-    Prompt(SendHow, Option<PromptId>),
+    Prompt(SendHow, Option<PromptId>, Option<Claim>),
     Queued(PromptId),
 }
 
@@ -416,7 +472,7 @@ pub(super) async fn send_reset(
         shared,
         session,
         message,
-        Delivery::Prompt(SendHow::Auto, None),
+        Delivery::Prompt(SendHow::Auto, None, None),
         Some(armed),
     )
     .await
@@ -494,15 +550,27 @@ pub(crate) fn check_agent_message(message: &Message) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Delivers an agent-authored prompt through the normal send checks.
+/// Delivers an agent-authored prompt through the normal send checks. A
+/// Concierge Task's to a root it steers carries `claim`, which the root's
+/// Session actor commits when the message reaches the Harness, so a caller
+/// that goes away after the enqueue changes nothing and one that goes away
+/// before it records nothing.
 pub(crate) async fn send_agent(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
     how: SendHow,
+    claim: Option<Claim>,
 ) -> Result<Response, Failure> {
     check_agent_message(&message)?;
-    send(shared, session, message, (how, None)).await
+    send_message(
+        shared,
+        session,
+        message,
+        Delivery::Prompt(how, None, claim),
+        None,
+    )
+    .await
 }
 
 /// Refuses a message whose tokens don't fit its text, before anything
@@ -529,12 +597,13 @@ async fn deliver(
 ) -> Result<Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
     let gone = Failure::SessionNotRunning { session };
-    let send = |message, done| match delivery {
-        Delivery::Prompt(how, prompt_id) => Command::Send {
+    let send = |message, done| match delivery.clone() {
+        Delivery::Prompt(how, prompt_id, claim) => Command::Send {
             message,
             how,
             prompt_id,
             armed,
+            claim,
             done,
         },
         Delivery::Queued(prompt_id) => Command::SendQueued { prompt_id, done },

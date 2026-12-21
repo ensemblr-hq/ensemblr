@@ -6,8 +6,8 @@
 //! renew a Concierge Task token for each Concierge Harness process, scoped
 //! to the Projects its Task links, grant exact settings permits, and take
 //! agents' messages by long poll; `message_concierge` posts to the same
-//! mailbox ([`deliver`]), naming the Task whose root started the sender's
-//! tree ([`started`]).
+//! mailbox ([`deliver`]), naming the Task that started or last steered the
+//! sender's tree ([`started`]).
 //! The mailbox and tokens live in memory for the daemon's run, so a restart
 //! rotates every token and drops waiting Bridge messages. Failed deliveries
 //! become machine-local unread notifications through `control::notifications`
@@ -26,7 +26,7 @@ use ensemblr_control::bridge::Mailbox;
 
 pub(crate) use self::deliver::message_concierge;
 pub(crate) use self::ops::run;
-pub(crate) use self::started::{StartedBy, brief, task_of};
+pub(crate) use self::started::{Claim, StartedBy, brief, claim, commit, task_of};
 use super::server;
 use crate::shared::Shared;
 use crate::state::lock;

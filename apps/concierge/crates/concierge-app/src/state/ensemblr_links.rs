@@ -149,32 +149,35 @@ impl EnsemblrLinksModel {
         }
     }
 
-    /// Asks the daemon for Ensemblr's Projects, as Try again does.
-    // shortcut: read once per start of the Bridge, so a Project added in
-    // Ensemblr shows the next time this screen opens; re-read on a daemon
-    // update for Ensemblr's Projects if it ever sends one.
+    /// Asks the daemon for Ensemblr's Projects, as Try again does. Ensemblr's
+    /// Projects are read when the Bridge starts running and again when the
+    /// menu opens or Refresh is pressed; a read already on its way is the
+    /// only one, and the rows shown stay while a new one runs.
     pub(crate) fn read_listed(&mut self, cx: &mut Context<'_, Self>) {
+        if self.reading.is_some() {
+            return;
+        }
         let Some(client) = self.app.read(cx).client().cloned() else {
             return;
         };
-        self.listing = Listing::Reading;
+        if self.listing != Listing::Read {
+            self.listing = Listing::Reading;
+        }
         let read = self
             .app
             .read(cx)
             .io()
             .run(async move { client.ensemblr_projects().await });
         self.reading = Some(cx.spawn(async move |this, cx| {
-            let Some(read) = read.await else {
-                return;
-            };
+            let read = read.await;
             let _gone = this.update(cx, |this, cx| {
                 this.reading = None;
                 match read {
-                    Ok(listed) => {
+                    Some(Ok(listed)) => {
                         this.listed = Some(listed);
                         this.listing = Listing::Read;
                     }
-                    Err(error) => {
+                    Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't read Ensemblr's Projects");
                         this.listing = Listing::Failed(tr_with(
                             "app-links-read-failed",
@@ -184,10 +187,29 @@ impl EnsemblrLinksModel {
                             ],
                         ));
                     }
+                    None => {
+                        if this.listing == Listing::Reading {
+                            this.listing = Listing::Failed(COULDNT_READ.into());
+                        }
+                    }
                 }
                 cx.notify();
             });
         }));
+        cx.notify();
+    }
+
+    /// Reads Ensemblr's Projects again, as opening the menu or Refresh does,
+    /// while the Bridge runs: a Project added in Ensemblr since shows.
+    pub(crate) fn refresh_listed(&mut self, cx: &mut Context<'_, Self>) {
+        if self.state(cx) == Some(EnsemblrState::Running) {
+            self.read_listed(cx);
+        }
+    }
+
+    /// Whether a read of Ensemblr's Projects is on its way.
+    pub(crate) const fn is_reading(&self) -> bool {
+        self.reading.is_some()
     }
 
     /// The links the owner's Project makes for a Task; none for a Project.

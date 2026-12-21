@@ -107,7 +107,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
     {
         super::ops::workspace::validate_update_app_settings(input)?;
     }
-    let workspace = scope::workspace_of(origin, &args);
+    let workspace = scope::workspace_of(shared, origin, &args);
     let audience = audience(shared, origin);
     let Some(moment) = moment::moment(shared, origin, workspace) else {
         return Err(Envelope::new(

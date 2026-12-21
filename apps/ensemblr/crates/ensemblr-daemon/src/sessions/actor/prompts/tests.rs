@@ -678,6 +678,8 @@ async fn session_with_script(
             prompt: None,
             prompt_id: None,
             start: true,
+            started_by: None,
+            brief: None,
         },
     )
     .await

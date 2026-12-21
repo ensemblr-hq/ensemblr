@@ -12,7 +12,7 @@ use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 
-use super::{Ask, refund, reserve, settle, settle_with};
+use super::{Ask, refund, reserve, reset_lifetime_at, settle, settle_with};
 use crate::config::Config;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -260,5 +260,100 @@ async fn a_settle_publishes_what_replaces_the_reservation_under_the_ledgers_lock
     };
     assert!(!lock(&ledger.held).is_empty(), "a failed publish unheld");
     refund(&shared, kept);
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_reset_gives_a_session_its_message_budget_back_and_keeps_the_minutes_rows() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let messages = ask(Spend::ConciergeMessage, "session");
+    for round in 0..4 {
+        for n in 0..3 {
+            let at = T0 + round * 2 * WINDOW_MS + n;
+            if round * 3 + n >= 10 {
+                break;
+            }
+            settle(&shared, code(&shared, messages, at).unwrap());
+        }
+    }
+    let spent = T0 + 8 * WINDOW_MS;
+    assert_eq!(
+        code(&shared, messages, spent).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", spent);
+    let reservation = code(&shared, messages, spent).unwrap();
+    settle(&shared, reservation);
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_reset_ignores_the_rows_before_it_even_when_they_are_recent() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let limits = ControlConfig {
+        concierge_messages_per_session: 1,
+        ..capped()
+    };
+    let messages = ask(Spend::ConciergeMessage, "session");
+    settle(&shared, reserve(&shared, messages, &limits, T0).unwrap());
+    assert_eq!(
+        reserve(&shared, messages, &limits, T0 + 5_000)
+            .err()
+            .map(|envelope| envelope.code),
+        Some(Code::DeniedQuota)
+    );
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", T0 + 10_000);
+    let after_window = T0 + WINDOW_MS + 15_000;
+    let reply = reserve(&shared, messages, &limits, after_window).unwrap();
+    settle(&shared, reply);
+    assert_eq!(
+        reserve(&shared, messages, &limits, after_window + 1)
+            .err()
+            .map(|envelope| envelope.code),
+        Some(Code::DeniedQuota),
+        "the reply spent the new budget"
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_late_refund_cannot_erase_a_reset_marker_that_took_its_row_id() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let limits = ControlConfig {
+        concierge_messages_per_session: 1,
+        ..capped()
+    };
+    let queue = ask(Spend::Queue, "root");
+    let first = code(&shared, queue, T0).unwrap();
+    let second = code(&shared, queue, T0 + 1).unwrap();
+    let messages = ask(Spend::ConciergeMessage, "session");
+    let later = T0 + 2 * WINDOW_MS;
+    settle(&shared, reserve(&shared, messages, &limits, later).unwrap());
+    reset_lifetime_at(&shared, Spend::ConciergeMessage, "session", later + 1);
+
+    settle(&shared, first);
+    refund(&shared, second);
+
+    let capped = ControlConfig {
+        concierge_messages_per_session: 3,
+        ..capped()
+    };
+    let rows = |at: i64| reserve(&shared, messages, &capped, at).map_err(|envelope| envelope.code);
+    settle(
+        &shared,
+        rows(later + 2).expect("the reset kept the budget open"),
+    );
+    settle(
+        &shared,
+        rows(later + 3).expect("the second row of the minute"),
+    );
+    assert_eq!(
+        rows(later + 4).err(),
+        Some(Code::DeniedRate),
+        "the minute's rows survive the reset: the message, then two more"
+    );
     shared.close();
 }

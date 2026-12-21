@@ -144,16 +144,16 @@ connectors-ensemblr-warning = 可啟動並操控在此電腦上執行的 Ensembl
 connectors-ensemblr-bridge-label = 接收 Ensemblr 訊息的任務
 
 # Under the picker while a Task takes the messages.
-connectors-ensemblr-bridge-hint = Ensemblr 代理程式的訊息會等此任務空閒後，開始下一輪處理。
+connectors-ensemblr-bridge-hint = Ensemblr 代理程式的訊息會送到啟動過或最近操控過該代理程式工作階段樹的任務。Bridge 任務只接收其餘訊息，在空閒時接收，並開始下一輪處理。
 
 # Under the picker while no Task takes the messages.
-connectors-ensemblr-no-bridge-hint = Concierge 不接收訊息，Ensemblr 代理程式傳送時會收到無人接收的通知。
+connectors-ensemblr-no-bridge-hint = Ensemblr 代理程式的訊息會送到啟動過或最近操控過該代理程式工作階段樹的任務。沒有 Bridge 任務時，無人接收的訊息會以通知形式儲存在 Ensemblr。
 
 # The picker's choice of no Task.
 connectors-ensemblr-none = 無
 
 # Under that choice.
-connectors-ensemblr-none-detail = Concierge 不接收 Ensemblr 代理程式的訊息
+connectors-ensemblr-none-detail = 只關閉對無人接收訊息的備援
 
 # The picker's button for a Task this computer doesn't list.
 connectors-ensemblr-unknown-task = 清單以外的任務
@@ -252,6 +252,9 @@ connectors-links-couldnt-read = 無法讀取 Ensemblr 專案
 
 # Retry button after a failed read. Keep it short.
 connectors-links-try-again = 重試
+
+# The tip of the button that reads Ensemblr's Projects again, to find one added since.
+connectors-links-refresh = 重新整理 Ensemblr 專案
 
 # Starts the notice when a change was refused.
 connectors-links-refused = 無法變更已連結的 Ensemblr 專案

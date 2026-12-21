@@ -2,7 +2,9 @@
 //! the picker offers while Ensemblr runs and while it doesn't, and what a
 //! check sends.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
@@ -69,6 +71,9 @@ struct Stored {
     state: Value,
     /// The Project's links.
     links: Value,
+    /// How many times Ensemblr's Projects were listed: from the second,
+    /// Docs is among them, as a Project added in Ensemblr since.
+    listed: usize,
 }
 
 /// A daemon whose Ensemblr is in `state`, listing Website and API, and
@@ -78,6 +83,7 @@ fn daemon(state: Value) -> FakeDaemon {
     let stored = Arc::new(Mutex::new(Stored {
         state,
         links: json!([{"id": "web", "name": "Website"}]),
+        listed: 0,
     }));
     FakeDaemon::start(move |request| {
         let mut stored = stored.lock().unwrap_or_else(PoisonError::into_inner);
@@ -96,10 +102,15 @@ fn daemon(state: Value) -> FakeDaemon {
                 "ensemblr_projects": stored.links,
             }]}}),
             Some("list_ensemblr_projects") => {
-                json!({"ok": {"type": "ensemblr_projects", "projects": [
-                    {"id": "web", "name": "Website"},
-                    {"id": "api", "name": "API"},
-                ]}})
+                stored.listed += 1;
+                let mut projects = vec![
+                    json!({"id": "web", "name": "Website"}),
+                    json!({"id": "api", "name": "API"}),
+                ];
+                if stored.listed > 1 {
+                    projects.push(json!({"id": "docs", "name": "Docs"}));
+                }
+                json!({"ok": {"type": "ensemblr_projects", "projects": projects}})
             }
             Some("set_ensemblr_projects")
                 if request["projects"]
@@ -333,4 +344,98 @@ fn a_task_whose_project_links_none_has_no_links_until_it_links_one(cx: &mut Test
         app.receive(ListFeed::Event(TaskListEvent::Changed(linked)), cx);
     });
     model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
+}
+
+#[gpui::test]
+fn a_project_added_in_ensemblr_shows_after_the_list_is_read_again(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+    assert_eq!(rows(&model, cx).len(), 2);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    assert_eq!(rows(&model, cx).len(), 2);
+    assert!(model.read_with(cx, |model, _| model.is_reading()));
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert_eq!(rows(&model, cx).len(), 3);
+    assert_eq!(rows(&model, cx)[2], row("docs", "Docs", false, false));
+}
+
+#[gpui::test]
+fn asking_to_read_again_while_a_read_runs_sends_one_request(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+    model.update(cx, EnsemblrLinksModel::read_listed);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert_eq!(fake.requests("list_ensemblr_projects").len(), 2);
+}
+
+#[gpui::test]
+fn reading_again_while_ensemblr_isnt_running_asks_nothing(cx: &mut TestAppContext) {
+    let fake = daemon(json!({"kind": "not_running"}));
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+
+    model.update(cx, EnsemblrLinksModel::refresh_listed);
+
+    assert_eq!(fake.requests("list_ensemblr_projects").len(), 0);
+}
+
+/// A daemon whose Ensemblr runs and whose list of Ensemblr's Projects is
+/// held until the returned channel is sent on; whether that request arrived.
+fn daemon_holding_the_list() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>) {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let arrived = Arc::new(AtomicBool::new(false));
+    let arrival = Arc::clone(&arrived);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": {
+            "connectors": [],
+            "named": [],
+            "ensemblr": {"state": running()},
+        }}}),
+        Some("list_projects") => json!({"ok": {"type": "projects", "projects": [{
+            "id": PROJECT,
+            "name": "Launch",
+            "folders": [],
+            "places": [],
+            "conflicts": [],
+            "ensemblr_projects": [],
+        }]}}),
+        Some("list_ensemblr_projects") => {
+            arrival.store(true, Ordering::SeqCst);
+            let _waited = held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(Duration::from_secs(5));
+            json!({"ok": {"type": "ensemblr_projects", "projects": []}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    (fake, release, arrived)
+}
+
+#[gpui::test]
+fn a_first_read_that_is_abandoned_offers_try_again_instead_of_nothing(cx: &mut TestAppContext) {
+    let (fake, release, arrived) = daemon_holding_the_list();
+    let (_app, model, runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+    assert_eq!(
+        model.read_with(cx, |model, _| model.listing().clone()),
+        Listing::Reading
+    );
+
+    drop(runtime);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_reading()));
+
+    assert!(
+        model.read_with(cx, |model, _| matches!(model.listing(), Listing::Failed(_))),
+        "a retry is on screen"
+    );
+    let _released = release.send(());
 }

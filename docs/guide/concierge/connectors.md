@@ -140,9 +140,9 @@ Click the button to open the menu. It shows the Bridge's state, **For this Task*
 
 ### Bridge Tasks
 
-Ensemblr's agents can write back to Concierge. A message from an agent goes to the Task that started its Session tree, when this computer has that Task. When no starting Task is known, for example after Ensemblr restarts, or that Task is archived or gone, it goes to the Bridge Task.
+Ensemblr's agents can write back to Concierge. A message from an agent goes to the Task that started its Session tree or last sent it a follow-up, when this computer has that Task. A follow-up from a Task makes it the reply target of the tree, so a Task that steers an orchestrator it did not start hears back from it. When no such Task is known, for example after Ensemblr restarts, or that Task is archived or gone, it goes to the Bridge Task.
 
-The Bridge Task is a Task you pick in **Settings, then Ensemblr Bridge**, under **Messages**. Open **Messages from Ensemblr go to** and choose a Task, or **None**. A message waits until the Bridge Task is free, then starts its next turn. **None** turns that fallback off. Messages that name their starting Task still reach it, and an Ensemblr agent whose starting Task is unknown is told nobody is listening.
+The Bridge Task is a Task you pick in **Settings, then Ensemblr Bridge**, under **Messages**. Open **Messages from Ensemblr go to** and choose a Task, or **None**. A message waits until the Bridge Task is free, then starts its next turn. **None** turns that fallback off. Messages that name their Task still reach it. With **None** and no Task known, Ensemblr keeps the message as an unread notification instead.
 
 ## See also
 

@@ -136,7 +136,7 @@ fn sessions(args: &OpArgs) -> impl Iterator<Item = SessionId> + '_ {
 }
 
 /// `session`'s Workspace, if it is recorded.
-fn home(shared: &Shared, session: SessionId) -> Option<WorkspaceId> {
+pub(super) fn home(shared: &Shared, session: SessionId) -> Option<WorkspaceId> {
     crate::sessions::recorded(shared, session)
         .ok()
         .map(|(workspace, _)| workspace)

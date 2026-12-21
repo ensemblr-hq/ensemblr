@@ -70,7 +70,8 @@ impl Actor {
     }
 
     /// Sends the oldest held message from Ensemblr, if the Task is still
-    /// free; it starts the Task's next turn.
+    /// free; it starts the Task's next turn. One that starts none leaves the
+    /// Task free, so the next goes at once.
     pub(super) async fn release_bridge(&mut self) {
         self.bridge_release_due = false;
         if self.busy_for_ensemblr() || self.held_bridge.is_empty() {
@@ -87,6 +88,7 @@ impl Actor {
         outgoing.admitted = Some(admission);
         self.send(outgoing).await;
         self.refresh_held_work();
+        self.ensemblr_free();
     }
 
     /// Drops the held messages from Ensemblr, and the Task's history says

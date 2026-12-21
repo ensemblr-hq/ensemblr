@@ -66,7 +66,9 @@ pub(crate) struct Ask<'a> {
 }
 
 /// Reserves one of `ask`'s budget at `now` (milliseconds since the epoch),
-/// counted and written under the ledger's lock.
+/// counted and written under the ledger's lock. What the services hold is
+/// observed before the store's lock is taken, because the services take
+/// locks of their own.
 ///
 /// # Errors
 ///
@@ -80,7 +82,6 @@ pub(crate) fn reserve(
 ) -> Result<Reservation, Envelope> {
     let ledger = &shared.control.policy.ledger;
     let mut held = lock(&ledger.held);
-    // Before the store's lock: the services take locks of their own.
     let observed = (ask.observed)();
     let mut store = shared.state.store();
     let (lifetime, last_minute) = store
@@ -102,7 +103,7 @@ pub(crate) fn reserve(
     store
         .local(|sql| {
             prune(sql, now)?;
-            row = insert(sql, ask.spend, ask.key, now)?;
+            row = insert(sql, ask.spend.kind(), ask.key, now)?;
             Ok(())
         })
         .map_err(|error| failed(&error))?;
@@ -123,12 +124,18 @@ pub(crate) fn settle(shared: &Shared, reservation: Reservation) {
     release(shared, spend, key);
 }
 
-/// The call that reserved `reservation` created nothing: its row goes.
+/// The call that reserved `reservation` created nothing: its row goes. The
+/// row is matched by its kind and key as well as its id, because a row id can
+/// be reused once the rows below it are pruned or reset, and a refund must
+/// never delete a reset marker or another call's spend that took the id.
 pub(crate) fn refund(shared: &Shared, reservation: Reservation) {
     let Reservation { spend, key, row } = reservation;
     let deleted = shared.state.store().local(|sql| {
-        sql.execute("DELETE FROM control_ledger WHERE id = ?1", params![row])
-            .map_err(StoreError::from)?;
+        sql.execute(
+            "DELETE FROM control_ledger WHERE id = ?1 AND kind = ?2 AND key = ?3",
+            params![row, spend.kind(), key],
+        )
+        .map_err(StoreError::from)?;
         Ok(())
     });
     if let Err(error) = deleted {
@@ -157,6 +164,37 @@ pub(crate) fn settle_with<T, E>(
     }
 }
 
+/// Starts `spend`'s lifetime budget for `key` over, while the per-minute cap
+/// still counts the rows of the last minute: a reset marker row is written,
+/// and the lifetime count ignores every row before the latest marker. Rows
+/// older than a minute go, as they no longer count for either.
+pub(crate) fn reset_lifetime(shared: &Shared, spend: Spend, key: &str) {
+    reset_lifetime_at(shared, spend, key, crate::control::dispatch::spend::now());
+}
+
+/// [`reset_lifetime`] at `now` (milliseconds since the epoch).
+fn reset_lifetime_at(shared: &Shared, spend: Spend, key: &str, now: i64) {
+    let marker = reset_kind(spend);
+    let cleared = shared.state.store().local(|sql| {
+        sql.execute(
+            "DELETE FROM control_ledger WHERE (kind = ?1 AND at <= ?3 AND key = ?2) \
+             OR (kind = ?4 AND key = ?2)",
+            params![spend.kind(), key, now - WINDOW_MS, marker],
+        )
+        .map_err(StoreError::from)?;
+        insert(sql, &marker, key, now)?;
+        Ok(())
+    });
+    if let Err(error) = cleared {
+        tracing::warn!(%error, "couldn't reset a control-layer lifetime budget");
+    }
+}
+
+/// The `kind` of the marker row [`reset_lifetime`] writes for `spend`.
+fn reset_kind(spend: Spend) -> String {
+    format!("{}_reset", spend.kind())
+}
+
 fn release(shared: &Shared, spend: Spend, key: String) {
     unhold(&mut lock(&shared.control.policy.ledger.held), spend, key);
 }
@@ -181,24 +219,27 @@ fn counts(
     key: &str,
     now: i64,
 ) -> Result<(u32, u32), StoreError> {
-    let (lifetime, last_minute): (i64, Option<i64>) = connection
+    let (lifetime, last_minute): (Option<i64>, Option<i64>) = connection
         .query_row(
-            "SELECT COUNT(*), SUM(at > ?3) FROM control_ledger WHERE kind = ?1 AND key = ?2",
-            params![spend.kind(), key, now - WINDOW_MS],
+            "SELECT SUM(id > (SELECT COALESCE(MAX(id), 0) FROM control_ledger \
+                              WHERE kind = ?4 AND key = ?2)), \
+                    SUM(at > ?3) \
+             FROM control_ledger WHERE kind = ?1 AND key = ?2",
+            params![spend.kind(), key, now - WINDOW_MS, reset_kind(spend)],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(StoreError::from)?
-        .unwrap_or((0, None));
-    let count = |value: i64| u32::try_from(value).unwrap_or(u32::MAX);
-    Ok((count(lifetime), count(last_minute.unwrap_or(0))))
+        .unwrap_or((None, None));
+    let count = |value: Option<i64>| u32::try_from(value.unwrap_or(0)).unwrap_or(u32::MAX);
+    Ok((count(lifetime), count(last_minute)))
 }
 
-/// Writes one row: its id.
-fn insert(sql: &Transaction<'_>, spend: Spend, key: &str, now: i64) -> Result<i64, StoreError> {
+/// Writes one row of `kind`: its id.
+fn insert(sql: &Transaction<'_>, kind: &str, key: &str, now: i64) -> Result<i64, StoreError> {
     sql.execute(
         "INSERT INTO control_ledger (kind, key, at) VALUES (?1, ?2, ?3)",
-        params![spend.kind(), key, now],
+        params![kind, key, now],
     )
     .map_err(StoreError::from)?;
     Ok(sql.last_insert_rowid())

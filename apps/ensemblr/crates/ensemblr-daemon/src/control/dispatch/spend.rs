@@ -145,7 +145,7 @@ fn key(shared: &Shared, tree: &Tree) -> String {
 }
 
 /// Now, in milliseconds since the epoch.
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {

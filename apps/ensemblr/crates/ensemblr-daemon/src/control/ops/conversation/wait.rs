@@ -16,9 +16,9 @@ use ensemblr_control::args::conversation::{
 };
 use ensemblr_control::fit::{self, BRIEF_REPORT_CHARS, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::{Origin, OriginKind, Reply};
-use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
+use ensemblr_core::{SessionId, SessionRecord};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{Response, SessionState};
 use serde_json::{Map, Value, json};
@@ -27,6 +27,7 @@ use tokio::time::{Instant, sleep_until};
 use super::read::{self, status_word, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
+use crate::control::bridge;
 use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
@@ -354,19 +355,47 @@ fn take_signal(shared: &Shared, target: SessionId) -> Option<Signal> {
         .remove(&target)
 }
 
+/// Whether `origin` is a Concierge Task and `record` a root Session, which a
+/// Task may resume and reopen in any Project its token links. A peer or a
+/// review a Session owns sits at depth 0 too but has a parent, so it is no
+/// root.
+fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
+    matches!(origin.kind, OriginKind::Concierge { .. })
+        && record.lineage.depth == 0
+        && record.lineage.parent.is_none()
+}
+
+/// How a sent follow-up reached its target, given the `running` turn's
+/// number: the `delivered` word and the turn whose report a wait is for.
+fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
+    match sent {
+        Response::Sent {
+            disposition: Disposition::Steer,
+        } => ("steered", running),
+        Response::Sent {
+            disposition: Disposition::Queue,
+        } => ("queued", running + 1),
+        _ => ("started", running),
+    }
+}
+
 /// `send_follow_up`: the message skips the target's queue: a turn that
 /// runs takes it as a Steer, else it starts one; a stopped sub-agent of
 /// the sender's resumes, and its closed tab opens again first
 /// (`reopened: true`). A Harness that can't take a Steer now queues it
 /// (`delivered: "queued"`). With `wait`, the report is of the turn that
-/// took it.
+/// took it. A follow-up from a Concierge Task to a root carries a claim the
+/// root's Session actor commits when it accepts the message: the Task
+/// becomes the reply target of the root's tree and its `message_concierge`
+/// budget starts over. Any other follow-up is a plain message.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
     scope::writes_in(origin, workspace)?;
     let ours = origin
         .session()
-        .is_some_and(|caller| scope::own_child(&record, caller));
+        .is_some_and(|caller| scope::own_child(&record, caller))
+        || is_concierge_root(origin, &record);
     if record.closed && !ours {
         return Err(not_found(format!(
             "`{target}`'s tab is closed, and only the agent that started it can open it again. \
@@ -391,19 +420,17 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
             tool(origin, "start_conversation")
         )));
     }
-    let running = shared.control.conversations.started(target);
-    let sent = sessions::send_agent(shared, target, Message::text(args.prompt), SendHow::Steer)
+    let claim = if is_concierge_root(origin, &record) {
+        bridge::claim(origin, ensemblr_policy::Spelling::of(record.harness))
+    } else {
+        None
+    };
+    let prompt = Message::text(args.prompt);
+    let sent = sessions::send_agent(shared, target, prompt, SendHow::Steer, claim)
         .await
         .map_err(|failure| failed(origin, &failure))?;
-    let (delivered, turn) = match sent {
-        Response::Sent {
-            disposition: Disposition::Steer,
-        } => ("steered", running),
-        Response::Sent {
-            disposition: Disposition::Queue,
-        } => ("queued", running + 1),
-        _ => ("started", running + 1),
-    };
+    let running = shared.control.conversations.started(target);
+    let (delivered, turn) = delivery(&sent, running);
     let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
     if record.closed {
         scope::put(&mut answer, "reopened", json!(true));

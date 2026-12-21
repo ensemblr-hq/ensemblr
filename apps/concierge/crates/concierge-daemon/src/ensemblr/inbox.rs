@@ -27,8 +27,8 @@ const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 
 /// What a message no Task can take is acknowledged with.
-const NO_TASK: &str = "No Concierge Task takes this message: the Task that started you isn't on \
-     this computer, and the user picked no Bridge Task. Put it in your last message instead.";
+const NO_TASK: &str = "No Concierge Task takes this message: no Task on this computer started \
+     or steers your Session, and the user picked no Bridge Task. Put it in your last message instead.";
 
 /// How much longer than its wait a poll gets to answer.
 const POLL_SLACK: Duration = Duration::from_secs(5);

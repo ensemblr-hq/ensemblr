@@ -218,6 +218,8 @@ async fn a_deferred_open_waiting_for_tab_order_refuses_a_discarded_child() {
             prompt: None,
             prompt_id: None,
             start: false,
+            started_by: None,
+            brief: None,
         },
     ));
     std::future::poll_fn(|cx| {

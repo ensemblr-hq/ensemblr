@@ -26,6 +26,7 @@ use super::approvals::Gate;
 use super::harness::HarnessSession;
 use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
+use crate::control::bridge::Claim;
 use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
 use crate::metrics::add;
@@ -63,6 +64,9 @@ pub(crate) enum Command {
         /// The id its client picked, for its `UserPrompt` (r12).
         prompt_id: Option<PromptId>,
         armed: Option<continue_at::Armed>,
+        /// A Concierge Task's follow-up to this root: committed when the
+        /// message is accepted, and never when it is refused.
+        claim: Option<Claim>,
         done: Reply<Disposition>,
     },
     /// Delivers a stored follow-up without removing it before admission.
@@ -207,6 +211,7 @@ pub(crate) fn spawn(
         stop_hold: StopHold::default(),
         after_stop: VecDeque::new(),
         drain_on_update: false,
+        delivering: None,
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
@@ -240,6 +245,9 @@ pub(super) struct Actor {
     after_stop: VecDeque<(PromptId, Option<ContinueBy>)>,
     /// A queued message is waiting for update admission to reopen.
     drain_on_update: bool,
+    /// The prompt id of the claimed message or queued row being delivered;
+    /// only it may brief and commit its Concierge claim.
+    delivering: Option<PromptId>,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.
@@ -369,9 +377,10 @@ impl Actor {
                 how,
                 prompt_id,
                 armed,
+                claim,
                 done,
             } => {
-                self.send_command(message, how, prompt_id, armed, done)
+                self.send_command(message, (how, prompt_id), (armed, claim), done)
                     .await;
             }
             Command::SendQueued { prompt_id, done } => {
@@ -468,13 +477,14 @@ impl Actor {
     }
 
     /// Handles a prompt command and replies to its sender, deferring a goal
-    /// clear with its prompt id while a turn is active.
+    /// clear with its prompt id while a turn is active. A `claim` is
+    /// committed when the message reaches the Harness, whether or not its
+    /// sender still waits.
     async fn send_command(
         &mut self,
         message: Message,
-        how: SendHow,
-        prompt_id: Option<PromptId>,
-        armed: Option<continue_at::Armed>,
+        (how, prompt_id): (SendHow, Option<PromptId>),
+        (armed, claim): (Option<continue_at::Armed>, Option<Claim>),
         done: Reply<Disposition>,
     ) {
         if self.gate.closing {
@@ -497,8 +507,40 @@ impl Actor {
             self.defer_clear(activity::ClearReply::Prompt(prompt_id, done, admitted))
                 .await;
         } else {
-            let _gone = done.send(self.message(message, how, prompt_id, None).await);
+            let result = self.claimed_message(message, how, prompt_id, claim).await;
+            let _gone = done.send(result);
         }
+    }
+
+    /// Sends `message` as [`Actor::message`] does, holding a Concierge
+    /// Task's `claim`, when there is one, under the message's prompt id
+    /// until it reaches the Harness: at once, or when the queue delivers its
+    /// row. A refused one changes nothing.
+    async fn claimed_message(
+        &mut self,
+        message: Message,
+        how: SendHow,
+        prompt_id: Option<PromptId>,
+        claim: Option<Claim>,
+    ) -> Result<Disposition, Failure> {
+        let Some(claim) = claim else {
+            self.delivering = None;
+            return self.message(message, how, prompt_id, None).await;
+        };
+        let prompt_id = prompt_id.unwrap_or_else(|| PromptId::from_uuid(uuid::Uuid::now_v7()));
+        let shared = Arc::clone(&self.out.shared);
+        let session = self.out.id;
+        shared
+            .control
+            .bridge
+            .started
+            .hold(session, prompt_id, claim);
+        self.delivering = Some(prompt_id);
+        let accepted = self.message(message, how, Some(prompt_id), None).await;
+        if accepted.is_err() {
+            shared.control.bridge.started.release(session, prompt_id);
+        }
+        accepted
     }
 }
 

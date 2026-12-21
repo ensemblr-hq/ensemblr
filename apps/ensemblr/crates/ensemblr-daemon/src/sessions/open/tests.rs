@@ -34,7 +34,7 @@ async fn send_holds_the_start_lock_until_its_command_is_enqueued() {
         shared,
         session,
         Message::text("go"),
-        Delivery::Prompt(SendHow::Auto, None),
+        Delivery::Prompt(SendHow::Auto, None, None),
         None,
     ));
     let mut restart = pin!(shared.sessions.reopening(session));

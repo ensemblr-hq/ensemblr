@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use concierge_client::{ConnectorsReport, EnsemblrBridge, EnsemblrProjectInfo, EnsemblrState};
 use concierge_core::{Share, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
+use serde_json::json;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -16,9 +17,11 @@ use super::Composer;
 use super::bridge::BridgeButton;
 use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::composer::SEARCH_DELAY;
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
+use crate::state::ensemblr_links::Listing;
+use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::shortcuts;
 use crate::state::task::TaskModel;
 use crate::ui::main_window::key_binding;
@@ -296,4 +299,44 @@ fn a_share_for_an_open_composer_goes_after_what_it_holds(cx: &mut TestAppContext
     cx.run_until_parked();
 
     assert_eq!(text(&composer, cx), "Look at this:\n\nshared words");
+}
+
+#[gpui::test]
+fn opening_the_bridge_menu_reads_ensemblrs_projects_again(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, runtime) = app(cx);
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": {
+            "connectors": [],
+            "named": [],
+            "ensemblr": {"state": {"kind": "running"}},
+        }}}),
+        Some("list_ensemblr_projects") => {
+            json!({"ok": {"type": "ensemblr_projects", "projects": []}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let mut app_cx = cx.clone();
+    let cx = cx.add_empty_window();
+    let composer = composer(&app, cx);
+    let bridge = composer.read_with(cx, |composer, _| composer.bridge().clone());
+    let links = bridge.read_with(cx, |bridge, _| bridge.links().clone());
+    wait_until(&mut app_cx, |app_cx| {
+        links.read_with(app_cx, |links, _| *links.listing() == Listing::Read)
+    });
+
+    bridge.update_in(cx, |bridge, window, cx| bridge.set_open(true, window, cx));
+
+    wait_until(&mut app_cx, |_| {
+        fake.requests("list_ensemblr_projects").len() == 2
+    });
 }

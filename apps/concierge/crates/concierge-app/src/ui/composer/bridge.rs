@@ -95,18 +95,23 @@ impl BridgeButton {
     }
 
     /// Opens the menu, its search ready for typing, or closes it and
-    /// forgets the search.
+    /// forgets the search. Opening reads Ensemblr's Projects again, so one
+    /// added since the last read is there to pick.
+    ///
+    /// The field changes after the popover's event, which is still running
+    /// here. A search that isn't drawn isn't focused: it would take the
+    /// keyboard, and with it the popover's Escape.
     pub(crate) fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.open == open {
             return;
         }
         self.open = open;
+        if open {
+            self.links.update(cx, EnsemblrLinksModel::refresh_listed);
+        }
         let field = self.field.clone();
-        // The popover is mid-event; the field changes once it's done.
         window.defer(cx, move |window, cx| {
             field.update(cx, |field, cx| {
-                // A search that isn't drawn would take the keyboard, and
-                // with it the popover's Escape.
                 if !open {
                     field.clear(window, cx);
                 } else if field.has_search(cx) {
