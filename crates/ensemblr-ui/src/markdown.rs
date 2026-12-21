@@ -24,7 +24,7 @@ mod table;
 mod target;
 mod verbatim;
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use gpui::{Refineable as _, StyleRefinement, Styled as _};
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
@@ -233,16 +233,18 @@ impl TextViewPlugin for BodyAnswer {
 /// [`Answer`] for text that sits under a title of its own, such as a
 /// Linear issue's description: its headings stay below that title. Its
 /// links open through [`open_address`]; an app's own `on_link_click` after
-/// the plugin replaces it.
+/// the plugin replaces it. The resolver it holds says what its pictures show
+/// as; without one each is a placeholder.
 #[derive(Debug)]
-pub struct Titled;
+pub struct Titled(pub Option<Arc<dyn Resolver>>);
 
 impl TextViewPlugin for Titled {
+    /// Returns `view` in the titled style, its pictures through the resolver.
     fn setup(self, view: TextView) -> TextView {
         view.style(titled_style())
             .inline_code_style(inline_code())
             .code_block_actions(verbatim::header)
-            .markdown_extensions(rich::defaults())
+            .markdown_extensions(Answers::answer(Shown::DEFAULT).media(self.0).extensions())
             .on_link_click(open_address)
     }
 }

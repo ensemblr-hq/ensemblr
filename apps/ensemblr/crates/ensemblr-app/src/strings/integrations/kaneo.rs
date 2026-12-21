@@ -97,22 +97,13 @@ pub(crate) fn copy_name(account: &str) -> String {
     )
 }
 
-/// Formats optional session `expires_at` as a localized expiry line.
+/// Formats optional session `expires_at`, in milliseconds since the Unix
+/// epoch, as an expiry line with its local day as the system writes dates.
 pub(crate) fn expiry(expires_at: Option<i64>) -> Option<String> {
     expires_at.map(|expiry| {
         let expiry = chrono::DateTime::from_timestamp_millis(expiry).map_or_else(
             || expiry.to_string(),
-            |date| {
-                use chrono::Datelike as _;
-                tr_with(
-                    "integrations-kaneo-date",
-                    &[
-                        ("year", date.year().to_string().into()),
-                        ("month", date.month().to_string().into()),
-                        ("day", date.day().to_string().into()),
-                    ],
-                )
-            },
+            |at| ensemblr_ui::clock::date(at.with_timezone(&chrono::Local).date_naive()),
         );
         tr_with("integrations-kaneo-expires", &[("expiry", expiry.into())])
     })
@@ -264,12 +255,18 @@ mod tests {
         );
         assert_eq!(line, "Signed in as Ada · Connected · Refused · Expires");
     }
-    /// Verifies expiry renders a date without an RFC3339 timestamp.
+    /// Verifies expiry names its local day in the system's date format.
     #[test]
-    fn expiry_shows_only_a_date() {
-        let line = expiry(Some(0)).unwrap();
-        assert!(line.contains("1970"));
-        assert!(!line.contains("T00:"));
+    fn expiry_shows_its_day_as_the_system_writes_dates() {
+        let noon = chrono::NaiveDate::from_ymd_opt(2027, 1, 20)
+            .and_then(|day| day.and_hms_opt(12, 0, 0))
+            .unwrap();
+        let expires_at = noon
+            .and_local_timezone(chrono::Local)
+            .unwrap()
+            .timestamp_millis();
+        let day = ensemblr_ui::clock::date(noon.date());
+        assert!(expiry(Some(expires_at)).unwrap().contains(&day));
         assert_eq!(expiry(None), None);
     }
     /// Verifies address invalid has its own words; takes no inputs and returns nothing.

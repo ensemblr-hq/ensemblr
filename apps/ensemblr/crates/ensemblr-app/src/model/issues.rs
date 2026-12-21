@@ -44,19 +44,40 @@ pub(crate) enum AssigneeFilter {
     Unassigned,
 }
 
-/// A state the filter picks: Linear's own name for it, or, for a row that
-/// carries no name (a GitHub issue, one cached before names were kept), its
-/// workflow type, which is drawn in the language on screen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A state the filter picks: its tracker's own name for it, or, for a row
+/// that carries no name (a GitHub issue, one cached before names were kept),
+/// its workflow type, which is drawn in the language on screen.
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum StateKey {
-    /// Linear's name for the state, as its workflow has it.
+    /// The tracker's name for the state, as its workflow has it.
     Named(String),
     /// The workflow type.
     Kind {
         /// Where the issue stands.
         kind: IssueState,
     },
+}
+
+impl PartialEq for StateKey {
+    /// Returns whether `self` and `other` are one choice of the filter. Two
+    /// trackers spell one state their own way, so names compare by their
+    /// [`letters`]: Kaneo's "To Do" is Linear's "Todo".
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Named(name), Self::Named(other)) => letters(name).eq(letters(other)),
+            (Self::Kind { kind }, Self::Kind { kind: other }) => kind == other,
+            _ => false,
+        }
+    }
+}
+
+/// Returns what of a state's `name` tells it from another: its characters
+/// in lower case, without the spaces, hyphens and underscores between words.
+fn letters(name: &str) -> impl Iterator<Item = char> {
+    name.chars()
+        .filter(|letter| !letter.is_whitespace() && !matches!(letter, '-' | '_'))
+        .flat_map(char::to_lowercase)
 }
 
 impl StateKey {
@@ -74,14 +95,14 @@ impl StateKey {
         *self == Self::of(issue)
     }
 
-    /// The key a saved label stands for once the rows are known: a label no
-    /// row's own state carries but an unnamed row's English type name does
-    /// was saved for that type.
+    /// Returns the key a saved label stands for once the rows, `issues`, are
+    /// known: a label no row's own state carries but an unnamed row's English
+    /// type name does was saved for that type.
     fn migrated(self, issues: &[TrackerIssue]) -> Self {
         let Self::Named(name) = &self else {
             return self;
         };
-        let named = issues.iter().any(|issue| issue.state_name == *name);
+        let named = issues.iter().any(|issue| self.matches(issue));
         let legacy = issues.iter().find(|issue| {
             issue.state_name.is_empty() && words::state_in_english(issue.state) == Some(name)
         });
@@ -219,8 +240,9 @@ pub(crate) struct IssuesModel {
     pub(crate) narrowed: Vec<AccountFailure>,
     /// The issue open in the detail pane.
     pub(crate) detail: Option<IssueDetail>,
-    /// Signature-free Linear upload URL to the daemon's private cache.
-    pub(crate) assets: BTreeMap<String, PathBuf>,
+    /// The open issue's pictures by the address its Markdown gives: the file
+    /// in the daemon's private cache, or why there is none.
+    pub(crate) assets: BTreeMap<String, Result<PathBuf, String>>,
     /// Editor choices by account.
     pub(crate) metadata: BTreeMap<IssueAccountId, IssueMetadata>,
     /// Accounts whose metadata was asked for, answered or not: it is asked

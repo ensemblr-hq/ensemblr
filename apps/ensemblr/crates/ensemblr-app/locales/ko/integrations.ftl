@@ -2,10 +2,8 @@
 
 # What a phase 14 command is called in every menu. Case: show-linear.
 integrations-label-show-linear = 이슈로 이동
-# What a phase 14 command is called in every menu. Case: connect-linear.
-integrations-label-connect-linear = Linear 연결…
-# What a phase 14 command is called in every menu. Case: add-infisical-account.
-integrations-label-add-infisical-account = Infisical 머신 ID 추가…
+# What a phase 14 command is called in every menu: it opens Settings' Integrations pane. Case: manage.
+integrations-label-manage = 연동…
 # What a phase 14 command is called in every menu. Case: show-repo-secrets.
 integrations-label-show-repo-secrets = 저장소 시크릿…
 # What a phase 14 command is called in every menu. Case: refresh-issues.
@@ -22,8 +20,6 @@ integrations-label-find-issues = 이슈 찾기
 integrations-label-create-workspace-from-issue = 이슈에서 워크스페이스 생성…
 # What a phase 14 command is called in every menu. Case: dismiss-issue.
 integrations-label-dismiss-issue = 이슈 숨기기
-# Why a phase 14 command can't run, as a menu's tooltip says it. Case: client-id-missing.
-integrations-reason-client-id-missing = 이 빌드에는 로그인에 사용할 Linear 앱이 없어요. config.json에서 app.linear.clientId를 설정해 주세요.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-linked-issue.
 integrations-reason-no-linked-issue = 이 워크스페이스는 이슈에서 생성되지 않았어요.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.

@@ -15,7 +15,9 @@ impl IssuesModel {
 
     /// The state filter's choices: every state, then each state the rows
     /// are in by its name, in workflow order, and the chosen one though
-    /// no row is in it now.
+    /// no row is in it now. A state its trackers spell differently is one
+    /// choice, under the spelling that sorts first, so it doesn't change
+    /// with the order of the rows.
     pub(crate) fn state_options(&self) -> Vec<(Option<StateKey>, String)> {
         let mut ranked: Vec<(StateKey, u8)> = Vec::new();
         for (key, rank) in self
@@ -25,7 +27,12 @@ impl IssuesModel {
             .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
         {
             match ranked.iter_mut().find(|(held, _)| *held == key) {
-                Some(held) => held.1 = held.1.min(rank),
+                Some((held, first)) => {
+                    *first = rank.min(*first);
+                    if key.label() < held.label() {
+                        *held = key;
+                    }
+                }
                 None => ranked.push((key, rank)),
             }
         }

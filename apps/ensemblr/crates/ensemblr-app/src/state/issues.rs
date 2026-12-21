@@ -496,9 +496,10 @@ impl AppState {
         self.open_linear_issue(account, identifier, cx);
     }
 
-    /// Reads the images `detail` shows. `fresh` forgets the ones held first;
-    /// otherwise only those not held are read, so a quiet refresh leaves
-    /// the pictures on screen.
+    /// Reads the pictures `detail` shows, for the detail request `request`,
+    /// through `cx`. `fresh` forgets the ones held first; otherwise only
+    /// those not held are read, so a quiet refresh leaves the pictures on
+    /// screen.
     fn load_issue_assets(
         &mut self,
         detail: &IssueDetail,
@@ -531,12 +532,11 @@ impl AppState {
                     if app.issues.detail_request != request {
                         return;
                     }
-                    match answer {
-                        Ok(path) => {
-                            app.issues.assets.insert(url, path);
-                        }
-                        Err(error) => tracing::warn!(%error, "a Linear image could not be read"),
-                    }
+                    let read = answer.map_err(|error| {
+                        tracing::warn!(%error, "an issue's picture could not be read");
+                        failures::of(&error)
+                    });
+                    app.issues.assets.insert(url, read);
                     cx.notify();
                 });
             })

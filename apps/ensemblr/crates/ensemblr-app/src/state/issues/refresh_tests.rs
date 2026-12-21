@@ -339,8 +339,8 @@ fn the_show_command_opens_the_issues_view_and_the_refresh_asks_on_entry(cx: &mut
 
     let window = cx.add_empty_window();
     let app = harness.app.clone();
-    window.update(|window, cx| {
-        crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, window, cx);
+    window.update(|_, cx| {
+        crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, cx);
     });
 
     harness
@@ -446,7 +446,7 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     harness.app.update(cx, |app, cx| {
         app.issues.assets.insert(
             "https://uploads.linear.app/a.png".to_owned(),
-            "/a.png".into(),
+            Ok("/a.png".into()),
         );
         app.issues.edit_request = 4;
         app.refresh_open_issue(cx);
@@ -1155,7 +1155,7 @@ fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
     harness.app.read_with(cx, |app, _| {
         assert_eq!(
             app.issues.assets["https://kaneo.example/api/asset/image"],
-            std::path::PathBuf::from("/cached-kaneo.png")
+            Ok(std::path::PathBuf::from("/cached-kaneo.png"))
         );
     });
 }

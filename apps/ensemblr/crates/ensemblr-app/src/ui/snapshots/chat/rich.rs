@@ -115,7 +115,7 @@ impl Resolver for Pictures {
 
 /// The picture's file, made once: two panels in soft tones, the same bytes
 /// every run.
-fn picture_file() -> PathBuf {
+pub(crate) fn picture_file() -> PathBuf {
     static FILE: OnceLock<PathBuf> = OnceLock::new();
     FILE.get_or_init(|| {
         let (width, height) = (1200, 640);

@@ -208,8 +208,6 @@ integrations-linear-script-working = 正在寫入…
 integrations-linear-script-replace-title = 取代 Linear 的 Custom script？
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear 的 Custom script 執行的是 { $path }。Ensemblr 會先把 Linear 的檔案複製為 coding-tools.json.bak，再只取代 Work on issue 指令，檔案裡的其他內容保持不變。
-# The toast after the command wrote the entry.
-integrations-linear-script-done = 指令碼已安裝。請在 Linear 設定中啟用 Custom script。
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 已連線的 Linear 組織中沒有 { $identifier }。
 # A toast: the issue is in more than one connected organization.

@@ -207,8 +207,6 @@ integrations-linear-script-working = Writing…
 integrations-linear-script-replace-title = Replace Linear's custom script?
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear's Custom script runs { $path }. Ensemblr copies Linear's file to coding-tools.json.bak first, then replaces only the Work on issue command; everything else in the file stays.
-# The toast after the command wrote the entry.
-integrations-linear-script-done = Script installed. Enable Custom script in Linear’s settings.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = No connected Linear organization has { $identifier }.
 # A toast: the issue is in more than one connected organization.

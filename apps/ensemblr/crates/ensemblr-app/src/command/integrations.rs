@@ -1,6 +1,5 @@
 //! Phase 14's commands (Builder C's after step 0): the Issues view,
-//! connecting Linear, adding a Machine Identity, a repository's Secrets,
-//! refreshing the Backlog, the linked issue, and the commands on the
+//! Settings' Integrations pane, a repository's Secrets, refreshing the Backlog, the linked issue, and the commands on the
 //! Board's selected Tracker issue. Phase 7's table gets them through one
 //! [`CommandId::Integrations`]; each is in a menu, so the macOS menu bar
 //! and the palette stay complete. Each runs `ui::integrations::run`,
@@ -19,10 +18,8 @@ actions!(
         ShowLinear,
         /// Puts the keyboard in the Issues view's search box.
         FindIssues,
-        /// Connects a Linear account.
-        ConnectLinear,
-        /// Adds an Infisical Machine Identity.
-        AddInfisicalAccount,
+        /// Opens Settings on its Integrations pane.
+        ManageIntegrations,
         /// Shows the selected Workspace's repository's Secrets.
         ShowRepoSecrets,
         /// Refreshes the Backlog's Tracker issues from every source.
@@ -49,8 +46,7 @@ pub(crate) const ISSUES_CONTEXT: &str = "Issues";
 pub(crate) enum IntegrationsCommand {
     ShowLinear,
     FindIssues,
-    ConnectLinear,
-    AddInfisicalAccount,
+    Manage,
     ShowRepoSecrets,
     RefreshIssues,
     OpenLinkedIssue,
@@ -63,12 +59,11 @@ pub(crate) enum IntegrationsCommand {
 impl IntegrationsCommand {
     /// Every one, in the table's order: what the tests hold the table to.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::ShowLinear,
         Self::FindIssues,
         Self::RefreshIssues,
-        Self::ConnectLinear,
-        Self::AddInfisicalAccount,
+        Self::Manage,
         Self::NewWorkspaceFromIssue,
         Self::OpenIssue,
         Self::CreateWorkspaceFromIssue,
@@ -81,8 +76,6 @@ impl IntegrationsCommand {
 /// Why a phase 14 command can't run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum IntegrationsReason {
-    /// No Linear OAuth client id is set.
-    ClientIdMissing,
     /// The selected Workspace wasn't created from an issue.
     NoLinkedIssue,
     /// No Tracker issue is selected on the Board.
@@ -99,8 +92,8 @@ const fn command(id: IntegrationsCommand, places: &'static [(MenuPlace, u8)]) ->
     }
 }
 
-/// Phase 14's table: the views in View's group 12, the accounts in the
-/// app menu's group 2 beside the Account's, the issues' in File's group 1,
+/// Phase 14's table: the views in View's group 12, the accounts' pane in
+/// the app menu's group 2 beside the Environments', the issues' in File's group 1,
 /// and the Workspace's own in its menu's group 2.
 pub(crate) const COMMANDS: &[Command] = &[
     Command {
@@ -116,11 +109,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         scope: Scope::Window,
     },
     command(IntegrationsCommand::RefreshIssues, &[(MenuPlace::View, 12)]),
-    command(IntegrationsCommand::ConnectLinear, &[(MenuPlace::App, 2)]),
-    command(
-        IntegrationsCommand::AddInfisicalAccount,
-        &[(MenuPlace::App, 2)],
-    ),
+    command(IntegrationsCommand::Manage, &[(MenuPlace::App, 2)]),
     Command {
         id: CommandId::Integrations(IntegrationsCommand::NewWorkspaceFromIssue),
         places: &[(MenuPlace::File, 1)],
@@ -143,8 +132,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
 ];
 
-/// Whether `id` can run in `ctx`: with the window open and the daemon
-/// connected; Connect with a client id; the Workspace's on a selected
+/// Whether `id` can run in `ctx`: with the window open and, but for the
+/// Integrations pane, the daemon connected; the Workspace's on a selected
 /// Workspace, its linked issue's when it has one; the issue's on a
 /// selected Tracker issue.
 pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
@@ -160,10 +149,8 @@ pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
     let why = |reason| Disabled(DisabledReason::Integrations(reason));
     let facts = &ctx.integrations;
     match (id, open) {
+        (C::Manage, _) if ctx.window_open => Live,
         (_, Disabled(why)) => Disabled(why),
-        (C::ConnectLinear, _) if !facts.linear_client_id => {
-            why(IntegrationsReason::ClientIdMissing)
-        }
         (C::ShowRepoSecrets | C::OpenLinkedIssue, _) if ctx.selected.is_none() => {
             Disabled(DisabledReason::NothingSelected)
         }
@@ -182,8 +169,7 @@ pub(crate) fn action(id: IntegrationsCommand) -> Box<dyn Action> {
     match id {
         IntegrationsCommand::ShowLinear => Box::new(ShowLinear),
         IntegrationsCommand::FindIssues => Box::new(FindIssues),
-        IntegrationsCommand::ConnectLinear => Box::new(ConnectLinear),
-        IntegrationsCommand::AddInfisicalAccount => Box::new(AddInfisicalAccount),
+        IntegrationsCommand::Manage => Box::new(ManageIntegrations),
         IntegrationsCommand::ShowRepoSecrets => Box::new(ShowRepoSecrets),
         IntegrationsCommand::RefreshIssues => Box::new(RefreshIssues),
         IntegrationsCommand::OpenLinkedIssue => Box::new(OpenLinkedIssue),
@@ -230,7 +216,6 @@ mod tests {
         let selected = &contexts[3].1;
         let all_facts = Ctx {
             integrations: IntegrationsCtx {
-                linear_client_id: true,
                 linked_issue: true,
                 issue_selected: true,
             },
@@ -242,8 +227,13 @@ mod tests {
                 assert!(!reason(why).trim().is_empty(), "{id:?}");
             }
         }
-        assert!(!availability(IntegrationsCommand::ConnectLinear, selected).is_live());
         assert!(!availability(IntegrationsCommand::DismissIssue, selected).is_live());
         assert!(availability(IntegrationsCommand::ShowLinear, selected).is_live());
+        let offline = Ctx {
+            connected: false,
+            ..selected.clone()
+        };
+        assert!(availability(IntegrationsCommand::Manage, &offline).is_live());
+        assert!(!availability(IntegrationsCommand::ShowLinear, &offline).is_live());
     }
 }

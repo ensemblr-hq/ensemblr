@@ -20,7 +20,6 @@ use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
-use crate::state::linear_script::Asker;
 
 /// A window holding only the row.
 struct Harness {
@@ -339,51 +338,4 @@ fn a_file_that_changed_under_the_row_is_read_again_and_asked_about(cx: &mut Test
     cx.simulate_keystrokes("enter");
     settle(cx, |_| written(&fake) == 2);
     assert_eq!(replacing(&fake), 1, "only the accepted question does");
-}
-
-#[gpui::test]
-fn the_command_asks_the_same_question_and_sends_replace_only_when_accepted(
-    cx: &mut TestAppContext,
-) {
-    let (app, fake, _runtime, cx) = connected_row(
-        LinearScriptKind::Missing,
-        answer("ensemblr"),
-        Some(other_command_refusal()),
-        cx,
-    );
-    let window = cx.update(|window, _| window.window_handle());
-    app.update(cx, |app, cx| {
-        app.set_up_linear_script(Asker::Command(window), false, cx);
-    });
-    settle(cx, |_| written(&fake) == 1);
-    cx.run_until_parked();
-    assert_eq!(
-        replacing(&fake),
-        0,
-        "the command's own write never allows it"
-    );
-    assert_eq!(written(&fake), 1, "and nothing more is written unasked");
-    settle(cx, asking);
-    cx.simulate_keystrokes("enter");
-    settle(cx, |_| written(&fake) == 2);
-    assert_eq!(replacing(&fake), 1);
-}
-
-#[gpui::test]
-fn the_command_declined_leaves_the_file_alone(cx: &mut TestAppContext) {
-    let (app, fake, _runtime, cx) = connected_row(
-        LinearScriptKind::Missing,
-        answer("ensemblr"),
-        Some(other_command_refusal()),
-        cx,
-    );
-    let window = cx.update(|window, _| window.window_handle());
-    app.update(cx, |app, cx| {
-        app.set_up_linear_script(Asker::Command(window), false, cx);
-    });
-    settle(cx, |_| written(&fake) == 1);
-    settle(cx, asking);
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-    assert_eq!(written(&fake), 1);
 }

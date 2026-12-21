@@ -49,5 +49,3 @@ integrations-kaneo-account-name-both = { $name } · { $authority } · { $person 
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
 integrations-kaneo-copy-needs-target = Добавьте другое окружение, чтобы скопировать эту учётную запись.
-
-integrations-kaneo-date = { $day }/{ $month }/{ $year }

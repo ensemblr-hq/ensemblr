@@ -404,6 +404,35 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
 }
 
 #[test]
+fn one_state_two_trackers_spell_differently_is_one_filter() {
+    let linear = named("ENG-1", IssueState::Unstarted, "Todo");
+    let kaneo = named("APP-1", IssueState::Unstarted, "To Do");
+    let review = named("ENG-2", IssueState::Started, "In Review");
+    for rows in [
+        vec![linear.clone(), kaneo.clone(), review.clone()],
+        vec![review, kaneo, linear],
+    ] {
+        let mut model = IssuesModel::default();
+        model.set_list(rows, Vec::new());
+        let names: Vec<_> = model
+            .state_options()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names, ["All states", "In Review", "To Do"]);
+
+        model.state = Some(StateKey::Named("Todo".to_owned()));
+        let mut shown: Vec<_> = model
+            .shown()
+            .iter()
+            .map(|issue| issue.identifier.clone())
+            .collect();
+        shown.sort_unstable();
+        assert_eq!(shown, ["APP-1", "ENG-1"]);
+    }
+}
+
+#[test]
 fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
     let mut model = IssuesModel::default();
     let mut unnamed = named("ENG-1", IssueState::Backlog, "");

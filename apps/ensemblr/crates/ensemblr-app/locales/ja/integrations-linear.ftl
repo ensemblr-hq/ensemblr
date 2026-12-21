@@ -208,8 +208,6 @@ integrations-linear-script-working = 書き込み中…
 integrations-linear-script-replace-title = Linear の Custom script を置き換えますか？
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear の Custom script は { $path } を実行します。Ensemblr は先に Linear のファイルを coding-tools.json.bak にコピーし、Work on issue のコマンドだけを置き換えます。ファイルのほかの内容はそのままです。
-# The toast after the command wrote the entry.
-integrations-linear-script-done = スクリプトをインストールしました。Linear の設定で Custom script を有効にしてください。
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 接続済みの Linear 組織に { $identifier } はありません。
 # A toast: the issue is in more than one connected organization.

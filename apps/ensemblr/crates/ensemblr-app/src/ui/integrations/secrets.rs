@@ -1,4 +1,5 @@
-//! The keyring, Infisical Machine Identities and their commands.
+//! The keyring, Infisical Machine Identities and the way to a repository's
+//! Secrets.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -19,7 +20,6 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use crate::command::integrations::IntegrationsCommand;
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
@@ -68,25 +68,15 @@ fn panel(app: &Entity<AppState>, cx: &mut App) -> Entity<AccountsPanel> {
     panel
 }
 
-/// Adds a Machine Identity or shows the selected repository's Secrets pane.
-pub(crate) fn run(
-    id: IntegrationsCommand,
-    app: &Entity<AppState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    match id {
-        IntegrationsCommand::AddInfisicalAccount => add_identity(app, window, cx),
-        IntegrationsCommand::ShowRepoSecrets => {
-            let project = app
-                .read(cx)
-                .selected()
-                .and_then(|workspace| app.read(cx).store().workspace(workspace))
-                .map(|workspace| workspace.project);
-            show_repo_secrets(app, project, cx);
-        }
-        _ => tracing::warn!(?id, "an integration command reached the wrong view owner"),
-    }
+/// Shows the Secrets pane of the repository of `app`'s selected Workspace,
+/// through `cx`.
+pub(crate) fn show_selected_repo_secrets(app: &Entity<AppState>, cx: &mut App) {
+    let project = app
+        .read(cx)
+        .selected()
+        .and_then(|workspace| app.read(cx).store().workspace(workspace))
+        .map(|workspace| workspace.project);
+    show_repo_secrets(app, project, cx);
 }
 
 /// Shows the Secrets pane for `project`. Workspace row and card menus
@@ -270,17 +260,13 @@ impl AccountsPanel {
             .failure
             .as_ref()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
+        let accounts = self.state.clone();
         let add = Button::new("infisical-add-from-settings")
             .probe("infisical-add-from-settings")
             .outline()
             .dense()
             .label(words::ADD_IDENTITY)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(
-                    Box::new(crate::command::integrations::AddInfisicalAccount),
-                    cx,
-                );
-            });
+            .on_click(move |_, window, cx| add_identity(accounts.clone(), window, cx));
         // Inside the card, as Linear's Connect is: on the empty line while
         // there is none, else the list's last row.
         let empty = state.accounts.is_empty();
@@ -546,8 +532,9 @@ impl Render for AddIdentity {
     }
 }
 
-fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    let accounts = panel(app, cx).read(cx).state.clone();
+/// Opens the dialog that adds a Machine Identity to `accounts` in `window`,
+/// through `cx`. Enter adds, as the Add button does; a refusal keeps it open.
+fn add_identity(accounts: Entity<SecretsAccounts>, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
     ensemblr_ui::dialog::open(
         ensemblr_ui::dialog::Kind::Form,
@@ -559,7 +546,6 @@ fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
             (
                 words::ADD_IDENTITY.into(),
                 dialog
-                    // Enter adds, as the Add button does; a refusal keeps it open.
                     .on_ok(move |_, window, cx| {
                         adding.update(cx, |form, cx| form.add(window, cx));
                         false

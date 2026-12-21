@@ -11,6 +11,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, AppContext as _, Entity, Global};
 
+mod dates;
+
+pub use dates::date;
+
 /// How often the views that read the time are drawn again.
 pub const TICK: Duration = Duration::from_secs(10);
 

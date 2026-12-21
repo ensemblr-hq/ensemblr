@@ -8,36 +8,16 @@ use gpui::{AnyWindowHandle, Context, EventEmitter};
 
 use super::app::AppState;
 use crate::strings::failures;
-use crate::strings::integrations::linear_script as words;
-
-/// Who asks for a write, and so where its answer shows.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Asker {
-    /// The Settings row, in this window: it shows how the write went itself.
-    Row(AnyWindowHandle),
-    /// A command, in this window: how the write went is said in a toast, as
-    /// the command may run with no row to show it.
-    Command(AnyWindowHandle),
-}
-
-impl Asker {
-    /// The window the answer, or the question before it, shows in.
-    pub(crate) const fn window(self) -> AnyWindowHandle {
-        match self {
-            Self::Row(window) | Self::Command(window) => window,
-        }
-    }
-}
 
 /// The question the state raises when the daemon refuses to replace another
-/// program's command: the views subscribe, and the one in `asker`'s window
+/// program's command: the views subscribe, and the one in `window`
 /// asks the user, then calls `set_up_linear_script` with `replace` on yes.
 #[derive(Debug, Clone)]
 pub(crate) struct ReplaceQuestion {
     /// The other program's command path, which the question names.
     pub(crate) path: PathBuf,
-    /// Who asked for the write, and so whose window the question opens in.
-    pub(crate) asker: Asker,
+    /// The window whose row asked for the write, where the question opens.
+    pub(crate) window: AnyWindowHandle,
 }
 
 impl EventEmitter<ReplaceQuestion> for AppState {}
@@ -47,9 +27,12 @@ impl EventEmitter<ReplaceQuestion> for AppState {}
 enum Ask {
     /// Reads the file.
     Read,
-    /// Writes Ensemblr's entry for `asker`; `replace` allows overwriting
-    /// another program's command.
-    Write { asker: Asker, replace: bool },
+    /// Writes Ensemblr's entry for the row in `window`; `replace` allows
+    /// overwriting another program's command.
+    Write {
+        window: AnyWindowHandle,
+        replace: bool,
+    },
 }
 
 impl AppState {
@@ -60,18 +43,18 @@ impl AppState {
 
     /// Writes Ensemblr's entry in Linear's custom script file.
     ///
-    /// `asker` says where the answer shows. `replace` is whether the user
+    /// `window` is where the row that asks shows. `replace` is whether the user
     /// accepted replacing another program's command: every other caller
     /// passes `false`, and the daemon then refuses with
     /// `LinearScriptOtherCommand`, which re-reads the row and asks the user
-    /// in `asker`'s window before a second write with `replace`.
+    /// in `window` before a second write with `replace`.
     pub(crate) fn set_up_linear_script(
         &mut self,
-        asker: Asker,
+        window: AnyWindowHandle,
         replace: bool,
         cx: &mut Context<'_, Self>,
     ) {
-        self.ask_linear_script(Ask::Write { asker, replace }, cx);
+        self.ask_linear_script(Ask::Write { window, replace }, cx);
     }
 
     /// Sends `ask` to this computer's daemon and folds the answer into the
@@ -104,7 +87,7 @@ impl AppState {
     }
 
     /// Folds `answer` to request number `request`, asked as `ask`, into the
-    /// row, and says how it went where `ask` wants it said.
+    /// row, which says how it went.
     ///
     /// Another program's command refusing a write that didn't allow it is no
     /// failure: the row is read again and the user is asked.
@@ -117,7 +100,7 @@ impl AppState {
     ) {
         if let (
             Ask::Write {
-                asker,
+                window,
                 replace: false,
             },
             Some(path),
@@ -125,22 +108,11 @@ impl AppState {
         {
             self.linear.script.cancel(request);
             self.ask_linear_script(Ask::Read, cx);
-            cx.emit(ReplaceQuestion { path, asker });
+            cx.emit(ReplaceQuestion { path, window });
             return;
         }
-        let toast = answer_toast(ask, &answer);
         let folded = answer.map_err(|error| failures::of(&error));
         self.linear.script.finish(request, folded);
-        if let (
-            Ask::Write {
-                asker: Asker::Command(window),
-                ..
-            },
-            Some(toast),
-        ) = (ask, toast)
-        {
-            toast.say(window, &mut *cx);
-        }
         cx.notify();
     }
 }
@@ -153,32 +125,5 @@ fn other_command(answer: &Result<LinearScriptState, ClientError>) -> Option<Path
             IntegrationsFailure::LinearScriptOtherCommand { path },
         ))) => Some(path.clone()),
         _ => None,
-    }
-}
-
-/// What a toast says about an answer.
-enum Told {
-    /// The entry was written.
-    Done,
-    /// The write failed, for this reason.
-    Failed(String),
-}
-
-impl Told {
-    /// Pushes the toast into `window`.
-    fn say(self, window: AnyWindowHandle, cx: &mut gpui::App) {
-        match self {
-            Self::Done => crate::state::toast::info(window, words::DONE.get(), cx),
-            Self::Failed(text) => crate::state::toast::error(window, text, cx),
-        }
-    }
-}
-
-/// The toast a write's answer earns; a read earns none.
-fn answer_toast(ask: Ask, answer: &Result<LinearScriptState, ClientError>) -> Option<Told> {
-    match (ask, answer) {
-        (Ask::Read, _) => None,
-        (Ask::Write { .. }, Ok(_)) => Some(Told::Done),
-        (Ask::Write { .. }, Err(error)) => Some(Told::Failed(failures::of(error))),
     }
 }

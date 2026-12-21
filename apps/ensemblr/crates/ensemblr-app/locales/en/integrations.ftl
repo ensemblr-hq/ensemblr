@@ -2,10 +2,8 @@
 
 # What a phase 14 command is called in every menu. Case: show-linear.
 integrations-label-show-linear = Go to Issues
-# What a phase 14 command is called in every menu. Case: connect-linear.
-integrations-label-connect-linear = Connect Linear…
-# What a phase 14 command is called in every menu. Case: add-infisical-account.
-integrations-label-add-infisical-account = Add Infisical Machine Identity…
+# What a phase 14 command is called in every menu: it opens Settings' Integrations pane. Case: manage.
+integrations-label-manage = Integrations…
 # What a phase 14 command is called in every menu. Case: show-repo-secrets.
 integrations-label-show-repo-secrets = Repository Secrets…
 # What a phase 14 command is called in every menu. Case: refresh-issues.
@@ -22,8 +20,6 @@ integrations-label-find-issues = Find Issues
 integrations-label-create-workspace-from-issue = Create Workspace from Issue…
 # What a phase 14 command is called in every menu. Case: dismiss-issue.
 integrations-label-dismiss-issue = Dismiss Issue
-# Why a phase 14 command can't run, as a menu's tooltip says it. Case: client-id-missing.
-integrations-reason-client-id-missing = This build has no Linear app to sign in through. Set app.linear.clientId in config.json.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-linked-issue.
 integrations-reason-no-linked-issue = This Workspace wasn't created from an issue.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.

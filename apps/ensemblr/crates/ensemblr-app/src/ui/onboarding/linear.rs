@@ -33,6 +33,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         && linear.has_secret_store()
         && !sign_in.sign_in_starting
         && sign_in.sign_in.is_none();
+    let app = onboarding.app().clone();
     let control = if connected {
         pill(words::CONNECTED.get(), Tone::Good, cx)
     } else {
@@ -42,13 +43,10 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             .dense()
             .icon(Icon::default().path("icons/linear.svg"))
             .label(crate::strings::integrations::linear::CONNECT)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(
-                    crate::command::integrations::action(
-                        crate::command::integrations::IntegrationsCommand::ConnectLinear,
-                    ),
-                    cx,
-                );
+            .on_click(move |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    app.connect_linear(Some(window.window_handle()), cx);
+                });
             })
             .into_any_element()
     };

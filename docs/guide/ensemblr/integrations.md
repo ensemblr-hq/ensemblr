@@ -25,7 +25,7 @@ Linear gives Ensemblr issues to read, edit and start Workspaces from. It is opti
 
 ### Connect Linear
 
-You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), from **Settings**, **Integrations**, **Linear**, or with the **Connect Linear…** command in the command palette.
+You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), or from **Settings**, **Integrations**, **Linear**. **Integrations…** in the app menu and the command palette opens that pane.
 
 1. Choose a secret store first (see [Secret storage](#secret-storage)). Linear's tokens need one, and the button says **Choose a secret store above first** until you do.
 2. Click **Connect Linear**. Ensemblr opens Linear's sign-in in your browser and waits for it on a local callback port.
@@ -44,7 +44,7 @@ Once an account is connected, a **Linear** row appears in the sidebar. The view 
 - **Search title or number** searches Linear itself. **Clear search** and **Reset filters** undo your narrowing.
 - The toolbar filters by **Organization**, **Team**, **State** (**Triage**, **Backlog**, **Unstarted**, **Started**, **Completed**, **Canceled**, **Open**) and **Assignee** (**Assigned to me**, **Unassigned**, or a person).
 - **Reload issues from Linear** refreshes the list. Ensemblr fetches when something asks, and doesn't poll.
-- Pick an issue to read its **Description**, **Priority** and **Comments**. **Open in Linear** opens its page.
+- Pick an issue to read its **Description**, **Priority** and **Comments**, with the pictures uploaded to them. **Open in Linear** opens its page.
 - **Edit issue** edits the title and description in place. While editing, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers, and **Save** writes what changed.
 
 If one organization can't be read, the view shows the issues it loaded before and says so, with **Retry**. A read that touches several organizations narrows to the ones that answered.
@@ -78,7 +78,7 @@ Linear doesn't ship a Linux app. A Linux port of it that reads `~/.linear/coding
 
 #### Set it up
 
-1. Write Linear's file in one of three ways: click **Set up** in **Settings**, **Integrations**, **Linear**, **Work on issue from Linear**; run `ensemblr linear setup-script` (see [the command line](cli.md#integrations)); or run **Set Up Linear Work on Issue…** from the command palette.
+1. Write Linear's file in one of two ways: click **Set up** in **Settings**, **Integrations**, **Linear**, **Work on issue from Linear**, or run `ensemblr linear setup-script` (see [the command line](cli.md#integrations)).
 2. In Linear, turn on **Custom script** in its [coding tools settings](https://linear.app/settings/account/code-and-reviews/coding-tools). Ensemblr can't do this part. Linear keeps that switch itself.
 
 Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
@@ -112,7 +112,7 @@ The row shows what the file holds now:
 | Runs another program's command | Custom script runs that command, named by its path | **Replace**, after a question that names the command and the `coding-tools.json.bak` copy |
 | Isn't valid JSON, or `openIssue` isn't an object | The file at its path can't be read, and Ensemblr leaves it alone | None |
 
-Where a path matters, the row names it in its text. The same command, **Set Up Linear Work on Issue…**, writes the entry and says in a toast how it went. When another program's command is there, it asks the same question as **Replace** and writes only after you accept.
+Where a path matters, the row names it in its text.
 
 #### What happens when you pick it
 

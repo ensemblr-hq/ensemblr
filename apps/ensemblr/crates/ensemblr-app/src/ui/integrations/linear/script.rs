@@ -18,7 +18,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::linear_script::ScriptRow;
 use crate::state::app::AppState;
-use crate::state::linear_script::{Asker, ReplaceQuestion};
+use crate::state::linear_script::ReplaceQuestion;
 use crate::strings::integrations::linear_script as words;
 
 /// The row: its words for what the file holds, any path in them as plain
@@ -69,10 +69,10 @@ fn control(
         .dense()
         .label(if writing { words::WORKING.get() } else { label })
         .on_click(move |_, window, cx| {
-            let asker = Asker::Row(window.window_handle());
+            let handle = window.window_handle();
             match &other {
-                Some(path) => replace_confirm(app.clone(), path, asker, window, cx),
-                None => app.update(cx, |app, cx| app.set_up_linear_script(asker, false, cx)),
+                Some(path) => replace_confirm(app.clone(), path, window, cx),
+                None => app.update(cx, |app, cx| app.set_up_linear_script(handle, false, cx)),
             }
         });
     div()
@@ -129,8 +129,8 @@ pub(crate) fn ask_when_refused<V: 'static>(
         app,
         window,
         move |_, app, question: &ReplaceQuestion, window, cx| {
-            if question.asker.window() == handle {
-                replace_confirm(app.clone(), &question.path, question.asker, window, cx);
+            if question.window == handle {
+                replace_confirm(app.clone(), &question.path, window, cx);
             }
         },
     )
@@ -140,16 +140,15 @@ pub(crate) fn ask_when_refused<V: 'static>(
 /// file is copied to `coding-tools.json.bak` first, and the question names
 /// the command's path. Writes with `replace` only when the user accepts.
 ///
-/// `app` is the app's state, `path` the other command's path, `asker` who
-/// asks for the write, `window` the window the question opens in, `cx` the
-/// app.
+/// `app` is the app's state, `path` the other command's path, `window` the
+/// window the question opens in, `cx` the app.
 pub(crate) fn replace_confirm(
     app: Entity<AppState>,
     path: &Path,
-    asker: Asker,
     window: &mut Window,
     cx: &mut App,
 ) {
+    let handle = window.window_handle();
     ensemblr_ui::dialog::confirm(
         ensemblr_ui::dialog::Question {
             title: words::REPLACE_TITLE.into(),
@@ -157,7 +156,7 @@ pub(crate) fn replace_confirm(
             ok: words::REPLACE.into(),
             variant: gpui_component::button::ButtonVariant::Primary,
         },
-        move |cx| app.update(cx, |app, cx| app.set_up_linear_script(asker, true, cx)),
+        move |cx| app.update(cx, |app, cx| app.set_up_linear_script(handle, true, cx)),
         window,
         cx,
     );

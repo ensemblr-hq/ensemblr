@@ -17,7 +17,6 @@ use crate::model::linear::LinearModel;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
-use crate::state::linear_script::Asker;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
 
@@ -184,8 +183,7 @@ fn replace_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     let kind = LinearScriptKind::Other { path: path.clone() };
     let (view, app) = pane(Some(state(kind)), None, chrome, window, cx);
     window.defer(cx, move |window, cx| {
-        let asker = Asker::Row(window.window_handle());
-        crate::ui::integrations::linear::script::replace_confirm(app, &path, asker, window, cx);
+        crate::ui::integrations::linear::script::replace_confirm(app, &path, window, cx);
     });
     view
 }

@@ -5,9 +5,8 @@
 use gpui::{App, Div, Entity, Window};
 
 use super::{
-    AddInfisicalAccount, ConnectLinear, CreateWorkspaceFromIssue, DismissIssue, FindIssues,
-    IntegrationsCommand, NewWorkspaceFromIssue, OpenIssue, OpenLinkedIssue, RefreshIssues,
-    ShowLinear, ShowRepoSecrets,
+    CreateWorkspaceFromIssue, DismissIssue, FindIssues, IntegrationsCommand, ManageIntegrations,
+    NewWorkspaceFromIssue, OpenIssue, OpenLinkedIssue, RefreshIssues, ShowLinear, ShowRepoSecrets,
 };
 use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};
@@ -29,13 +28,9 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         let run = run(IntegrationsCommand::FindIssues);
         move |_: &FindIssues, window, cx| run(window, cx)
     });
-    let root = on(root, id(IntegrationsCommand::ConnectLinear), ctx, {
-        let run = run(IntegrationsCommand::ConnectLinear);
-        move |_: &ConnectLinear, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::AddInfisicalAccount), ctx, {
-        let run = run(IntegrationsCommand::AddInfisicalAccount);
-        move |_: &AddInfisicalAccount, window, cx| run(window, cx)
+    let root = on(root, id(IntegrationsCommand::Manage), ctx, {
+        let run = run(IntegrationsCommand::Manage);
+        move |_: &ManageIntegrations, window, cx| run(window, cx)
     });
     let root = on(root, id(IntegrationsCommand::ShowRepoSecrets), ctx, {
         let run = run(IntegrationsCommand::ShowRepoSecrets);

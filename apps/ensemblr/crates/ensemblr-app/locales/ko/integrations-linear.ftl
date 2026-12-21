@@ -209,8 +209,6 @@ integrations-linear-script-working = 쓰는 중…
 integrations-linear-script-replace-title = Linear의 Custom script를 교체할까요?
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Linear의 Custom script가 { $path }을(를) 실행해요. Ensemblr는 먼저 Linear 파일을 coding-tools.json.bak으로 복사한 뒤 Work on issue 명령만 바꾸고, 파일의 나머지는 그대로 둬요.
-# The toast after the command wrote the entry.
-integrations-linear-script-done = 스크립트가 설치되었습니다. Linear 설정에서 Custom script를 켜세요.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 연결된 Linear 조직 중에 { $identifier }이(가) 있는 곳이 없어요.
 # A toast: the issue is in more than one connected organization.

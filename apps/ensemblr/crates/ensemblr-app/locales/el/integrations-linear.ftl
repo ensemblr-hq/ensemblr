@@ -208,8 +208,6 @@ integrations-linear-script-working = Εγγραφή…
 integrations-linear-script-replace-title = Αντικατάσταση του custom script του Linear;
 # What replacing copies first and what it keeps.
 integrations-linear-script-replace-body = Το Custom script του Linear εκτελεί το { $path }. Το Ensemblr αντιγράφει πρώτα το αρχείο του Linear στο coding-tools.json.bak και αλλάζει μόνο την εντολή Work on issue· τα υπόλοιπα στο αρχείο μένουν.
-# The toast after the command wrote the entry.
-integrations-linear-script-done = Το σενάριο εγκαταστάθηκε. Ενεργοποιήστε το Custom script στις ρυθμίσεις του Linear.
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Καμία συνδεδεμένη οργάνωση του Linear δεν έχει το { $identifier }.
 # A toast: the issue is in more than one connected organization.

@@ -1,7 +1,6 @@
 //! Phase 14 as plain data: what its commands' availability depends on.
-//! Builder C fills [`IntegrationsCtx::of`] from B's Integrations state
-//! (the client id), the selected Workspace's source (its linked issue) and
-//! C's Board selection (a Tracker issue, `model::trackers`); each part's
+//! Builder C fills [`IntegrationsCtx::of`] from the selected Workspace's
+//! source (its linked issue) and C's Board selection (a Tracker issue, `model::trackers`); each part's
 //! own models sit in their own files beside this one.
 
 use gpui::App;
@@ -12,8 +11,6 @@ use crate::state::app::AppState;
 /// (`command::integrations`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct IntegrationsCtx {
-    /// A Linear OAuth client id is set.
-    pub(crate) linear_client_id: bool,
     /// The selected Workspace was created from an issue.
     pub(crate) linked_issue: bool,
     /// A Tracker issue is selected on the Board.
@@ -25,7 +22,6 @@ impl IntegrationsCtx {
     /// selected Workspace's detail.
     pub(crate) fn of(app: &AppState, cx: &App) -> Self {
         Self {
-            linear_client_id: app.issues().has_client_id(),
             linked_issue: app.linked_issue(cx).is_some(),
             issue_selected: app.view() == crate::model::View::Board
                 && app.trackers.backlog.selected_issue().is_some(),
@@ -68,7 +64,6 @@ mod tests {
 
         let facts = app.read_with(cx, IntegrationsCtx::of);
 
-        assert!(facts.linear_client_id);
         assert!(facts.linked_issue);
         assert!(!facts.issue_selected);
     }
