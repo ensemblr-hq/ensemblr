@@ -29,12 +29,12 @@ mod close_out;
 mod comments;
 mod directive;
 pub(crate) mod port;
-mod problem;
+pub(crate) mod problem;
 mod reads;
 mod relay;
 mod script;
 mod sign_in;
-mod sync;
+pub(crate) mod sync;
 /// Encodes `detail` as the unchanged protocol reply.
 ///
 /// # Errors
@@ -63,7 +63,7 @@ fn metadata_response(metadata: super::tracker::IssueMetadata) -> Result<Response
 
 #[cfg(test)]
 pub(crate) mod tests;
-mod tokens;
+pub(crate) mod tokens;
 pub(crate) mod work_on_issue;
 
 use std::collections::{HashMap, HashSet};
@@ -97,7 +97,7 @@ pub(crate) struct Linear {
     sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
     /// Callbacks this Environment holds for another's relayed sign-in.
     callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
-    connecting: tokio::sync::Mutex<()>,
+    pub(crate) connecting: tokio::sync::Mutex<()>,
     /// Serializes reopening or creating a Workspace from Linear's custom script.
     opening: tokio::sync::Mutex<()>,
     credentials: Mutex<HashMap<LinearAccountId, Arc<RwLock<()>>>>,
@@ -412,7 +412,9 @@ pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
         .into_iter()
         .map(|row| {
             let (fetched_at, failure, failure_since) = cache::source(shared, row.id);
-            let failure = if row.reconnect {
+            let failure = if row.waiting {
+                Some(TrackerProblem::WaitingForFleet)
+            } else if row.reconnect {
                 Some(TrackerProblem::ReconnectRequired)
             } else {
                 failure.and_then(|failure| serde_json::from_str(&failure).ok())

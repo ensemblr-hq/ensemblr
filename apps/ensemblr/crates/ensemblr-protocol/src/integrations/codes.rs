@@ -40,6 +40,12 @@ pub enum IntegrationsFailure {
     /// No Linear account is connected.
     #[error("Linear isn't connected")]
     LinearNotConnected,
+    /// Linear is waiting for a Fleet member that may hold newer tokens.
+    #[error("the Linear account {account} is waiting for the Fleet")]
+    LinearWaitingForFleet {
+        /// The waiting account.
+        account: LinearAccountId,
+    },
     /// The account must be connected again.
     #[error("the Linear account {account} must be connected again")]
     LinearReconnectRequired {

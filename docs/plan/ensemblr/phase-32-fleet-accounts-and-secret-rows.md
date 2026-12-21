@@ -98,9 +98,9 @@ Tests. Two or three daemons in one process, in a new `ensemblr-daemon/src/fleet/
 
 `TrackerAccountState` and `TrackerProblem` in `ensemblr-protocol/src/integrations/info.rs` get the waiting state, and `ensemblr-cli/src/integrations/linear.rs` a word for it.
 
-**Locks.** A Linear call holds the account's credentials for reading while it refreshes, and a refresh holds the account's refresh lock while it asks. So answering an `Exchange` never takes the refresh lock, or two members that ask each other would both wait out their five seconds. A received pair for the same connection stores only the tokens. A received account with another `revision` waits for the credentials on a task of its own, never inside the refresh that asked. The lock on items covers a keyring write and its transaction, and no network call.
+**Locks.** A Linear call holds the account's credentials for reading while it refreshes, and a refresh holds the account's refresh lock while it asks. So answering an `Exchange` never takes the refresh lock, or two members that ask each other would both wait out their five seconds. A received pair for the same connection stores only the tokens. Its revision, viewer and client id must agree: independent first sign-ins can both have revision 0. A received account with another `revision` waits for the credentials on a task of its own, never inside the refresh that asked. The lock on items covers a keyring write and its transaction, and no network call.
 
-Tests, against the fake Linear in `ensemblr-daemon/tests/integrations_support/`, in a new `ensemblr-daemon/tests/fleet_linear.rs`:
+Tests, against the fake Linear in `ensemblr-daemon/tests/integrations_support/`, in `ensemblr-daemon/src/fleet/items/tests/linear.rs`. These run in the daemon crate beside the exchange tests, so expiry, credentials gates and removal interleavings can be forced without exposing them through the production protocol:
 
 - `a_newer_pair_from_a_member_is_used_without_asking_linear`
 - `a_refreshed_pair_reaches_the_other_members_at_once`

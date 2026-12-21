@@ -289,15 +289,18 @@ async fn finish(
     )
     .await
     .map_err(refused)?;
-    install(shared, viewer, &tokens).await
+    install(shared, viewer, &tokens, &client_id).await
 }
 
-/// Installs the account identified by `viewer` with its `tokens`, then
-/// warms its cache. Returns the signed-in account or the installation failure.
+/// Installs `viewer` in `shared` with `tokens` issued to `client_id`, then
+/// warms its cache. Returns the signed-in account.
+/// # Errors
+/// Returns keyring or storage failures.
 async fn install(
     shared: &Arc<Shared>,
     viewer: Viewer,
     tokens: &oauth::Tokens,
+    client_id: &str,
 ) -> Result<Response, Failure> {
     let _connecting = shared.integrations.linear.connecting.lock().await;
     let organization = LinearOrganizationId::new(viewer.organization.id);
@@ -316,6 +319,8 @@ async fn install(
         viewer_name: viewer.viewer.name,
         access_expires_at: tokens::expires_at(tokens),
         reconnect: false,
+        waiting: false,
+        client_id: Some(client_id.to_owned()),
     };
     let replacing_viewer = previous
         .as_ref()
@@ -335,7 +340,9 @@ async fn install(
                 .await?;
         }
     }
-    if let Err(problem) = tokens::keep(shared, account, tokens).await {
+    let turn = shared.fleet.items.lock().await;
+    let fleet = crate::fleet::items::me(shared);
+    if let Err(problem) = tokens::keep_pair(shared, account, tokens).await {
         tracing::warn!(?problem, "couldn't install a Linear account's tokens");
         if previous.is_none() {
             forget_keys(shared, account).await;
@@ -346,7 +353,23 @@ async fn install(
         };
         return Err(failure(IntegrationsFailure::KeyringUnavailable { keyring }));
     }
-    let account = match accounts::upsert(shared, &row) {
+    let saved = shared
+        .state
+        .store()
+        .local(|sql| {
+            accounts::save(sql, &row)?;
+            crate::fleet::items::Change {
+                key: ensemblr_core::fleet::sync::ItemKey::Linear {
+                    organization: row.organization.as_str().to_owned(),
+                },
+                me: fleet,
+                deleted: false,
+                fresh: row.access_expires_at,
+            }
+            .record(sql, Some(&account.to_string()))
+        })
+        .map(|()| account);
+    let account = match saved {
         Ok(account) => account,
         Err(error) => {
             if previous.is_none() {
@@ -356,6 +379,8 @@ async fn install(
             return Err(Failure::Internal);
         }
     };
+    drop(turn);
+    crate::fleet::share_soon(shared);
     tracing::info!(%account, "a Linear account is connected");
     changed(shared);
     let warming = Arc::clone(shared);
@@ -403,7 +428,8 @@ pub(super) async fn sign_out(
     account: LinearAccountId,
 ) -> Result<Response, Failure> {
     let _connecting = shared.integrations.linear.connecting.lock().await;
-    if accounts::get(shared, account).is_none() {
+    let existing = accounts::get(shared, account);
+    if existing.is_none() {
         return Err(failure(IntegrationsFailure::UnknownLinearAccount {
             account,
         }));
@@ -424,18 +450,32 @@ pub(super) async fn sign_out(
     if !revoked {
         feed::notice(shared, None, IntegrationsNotice::LinearRevokeFailed);
     }
+    let turn = shared.fleet.items.lock().await;
+    let existing = existing.ok_or(Failure::Internal)?;
     shared
         .integrations
         .keyring
-        .delete_prefix(&keys::linear_all(account))
-        .await
-        .inspect_err(|failure| {
-            tracing::warn!(%failure, "couldn't forget a Linear account's tokens");
-        })?;
-    accounts::delete(shared, account).map_err(|error| {
-        tracing::warn!(%error, "couldn't forget a Linear account");
-        Failure::Internal
-    })?;
+        .delete_prefix_and_commit(&keys::linear_all(account), || {
+            shared
+                .state
+                .store()
+                .local(|sql| {
+                    accounts::delete_rows(sql, account)?;
+                    crate::fleet::items::Change {
+                        key: ensemblr_core::fleet::sync::ItemKey::Linear {
+                            organization: existing.organization.as_str().to_owned(),
+                        },
+                        me: crate::fleet::items::me(shared),
+                        deleted: true,
+                        fresh: 0,
+                    }
+                    .record(sql, None)
+                })
+                .map_err(|_| Failure::Internal)
+        })
+        .await?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
     sync::forget(shared, account);
     tracing::info!(%account, revoked, "a Linear account is disconnected");
     changed(shared);

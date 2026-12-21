@@ -56,6 +56,7 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::InvalidEnvName { .. } => secrets::failure(failure),
         F::LinearClientIdMissing
         | F::LinearNotConnected
+        | F::LinearWaitingForFleet { .. }
         | F::LinearReconnectRequired { .. }
         | F::UnknownLinearAccount { .. }
         | F::LinearAmbiguousAccount { .. }

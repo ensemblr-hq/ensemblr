@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · Linear accounts from before the client-id migration
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 3.
+- **Decision:** an account without a stored OAuth client id uses this Machine's configured id. Its first offer or successful refresh stores that id. Accounts received from another member always use the id sent with their tokens.
+- **Why:** the old daemon refreshed with its configured id and recorded no other. There is no reliable way to recover an earlier configuration. If it changed, connecting once again repairs the Fleet.
+- **How to undo:** the fallback in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/tokens.rs` and `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items.rs`.
+- **ADR:** 0259.
+
 ### 2026-12-21 · A new Project reuses the folder of its name
 
 - **Decision:** chosen without the user: registering a Project reuses `workspaces/<name>/` unless a Project holds it, a Workspace record returns into it, it isn't a readable real directory of exactly that name, it is itself a repository, or a direct subfolder is a checkout of another repository. A symlinked subfolder isn't followed. A record counts when its worktree's parent is `<name>` and that parent's parent is named `workspaces`.

@@ -157,7 +157,7 @@ pub(crate) fn problem(problem: TrackerProblem) -> &'static str {
         TrackerProblem::ReconnectRequired => RECONNECT_REQUIRED.get(),
         TrackerProblem::RateLimited { .. } => tr("integrations-kaneo-rate-limited"),
         TrackerProblem::PermissionDenied => tr("integrations-kaneo-unauthorized"),
-        TrackerProblem::Unreachable => UNREACHABLE.get(),
+        TrackerProblem::WaitingForFleet | TrackerProblem::Unreachable => UNREACHABLE.get(),
     }
 }
 

@@ -321,6 +321,7 @@ fn trouble(failure: &Failure) -> Trouble {
         Failure::Integrations(IntegrationsFailure::LinearNotFound { .. }) => Trouble::NotFound,
         Failure::Integrations(
             IntegrationsFailure::LinearNotConnected
+            | IntegrationsFailure::LinearWaitingForFleet { .. }
             | IntegrationsFailure::LinearReconnectRequired { .. }
             | IntegrationsFailure::UnknownLinearAccount { .. },
         ) => Trouble::NotConnected,

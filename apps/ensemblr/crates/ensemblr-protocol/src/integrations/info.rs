@@ -92,6 +92,8 @@ pub struct LinearAccountInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrackerAccountState {
+    /// A refused Linear pair is waiting for the Fleet.
+    WaitingForFleet,
     /// It does.
     Connected,
     /// Its refresh token was refused: Reconnect. Its cached issues stay,
@@ -114,6 +116,8 @@ pub struct AccountFailure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum TrackerProblem {
+    /// A refused Linear pair is waiting for the Fleet.
+    WaitingForFleet,
     /// A tracker instance address is invalid.
     AddressInvalid,
     /// An asset address is outside the account instance.

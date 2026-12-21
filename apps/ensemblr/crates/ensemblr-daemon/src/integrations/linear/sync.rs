@@ -56,7 +56,7 @@ fn delta_state(shared: &Shared, account: LinearAccountId) -> Arc<tokio::sync::Mu
 
 /// Forgets the account's freshness and rate limit at credential replacement
 /// or sign-out. The caller holds the account's credential gate exclusively.
-pub(super) fn forget(shared: &Shared, account: LinearAccountId) {
+pub(crate) fn forget(shared: &Shared, account: LinearAccountId) {
     lock(&shared.integrations.linear.synced).retain(|(held, _), _| *held != account);
     lock(&shared.integrations.linear.deltas).remove(&account);
     lock(&shared.integrations.linear.limited).remove(&account);
@@ -456,6 +456,8 @@ mod tests {
                 viewer_name: "Viewer".to_owned(),
                 access_expires_at: 0,
                 reconnect: false,
+                waiting: false,
+                client_id: None,
             },
         )
         .unwrap();

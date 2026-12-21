@@ -2,10 +2,10 @@
 pub(crate) mod accounts;
 mod assets;
 mod cache;
-pub(super) mod call;
+pub(crate) mod call;
 mod close_out;
 mod comments;
-mod connect;
+pub(crate) mod connect;
 pub(crate) mod control;
 mod directive;
 mod implementation;

@@ -322,6 +322,7 @@ fn table(accounts: &[LinearAccountInfo]) -> String {
     let mut text = String::new();
     for account in accounts {
         let state = match account.state {
+            TrackerAccountState::WaitingForFleet => "waiting for the Fleet",
             TrackerAccountState::Connected => "connected",
             TrackerAccountState::ReconnectRequired => "connect again",
         };

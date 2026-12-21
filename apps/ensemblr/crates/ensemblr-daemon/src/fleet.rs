@@ -251,3 +251,8 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         }
     }
 }
+
+/// Asks every member of `shared` for newer items, returning the completion counts.
+pub(crate) async fn ask_members(shared: &Arc<Shared>) -> ensemblr_core::fleet::refresh::Asked {
+    gossip::ask_members(shared).await
+}

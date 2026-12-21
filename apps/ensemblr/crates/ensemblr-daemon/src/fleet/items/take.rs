@@ -30,14 +30,18 @@ pub(in crate::fleet) async fn apply(
     if items.is_empty() {
         return false;
     }
-    let connects_kaneo = items
-        .iter()
-        .any(|item| matches!(item.key, ItemKey::Kaneo { .. }));
-    let _connecting = if connects_kaneo {
-        Some(shared.integrations.kaneo.connecting.lock().await)
-    } else {
-        None
-    };
+    let (linear, items): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|item| matches!(item.key, ItemKey::Linear { .. }));
+    for item in linear {
+        super::linear::receive(shared, me, item).await;
+    }
+    let (kaneo_items, items): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|item| matches!(item.key, ItemKey::Kaneo { .. }));
+    for item in kaneo_items {
+        take_kaneo_serialized(shared, me, &item).await;
+    }
     let lock = shared.fleet.items.lock().await;
     if super::me(shared) != Some(me) {
         return false;
@@ -71,12 +75,12 @@ async fn take(shared: &Arc<Shared>, me: MachineKey, item: &FleetItem) -> Result<
     if item.key.is_row() {
         take_row(shared, me, item, ours).await
     } else {
-        take_account(shared, item, ours).await
+        take_account(shared, item, ours, None).await
     }
 }
 
-/// Applies a received account `item` over `ours`. Returns whether anything
-/// changed.
+/// Applies `item` over `ours` in `shared`, using `kaneo_id` for a claimed
+/// Kaneo account. Returns whether anything changed.
 ///
 /// # Errors
 ///
@@ -85,6 +89,7 @@ async fn take_account(
     shared: &Arc<Shared>,
     item: &FleetItem,
     ours: Option<&Held>,
+    kaneo_id: Option<KaneoAccountId>,
 ) -> Result<bool, String> {
     if matches!(item.key, ItemKey::Linear { .. }) {
         return Ok(false);
@@ -94,6 +99,7 @@ async fn take_account(
         Meet::KeepNext => {
             let Some(ours) = ours else { return Ok(false) };
             let account = match &ours.place {
+                Place::Linear(id) => id.to_string(),
                 Place::Infisical(id) => id.to_string(),
                 Place::Kaneo(id) => id.to_string(),
                 Place::Row(_) | Place::Gone => return Ok(false),
@@ -109,7 +115,7 @@ async fn take_account(
     }
     match (&item.key, &item.value) {
         (ItemKey::Infisical { .. }, _) => take_infisical(shared, item).await?,
-        (ItemKey::Kaneo { .. }, _) => take_kaneo(shared, item).await?,
+        (ItemKey::Kaneo { .. }, _) => take_kaneo(shared, item, kaneo_id).await?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -198,13 +204,18 @@ async fn take_infisical(shared: &Arc<Shared>, item: &FleetItem) -> Result<(), St
     Ok(())
 }
 
-/// Stores a received Kaneo `item`, a tombstone removing the account.
+/// Stores Kaneo `item` in `shared`, using the id `assigned` by its claim
+/// when new, or removes the account for a tombstone. Returns the store result.
 ///
 /// # Errors
 ///
 /// Why the keyring or the store refused, or why the item isn't the account it
 /// names.
-async fn take_kaneo(shared: &Arc<Shared>, item: &FleetItem) -> Result<(), String> {
+async fn take_kaneo(
+    shared: &Arc<Shared>,
+    item: &FleetItem,
+    assigned: Option<KaneoAccountId>,
+) -> Result<(), String> {
     let ItemKey::Kaneo { address, user } = &item.key else {
         return Ok(());
     };
@@ -237,7 +248,9 @@ async fn take_kaneo(shared: &Arc<Shared>, item: &FleetItem) -> Result<(), String
     if account.address != *address || account.user.id != *user {
         return Err("the item holds another account than it names".to_owned());
     }
-    let id = known.unwrap_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()));
+    let id = known
+        .or(assigned)
+        .unwrap_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()));
     let info = KaneoAccountInfo {
         id,
         ..(**account).clone()
@@ -520,6 +533,9 @@ pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
             ..item.stamp
         };
         let done = match &item.place {
+            Place::Linear(id) => {
+                commit(shared, |sql| put(sql, &key, &stamp, Some(&id.to_string())))
+            }
             Place::Infisical(id) => {
                 commit(shared, |sql| put(sql, &key, &stamp, Some(&id.to_string())))
             }
@@ -540,5 +556,36 @@ pub(in crate::fleet) async fn raise(shared: &Arc<Shared>, me: MachineKey) {
     drop(lock);
     if raised {
         publish(shared);
+    }
+}
+
+/// Applies Kaneo `item` from `me` to `shared` in reconnect lock order and
+/// resets its progress and call budget after a credential replacement.
+async fn take_kaneo_serialized(shared: &Arc<Shared>, me: MachineKey, item: &FleetItem) {
+    let ItemKey::Kaneo { address, user } = &item.key else {
+        return;
+    };
+    let mut claim = kaneo::connect::claim(shared, address, user).await;
+    let lane = kaneo::call::lane(shared, claim.id);
+    let mut budget = lane.lock().await;
+    let guard = shared.fleet.items.lock().await;
+    if super::me(shared) != Some(me) {
+        return;
+    }
+    let outcome = match held(shared, me) {
+        Ok(held) => take_account(shared, item, held.get(&item.key), Some(claim.id)).await,
+        Err(_) => Err("couldn't read accounts".to_owned()),
+    };
+    if matches!(outcome, Ok(true)) {
+        *claim.progress = kaneo::sync::Progress::default();
+        *budget = ensemblr_kaneo::pacing::Pacer::new();
+    }
+    drop(guard);
+    if matches!(outcome, Ok(true)) {
+        publish(shared);
+        crate::fleet::share_soon(shared);
+    }
+    if outcome.is_err() {
+        tracing::warn!("couldn't take in a shared Kaneo account");
     }
 }

@@ -27,7 +27,7 @@ enum OrganizationStage {
 
 /// The cursor survives a paced pause without exposing a partial project replacement.
 #[derive(Debug, Default)]
-pub(super) struct Progress {
+pub(crate) struct Progress {
     last: Option<tokio::time::Instant>,
     full_at: Option<tokio::time::Instant>,
     full: bool,

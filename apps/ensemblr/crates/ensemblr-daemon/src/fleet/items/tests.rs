@@ -3,6 +3,8 @@
 //! Infisical and Kaneo are fakes. Nothing here reads the user's keyring,
 //! folders or network.
 
+mod linear;
+
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
@@ -58,12 +60,18 @@ struct Node {
 impl Node {
     /// A daemon that hasn't joined, listening on loopback once it does.
     async fn start() -> Self {
+        Self::configured(|_| {}).await
+    }
+
+    /// Starts a daemon after `configure` adjusts its isolated configuration.
+    async fn configured(configure: impl FnOnce(&mut Config)) -> Self {
         let top = tempfile::tempdir().unwrap();
         let places = Places::under(&top.path().join("dirs"));
-        let config = Config {
+        let mut config = Config {
             harnesses: false,
             ..Config::new(places.clone())
         };
+        configure(&mut config);
         let daemon = Daemon::start(config).await.unwrap();
         let client = Client::connect(daemon.socket(), "fleet-items-test")
             .await
@@ -959,4 +967,107 @@ async fn no_secret_is_in_the_store_the_log_or_debug_output() {
             .any(|window| window == secret.as_bytes());
         assert!(!found, "{secret} was written");
     }
+}
+
+/// The ten-minute round fetches a change without a change wake. The final
+/// millisecond crosses the timer wheel's rounding of the deadline.
+#[tokio::test]
+async fn the_ten_minute_round_exchanges_without_a_change_notification() {
+    let (a, b) = paired().await;
+    for node in [&a, &b] {
+        lock(&node.shared().fleet.tasks)[0].abort();
+        node.shared().fleet.gossip.clear();
+    }
+    b.set(SecretScope::App, "ROUND", "from-b").await;
+    tokio::time::pause();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&ready);
+    let shared = Arc::clone(a.shared());
+    let task = tokio::spawn(async move {
+        started.notify_one();
+        gossip::run(shared).await;
+    });
+    ready.notified().await;
+    tokio::time::advance(Duration::from_secs(599)).await;
+    assert_eq!(a.shared().fleet.gossip.pending_len(), 0);
+    tokio::time::advance(Duration::from_millis(1001)).await;
+    for _ in 0..100 {
+        if a.shared().fleet.gossip.pending_len() == 1 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(a.shared().fleet.gossip.pending_len(), 1);
+    tokio::time::resume();
+    until("the round fetches B's row", || async {
+        a.value(None, "ROUND").await.as_deref() == Some("from-b")
+    })
+    .await;
+    task.abort();
+}
+
+/// A received reconnect starts a new sync and a new credential's call budget.
+#[tokio::test]
+async fn a_received_kaneo_account_resets_sync_progress_and_call_budget() {
+    use crate::integrations::kaneo;
+    use ensemblr_kaneo::pacing::{Decision, Quota, Spender};
+    let fake = kaneo().await;
+    fake.without_rate_headers();
+    fake.set("/project", serde_json::json!([]));
+    let (a, b) = paired().await;
+    let account = a
+        .client
+        .kaneo_connect(
+            fake.endpoints.web.clone(),
+            None,
+            SecretValue::new(KANEO_KEY.into()),
+        )
+        .await
+        .unwrap();
+    until("B has Kaneo", || async {
+        !kaneo::accounts::all(b.shared()).is_empty()
+    })
+    .await;
+    let b_id = kaneo::accounts::all(b.shared())[0].id;
+    b.client.refresh_trackers(false).await.unwrap();
+    let before = kaneo::sync::mark(b.shared());
+    assert!(before > 0, "the fixture completed its first full sync");
+    let lane = kaneo::call::lane(b.shared(), b_id);
+    lane.lock().await.observe(
+        tokio::time::Instant::now(),
+        Quota {
+            limit: Some(100),
+            remaining: Some(0),
+            resets_in: Some(Duration::from_secs(60)),
+        },
+        None,
+    );
+    assert_ne!(
+        lane.lock()
+            .await
+            .reserve(tokio::time::Instant::now(), Spender::User),
+        Decision::Ready
+    );
+    let info = a
+        .client
+        .kaneo_connect(
+            fake.endpoints.web.clone(),
+            None,
+            SecretValue::new(KANEO_KEY.into()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info.id, account.id);
+    gossip::ask_members(a.shared()).await;
+    assert_eq!(
+        lane.lock()
+            .await
+            .reserve(tokio::time::Instant::now(), Spender::User),
+        Decision::Ready
+    );
+    b.client.refresh_trackers(false).await.unwrap();
+    assert!(
+        kaneo::sync::mark(b.shared()) > before,
+        "a received reconnect starts a full sync"
+    );
 }

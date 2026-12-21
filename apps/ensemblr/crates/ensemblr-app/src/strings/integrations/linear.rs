@@ -61,7 +61,9 @@ fn why(problem: TrackerProblem) -> &'static str {
         TrackerProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
         TrackerProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
         TrackerProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),
-        TrackerProblem::Unreachable => tr("integrations-linear-why-unreachable"),
+        TrackerProblem::WaitingForFleet | TrackerProblem::Unreachable => {
+            tr("integrations-linear-why-unreachable")
+        }
     }
 }
 

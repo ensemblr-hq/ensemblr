@@ -149,7 +149,7 @@ pub enum ItemValue {
         /// The API key or session token.
         credential: SecretValue,
     },
-    /// A Linear account. No daemon sends one yet.
+    /// A shared Linear authorization and its newest token pair.
     Linear {
         /// The organization's name.
         organization_name: String,

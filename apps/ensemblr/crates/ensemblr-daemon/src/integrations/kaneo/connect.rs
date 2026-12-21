@@ -120,11 +120,11 @@ async fn prove(
 }
 
 /// The account a connect installs over, with the locks that keep it so.
-struct Claim<'a> {
-    id: KaneoAccountId,
+pub(crate) struct Claim<'a> {
+    pub(crate) id: KaneoAccountId,
     /// What is on record, or `None` for an account yet to be made.
     known: Option<KaneoAccountInfo>,
-    progress: tokio::sync::OwnedMutexGuard<sync::Progress>,
+    pub(crate) progress: tokio::sync::OwnedMutexGuard<sync::Progress>,
     _connecting: tokio::sync::MutexGuard<'a, ()>,
 }
 
@@ -149,7 +149,7 @@ fn account_of(shared: &Shared, address: &str, user: &str) -> Option<KaneoAccount
 /// again, starting over when the answer changed during the wait for the lane.
 /// So `connecting`, which every sign-in and sign-out takes, is never held
 /// while a sync is awaited.
-async fn claim<'a>(shared: &'a Shared, address: &str, user: &str) -> Claim<'a> {
+pub(crate) async fn claim<'a>(shared: &'a Shared, address: &str, user: &str) -> Claim<'a> {
     loop {
         let candidate = account_of(shared, address, user).map(|a| a.id);
         let id = candidate.unwrap_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()));

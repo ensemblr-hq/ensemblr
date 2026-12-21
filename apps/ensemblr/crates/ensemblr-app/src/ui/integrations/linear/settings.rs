@@ -136,7 +136,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     .label(words::DISCONNECT)
     .on_click(move |_, window, cx| disconnect_confirm(action.clone(), id, window, cx));
     let state_label = match state {
-        TrackerAccountState::Connected => words::CONNECTED,
+        TrackerAccountState::WaitingForFleet | TrackerAccountState::Connected => words::CONNECTED,
         TrackerAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
     };
     row(

@@ -210,6 +210,8 @@ async fn a_keyring_refusal_keeps_the_account_addressing_its_tokens() {
             viewer_name: "Ada".to_owned(),
             access_expires_at: 0,
             reconnect: false,
+            waiting: false,
+            client_id: None,
         },
     )
     .unwrap();
@@ -786,6 +788,8 @@ async fn unnamed_linear_lookup_preserves_not_connected() {
             viewer_name: "User".into(),
             access_expires_at: 0,
             reconnect: false,
+            waiting: false,
+            client_id: None,
         },
     )
     .unwrap();

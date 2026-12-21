@@ -68,7 +68,7 @@ One more case would overwrite something the user typed. Two Machines can each sh
 
 ### Linear's tokens
 
-**The Fleet has one Linear authorization per organization, and its newest tokens win.** The client id travels with the tokens, since `app.linear.clientId` can differ between Machines and a refresh needs the one the authorization was made with. Tokens are refreshed only when something needs them, as today:
+**The Fleet has one Linear authorization per organization, and its newest tokens win.** The client id travels with the tokens, since `app.linear.clientId` can differ between Machines and a refresh needs the one the authorization was made with. An account from before the migration has no stored client id. It uses this Machine’s configured client id, the one it used before the update, and keeps that id when first offered or refreshed. If the configuration has changed since that authorization was made, the user may have to connect again. Tokens are refreshed only when something needs them, as today:
 
 1. Ask: run the exchange with every other member at once, five seconds each.
 2. If a newer pair came back, use it and stop.

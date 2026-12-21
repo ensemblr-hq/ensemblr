@@ -13,6 +13,7 @@
 //! over a network call.
 
 mod leave;
+mod linear;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -22,7 +23,9 @@ use std::sync::Arc;
 
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::sync::{ItemKey, Stamp, compare};
-use ensemblr_core::integrations::{InfisicalAccountId, KaneoAccountId, SecretScope};
+use ensemblr_core::integrations::{
+    InfisicalAccountId, KaneoAccountId, LinearAccountId, SecretScope,
+};
 use ensemblr_protocol::{FleetItem, ItemValue, KaneoAccountState, SecretValue};
 use ensemblr_secrets::Key;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
@@ -40,6 +43,8 @@ use crate::store::StoreError;
 /// Where this Machine holds an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Place {
+    /// A Linear organization.
+    Linear(LinearAccountId),
     /// An Infisical account.
     Infisical(InfisicalAccountId),
     /// A Kaneo account.
@@ -215,8 +220,8 @@ pub(crate) fn kaneo_fresh(expires_at: Option<i64>) -> i64 {
     expires_at.unwrap_or(i64::MAX)
 }
 
-/// The Infisical and Kaneo accounts of this Machine. One that is Reconnect
-/// required isn't offered.
+/// Returns the Linear, Infisical and Kaneo accounts of `shared`. An account
+/// that is Reconnect required is not offered before its first sync.
 fn accounts(shared: &Shared) -> Vec<Account> {
     let infisical = infisical::account::identities(shared)
         .into_iter()
@@ -242,7 +247,18 @@ fn accounts(shared: &Shared) -> Vec<Account> {
                 user: account.user.id,
             },
         });
-    infisical.chain(kaneo).collect()
+    let linear = crate::integrations::linear::accounts::all(shared)
+        .into_iter()
+        .map(|row| Account {
+            key: ItemKey::Linear {
+                organization: row.organization.as_str().to_owned(),
+            },
+            id: row.id.to_string(),
+            place: Place::Linear(row.id),
+            fresh: row.access_expires_at,
+            offered: !row.reconnect,
+        });
+    infisical.chain(kaneo).chain(linear).collect()
 }
 
 /// Everything this Machine, whose key is `me`, holds as an item. A stamp
@@ -318,6 +334,36 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
 async fn value_of(shared: &Shared, key: &ItemKey, place: &Place) -> Option<ItemValue> {
     let keyring = shared.integrations.keyring.quiet();
     match (key, place) {
+        (_, Place::Linear(id)) => {
+            let row = crate::integrations::linear::accounts::get(shared, *id)?;
+            let client_id = row
+                .client_id
+                .clone()
+                .or_else(|| crate::integrations::linear::client_id(shared))?;
+            if row.client_id.is_none() {
+                shared
+                    .state
+                    .store()
+                    .local(|sql| {
+                        sql.execute(
+                            "UPDATE linear_accounts SET client_id = ?2 WHERE id = ?1",
+                            params![id.to_string(), client_id],
+                        )?;
+                        Ok(())
+                    })
+                    .ok()?;
+            }
+            Some(ItemValue::Linear {
+                organization_name: row.organization_name,
+                url_key: row.url_key,
+                viewer_id: row.viewer_id,
+                viewer_name: row.viewer_name,
+                client_id,
+                access_expires_at: row.access_expires_at,
+                access_token: read(&keyring, &keys::linear_access(*id)).await?,
+                refresh_token: read(&keyring, &keys::linear_refresh(*id)).await?,
+            })
+        }
         (ItemKey::AppRow { name } | ItemKey::ProjectRow { name, .. }, Place::Row(place)) => {
             let value = read(&keyring, &place.key(name)).await?;
             let updated_at = rows::updated_at(shared, place, name)?;
@@ -486,4 +532,48 @@ pub(crate) fn publish(shared: &Arc<Shared>) {
 pub(crate) fn shared_place(shared: &Shared, scope: SecretScope) -> Option<RowPlace> {
     me(shared)?;
     RowPlace::of_scope(shared, scope)
+}
+
+/// Returns `key`'s current version from `shared`, including a tombstone.
+/// # Errors
+/// Returns a storage failure.
+pub(crate) fn version(shared: &Shared, key: &ItemKey) -> Result<Option<Stamp>, StoreError> {
+    shared
+        .state
+        .store()
+        .read(|sql| Ok(stamp_of(sql, key)?.map(|(stamp, _)| stamp)))
+}
+
+/// Records a refresh of `key` for `account` by `me` at `fresh` in `sql`.
+/// Revision stays unchanged, so a refresh cannot beat a disconnect.
+/// # Errors
+/// Returns a storage failure.
+pub(crate) fn renew(
+    sql: &Transaction<'_>,
+    key: &ItemKey,
+    account: LinearAccountId,
+    me: MachineKey,
+    fresh: i64,
+) -> Result<(), StoreError> {
+    let held = stamp_of(sql, key)?.map_or(
+        Stamp {
+            revision: 0,
+            deleted: false,
+            renewal: 0,
+            fresh,
+            by: me,
+        },
+        |(stamp, _)| stamp,
+    );
+    put(
+        sql,
+        key,
+        &Stamp {
+            renewal: held.renewal.saturating_add(1),
+            fresh,
+            by: me,
+            ..held
+        },
+        Some(&account.to_string()),
+    )
 }

@@ -166,15 +166,19 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
             pending.entry(member.key).or_insert(member);
         }
     }
+    if exchange
+        && crate::integrations::linear::accounts::all(shared)
+            .iter()
+            .any(|row| row.waiting)
+    {
+        let asked = ask_members(shared).await;
+        crate::integrations::linear::tokens::settle_waiting(shared, asked).await;
+    }
 }
 
 /// Exchanges with every other member at once and says how many there are and
 /// how many completed it within [`EACH`]. One that takes longer isn't cut
 /// off: what it brings is still taken in.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Linear's refresh asks the members through this")
-)]
 pub(super) async fn ask_members(shared: &Arc<Shared>) -> Asked {
     let fleet = &shared.fleet;
     let list = fleet.list();
