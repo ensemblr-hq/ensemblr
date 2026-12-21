@@ -32,6 +32,7 @@ fn snapshot(state: PrState, checks: Vec<Check>) -> PrSnapshot {
         title: "Add x".to_owned(),
         body: String::new(),
         head: CommitId::from_bytes([1; 20]),
+        base_commit: None,
         mergeable: Mergeable::Mergeable,
         merge_state: MergeStateStatus::Clean,
         review_decision: None,
@@ -382,6 +383,7 @@ fn a_warning_and_a_manual_job_stand_in_no_merges_way() {
 fn a_snapshot_written_before_gitlab_reads_and_writes_the_same_bytes() {
     let old = serde_json::to_value(snapshot(PrState::Open, vec![check(CheckState::Pass)])).unwrap();
     assert!(old.get("merge_detail").is_none() && old.get("approvals").is_none());
+    assert!(old.get("base_commit").is_none());
     let back: PrSnapshot = serde_json::from_value(old.clone()).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), old);
 

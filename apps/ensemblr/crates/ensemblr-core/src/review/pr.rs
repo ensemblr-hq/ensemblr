@@ -166,6 +166,11 @@ pub struct PrSnapshot {
     pub body: String,
     /// Its head commit.
     pub head: CommitId,
+    /// Where it forked from its base (GitLab's `diff_refs.base_sha`); `None`
+    /// on GitHub, where a merge that keeps the branch's commits leaves a merge
+    /// commit to read it from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_commit: Option<CommitId>,
     /// Whether GitHub can merge it, carried over an `Unknown`
     /// ([`carry_mergeable`]).
     pub mergeable: Mergeable,

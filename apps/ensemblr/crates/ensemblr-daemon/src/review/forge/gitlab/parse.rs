@@ -148,6 +148,9 @@ pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
         title: text(&raw, "title").to_owned(),
         body: text(&raw, "description").to_owned(),
         head: text(&raw, "sha").parse::<CommitId>().ok()?,
+        base_commit: raw
+            .get("diff_refs")
+            .and_then(|refs| text(refs, "base_sha").parse().ok()),
         mergeable: if merge_state == MergeStateStatus::Unknown {
             Mergeable::Unknown
         } else {

@@ -97,6 +97,47 @@ async fn a_moved_gitlab_head_retries_without_a_github_failure() {
     assert!(due <= tokio::time::Instant::now() + super::HEAD_MOVED_RETRY);
 }
 
+/// Waits until the hub counts `files` changed files in `world`'s Workspace.
+async fn until_changed(world: &World, files: u32) {
+    let hub = &world.shared.live.hub;
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while hub.changes(world.workspace).map(|totals| totals.files) != Some(files) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("never {files} changed files"));
+}
+
+/// The base branch can hold a merge before the pull request is read; reading it
+/// then brings the branch's changes back.
+#[tokio::test]
+async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
+    let world = World::new().await;
+    std::fs::write(world.worktree.join("mine.txt"), "mine\n").unwrap();
+    git(&world.worktree, &["add", "mine.txt"]);
+    git(&world.worktree, &["commit", "--quiet", "--message", "mine"]);
+    until_changed(&world, 1).await;
+    git(&world.worktree, &["push", "--quiet", "origin", "HEAD"]);
+    git(&world.seed, &["fetch", "--quiet", "origin"]);
+    let branch = format!("origin/{}", world.branch);
+    git(
+        &world.seed,
+        &["merge", "--quiet", "--no-ff", "--no-edit", &branch],
+    );
+    git(&world.seed, &["push", "--quiet", "origin", "main"]);
+    git(&world.worktree, &["fetch", "--quiet", "origin"]);
+    until_changed(&world, 0).await;
+
+    world.pull_request(super::super::fixture::NUMBER, "MERGED");
+    super::refresh(&world.shared, world.workspace, false)
+        .await
+        .unwrap()
+        .unwrap();
+
+    until_changed(&world, 1).await;
+}
+
 /// An opt-out hides cached metadata immediately and clears its snapshot on refresh.
 #[tokio::test]
 async fn opting_out_hides_and_clears_a_cached_review() {

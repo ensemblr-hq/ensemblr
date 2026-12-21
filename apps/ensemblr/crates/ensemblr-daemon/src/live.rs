@@ -344,7 +344,11 @@ impl Worker {
 
     async fn step(&mut self, plan: Plan) {
         let wanted = self.git.clone();
-        if self.watched.is_some() && self.watched != wanted {
+        let kept = matches!(
+            (&self.watched, &wanted),
+            (Some(watched), Some(wanted)) if watched.same_watch(wanted)
+        );
+        if self.watched.is_some() && !kept {
             self.close().await;
         }
         let mut recompute = plan.recompute || plan.batch.rescan || plan.batch.refs;

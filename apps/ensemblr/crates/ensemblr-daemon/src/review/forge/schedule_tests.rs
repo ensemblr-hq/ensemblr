@@ -28,6 +28,7 @@ fn watched(state: PrState, check: CheckState) -> Watched {
         title: "x".to_owned(),
         body: String::new(),
         head: CommitId::from_bytes([1; 20]),
+        base_commit: None,
         mergeable: Mergeable::Mergeable,
         merge_state: MergeStateStatus::Clean,
         review_decision: None,

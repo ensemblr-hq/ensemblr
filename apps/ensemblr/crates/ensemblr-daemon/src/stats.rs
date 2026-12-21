@@ -6,7 +6,8 @@
 //! of `HEAD` and its Base branch against the files in its worktree,
 //! untracked ones included and ignored ones left out. Files over
 //! [`side::LARGEST`] bytes, and binary files, count as changed with no
-//! lines.
+//! lines. Once the Base branch holds all of `HEAD`, the branch's pull or
+//! merge request says where it forked, so a merged branch keeps its changes.
 //!
 //! Phase 10 keeps what each file's diff worked out, its sides' hashes and
 //! its hunks, so the Changes list, the diff view and the agents' patch
@@ -301,7 +302,9 @@ impl Stats {
 }
 
 /// The merge base of `head` and `git`'s Base branch, and the branch's tip;
-/// `head` itself when no Base branch resolves.
+/// `head` itself when no Base branch resolves. When the Base branch holds
+/// all of `head`, it is where `head` forked before it was merged
+/// ([`merged_base`]).
 pub(crate) fn merge_base(
     repo: &Repository,
     git: &WorkspaceGit,
@@ -312,10 +315,36 @@ pub(crate) fn merge_base(
         .as_ref()
         .and_then(|base| base_tip(repo, base, &git.remote));
     let base = match tip {
-        Some(tip) => read::merge_base(repo, head, tip)?.unwrap_or(head),
+        Some(tip) => match read::merge_base(repo, head, tip)? {
+            Some(base) if base != head => base,
+            Some(_) => merged_base(repo, git, head, tip)?.unwrap_or(head),
+            None => head,
+        },
         None => head,
     };
     Ok((base, tip))
+}
+
+/// Returns where `head`, which the Base branch at `tip` holds all of, forked
+/// from it, by `git`'s request: the base the forge named, or else what the
+/// merge commit says. `None` when `head` isn't the request's work: a branch
+/// without commits of its own, or one moved onto its base since.
+fn merged_base(
+    repo: &Repository,
+    git: &WorkspaceGit,
+    head: ObjectId,
+    tip: ObjectId,
+) -> gix::Result<Option<ObjectId>> {
+    let Some(request) = git.request.filter(|request| repo.has_object(request.head)) else {
+        return Ok(None);
+    };
+    if read::merge_base(repo, head, request.head)? != Some(head) {
+        return Ok(None);
+    }
+    match request.base.filter(|base| repo.has_object(*base)) {
+        Some(base) => read::merge_base(repo, head, base),
+        None => read::fork_before_merge(repo, head, tip),
+    }
 }
 
 /// The Base branch's tip: its remote-tracking branch if there is one,
@@ -379,15 +408,16 @@ impl<'repo> Worktree<'repo> {
 pub(crate) mod tests {
     use std::collections::BTreeSet;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use ensemblr_core::BaseBranch;
     use ensemblr_protocol::{FileChange, FileStatus, LineCounts};
+    use gix::ObjectId;
 
     use super::Stats;
     use super::side::LARGEST;
-    use crate::git::WorkspaceGit;
     use crate::git::read::tests::git;
+    use crate::git::{RequestCommits, WorkspaceGit};
 
     /// A Project with a bare origin, and a Workspace on `feature` cut from
     /// `origin/main`.
@@ -433,6 +463,7 @@ pub(crate) mod tests {
             worktree,
             remote: "origin".to_owned(),
             base: Some(BaseBranch::new("main").unwrap()),
+            request: None,
         };
         Repo {
             _temp: temp,
@@ -602,5 +633,106 @@ pub(crate) mod tests {
 
         assert_eq!(stats.files(), Vec::<FileChange>::new());
         assert_eq!(stats.totals().behind, 1);
+    }
+
+    /// Commits `path` in the checkout at `dir`.
+    ///
+    /// Returns the new commit.
+    fn commit(dir: &Path, path: &str) -> ObjectId {
+        fs::write(dir.join(path), "new\n").unwrap();
+        git(dir, &["add", path]);
+        git(dir, &["commit", "--quiet", "--message", path]);
+        tip(dir)
+    }
+
+    /// Returns the commit checked out at `dir`.
+    fn tip(dir: &Path) -> ObjectId {
+        let repo = crate::git::read::open(dir).unwrap();
+        crate::git::read::head(&repo).unwrap().0
+    }
+
+    /// Merges `branch` into `repo`'s `main` with `how`, lands one more commit
+    /// after it, and pushes, so `origin/main` has moved past the merge.
+    fn land(repo: &Repo, branch: &str, how: &str) {
+        git(&repo.root, &["merge", "--quiet", "--no-edit", how, branch]);
+        commit(&repo.root, "later.txt");
+        git(&repo.root, &["push", "--quiet", "origin", "main"]);
+    }
+
+    /// Returns the paths of the changes in `repo`'s worktree.
+    fn changed_paths(repo: &Repo) -> Vec<String> {
+        let stats = Stats::compute(&repo.git).unwrap();
+        stats.files().into_iter().map(|file| file.path).collect()
+    }
+
+    #[test]
+    fn a_branch_landed_by_a_merge_commit_keeps_its_changes() {
+        let mut repo = repo("bach");
+        commit(&repo.root, "before.txt");
+        let head = commit(&repo.git.worktree, "mine.txt");
+        land(&repo, "bach", "--no-ff");
+        repo.git.request = Some(RequestCommits { head, base: None });
+
+        assert_eq!(changed_paths(&repo), ["mine.txt"]);
+    }
+
+    #[test]
+    fn a_merged_branch_that_took_its_base_in_shows_only_its_own_changes() {
+        let mut repo = repo("bach");
+        commit(&repo.git.worktree, "mine.txt");
+        commit(&repo.root, "theirs.txt");
+        git(
+            &repo.git.worktree,
+            &["merge", "--quiet", "--no-edit", "main"],
+        );
+        let head = tip(&repo.git.worktree);
+        land(&repo, "bach", "--no-ff");
+        repo.git.request = Some(RequestCommits { head, base: None });
+
+        assert_eq!(changed_paths(&repo), ["mine.txt"]);
+    }
+
+    #[test]
+    fn a_fast_forwarded_branch_keeps_its_changes_from_the_forges_base() {
+        let mut repo = repo("bach");
+        let base = tip(&repo.root);
+        let head = commit(&repo.git.worktree, "mine.txt");
+        land(&repo, "bach", "--ff-only");
+        repo.git.request = Some(RequestCommits {
+            head,
+            base: Some(base),
+        });
+
+        assert_eq!(changed_paths(&repo), ["mine.txt"]);
+    }
+
+    #[test]
+    fn a_branch_moved_onto_its_base_after_the_merge_has_no_changes() {
+        let mut repo = repo("bach");
+        let base = tip(&repo.root);
+        let head = commit(&repo.git.worktree, "mine.txt");
+        land(&repo, "bach", "--no-ff");
+        git(
+            &repo.git.worktree,
+            &["reset", "--quiet", "--hard", "origin/main"],
+        );
+        repo.git.request = Some(RequestCommits {
+            head,
+            base: Some(base),
+        });
+
+        assert_eq!(changed_paths(&repo), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_fresh_branch_its_base_merged_past_has_no_changes() {
+        let repo = repo("bach");
+        git(&repo.root, &["checkout", "--quiet", "-b", "other"]);
+        commit(&repo.root, "other.txt");
+        git(&repo.git.worktree, &["reset", "--quiet", "--hard", "other"]);
+        git(&repo.root, &["checkout", "--quiet", "main"]);
+        land(&repo, "other", "--no-ff");
+
+        assert_eq!(changed_paths(&repo), Vec::<String>::new());
     }
 }

@@ -59,6 +59,7 @@ pub(crate) fn view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksVi
             title: "Diff view: split, wrap and inline comments".to_owned(),
             body: "Adds the code surface.".to_owned(),
             head: CommitId::from_bytes([7; 20]),
+            base_commit: None,
             mergeable: Mergeable::Mergeable,
             merge_state: MergeStateStatus::Clean,
             review_decision: None,

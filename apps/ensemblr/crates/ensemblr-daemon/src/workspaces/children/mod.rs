@@ -198,6 +198,7 @@ pub(crate) fn git(
         common_dir,
         remote: root.remote,
         base: Some(base),
+        request: None,
     })
 }
 

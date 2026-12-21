@@ -54,6 +54,35 @@ pub(crate) fn merge_base(
     Ok(repo.merge_base(one, two)?.map(gix::Id::detach))
 }
 
+/// Returns where `head` forked from the branch at `tip` before a merge commit
+/// brought it in: its merge base with that merge's first parent. That is
+/// `head` itself when `tip`'s first-parent line holds it, and `None` when
+/// `tip` has nothing past `head`.
+pub(crate) fn fork_before_merge(
+    repo: &Repository,
+    head: ObjectId,
+    tip: ObjectId,
+) -> gix::Result<Option<ObjectId>> {
+    let line = repo
+        .rev_walk([tip])
+        .first_parent_only()
+        .with_hidden([head])
+        .all()?
+        .map(|commit| commit.map(|commit| commit.id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let holding = line.partition_point(|commit| {
+        merge_base(repo, head, *commit).is_ok_and(|base| base == Some(head))
+    });
+    let Some(merge) = holding.checked_sub(1).map(|last| line[last]) else {
+        return Ok(None);
+    };
+    let before = repo.find_commit(merge)?.parent_ids().next();
+    match before {
+        Some(before) => merge_base(repo, head, before.detach()),
+        None => Ok(None),
+    }
+}
+
 /// How many commits `head` has that `base` hasn't, and `base` has that
 /// `head` hasn't.
 pub(crate) fn ahead_behind(
