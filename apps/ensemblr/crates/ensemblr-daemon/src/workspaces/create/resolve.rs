@@ -173,9 +173,7 @@ async fn source_pull_request(
             .await?
             .into_iter()
             .find(|row| row.iid == number)
-            .ok_or(Failure::InvalidRequest {
-                field: "source.number".into(),
-            })?;
+            .ok_or(Failure::PullRequestNotFound { number })?;
             gh::PullRequest {
                 number: row.iid,
                 title: row.title,
@@ -220,9 +218,7 @@ async fn resolve_gitlab_issue(
         .await?
         .into_iter()
         .find(|row| row.iid == number)
-        .ok_or(Failure::InvalidRequest {
-            field: "source.number".into(),
-        })?;
+        .ok_or(Failure::IssueNotFound { number })?;
     Ok(Resolved {
         prompt: Some(row.title.clone()),
         source: Source::Issue {

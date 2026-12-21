@@ -158,7 +158,7 @@ impl Automations {
         *lock(&self.skew) += by;
     }
 
-    /// Whether the checkout of `project`, which has no verified settings, may
+    /// Whether the checkout of `project`, which needs a recovery fetch, may
     /// be fetched again: never tried, or last tried at least `every` ago on
     /// the monotonic clock.
     pub(crate) fn recovery_due(&self, project: ProjectId, every: Duration) -> bool {

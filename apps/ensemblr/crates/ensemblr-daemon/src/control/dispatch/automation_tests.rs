@@ -356,6 +356,51 @@ async fn create_workspace_adopts_a_branch_and_refuses_one_that_is_not_there() {
 }
 
 #[tokio::test]
+async fn create_workspace_on_a_branch_that_is_checked_out_is_a_conflict_naming_who_holds_it() {
+    let fixture = Fixture::new().await;
+    let status = crate::spawn::script(
+        &fixture.shared.config,
+        "git branch feature && git switch -c held",
+    )
+    .current_dir(fixture.temp.path().join("repo"))
+    .envs(
+        fixture
+            .shared
+            .config
+            .git_env
+            .iter()
+            .map(|(name, value)| (name, value)),
+    )
+    .status()
+    .await
+    .unwrap();
+    assert!(status.success());
+    let origin = run_of(project(&fixture));
+    let adopt = |name: &str, branch: &str| {
+        ask(
+            &fixture.shared,
+            &origin,
+            Op::CreateWorkspace,
+            json!({"name": name, "source": {"kind": "branch", "branch": branch}}),
+        )
+    };
+    let first = adopt("Adopt it", "feature").await.unwrap();
+
+    let again = adopt("Adopt again", "feature").await.unwrap_err();
+    let root = adopt("Adopt held", "held").await.unwrap_err();
+
+    assert_eq!(again.code, Code::Conflict, "{}", again.error);
+    let holder = first["name"].as_str().unwrap();
+    assert!(again.error.contains(holder), "{}", again.error);
+    assert_eq!(root.code, Code::Conflict, "{}", root.error);
+    assert!(
+        root.error.contains("Project's own folder"),
+        "{}",
+        root.error
+    );
+}
+
+#[tokio::test]
 async fn create_workspace_source_is_invalid_args_for_a_concierge() {
     let fixture = Fixture::new().await;
     let reply = ask(

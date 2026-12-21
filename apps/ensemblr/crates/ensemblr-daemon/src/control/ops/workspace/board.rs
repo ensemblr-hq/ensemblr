@@ -12,6 +12,7 @@ use ensemblr_control::args::workspace::{
 use ensemblr_control::envelope::Code;
 use ensemblr_control::fit::MAX_AGENT_PAYLOAD_CHARS;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
+use ensemblr_core::branch::Holder;
 use ensemblr_core::review::merge::{MergeOrigin, MergeOutcome};
 use ensemblr_core::{BoardColumn, Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
@@ -105,21 +106,108 @@ pub(super) async fn create_workspace(
             }))
         }
         Ok(_) => Err(failed("Creating the workspace", &Failure::Internal)),
-        Err(Failure::InvalidName { .. } | Failure::InvalidBranchName { .. }) => Err(Envelope::new(
+        Err(failure) => Err(create_failed(shared, &failure)),
+    }
+}
+
+/// What a `create_workspace` that didn't happen tells the caller, which may
+/// post the text on a public tracker: no path in it.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state, for the holding Workspace's name.
+/// * `failure` - why the Workspace wasn't made.
+///
+/// # Returns
+///
+/// The tool error, with what to do about it.
+fn create_failed(shared: &Shared, failure: &Failure) -> Envelope {
+    match failure {
+        Failure::InvalidName { .. } | Failure::InvalidBranchName { .. } => Envelope::new(
             Code::InvalidArgs,
             "Use plain words for the Workspace name, such as `Fix login redirect`. \
              The branch is derived from the name.",
-        )),
-        Err(Failure::BranchNotFound { .. } | Failure::BaseBranchMissing) => Err(Envelope::new(
+        ),
+        Failure::BranchNotFound { branch } => Envelope::new(
+            Code::NotFound,
+            format!(
+                "Couldn't find the branch `{branch}`, here or on the remote. Check that it exists and that this machine can reach the remote."
+            ),
+        ),
+        Failure::BaseBranchMissing => Envelope::new(
             Code::NotFound,
             "The base branch isn't there. Leave `baseBranch` out to start from the Project's.",
-        )),
-        Err(
-            failure @ (Failure::PullRequestNotFound { .. }
-            | Failure::IssueNotFound { .. }
-            | Failure::Integrations(_)),
-        ) => Err(Envelope::new(Code::NotFound, failure.to_string())),
-        Err(failure) => Err(failed("Creating the workspace", &failure)),
+        ),
+        Failure::PullRequestNotFound { .. }
+        | Failure::IssueNotFound { .. }
+        | Failure::Integrations(_) => Envelope::new(Code::NotFound, failure.to_string()),
+        Failure::BranchCheckedOut { branch, holder } => Envelope::new(
+            Code::Conflict,
+            format!("{branch} is checked out {}", held_by(shared, holder)),
+        ),
+        Failure::PullRequestFromFork { number } => Envelope::new(
+            Code::InvalidArgs,
+            format!(
+                "Pull or merge request #{number} comes from a fork, which a Workspace can't \
+                 adopt. Push its branch to this repository and pass that branch as `source`."
+            ),
+        ),
+        Failure::GhUnavailable | Failure::GhFailed { .. } => forge_failed(failure, "gh"),
+        Failure::GlabUnavailable | Failure::GlabFailed { .. } => forge_failed(failure, "glab"),
+        failure => failed("Creating the workspace", failure),
+    }
+}
+
+/// What a failed forge CLI tells the caller. The full failure goes to the log
+/// only.
+///
+/// # Arguments
+///
+/// * `failure` - why the Workspace wasn't made.
+/// * `cli` - the forge's CLI, `gh` or `glab`.
+///
+/// # Returns
+///
+/// The tool error, naming the CLI and what to check.
+fn forge_failed(failure: &Failure, cli: &str) -> Envelope {
+    tracing::warn!(%failure, "Creating the workspace");
+    Envelope::new(
+        Code::Internal,
+        format!(
+            "Creating the workspace failed: `{cli}` failed on this machine. Check that it is \
+             installed, signed in and can reach this repository."
+        ),
+    )
+}
+
+/// The rest of the sentence saying who has a branch checked out, and what to
+/// do about it.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state, for the holding Workspace's name.
+/// * `holder` - who has the branch.
+///
+/// # Returns
+///
+/// The text, which never says where another worktree is.
+fn held_by(shared: &Shared, holder: &Holder) -> String {
+    match holder {
+        Holder::Workspace { workspace } => {
+            let name = shared
+                .state
+                .records()
+                .workspaces
+                .get(workspace)
+                .map_or_else(String::new, |entry| format!(" `{}`", entry.workspace.name));
+            format!("in the Workspace{name} ({workspace}). Use that Workspace, or archive it.")
+        }
+        Holder::ProjectRoot => {
+            "in the Project's own folder. Switch that folder to another branch.".to_owned()
+        }
+        Holder::Elsewhere { .. } => "in another worktree of this repository. Switch that \
+             worktree to another branch."
+            .to_owned(),
     }
 }
 
@@ -377,4 +465,54 @@ fn merge_failed(failure: &Failure) -> Value {
              way, or leave the merge to the user and say why."
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use ensemblr_control::envelope::Code;
+    use ensemblr_core::BranchName;
+    use ensemblr_core::branch::Holder;
+    use ensemblr_protocol::{Failure, GhCommand};
+
+    use super::create_failed;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+
+    #[tokio::test]
+    async fn a_fork_a_foreign_worktree_and_a_forge_failure_say_what_to_do() {
+        let fixture = Fixture::new().await;
+        let told = |failure: Failure| create_failed(&fixture.shared, &failure);
+
+        let fork = told(Failure::PullRequestFromFork { number: 7 });
+        let elsewhere = told(Failure::BranchCheckedOut {
+            branch: BranchName::new("feature").unwrap(),
+            holder: Holder::Elsewhere {
+                path: PathBuf::from("/private/worktree"),
+            },
+        });
+        let forge = told(Failure::GhFailed {
+            command: GhCommand::PrView,
+            status: Some(1),
+        });
+
+        assert_eq!(fork.code, Code::InvalidArgs);
+        assert!(fork.error.contains("#7") && fork.error.contains("`source`"));
+        assert_eq!(elsewhere.code, Code::Conflict);
+        assert!(!elsewhere.error.contains("/private"), "{}", elsewhere.error);
+        assert!(
+            elsewhere.error.contains("another worktree") && !elsewhere.error.contains("remove"),
+            "{}",
+            elsewhere.error
+        );
+        assert_eq!(forge.code, Code::Internal);
+        assert!(forge.error.contains("`gh` failed"), "{}", forge.error);
+        assert!(!forge.error.contains("PrView"), "{}", forge.error);
+
+        let missing = told(Failure::BranchNotFound {
+            branch: BranchName::new("gone").unwrap(),
+        });
+        assert_eq!(missing.code, Code::NotFound);
+        assert!(!missing.error.contains("baseBranch"), "{}", missing.error);
+    }
 }
