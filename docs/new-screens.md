@@ -35,8 +35,8 @@ Ensemblr, for a person or an agent. It isn't a gate. Do the steps in order.
 
 ## Before and after
 
-Ensemblr's dialog for removing a Machine from the Fleet (commit `df77e40c`,
-`apps/ensemblr/crates/ensemblr-app/src/ui/fleet/remove.rs`).
+Ensemblr's dialog for removing a Machine from the Fleet
+(`apps/ensemblr/crates/ensemblr-app/src/ui/fleet/remove.rs`).
 
 Before, it had eight lines of equal weight, one per account. It had no
 hierarchy, repeated one instruction for each account, had lines such as

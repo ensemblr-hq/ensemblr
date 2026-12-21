@@ -53,12 +53,12 @@ This part shares Infisical and Kaneo accounts and Secret rows. Linear follows in
 | File, under `apps/ensemblr/crates/` | Change |
 | --- | --- |
 | `ensemblr-protocol/src/handshake.rs` | version 81 |
-| `ensemblr-protocol/src/fleet.rs` | `FleetRequest::Exchange` and `Give`, their answers, and the item with its `SecretValue`s |
+| `ensemblr-protocol/src/fleet.rs` | `FleetRequest::Exchange` and `Give`, their answers, the names either side left out, and the item with its `SecretValue`s |
 | `ensemblr-protocol/src/integrations.rs`, `integrations/info.rs` | `SetSecretRow.only_here: Option<bool>` (`None` leaves a row as it is and shares a new one); `ShareSecretRow { scope, name, only_here }`; `SecretRow.reach` (shared; only here, with whether the Fleet has the name too, which part 4 asks about; or nothing to share with); `IntegrationsInfo.fleet` with the number of shared rows, `None` outside a Fleet |
 | `ensemblr-client/src/integrations/secrets.rs` | the same two requests |
 | `ensemblr-daemon/src/store.rs`, `src/integrations/local.rs` | one migration: `fleet_items` (item, stamp, the local account id), `secret_rows.only_here`, `linear_accounts.client_id`. The test that no column holds a token or a secret covers it |
 | `ensemblr-daemon/src/fleet/items.rs`, `items/take.rs`, `items/leave.rs` (new) | reads this Machine's items, applies a received one, raises what is left at `revision` 0 after an exchange, and forgets everything shared |
-| `ensemblr-daemon/src/fleet/gossip.rs` | after `Merge`, takes in the answered list and runs the exchange, for members only; the ten-minute round; a call that asks every other member and says how many completed it |
+| `ensemblr-daemon/src/fleet/gossip.rs` | after `Merge`, takes in the answered list and runs the exchange, for members only; the ten-minute round; a call that asks every other member and says, for each account, how many were heard about it |
 | `ensemblr-daemon/src/fleet/requests.rs` | answers `Exchange` and `Give`; one transaction for the list that removes this Machine and the shared rows and accounts; `leave()` in ADR 0259's order; the upkeep finishes a deletion a keyring refused |
 | `ensemblr-daemon/src/connection.rs` | refuses `Exchange` and `Give` from `Peer::Local` |
 | `ensemblr-daemon/src/integrations/secrets/rows.rs`, `secrets/layers.rs`, `integrations/local.rs` | shared rows under the app or an `origin`, their keyring keys, and the order a process gets them in. `sweep` leaves rows under an `origin` alone |
@@ -87,11 +87,23 @@ Tests. Two or three daemons in one process, in a new `ensemblr-daemon/src/fleet/
 - `the_local_socket_is_refused_an_exchange`
 - `no_secret_is_in_the_store_the_log_or_debug_output`, which searches the database file and the captured log for known values
 
+In `ensemblr-daemon/src/fleet/items/tests/whole_fleet.rs`, exchanges in which something can't be read, sent or applied:
+
+- `what_one_member_cant_send_holds_nothing_else_up_for_a_third_machine`, in both calling directions
+- `an_interrupted_first_receipt_recovers_through_an_exchange`, in both calling directions
+- `a_member_that_syncs_while_another_refreshes_is_never_asked_to_reconnect`
+- `a_member_that_cant_read_its_newer_pair_keeps_only_that_account_waiting`
+- `a_joining_machines_working_account_repairs_the_fleets`
+- `a_member_without_a_value_gets_it_back_from_another`
+- `deleting_an_own_row_beside_a_shared_one_leaves_the_shared_one_everywhere`
+- `editing_an_offered_row_reaches_a_member_that_already_has_the_old_value`
+- `a_losing_row_keeps_the_record_of_the_old_value_still_to_delete`
+
 ### Part 3: Linear's tokens
 
 | File, under `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/` | Change |
 | --- | --- |
-| `tokens.rs` | ask, `refresh_step`, refresh with the stored client id, store with the next `renewal`, pass on at once; checks that the account still exists before it stores a pair |
+| `tokens.rs` | the pair as one keyring entry, read from the two old ones until the next write; ask, `refresh_step`, refresh with the stored client id, store with the next `renewal`, pass on at once; checks that the account still exists before it stores a pair |
 | `accounts.rs` | the client id, the waiting state, the stamp in the same transaction |
 | `sign_in.rs` | a connect takes the next `revision` and revokes nothing; a disconnect revokes once, here, and writes the tombstone |
 | `problem.rs`, `../linear.rs` | waiting as a problem of its own |

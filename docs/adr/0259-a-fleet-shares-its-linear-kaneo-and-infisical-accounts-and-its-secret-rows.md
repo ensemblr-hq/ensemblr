@@ -40,7 +40,7 @@ ADR 0125 keeps a Machine's accounts on that Machine, and ADR 0191 added a copy t
 
 Every Machine raises the highest `revision` it has seen, so a later change beats an earlier one whatever the clocks say. `fresh` is a clock's reading, and it decides only between two versions that nothing else orders. Both sides compare the same number, so a wrong clock can pick the other working account but can't make two Machines disagree.
 
-A user change to an item already held here but still at revision 0 takes at least revision 2: another member may have raised its offered version to 1 even if the answer never reached this Machine. This includes deleting an unmarked own row before its move to shared storage. A newly added item takes revision 1.
+A user change to an item already held here but still at revision 0 takes at least revision 2: another member may have raised its offered version to 1 even if the answer never reached this Machine. This includes editing or deleting an unmarked own row before its move to shared storage. A newly added item takes revision 1. Deleting an own row that sits beside a shared one, or whose name the Fleet has already stamped, changes nothing on the other members.
 
 **A deletion leaves its stamp behind.** The tombstone holds no value and stays for good, as the list's do. Connecting the account again takes the next `revision`, so it beats the tombstone. `renewal` ranks below `revision` for the opposite case: a member that was off and kept refreshing its tokens can't bring back an account the Fleet has disconnected.
 
@@ -49,18 +49,24 @@ A user change to an item already held here but still at revision 0 takes at leas
 **One exchange carries both directions, on the connection the caller opened.** A member with listening off can't be dialled, so everything it sends and receives has to fit in its own call. `fleet/gossip.rs` already dials, says `Hello` and sends `Merge`. It goes on like this:
 
 1. The caller merges the list that `Merge` answers with. It stops here if that list no longer has the other side.
-2. `Exchange { stamps }`: the caller sends the stamps of everything it holds, with no values. The answer has the items the caller lacks or holds in an older version, and the names of those the caller has newer.
-3. `Give { items }`: the caller sends what was asked for, or an empty list. This ends the exchange.
+2. `Exchange { stamps }`: the caller sends the stamps of everything it can send, with no values. The answer has the items the caller lacks or holds in an older version, the names of those the caller has newer, and the names of those left out.
+3. `Give { items, left_out }`: the caller sends what was asked for, or an empty list, and the names of what it left out. This ends the exchange.
 
-Each side then applies what it received, comparing against what it holds at that moment, under one lock. A side that changed exchanges with the other members in turn, and an exchange that changes nothing sets off no other. A removed Machine still gets the `Merge` that tells it so, and never an `Exchange`. The daemon answers `Exchange` and `Give` only on a Fleet connection. On its own socket they are refused.
+Each side then applies what it received, comparing against what it holds at that moment, under one lock. The other side must still be a member when values are packed for it and when its items are applied, under the same lock as a removal. A side that changed exchanges with the other members in turn, and an exchange that changes nothing sets off no other. A removed Machine still gets the `Merge` that tells it so, and never an `Exchange`. The daemon answers `Exchange` and `Give` only on a Fleet connection. On its own socket they are refused.
 
-**It runs with the list's gossip.** That is 500 ms after a change to the list or to an item, at start, when a keyring that was locked or late starts to answer, and 60 s after a member couldn't be told. Every member also exchanges with the others every ten minutes. Without that, a change made elsewhere would never reach a Machine that nobody can dial. Two members in step trade only stamps. Failed reads and undecodable account records refuse the exchange; they never stand for missing items. An exchange that omits an asked-for item, fails to apply one or leaves an authorization pending has not completed. A pending key stays out of the first-sync raise. `Keep` and `KeepNext` are decided under the items lock before any credential wait. The authenticated sender must still be a member when an item is applied, under the same lock as a removal.
+**It runs with the list's gossip.** That is 500 ms after a change to the list or to an item, at start, when a keyring that was locked or late starts to answer, and 60 s after a member couldn't be told. Every member also exchanges with the others every ten minutes. Without that, a change made elsewhere would never reach a Machine that nobody can dial. Two members in step trade only stamps.
+
+**The items of an exchange don't depend on each other.**
+
+- **What can never be sent isn't offered:** an account that is Reconnect required, and an item whose value is gone from the keyring. A member that has the item sends its own version. That fills a missing value again, and it repairs an account that needs reconnecting when it is newer. Until then the member sends that account in every exchange. To know what is missing, a daemon reads each value once from its keyring and keeps it in memory.
+- **What can't be read or applied right now is left out and named.** The others go through, and what changed is passed on. A row whose value is gone is named too. A failed read never stands for a missing item: a table that can't be read, or an account record that can't be decoded, refuses the whole exchange.
+- **A named item stays at `revision` 0 where it wasn't shared yet.** The Fleet's version hasn't been heard, and only from 0 does a Machine keep its own as the first sync promises. The same goes for a Linear account that waits for a running sync before it is replaced.
 
 ### The first sync
 
-**What a Machine had before it shared anything is not yet the Fleet's.** Such an item travels at `revision` 0. After its first exchange with any member a Machine raises to 1 what is left at 0. The same rule covers the first sync after the update and a Machine that joins later with accounts of its own.
+**What a Machine had before it shared anything is not yet the Fleet's.** Such an item travels at `revision` 0. After an exchange with any member a Machine raises to 1 what is left at 0 and wasn't left out. The same rule covers the first sync after the update and a Machine that joins later with accounts of its own.
 
-- **Accounts.** The most recent one is kept. No table records when an account was last connected, so `fresh` stands in for it: when the access token expires for Linear, when the session expires for Kaneo (an API key, which doesn't expire, beats a session), and when it was added for Infisical. If the joining Machine's account is the more recent, it takes the `revision` after the Fleet's and replaces it. An account that is already Reconnect required isn't offered.
+- **Accounts.** The most recent one is kept. No table records when an account was last connected, so `fresh` stands in for it: when the access token expires for Linear, when the session expires for Kaneo (an API key, which doesn't expire, beats a session), and when it was added for Infisical. If the joining Machine's account is the more recent, it takes the `revision` after the Fleet's and replaces it. If the Fleet's account is Reconnect required, a joining Machine's working one replaces it whatever their ages.
 - **Secret rows.** The same value on both sides becomes one shared row. Two different values, neither shared yet, both stay where they are, each marked "Only on this Machine". The caller snapshots its unshared rows with its offer and keeps them for that exchange’s `Give`, even if a simultaneous exchange marks them meanwhile. No lock is held while calling the other Machine. When one of them is already the Fleet's, only the other is marked.
 - **An old tombstone doesn't delete them.** The joining Machine's own item takes the next `revision` and is kept.
 
@@ -77,15 +83,17 @@ One more case would overwrite something the user typed. Two Machines can each sh
 3. Otherwise refresh with the newest pair here, and store it with `renewal` raised by one.
 4. Pass the new pair on at once, without the 500 ms wait. Nothing waits for the members' answers.
 
-**One pure function in `ensemblr-core` decides whether a Machine may refresh.** `refresh_step` takes how many other members there are, how many completed the exchange, and whether Linear has refused the refresh. It answers `Refresh`, `Wait` or `ReconnectRequired`:
+**One pure function in `ensemblr-core` decides whether a Machine may refresh.** `refresh_step` takes how many other members there are, how many were heard about this account, and whether Linear has refused the refresh. It answers `Refresh`, `Wait` or `ReconnectRequired`:
 
-| Linear refused it | Every other member completed the exchange | Answer |
+| Linear refused it | Every other member was heard about it | Answer |
 | --- | --- | --- |
 | no | either | `Refresh` |
 | yes | no | `Wait` |
 | yes | yes | `ReconnectRequired` |
 
-A member that is off, on another `PROTOCOL_VERSION` or without a keyring that answers hasn't completed the exchange, because it may hold newer tokens.
+Being heard means that no newer pair for this account can still be there. A member that is off, on another `PROTOCOL_VERSION` or without a keyring that answers wasn't heard. Neither was one that left this account out, or whose pair this Machine couldn't store yet. Trouble with any other item doesn't count.
+
+**The pair is one keyring entry.** The access and the refresh token are written in one step, by a sign-in, a refresh and an exchange alike, so half a pair can't exist. An account from before this change is read from its two old entries until the next pair is written, which deletes them. A refresh stores its result unless the refresh token it sent has been replaced meanwhile. Only the pair decides that: a stamp can rise while Linear answers.
 
 **A waiting account is a state of its own.** The Integrations pane shows it as waiting for the Fleet, and nothing asks Linear for it. A newer pair ends the wait. So does an exchange that reaches every other member and brings nothing, which makes it Reconnect required. The user can also connect it again at once. That new account reaches every member and repairs it on all of them.
 
@@ -96,7 +104,7 @@ A member that is off, on another `PROTOCOL_VERSION` or without a keyring that an
 - What a refresh token does when it is used again more than 30 minutes after it was replaced. This happens when a Machine holding an old pair can't reach any member that has the new one. Linear may refuse it, and the account waits. In the worst case Linear ends the whole authorization. The account then becomes Reconnect required on every member, and connecting it once, on any of them, repairs them all.
 - Whether revoking one authorization ends the same user's others. Ensemblr therefore never revokes an authorization that a newer one replaced; it leaves it to expire. Disconnecting still revokes, once, on the Machine where the user did it. In the worst case that also ends an authorization outside this Fleet.
 
-**If Linear turns out to end the authorization, `refresh_step` gets stricter:** `Wait` instead of `Refresh` until every other member has completed the exchange. No old pair would be used again. The cost is that a single sleeping laptop stops Linear on every other member within 24 hours, the life of an access token, until it wakes or is removed from the Fleet.
+**If Linear turns out to end the authorization, `refresh_step` gets stricter:** `Wait` instead of `Refresh` until every other member was heard. No old pair would be used again. The cost is that a single sleeping laptop stops Linear on every other member within 24 hours, the life of an access token, until it wakes or is removed from the Fleet.
 
 ### Leaving
 
@@ -114,9 +122,9 @@ A daemon that stops before step 1 is still a member. One that stops after it has
 
 **An exchange never opens a keyring.** It asks whether one answers, so no unlock prompt appears because another Machine called. A member whose keyring doesn't answer refuses the exchange. macOS has no safe call that reports the Keychain's lock state, so the daemon asks it to unlock with prompts switched off, which succeeds only when it is unlocked already. A Keychain that locks between that question and a read, or an item whose access list doesn't admit the daemon, can still prompt. A received value goes to the keyring first, and its row and stamp follow in one transaction. A keyring that fails in between leaves the old stamp, and the next exchange brings the value again.
 
-A row move records its source key in the existing item record in the same transaction that removes its own row. Upkeep deletes that key only when no own row still names it, and clears the cleanup metadata afterwards. The source survives a refused deletion, a restart and leaving. Listing process rows and reading their values, including remembering them for redaction, hold the items lock together.
+A row move records its source key in the existing item record in the same transaction that removes its own row. Upkeep deletes that key only when no own row still names it, and clears the cleanup metadata afterwards. The source survives a refused deletion, a restart, a newer version of the row and leaving. Listing process rows and reading their values, including remembering them for redaction, hold the items lock together.
 
-A received Linear pair disables its account before either keyring write. A new received account first gets a disabled row and an older stamp naming its local id. This stamp is at revision 0 with `fresh` at the reserved minimum integer; it names an interrupted receipt, is never raised, and counts as absent when meeting a received item, including a tombstone. The keyring writes and compensates both tokens under one local lock, and the account becomes usable only with the transaction that commits the complete pair's metadata and stamp. A stop during installation leaves it disabled and unable to offer a half pair; the next exchange retries the newer item. A revision-only raise during refresh does not supersede its pair.
+A daemon that stops between the keyring and the transaction of an account it receives for the first time leaves a value in the keyring that no table names. The next exchange stores the account under a new id. The stray value stays, and leaving the Fleet doesn't find it.
 
 **A value is in four places and no others:** each member's keyring, or the file store its user accepted; the daemon's memory, in types whose `Debug` hides them; a `Give` or an `Exchange` answer, inside the Fleet's encrypted connection; and the environment of a process that is meant to have it. Stamps, names and lengths are in the local tables. No table holds a value or a hash of one, since a hash would let anyone test guesses against a short secret. Logs and errors name an item's kind and its Machine, and nothing more.
 

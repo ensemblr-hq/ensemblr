@@ -19,6 +19,22 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · A joining Machine's working account repairs one that needs reconnecting
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: when the Fleet's Linear or Kaneo account is Reconnect required, a Machine that joins with a working account of the same organization or instance replaces it, whatever the stamps say. This applies only while one of the two was never shared.
+- **Why:** the Fleet's account can't be offered, so the joining Machine would raise its own to `revision` 1. The Fleet's higher `revision` would then keep the working one away from the other members until the user connected again on one of them.
+- **How to undo:** the check of `Held::usable` in `meet`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Linear's two tokens share one keyring entry
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user, for every account and not only inside a Fleet: both tokens go into one entry as JSON. The two old entries are read until the next pair is written, about a day later, and are deleted then. An entry that can't be decoded counts as no tokens, so the account asks to be connected again.
+- **Why:** with two entries, a stop or a refused write between them left half a pair, and every way to recover from that added a state of its own.
+- **How to undo:** `pair` and `keep_pair` in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/tokens.rs`. Accounts moved by then need a read of the new entry.
+- **ADR:** 0259.
+
 ### 2026-12-21 · How the app knows the first sync happened
 
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 4.
@@ -52,9 +68,9 @@ Newest first.
 
 ### 2026-12-21 · The Linear refresh goes ahead when some members are away
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427).
-- **Decision:** chosen without the user: after asking the members it reaches, a Machine refreshes with the pair it has. If Linear refuses, the account waits while any other member hasn't completed an exchange, and becomes Reconnect required once all have. A member that is off, on another protocol version or without an answering keyring counts as not asked.
+- **Decision:** chosen without the user: after asking the members it reaches, a Machine refreshes with the pair it has. If Linear refuses, the account waits while any other member wasn't heard about it, and becomes Reconnect required once all were. A member that is off, on another protocol version or without an answering keyring wasn't heard, and neither was one that couldn't read its pair.
 - **Why:** the user settled that members share one authorization and that the newest tokens win. What Linear does with a refresh token more than 30 minutes after it was replaced is unverified, and the probe needs the user. Waiting for every member would stop Linear whenever a laptop sleeps for a day.
-- **How to undo:** one function, `refresh_step` in `ensemblr-core/src/fleet/refresh.rs`, and its tests. The stricter rule is `Wait` until every other member has completed the exchange.
+- **How to undo:** one function, `refresh_step` in `ensemblr-core/src/fleet/refresh.rs`, and its tests. The stricter rule is `Wait` until every other member was heard.
 - **ADR:** 0259.
 
 ### 2026-12-21 · Disconnecting a shared Linear account still revokes it
