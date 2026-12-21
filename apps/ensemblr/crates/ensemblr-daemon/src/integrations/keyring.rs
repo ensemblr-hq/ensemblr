@@ -416,6 +416,29 @@ impl Keyring {
         self.delete_prefix_unlocked(prefix).await
     }
 
+    /// Deletes secrets under `prefix` except `keep`, returning unit after cleanup.
+    /// # Errors
+    /// Returns keyring failures; already removed obsolete entries stay removed.
+    pub(crate) async fn delete_prefix_except(
+        &self,
+        prefix: &Key,
+        keep: &Key,
+    ) -> Result<(), Failure> {
+        let _change = self.inner.changes.lock().await;
+        let entries = self
+            .store()
+            .await?
+            .entries_prefix(prefix)
+            .await
+            .map_err(refused)?;
+        for (key, _) in entries {
+            if key != *keep {
+                self.delete_unlocked(&key).await?;
+            }
+        }
+        Ok(())
+    }
+
     async fn delete_prefix_unlocked(&self, prefix: &Key) -> Result<u32, Failure> {
         let store = self.store().await?;
         let family = |key: &Key| key.as_str().starts_with(prefix.as_str());

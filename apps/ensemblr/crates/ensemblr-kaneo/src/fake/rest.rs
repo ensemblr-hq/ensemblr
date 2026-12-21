@@ -126,7 +126,7 @@ fn summary(task: &Value) -> Value {
     result
 }
 
-/// Returns a board response from `d` for the independent primary and related pages in request `path`.
+/// Returns the task page and its bounded related records from fixtures `d` for request `path`.
 fn board(d: &Data, path: &str) -> (StatusCode, Value) {
     let url = url::Url::parse(&format!("http://fake{path}")).ok();
     let clean = path.split('?').next().unwrap_or(path);
@@ -172,6 +172,14 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(1)
         .max(1);
+    let related_offset = related_page.saturating_sub(1).saturating_mul(100);
+    let total = tasks.len();
+    let mut tasks: Vec<_> = tasks
+        .into_iter()
+        .skip(page.saturating_sub(1).saturating_mul(limit))
+        .take(limit)
+        .collect();
+    let label_count = page_labels(&mut tasks, related_offset);
     let planned: Vec<_> = tasks
         .iter()
         .filter(|t| t["status"] == "planned")
@@ -182,32 +190,21 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .filter(|t| t["status"] == "archived")
         .cloned()
         .collect();
-    let related_total = planned.len().max(archived.len()).div_ceil(100).max(1);
-    let related_offset = related_page.saturating_sub(1).saturating_mul(100);
-    let planned: Vec<_> = planned.into_iter().skip(related_offset).take(100).collect();
-    let archived: Vec<_> = archived
-        .into_iter()
-        .skip(related_offset)
-        .take(100)
-        .collect();
-    let primary: Vec<_> = tasks
-        .into_iter()
-        .filter(|t| t["status"] != "planned" && t["status"] != "archived")
-        .collect();
-    let total = primary.len();
-    let tasks: Vec<_> = primary
-        .into_iter()
-        .skip(page.saturating_sub(1).saturating_mul(limit))
-        .take(limit)
-        .collect();
     let columns = d
         .resources
         .get(&format!("/column/{project}"))
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let related_total = label_count.max(columns.len()).div_ceil(100).max(1);
     let columns: Vec<_> = columns
         .into_iter()
+        .enumerate()
+        .filter(|(index, c)| {
+            (*index >= related_offset && *index < related_offset.saturating_add(100))
+                || tasks.iter().any(|t| t["status"] == c["slug"])
+        })
+        .map(|(_, c)| c)
         .map(|mut c| {
             c["tasks"] = json!(
                 tasks
@@ -223,6 +220,33 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         StatusCode::OK,
         json!({"data":{"id":project,"name":"Project","slug":"KAN","workspaceId":"org","columns":columns,"plannedTasks":planned,"archivedTasks":archived},"pagination":{"total":total,"page":page,"pageSize":limit,"totalPages":total.div_ceil(limit).max(1),"relatedPage":related_page,"relatedPageSize":100,"relatedTotalPages":related_total}}),
     )
+}
+
+/// Slices `tasks`' labels at `offset`, returning the total before paging and retaining each label's task association.
+fn page_labels(tasks: &mut [Value], offset: usize) -> usize {
+    let mut labels: Vec<_> = tasks
+        .iter()
+        .flat_map(|t| {
+            t["labels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|l| (t["id"].clone(), l.clone()))
+        })
+        .collect();
+    labels.sort_by(|a, b| a.1["id"].as_str().cmp(&b.1["id"].as_str()));
+    let total = labels.len();
+    let labels: Vec<_> = labels.into_iter().skip(offset).take(100).collect();
+    for task in tasks {
+        task["labels"] = json!(
+            labels
+                .iter()
+                .filter(|(id, _)| *id == task["id"])
+                .map(|(_, l)| l)
+                .collect::<Vec<_>>()
+        );
+    }
+    total
 }
 
 /// Attaches or detaches a label using the request body and stored label, returning its wire record.

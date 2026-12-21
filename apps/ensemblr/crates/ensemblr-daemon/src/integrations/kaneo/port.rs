@@ -124,6 +124,7 @@ pub(super) async fn create(
     account: KaneoAccountId,
     new: &NewIssue,
 ) -> Result<Issue, Failure> {
+    let info = accounts::get(shared, account)?;
     let tables = cache::tables(shared, account)?;
     validate_choices(
         &tables,
@@ -153,7 +154,9 @@ pub(super) async fn create(
         Some(body),
     )
     .await?;
-    cache::upsert(shared, account, &value)?;
+    if let Err(error) = cache::upsert(shared, account, &value) {
+        tracing::warn!(%error, issue = %value.id, "couldn't cache the created Kaneo issue");
+    }
     let mut failed_labels = Vec::new();
     for label in &new.label_ids {
         let result = call::request::<Value>(
@@ -177,13 +180,36 @@ pub(super) async fn create(
             );
         }
     }
-    let row = reads::row(&accounts::get(shared, account)?, &tables, &value)?;
+    let control = created_identity(&info, &tables, &value);
     changed(shared);
     Ok(Issue {
         failed_labels,
-        ..reads::control(&value, &row, account, &tables)
+        ..control
     })
 }
+/// Returns the created `task`'s control identity using snapshot `info` and `tables`, even if row conversion fails.
+fn created_identity(
+    info: &ensemblr_protocol::KaneoAccountInfo,
+    tables: &cache::Tables,
+    task: &ensemblr_kaneo::model::Task,
+) -> Issue {
+    match reads::row(info, tables, task) {
+        Ok(row) => reads::control(task, &row, info.id, tables),
+        Err(error) => {
+            tracing::warn!(%error, issue = %task.id, "couldn't interpret the created Kaneo issue");
+            Issue {
+                id: task.id.clone(),
+                title: task.title.clone(),
+                team_id: task.project_id.clone(),
+                account_id: ensemblr_core::integrations::TrackerAccountRef::Kaneo(info.id)
+                    .to_string(),
+                description: task.description.clone(),
+                ..Issue::default()
+            }
+        }
+    }
+}
+
 /// Applies `change` to `id` through `account` in `shared`.
 /// # Errors
 /// Returns validation, service or metadata failures.

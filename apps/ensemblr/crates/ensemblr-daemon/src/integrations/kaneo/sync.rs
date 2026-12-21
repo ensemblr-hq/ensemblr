@@ -40,6 +40,7 @@ pub(super) struct Progress {
     column: usize,
     project: usize,
     page: usize,
+    related_page: usize,
     staged: Vec<Task>,
     revisions: HashMap<String, Option<String>>,
     current_revision: Option<String>,
@@ -295,19 +296,23 @@ async fn run(
     force: bool,
     p: &mut Progress,
 ) -> Result<(), Failure> {
+    let mut spec_checked = false;
     if force {
         if matches!(
             accounts::get(shared, id)?.state,
             KaneoAccountState::SpecRefused { .. }
         ) {
             check_spec(shared, id).await?;
+            spec_checked = true;
         }
         reconcile_full(shared, id, p).await?;
     }
     if p.tables.is_none() {
         p.full = force;
         if force {
-            check_spec(shared, id).await?;
+            if !spec_checked {
+                check_spec(shared, id).await?;
+            }
             refresh_memberships(shared, id).await?;
         }
         let tables = cache::Tables {
@@ -321,6 +326,7 @@ async fn run(
         p.column = 0;
         p.project = 0;
         p.page = 1;
+        p.related_page = 1;
         p.staged.clear();
         p.current_revision = None;
     }
@@ -358,12 +364,13 @@ async fn project_page(
             "/task/tasks/{}?page={}&limit=100&relatedPage={}",
             call::segment(&project.id),
             p.page,
-            p.page
+            p.related_page
         ),
         None,
     )
     .await?;
     if p.page == 1
+        && p.related_page == 1
         && !p.full
         && page.pagination.revision.is_some()
         && p.revisions.get(&project.id) == Some(&page.pagination.revision)
@@ -380,10 +387,8 @@ async fn project_page(
         .chain(page.data.planned_tasks)
         .chain(page.data.archived_tasks);
     for task in tasks {
-        if p.staged.iter().any(|t| t.id == task.id) {
-            continue;
-        }
-        let labels = task
+        let already_staged = p.staged.iter().any(|t| t.id == task.id);
+        let labels: Vec<_> = task
             .labels
             .iter()
             .map(|label| ensemblr_kaneo::model::Label {
@@ -397,19 +402,26 @@ async fn project_page(
                 workspace_id: Some(project.workspace_id.clone()),
             })
             .collect();
-        p.tables
-            .as_mut()
-            .ok_or(Failure::Internal)?
-            .issue_labels
-            .insert(task.id.clone(), labels);
-        p.staged.push(from_board(task));
+        let issue_labels = &mut p.tables.as_mut().ok_or(Failure::Internal)?.issue_labels;
+        if already_staged {
+            let known = issue_labels.entry(task.id.clone()).or_default();
+            for label in labels {
+                if !known.iter().any(|l| l.id == label.id) {
+                    known.push(label);
+                }
+            }
+        } else {
+            issue_labels.insert(task.id.clone(), labels);
+            p.staged.push(from_board(task));
+        }
     }
-    if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX))
-        >= page
-            .pagination
-            .total_pages
-            .max(page.pagination.related_total_pages)
+    if f64::from(u32::try_from(p.related_page).unwrap_or(u32::MAX))
+        < page.pagination.related_total_pages
     {
+        p.related_page += 1;
+        return Ok(());
+    }
+    if f64::from(u32::try_from(p.page).unwrap_or(u32::MAX)) >= page.pagination.total_pages {
         let tables = cache::replace(
             shared,
             id,
@@ -423,8 +435,10 @@ async fn project_page(
         p.staged.clear();
         p.project += 1;
         p.page = 1;
+        p.related_page = 1;
     } else {
         p.page += 1;
+        p.related_page = 1;
     }
     Ok(())
 }

@@ -172,7 +172,7 @@ async fn oversized_board_page_is_empty() {
     let answer = client::get::<Value>(&fake.endpoints, &credential, &path, None)
         .await
         .unwrap();
-    assert_eq!(answer.data["pagination"]["total"], 0);
+    assert_eq!(answer.data["pagination"]["total"], 1);
     assert_eq!(answer.data["data"]["plannedTasks"], json!([]));
     assert_eq!(answer.data["data"]["archivedTasks"], json!([]));
     assert_eq!(answer.data["data"]["columns"], json!([]));

@@ -116,7 +116,12 @@ pub(super) async fn task(
     {
         Ok(task) => return Ok(task),
         Err(error)
-            if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound => {}
+            if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound
+                && id.rsplit_once('-').is_some_and(|(prefix, number)| {
+                    !prefix.is_empty()
+                        && !number.is_empty()
+                        && number.bytes().all(|c| c.is_ascii_digit())
+                }) => {}
         Err(error) => return Err(error),
     }
     let row = accounts::get(shared, account)?;

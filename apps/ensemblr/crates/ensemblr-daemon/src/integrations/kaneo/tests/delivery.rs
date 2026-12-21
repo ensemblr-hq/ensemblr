@@ -137,7 +137,20 @@ async fn spec_refusal_blocks_explicit_update_and_recovers() {
     assert_eq!(fake.requests().len(), before);
     fake.set("/openapi", serde_json::Value::Null);
     fake.restore_operation("GET", "/asset/{id}");
+    let before_recovery = fake
+        .requests()
+        .iter()
+        .filter(|r| *r == "GET /openapi")
+        .count();
     sync::refresh(shared, account, true).await.unwrap();
+    assert_eq!(
+        fake.requests()
+            .iter()
+            .filter(|r| *r == "GET /openapi")
+            .count()
+            - before_recovery,
+        1
+    );
     assert!(crate::integrations::handle(shared, edit()).await.is_ok());
 }
 
@@ -320,35 +333,262 @@ async fn project_discovery_keeps_organization_cursor_across_pause() {
     );
 }
 
-/// Verifies planned-task pages beyond the ordinary board's last page retain their labels.
+/// Verifies 150 labelled tasks retain the first related page on every task page.
 #[tokio::test]
 async fn related_board_pages_retain_tasks_and_labels() {
     let fake = fake().await;
-    for number in 1..=201 {
-        let id = format!("planned-{number}");
+    for number in 1..=150 {
+        let id = format!("planned-{number:03}");
         fake.set(&format!("/task/{id}"),json!({"id":id,"projectId":"project","number":number+1,"title":"Planned","status":"planned","priority":"low","createdAt":"x"}));
         fake.set(
             &format!("/label/task/{id}"),
-            json!([{"id":"label","name":"Important","color":"red"}]),
+            json!([{"id":format!("label-{number:03}"),"name":"Important","color":"red"}]),
         );
     }
     let fixture = Fixture::with_config(|_| {}).await;
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let listed = Implementation
-        .issues(
-            &fixture.shared,
-            &IssueFilter {
-                account: Some(account.into()),
-                ..Default::default()
-            },
-            None,
-            true,
-        )
-        .await
-        .unwrap();
-    assert_eq!(listed.rows.len(), 202);
     let metadata = cache::tables(&fixture.shared, account).unwrap();
-    assert_eq!(metadata.issue_labels["planned-201"][0].name, "Important");
-    assert!(fake.requests().iter().any(|r| r.ends_with("relatedPage=3")));
+    for number in 1..=150 {
+        assert_eq!(
+            metadata.issue_labels[&format!("planned-{number:03}")].len(),
+            1
+        );
+    }
+    assert!(
+        fake.requests()
+            .iter()
+            .any(|r| r.ends_with("page=2&limit=100&relatedPage=1"))
+    );
+}
+
+/// Verifies related labels merge by task id and both paging cursors survive a quota pause.
+#[tokio::test(start_paused = true)]
+async fn related_labels_resume_after_quota_pause() {
+    let fake = fake().await;
+    for number in 1..=39 {
+        fake.set(&format!("/task/planned-{number}"), json!({"id":format!("planned-{number}"),"projectId":"project","number":number+1,"title":"Planned","status":"planned","priority":"low","createdAt":"x"}));
+    }
+    fake.set(
+        "/label/task/issue",
+        json!(
+            (1..=150)
+                .map(|n| json!({"id":format!("label-{n:03}"),"name":"Important","color":"red"}))
+                .collect::<Vec<_>>()
+        ),
+    );
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    call::lane(shared, account)
+        .lock()
+        .await
+        .observe(tokio::time::Instant::now(), Some(7), None);
+    assert!(sync::refresh(shared, account, true).await.is_err());
+    assert!(
+        fake.requests()
+            .iter()
+            .any(|r| r.ends_with("page=1&limit=100&relatedPage=1"))
+    );
+    assert!(
+        !fake
+            .requests()
+            .iter()
+            .any(|r| r.ends_with("page=1&limit=100&relatedPage=2"))
+    );
+    tokio::time::advance(std::time::Duration::from_secs(61)).await;
+    fake.advance(std::time::Duration::from_secs(61));
+    sync::refresh(shared, account, false).await.unwrap();
+    assert_eq!(
+        cache::tables(shared, account).unwrap().issue_labels["issue"].len(),
+        150
+    );
+    assert_eq!(
+        fake.requests()
+            .iter()
+            .filter(|r| r.ends_with("page=1&limit=100&relatedPage=1"))
+            .count(),
+        1
+    );
+    assert!(
+        fake.requests()
+            .iter()
+            .any(|r| r.ends_with("page=1&limit=100&relatedPage=2"))
+    );
+}
+
+/// Verifies a missing opaque id keeps `NotFound` instead of trying an invalid ticket lookup.
+#[tokio::test]
+async fn missing_opaque_id_stays_not_found() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    let error = reads::task(&fixture.shared, account, "deleted-opaque")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        problem::code(&error),
+        ensemblr_protocol::TrackerProblem::NotFound
+    );
+}
+
+/// Verifies a successful endpoint change removes the previous endpoint's credential.
+#[tokio::test]
+async fn reconnect_cleans_previous_endpoint_credential() {
+    let old = fake().await;
+    let new = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &old).await;
+    handle(
+        shared,
+        R::KaneoConnect {
+            address: old.endpoints.web.clone(),
+            api_address: Some(new.endpoints.api.clone()),
+            key: SecretValue::new("second-endpoint-fixture".into()),
+            kind: KaneoCredentialKind::ApiKey,
+            expires_at: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        shared
+            .integrations
+            .keyring
+            .get(&crate::integrations::keyring::kaneo_key(
+                account,
+                &old.endpoints.api
+            ))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Verifies sign-out deletes the entire credential family and failed metadata deletion restores it.
+#[tokio::test]
+async fn sign_out_cleans_endpoint_family_and_restores_on_failure() {
+    let old = fake().await;
+    let new = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &old).await;
+    handle(
+        shared,
+        R::KaneoConnect {
+            address: old.endpoints.web.clone(),
+            api_address: Some(new.endpoints.api.clone()),
+            key: SecretValue::new("second-endpoint-fixture".into()),
+            kind: KaneoCredentialKind::ApiKey,
+            expires_at: None,
+        },
+    )
+    .await
+    .unwrap();
+    let old_key = crate::integrations::keyring::kaneo_key(account, &old.endpoints.api);
+    let new_key = crate::integrations::keyring::kaneo_key(account, &new.endpoints.api);
+    let legacy_key = ensemblr_secrets::Key::new(format!("kaneo:{account}:credential"));
+    for key in [&old_key, &legacy_key] {
+        shared
+            .integrations
+            .keyring
+            .set(
+                key,
+                "fixture",
+                &ensemblr_secrets::Secret::from("fixture-value".to_owned()),
+            )
+            .await
+            .unwrap();
+    }
+    shared.state.store().local(|sql| {
+        sql.execute_batch("CREATE TRIGGER refuse_kaneo_delete BEFORE DELETE ON kaneo_accounts BEGIN SELECT RAISE(ABORT, 'fixture delete failure'); END;")?;
+        Ok(())
+    }).unwrap();
+    assert!(handle(shared, R::KaneoSignOut { account }).await.is_err());
+    for (key, expected) in [
+        (&old_key, "fixture-value"),
+        (&new_key, "second-endpoint-fixture"),
+        (&legacy_key, "fixture-value"),
+    ] {
+        assert_eq!(
+            shared
+                .integrations
+                .keyring
+                .get(key)
+                .await
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            Some(expected)
+        );
+    }
+    assert!(accounts::get(shared, account).is_ok());
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch("DROP TRIGGER refuse_kaneo_delete")?;
+            Ok(())
+        })
+        .unwrap();
+    handle(shared, R::KaneoSignOut { account }).await.unwrap();
+    for key in [&old_key, &new_key, &legacy_key] {
+        assert!(
+            shared
+                .integrations
+                .keyring
+                .get(key)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(
+        shared
+            .integrations
+            .keyring
+            .delete_prefix(&legacy_key)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+/// Verifies a local cache failure after POST returns the created identity without a duplicate POST.
+#[tokio::test]
+async fn create_cache_failure_keeps_created_identity() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    shared.state.store().local(|sql| {
+        sql.execute_batch("CREATE TRIGGER refuse_issue_insert BEFORE INSERT ON kaneo_issues BEGIN SELECT RAISE(ABORT, 'fixture cache failure'); END;")?;
+        Ok(())
+    }).unwrap();
+    let result = port::create(
+        shared,
+        account,
+        &crate::control::ops::workspace::linear::NewIssue {
+            team_id: "project".into(),
+            title: "Keep me".into(),
+            description: None,
+            state_id: None,
+            assignee_id: None,
+            priority: None,
+            label_ids: Vec::new(),
+            project_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_ne!(result.id, "");
+    assert_eq!(
+        fake.requests()
+            .iter()
+            .filter(|r| *r == "POST /task/project")
+            .count(),
+        1
+    );
 }

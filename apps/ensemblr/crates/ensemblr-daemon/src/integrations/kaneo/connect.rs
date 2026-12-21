@@ -93,6 +93,17 @@ pub(super) async fn connect(
             || accounts::save(shared, &info, kind),
         )
         .await?;
+    if let Err(error) = shared
+        .integrations
+        .keyring
+        .delete_prefix_except(
+            &ensemblr_secrets::Key::new(format!("kaneo:{id}:credential")),
+            &super::super::keyring::kaneo_key(id, &info.api_address),
+        )
+        .await
+    {
+        tracing::warn!(%error, "couldn't remove obsolete Kaneo endpoint credentials");
+    }
     changed(shared);
     Ok(Response::Integrations(
         IntegrationsResponse::KaneoSignedIn { account: info },

@@ -8,7 +8,13 @@ pub(super) fn valid(method: &str, path: &str, body: Option<&Value>) -> bool {
     };
     if let Some(ticket) = url.path().strip_prefix("/task/by-ticket-id/")
         && !ticket.rsplit_once('-').is_some_and(|(prefix, number)| {
-            !prefix.is_empty() && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
+            ticket.len() <= 128
+                && !prefix.is_empty()
+                && !number.is_empty()
+                && number.bytes().all(|c| c.is_ascii_digit())
+                && number
+                    .parse::<u32>()
+                    .is_ok_and(|n| (1..=2_147_483_647).contains(&n))
         })
     {
         return false;
@@ -118,6 +124,14 @@ mod tests {
         assert!(!valid("GET", "/search?workspaceId=org", None));
         assert!(!valid("GET", "/task/by-ticket-id/opaque", None));
         assert!(valid("GET", "/task/by-ticket-id/ENG-12", None));
+        for ticket in [
+            "ENG-0".to_owned(),
+            "ENG-2147483648".to_owned(),
+            format!("{}-1", "A".repeat(127)),
+        ] {
+            assert!(!valid("GET", &format!("/task/by-ticket-id/{ticket}"), None));
+        }
+        assert!(valid("GET", "/task/by-ticket-id/ENG-2147483647", None));
     }
 
     /// Verifies missing required fields and null or wrong field types on every required write.
