@@ -9,10 +9,11 @@ factory's engine every 15 minutes on the Machine where the user enables it.
 The engine is committed as one bundled file,
 `.ensemblr-factory/engine/cli.mjs`, written by the factory's `contract write`
 and moved only by its `--upgrade-engine`. It is a build of another
-repository, marked `linguist-generated`. The npm packages bundled into it,
-all MIT, BSD-3-Clause or ISC and so inside `deny.toml`'s list, keep their
-license texts in `.ensemblr-factory/engine/THIRD_PARTY_LICENSES`. An engine
-upgrade regenerates that file from the new bundle.
+repository, marked `linguist-generated`. The npm packages bundled into it
+are MIT, BSD-3-Clause or ISC, licenses `deny.toml` also accepts, and keep
+their license texts in `.ensemblr-factory/engine/THIRD_PARTY_LICENSES`. No
+gate checks them: cargo-deny sees only Cargo crates. An engine upgrade checks
+the new bundle's licenses by hand and regenerates that file.
 
 The automation runs `node` from the host, not from the Nix dev shell. The
 engine drives the factory, not this repository's build: it needs no tool the

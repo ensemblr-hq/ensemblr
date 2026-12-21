@@ -12,7 +12,7 @@ Answer every line that applies as `PASS`, `FAIL: <reason>` or `UNVERIFIABLE: <re
 
 ## UI
 
-- V10: The changed view is captured at all three widths and both themes, per reachable state, opened and passes. An Ensemblr view takes `ENSEMBLR_PACK=review just ui-snapshots` (the minimum, 1440x900 and 2560x1440). Proof: screenshots and `verdict.md`.
+- V10: The changed view is captured at all three widths and both themes, per reachable state, opened and passes. An Ensemblr view takes `ENSEMBLR_PACK=review just ui-snapshots` (the minimum, 1440x900 and 2560x1440). A Concierge view takes `CONCIERGE_SCENES=<renderer> just ui-snapshots` at its scene's own size, both themes; the three widths are Ensemblr's. Proof: screenshots and `verdict.md`.
 - V11: Every new action works from the keyboard and shows focus. Proof: a `focus` capture or the UI test that presses the keys.
 - V12: Colors and sizes come from the theme and component sizes, with no literal color. Proof: the diff.
 
