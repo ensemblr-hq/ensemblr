@@ -68,12 +68,18 @@ pub(crate) fn open(
     Some(view)
 }
 
-/// Whether `app` has a reachable copy target for the currently edited Environment in `cx`.
-pub(crate) fn available(app: &Entity<AppState>, cx: &App) -> bool {
-    let choices = app.read(cx).environment_choices();
+/// Whether `app` has a copy target outside the Fleet of the edited
+/// Environment, which a shared account can still be copied to, in `cx`.
+pub(crate) fn takes_shared(app: &Entity<AppState>, cx: &App) -> bool {
+    let shown = app.read(cx);
+    let choices = shown.environment_choices();
     let editing = cx.try_global::<Editing>().and_then(|editing| editing.0);
-    header::editing(&choices, editing)
-        .is_some_and(|from| !app.read(cx).copy_targets(from.id).is_empty())
+    header::editing(&choices, editing).is_some_and(|from| {
+        shown
+            .copy_targets(from.id)
+            .iter()
+            .any(|to| !copy::same_fleet(shown.fleet().view.as_ref(), from.id, to.id))
+    })
 }
 
 /// Keeps the requested account from `available`, or every sign-in without a `preferred` account.
@@ -175,6 +181,9 @@ fn what_mark(index: usize, what: &What, host: Option<&(Forge, String)>, cx: &App
 /// What the dialog holds.
 pub(crate) struct SignInView {
     route: Route,
+    /// Every sign-in the source holds.
+    held: Vec<What>,
+    /// The ones offered to the chosen target.
     what: Vec<What>,
     chosen: usize,
     preferred: Option<What>,
@@ -204,8 +213,7 @@ impl SignInView {
             label,
             expires_at,
         });
-        self.what = select_sign_ins(std::mem::take(&mut self.what), self.preferred.as_ref());
-        self.chosen = 0;
+        self.offer(cx);
         cx.notify();
     }
 
@@ -214,17 +222,19 @@ impl SignInView {
     pub(crate) fn new(route: Route, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let host = cx.new(|cx| InputState::new(window, cx).default_value(DEFAULT_GITLAB_HOST));
         let typed = cx.subscribe(&host, |_, _, _: &InputEvent, cx| cx.notify());
-        let view = Self {
+        let held = vec![
+            What::Gh,
+            What::Glab {
+                host: DEFAULT_GITLAB_HOST.to_owned(),
+            },
+            What::Linear,
+        ];
+        let mut view = Self {
             route,
             host,
             _typed: typed,
-            what: vec![
-                What::Gh,
-                What::Glab {
-                    host: DEFAULT_GITLAB_HOST.to_owned(),
-                },
-                What::Linear,
-            ],
+            what: held.clone(),
+            held,
             chosen: 0,
             preferred: None,
             loaded: false,
@@ -232,9 +242,24 @@ impl SignInView {
             what_focus: RadioFocus::new(cx),
             to_focus: RadioFocus::new(cx),
         };
+        view.offer(cx);
         view.ask_sign_ins(cx);
         view.ask_store(cx);
         view
+    }
+
+    /// Recomputes what is offered to the chosen target from what the source
+    /// holds, keeping the picked sign-in where it stays. `cx` reads the Fleet.
+    fn offer(&mut self, cx: &App) {
+        let app = self.route.app.read(cx);
+        let shared = self.route.selected.is_some_and(|target| {
+            copy::same_fleet(app.fleet().view.as_ref(), self.route.from.id, target)
+        });
+        let picked = self.what.get(self.chosen).cloned();
+        self.what = select_sign_ins(copy::offered(&self.held, shared), self.preferred.as_ref());
+        self.chosen = picked
+            .and_then(|picked| self.what.iter().position(|what| *what == picked))
+            .unwrap_or(0);
     }
 
     /// Reads the available sign-ins using `cx` and refreshes the choices.
@@ -252,12 +277,16 @@ impl SignInView {
             let _gone = this.update(cx, |this, cx| {
                 this.loaded = true;
                 if let Some(Ok(found)) = found {
-                    this.what = select_sign_ins(found.what, this.preferred.as_ref());
+                    let gone =
+                        select_sign_ins(found.what.clone(), this.preferred.as_ref()).is_empty();
+                    this.held = found.what;
                     this.chosen = 0;
-                    if this.preferred.is_some() && this.what.is_empty() {
+                    this.offer(cx);
+                    if this.preferred.is_some() && gone {
                         this.route.error = Some(words::NO_SIGN_INS.to_string());
                     }
                 } else {
+                    this.held = Vec::new();
                     this.what = Vec::new();
                     this.route.error = Some(words::NO_SIGN_INS.to_string());
                 }
@@ -301,6 +330,7 @@ impl SignInView {
         file_store: bool,
         cx: &mut Context<'_, Self>,
     ) {
+        self.held.clone_from(&what);
         self.what = what;
         self.loaded = true;
         self.chosen = chosen;
@@ -556,6 +586,7 @@ impl Render for SignInView {
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
                 this.route.selected = Some(id);
+                this.offer(cx);
                 this.file_store = None;
                 this.ask_store(cx);
                 cx.notify();

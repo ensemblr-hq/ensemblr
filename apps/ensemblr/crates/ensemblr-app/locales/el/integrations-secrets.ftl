@@ -43,7 +43,9 @@ integrations-secrets-no-identity = Καμία Machine Identity σε αυτόν �
 # Keyring.
 integrations-secrets-keyring = Αποθήκευση μυστικών
 # Keyring line.
-integrations-secrets-keyring-line = Τα διαπιστευτήρια και οι γραμμές μυστικών μένουν σε αυτόν τον υπολογιστή.
+integrations-secrets-keyring-line = Πού φυλάει αυτός ο υπολογιστής τα διαπιστευτήρια και τα secrets.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Πού φυλάει αυτός ο υπολογιστής τα διαπιστευτήρια και τα secrets. Οι λογαριασμοί Linear, Kaneo και Infisical μοιράζονται με κάθε μηχάνημα του Fleet σας.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Αποθηκεύονται σε
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = Το αρχείο είναι κρυπτογ�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Κάθε ταυτότητα είναι τοπική σε αυτόν τον υπολογιστή και διαβάζει μόνο τα έργα Infisical στα οποία έχει πρόσβαση.
+integrations-secrets-identities-line = Κάθε ταυτότητα διαβάζει μόνο τα έργα Infisical στα οποία έχει πρόσβαση.
 # Add identity.
 integrations-secrets-add-identity = Προσθήκη Machine Identity
 # Recheck.
@@ -185,3 +187,19 @@ integrations-secrets-another-identity = Άλλη Machine Identity
 integrations-secrets-add-identity-line = Μια Machine Identity επιτρέπει στο Ensemblr να διαβάζει τα μυστικά των έργων σας από το Infisical σε αυτόν τον υπολογιστή, όταν ξεκινά ένα τερματικό ή σενάριο.
 # Under the client secret field.
 integrations-secrets-secret-once = Στέλνεται μία φορά και δεν εμφανίζεται ξανά.
+
+integrations-secrets-remove-line-fleet = Αφαιρείται από κάθε μηχάνημα του Fleet σας. Τα έργα που συνδέονται μέσω αυτής δεν λαμβάνουν τα secrets τους μέχρι να την προσθέσετε ξανά.
+
+integrations-secrets-delete-line-fleet = Η τιμή του φεύγει από κάθε μηχάνημα του Fleet σας και δεν μπορεί να ανακτηθεί.
+
+integrations-secrets-stored-shared = Κοινόχρηστο με το Fleet σας. Η τιμή μένει κρυφή.
+
+integrations-secrets-stored-only-here = Μόνο σε αυτό το μηχάνημα. Η τιμή μένει κρυφή.
+
+integrations-secrets-only-here = Μόνο σε αυτό το μηχάνημα
+
+integrations-secrets-share-question = Κοινή χρήση του { $name } με το Fleet σας;
+
+integrations-secrets-share-line = Το Fleet σας έχει ήδη γραμμή με αυτό το όνομα. Αυτή η τιμή την αντικαθιστά σε κάθε μηχάνημα.
+
+integrations-secrets-share-ok = Κοινή χρήση

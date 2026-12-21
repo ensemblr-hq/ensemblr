@@ -12,14 +12,14 @@ mod secrets;
 mod trackers;
 
 pub use ensemblr_protocol::{
-    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssueComment,
     IssueDetail, IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
     KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
-    SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
-    TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
+    SecretRow, SecretRowReach, SecretValue, SignInExport, SignInRef, SourceFreshness,
+    SourceProblem, StateChoice, TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
 };
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
 pub use issues::LinearList;

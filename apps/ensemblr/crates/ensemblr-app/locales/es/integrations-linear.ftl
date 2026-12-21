@@ -93,7 +93,7 @@ integrations-linear-priority = Prioridad
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizaciones conectadas en este equipo. Configura [linear] teams en { settings-rows-repository } › { settings-pane-settings-file } para asignar incidencias a un proyecto.
+integrations-linear-accounts-line = Organizaciones conectadas. Configura [linear] teams en { settings-rows-repository } › { settings-pane-settings-file } para asignar incidencias a un proyecto.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada
 # All organizations.
@@ -231,3 +231,13 @@ integrations-linear-another-organization = Otra organización
 integrations-linear-waiting-for-organization = Selecciona { $organization } en el navegador para volver a conectarla.
 integrations-issues-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. Puedes asignar incidencias con [linear] teams en el archivo de ajustes del proyecto.
 integrations-issues-view-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Selecciona un espacio de trabajo de uno de ellos y vuelve a intentarlo aquí.
+
+integrations-linear-waiting = Esperando a la flota
+
+integrations-linear-waiting-line = Linear ha rechazado este inicio de sesión y un equipo de tu flota que puede tener uno más reciente no ha respondido.
+
+integrations-linear-connect-again = Volver a conectar
+
+integrations-linear-why-waiting = está esperando a la flota
+
+integrations-linear-disconnect-body-fleet = Se eliminarán el token y las incidencias en caché de todos los equipos de tu flota.

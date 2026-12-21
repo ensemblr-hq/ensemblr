@@ -93,7 +93,7 @@ integrations-linear-priority = Приоритет
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Организации, подключённые на этом компьютере. Чтобы связать задачи с проектом, укажите [linear] teams в разделе { settings-rows-repository } › { settings-pane-settings-file }.
+integrations-linear-accounts-line = Подключённые организации. Чтобы связать задачи с проектом, укажите [linear] teams в разделе { settings-rows-repository } › { settings-pane-settings-file }.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Ни один аккаунт Linear не подключён
 # All organizations.
@@ -231,3 +231,13 @@ integrations-linear-another-organization = Другая организация
 integrations-linear-waiting-for-organization = Выберите { $organization } в браузере, чтобы восстановить подключение.
 integrations-issues-view-refused-project = Выберите рабочее пространство проекта, который принимает { $identifier }, и повторите попытку здесь. Настроить распределение задач можно в разделе [linear] teams файла настроек проекта.
 integrations-issues-view-refused-several-projects = { $identifier } подходит нескольким проектам: { $projects }. Выберите рабочее пространство одного из них и повторите попытку здесь.
+
+integrations-linear-waiting = Ожидает Fleet
+
+integrations-linear-waiting-line = Linear отклонил этот вход, а система вашего Fleet, у которой может быть более новый, не ответила.
+
+integrations-linear-connect-again = Подключить снова
+
+integrations-linear-why-waiting = ожидает Fleet
+
+integrations-linear-disconnect-body-fleet = Её токен и кэшированные задачи будут удалены со всех систем вашего Fleet.

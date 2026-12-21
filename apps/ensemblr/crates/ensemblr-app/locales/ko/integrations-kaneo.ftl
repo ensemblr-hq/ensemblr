@@ -50,3 +50,5 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
+
+integrations-kaneo-disconnect-body-fleet = 플릿의 모든 기기에서 토큰과 캐시된 이슈를 제거해요.

@@ -2,6 +2,7 @@
 //! access token expires and whether it must be connected again. The
 //! tokens are in the keyring, never here.
 
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
 use ensemblr_protocol::LinearAccountInfo;
 use rusqlite::{Connection, OptionalExtension as _, Row as SqlRow, params};
@@ -22,9 +23,20 @@ pub(crate) struct Row {
     pub(crate) access_expires_at: i64,
     /// Its refresh token was refused.
     pub(crate) reconnect: bool,
+    /// A refused pair is waiting for an unreachable Fleet member.
+    pub(crate) waiting: bool,
+    /// The OAuth client that issued this authorization, absent before migration.
+    pub(crate) client_id: Option<String>,
 }
 
 impl Row {
+    /// What a Fleet calls it.
+    pub(crate) fn item(&self) -> ItemKey {
+        ItemKey::Linear {
+            organization: self.organization.as_str().to_owned(),
+        }
+    }
+
     /// It, as the Integrations pane shows it.
     pub(crate) fn info(&self) -> LinearAccountInfo {
         LinearAccountInfo {
@@ -46,14 +58,21 @@ impl Row {
             url_key: self.url_key.clone(),
             viewer_id: self.viewer_id.clone(),
             viewer_name: self.viewer_name.clone(),
-            state: super::state_of(self.reconnect),
+            state: if self.waiting {
+                ensemblr_protocol::TrackerAccountState::WaitingForFleet
+            } else {
+                super::state_of(self.reconnect)
+            },
         }
     }
 }
 
 const COLUMNS: &str = "id, organization_id, organization_name, url_key, viewer_id, viewer_name, \
-                       access_expires_at, state";
+                       access_expires_at, state, client_id";
 
+/// Decodes the account columns in `sql`, returning its local identity and state.
+/// # Errors
+/// Returns invalid or missing column failures.
 fn row(sql: &SqlRow<'_>) -> rusqlite::Result<Row> {
     let id: String = sql.get(0)?;
     Ok(Row {
@@ -67,6 +86,8 @@ fn row(sql: &SqlRow<'_>) -> rusqlite::Result<Row> {
         viewer_name: sql.get(5)?,
         access_expires_at: sql.get(6)?,
         reconnect: sql.get::<_, String>(7)? == "reconnect_required",
+        waiting: sql.get::<_, String>(7)? == "waiting_for_fleet",
+        client_id: sql.get(8)?,
     })
 }
 
@@ -82,14 +103,23 @@ fn read<T>(shared: &Shared, read: impl FnOnce(&Connection) -> Result<T, StoreErr
 
 /// Every account, oldest first.
 pub(crate) fn all(shared: &Shared) -> Vec<Row> {
-    read(shared, |db| {
+    try_all(shared).unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the Linear accounts");
+        Vec::new()
+    })
+}
+
+/// Returns accounts from `shared` without hiding failed reads.
+/// # Errors
+/// Returns a database or decoding failure.
+pub(crate) fn try_all(shared: &Shared) -> Result<Vec<Row>, StoreError> {
+    shared.state.store().read(|db| {
         let mut statement = db.prepare(&format!(
             "SELECT {COLUMNS} FROM linear_accounts ORDER BY added_at, id"
         ))?;
         let rows = statement.query_map([], row)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })
-    .unwrap_or_default()
 }
 
 /// The account `id`.
@@ -122,7 +152,7 @@ pub(crate) fn by_organization(shared: &Shared, organization: &LinearOrganization
 
 /// Returns the gate that keeps operations on `account` from crossing a
 /// credential replacement or sign-out.
-pub(super) fn credentials(
+pub(crate) fn credentials(
     shared: &Shared,
     account: LinearAccountId,
 ) -> std::sync::Arc<tokio::sync::RwLock<()>> {
@@ -134,18 +164,29 @@ pub(super) fn credentials(
 }
 
 /// Writes `account` as connected: a new organization gets `account.id`,
-/// one already here keeps its id and gets the rest. The id it has.
+/// one already in `shared` keeps its id and gets the rest. Returns that id.
+/// # Errors
+/// Returns a storage failure.
+#[cfg(test)]
 pub(crate) fn upsert(shared: &Shared, account: &Row) -> Result<LinearAccountId, StoreError> {
     let id = by_organization(shared, &account.organization).map_or(account.id, |held| held.id);
-    shared.state.store().local(|sql| {
-        sql.execute(
+    shared.state.store().local(|sql| save(sql, account))?;
+    Ok(id)
+}
+
+/// Saves `account` in transaction `sql`, returning the database result.
+/// # Errors
+/// Returns a database failure.
+pub(crate) fn save(sql: &rusqlite::Transaction<'_>, account: &Row) -> Result<(), StoreError> {
+    let id = account.id;
+    sql.execute(
             "INSERT INTO linear_accounts (id, organization_id, organization_name, url_key, \
-             viewer_id, viewer_name, access_expires_at, state, added_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'connected', ?8) \
+             viewer_id, viewer_name, access_expires_at, state, added_at, client_id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'connected', ?8, ?9) \
              ON CONFLICT(organization_id) DO UPDATE SET organization_name = excluded.organization_name, \
              url_key = excluded.url_key, viewer_id = excluded.viewer_id, \
              viewer_name = excluded.viewer_name, access_expires_at = excluded.access_expires_at, \
-             state = 'connected'",
+             state = 'connected', client_id = excluded.client_id",
             params![
                 id.to_string(),
                 account.organization.as_str(),
@@ -155,14 +196,27 @@ pub(crate) fn upsert(shared: &Shared, account: &Row) -> Result<LinearAccountId, 
                 account.viewer_name,
                 account.access_expires_at,
                 super::now_ms(),
+                account.client_id,
             ],
         )?;
+    Ok(())
+}
+
+/// Sets `id`'s waiting state in `shared`, returning the storage result.
+/// # Errors
+/// Returns a database failure.
+pub(crate) fn wait_for_fleet(shared: &Shared, id: LinearAccountId) -> Result<(), StoreError> {
+    shared.state.store().local(|sql| {
+        sql.execute(
+            "UPDATE linear_accounts SET state = 'waiting_for_fleet' WHERE id = ?1",
+            [id.to_string()],
+        )?;
         Ok(())
-    })?;
-    Ok(id)
+    })
 }
 
 /// `id`'s access token now expires at `at`.
+#[cfg(test)]
 pub(crate) fn set_expiry(shared: &Shared, id: LinearAccountId, at: i64) -> Result<(), StoreError> {
     shared.state.store().local(|sql| {
         sql.execute(
@@ -205,16 +259,22 @@ pub(super) fn prepare_replacement(
     })
 }
 
-/// Forgets `id`: its row, its tables, its cached issues and its source.
-pub(crate) fn delete(shared: &Shared, id: LinearAccountId) -> Result<(), StoreError> {
-    shared.state.store().local(|sql| {
-        clear_cache(sql, id)?;
-        sql.execute(
-            "DELETE FROM linear_accounts WHERE id = ?1",
-            [id.to_string()],
-        )?;
-        Ok(())
-    })
+/// Removes the account `id` of `linear_accounts` and its cache in the
+/// transaction `sql`.
+///
+/// # Errors
+///
+/// Returns the database's failure.
+pub(crate) fn delete_rows(
+    sql: &rusqlite::Transaction<'_>,
+    id: LinearAccountId,
+) -> Result<(), StoreError> {
+    clear_cache(sql, id)?;
+    sql.execute(
+        "DELETE FROM linear_accounts WHERE id = ?1",
+        [id.to_string()],
+    )?;
+    Ok(())
 }
 
 /// Clears the cached rows, tables and Backlog source for `account` in `sql`.

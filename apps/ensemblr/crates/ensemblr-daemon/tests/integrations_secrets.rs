@@ -67,6 +67,7 @@ async fn world(infisical: &FakeInfisical) -> World {
             SecretScope::App,
             SECRET_ROW_NAME.to_owned(),
             SecretValue::new(TOKEN.to_owned()),
+            None,
         )
         .await
         .unwrap_or_else(|error| panic!("the Secret row must save: {error}"));

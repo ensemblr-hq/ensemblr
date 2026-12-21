@@ -43,7 +43,9 @@ integrations-secrets-no-identity = 이 기기에 이 연결을 읽을 수 있는
 # Keyring.
 integrations-secrets-keyring = 시크릿 저장소
 # Keyring line.
-integrations-secrets-keyring-line = 자격 증명과 시크릿 항목은 이 기기에 저장돼요.
+integrations-secrets-keyring-line = 이 기기가 인증 정보와 시크릿을 보관하는 곳이에요.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = 이 기기가 인증 정보와 시크릿을 보관하는 곳이에요. Linear, Kaneo, Infisical 계정은 플릿의 모든 기기와 공유돼요.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 저장 위치
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = 파일은 암호화되지만 키가 그 옆�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = 각 ID는 이 기기에만 있으며 권한을 받은 Infisical 프로젝트만 읽을 수 있어요.
+integrations-secrets-identities-line = 각 ID는 권한을 받은 Infisical 프로젝트만 읽을 수 있어요.
 # Add identity.
 integrations-secrets-add-identity = 머신 ID 추가
 # Recheck.
@@ -184,3 +186,19 @@ integrations-secrets-another-identity = 다른 머신 ID
 integrations-secrets-add-identity-line = 머신 ID를 설정하면 이 기기에서 터미널이나 스크립트를 시작할 때 Ensemblr가 Infisical에서 프로젝트의 시크릿을 읽을 수 있어요.
 # Under the client secret field.
 integrations-secrets-secret-once = 한 번만 전송되며 이후에는 표시되지 않아요.
+
+integrations-secrets-remove-line-fleet = 플릿의 모든 기기에서 제거돼요. 이를 통해 연결한 프로젝트는 다시 추가할 때까지 시크릿을 받지 못해요.
+
+integrations-secrets-delete-line-fleet = 값이 플릿의 모든 기기에서 삭제되며 복구할 수 없어요.
+
+integrations-secrets-stored-shared = 플릿과 공유돼요. 값은 표시되지 않아요.
+
+integrations-secrets-stored-only-here = 이 기기에만 있어요. 값은 표시되지 않아요.
+
+integrations-secrets-only-here = 이 기기에만
+
+integrations-secrets-share-question = { $name } 값을 플릿과 공유할까요?
+
+integrations-secrets-share-line = 플릿에 같은 이름의 항목이 이미 있어요. 이 값이 모든 기기에서 기존 값을 대체해요.
+
+integrations-secrets-share-ok = 공유

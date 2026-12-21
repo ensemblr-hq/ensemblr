@@ -24,6 +24,7 @@
 //! too (`late`). Nothing polls: each attempt follows a call or the service
 //! coming up (ADR 0108).
 
+mod commits;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod late;
 
@@ -75,6 +76,8 @@ type Held = Result<Arc<Store>, StoreError>;
 #[derive(Debug, Clone)]
 pub(crate) struct Keyring {
     inner: Arc<Inner>,
+    /// Never opens the store again: see [`Keyring::quiet`].
+    quiet: bool,
 }
 
 /// The values read, and how many writes there have been: a read that
@@ -222,7 +225,29 @@ impl Keyring {
                 Err(_) => inner.settle(Err(StoreError::NoKeyring)),
             }
         }
-        Self { inner }
+        Self {
+            inner,
+            quiet: false,
+        }
+    }
+
+    /// The same keyring for work nobody at this Machine asked for: a call
+    /// uses the store only while it is open and never opens it again, so it
+    /// puts up no prompt (ADR 0259).
+    pub(crate) fn quiet(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            quiet: true,
+        }
+    }
+
+    /// Whether a store is open and serves a call without asking the user to
+    /// unlock it. Asking opens and unlocks nothing.
+    pub(crate) async fn unlocked(&self) -> bool {
+        match self.inner.current() {
+            Some(Ok(store)) => !store.is_locked().await,
+            _ => false,
+        }
     }
 
     /// Each change of which store answers, or why none does.
@@ -263,7 +288,14 @@ impl Keyring {
     /// The store, once it has opened; one that didn't is opened again
     /// when it is due, waiting [`ATTEMPT_WAIT`] for it at most.
     async fn store(&self) -> Result<Arc<Store>, Failure> {
-        self.reopened(false, ATTEMPT_WAIT).await
+        if !self.quiet {
+            return self.reopened(false, ATTEMPT_WAIT).await;
+        }
+        match self.inner.current() {
+            Some(Ok(store)) => Ok(store),
+            Some(Err(error)) => Err(refused(error)),
+            None => Err(refused(StoreError::NoKeyring)),
+        }
     }
 
     /// Opens the store again now if it isn't open, as the user asked: a
@@ -446,98 +478,6 @@ impl Keyring {
             .await
     }
 
-    /// Stores a value and then commits its metadata. A failed commit puts
-    /// the previous value back (or removes a newly created one) before any
-    /// other keyring call can observe the provisional value.
-    pub(crate) async fn set_and_commit(
-        &self,
-        key: &Key,
-        label: &str,
-        value: &Secret,
-        commit: impl FnOnce() -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
-        let _change = self.inner.changes.lock().await;
-        let previous = self.get_unlocked(key).await?;
-        self.set_unlocked(key, label, value).await?;
-        let Err(failure) = commit() else {
-            return Ok(());
-        };
-        let restored = match previous {
-            Some(previous) => self.set_unlocked(key, label, &previous).await,
-            None => self.delete_unlocked(key).await,
-        };
-        if let Err(cleanup) = restored {
-            tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a metadata write failure");
-        }
-        Err(failure)
-    }
-
-    /// Removes a value before committing its metadata removal. If the
-    /// keyring refuses, `commit` is never called and the metadata remains
-    /// available for a retry.
-    pub(crate) async fn delete_and_commit(
-        &self,
-        key: &Key,
-        label: &str,
-        commit: impl FnOnce() -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
-        let _change = self.inner.changes.lock().await;
-        let previous = self.get_unlocked(key).await?;
-        if let Err(failure) = self.delete_unlocked(key).await {
-            if let Some(previous) = previous
-                && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
-            {
-                tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a failed keyring delete");
-            }
-            return Err(failure);
-        }
-        let Err(failure) = commit() else {
-            return Ok(());
-        };
-        if let Some(previous) = previous
-            && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
-        {
-            tracing::error!(%cleanup, key = %key.as_str(), "couldn't compensate a metadata delete failure");
-        }
-        Err(failure)
-    }
-
-    /// Removes a family before committing its metadata removal. If the
-    /// keyring refuses, `commit` is never called and the metadata remains
-    /// available for a retry.
-    pub(crate) async fn delete_prefix_and_commit(
-        &self,
-        prefix: &Key,
-        commit: impl FnOnce() -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
-        let _change = self.inner.changes.lock().await;
-        let previous = self
-            .store()
-            .await?
-            .entries_prefix(prefix)
-            .await
-            .map_err(refused)?;
-        if let Err(failure) = self.delete_prefix_unlocked(prefix).await {
-            self.restore_family(&previous, "failed keyring family delete")
-                .await;
-            return Err(failure);
-        }
-        let Err(failure) = commit() else {
-            return Ok(());
-        };
-        self.restore_family(&previous, "metadata family delete failure")
-            .await;
-        Err(failure)
-    }
-
-    async fn restore_family(&self, previous: &[(Key, Secret)], why: &str) {
-        for (key, value) in previous {
-            if let Err(cleanup) = self.set_unlocked(key, key.as_str(), value).await {
-                tracing::error!(%cleanup, key = %key.as_str(), %why, "couldn't compensate a family delete");
-            }
-        }
-    }
-
     /// Runs `write`, forgetting what the cache holds of the keys `keys`
     /// names before and after it, so no read that raced it is kept.
     async fn written<T>(
@@ -584,10 +524,29 @@ impl Keyring {
         Ok(())
     }
 
+    /// Makes the store a locked one whose next opening would put up a prompt:
+    /// tests of what must put up none. Returns the store it was, to put back
+    /// with [`Keyring::replace_for_tests`], and the script of its openings.
+    #[cfg(test)]
+    pub(crate) fn lock_for_tests(&self) -> (Arc<Store>, Script) {
+        let Some(Ok(store)) = self.inner.current() else {
+            panic!("no store is open");
+        };
+        let script = Script::default();
+        lock(&script).push_back(None);
+        *lock(&self.inner.opener) = Some(Opener::Scripted(Arc::clone(&script)));
+        lock(&self.inner.attempts).last = Instant::now()
+            .checked_sub(RETRY_LOCKED_AFTER * 2)
+            .unwrap_or_else(Instant::now);
+        self.inner.replace(Err(StoreError::Locked));
+        (store, script)
+    }
+
     /// Puts `store` in place of whatever answers: tests of a refusal.
     #[cfg(test)]
-    pub(crate) fn replace_for_tests(&self, store: Store) {
-        self.inner.settle(Ok(store));
+    pub(crate) fn replace_for_tests(&self, store: impl Into<Arc<Store>>) {
+        self.inner.replace(Ok(store.into()));
+        self.inner.opened.send_replace(true);
     }
 }
 

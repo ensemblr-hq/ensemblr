@@ -37,6 +37,9 @@ pub(crate) struct SecretsAccounts {
     app: Entity<AppState>,
     pub(crate) keyring: Option<KeyringState>,
     pub(crate) accounts: Vec<InfisicalAccountInfo>,
+    /// Whether the Environment is in a Fleet, which its accounts are shared
+    /// with.
+    pub(crate) fleet: bool,
     pub(crate) busy: bool,
     /// The identity whose Check again is under way: its icon turns.
     pub(crate) checking: Option<InfisicalAccountId>,
@@ -44,11 +47,25 @@ pub(crate) struct SecretsAccounts {
 }
 
 impl SecretsAccounts {
+    /// Returns the state of the panel over `app`, asking through `cx`. It
+    /// takes what `app`'s integrations feed says from then on, so an account
+    /// another Machine of the Fleet added shows without reopening the pane.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        cx.observe(&app, |state, app, cx| {
+            let Some(info) = app.read(cx).issues().info.as_ref() else {
+                return;
+            };
+            if state.accounts != info.infisical || state.fleet != info.fleet.is_some() {
+                state.receive(info.clone());
+                cx.notify();
+            }
+        })
+        .detach();
         let mut state = Self {
             app,
             keyring: None,
             accounts: Vec::new(),
+            fleet: false,
             busy: false,
             checking: None,
             failure: None,
@@ -62,7 +79,9 @@ impl SecretsAccounts {
         state
     }
 
+    /// Keeps what `info` says of the keyring, the identities and the Fleet.
     fn receive(&mut self, info: IntegrationsInfo) {
+        self.fleet = info.fleet.is_some();
         self.keyring = Some(info.keyring);
         self.accounts = info.infisical;
     }
@@ -188,6 +207,14 @@ pub(crate) struct RepoSecrets {
     pub(crate) scope: RowScope,
     pub(crate) busy: bool,
     pub(crate) failure: Option<SharedString>,
+    /// Why the last read of the rows failed. The next one that works takes
+    /// it down, unlike `failure`, which answers the user's own request.
+    read_failure: Option<SharedString>,
+    /// Which full load was asked last: an older one's answer is dropped.
+    loads: u64,
+    /// Which request about the rows was asked last, a change to one too: only
+    /// that one's read shows, so none from before a newer answer replaces it.
+    reads: u64,
 }
 
 struct RepoAnswer {
@@ -198,12 +225,47 @@ struct RepoAnswer {
     rows: BTreeMap<RowScope, Vec<SecretRow>>,
 }
 
+/// Asks `client` for the rows of the app, `project` and `workspace`, by scope.
+///
+/// # Errors
+///
+/// Why the daemon refused or couldn't be reached.
+async fn read_rows(
+    client: &ensemblr_client::Client,
+    project: ProjectId,
+    workspace: Option<WorkspaceId>,
+) -> Result<BTreeMap<RowScope, Vec<SecretRow>>, ensemblr_client::ClientError> {
+    let mut scopes = vec![
+        (RowScope::App, SecretScope::App),
+        (RowScope::Repository, SecretScope::Repository(project)),
+    ];
+    scopes.extend(
+        workspace.map(|workspace| (RowScope::Workspace, SecretScope::Workspace(workspace))),
+    );
+    let mut rows = BTreeMap::new();
+    for (shown, scope) in scopes {
+        rows.insert(shown, client.secret_rows(scope).await?);
+    }
+    Ok(rows)
+}
+
 impl RepoSecrets {
+    /// Opens the pane for `project` over `app` and reads its rows again
+    /// whenever the integrations feed says something, through `cx`.
     pub(crate) fn new(
         app: Entity<AppState>,
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let mut revision = app.read(cx).issues().feed_revision;
+        cx.observe(&app, move |state, app, cx| {
+            let current = app.read(cx).issues().feed_revision;
+            if current != revision {
+                revision = current;
+                state.load_rows(cx);
+            }
+        })
+        .detach();
         let workspace = project.and_then(|project| {
             app.read(cx)
                 .store()
@@ -225,6 +287,9 @@ impl RepoSecrets {
             scope: RowScope::Repository,
             busy: false,
             failure: None,
+            read_failure: None,
+            loads: 0,
+            reads: 0,
         };
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
@@ -271,6 +336,68 @@ impl RepoSecrets {
         self.scope.resolve(self.project, self.workspace)
     }
 
+    /// Starts a request about the rows → its number for [`Self::take_rows`].
+    const fn next_read(&mut self) -> u64 {
+        self.reads += 1;
+        self.reads
+    }
+
+    /// Shows the `rows` that `read` answered, unless a newer request about the
+    /// rows was asked since.
+    fn take_rows(&mut self, read: u64, rows: BTreeMap<RowScope, Vec<SecretRow>>) {
+        if self.reads == read {
+            self.rows = rows;
+            self.read_failure = None;
+        }
+    }
+
+    /// Notes that `read` failed with `message`, unless a newer request about
+    /// the rows was asked since.
+    fn read_failed(&mut self, read: u64, message: SharedString) {
+        if self.reads == read {
+            self.read_failure = Some(message);
+        }
+    }
+
+    /// The failure the pane shows: the user's own request's, else the last
+    /// read's.
+    pub(crate) fn shown_failure(&self) -> Option<&SharedString> {
+        self.failure.as_ref().or(self.read_failure.as_ref())
+    }
+
+    /// Reads only the rows again, through `cx`. The pane isn't busy meanwhile,
+    /// and a failure it already shows stays.
+    fn load_rows(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(project) = self.project else {
+            return;
+        };
+        let workspace = self.workspace;
+        let read = self.next_read();
+        let state = cx.entity().downgrade();
+        let asked = ask_with(
+            &self.app,
+            move |app| pane_client(app, Some(project)),
+            move |client| async move { read_rows(&client, project, workspace).await },
+            cx,
+            move |answer, cx| {
+                let _gone = state.update(cx, |state, cx| {
+                    match answer {
+                        Ok(rows) => state.take_rows(read, rows),
+                        Err(error) => state.read_failed(read, said(&error)),
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        if !asked {
+            self.read_failed(read, words::NOT_CONNECTED.into());
+            cx.notify();
+        }
+    }
+
+    /// Reads everything the pane shows, through `cx`. The answer to the last
+    /// load asked is the one shown, so one about a Workspace no longer picked
+    /// is dropped.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
@@ -279,29 +406,19 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
+        self.loads += 1;
+        let (load, read) = (self.loads, self.next_read());
         let asked = ask_with(
             &self.app,
             move |app| pane_client(app, Some(project)),
             move |client| async move {
                 let info = client.integrations_info().await?;
                 let (projects, narrowed) = client.infisical_projects().await?;
-                let mut rows = BTreeMap::from([
-                    (RowScope::App, client.secret_rows(SecretScope::App).await?),
-                    (
-                        RowScope::Repository,
-                        client.secret_rows(SecretScope::Repository(project)).await?,
-                    ),
-                ]);
-                let mut link = None;
-                if let Some(workspace) = workspace {
-                    link = Some(client.infisical_link(workspace).await?);
-                    rows.insert(
-                        RowScope::Workspace,
-                        client
-                            .secret_rows(SecretScope::Workspace(workspace))
-                            .await?,
-                    );
-                }
+                let link = match workspace {
+                    Some(workspace) => Some(client.infisical_link(workspace).await?),
+                    None => None,
+                };
+                let rows = read_rows(&client, project, workspace).await?;
                 Ok(RepoAnswer {
                     accounts: info.infisical,
                     projects,
@@ -313,8 +430,7 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
-                    // Another Workspace was picked meanwhile: its own read answers.
-                    if state.workspace != workspace {
+                    if state.loads != load {
                         return;
                     }
                     state.busy = false;
@@ -324,7 +440,7 @@ impl RepoSecrets {
                             state.projects = answer.projects;
                             state.narrowed = answer.narrowed;
                             state.link = answer.link;
-                            state.rows = answer.rows;
+                            state.take_rows(read, answer.rows);
                         }
                         Err(error) => state.failure = Some(said(&error)),
                     }
@@ -346,7 +462,7 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move {
                 client
-                    .set_secret_row(scope, name, SecretValue::new(value))
+                    .set_secret_row(scope, name, SecretValue::new(value), None)
                     .await
             },
             row_scope,
@@ -361,6 +477,21 @@ impl RepoSecrets {
         let row_scope = self.scope;
         self.rows_request(
             move |client| async move { client.delete_secret_row(scope, name).await },
+            row_scope,
+            cx,
+        );
+    }
+
+    /// Shares the row `name` of the shown scope with the Fleet, or with
+    /// `only_here` marks it "Only on this Machine", then shows the rows the
+    /// daemon answers with. `cx` sends the request.
+    pub(crate) fn share_row(&mut self, name: String, only_here: bool, cx: &mut Context<'_, Self>) {
+        let Some(scope) = self.selected_scope() else {
+            return;
+        };
+        let row_scope = self.scope;
+        self.rows_request(
+            move |client| async move { client.share_secret_row(scope, name, only_here).await },
             row_scope,
             cx,
         );
@@ -406,6 +537,10 @@ impl RepoSecrets {
         );
     }
 
+    /// Runs `work`, a change to a row of `scope`, and shows the rows it answers
+    /// with, then reads them all again through `cx`: a read that ran beside the
+    /// change may have come from before it. An answer about a Workspace no
+    /// longer picked is dropped, and the pane stays busy with that one's load.
     fn rows_request<F>(
         &mut self,
         work: impl FnOnce(ensemblr_client::Client) -> F,
@@ -417,6 +552,7 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
+        self.next_read();
         let (project, workspace) = (self.project, self.workspace);
         let asked = ask_with(
             &self.app,
@@ -425,8 +561,6 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
-                    // An answer about a Workspace no longer picked is nothing of this one's,
-                    // and the newly picked Workspace's own read still keeps the pane busy.
                     if !state.answers_for(scope, workspace) {
                         return;
                     }
@@ -437,6 +571,7 @@ impl RepoSecrets {
                         }
                         Err(error) => state.failure = Some(said(&error)),
                     }
+                    state.load_rows(cx);
                     cx.notify();
                 });
             },
@@ -509,7 +644,9 @@ fn pane_client(app: &AppState, project: Option<ProjectId>) -> Option<&ensemblr_c
 mod tests {
     use std::collections::BTreeMap;
 
-    use ensemblr_client::integrations::{AccountMatch, InfisicalLinkStatus};
+    use ensemblr_client::integrations::{
+        AccountMatch, InfisicalLinkStatus, SecretRow, SecretRowReach,
+    };
     use ensemblr_core::{ProjectId, WorkspaceId};
     use gpui::{AppContext as _, TestAppContext};
     use uuid::Uuid;
@@ -542,6 +679,9 @@ mod tests {
             scope: RowScope::Repository,
             busy: false,
             failure: None,
+            read_failure: None,
+            loads: 0,
+            reads: 0,
         });
 
         state.update(cx, |state, cx| state.set_workspace(b, cx));
@@ -569,6 +709,92 @@ mod tests {
                 state.failure.as_deref(),
                 Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())
             );
+        });
+    }
+    /// Verifies that a feed notification reloads an open pane through `cx`.
+    #[gpui::test]
+    fn an_open_pane_reloads_when_the_integrations_feed_changes(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let project = Some(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let state = cx.new(|cx| RepoSecrets::new(app.clone(), project, cx));
+        state.update(cx, |state, _| state.failure = None);
+        app.update(cx, |app, cx| {
+            app.issues.feed_revision += 1;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert_eq!(
+                state.shown_failure().map(AsRef::as_ref),
+                Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())
+            );
+        });
+    }
+
+    /// An older read that ends last never replaces a newer one's rows.
+    #[gpui::test]
+    fn an_older_read_never_replaces_a_newer_answer(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let state = cx.new(|cx| RepoSecrets::new(app, None, cx));
+        let rows = |covers_shared| {
+            BTreeMap::from([(
+                RowScope::App,
+                vec![SecretRow {
+                    name: "TOKEN".to_owned(),
+                    length: 1,
+                    updated_at: String::new(),
+                    reach: SecretRowReach::OnlyHere { covers_shared },
+                }],
+            )])
+        };
+        state.update(cx, |state, _| {
+            let (older, newer) = (state.next_read(), state.next_read());
+            state.take_rows(newer, rows(true));
+            state.take_rows(older, rows(false));
+            assert_eq!(state.rows, rows(true));
+            let read = state.next_read();
+            state.next_read();
+            state.take_rows(read, rows(false));
+            assert_eq!(state.rows, rows(true), "a change was asked since");
+        });
+    }
+
+    /// A background read's failure goes with the next read that works, and a
+    /// superseded read's says nothing.
+    #[gpui::test]
+    fn a_read_failure_lasts_until_a_read_works(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let state = cx.new(|cx| RepoSecrets::new(app, None, cx));
+        state.update(cx, |state, _| {
+            let (older, newer) = (state.next_read(), state.next_read());
+            state.read_failed(older, "away".into());
+            assert_eq!(state.shown_failure(), None);
+            state.read_failed(newer, "away".into());
+            assert_eq!(state.shown_failure().map(AsRef::as_ref), Some("away"));
+            state.failure = Some("refused".into());
+            assert_eq!(state.shown_failure().map(AsRef::as_ref), Some("refused"));
+            let next = state.next_read();
+            state.take_rows(next, BTreeMap::new());
+            state.failure = None;
+            assert_eq!(state.shown_failure(), None);
+        });
+    }
+
+    /// A feed change says nothing over a failure the user is reading.
+    #[gpui::test]
+    fn a_feed_change_leaves_a_shown_failure_alone(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let project = Some(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let state = cx.new(|cx| RepoSecrets::new(app.clone(), project, cx));
+        state.update(cx, |state, _| state.failure = Some("refused".into()));
+        app.update(cx, |app, cx| {
+            app.issues.feed_revision += 1;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert_eq!(state.failure.as_deref(), Some("refused"));
+            assert!(!state.busy);
         });
     }
 }

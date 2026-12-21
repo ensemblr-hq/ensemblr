@@ -10,6 +10,8 @@ use crate::control::ops::workspace::linear::Trouble;
 /// Why an account couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Problem {
+    /// A refused pair is waiting for a Fleet member.
+    WaitingForFleet,
     /// No Linear here: no account, or no Linear configured.
     NotConnected,
     /// Its refresh token was refused.
@@ -48,6 +50,7 @@ impl Problem {
     /// A narrowed read's word for it.
     pub(crate) const fn linear(self) -> TrackerProblem {
         match self {
+            Self::WaitingForFleet => TrackerProblem::WaitingForFleet,
             Self::NotConnected | Self::ReconnectRequired => TrackerProblem::ReconnectRequired,
             Self::RateLimited { reset_at_ms } => TrackerProblem::RateLimited { reset_at_ms },
             Self::PermissionDenied => TrackerProblem::PermissionDenied,
@@ -59,6 +62,7 @@ impl Problem {
     /// identifier or nothing).
     pub(crate) fn failure(self, account: LinearAccountId, issue: &str) -> Failure {
         Failure::Integrations(match self {
+            Self::WaitingForFleet => IntegrationsFailure::LinearWaitingForFleet { account },
             Self::NotConnected => IntegrationsFailure::LinearNotConnected,
             Self::ReconnectRequired => IntegrationsFailure::LinearReconnectRequired { account },
             Self::RateLimited { reset_at_ms } => {
@@ -78,7 +82,9 @@ impl Problem {
     /// The control port's word for it.
     pub(crate) fn trouble(self) -> Trouble {
         match self {
-            Self::NotConnected | Self::ReconnectRequired => Trouble::NotConnected,
+            Self::WaitingForFleet | Self::NotConnected | Self::ReconnectRequired => {
+                Trouble::NotConnected
+            }
             Self::RateLimited { reset_at_ms } => Trouble::RateLimited {
                 retry_after_s: reset_at_ms.and_then(|reset| {
                     u64::try_from((reset - super::now_ms()).max(0) / 1000 + 1).ok()

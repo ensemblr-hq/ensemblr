@@ -50,6 +50,7 @@ mod tests {
                         linear_client_id: true,
                         linear: Vec::new(),
                         infisical: Vec::new(),
+                        fleet: None,
                     }),
                     linked_fixture: Some(LinkedIssue::Web {
                         label: "#14".to_owned(),

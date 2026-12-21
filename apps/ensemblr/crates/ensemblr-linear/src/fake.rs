@@ -144,6 +144,7 @@ struct World {
     access_ttl: u64,
     refreshes: u32,
     minted: u64,
+    refresh_pause: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 
 #[derive(Debug)]
@@ -231,6 +232,7 @@ impl FakeLinear {
             access_ttl: 86_400,
             refreshes: 0,
             minted: 0,
+            refresh_pause: None,
         }));
         let router = Router::new()
             .route("/oauth/authorize", get(authorize))
@@ -332,6 +334,16 @@ impl FakeLinear {
     /// Moves the fake's clock on: access tokens expire, replays run out.
     pub fn advance(&self, by: Duration) {
         lock(&self.world).clock += by;
+    }
+
+    /// Pauses the next refresh before it answers. Returns notifications for
+    /// arrival and release, allowing a test to force a concurrent change.
+    #[must_use]
+    pub fn pause_refresh(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let arrived = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        lock(&self.world).refresh_pause = Some((Arc::clone(&arrived), Arc::clone(&release)));
+        (arrived, release)
     }
 
     /// How many refresh tokens were used (replays not counted).
@@ -455,9 +467,20 @@ fn form(body: &[u8]) -> HashMap<String, String> {
     form_urlencoded::parse(body).into_owned().collect()
 }
 
+/// Answers the OAuth `body` against `fake`, pausing a refresh when requested.
+/// Returns the token pair or OAuth refusal as an HTTP response.
 async fn token(State(fake): State<Fake>, body: Bytes) -> Response {
     let form = form(&body);
     let get = |key: &str| form.get(key).cloned().unwrap_or_default();
+    let pause = if get("grant_type") == "refresh_token" {
+        lock(&fake).refresh_pause.take()
+    } else {
+        None
+    };
+    if let Some((arrived, release)) = pause {
+        arrived.notify_one();
+        release.notified().await;
+    }
     let mut world = lock(&fake);
     world.requests.push(Recorded {
         path: "/oauth/token".to_owned(),

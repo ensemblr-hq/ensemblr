@@ -19,12 +19,117 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · A working account repairs one that needs reconnecting
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: an account that is Reconnect required takes any version of the same name with another refresh token or key, whatever the revisions say, so a sign-in on a Machine that never got the refused one repairs the Fleet. The repair raises `renewal`, never a shared `revision`, so a disconnect still wins. An account whose secret is gone from the keyring takes another version ahead of its own only where one of the two was never shared.
+- **Why:** a refused account isn't offered, so a member with a working one would raise its own to `revision` 1. The Fleet's higher `revision` would then keep the working one away from the other members until the user connected again on one of them.
+- **How to undo:** `out_of_order`, in `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items/take.rs`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Linear's two tokens share one keyring entry
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user, for every account and not only inside a Fleet: both tokens go into one entry as JSON. The two old entries are read until the next pair is written, about a day later, and are deleted then. An entry that can't be decoded counts as no tokens, so the account asks to be connected again.
+- **Why:** with two entries, a stop or a refused write between them left half a pair, and every way to recover from that added a state of its own.
+- **How to undo:** `pair` and `keep_pair` in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/tokens.rs`. Accounts moved by then need a read of the new entry.
+- **ADR:** 0259.
+
+### 2026-12-21 · How the app knows the first sync happened
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 4.
+- **Decision:** the daemon says `synced` in `FleetSharing` once an exchange has finished since it started. The app posts the notice when it first sees that, and writes `fleet-sharing-noticed` beside its saved Environments so it never posts again. With no window open it waits for the daemon's next update.
+- **Why:** ADR 0259 asks for one notice after the first sync, and nothing told the app that a sync had happened. Being in a Fleet isn't enough, since no member may have answered yet. The app had no other place to remember it.
+- **How to undo:** `announce_fleet_sharing` in `apps/ensemblr/crates/ensemblr-app/src/state/issues.rs` and `FleetSharing::synced`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Which targets count as the same Fleet
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 4.
+- **Decision:** "Copy Sign-in to…" leaves out Linear, Kaneo and Infisical when the source and the target are both members in the Fleet list of the app's own Environment. Two Environments in a Fleet that this computer isn't part of are still offered them.
+- **Why:** the app already holds that list. Asking both daemons for theirs would add two calls to the dialog for a case that only copies what is already there.
+- **How to undo:** `same_fleet` in `apps/ensemblr/crates/ensemblr-app/src/state/environments/copy.rs`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Linear accounts from before the client-id migration
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 3.
+- **Decision:** an account without a stored OAuth client id uses this Machine's configured id. Its first offer or successful refresh stores that id. Accounts received from another member always use the id sent with their tokens.
+- **Why:** the old daemon refreshed with its configured id and recorded no other. There is no reliable way to recover an earlier configuration. If it changed, connecting once again repairs the Fleet.
+- **How to undo:** the fallback in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/tokens.rs` and `apps/ensemblr/crates/ensemblr-daemon/src/fleet/items.rs`.
+- **ADR:** 0259.
+
 ### 2026-12-21 · A new Project reuses the folder of its name
 
 - **Decision:** chosen without the user: registering a Project reuses `workspaces/<name>/` unless a Project holds it, a Workspace record returns into it, it isn't a readable real directory of exactly that name, it is itself a repository, or a direct subfolder is a checkout of another repository. A symlinked subfolder isn't followed. A record counts when its worktree's parent is `<name>` and that parent's parent is named `workspaces`.
 - **Why:** every entry of `workspaces/` counted as taken, so removing and re-adding a Project, or the cutover from 0.2, gave `-2`.
 - **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/projects/folder.rs` and its call in `register`.
 - **ADR:** 0258.
+
+### 2026-12-21 · The Linear refresh goes ahead when some members are away
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: after asking the members it reaches, a Machine refreshes with the pair it has. If Linear refuses, the account waits while any other member wasn't heard about it, and becomes Reconnect required once all were. A member that is off, on another protocol version or without an answering keyring wasn't heard, and neither was one that couldn't read its pair.
+- **Why:** the user settled that members share one authorization and that the newest tokens win. What Linear does with a refresh token more than 30 minutes after it was replaced is unverified, and the probe needs the user. Waiting for every member would stop Linear whenever a laptop sleeps for a day.
+- **How to undo:** one function, `refresh_step` in `ensemblr-core/src/fleet/refresh.rs`, and its tests. The stricter rule is `Wait` until every other member was heard.
+- **ADR:** 0259.
+
+### 2026-12-21 · Disconnecting a shared Linear account still revokes it
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: the Machine where the user disconnects revokes the authorization once, as today. A replaced authorization is never revoked, and leaving the Fleet revokes nothing.
+- **Why:** a lost Machine keeps a working copy unless the authorization is revoked. Whether that also ends the same user's other authorizations is unverified.
+- **How to undo:** drop the `oauth::revoke` call in `sign_out` (`integrations/linear/sign_in.rs`) and change the dialog's text. The authorization then lives until it expires.
+- **ADR:** 0259.
+
+### 2026-12-21 · What orders two versions of a shared item
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: a counter raised by what the user does, then present before deleted, then a counter of token refreshes and repairs, then a time, then the writer's key. When one Machine connects an account while another, out of reach, disconnects it, the account stays.
+- **Why:** the settled design asks for an order that doesn't trust clocks. With a single counter, a member that was off and kept refreshing could bring back an account the Fleet had disconnected. Losing a new connection is worse than having to disconnect twice.
+- **How to undo:** the order of `Stamp` in `ensemblr-core/src/fleet/sync.rs`. Once released, a change needs a new protocol version, since every member has to order alike.
+- **ADR:** 0259.
+
+### 2026-12-21 · Every member calls the others every ten minutes
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: besides the exchanges after a change, at start and before a Linear refresh, each daemon runs one with every other member every ten minutes. Members in step trade only stamps.
+- **Why:** a Machine with listening off, or behind a router, can't be told about a change made elsewhere. It has to call.
+- **How to undo:** the round in `fleet/gossip.rs`. Without it such a Machine learns of changes only when it changes something itself, restarts or refreshes Linear.
+- **ADR:** 0259.
+
+### 2026-12-21 · What counts as the most recent account on a first sync
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: for Linear the pair whose access token expires last, for Kaneo the credential that lasts longest (an API key beats a session), for Infisical the one added last. An account that is already Reconnect required isn't offered. A joining Machine's account beats an old tombstone.
+- **Why:** the user wants the most recent connection kept, but no table records it: `linear_accounts.added_at` stays at the first connection and `kaneo_accounts` has no such column.
+- **How to undo:** how `fleet/items.rs` fills `fresh`. An exact time needs a new column, and accounts connected before it would still have none.
+- **ADR:** 0259.
+
+### 2026-12-21 · Different Secret rows on a first sync
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: two rows neither Machine has shared yet are both marked "Only on this Machine", as settled. If one is already the Fleet's, only the other is marked. If both were shared through a third Machine before they met, the stamp picks the Fleet's and the other is kept and marked.
+- **Why:** the settled rule covers two Machines that hold different values. Marking the Fleet's row as well each time a Machine joins would break up a row the others use.
+- **How to undo:** `meet_row` in `ensemblr-core/src/fleet/sync.rs`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Shared Project rows are stored under the `origin`
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: a Project's shared rows are kept under its normalised `origin`, beside the Machine's own rows, which stay under the Project's id. The Machine's own row wins by name. A Project whose `origin` changes stops finding the rows shared under the old one until it points back.
+- **Why:** rows have to wait for a Project that isn't there yet and outlive one that is removed. Stored this way, neither needs a move or a change to `sweep`.
+- **How to undo:** the shared scopes in `integrations/secrets/rows.rs` and `local.rs`, with a migration that moves the rows under Project ids.
+- **ADR:** 0259.
+
+### 2026-12-21 · How a Secret row is marked and shared again
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user: a new row in a Fleet is shared unless the user marks it as they add it. Marking a shared row keeps its value here and leaves the Fleet's alone. Sharing a marked row replaces the Fleet's row of that name, after a question. The CLI's `secrets set` shares a new row and has no flag for marking. The first-sync notice comes from the app, for its own Environment only.
+- **Why:** the settled design has the mark but not what switching it does. A notice from each daemon would show once for every member, or never on a headless one.
+- **How to undo:** `ShareSecretRow` and `SetSecretRow.only_here` in the protocol, and the switch in `ui/integrations/secrets.rs`.
+- **ADR:** 0259.
+
+### 2026-12-21 · What building parts 1 and 2 decided
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427).
+- **Decision:** chosen without the user. Only a row typed on a Machine is ever marked "Only on this Machine": a Machine holding a copy received from another takes the winner instead. An exchange asks whether the keyring is open and, on Linux, unlocked; it never opens it. Sharing state is sent as `SecretRow.reach`, whose "only here" also says whether the Fleet has the name. The tests live inside the daemon crate.
+- **Why:** marking a received copy would cover the Fleet's row with a value nobody typed there. The other three follow from what the code needs.
+- **Known limits:** a macOS login keychain that was locked after the daemon opened it isn't detected, so a read there can put up a prompt. If two Machines exchange with each other at the very moment of their first sync, the Fleet can also get one of two differing values as a shared row; both Machines keep their own.
+- **How to undo:** `meet_row` in `ensemblr-core/src/fleet/sync.rs`; `Keyring::quiet` and `Store::is_locked`.
+- **ADR:** 0259.
 
 ### 2026-12-21 · A Kaneo Refresh costs one full sync, and a sync keeps a fifth of the limit for the user
 - **Phase:** 30, Kaneo (PS-423).

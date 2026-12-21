@@ -92,7 +92,7 @@ integrations-linear-priority = 优先级
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 本机上已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
+integrations-linear-accounts-line = 已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 尚未连接 Linear 账户
 # All organizations.
@@ -230,3 +230,13 @@ integrations-linear-another-organization = 其他组织
 integrations-linear-waiting-for-organization = 请在浏览器中选择 { $organization } 以重新连接。
 integrations-issues-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在项目设置文件中用 [linear] teams 指定接收哪些团队的事项。
 integrations-issues-view-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在其中一个项目中选择工作区，然后在此重试。
+
+integrations-linear-waiting = 正在等待设备群
+
+integrations-linear-waiting-line = Linear 拒绝了此登录，而设备群中可能持有更新登录的一台计算机尚未回应。
+
+integrations-linear-connect-again = 重新连接
+
+integrations-linear-why-waiting = 正在等待设备群
+
+integrations-linear-disconnect-body-fleet = 设备群中的每台计算机都将移除对应的令牌和缓存的事项。

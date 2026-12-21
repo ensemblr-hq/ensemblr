@@ -276,7 +276,7 @@ fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {
     store
         .read(|db| {
             let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-            assert_eq!(version, u32::try_from(before).unwrap() + 1);
+            assert_eq!(version, u32::try_from(MIGRATIONS.len()).unwrap());
             for table in ["kaneo_accounts", "kaneo_metadata", "kaneo_issues"] {
                 let count: i64 =
                     db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {

@@ -79,6 +79,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 29 | The Tracker seam, and the Issues view | PS-422 | In Review | ADR 0253, 0255; built: Linear runs on `TrackerAccounts`, the Linear view is the Issues view with an account filter; protocol 79 |
 | 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0253–0255; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 79, `EVENT_FORMAT` 4, migration 25; hands-on test and signoffs open |
 | 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
+| 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts and the review fixes are committed. Left: the Linear probe, which the user runs before the merge, and the check by hand with three Machines |
 
 ## Blockers
 
@@ -117,6 +118,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-12-21 · Phase 32 (PS-427) · wrote ADR 0259, `phase-32-fleet-accounts-and-secret-rows.md`, the glossary's Fleet, account and Secret row entries and eight assumptions. Nothing is built and no check was run.
 - 2026-12-21 · Phases 29 and 30 · built on `psoldunov/kaneo-integration-plan`: the seam and the Issues view, then `ensemblr-oauth`, `ensemblr-kaneo`, the daemon's Kaneo side, agent tools and the app. The live check against `kaneo.almostalways.dev` passed (read-only). Gates were nextest per changed crate, clippy and fmt; the code council ran two rounds and its round 2 blockers were fixed without a third review. `just signoff`, `just linux-signoff` and the hands-on test are open.
 - 2026-12-20 20:30 · Phase 21 (TSC-411), amended · council review of PR #264, three rounds, Claude `opus` and Codex `gpt-6.1-sol` (8 and 7, then 9 and 9, then 9 and 9 out of 10): a child's picture draws on a shared disk, a cut never copies into the root's `.context/`, `IgnoredPaths` keeps no worktree, body comments moved into doc comments (dfc06b54); the `.context` copy test now fails without its filter (9066f32a).
 - 2026-12-20 17:45 · Phase 21 (TSC-411), amended · All files and Changes share one worktree picker, protocol 77 (aa5ddcf4, ADR 0248); a child's `.context` is a link to the root's (30633ea7, ADR 0249); review fixes (0329ffff, 4e36dcf0). `just linux-check` green on BigTasty (11145 tests). `just check` on BigMac: every gate green, 11015 of 11016 tests, the one failure `fleet::tests::silent_sockets_from_one_address_leave_the_handshake_slots_to_the_others` passes alone (a load flake, Fleet code untouched). Scenes `files-worktree-picker` and `changes-worktree-picker` rendered. `just bench` not run.
@@ -195,3 +197,5 @@ remain unverified. Linear is disconnected; its issues were not updated.
 The final message also keeps Concierge’s 12 px trailing padding, replacing
 Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
 the reference both while scrolling and at the end of the conversation.
+- 2026-12-21 · Phase 32 (PS-427) · built part 4, the app: the shared line, the waiting Linear account, the Fleet-wide disconnect and delete questions, the "Only on this Machine" switch, the removal dialog's list, no Fleet-shared sign-ins in "Copy Sign-in to…", and the first-sync notice. The changed crates' tests and `just doctor` pass; `just check`, the signoffs and Linux were not run.
+- 2026-12-21 · Phase 32 (PS-427) · five rounds of review by two models, with their fixes; nothing above a nit is open, and ADR 0259 states one known limit of the repair rule. The Linear probe and the check by hand with three Machines are still open.

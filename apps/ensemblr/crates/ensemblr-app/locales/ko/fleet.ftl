@@ -3,7 +3,7 @@
 fleet-section-title = 플릿
 
 # The note under the Fleet section's title.
-fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결할 수 있어요. 각 기기는 자체 키를 보관하며 밖으로 내보내지 않아요.
+fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결하고 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 각 기기는 자체 키를 보관해요.
 
 # Heading of the card describing this computer.
 fleet-this-title = 이 기기
@@ -156,8 +156,11 @@ fleet-remove-title = { $name } 기기를 플릿에서 제거할까요?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } 기기가 다시 가입하기 전까지 이곳의 환경에 연결할 수 없어요.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } 기기가 다시 가입하기 전까지 이곳의 환경에 연결할 수 없어요. 이 기기가 추가한 { $added } 기기는 플릿 구성원으로 남아요.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = 이 사실을 알게 되는 즉시 플릿에서 공유한 항목을 지워요.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = 이 기기가 추가한 { $added } 기기는 플릿 구성원으로 남아요.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } 기기에 플릿 키를 저장할 키링이 없어요. 설정의 연동에서 { $choice } 옵션을 선택한 뒤 다시 추가해 주세요.
@@ -182,3 +185,30 @@ fleet-tunnel-version-ours = 이 기기를 업데이트해 주세요. 상대 기�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } 기기의 응답 시간이 초과됐어요.
+
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = { $name } 기기를 잃어버렸다면
+
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = 사본이 남아요. 아래 단계로 사본을 쓸 수 없게 하세요.
+
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = 연결을 해제한 뒤 다시 연결하세요.
+
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Kaneo에서 API 키를 교체하거나 세션을 종료하세요.
+
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Infisical에서 클라이언트 시크릿을 교체하세요.
+
+# The shared Secret rows, counted: a row's name, its step under it.
+fleet-remove-lost-rows = { $count ->
+       *[other] 공유 시크릿 { $count }개
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+       *[other] 발급한 곳에서 값을 교체하세요.
+    }
+
+fleet-shared-notice = 이제 플릿에서 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 기기마다 값이 달랐던 항목은 각 기기에 남고 ‘이 기기에만’으로 표시돼요.

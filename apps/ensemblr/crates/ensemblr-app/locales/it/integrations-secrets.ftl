@@ -43,7 +43,9 @@ integrations-secrets-no-identity = Nessuna identità della macchina su questo co
 # Keyring.
 integrations-secrets-keyring = Archivio dei segreti
 # Keyring line.
-integrations-secrets-keyring-line = Credenziali e righe dei segreti restano su questo computer.
+integrations-secrets-keyring-line = Dove questo computer conserva credenziali e segreti.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Dove questo computer conserva credenziali e segreti. Gli account Linear, Kaneo e Infisical sono condivisi con tutte le macchine della flotta.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Salvati in
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = La chiave viene salvata accanto al file cifr
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Ogni identità resta su questo computer e può leggere solo i progetti Infisical a cui ha accesso.
+integrations-secrets-identities-line = Ogni identità può leggere solo i progetti Infisical a cui ha accesso.
 # Add identity.
 integrations-secrets-add-identity = Aggiungi identità della macchina
 # Recheck.
@@ -186,3 +188,19 @@ integrations-secrets-another-identity = Un’altra identità della macchina
 integrations-secrets-add-identity-line = L’identità della macchina consente a Ensemblr di leggere i segreti dei tuoi progetti da Infisical su questo computer all’avvio di un terminale o di uno script.
 # Under the client secret field.
 integrations-secrets-secret-once = Viene inviato una sola volta e non viene più mostrato.
+
+integrations-secrets-remove-line-fleet = Viene rimossa da tutte le macchine della flotta. I progetti collegati tramite essa non ricevono più i segreti finché non la aggiungi di nuovo.
+
+integrations-secrets-delete-line-fleet = Il valore viene eliminato definitivamente da tutte le macchine della flotta.
+
+integrations-secrets-stored-shared = Condiviso con la flotta. Il valore resta nascosto.
+
+integrations-secrets-stored-only-here = Solo su questa macchina. Il valore resta nascosto.
+
+integrations-secrets-only-here = Solo su questa macchina
+
+integrations-secrets-share-question = Condividere { $name } con la flotta?
+
+integrations-secrets-share-line = La flotta ha già una riga con questo nome. Questo valore la sostituisce su tutte le macchine.
+
+integrations-secrets-share-ok = Condividi

@@ -432,6 +432,7 @@ async fn a_runs_log_has_secrets_redacted() {
             scope: SecretScope::Repository(project_of(&fixture)),
             name: "DEPLOY_KEY".to_owned(),
             value: SecretValue::new("sk-live-automation-9".to_owned()),
+            only_here: None,
         },
     )
     .await

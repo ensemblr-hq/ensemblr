@@ -93,7 +93,7 @@ integrations-linear-priority = 우선순위
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 이 기기에 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 { settings-rows-repository } › { settings-pane-settings-file }에서 [linear] teams를 설정하세요.
+integrations-linear-accounts-line = 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 { settings-rows-repository } › { settings-pane-settings-file }에서 [linear] teams를 설정하세요.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 연결된 Linear 계정이 없어요
 # All organizations.
@@ -231,3 +231,13 @@ integrations-linear-another-organization = 다른 조직
 integrations-linear-waiting-for-organization = 다시 연결하려면 브라우저에서 { $organization }을 선택하세요.
 integrations-issues-view-refused-project = { $identifier }을(를) 받는 프로젝트에서 작업 공간을 선택한 뒤 여기서 다시 시도하세요. 프로젝트 설정 파일의 [linear] teams로 이슈를 배정할 수 있어요.
 integrations-issues-view-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. 그중 하나의 작업 공간을 선택한 뒤 여기서 다시 시도하세요.
+
+integrations-linear-waiting = 플릿을 기다리는 중
+
+integrations-linear-waiting-line = Linear가 이 로그인을 거부했고, 더 새로운 로그인을 가졌을 수 있는 플릿의 기기가 아직 응답하지 않았어요.
+
+integrations-linear-connect-again = 다시 연결
+
+integrations-linear-why-waiting = 플릿을 기다리고 있어요
+
+integrations-linear-disconnect-body-fleet = 플릿의 모든 기기에서 해당 조직의 토큰과 캐시된 이슈를 제거해요.

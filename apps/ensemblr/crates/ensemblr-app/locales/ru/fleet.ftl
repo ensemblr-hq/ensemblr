@@ -4,7 +4,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа. Каждая система хранит свой ключ; он никуда не передаётся.
+fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа и делятся аккаунтами Linear, Kaneo и Infisical и секретами. Каждая система хранит свой ключ.
 
 # Heading of the card describing this computer.
 fleet-this-title = Эта система
@@ -158,8 +158,11 @@ fleet-remove-title = Удалить { $name } из Fleet?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } не сможет подключиться ни к одному окружению здесь, пока не присоединится заново.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } не сможет подключиться ни к одному окружению здесь, пока не присоединится заново. Она добавила: { $added }. Они остаются, и Fleet по-прежнему их учитывает.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = Она забудет всё общее в вашем Fleet, как только узнает об этом.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = Она добавила: { $added }. Они остаются, и Fleet по-прежнему их учитывает.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = У { $machine } нет хранилища ключей, в котором можно держать ключ Fleet. Откройте «Настройки», «Интеграции», выберите { $choice } и добавьте снова.
@@ -184,3 +187,36 @@ fleet-tunnel-version-ours = эту систему нужно обновить: �
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } слишком долго отвечала.
+
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = Если система { $name } потеряна
+
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = Копии на ней остаются. Эти шаги сделают их бесполезными.
+
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Отключите и подключите снова.
+
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Замените API-ключ или завершите сеанс в Kaneo.
+
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Замените секреты клиента в Infisical.
+
+# The shared Secret rows, counted: a row's name, its step under it.
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } общий секрет
+        [few] { $count } общих секрета
+        [many] { $count } общих секретов
+       *[other] { $count } общего секрета
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Замените его значение там, где он получен.
+        [few] Замените их значения там, где они получены.
+        [many] Замените их значения там, где они получены.
+       *[other] Замените их значения там, где они получены.
+    }
+
+fleet-shared-notice = Теперь ваш Fleet делится аккаунтами Linear, Kaneo и Infisical и секретами. Различавшиеся строки остаются на каждой системе с пометкой «Только в этой системе».

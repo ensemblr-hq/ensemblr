@@ -69,6 +69,12 @@ impl Service {
         [(APPLICATION, self.app), (KEY, key.as_str())]
     }
 
+    /// Whether the collection is locked, without unlocking it. A collection
+    /// that can't say counts as locked.
+    pub(crate) async fn is_locked(&self) -> bool {
+        self.collection.is_locked().await.unwrap_or(true)
+    }
+
     pub(crate) async fn get(&self, key: &Key) -> Result<Option<Secret>, StoreError> {
         let items = self
             .collection

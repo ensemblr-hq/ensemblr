@@ -75,14 +75,15 @@ pub(crate) fn fork_before_merge(
     let (mut holding, mut end) = (0, line.len());
     while holding < end {
         let middle = holding + (end - holding) / 2;
-        let base = repo.merge_base_with_graph(head, line[middle], &mut graph)?;
+        let Some(&at) = line.get(middle) else { break };
+        let base = repo.merge_base_with_graph(head, at, &mut graph)?;
         if base.is_some_and(|base| base == head) {
             holding = middle + 1;
         } else {
             end = middle;
         }
     }
-    let Some(merge) = holding.checked_sub(1).map(|last| line[last]) else {
+    let Some(&merge) = holding.checked_sub(1).and_then(|last| line.get(last)) else {
         return Ok(None);
     };
     let Some(before) = repo.find_commit(merge)?.parent_ids().next() else {

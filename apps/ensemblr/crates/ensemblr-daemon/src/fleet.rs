@@ -10,6 +10,7 @@
 //! - `tunnel`: `fleet.sock`, where the app asks for a member.
 //! - `gossip`: passing a changed list on to the other members.
 //! - `requests`: one function for each `FleetRequest`.
+//! - `items`: the accounts and Secret rows the members share (ADR 0259).
 //!
 //! A Machine listens only once it has joined, and it has joined exactly when
 //! it holds a key. Nothing reaches the daemon's requests from the network
@@ -18,9 +19,10 @@
 
 mod accept;
 mod gossip;
+pub(crate) mod items;
 mod key;
 mod listen;
-mod requests;
+pub(crate) mod requests;
 mod sources;
 mod store;
 mod tunnel;
@@ -35,6 +37,8 @@ use std::time::Duration;
 
 use ensemblr_core::fleet::{FleetList, ListenSetting, MachineKey};
 use ensemblr_fleet::MachineSecret;
+#[cfg(test)]
+use ensemblr_protocol::FleetItem;
 use ensemblr_protocol::{Failure, FleetRequest, Response};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
@@ -45,6 +49,7 @@ use crate::shared::Shared;
 use crate::state::{State, lock};
 use crate::store::StoreError;
 
+pub(crate) use gossip::Heard;
 pub(crate) use store::MIGRATION;
 
 /// How many connections may be in their handshake at once; a caller past it
@@ -80,6 +85,18 @@ pub(crate) struct Fleet {
     sources: sources::Sources,
     /// The list's changes waiting to be passed on.
     gossip: gossip::Gossip,
+    /// Held over a shared item's keyring write and its transaction, and
+    /// never over a network call, so two members that call each other never
+    /// wait for each other.
+    pub(crate) items: tokio::sync::Mutex<()>,
+    /// Linear replacements received but not yet installed, protected by the items lock.
+    pending_items: Mutex<std::collections::BTreeMap<ensemblr_core::fleet::sync::ItemKey, usize>>,
+    /// Whether an exchange with a member has finished since the daemon
+    /// started.
+    pub(crate) synced: std::sync::atomic::AtomicBool,
+    /// How many values this daemon has sent in exchanges.
+    #[cfg(test)]
+    values_sent: AtomicU64,
     /// Stop and shutdown signals for new Fleet connections. The connections
     /// take their own store reference so the Fleet cannot keep its store alive.
     server_signals: OnceLock<(Arc<watch::Sender<bool>>, watch::Receiver<bool>)>,
@@ -104,6 +121,11 @@ impl Fleet {
             handshakes: Arc::new(Semaphore::new(HANDSHAKES_AT_ONCE)),
             sources: sources::Sources::default(),
             gossip: gossip::Gossip::default(),
+            items: tokio::sync::Mutex::default(),
+            pending_items: Mutex::default(),
+            synced: std::sync::atomic::AtomicBool::default(),
+            #[cfg(test)]
+            values_sent: AtomicU64::new(0),
             server_signals: OnceLock::new(),
             tasks: Mutex::default(),
             next: AtomicU64::new(FIRST_CONNECTION),
@@ -134,11 +156,39 @@ impl Fleet {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Counts the values among `items`, which are about to be sent.
+    #[cfg(test)]
+    fn count_values(&self, items: &[FleetItem]) {
+        let values = items.iter().filter(|item| item.value.is_some()).count();
+        self.values_sent
+            .fetch_add(u64::try_from(values).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// How many values this daemon has sent in exchanges, for the tests.
+    #[cfg(test)]
+    pub(crate) fn values_sent(&self) -> u64 {
+        self.values_sent.load(Ordering::Relaxed)
+    }
+
     /// How many Merges this daemon has passed on, for the tests.
     #[cfg(test)]
     pub(crate) fn passed_on(&self) -> u64 {
         self.gossip.sent()
     }
+}
+
+/// Passes on that a shared item changed here: the apps are told, and, for a
+/// member of a Fleet, every other member is exchanged with.
+pub(crate) fn share_soon(shared: &Arc<Shared>) {
+    crate::integrations::feed::changed(shared);
+    let Some(me) = items::me(shared) else {
+        return;
+    };
+    let members = shared.fleet.list().members.into_values();
+    shared
+        .fleet
+        .gossip
+        .changed(members.filter(|member| member.key != me));
 }
 
 /// The answer to a request about the Fleet.
@@ -162,7 +212,11 @@ pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
         tracing::warn!("the Fleet was started twice");
         return;
     }
-    if !lock(&fleet.list).members.is_empty() {
+    let joined = {
+        let list = lock(&fleet.list);
+        !list.members.is_empty() || !list.removed.is_empty()
+    };
+    if joined {
         requests::resume(shared).await;
     }
     let mut tasks = lock(&fleet.tasks);
@@ -209,4 +263,9 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
             tracing::warn!(%error, socket = %socket.display(), "couldn't remove the Fleet's tunnel socket");
         }
     }
+}
+
+/// Asks every member of `shared` for newer items → what was heard of them.
+pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
+    gossip::ask_members(shared).await
 }

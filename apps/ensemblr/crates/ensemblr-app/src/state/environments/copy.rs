@@ -3,9 +3,11 @@
 //! secret passes through the app once, never kept; Linear gets its own
 //! authorization on the target instead of copied tokens.
 
+use ensemblr_client::FleetView;
 use ensemblr_client::across::{self, AcrossError};
 use ensemblr_client::integrations::{KeyringState, SignInExport, SignInRef};
 use ensemblr_client::{Client, ClientError};
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::config::copy::copyable;
 use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::integrations::InfisicalAccountId;
@@ -105,6 +107,31 @@ pub(crate) async fn copy_glab(from: &Client, host: &str, to: &Client) -> Result<
     };
     to.import_glab_token(host, token).await?;
     Ok(())
+}
+
+/// Whether the Environments `from` and `to` are both members of `view`'s
+/// Fleet, which shares their Linear, Kaneo and Infisical accounts itself
+/// (ADR 0259). `false` while there is no Fleet view.
+pub(crate) fn same_fleet(view: Option<&FleetView>, from: EnvironmentId, to: EnvironmentId) -> bool {
+    view.filter(|view| view.me.is_some()).is_some_and(|view| {
+        let member = |id| {
+            view.list
+                .members
+                .values()
+                .any(|member| member.environment == id)
+        };
+        member(from) && member(to)
+    })
+}
+
+/// The sign-ins of `held` to offer: all of them, or for a target in the
+/// source's Fleet (`same_fleet`) only the forges', which the Fleet doesn't
+/// share.
+pub(crate) fn offered(held: &[What], same_fleet: bool) -> Vec<What> {
+    held.iter()
+        .filter(|what| !same_fleet || matches!(what, What::Gh | What::Glab { .. }))
+        .cloned()
+        .collect()
 }
 
 /// What `from` has to copy, and how `to` keeps secrets.

@@ -2,12 +2,13 @@
 
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
-use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
+use ensemblr_client::integrations::{AccountMatch, LinkOrigin, SecretRow, SecretRowReach};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
@@ -15,8 +16,9 @@ use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
+use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::super::pane::PaneContext;
@@ -513,42 +515,12 @@ impl SecretsPane {
             None,
             cx,
         )];
-        rows.extend(secrets.iter().enumerate().map(|(index, secret)| {
-            let name = secret.name.clone();
-            let pane = cx.entity().downgrade();
-            row(
-                masked(&secret.name),
-                Some(words::STORED_HERE.into()),
-                Button::new(SharedString::from(format!("secret-delete-{index}")))
-                    .ghost()
-                    .dense()
-                    .label(words::DELETE)
-                    .disabled(busy)
-                    .on_click(move |_, window, cx| {
-                        let (pane, doomed) = (pane.clone(), name.clone());
-                        ensemblr_ui::dialog::confirm(
-                            ensemblr_ui::dialog::Question {
-                                title: words::delete_question(&masked(&name)).into(),
-                                description: words::DELETE_LINE.into(),
-                                ok: words::DELETE.into(),
-                                variant: gpui_component::button::ButtonVariant::Danger,
-                            },
-                            move |cx| {
-                                let _gone = pane.update(cx, |pane, cx| {
-                                    pane.state.update(cx, |state, cx| {
-                                        state.delete_row(doomed.clone(), cx);
-                                    });
-                                });
-                            },
-                            window,
-                            cx,
-                        );
-                    })
-                    .into_any_element(),
-                None,
-                cx,
-            )
-        }));
+        rows.extend(
+            secrets
+                .iter()
+                .enumerate()
+                .map(|(index, secret)| secret_row(index, secret, busy, cx)),
+        );
         rows.push(row(
             words::ADD,
             Some(words::NAME_REPLACES.into()),
@@ -560,6 +532,7 @@ impl SecretsPane {
                 .child(field(Input::new(&self.value).dense()))
                 .child(
                     Button::new("secret-row-add")
+                        .probe("secret-row-add")
                         .outline()
                         .dense()
                         .label(words::ADD)
@@ -578,6 +551,138 @@ impl SecretsPane {
         )
         .into_any_element()
     }
+}
+
+/// The "Only on this Machine" switch of a Secret row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OnlyHere {
+    /// Whether it is on.
+    on: bool,
+    /// Whether turning it off asks first, because it replaces the Fleet's
+    /// row of that name.
+    asks: bool,
+}
+
+/// Returns the switch of a row that reaches `reach`; `None` when there is
+/// nothing to share the row with.
+fn only_here_switch(reach: SecretRowReach) -> Option<OnlyHere> {
+    match reach {
+        SecretRowReach::Shared => Some(OnlyHere {
+            on: false,
+            asks: false,
+        }),
+        SecretRowReach::OnlyHere { covers_shared } => Some(OnlyHere {
+            on: true,
+            asks: covers_shared,
+        }),
+        SecretRowReach::Alone => None,
+    }
+}
+
+/// Returns the Settings row of `secret`, the `index`th shown: how far it
+/// goes, its switch and Delete, both off while `busy`. `cx` sends their
+/// requests and styles the row.
+fn secret_row(
+    index: usize,
+    secret: &SecretRow,
+    busy: bool,
+    cx: &mut Context<'_, SecretsPane>,
+) -> AnyElement {
+    let shared = secret.reach == SecretRowReach::Shared;
+    let line = match secret.reach {
+        SecretRowReach::Shared => words::STORED_SHARED,
+        SecretRowReach::OnlyHere { .. } => words::STORED_ONLY_HERE,
+        SecretRowReach::Alone => words::STORED_HERE,
+    };
+    let pane = cx.entity().downgrade();
+    let switch = only_here_switch(secret.reach).map(|switch| {
+        let (pane, name) = (pane.clone(), secret.name.clone());
+        Switch::new(SharedString::from(format!("secret-only-here-{index}")))
+            .checked(switch.on)
+            .disabled(busy)
+            .label(words::ONLY_HERE.get())
+            .on_click(move |on, window, cx| {
+                let (pane, name, on) = (pane.clone(), name.clone(), *on);
+                if !on && switch.asks {
+                    confirm_share(pane, name, window, cx);
+                } else {
+                    let _gone = pane.update(cx, |pane, cx| {
+                        pane.state
+                            .update(cx, |state, cx| state.share_row(name, on, cx));
+                    });
+                }
+            })
+    });
+    let name = secret.name.clone();
+    let delete = Button::new(SharedString::from(format!("secret-delete-{index}")))
+        .ghost()
+        .dense()
+        .label(words::DELETE)
+        .disabled(busy)
+        .on_click(move |_, window, cx| {
+            let (pane, doomed) = (pane.clone(), name.clone());
+            ensemblr_ui::dialog::confirm(
+                ensemblr_ui::dialog::Question {
+                    title: words::delete_question(&masked(&name)).into(),
+                    description: if shared {
+                        words::DELETE_LINE_FLEET.into()
+                    } else {
+                        words::DELETE_LINE.into()
+                    },
+                    ok: words::DELETE.into(),
+                    variant: ButtonVariant::Danger,
+                },
+                move |cx| {
+                    let _gone = pane.update(cx, |pane, cx| {
+                        pane.state
+                            .update(cx, |state, cx| state.delete_row(doomed.clone(), cx));
+                    });
+                },
+                window,
+                cx,
+            );
+        });
+    row(
+        masked(&secret.name),
+        Some(line.into()),
+        h_flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap_3()
+            .gap_y_2()
+            .children(switch)
+            .child(delete)
+            .into_any_element(),
+        None,
+        cx,
+    )
+}
+
+/// Asks in `window` before the marked row `name` of `pane` replaces the
+/// Fleet's row of that name, then shares it. `cx` opens the dialog.
+fn confirm_share(
+    pane: gpui::WeakEntity<SecretsPane>,
+    name: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    ensemblr_ui::dialog::confirm(
+        ensemblr_ui::dialog::Question {
+            title: words::share_question(&masked(&name)).into(),
+            description: words::SHARE_LINE.into(),
+            ok: words::SHARE_OK.into(),
+            variant: ButtonVariant::Primary,
+        },
+        move |cx| {
+            let _gone = pane.update(cx, |pane, cx| {
+                pane.state
+                    .update(cx, |state, cx| state.share_row(name.clone(), false, cx));
+            });
+        },
+        window,
+        cx,
+    );
 }
 
 /// The link no Machine Identity here can read, and where one is added.
@@ -647,8 +752,7 @@ impl Render for SecretsPane {
                 .into_any_element();
         }
         let failure = state
-            .failure
-            .as_ref()
+            .shown_failure()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         v_flex()
             .gap_6()
@@ -719,6 +823,21 @@ fn untouched(value: &str, shown: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_row_with_nothing_to_share_with_shows_no_switch() {
+        assert_eq!(super::only_here_switch(super::SecretRowReach::Alone), None);
+    }
+
+    #[test]
+    fn sharing_a_marked_row_asks_when_the_fleet_has_that_name() {
+        let asks = |covers_shared| {
+            super::only_here_switch(super::SecretRowReach::OnlyHere { covers_shared })
+                .map(|switch| (switch.on, switch.asks))
+        };
+        assert_eq!(asks(true), Some((true, true)));
+        assert_eq!(asks(false), Some((true, false)));
+    }
+
     use super::untouched;
 
     #[test]

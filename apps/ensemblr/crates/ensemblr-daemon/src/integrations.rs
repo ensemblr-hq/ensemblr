@@ -143,6 +143,7 @@ pub(crate) async fn handle(
         request @ (R::AcceptWeakSecretStore
         | R::ListSecretRows { .. }
         | R::SetSecretRow { .. }
+        | R::ShareSecretRow { .. }
         | R::DeleteSecretRow { .. }) => secrets::handle(shared, request).await,
         request @ (R::InfisicalAddAccount { .. }
         | R::InfisicalCheckAccount { .. }

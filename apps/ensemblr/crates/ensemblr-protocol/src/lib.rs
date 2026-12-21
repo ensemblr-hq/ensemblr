@@ -105,8 +105,8 @@ pub use failure::{
     SessionSetting,
 };
 pub use fleet::{
-    FleetFailure, FleetRequest, FleetResponse, FleetView, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
-    TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
+    FleetFailure, FleetItem, FleetRequest, FleetResponse, FleetView, ItemValue, TUNNEL_LINE_MAX,
+    TUNNEL_MAGIC, TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
 };
 pub use folder::{FolderEntry, FolderEntryKind, FolderFailure, FolderListing};
 pub use handshake::PROTOCOL_VERSION;
@@ -117,15 +117,15 @@ pub use info::{
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 pub use integrations::{
-    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,
     IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
     KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
-    SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
-    TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
+    SecretRow, SecretRowReach, SecretValue, SignInExport, SignInRef, SourceFreshness,
+    SourceProblem, StateChoice, TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};

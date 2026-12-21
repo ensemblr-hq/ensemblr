@@ -33,6 +33,7 @@ fn info() -> IntegrationsInfo {
         infisical: vec![],
         keyring: KeyringState::Memory,
         linear_client_id: true,
+        fleet: None,
     }
 }
 

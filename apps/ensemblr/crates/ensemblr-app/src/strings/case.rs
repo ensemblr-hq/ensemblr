@@ -71,6 +71,7 @@ fn menu_labels() -> Vec<String> {
             text(super::chat::file_menu::OPEN_IN_IMAGE_VIEWER),
             text(super::chat::file_menu::SHOW_IN_FOLDER),
             text(super::chat::tabs::RENAME),
+            text(super::settings::INTEGRATIONS_MENU),
             text(super::child_worktrees::ROW_MERGE),
             text(super::child_worktrees::ROW_DISCARD),
             text(super::child_worktrees::ROW_TERMINAL),

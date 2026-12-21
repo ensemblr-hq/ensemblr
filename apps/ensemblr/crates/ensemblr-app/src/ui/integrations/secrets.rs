@@ -168,6 +168,10 @@ impl Render for AccountsPanel {
 }
 
 impl AccountsPanel {
+    /// Returns the Secret storage section of `state` in the theme of `cx`:
+    /// where credentials are kept, and inside a Fleet that it shares the
+    /// accounts in the sections below. The explanation sits by the heading;
+    /// the card holds the status.
     fn keyring_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
         let keyring = match state.keyring {
             Some(KeyringState::SecretService | KeyringState::Keychain) => words::SYSTEM_KEYRING,
@@ -207,7 +211,6 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
-        // The explanation sits by the heading; the card holds the status.
         let row = row(
             words::STORED_IN,
             None,
@@ -217,7 +220,11 @@ impl AccountsPanel {
         );
         section(
             words::KEYRING.get(),
-            Some(words::KEYRING_LINE.get()),
+            Some(if state.fleet {
+                words::KEYRING_LINE_FLEET.get()
+            } else {
+                words::KEYRING_LINE.get()
+            }),
             group(vec![row], cx),
             cx,
         )
@@ -238,6 +245,7 @@ impl AccountsPanel {
                 Some(InfisicalProblem::KeyringUnavailable) => words::KEYRING_UNAVAILABLE,
                 Some(InfisicalProblem::SecretMissing) => words::SECRET_MISSING,
             };
+            let shared = state.fleet;
             let identity = format!("{} · {}", account.site_url, account.client_id);
             let healthy = account.problem.is_none();
             row(
@@ -250,7 +258,7 @@ impl AccountsPanel {
                 identity_controls(
                     id,
                     account.label.clone(),
-                    (state.busy, state.checking == Some(id)),
+                    (state.busy, state.checking == Some(id), shared),
                     (check, remove),
                     cx,
                 ),
@@ -292,10 +300,14 @@ impl AccountsPanel {
     }
 }
 
+/// Returns the Check again and Remove buttons of the identity `id` called
+/// `label`, their requests going to `check` and `remove`. `busy` turns them
+/// off, `checking` turns the check's icon, and inside a Fleet (`shared`) the
+/// question before removing names it. `cx` styles them.
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
     label: String,
-    (busy, checking): (bool, bool),
+    (busy, checking, shared): (bool, bool, bool),
     (check, remove): (Entity<SecretsAccounts>, Entity<SecretsAccounts>),
     cx: &App,
 ) -> AnyElement {
@@ -324,7 +336,11 @@ fn identity_controls(
                 confirm(
                     Question {
                         title: words::remove_question(&label).into(),
-                        description: words::REMOVE_LINE.into(),
+                        description: if shared {
+                            words::REMOVE_LINE_FLEET.into()
+                        } else {
+                            words::REMOVE_LINE.into()
+                        },
                         ok: words::REMOVE.into(),
                         variant: ButtonVariant::Danger,
                     },

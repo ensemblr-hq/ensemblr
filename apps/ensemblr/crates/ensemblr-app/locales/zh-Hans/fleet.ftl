@@ -3,7 +3,7 @@
 fleet-section-title = 设备群
 
 # The note under the Fleet section's title.
-fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境。每台计算机都保存自己的密钥，密钥不会离开本机。
+fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境，并共享 Linear、Kaneo 和 Infisical 账户以及密钥。每台计算机都保存自己的身份密钥。
 
 # Heading of the card describing this computer.
 fleet-this-title = 此计算机
@@ -156,8 +156,11 @@ fleet-remove-title = 从设备群移除 { $name }？
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } 需要重新加入，才能访问此处的任何环境。
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } 需要重新加入，才能访问此处的任何环境。它添加的 { $added } 将继续留在设备群中。
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = 得知后，它会立即清除设备群共享的内容。
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = 它添加的 { $added } 将继续留在设备群中。
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } 没有可保存设备群密钥的密钥环。请在「设置」的「集成」中选择「{ $choice }」，再重新添加。
@@ -182,3 +185,30 @@ fleet-tunnel-version-ours = 此计算机需要更新：其设备群协议版本�
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = 等待 { $name } 响应超时。
+
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = 如果 { $name } 丢失
+
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = 它的副本仍会保留。以下步骤可使副本失效。
+
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = 断开连接后重新连接。
+
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = 在 Kaneo 中更换 API 密钥或结束会话。
+
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = 在 Infisical 中更换客户端密钥。
+
+# The shared Secret rows, counted: a row's name, its step under it.
+fleet-remove-lost-rows = { $count ->
+       *[other] { $count } 个共享密钥
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+       *[other] 在其来源处更换值。
+    }
+
+fleet-shared-notice = 设备群现在共享 Linear、Kaneo 和 Infisical 账户以及密钥。各计算机间值不同的条目会保留在各自计算机上，并标记为“仅此计算机”。

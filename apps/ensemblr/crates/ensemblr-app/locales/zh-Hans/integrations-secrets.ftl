@@ -43,7 +43,9 @@ integrations-secrets-no-identity = 本机没有能读取此关联的计算机身
 # Keyring.
 integrations-secrets-keyring = 机密存储
 # Keyring line.
-integrations-secrets-keyring-line = 凭据和机密条目仅保存在本机。
+integrations-secrets-keyring-line = 本机保存凭据和密钥的位置。
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = 本机保存凭据和密钥的位置。Linear、Kaneo 和 Infisical 账户与设备群中的每台计算机共享。
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = 存储位置
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = 文件已加密，但密钥存放在同一�
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = 每个身份仅在本机使用，只能读取已获授权的 Infisical 项目。
+integrations-secrets-identities-line = 每个身份只能读取已获授权的 Infisical 项目。
 # Add identity.
 integrations-secrets-add-identity = 添加计算机身份
 # Recheck.
@@ -184,3 +186,19 @@ integrations-secrets-another-identity = 其他计算机身份
 integrations-secrets-add-identity-line = 借助计算机身份，Ensemblr 可在本机启动终端或脚本时从 Infisical 读取项目机密。
 # Under the client secret field.
 integrations-secrets-secret-once = 客户端密钥仅发送一次，之后不会再显示。
+
+integrations-secrets-remove-line-fleet = 它将从设备群中的每台计算机移除。通过它链接的项目在您重新添加之前不会再收到密钥。
+
+integrations-secrets-delete-line-fleet = 该值将从设备群中的每台计算机移除，且无法恢复。
+
+integrations-secrets-stored-shared = 已与设备群共享。值始终隐藏。
+
+integrations-secrets-stored-only-here = 仅在这台计算机上。值始终隐藏。
+
+integrations-secrets-only-here = 仅此计算机
+
+integrations-secrets-share-question = 与设备群共享 { $name }？
+
+integrations-secrets-share-line = 设备群中已有同名条目。此值将在每台计算机上替换它。
+
+integrations-secrets-share-ok = 共享

@@ -1,6 +1,6 @@
 # An app reaches the Fleet through its own Environment, and members pass the list on
 
-Amends ADR 0192.
+Amends ADR 0192. Amended by ADR 0259: after the list, the same connection exchanges accounts and Secret rows, and every member also calls the others every ten minutes.
 
 ADR 0192 fixes the handshake between two Machines of a Fleet and leaves open who runs it for an app. The app is not a Machine of its own. It runs beside the daemon of the Machine it is on, and it already reaches every Environment through a `Dial` (ADR 0193). Three things were still open. The Machine's key has to stay somewhere, and it must not need a second keyring prompt. A Machine that joins through one member has to learn how to reach the others. A removal has to reach a headless Machine that nobody opens an app on. The protocol goes from 29 to 30 for the Fleet's requests, and this ADR records what those requests mean.
 

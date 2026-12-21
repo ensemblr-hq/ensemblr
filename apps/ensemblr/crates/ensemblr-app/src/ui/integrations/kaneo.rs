@@ -138,7 +138,7 @@ fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
             Some(words::account_line(account).into()),
             h_flex()
                 .gap_2()
-                .when(super::copy_sign_in::available(app, cx), |actions| {
+                .when(super::copy_sign_in::takes_shared(app, cx), |actions| {
                     actions.child(copy_button(app, account, cx))
                 })
                 .children(renew.then(|| reconnect_button(app, account)))
@@ -210,10 +210,15 @@ fn disconnect_confirm(
 ) {
     let app = app.clone();
     let target = window.window_handle();
+    let body = super::fleet_words(
+        app.read(cx).issues().info.as_ref(),
+        words::DISCONNECT_BODY,
+        words::DISCONNECT_BODY_FLEET,
+    );
     ensemblr_ui::dialog::confirm(
         ensemblr_ui::dialog::Question {
             title: words::DISCONNECT_TITLE.into(),
-            description: words::DISCONNECT_BODY.into(),
+            description: body.into(),
             ok: words::DISCONNECT.into(),
             variant: gpui_component::button::ButtonVariant::Danger,
         },

@@ -117,6 +117,7 @@ pub(crate) fn two_organizations() -> crate::model::issues::IssuesModel {
             linear_client_id: true,
             linear,
             infisical: Vec::new(),
+            fleet: None,
         }),
         ..Default::default()
     }

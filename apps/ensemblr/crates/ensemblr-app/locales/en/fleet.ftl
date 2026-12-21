@@ -3,7 +3,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Machines in your Fleet reach each other's Environments without logging in. Each Machine keeps its own key; nothing leaves it.
+fleet-section-note = Machines in your Fleet reach each other's Environments without logging in, and share their Linear, Kaneo and Infisical accounts and Secret rows. Each Machine keeps its own key.
 
 # Heading of the card describing this computer.
 fleet-this-title = This Machine
@@ -155,8 +155,11 @@ fleet-remove-title = Remove { $name } from the Fleet?
 # Remove dialog body. { $name } is the Machine's name.
 fleet-remove-body = { $name } can't reach any Environment here again until it joins anew.
 
-# Remove dialog body when the Machine added others. { $added } is a comma-separated list of names.
-fleet-remove-body-added = { $name } can't reach any Environment here again until it joins anew. It added { $added }. They stay, and the Fleet still counts them.
+# Remove dialog, after the body, when the Machine holds something shared. "It" is the Machine.
+fleet-remove-forgets = It forgets what your Fleet shares as soon as it hears of this.
+
+# Remove dialog, last, when the Machine added others. { $added } is a comma-separated list of names.
+fleet-remove-added = It added { $added }, which the Fleet keeps.
 
 # Why "Add to My Fleet" failed; this computer has no keyring that can keep the key. { $machine } is the Machine's name.
 fleet-add-no-keyring-here = { $machine } has no keyring that can keep its Fleet key. Open Settings, Integrations and choose { $choice }, then add it again.
@@ -181,3 +184,33 @@ fleet-tunnel-version-ours = this Machine needs an update: it speaks Fleet versio
 
 # A Fleet route failed: the other Machine took too long. { $name } is the Machine.
 fleet-tunnel-timeout = { $name } took too long to answer.
+
+# Remove dialog, the heading of what to do if the Machine is lost. { $name } is the Machine's name.
+fleet-remove-lost = If { $name } is lost
+
+# Under that heading. "It" is the Machine; the steps are the rows below.
+fleet-remove-lost-line = It keeps its copies. These steps make them useless.
+
+# The step for every Linear account, beside their names.
+fleet-remove-lost-linear = Disconnect and connect again.
+
+# The step for every Kaneo account.
+fleet-remove-lost-kaneo = Replace the API key, or sign out in Kaneo.
+
+# The step for every Infisical Machine Identity.
+fleet-remove-lost-infisical = Replace the client secrets in Infisical.
+
+# The shared Secret rows, counted: a row's name, its step under it.
+fleet-remove-lost-rows = { $count ->
+        [one] { $count } shared Secret row
+       *[other] { $count } shared Secret rows
+    }
+
+# The step for the { $count } shared Secret rows.
+fleet-remove-lost-rows-step = { $count ->
+        [one] Replace its value where it came from.
+       *[other] Replace their values where they came from.
+    }
+
+# Toast, once, after this Machine first synced with its Fleet.
+fleet-shared-notice = Your Fleet now shares Linear, Kaneo and Infisical accounts and Secret rows. A row that differed between Machines stays on each, marked Only on this Machine.

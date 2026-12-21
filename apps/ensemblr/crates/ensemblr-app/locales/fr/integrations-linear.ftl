@@ -94,7 +94,7 @@ integrations-linear-priority = Priorité
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organisations connectées sur cet ordinateur. Définissez [linear] teams dans { settings-rows-repository } › { settings-pane-settings-file } pour associer les tickets à un projet.
+integrations-linear-accounts-line = Organisations connectées. Définissez [linear] teams dans { settings-rows-repository } › { settings-pane-settings-file } pour associer les tickets à un projet.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Aucun compte Linear n'est connecté
 # All organizations.
@@ -235,3 +235,13 @@ integrations-linear-another-organization = Autre organisation
 integrations-linear-waiting-for-organization = Sélectionnez { $organization } dans le navigateur pour la reconnecter.
 integrations-issues-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous pouvez associer les tickets au projet via [linear] teams dans son fichier de réglages.
 integrations-issues-view-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Sélectionnez un espace de travail dans l’un d’eux, puis réessayez ici.
+
+integrations-linear-waiting = En attente de la flotte
+
+integrations-linear-waiting-line = Linear a refusé cette connexion, et une machine de votre flotte qui en a peut-être une plus récente n’a pas répondu.
+
+integrations-linear-connect-again = Reconnecter
+
+integrations-linear-why-waiting = elle attend la flotte
+
+integrations-linear-disconnect-body-fleet = Son jeton et ses tickets en cache sont supprimés de toutes les machines de votre flotte.

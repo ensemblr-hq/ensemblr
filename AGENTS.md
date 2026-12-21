@@ -402,6 +402,8 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - `docs/gpui.md` lists the GPUI and gpui-component quirks found so far
   (window frame, shadows, blur on KWin, theme keys, sizes). Read it before
   changing how the app looks, and add to it when you find another.
+- Before adding or reworking a screen, dialog or pane in either app, read
+  `docs/new-screens.md`.
 - `ensemblr-ui` holds the look both apps share: the theme and the bundled
   fonts (`theme::init`, `theme::init_with` for Ensemblr's look), the icons
   (`assets::Assets`), the window frame and the blur behind translucent

@@ -24,6 +24,7 @@ fn set(value: &str) -> IntegrationsRequest {
         scope: SecretScope::App,
         name: "API_KEY".to_owned(),
         value: SecretValue::new(value.to_owned()),
+        only_here: None,
     }
 }
 
@@ -92,6 +93,7 @@ async fn a_bad_or_reserved_name_is_refused_and_a_value_never_answers_back() {
             scope: SecretScope::App,
             name: name.to_owned(),
             value: SecretValue::new("value".to_owned()),
+            only_here: None,
         };
         let answer = handle(&shared, request).await;
         assert!(

@@ -222,6 +222,7 @@ async fn a_workspace_secret_row_only_in_the_store_is_redacted_from_first_prompt_
             scope: ensemblr_core::integrations::SecretScope::Workspace(world.workspace),
             name: "WS_KEY".to_owned(),
             value: ensemblr_protocol::SecretValue::new(secret.to_owned()),
+            only_here: None,
         },
     )
     .await

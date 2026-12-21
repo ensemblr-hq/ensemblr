@@ -92,7 +92,7 @@ integrations-linear-priority = Προτεραιότητα
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Οργανισμοί συνδεδεμένοι σε αυτόν τον υπολογιστή. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
+integrations-linear-accounts-line = Συνδεδεμένοι οργανισμοί. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Linear
 # All organizations.
@@ -230,3 +230,13 @@ integrations-linear-another-organization = Άλλος οργανισμός
 integrations-linear-waiting-for-organization = Επιλέξτε { $organization } στο πρόγραμμα περιήγησης για επανασύνδεση.
 integrations-issues-view-refused-project = Επιλέξτε έναν χώρο εργασίας σε έργο που δέχεται το { $identifier } και δοκιμάστε ξανά εδώ. Το [linear] teams στο αρχείο ρυθμίσεων του έργου ορίζει ποια ζητήματα δέχεται.
 integrations-issues-view-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Επιλέξτε έναν χώρο εργασίας σε ένα από αυτά και δοκιμάστε ξανά εδώ.
+
+integrations-linear-waiting = Αναμονή για το Fleet
+
+integrations-linear-waiting-line = Το Linear απέρριψε αυτή τη σύνδεση, και ένα μηχάνημα του Fleet σας που ίσως έχει νεότερη δεν έχει απαντήσει.
+
+integrations-linear-connect-again = Σύνδεση ξανά
+
+integrations-linear-why-waiting = περιμένει το Fleet
+
+integrations-linear-disconnect-body-fleet = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από κάθε μηχάνημα του Fleet σας.

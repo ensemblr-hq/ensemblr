@@ -274,6 +274,7 @@ fn me_is_who_each_linear_account_is_signed_in_as() {
         linear_client_id: true,
         linear: vec![account("user-ada"), account("")],
         infisical: Vec::new(),
+        fleet: None,
     });
     let me = model.me();
     assert_eq!(me.len(), 1);
@@ -315,6 +316,7 @@ fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
                 state: TrackerAccountState::Connected,
             }],
             infisical: Vec::new(),
+            fleet: None,
         }),
         ..IssuesModel::default()
     };
@@ -537,6 +539,7 @@ fn linear_is_connected_once_an_account_is_on_this_computer() {
         linear_client_id: true,
         linear: Vec::new(),
         infisical: Vec::new(),
+        fleet: None,
     });
     assert!(!model.connected(), "the feed, but no account");
 }
@@ -705,6 +708,7 @@ fn info_of(
             })
             .collect(),
         infisical: Vec::new(),
+        fleet: None,
     }
 }
 
@@ -826,6 +830,7 @@ fn two_accounts(
             linear_client_id: true,
             linear: vec![a, b],
             infisical: Vec::new(),
+            fleet: None,
         }),
         ..IssuesModel::default()
     };

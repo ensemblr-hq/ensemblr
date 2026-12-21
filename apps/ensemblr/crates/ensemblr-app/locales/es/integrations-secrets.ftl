@@ -43,7 +43,9 @@ integrations-secrets-no-identity = Ninguna identidad de este equipo puede leer e
 # Keyring.
 integrations-secrets-keyring = Almacenamiento de secretos
 # Keyring line.
-integrations-secrets-keyring-line = Las credenciales y las entradas de secretos se guardan en este equipo.
+integrations-secrets-keyring-line = Dónde guarda este equipo las credenciales y los secretos.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Dónde guarda este equipo las credenciales y los secretos. Las cuentas de Linear, Kaneo e Infisical se comparten con todos los equipos de tu flota.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Guardado en
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = La clave se guarda junto al archivo cifrado.
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Cada identidad es local a este equipo y solo puede leer los proyectos de Infisical para los que tiene autorización.
+integrations-secrets-identities-line = Cada identidad solo puede leer los proyectos de Infisical para los que tiene autorización.
 # Add identity.
 integrations-secrets-add-identity = Agregar identidad de equipo
 # Recheck.
@@ -184,3 +186,19 @@ integrations-secrets-another-identity = Otra identidad de equipo
 integrations-secrets-add-identity-line = Una identidad de equipo permite que Ensemblr lea los secretos de tus proyectos desde Infisical en este equipo al iniciar una terminal o un script.
 # Under the client secret field.
 integrations-secrets-secret-once = Se envía una sola vez y no se vuelve a mostrar.
+
+integrations-secrets-remove-line-fleet = Se quita de todos los equipos de tu flota. Los proyectos vinculados con ella dejan de recibir sus secretos hasta que la vuelvas a añadir.
+
+integrations-secrets-delete-line-fleet = El valor se elimina de todos los equipos de tu flota de forma permanente.
+
+integrations-secrets-stored-shared = Compartido con tu flota y su valor permanece oculto.
+
+integrations-secrets-stored-only-here = Solo en este equipo y su valor permanece oculto.
+
+integrations-secrets-only-here = Solo en este equipo
+
+integrations-secrets-share-question = ¿Compartir { $name } con tu flota?
+
+integrations-secrets-share-line = Tu flota ya tiene una entrada con este nombre. Este valor la sustituye en todos los equipos.
+
+integrations-secrets-share-ok = Compartir

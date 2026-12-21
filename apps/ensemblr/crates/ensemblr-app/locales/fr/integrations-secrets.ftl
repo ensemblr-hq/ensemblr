@@ -43,7 +43,9 @@ integrations-secrets-no-identity = Aucune identité machine de cet ordinateur ne
 # Keyring.
 integrations-secrets-keyring = Stockage des secrets
 # Keyring line.
-integrations-secrets-keyring-line = Les identifiants et les lignes de secret restent sur cet ordinateur.
+integrations-secrets-keyring-line = Où cet ordinateur conserve les identifiants et les secrets.
+# The same inside a Fleet: it stands above the three account lists.
+integrations-secrets-keyring-line-fleet = Où cet ordinateur conserve les identifiants et les secrets. Les comptes Linear, Kaneo et Infisical sont partagés avec toutes les machines de votre flotte.
 # The store's row in its card: where they are kept now.
 integrations-secrets-stored-in = Stockés dans
 # System keyring.
@@ -66,7 +68,7 @@ integrations-secrets-weak-warning = Le fichier est chiffré, mais sa clé est st
 # Same as English.
 integrations-secrets-identities = Infisical
 # Identities line.
-integrations-secrets-identities-line = Chaque identité est locale à cet ordinateur et ne peut lire que les projets Infisical auxquels elle a accès.
+integrations-secrets-identities-line = Chaque identité ne peut lire que les projets Infisical auxquels elle a accès.
 # Add identity.
 integrations-secrets-add-identity = Ajouter une identité machine
 # Recheck.
@@ -186,3 +188,19 @@ integrations-secrets-another-identity = Autre identité machine
 integrations-secrets-add-identity-line = Une identité machine permet à Ensemblr de lire les secrets de vos projets depuis Infisical sur cet ordinateur, au démarrage d'un terminal ou d'un script.
 # Under the client secret field.
 integrations-secrets-secret-once = Il est envoyé une seule fois et n'est plus jamais affiché.
+
+integrations-secrets-remove-line-fleet = Elle est retirée de toutes les machines de votre flotte. Les projets liés par son intermédiaire ne reçoivent plus leurs secrets tant que vous ne l’ajoutez pas à nouveau.
+
+integrations-secrets-delete-line-fleet = Sa valeur disparaît de toutes les machines de votre flotte et ne peut pas être récupérée.
+
+integrations-secrets-stored-shared = Partagé avec votre flotte. La valeur reste masquée.
+
+integrations-secrets-stored-only-here = Uniquement sur cette machine. La valeur reste masquée.
+
+integrations-secrets-only-here = Uniquement sur cette machine
+
+integrations-secrets-share-question = Partager { $name } avec votre flotte ?
+
+integrations-secrets-share-line = Votre flotte a déjà une ligne de ce nom. Cette valeur la remplace sur toutes les machines.
+
+integrations-secrets-share-ok = Partager

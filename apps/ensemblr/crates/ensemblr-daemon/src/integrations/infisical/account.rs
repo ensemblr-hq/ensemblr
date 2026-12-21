@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_infisical::{AccessToken, Client, normalize};
 use ensemblr_protocol::{
@@ -20,6 +21,7 @@ use ensemblr_secrets::Secret;
 use rusqlite::{OptionalExtension as _, params};
 
 use super::{ASK_DEADLINE, EXPIRY_MARGIN, Trouble, blocking, failure, problem};
+use crate::fleet::items::{self, Change};
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
 use crate::state::{State, lock};
@@ -71,6 +73,106 @@ fn problem_of(text: &str) -> Option<InfisicalProblem> {
 fn internal(error: &StoreError) -> Failure {
     tracing::warn!(%error, "the Machine Identities couldn't be read or written");
     Failure::Internal
+}
+
+/// What names a Machine Identity and says when it was added.
+pub(crate) struct Identity {
+    /// Its id here.
+    pub(crate) id: InfisicalAccountId,
+    /// What the user calls it.
+    pub(crate) label: String,
+    /// Its instance.
+    pub(crate) site_url: String,
+    /// Its client id.
+    pub(crate) client_id: String,
+    /// When it was added, in milliseconds since the epoch.
+    pub(crate) added_at: i64,
+}
+
+/// Every Machine Identity of `shared`, for what a Fleet shares.
+pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
+    let read = shared.state.store().read(|sql| {
+        let mut statement = sql.prepare(
+            "SELECT id, label, site_url, client_id, added_at \
+             FROM infisical_accounts ORDER BY added_at, id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    });
+    let rows = read.unwrap_or_else(|error| {
+        tracing::warn!(%error, "the Machine Identities couldn't be read");
+        Vec::new()
+    });
+    rows.into_iter()
+        .filter_map(|(id, label, site_url, client_id, added_at)| {
+            Some(Identity {
+                id: id.parse().ok()?,
+                label,
+                site_url,
+                client_id,
+                added_at,
+            })
+        })
+        .collect()
+}
+
+/// Returns identities from `shared` without hiding failed reads or invalid ids.
+/// # Errors
+/// Returns a storage or decoding failure.
+pub(crate) fn try_identities(shared: &Shared) -> Result<Vec<Identity>, StoreError> {
+    let rows = shared.state.store().read(|sql| {
+        let mut statement = sql.prepare(
+            "SELECT id, label, site_url, client_id, added_at \
+             FROM infisical_accounts ORDER BY added_at, id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })?;
+    rows.into_iter()
+        .map(|(id, label, site_url, client_id, added_at)| {
+            Ok(Identity {
+                id: id
+                    .parse()
+                    .map_err(|_| StoreError::Encode("invalid account id".into()))?,
+                label,
+                site_url,
+                client_id,
+                added_at,
+            })
+        })
+        .collect()
+}
+
+/// Removes `account`, and every Project's choice of it, in the transaction
+/// `sql`.
+///
+/// # Errors
+///
+/// Returns the database's failure.
+pub(crate) fn delete_rows(
+    sql: &rusqlite::Transaction<'_>,
+    account: InfisicalAccountId,
+) -> Result<(), StoreError> {
+    let id = account.to_string();
+    sql.execute("DELETE FROM infisical_accounts WHERE id = ?1", [&id])?;
+    sql.execute("DELETE FROM infisical_choices WHERE account = ?1", [&id])?;
+    Ok(())
 }
 
 /// Every Machine Identity, oldest first.
@@ -141,7 +243,7 @@ fn keep(shared: &Shared, account: InfisicalAccountId, token: AccessToken) {
 }
 
 /// Forgets `account`'s token, as Infisical refused it.
-pub(super) fn forget_token(shared: &Shared, account: InfisicalAccountId) {
+pub(crate) fn forget_token(shared: &Shared, account: InfisicalAccountId) {
     lock(&shared.integrations.infisical.tokens).remove(&account);
 }
 
@@ -249,10 +351,22 @@ fn record(shared: &Shared, row: &Row, trouble: Option<Trouble>) {
     }
 }
 
-/// `InfisicalAddAccount`: it logs in first, and only then is its client
-/// secret kept → the info.
+/// The item the Fleet shares for the Machine Identity `client_id` at
+/// `site_url`.
+fn item(site_url: &str, client_id: &str) -> ItemKey {
+    ItemKey::Infisical {
+        site_url: site_url.to_owned(),
+        client_id: client_id.to_owned(),
+    }
+}
+
+/// Adds the identity `client_id` at `site_url` to `shared` using `client_secret`,
+/// with optional `label`, after logging in. Returns the integrations info.
+/// In a Fleet the account goes to every member.
+/// # Errors
+/// Returns invalid identity, service, keyring or storage failures.
 pub(super) async fn add(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     label: Option<String>,
     site_url: &str,
     client_id: &str,
@@ -268,18 +382,40 @@ pub(super) async fn add(
     let secret = Secret::from(client_secret.expose().to_owned());
     let client = shared.integrations.infisical.client(&site, ASK_DEADLINE)?;
     let token = login(client, client_id, &secret).await.map_err(failure)?;
-    let existing = rows(shared)
-        .into_iter()
-        .find(|row| row.site_url == site && row.client_id == client_id);
-    let id = existing.as_ref().map_or_else(
-        || InfisicalAccountId::from_uuid(uuid::Uuid::now_v7()),
-        |row| row.id,
-    );
+    let turn = shared.fleet.items.lock().await;
+    let fleet_identities = if items::me(shared).is_some() {
+        Some(try_identities(shared).map_err(|_| Failure::Internal)?)
+    } else {
+        None
+    };
+    let existing = match &fleet_identities {
+        Some(identities) => identities
+            .iter()
+            .find(|row| row.site_url == site && row.client_id == client_id)
+            .map(|row| row.id),
+        None => rows(shared)
+            .into_iter()
+            .find(|row| row.site_url == site && row.client_id == client_id)
+            .map(|row| row.id),
+    };
+    let id = existing.unwrap_or_else(|| InfisicalAccountId::from_uuid(uuid::Uuid::now_v7()));
     let label = label
         .map(|label| label.trim().to_owned())
         .filter(|label| !label.is_empty())
         .unwrap_or_else(|| host(&site));
     let now = chrono::Utc::now().timestamp_millis();
+    let identities = fleet_identities.unwrap_or_else(|| identities(shared));
+    let added_at = identities
+        .iter()
+        .find(|identity| identity.id == id)
+        .map_or(now, |identity| identity.added_at);
+    let change = Change {
+        key: item(&site, client_id),
+        me: items::me(shared),
+        deleted: false,
+        existing: existing.is_some(),
+        fresh: added_at,
+    };
     shared
         .integrations
         .keyring
@@ -295,16 +431,18 @@ pub(super) async fn add(
                         sql.execute(
                             "INSERT INTO infisical_accounts \
                              (id, label, site_url, client_id, checked_at, check_failure, added_at) \
-                             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?5) ON CONFLICT (id) DO UPDATE SET \
+                             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6) ON CONFLICT (id) DO UPDATE SET \
                              label = excluded.label, checked_at = excluded.checked_at, check_failure = NULL",
-                            params![id.to_string(), label, site, client_id, now],
+                            params![id.to_string(), label, site, client_id, now, added_at],
                         )?;
-                        Ok(())
+                        change.record(sql, Some(&id.to_string()))
                     })
                     .map_err(|error| internal(&error))
             },
         )
         .await?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
     drop(secret);
     keep(shared, id, token);
     tracing::info!(account = %id, "a Machine Identity was added");
@@ -347,13 +485,21 @@ pub(super) async fn check(
 }
 
 /// `InfisicalRemoveAccount`: its row, its client secret and its fallbacks
-/// go, and every Project's choice of it → the info.
+/// go, and every Project's choice of it → the info. In a Fleet it goes from
+/// every member.
 pub(super) async fn remove(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     account: InfisicalAccountId,
 ) -> Result<Response, Failure> {
-    row(shared, account)?;
-    let id = account.to_string();
+    let turn = shared.fleet.items.lock().await;
+    let held = row(shared, account)?;
+    let change = Change {
+        key: item(&held.site_url, &held.client_id),
+        me: items::me(shared),
+        deleted: true,
+        existing: true,
+        fresh: 0,
+    };
     shared
         .integrations
         .keyring
@@ -362,13 +508,14 @@ pub(super) async fn remove(
                 .state
                 .store()
                 .local(|sql| {
-                    sql.execute("DELETE FROM infisical_accounts WHERE id = ?1", [&id])?;
-                    sql.execute("DELETE FROM infisical_choices WHERE account = ?1", [&id])?;
-                    Ok(())
+                    delete_rows(sql, account)?;
+                    change.record(sql, None)
                 })
                 .map_err(|error| internal(&error))
         })
         .await?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
     forget_token(shared, account);
     tracing::info!(%account, "a Machine Identity was removed");
     feed::changed(shared);

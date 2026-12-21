@@ -27,7 +27,12 @@
 //! - `infisical_approved` (the store's `LOCAL_V14`): the projects the user
 //!   linked through Ensemblr, which a Workspace's worktree may name
 //!   (ADR 0175).
-//! - `secret_rows`: each Secret row's name, scope and length (A).
+//! - `secret_rows`: each Secret row's name, scope and length (A). A scope of
+//!   `fleet_app` or `fleet_origin` holds rows the Fleet shares, filed under
+//!   the app or a Project's normalised `origin`; `only_here` marks a row
+//!   "Only on this Machine" (ADR 0259).
+//! - `fleet_items` (ADR 0259): each shared account's and row's name and
+//!   stamp, a tombstone's too, with the account's id on this Machine.
 //! - `integrations_meta`: by key; `secret_store = weak` once the user
 //!   accepted the weaker file store (A).
 
@@ -45,14 +50,15 @@ pub(crate) mod keys {
     use ensemblr_core::integrations::{InfisicalAccountId, LinearAccountId, SecretScope};
     use ensemblr_secrets::Key;
 
-    /// A Linear account's access token.
-    pub(crate) fn linear_access(account: LinearAccountId) -> Key {
-        Key::new(format!("linear:{account}:access"))
+    /// A Linear `account`'s access and refresh token, in one entry.
+    pub(crate) fn linear_tokens(account: LinearAccountId) -> Key {
+        Key::new(format!("linear:{account}:tokens"))
     }
 
-    /// A Linear account's refresh token.
-    pub(crate) fn linear_refresh(account: LinearAccountId) -> Key {
-        Key::new(format!("linear:{account}:refresh"))
+    /// Where a Linear `account` had its access and its refresh token before
+    /// they shared an entry.
+    pub(crate) fn linear_apart(account: LinearAccountId) -> [Key; 2] {
+        ["access", "refresh"].map(|token| Key::new(format!("linear:{account}:{token}")))
     }
 
     /// Every secret of a Linear account.
@@ -74,6 +80,17 @@ pub(crate) mod keys {
     /// Every secret of a Machine Identity.
     pub(crate) fn infisical_all(account: InfisicalAccountId) -> Key {
         Key::new(format!("infisical:{account}:"))
+    }
+
+    /// The value of a row the Fleet shares for the app.
+    pub(crate) fn shared_app_row(name: &str) -> Key {
+        Key::new(format!("env:fleet:app::{name}"))
+    }
+
+    /// The value of a row the Fleet shares for the Projects of `origin`.
+    /// No variable's name holds a `:`, so the key splits one way.
+    pub(crate) fn shared_origin_row(origin: &str, name: &str) -> Key {
+        Key::new(format!("env:fleet:origin:{origin}:{name}"))
     }
 
     /// A Secret row's value.
@@ -217,6 +234,20 @@ CREATE TABLE infisical_approved (
 ) STRICT;
 ";
 
+/// Phase 32 (ADR 0259): what this Machine shares with its Fleet, the rows it
+/// keeps to itself, and the OAuth client each Linear account was authorized
+/// with.
+pub(crate) const LOCAL_FLEET: &str = r"
+CREATE TABLE fleet_items (
+    item TEXT PRIMARY KEY,
+    stamp TEXT NOT NULL,
+    account TEXT
+) STRICT;
+
+ALTER TABLE secret_rows ADD COLUMN only_here INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE linear_accounts ADD COLUMN client_id TEXT;
+";
+
 #[cfg(test)]
 mod tests {
     use super::LOCAL;
@@ -227,6 +258,7 @@ mod tests {
         db.execute_batch(LOCAL).unwrap();
         db.execute_batch(super::LOCAL_STATE_NAME).unwrap();
         db.execute_batch(super::LOCAL_APPROVED).unwrap();
+        db.execute_batch(super::LOCAL_FLEET).unwrap();
         let mut tables = db
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
             .unwrap();
@@ -235,7 +267,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(tables.len(), 12);
+        assert_eq!(tables.len(), 13);
         for table in tables {
             let mut columns = db
                 .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))

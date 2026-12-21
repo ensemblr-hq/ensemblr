@@ -1,10 +1,12 @@
 //! Builder A: Secret rows, the environment's layers and the redaction set
 //! (plan §2.8).
 //!
-//! - A Secret row is a name, a scope and a length in `secret_rows`; its
+//! - A Secret row is a name, a place and a length in `secret_rows`; its
 //!   value is in the keyring, written once and never answered back. With
 //!   no keyring a write is refused until the user accepts the weaker file
-//!   store; nothing is stored weakly in silence (`rows`).
+//!   store; nothing is stored weakly in silence (`rows`). In a Fleet a row
+//!   is shared with the other members unless the user keeps it here
+//!   (ADR 0259).
 //! - The layers a process gets, later winning: env files (phase 15's, none
 //!   yet) < Infisical < plain rows < Secret rows (app < repository <
 //!   Workspace), then the reserved `ENSEMBLR_*` and the control variables
@@ -17,7 +19,7 @@
 
 mod layers;
 mod redaction;
-mod rows;
+pub(crate) mod rows;
 
 use std::sync::Arc;
 
@@ -56,9 +58,22 @@ pub(super) async fn handle(
             Ok(feed::overview(shared))
         }
         R::ListSecretRows { scope } => answer(shared, scope).await,
-        R::SetSecretRow { scope, name, value } => {
+        R::SetSecretRow {
+            scope,
+            name,
+            value,
+            only_here,
+        } => {
             let value = Secret::from(value.expose().to_owned());
-            rows::set(shared, scope, &name, value).await?;
+            rows::set(shared, scope, &name, value, only_here).await?;
+            answer(shared, scope).await
+        }
+        R::ShareSecretRow {
+            scope,
+            name,
+            only_here,
+        } => {
+            rows::share(shared, scope, &name, only_here).await?;
             answer(shared, scope).await
         }
         R::DeleteSecretRow { scope, name } => {

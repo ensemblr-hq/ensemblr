@@ -175,14 +175,45 @@ async fn a_sign_in_keeps_both_tokens_in_the_keyring() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     let account = sign_in(shared, &fake, "org-a").await;
-    let keyring = &shared.integrations.keyring;
-    for key in [keys::linear_access(account), keys::linear_refresh(account)] {
-        let token = keyring.get(&key).await.unwrap().unwrap();
-        assert!(token.as_str().unwrap().starts_with("lin_oauth_"));
+    let pair = tokens::pair(&shared.integrations.keyring, account)
+        .await
+        .unwrap();
+    for token in [pair.access, pair.refresh] {
+        assert!(token.unwrap().expose().starts_with("lin_oauth_"));
     }
     let again = sign_in(shared, &fake, "org-a").await;
     assert_eq!(again, account, "one account per organization");
     assert_eq!(accounts(shared).len(), 1);
+}
+
+/// An account from before its tokens shared an entry works as it is, and its
+/// next refresh moves them there.
+#[tokio::test(flavor = "multi_thread")]
+async fn tokens_kept_apart_still_work_and_move_together_at_the_next_refresh() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let keyring = &shared.integrations.keyring;
+    let pair = tokens::pair(keyring, account).await.unwrap();
+    let apart = keys::linear_apart(account);
+    for (key, token) in apart.iter().zip([&pair.access, &pair.refresh]) {
+        let token = token.as_ref().unwrap().expose().to_owned();
+        keyring.set(key, "Linear", &token.into()).await.unwrap();
+    }
+    keyring.delete(&keys::linear_tokens(account)).await.unwrap();
+
+    let used = tokens::access(shared, account).await.unwrap();
+    assert_eq!(Some(&used), pair.access.as_ref());
+    accounts::set_expiry(shared, account, 0).unwrap();
+    let refreshed = tokens::access(shared, account).await.unwrap();
+
+    assert_ne!(refreshed, used);
+    for key in &apart {
+        assert!(keyring.get(key).await.unwrap().is_none());
+    }
+    let moved = tokens::pair(keyring, account).await.unwrap();
+    assert_eq!(moved.access, Some(refreshed));
+    assert_ne!(moved.refresh, pair.refresh);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -210,6 +241,8 @@ async fn a_keyring_refusal_keeps_the_account_addressing_its_tokens() {
             viewer_name: "Ada".to_owned(),
             access_expires_at: 0,
             reconnect: false,
+            waiting: false,
+            client_id: None,
         },
     )
     .unwrap();
@@ -786,6 +819,8 @@ async fn unnamed_linear_lookup_preserves_not_connected() {
             viewer_name: "User".into(),
             access_expires_at: 0,
             reconnect: false,
+            waiting: false,
+            client_id: None,
         },
     )
     .unwrap();

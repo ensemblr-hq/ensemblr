@@ -92,7 +92,7 @@ integrations-linear-priority = 優先順序
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 在此電腦上連線的組織。 在 { settings-rows-repository } › { settings-pane-settings-file } 中設定 [linear] teams，將議題連結至專案。
+integrations-linear-accounts-line = 已連線的組織。 在 { settings-rows-repository } › { settings-pane-settings-file } 中設定 [linear] teams，將議題連結至專案。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 尚未連線至任何 Linear 帳號
 # All organizations.
@@ -230,3 +230,13 @@ integrations-linear-another-organization = 其他組織
 integrations-linear-waiting-for-organization = 請在瀏覽器中選擇 { $organization } 以重新連線。
 integrations-issues-view-refused-project = 請在接收 { $identifier } 的專案中選擇工作區，再回到這裡重試。你可以在專案設定檔中用 [linear] teams 指定接收哪些團隊的議題。
 integrations-issues-view-refused-several-projects = { $identifier } 適用於多個專案：{ $projects }。請在其中一個專案中選擇工作區，再回到這裡重試。
+
+integrations-linear-waiting = 正在等待裝置群組
+
+integrations-linear-waiting-line = Linear 拒絕了此登入，而群組中可能持有較新登入的一部裝置尚未回應。
+
+integrations-linear-connect-again = 重新連線
+
+integrations-linear-why-waiting = 正在等待裝置群組
+
+integrations-linear-disconnect-body-fleet = 群組中的每部裝置都會移除該組織的權杖與快取議題。

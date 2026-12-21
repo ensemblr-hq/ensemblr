@@ -1,6 +1,6 @@
 # An Environment signs in for itself, and the user can copy an integration's sign-in to another
 
-Amends ADR 0125.
+Amends ADR 0125. Amended by ADR 0259: the members of a Fleet share their Linear, Kaneo and Infisical accounts, so the copy is left for `gh`, `glab` and Environments reached only over SSH.
 
 ADR 0125 keeps a Machine's accounts in its keyring and never syncs them. With Environments on several Machines (ADR 0189), a server the user never sits at needs its own sign-ins to Linear, Infisical, GitHub and the Harnesses. It has no browser to finish a sign-in in and no keyring to store the result.
 

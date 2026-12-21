@@ -48,3 +48,6 @@ integrations-kaneo-account-name = { $name } · { $detail }
 integrations-kaneo-account-name-both = { $name } · { $authority } · { $person }
 # Same as English.
 integrations-kaneo-copy-name = Kaneo: { $account }
+
+# What disconnecting removes, inside a Fleet.
+integrations-kaneo-disconnect-body-fleet = Its token and cached issues are removed from every Machine in your Fleet.
