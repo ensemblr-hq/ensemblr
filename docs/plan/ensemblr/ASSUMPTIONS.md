@@ -19,6 +19,22 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-21 · How the app knows the first sync happened
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 4.
+- **Decision:** the daemon says `synced` in `FleetSharing` once an exchange has finished since it started. The app posts the notice when it first sees that, and writes `fleet-sharing-noticed` beside its saved Environments so it never posts again. With no window open it waits for the daemon's next update.
+- **Why:** ADR 0259 asks for one notice after the first sync, and nothing told the app that a sync had happened. Being in a Fleet isn't enough, since no member may have answered yet. The app had no other place to remember it.
+- **How to undo:** `announce_fleet_sharing` in `apps/ensemblr/crates/ensemblr-app/src/state/issues.rs` and `FleetSharing::synced`.
+- **ADR:** 0259.
+
+### 2026-12-21 · Which targets count as the same Fleet
+
+- **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 4.
+- **Decision:** "Copy Sign-in to…" leaves out Linear, Kaneo and Infisical when the source and the target are both members in the Fleet list of the app's own Environment. Two Environments in a Fleet that this computer isn't part of are still offered them.
+- **Why:** the app already holds that list. Asking both daemons for theirs would add two calls to the dialog for a case that only copies what is already there.
+- **How to undo:** `same_fleet` in `apps/ensemblr/crates/ensemblr-app/src/state/environments/copy.rs`.
+- **ADR:** 0259.
+
 ### 2026-12-21 · Linear accounts from before the client-id migration
 
 - **Phase:** 32, Fleet accounts and Secret rows (PS-427), part 3.

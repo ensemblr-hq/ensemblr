@@ -127,7 +127,9 @@ Load the `gpui` skill first, and design each view as `docs/plan/ensemblr/README.
 | `state/environments/copy.rs`, `ui/integrations/copy_sign_in.rs` | no Linear, Kaneo or Infisical for a target in the same Fleet |
 | `strings/`, `locales/*/integrations.ftl`, `integrations-linear.ftl`, `integrations-kaneo.ftl`, `integrations-secrets.ftl`, `fleet.ftl`, `copy.ftl` | every new or changed text, in all eleven languages. `fleet-section-note` says "nothing leaves it", which stops being true |
 
-The app posts the first-sync notice for its own Environment, once, and remembers that it did.
+The app posts the first-sync notice for its own Environment, once, and remembers that it did. To know when that sync happened, `FleetSharing` carries `synced`, which the daemon sets after its first finished exchange since it started (`fleet.rs`, `fleet/items/take.rs`, `integrations/feed.rs`, and the protocol's `integrations/info.rs`). The app remembers with an empty file, `fleet-sharing-noticed`, beside its saved Environments.
+
+The setup wizard's Trackers step draws its own rows, so `ui/onboarding/linear.rs` has the shared line and the waiting state too. The Board's strip offers Open Integrations for a waiting account. Three older lines that said accounts and rows stay on this computer were reworded.
 
 Tests:
 
@@ -138,7 +140,7 @@ Tests:
 - `sharing_a_marked_row_asks_when_the_fleet_has_that_name`
 - `the_first_sync_notice_shows_once`
 - the catalogue tests of ADR 0212
-- snapshots: the Integrations pane shared and waiting, the rows with a marked one, the removal dialog
+- snapshots, `ENSEMBLR_SCENES=fleet-share-`: the Integrations pane shared and waiting, the rows with a marked one, the removal dialog, the wizard's Trackers step
 
 ## Out of scope
 

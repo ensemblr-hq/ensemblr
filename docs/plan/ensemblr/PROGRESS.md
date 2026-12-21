@@ -79,7 +79,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 29 | The Tracker seam, and the Issues view | PS-422 | In Review | ADR 0253, 0255; built: Linear runs on `TrackerAccounts`, the Linear view is the Issues view with an account filter; protocol 79 |
 | 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0253–0255; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 79, `EVENT_FORMAT` 4, migration 25; hands-on test and signoffs open |
 | 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
-| 32 | A Fleet shares its accounts and Secret rows | PS-427 | Todo | ADR 0259; four parts, one after another: core, the exchange, Linear's tokens, the app. The user still has to run the Linear probe before the merge |
+| 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts are committed. Left: review, `just check`, both signoffs, and the Linear probe, which the user runs before the merge |
 
 ## Blockers
 
@@ -197,3 +197,4 @@ remain unverified. Linear is disconnected; its issues were not updated.
 The final message also keeps Concierge’s 12 px trailing padding, replacing
 Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
 the reference both while scrolling and at the end of the conversation.
+- 2026-12-21 · Phase 32 (PS-427) · built part 4, the app: the shared line, the waiting Linear account, the Fleet-wide disconnect and delete questions, the "Only on this Machine" switch, the removal dialog's list, no Fleet-shared sign-ins in "Copy Sign-in to…", and the first-sync notice. The changed crates' tests and `just doctor` pass; `just check`, the signoffs and Linux were not run.
