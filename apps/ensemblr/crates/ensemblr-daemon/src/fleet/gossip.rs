@@ -334,7 +334,7 @@ async fn tell(
     if !shared.integrations.keyring.unlocked().await {
         return Err("this Machine's keyring doesn't answer".to_owned());
     }
-    let stamps = items::offer(shared, me)
+    let (stamps, pending) = items::offer(shared, me)
         .await
         .map_err(|error| error.to_string())?;
     let exchange = FleetRequest::Exchange { stamps };
@@ -343,7 +343,7 @@ async fn tell(
     else {
         return Err("it answered the exchange with something else".to_owned());
     };
-    let given = items::give(shared, me, &want)
+    let given = items::give(shared, me, &want, pending)
         .await
         .map_err(|error| error.to_string())?;
     shared.fleet.count_values(&given);

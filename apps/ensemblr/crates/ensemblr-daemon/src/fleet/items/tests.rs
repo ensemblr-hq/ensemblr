@@ -460,6 +460,37 @@ async fn a_project_without_an_origin_and_a_workspace_share_no_row() {
     assert_eq!(a.shared().fleet.values_sent(), 0);
 }
 
+/// Forces both offers before A is marked, then finishes B's delayed Give.
+#[tokio::test]
+async fn concurrent_first_sync_keeps_both_differing_rows_marked() {
+    let (a, b) = (Node::start().await, Node::start().await);
+    a.set(SecretScope::App, "RACE", "a").await;
+    b.set(SecretScope::App, "RACE", "b").await;
+    pair(&a, &b).await;
+    let (a_stamps, a_pending) = super::offer(a.shared(), a.key()).await.unwrap();
+    let (b_stamps, b_pending) = super::offer(b.shared(), b.key()).await.unwrap();
+    let (from_b, want_a) = super::answer(b.shared(), b.key(), a_stamps).await.unwrap();
+    let (from_a, want_b) = super::answer(a.shared(), a.key(), b_stamps).await.unwrap();
+    super::apply(a.shared(), a.key(), from_b).await;
+    let give_a = super::give(a.shared(), a.key(), &want_a, a_pending)
+        .await
+        .unwrap();
+    super::apply(b.shared(), b.key(), give_a).await;
+    super::raise(b.shared(), b.key()).await;
+    let give_b = super::give(b.shared(), b.key(), &want_b, b_pending)
+        .await
+        .unwrap();
+    super::apply(a.shared(), a.key(), give_b).await;
+    super::apply(b.shared(), b.key(), from_a).await;
+    super::raise(a.shared(), a.key()).await;
+    for node in [&a, &b] {
+        assert!(matches!(
+            node.rows(SecretScope::App).await["RACE"].reach,
+            SecretRowReach::OnlyHere { .. }
+        ));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn different_rows_from_before_the_first_sync_stay_and_are_marked() {
     let (a, b) = (Node::start().await, Node::start().await);

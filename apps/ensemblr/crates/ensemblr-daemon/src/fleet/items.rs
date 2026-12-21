@@ -380,7 +380,9 @@ async fn pack(shared: &Shared, held: &BTreeMap<ItemKey, Held>, keys: &[ItemKey])
     items
 }
 
-/// What this Machine holds, as the stamps a caller of an exchange sends.
+/// Returns the stamps to offer from `shared` as `me`, and a snapshot of its
+/// unshared rows for this exchange's Give. A simultaneous exchange may mark
+/// them before Give; the other side must still see the offered values.
 ///
 /// # Errors
 ///
@@ -388,12 +390,21 @@ async fn pack(shared: &Shared, held: &BTreeMap<ItemKey, Held>, keys: &[ItemKey])
 pub(super) async fn offer(
     shared: &Shared,
     me: MachineKey,
-) -> Result<Vec<(ItemKey, Stamp)>, StoreError> {
+) -> Result<(Vec<(ItemKey, Stamp)>, Vec<FleetItem>), StoreError> {
     let _items = shared.fleet.items.lock().await;
-    Ok(held(shared, me)?
-        .into_iter()
-        .map(|(key, held)| (key, held.stamp))
-        .collect())
+    let held = held(shared, me)?;
+    let unshared = held
+        .iter()
+        .filter(|(key, item)| key.is_row() && item.stamp.revision == 0)
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    let pending = pack(shared, &held, &unshared).await;
+    Ok((
+        held.into_iter()
+            .map(|(key, item)| (key, item.stamp))
+            .collect(),
+        pending,
+    ))
 }
 
 /// The answer to a caller that holds `theirs`: the items it lacks or holds
@@ -417,7 +428,8 @@ pub(super) async fn answer(
     Ok((pack(shared, &held, &comparison.send).await, comparison.ask))
 }
 
-/// The items `keys` asks for, as this Machine holds them now.
+/// Returns the items `keys` asks for from `shared` as `me`, using `pending`
+/// for rows offered before a simultaneous first exchange marked them.
 ///
 /// # Errors
 ///
@@ -426,10 +438,18 @@ pub(super) async fn give(
     shared: &Shared,
     me: MachineKey,
     keys: &[ItemKey],
+    pending: Vec<FleetItem>,
 ) -> Result<Vec<FleetItem>, StoreError> {
     let _items = shared.fleet.items.lock().await;
     let held = held(shared, me)?;
-    Ok(pack(shared, &held, keys).await)
+    let mut given = pack(shared, &held, keys).await;
+    for item in pending {
+        if keys.contains(&item.key) {
+            given.retain(|held| held.key != item.key);
+            given.push(item);
+        }
+    }
+    Ok(given)
 }
 
 /// Runs `work` in one transaction of the local tables of `shared`.
