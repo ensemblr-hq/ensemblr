@@ -429,6 +429,56 @@ async fn meeting_a_received_account_in_every_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_kaneo_account_whose_sync_is_running_holds_nothing_else_up() {
+    let (linear, kaneo) = (fake().await, kaneo().await);
+    let (a, b) = (node(&linear, false).await, node(&linear, false).await);
+    connect(&a, &linear).await;
+    pair(&a, &b).await;
+    quiet(&[&a, &b]).await;
+    stop(&a);
+    stop(&b);
+    let web = &kaneo.endpoints.web;
+    let key = || SecretValue::new(KANEO_KEY.into());
+    a.client
+        .kaneo_connect(web.clone(), None, key())
+        .await
+        .unwrap();
+    gossip::ask_members(a.shared()).await;
+    let b_id = crate::integrations::kaneo::accounts::all(b.shared())[0].id;
+    let account = held(a.shared(), a.key())
+        .unwrap()
+        .into_keys()
+        .find(|item| matches!(item, ItemKey::Kaneo { .. }))
+        .unwrap();
+    let syncing = crate::integrations::kaneo::sync::lane(b.shared(), b_id)
+        .lock_owned()
+        .await;
+    a.client
+        .kaneo_connect(web.clone(), None, key())
+        .await
+        .unwrap();
+    a.set(SecretScope::App, "BESIDE", "it").await;
+    connect(&a, &linear).await;
+
+    let asked = gossip::ask_members(b.shared());
+    let heard = tokio::time::timeout(Duration::from_secs(3), asked)
+        .await
+        .unwrap();
+
+    assert_eq!(heard.about(&account).completed, 0);
+    assert_eq!(heard.about(&app_row("BESIDE")).completed, 1);
+    assert_eq!(heard.about(&organization()).completed, 1);
+    assert_eq!(b.value(None, "BESIDE").await.as_deref(), Some("it"));
+    assert_eq!(stamp(&b, &organization()), stamp(&a, &organization()));
+    assert_ne!(stamp(&b, &account), stamp(&a, &account));
+    drop(syncing);
+    until("the deferred Kaneo account is applied", || async {
+        stamp(&b, &account) == stamp(&a, &account)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_member_without_a_value_gets_it_back_from_another() {
     let (a, b, _infisical) = sharing().await;
     stop(&a);

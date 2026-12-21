@@ -51,7 +51,7 @@ pub(crate) struct Progress {
 /// Returns `id`'s pending sync in `shared`. A sync holds it while it runs.
 /// Whoever takes two of this lane, `connecting` and a call lane takes them in
 /// that order. A sign-out doesn't take this one.
-pub(super) fn lane(shared: &Shared, id: KaneoAccountId) -> Arc<tokio::sync::Mutex<Progress>> {
+pub(crate) fn lane(shared: &Shared, id: KaneoAccountId) -> Arc<tokio::sync::Mutex<Progress>> {
     Arc::clone(
         crate::state::lock(&shared.integrations.kaneo.syncs)
             .entry(id)

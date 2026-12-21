@@ -167,6 +167,23 @@ pub(crate) async fn claim<'a>(shared: &'a Shared, address: &str, user: &str) -> 
     }
 }
 
+/// [`claim`] without waiting: `None` when the account's sync lane or
+/// `connecting` is taken, or the account of `user` at `address` in `shared`
+/// changed meanwhile.
+pub(crate) fn try_claim<'a>(shared: &'a Shared, address: &str, user: &str) -> Option<Claim<'a>> {
+    let candidate = account_of(shared, address, user).map(|a| a.id);
+    let id = candidate.unwrap_or_else(|| KaneoAccountId::from_uuid(uuid::Uuid::now_v7()));
+    let progress = sync::lane(shared, id).try_lock_owned().ok()?;
+    let connecting = shared.integrations.kaneo.connecting.try_lock().ok()?;
+    let known = account_of(shared, address, user);
+    (known.as_ref().map(|a| a.id) == candidate).then_some(Claim {
+        id,
+        known,
+        progress,
+        _connecting: connecting,
+    })
+}
+
 /// Keeps `proven`'s account and its `key` of `kind`, expiring at `expires_at`,
 /// in `shared`, over the same person's account at the same address. That
 /// account starts again with a fresh call budget, which the next answer's

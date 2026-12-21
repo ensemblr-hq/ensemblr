@@ -7,16 +7,20 @@ use std::sync::Arc;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::sync::{ItemKey, Meet, Stamp, meet_account, meet_row};
 use ensemblr_core::integrations::{InfisicalAccountId, KaneoAccountId, valid_env_name};
+use ensemblr_kaneo::pacing::Pacer;
 use ensemblr_protocol::{
     Failure, FleetItem, ItemValue, KaneoAccountInfo, KaneoCredentialKind, SecretValue,
 };
 use ensemblr_secrets::{Key, Secret};
 use rusqlite::{Transaction, params};
+use tokio::sync::OwnedMutexGuard;
 
+use super::defer::{Pending, defer};
 use super::{
     Held, Place, accounts, commit, held, kaneo_family, publish, put, read, stamp_of, still_members,
     value_of,
 };
+use crate::integrations::kaneo::connect::Claim;
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
@@ -69,7 +73,7 @@ pub(in crate::fleet) async fn take_in(
         let outcome = if matches!(key, ItemKey::Linear { .. }) {
             super::linear::receive(shared, me, sender, item).await
         } else {
-            take_kaneo_serialized(shared, me, sender, &item).await
+            receive_kaneo(shared, me, sender, item).await
         };
         taken.note(key, outcome);
     }
@@ -719,29 +723,66 @@ pub(in crate::fleet) async fn raise(
     }
 }
 
-/// Applies Kaneo `item` from `me` to `shared` in reconnect lock order and
-/// resets its progress and call budget after a credential replacement.
-/// Checks `sender` under the items lock and returns whether it changed.
+/// Applies Kaneo `item` from the Fleet of `me` to `shared` in reconnect lock
+/// order, without waiting for a lane: a sync holds the account's for as long
+/// as it runs. A replacement that finds one busy continues on its own task.
+/// What is held here wins at once. `sender` is checked again under the items
+/// lock. Returns whether anything changed.
+///
 /// # Errors
+///
+/// Returns removal, read or write failures, or an account still pending.
+async fn receive_kaneo(
+    shared: &Arc<Shared>,
+    me: MachineKey,
+    sender: Option<MachineKey>,
+    item: FleetItem,
+) -> Result<bool, String> {
+    let ItemKey::Kaneo { address, user } = item.key.clone() else {
+        return Ok(false);
+    };
+    {
+        let _items = shared.fleet.items.lock().await;
+        still_members(shared, me, sender)?;
+        if let Met::Kept(changed) = meet(shared, me, &item).await? {
+            return Ok(changed);
+        }
+    }
+    let pending = Pending::new(shared, &item.key);
+    if let Some(claim) = kaneo::connect::try_claim(shared, &address, &user)
+        && let Ok(budget) = kaneo::call::lane(shared, claim.id).try_lock_owned()
+    {
+        return apply_kaneo(shared, me, sender, &item, claim, budget).await;
+    }
+    let applying = Arc::clone(shared);
+    defer(shared, pending, async move {
+        let claim = kaneo::connect::claim(&applying, &address, &user).await;
+        let budget = kaneo::call::lane(&applying, claim.id).lock_owned().await;
+        apply_kaneo(&applying, me, sender, &item, claim, budget).await
+    })
+}
+
+/// Compares and stores Kaneo `item` on `shared` in the Fleet of `me`, under
+/// the account's `claim` and call `budget`, and resets its progress and budget
+/// after a change. Checks `sender` still belongs. Returns whether it changed.
+///
+/// # Errors
+///
 /// Returns removal, read or write failures.
-async fn take_kaneo_serialized(
+async fn apply_kaneo(
     shared: &Arc<Shared>,
     me: MachineKey,
     sender: Option<MachineKey>,
     item: &FleetItem,
+    mut claim: Claim<'_>,
+    mut budget: OwnedMutexGuard<Pacer>,
 ) -> Result<bool, String> {
-    let ItemKey::Kaneo { address, user } = &item.key else {
-        return Ok(false);
-    };
-    let mut claim = kaneo::connect::claim(shared, address, user).await;
-    let lane = kaneo::call::lane(shared, claim.id);
-    let mut budget = lane.lock().await;
     let _items = shared.fleet.items.lock().await;
     still_members(shared, me, sender)?;
     let changed = take_account(shared, me, item, Some(claim.id)).await?;
     if changed {
         *claim.progress = kaneo::sync::Progress::default();
-        *budget = ensemblr_kaneo::pacing::Pacer::new();
+        *budget = Pacer::new();
     }
     Ok(changed)
 }

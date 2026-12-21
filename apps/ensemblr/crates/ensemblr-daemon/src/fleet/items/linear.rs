@@ -9,6 +9,7 @@ use ensemblr_linear::Token;
 use ensemblr_protocol::{Failure, FleetItem, ItemValue};
 use rusqlite::params;
 
+use super::defer::{Pending, defer};
 use super::take::{Met, meet};
 use super::{commit, put, still_members};
 use crate::integrations::linear::{accounts, tokens};
@@ -38,14 +39,8 @@ pub(super) async fn receive(
         if let Met::Kept(changed) = meet(shared, me, &item).await? {
             return Ok(changed);
         }
-        *crate::state::lock(&shared.fleet.pending_items)
-            .entry(item.key.clone())
-            .or_default() += 1;
     }
-    let pending = Pending {
-        shared: Arc::clone(shared),
-        key: item.key.clone(),
-    };
+    let pending = Pending::new(shared, &item.key);
     if same_connection(shared, &item, id)? {
         return apply(shared, me, sender, item, id, true).await;
     }
@@ -56,25 +51,12 @@ pub(super) async fn receive(
         }
     }
     let applying = Arc::clone(shared);
-    let task = tokio::spawn(async move {
-        let _pending = pending;
+    defer(shared, pending, async move {
         let _connecting = applying.integrations.linear.connecting.lock().await;
-        let Ok(id) = local_id(&applying, &organization) else {
-            tracing::warn!("couldn't read a deferred Linear account");
-            return;
-        };
+        let id = local_id(&applying, &organization)?;
         let _guard = accounts::credentials(&applying, id).write_owned().await;
-        match apply(&applying, me, sender, item, id, false).await {
-            Ok(true) => {
-                super::publish(&applying);
-                crate::fleet::share_soon(&applying);
-            }
-            Ok(false) => {}
-            Err(_) => tracing::warn!("couldn't take in a deferred Linear account"),
-        }
-    });
-    shared.state.keep_task(task.abort_handle());
-    Err("it waits for a sync that uses the account".into())
+        apply(&applying, me, sender, item, id, false).await
+    })
 }
 
 /// Returns the id of `organization` on `shared`, allocating one if absent.
@@ -284,23 +266,4 @@ fn save(
         }
         put(sql, &item.key, &item.stamp, Some(&row.id.to_string()))
     })
-}
-
-/// Counts an authorization as pending through its apply or cancellation.
-struct Pending {
-    shared: Arc<Shared>,
-    key: ItemKey,
-}
-
-impl Drop for Pending {
-    /// Removes this pending receipt from the Machine's in-memory count.
-    fn drop(&mut self) {
-        let mut pending = crate::state::lock(&self.shared.fleet.pending_items);
-        if let Some(count) = pending.get_mut(&self.key) {
-            *count -= 1;
-            if *count == 0 {
-                pending.remove(&self.key);
-            }
-        }
-    }
 }

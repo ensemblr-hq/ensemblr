@@ -12,6 +12,7 @@
 //! `Fleet::items` is held over a keyring write and its transaction, and never
 //! over a network call.
 
+mod defer;
 mod leave;
 mod linear;
 mod take;
