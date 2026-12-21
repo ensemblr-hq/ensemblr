@@ -76,6 +76,7 @@ pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
         title: raw.title,
         body: raw.body,
         head: CommitId::from_str(&raw.head_ref_oid).unwrap_or(CommitId::from_bytes([0; 20])),
+        base_commit: None,
         mergeable: match raw.mergeable.as_str() {
             "MERGEABLE" => Mergeable::Mergeable,
             "CONFLICTING" => Mergeable::Conflicting,

@@ -108,6 +108,7 @@ fn place_of(root: &Path) -> WorkspaceGit {
         common_dir: root.join(".git"),
         remote: "origin".to_owned(),
         base: Some(BaseBranch::new("origin/main").unwrap()),
+        request: None,
     }
 }
 

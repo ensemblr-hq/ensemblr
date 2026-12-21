@@ -18,7 +18,7 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
 - **File index and watcher (daemon).** Watch directories only. Never descend into `.git`, `node_modules` or gitignored directories, and coalesce bursts of events. All files lists the workspace's files, ignored ones dimmed, served in pages, with **Attach to chat** on any file. ⌘P fuzzy-searches them through the file index phase 8 builds for the composer's `@`.
 - **Changes.**
   - Compute status with `gix`, covering the six statuses guide 08 lists.
-  - The source menu picks **All changes** (against the merge base with the base branch), **Uncommitted changes**, or a single commit.
+  - The source menu picks **All changes** (against the merge base with the base branch, or where the branch forked once its base has merged it), **Uncommitted changes**, or a single commit.
   - **Viewed** marks are keyed by path and content hash, so a file that changes again loses its mark. They're stored as events (ADR 0113's rule: another Machine needs them to continue the review).
   - **Discard changes** and **Discard all uncommitted changes** confirm with counts.
 - **Diffs (daemon).** The daemon computes diffs with `imara-diff` (histogram), caches them by blob pair, and sends hunks in pages. Word-level highlights are computed only for hunks on screen.

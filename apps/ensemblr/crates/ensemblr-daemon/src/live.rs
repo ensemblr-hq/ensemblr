@@ -342,9 +342,19 @@ impl Worker {
         }
     }
 
+    /// Carries out `plan`: opens or closes the watch to match the worker's git
+    /// view, works the change stats out again or updates the changed paths,
+    /// and tells the parts of the daemon that follow this Workspace. Updates
+    /// the worker's watch and stats and returns nothing.
+    ///
+    /// Phase 10's review reads the plan's batch after the stats took it.
     async fn step(&mut self, plan: Plan) {
         let wanted = self.git.clone();
-        if self.watched.is_some() && self.watched != wanted {
+        let kept = matches!(
+            (&self.watched, &wanted),
+            (Some(watched), Some(wanted)) if watched.same_watch(wanted)
+        );
+        if self.watched.is_some() && !kept {
             self.close().await;
         }
         let mut recompute = plan.recompute || plan.batch.rescan || plan.batch.refs;
@@ -368,7 +378,6 @@ impl Worker {
         if recompute || (watched && self.stats.is_none()) {
             self.recompute(git).await;
         } else if watched && !plan.batch.paths.is_empty() {
-            // Phase 10's review reads the batch after the stats took it.
             self.update(git, plan.batch.paths.clone()).await;
         }
         if let Some(shared) = self.inner.shared() {

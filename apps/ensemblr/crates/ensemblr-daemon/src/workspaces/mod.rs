@@ -56,7 +56,7 @@ use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::state::{Records, WorkspaceEntry};
 use crate::store::StoreError;
-use crate::{gh, sessions, store};
+use crate::{gh, review, sessions, store};
 
 /// Where `workspace`'s git is, for the watcher and the change stats.
 ///
@@ -88,6 +88,7 @@ pub(crate) fn git(shared: &Shared, workspace: WorkspaceId) -> Result<WorkspaceGi
             common_dir,
             remote,
             base,
+            request: review::last_pr(shared, workspace).as_ref().map(Into::into),
         })
         .ok_or(Failure::AlreadyArchived)
 }

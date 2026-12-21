@@ -191,6 +191,7 @@ fn snapshot() -> PrSnapshot {
         title: "Add it".to_owned(),
         body: String::new(),
         head: commit(),
+        base_commit: None,
         mergeable: Mergeable::Conflicting,
         merge_state: MergeStateStatus::Dirty,
         review_decision: None,

@@ -106,6 +106,17 @@ fn draft_and_merged_state_override_mergeability_status() {
 }
 
 #[test]
+fn the_diff_refs_say_where_the_branch_forked() {
+    let mut raw = mr("mergeable");
+    assert_eq!(snapshot(&raw).base_commit, None);
+    raw["diff_refs"] = json!(null);
+    assert_eq!(snapshot(&raw).base_commit, None);
+    let base = "2222222222222222222222222222222222222222";
+    raw["diff_refs"] = json!({"base_sha": base, "head_sha": raw["sha"], "start_sha": base});
+    assert_eq!(snapshot(&raw).base_commit, Some(base.parse().unwrap()));
+}
+
+#[test]
 fn project_method_and_squash_policy_work_for_nested_groups() {
     let forge = ForgeRepo::new(Forge::Gitlab, "git.example.test", "a/b/c");
     for (word, squash, methods) in [

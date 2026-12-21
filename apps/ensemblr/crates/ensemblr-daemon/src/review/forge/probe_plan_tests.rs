@@ -59,6 +59,7 @@ fn watched(state: PrState, check: CheckState, forge: Option<ForgeRepo>) -> Watch
         title: "x".to_owned(),
         body: String::new(),
         head: CommitId::from_bytes([1; 20]),
+        base_commit: None,
         mergeable: Mergeable::Mergeable,
         merge_state: MergeStateStatus::Clean,
         review_decision: None,

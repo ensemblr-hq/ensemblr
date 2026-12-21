@@ -23,10 +23,12 @@ use super::monitor::{
 };
 use super::store::{self, Repo};
 use super::{fetch, view};
+use crate::git::RequestCommits;
 use crate::review::feeds::Topic;
 use crate::review::{merge, records};
 use crate::shared::Shared;
 use crate::state::lock;
+use crate::workspaces;
 
 /// Delay before retrying a head race, limiting repeated pushes to one full read per ten seconds.
 const HEAD_MOVED_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
@@ -482,7 +484,18 @@ fn refresh_wants(shared: &Shared, facts: &Facts, snapshot: &PrSnapshot) -> (Chec
     (want, commented)
 }
 
+/// Hands the live worker of `workspace` in `shared` its git view again, so it
+/// works out the change stats with the request now stored. Does nothing when
+/// that view can't be read.
+fn restat(shared: &Shared, workspace: WorkspaceId) {
+    if let Ok(git) = workspaces::git(shared, workspace) {
+        shared.live.worktree_changed(workspace, Some(&git));
+    }
+}
+
 /// Applies `fetched` to `facts` in `shared` and returns the fetched pull request.
+/// When the request's commits moved, the change stats are worked out again,
+/// since a merged branch's base comes from them.
 async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<PrSnapshot> {
     let workspace = facts.workspace;
     let now = facts::now();
@@ -492,7 +505,9 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
         deployment_read,
         deployment,
     } = fetched;
-    let (stored, threads_changed) = shared.review.forge.inner.with(workspace, |watched| {
+    let commits = snapshot.as_ref().map(RequestCommits::from);
+    let (stored, threads_changed, moved) = shared.review.forge.inner.with(workspace, |watched| {
+        let moved = watched.stored.snapshot.as_ref().map(RequestCommits::from) != commits;
         if watched.stored.snapshot.as_ref().map(|old| &old.pr.url)
             != snapshot.as_ref().map(|new| &new.pr.url)
         {
@@ -551,9 +566,12 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
         if deployment_read {
             watched.deployment = deployment;
         }
-        (watched.stored.clone(), threads_changed)
+        (watched.stored.clone(), threads_changed, moved)
     });
     store::save(shared, workspace, &stored);
+    if moved {
+        restat(shared, workspace);
+    }
     if let Some(snapshot) = &snapshot {
         record(shared, workspace, snapshot);
     }
@@ -680,16 +698,20 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
             setting: setting(facts),
             remote: remote.clone(),
         };
-        let stored = shared.review.forge.inner.with(workspace, |watched| {
+        let (stored, dropped) = shared.review.forge.inner.with(workspace, |watched| {
+            let dropped = watched.stored.snapshot.is_some();
             watched.remote_url = remote;
             watched.negative = Some(negative);
             watched.stored = store::Stored::default();
             watched.deployment = None;
             watched.awaiting = None;
             watched.carried = None;
-            watched.stored.clone()
+            (watched.stored.clone(), dropped)
         });
         store::save(shared, workspace, &stored);
+        if dropped {
+            restat(shared, workspace);
+        }
         put(shared, workspace, true).await;
         return;
     }
