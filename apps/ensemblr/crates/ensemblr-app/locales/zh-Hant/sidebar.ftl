@@ -14,9 +14,9 @@ sidebar-filter-placeholder = 篩選專案和工作區
 sidebar-board = 看板
 # History.
 sidebar-history = 歷史記錄
-# The Issues view, while a Linear account is connected.
+# The Issues view, while a tracker account is connected.
 # Same as English.
-sidebar-linear = Linear
+sidebar-issues = 議題
 # Needs you.
 sidebar-needs-you = 需要你處理
 # The pinned group's header.

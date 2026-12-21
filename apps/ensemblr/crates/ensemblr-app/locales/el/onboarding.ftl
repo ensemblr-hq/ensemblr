@@ -4,7 +4,7 @@
 onboarding-title-welcome = Καλώς ήρθατε στο Ensemblr
 onboarding-title-harness = Επιλέξτε πράκτορα
 onboarding-title-forge = Σύνδεση πλατφόρμας Git
-onboarding-title-linear = Σύνδεση του Linear
+onboarding-title-linear = Συστήματα ζητημάτων
 onboarding-title-ready = Έτοιμοι για εκκίνηση
 
 # The sentence under a step's title.
@@ -12,7 +12,7 @@ onboarding-line-welcome = Κάθε πράκτορας δουλεύει στον 
 onboarding-line-harness = Το Ensemblr οδηγεί τα προγράμματα πρακτόρων που ήδη χρησιμοποιείτε. Αρκεί ένα εγκατεστημένο και συνδεδεμένο.
 onboarding-line-forge = Το Ensemblr χρησιμοποιεί το git, μαζί με το gh για το GitHub ή το glab για το GitLab, για να κλωνοποιεί τα αποθετήριά σας και να ανοίγει pull request ή αιτήματα συγχώνευσης από έναν χώρο εργασίας. Αρκεί μία πλατφόρμα εγκατεστημένη και συνδεδεμένη.
 
-onboarding-line-linear = Προαιρετικό. Οι πράκτορες μπορούν να διαβάζουν το ζήτημα στο οποίο δουλεύουν και να το προωθούν.
+onboarding-line-linear = Συνδέστε Linear ή Kaneo για να εργαστείτε σε ζητήματα. Μπορείτε να το κάνετε αργότερα.
 onboarding-line-ready = Δείτε τι έχει ρυθμιστεί. Μπορείτε να αλλάξετε οτιδήποτε αργότερα στις Ρυθμίσεις.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -83,7 +83,7 @@ onboarding-not-connected = Μη συνδεδεμένο
 onboarding-summary-harness = Ένας πράκτορας
 onboarding-summary-forge = Μια πλατφόρμα Git
 # Same as English.
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Συστήματα ζητημάτων
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = Το { $harness } είναι έτοιμο.
@@ -104,7 +104,7 @@ onboarding-almost-ready = Σχεδόν έτοιμο
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = Κανένας πράκτορας δεν μπορεί να ξεκινήσει μέχρι να εγκατασταθεί και να συνδεθεί ένας.
 onboarding-consequence-pull-requests = Τα pull request και τα αιτήματα συγχώνευσης δεν θα λειτουργούν μέχρι να εγκατασταθεί και να συνδεθεί το gh ή το glab.
-onboarding-consequence-issues = Οι χώροι εργασίας δεν θα συνδέονται με ζητήματα του Linear.
+onboarding-consequence-issues = Οι χώροι εργασίας δεν θα συνδέονται με ζητήματα Linear ή Kaneo.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Άνοιγμα

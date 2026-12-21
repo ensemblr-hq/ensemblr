@@ -9,7 +9,7 @@ shell-view-board = Board
 # What the breadcrumb calls a view that isn't one Workspace. Case: history.
 shell-view-history = History
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
-shell-view-linear = Linear
+shell-view-issues = Issues
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
 shell-view-cutover = Review
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.

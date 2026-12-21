@@ -32,9 +32,9 @@ create_from-nothing-branches = 没有匹配的分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 没有分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 此仓库中没有符合条件的待开始议题。已开始的议题可在 Linear 视图中打开。
+create_from-nothing-issues = 此仓库中没有符合条件的待开始议题。已开始的议题可在事项视图中打开。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 此仓库中没有待开始的议题。已开始的议题可在 Linear 视图中打开。
+create_from-nothing-issues-2 = 此仓库中没有待开始的议题。已开始的议题可在事项视图中打开。
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 没有符合筛选条件的议题。
 # The Pull requests tab of a Project with no GitHub or GitLab remote.

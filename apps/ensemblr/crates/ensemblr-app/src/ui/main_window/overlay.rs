@@ -77,7 +77,7 @@ impl MainWindow {
                 });
                 Some(onboarding.clone().into_any_element())
             }
-            View::Workspace | View::Board | View::History | View::Linear => None,
+            View::Workspace | View::Board | View::History | View::Issues => None,
         }
     }
 }

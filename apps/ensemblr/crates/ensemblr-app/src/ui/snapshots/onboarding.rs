@@ -9,7 +9,7 @@ use gpui::{AnyView, App, AppContext as _, Context, Window};
 use super::fixtures::empty;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with};
-use crate::model::linear::LinearModel;
+use crate::model::issues::IssuesModel;
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
 use crate::state::layout::Layout;
@@ -38,7 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             forge_gitlab_only_opened,
         ),
         scene("onboarding-gitlab-ready", gitlab_ready),
-        scene("wizard-linear", linear),
+        scene("wizard-trackers", linear),
         scene("wizard-ready", ready),
     ]
 }
@@ -222,15 +222,16 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         all_but_linear(),
         |onboarding, cx| {
             onboarding.app().update(cx, |app, cx| {
-                app.set_linear_fixture(
-                    LinearModel {
+                app.set_issues_fixture(
+                    IssuesModel {
                         info: Some(IntegrationsInfo {
+                            kaneo: Vec::new(),
                             keyring: KeyringState::Memory,
                             linear_client_id: true,
                             linear: Vec::new(),
                             infisical: Vec::new(),
                         }),
-                        ..LinearModel::default()
+                        ..IssuesModel::default()
                     },
                     cx,
                 );

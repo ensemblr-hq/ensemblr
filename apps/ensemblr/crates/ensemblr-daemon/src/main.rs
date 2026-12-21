@@ -308,6 +308,7 @@ fn integrations(fake: bool, harnesses: bool, product: Product) -> IntegrationsCo
         ensemblr_linear::Endpoints::local(&base, &client)
     });
     IntegrationsConfig {
+        kaneo: ensemblr_kaneo::Endpoints::cloud(),
         linear,
         secret_store: StoreChoice::Memory,
     }

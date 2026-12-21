@@ -80,7 +80,7 @@ integrations-trackers-priority-low = 低
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 无优先级
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 暂无事项。请在设置中连接 Linear，或添加 GitHub 或 GitLab 仓库。
+integrations-trackers-no-trackers = 暂无事项。请在设置中连接 Linear 或 Kaneo 账号，或添加 GitHub 或 GitLab 仓库。
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
@@ -112,9 +112,9 @@ integrations-trackers-picker-create = 创建工作区
 # Its cancel button.
 integrations-trackers-picker-cancel = 取消
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 此仓库没有待开始的事项。请在 Linear 视图中打开已开始的事项。
+integrations-trackers-picker-empty = 此仓库没有待开始的事项。请在事项视图中打开已开始的事项。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。请在 Linear 视图中打开已开始的事项。
+integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。请在事项视图中打开已开始的事项。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 请先打开一个项目。
 # How many issues the picker lists.
@@ -122,3 +122,12 @@ integrations-trackers-picker-count = { $count } 个事项
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = 事项
+
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = 在 Kaneo 中打开
+integrations-trackers-kaneo-column = 列
+integrations-trackers-kaneo-labels = 标签
+
+integrations-trackers-kaneo-due = 截止日期
+integrations-trackers-kaneo-no-due = 无截止日期

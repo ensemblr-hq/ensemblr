@@ -60,7 +60,7 @@ use crate::ui::board::BoardView;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::dock::{self, DockView};
 use crate::ui::history::HistoryView;
-use crate::ui::integrations::linear::LinearView;
+use crate::ui::integrations::issues::IssuesView;
 use crate::ui::lockup::Lockup;
 use crate::ui::review::RightPanel;
 use crate::ui::sidebar::Sidebar;
@@ -123,7 +123,7 @@ pub(crate) struct MainWindow {
     board: Entity<BoardView>,
     chat: Entity<ChatTabsView>,
     history: Entity<HistoryView>,
-    linear: Entity<LinearView>,
+    issues: Entity<IssuesView>,
     /// The dock, under the centre and the right panel (phase 9).
     dock: Entity<DockView>,
     /// The review side: the shown Workspace's changes, comments and pull
@@ -166,7 +166,7 @@ impl MainWindow {
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
         let chat = cx.new(|cx| ChatTabsView::new(app.clone(), &layout, cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
-        let linear = cx.new(|cx| LinearView::new(app.clone(), layout.clone(), cx));
+        let issues = cx.new(|cx| IssuesView::new(app.clone(), layout.clone(), cx));
         let dock = cx.new(|cx| DockView::new(app.clone(), layout.clone(), window, cx));
         let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout.clone(), cx));
         let right_panel = cx.new(|cx| RightPanel::new(review.clone(), chat.clone(), cx));
@@ -217,7 +217,7 @@ impl MainWindow {
             board,
             chat,
             history,
-            linear,
+            issues,
             dock,
             review,
             right_panel,
@@ -527,9 +527,9 @@ impl MainWindow {
         match self.app.read(cx).view() {
             View::Board => Some(self.board.read(cx).top_height(cx)),
             View::History => self.history.read(cx).top_height(),
-            View::Linear => {
+            View::Issues => {
                 let width = window.viewport_size().width.as_f32();
-                self.linear.read(cx).top_height(width, cx)
+                self.issues.read(cx).top_height(width, cx)
             }
             View::Workspace if self.app.read(cx).selected().is_some() => {
                 self.chat.read(cx).top_height(cx)

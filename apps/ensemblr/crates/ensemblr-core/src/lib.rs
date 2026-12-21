@@ -66,6 +66,7 @@ pub mod followup;
 pub mod forge;
 mod id;
 pub mod integrations;
+pub mod kaneo_links;
 pub mod layers;
 pub mod links;
 pub mod message;

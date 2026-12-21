@@ -1,5 +1,5 @@
 //! Builder B's [`crate::Client`] methods: signing in to Linear and out,
-//! the Linear view's reads and edits, images, and the Integrations feed
+//! the Issues view's reads and edits, images, and the Integrations feed
 //! (`subscribe_integrations`, folding `IntegrationsUpdate::Changed` into
 //! the info and passing its notices on).
 
@@ -7,27 +7,15 @@ use std::fmt;
 use std::path::PathBuf;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearTeamId, SignInId, TrackerIssue,
-};
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, SignInId};
 use ensemblr_protocol::{
-    AccountFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
-    IntegrationsResponse, IntegrationsUpdate, IssuePatch, LinearAccountInfo, LinearFilter,
-    LinearIssueDetail, LinearMetadata, LinearScriptState, Request, Response, Update,
+    IntegrationsInfo, IntegrationsNotice, IntegrationsRequest, IntegrationsResponse,
+    IntegrationsUpdate, LinearAccountInfo, LinearScriptState, Request, Response, Update,
 };
 
 use crate::client::Client;
 use crate::error::ClientError;
 use crate::subscription::{Live, reopen};
-
-/// Linear issues merged across accounts, and the accounts left out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinearList {
-    /// The issues.
-    pub issues: Vec<TrackerIssue>,
-    /// The accounts left out, and why.
-    pub narrowed: Vec<AccountFailure>,
-}
 
 /// The Workspace opened for a Linear issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,22 +35,6 @@ pub struct SignIn {
     pub attempt: SignInId,
     /// Linear's authorize page.
     pub url: String,
-}
-
-fn list(response: IntegrationsResponse) -> Result<LinearList, ClientError> {
-    match response {
-        IntegrationsResponse::LinearIssues { issues, narrowed } => {
-            Ok(LinearList { issues, narrowed })
-        }
-        _ => Err(ClientError::Unexpected),
-    }
-}
-
-fn detail(response: IntegrationsResponse) -> Result<LinearIssueDetail, ClientError> {
-    match response {
-        IntegrationsResponse::LinearIssue { detail } => Ok(*detail),
-        _ => Err(ClientError::Unexpected),
-    }
 }
 
 fn info(response: IntegrationsResponse) -> Result<IntegrationsInfo, ClientError> {
@@ -252,191 +224,6 @@ impl Client {
             self.integrations(IntegrationsRequest::LinearSignOut { account })
                 .await?,
         )
-    }
-
-    /// The Linear view's list, merged across accounts.
-    ///
-    /// # Errors
-    ///
-    /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_issues(&self, filter: LinearFilter) -> Result<LinearList, ClientError> {
-        self.read_linear_issues(filter, false, false).await
-    }
-
-    /// Reads the selected Linear scope without posting narrowed notices.
-    ///
-    /// # Errors
-    ///
-    /// Returns the account failure reported by the daemon.
-    pub async fn linear_issues_quiet(
-        &self,
-        filter: LinearFilter,
-    ) -> Result<LinearList, ClientError> {
-        self.read_linear_issues(filter, false, true).await
-    }
-
-    /// The same list, synced from Linear first though the cache is fresh.
-    ///
-    /// # Errors
-    ///
-    /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_issues_synced(
-        &self,
-        filter: LinearFilter,
-    ) -> Result<LinearList, ClientError> {
-        self.read_linear_issues(filter, true, false).await
-    }
-
-    /// Returns cached issues matching `filter`, with any narrowed account
-    /// failures, without refreshing Linear or posting notices.
-    ///
-    /// # Errors
-    ///
-    /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_issues_cached(
-        &self,
-        filter: LinearFilter,
-    ) -> Result<LinearList, ClientError> {
-        list(
-            self.integrations(IntegrationsRequest::LinearIssuesCached { filter })
-                .await?,
-        )
-    }
-
-    /// Reads `filter`, optionally forcing a full sync or suppressing feed
-    /// notices. Returns the list with any narrowed account failures.
-    async fn read_linear_issues(
-        &self,
-        filter: LinearFilter,
-        force: bool,
-        quiet: bool,
-    ) -> Result<LinearList, ClientError> {
-        list(
-            self.integrations(IntegrationsRequest::LinearIssues {
-                filter,
-                force,
-                quiet,
-            })
-            .await?,
-        )
-    }
-
-    /// Searches Linear; `started` takes in started issues too.
-    ///
-    /// # Errors
-    ///
-    /// `linear_not_connected`, `unknown_linear_account`.
-    pub async fn linear_search(
-        &self,
-        phrase: &str,
-        account: Option<LinearAccountId>,
-        team: Option<LinearTeamId>,
-        started: bool,
-    ) -> Result<LinearList, ClientError> {
-        list(
-            self.integrations(IntegrationsRequest::LinearSearch {
-                term: phrase.to_owned(),
-                account,
-                team,
-                started,
-            })
-            .await?,
-        )
-    }
-
-    /// One issue in full, by id or identifier; ambiguous across accounts
-    /// is refused unless `account` names one.
-    ///
-    /// # Errors
-    ///
-    /// `linear_ambiguous_account`, `linear_not_found`, and the rest.
-    pub async fn linear_issue(
-        &self,
-        account: Option<LinearAccountId>,
-        issue: &str,
-    ) -> Result<LinearIssueDetail, ClientError> {
-        detail(
-            self.integrations(IntegrationsRequest::LinearIssue {
-                account,
-                issue: issue.to_owned(),
-            })
-            .await?,
-        )
-    }
-
-    /// An account's teams, states, users, projects and labels.
-    ///
-    /// # Errors
-    ///
-    /// `unknown_linear_account`, and Linear's.
-    pub async fn linear_metadata(
-        &self,
-        account: LinearAccountId,
-    ) -> Result<LinearMetadata, ClientError> {
-        self.linear_metadata_with_refresh(account, false).await
-    }
-
-    /// Returns an account's teams, states, users, projects and labels.
-    /// With `force`, fetches the tables even if the cache is fresh.
-    ///
-    /// # Errors
-    ///
-    /// Returns the account or Linear failure reported by the daemon.
-    pub async fn linear_metadata_with_refresh(
-        &self,
-        account: LinearAccountId,
-        force: bool,
-    ) -> Result<LinearMetadata, ClientError> {
-        match self
-            .integrations(IntegrationsRequest::LinearMetadata { account, force })
-            .await?
-        {
-            IntegrationsResponse::LinearMetadata { metadata } => Ok(metadata),
-            _ => Err(ClientError::Unexpected),
-        }
-    }
-
-    /// The user's edit of an issue: it as it is now.
-    ///
-    /// # Errors
-    ///
-    /// Linear's.
-    pub async fn linear_update_issue(
-        &self,
-        account: LinearAccountId,
-        issue: LinearIssueId,
-        patch: IssuePatch,
-    ) -> Result<LinearIssueDetail, ClientError> {
-        detail(
-            self.integrations(IntegrationsRequest::LinearUpdateIssue {
-                account,
-                issue,
-                patch,
-            })
-            .await?,
-        )
-    }
-
-    /// An issue's image, fetched by the daemon: where it keeps it.
-    ///
-    /// # Errors
-    ///
-    /// `linear_asset_host_refused`, and Linear's.
-    pub async fn linear_asset(
-        &self,
-        account: LinearAccountId,
-        url: &str,
-    ) -> Result<PathBuf, ClientError> {
-        match self
-            .integrations(IntegrationsRequest::LinearAsset {
-                account,
-                url: url.to_owned(),
-            })
-            .await?
-        {
-            IntegrationsResponse::AssetFile { path } => Ok(path),
-            _ => Err(ClientError::Unexpected),
-        }
     }
 
     /// Follows the keyring, the Linear accounts and the Machine

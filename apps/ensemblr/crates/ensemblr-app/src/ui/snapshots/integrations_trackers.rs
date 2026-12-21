@@ -31,6 +31,8 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("backlog-issues", backlog),
+        scene("board-kaneo", |c, w, x| kaneo(false, c, w, x)),
+        scene("create-from-kaneo", |c, w, x| kaneo(true, c, w, x)),
         scene("backlog-stale", stale),
         scene("backlog-issue-selected", issue_selected),
         scene("new-workspace-issues", picker),
@@ -66,6 +68,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+/// Builds a scene row from `number`, `title` and `priority`; returns the issue.
 fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
@@ -75,7 +78,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
         identifier: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.com/ensemblr-hq/ensemblr/issues/{number}"),
-        team: None,
+        container: None,
         project_name: None,
         priority,
         state: IssueState::Open,
@@ -84,7 +87,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
             id: "sam".to_owned(),
             name: "Sam Rivera".to_owned(),
         }),
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![project_id(1)],
         updated_at: format!("2026-10-{:02}T09:30:00Z", 20 + number.min(7)),
@@ -101,16 +104,19 @@ fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
         identifier: format!("{key}-{n}"),
         title: title.to_owned(),
         url: format!("https://linear.app/acme/issue/{key}-{n}"),
-        team: Some(TeamRef {
-            id: LinearTeamId::new(format!("team-{}", key.to_ascii_lowercase())),
-            key: key.to_owned(),
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new(format!("team-{}", key.to_ascii_lowercase())),
+                key: key.to_owned(),
+            }
+            .into(),
+        ),
         project_name: Some("Ensemblr Next".to_owned()),
         priority,
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
-        organization_name: Some("Acme".to_owned()),
+        owner: Some("Acme".to_owned().into()),
         account: None,
         takers: vec![project_id(1)],
         updated_at: format!("2026-10-{:02}T11:00:00Z", 10 + n % 15),
@@ -406,4 +412,67 @@ fn refreshing(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyVi
         problem: SourceProblem::GhNotAuthenticated,
     };
     window_holding(held, chrome, window_handle, cx).1.into()
+}
+
+/// Shows a Kaneo card, or its Create from picker when `picker` is true.
+fn kaneo(picker: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = super::issues_view::kaneo_fixture(false);
+    let app = cx.new(|_| super::fixtures::empty());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![],
+                sessions: vec![],
+                harnesses: vec![],
+            }),
+            cx,
+        );
+        app.set_issues_fixture(model.clone(), cx);
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: model
+                    .issues
+                    .into_iter()
+                    .filter(|row| {
+                        row.key.source() == ensemblr_core::integrations::IssueSource::Kaneo
+                    })
+                    .map(|row| TrackerIssue {
+                        takers: vec![project_id(1)],
+                        ..row
+                    })
+                    .collect(),
+                freshness: vec![SourceFreshness {
+                    source: TrackerSource::Kaneo {
+                        account: ensemblr_core::integrations::KaneoAccountId::from_uuid(
+                            uuid::Uuid::from_u128(30),
+                        ),
+                    },
+                    fetched_at: None,
+                    refreshing: false,
+                    failure: None,
+                    failure_since: None,
+                }],
+            },
+        );
+        app.show(View::Board, cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    if picker {
+        window.defer(cx, move |window, cx| {
+            let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+            dialog.update(cx, |dialog, cx| {
+                dialog.receive(
+                    crate::model::create_from::Tab::Issues,
+                    (vec![], vec![]),
+                    0,
+                    window,
+                    cx,
+                );
+            });
+        });
+    }
+    main.into()
 }

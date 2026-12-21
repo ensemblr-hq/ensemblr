@@ -141,7 +141,7 @@ chat-composer-earlier-chats = 以前のチャット
 chat-composer-open-attachment = { $name } を開く
 # A folder chip's tooltip: a click shows it in the file manager.
 chat-composer-reveal-attachment = { $name } をファイルマネージャーで表示
-# A Linear issue chip's tooltip: a click opens it in the Linear view.
+# A Linear issue chip's tooltip: a click opens it in the Issues view.
 chat-composer-open-in-linear = { $name } を Linear で開く
 # A GitHub issue or pull request chip's tooltip.
 chat-composer-open-in-browser = { $name } をブラウザで開く
@@ -244,3 +244,5 @@ chat-composer-issue-tag = { $forge ->
     [gitlab] GitLab
    *[other] 課題
 }
+
+chat-composer-open-in-kaneo = { $name } を Kaneo で開く

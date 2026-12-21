@@ -28,6 +28,18 @@ impl Row {
     /// It, as the Integrations pane shows it.
     pub(crate) fn info(&self) -> LinearAccountInfo {
         LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities {
+                label_filter: true,
+                assignee_filter: true,
+                search: true,
+                create: true,
+                update_state: true,
+                container_filter: true,
+                update_assignee: true,
+                update_priority: true,
+                comments: true,
+                assets: true,
+            },
             id: self.id,
             organization: self.organization.clone(),
             organization_name: self.organization_name.clone(),

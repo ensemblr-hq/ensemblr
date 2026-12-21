@@ -35,7 +35,7 @@
 pub(crate) const SCOPE_UNSTARTED: i64 = 1;
 /// Started issues, synced while the picker searches.
 pub(crate) const SCOPE_STARTED: i64 = 2;
-/// The most recently updated in every state: the Linear view.
+/// The most recently updated in every state: the Issues view.
 pub(crate) const SCOPE_WINDOW: i64 = 4;
 /// A search's hits.
 pub(crate) const SCOPE_SEARCH: i64 = 8;
@@ -192,7 +192,7 @@ CREATE TABLE integrations_meta (
 ";
 
 /// The store's `LOCAL_V13`: each cached Linear issue keeps its workflow
-/// state's own name (`In Review`), which the Linear view's state filter
+/// state's own name (`In Review`), which the Issues view's state filter
 /// and marks read. A row cached before has `''` until its next sync.
 pub(crate) const LOCAL_STATE_NAME: &str = r"
 ALTER TABLE linear_issues ADD COLUMN state_name TEXT NOT NULL DEFAULT '';

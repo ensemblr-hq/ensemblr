@@ -1,4 +1,4 @@
-//! Opens Workspaces from Linear's custom script (ADR 0229) or the Linear view.
+//! Opens Workspaces from Linear's custom script (ADR 0229) or the Issues view.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -13,13 +13,13 @@ use ensemblr_protocol::{
     WorkOnIssue,
 };
 
-use super::{accounts, port};
+use super::accounts;
 use crate::control::ops::workspace::linear::{Backend, IssueLookupFailure, Trouble, lookup_issue};
 use crate::shared::Shared;
 use crate::{control, settings, workspaces};
 
 /// Opens Linear's `identifier` on `shared`, using `work_dir` as a Project hint.
-/// A request from the Linear view names its `account` and gets its result directly.
+/// A request from the Issues view names its `account` and gets its result directly.
 /// A script request also broadcasts its result and reports whether an app received it.
 pub(super) async fn open(
     shared: &Arc<Shared>,
@@ -89,7 +89,11 @@ pub(crate) async fn identify(
             field: "identifier".to_owned(),
         });
     }
-    let backend = port::Daemon;
+    let backend = Backend(
+        Arc::new(crate::integrations::tracker::TrackerRegistry),
+        false,
+        None,
+    );
     let accounts = account.map_or_else(|| backend.accounts(shared), |id| vec![id.to_string()]);
     let (account, found) = lookup_issue(shared, &backend, accounts, identifier)
         .await
@@ -112,6 +116,9 @@ pub(crate) async fn identify(
 /// Reuses its live
 /// Workspace, or makes one in the Project selected by `work_dir` or the issue's
 /// team. Returns the Workspace id and whether it was just created.
+///
+/// # Errors
+/// Returns invalid identifiers, lookup refusals, or Workspace creation failures.
 async fn resolve(
     shared: &Arc<Shared>,
     identifier: &str,

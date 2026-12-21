@@ -80,7 +80,7 @@ integrations-trackers-priority-low = Baja
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Sin prioridad
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Aún no hay incidencias. Conecta Linear en Configuración o agrega un repositorio de GitHub o GitLab.
+integrations-trackers-no-trackers = Aún no hay incidencias. Conecta una cuenta de Linear o Kaneo en Configuración o añade un repositorio de GitHub o GitLab.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
@@ -112,9 +112,9 @@ integrations-trackers-picker-create = Crear espacio de trabajo
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancelar
 # Its list with nothing in it.
-integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Linear.
+integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Linear.
+integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Primero abre un proyecto.
 # How many issues the picker lists.
@@ -125,3 +125,11 @@ integrations-trackers-picker-count = { $count ->
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = Incidencia
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Abrir en Kaneo
+integrations-trackers-kaneo-column = Columna
+integrations-trackers-kaneo-labels = Etiquetas
+
+integrations-trackers-kaneo-due = Fecha límite
+integrations-trackers-kaneo-no-due = Sin fecha límite

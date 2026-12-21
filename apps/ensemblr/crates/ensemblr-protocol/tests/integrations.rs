@@ -211,3 +211,45 @@ fn work_on_issue_control_events_round_trip() {
         })
     );
 }
+
+/// Pins the bytes of one account's editor tables. The Rust names are
+/// neutral (`containers`, `ContainerChoice`); the wire keeps Linear's, so an
+/// older daemon or app on the other end reads and writes the same JSON.
+#[test]
+fn issue_metadata_keeps_its_linear_wire_bytes() {
+    let head = format!(r#"{{"account":"{ACCOUNT}","#);
+    let wire = [
+        head.as_str(),
+        r#""viewer":{"id":"u1","name":"Ada"},"#,
+        r#""teams":[{"id":"t1","key":"ENG","name":"Engineering","#,
+        r#""states":[{"id":"s1","name":"In Progress","state":null}]}],"#,
+        r#""users":[{"id":"u1","name":"Ada"}],"#,
+        r#""projects":[{"id":"p1","name":"Next"}],"#,
+        r#""labels":[{"id":"l1","name":"bug"}]}"#,
+    ]
+    .concat();
+    let metadata: ensemblr_protocol::IssueMetadata = serde_json::from_str(&wire).unwrap();
+    assert_eq!(metadata.containers[0].key, "ENG");
+    assert_eq!(metadata.containers[0].states[0].name, "In Progress");
+    assert_eq!(serde_json::to_string(&metadata).unwrap(), wire);
+}
+
+/// Verifies link resolution carries both the account and full organization-scoped URL on the wire.
+#[test]
+fn kaneo_link_resolution_keeps_scope_and_returns_an_opaque_id() {
+    let request = Request::Integrations(IntegrationsRequest::ResolveKaneoLink {
+        account: ACCOUNT.parse().unwrap(),
+        link: "https://kaneo.example/acme/task/ENG-12".into(),
+    });
+    assert_eq!(
+        round_trip(&request),
+        json!({"type":"integrations", "integrations":"resolve_kaneo_link", "account":ACCOUNT, "link":"https://kaneo.example/acme/task/ENG-12"})
+    );
+    let response = Response::Integrations(IntegrationsResponse::KaneoIssueResolved {
+        issue: ensemblr_core::integrations::KaneoIssueId::new("opaque-task-id"),
+    });
+    assert_eq!(
+        round_trip(&response),
+        json!({"type":"integrations", "integrations":"kaneo_issue_resolved", "issue":"opaque-task-id"})
+    );
+}

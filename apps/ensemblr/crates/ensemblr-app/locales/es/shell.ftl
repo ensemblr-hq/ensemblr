@@ -11,7 +11,7 @@ shell-view-board = Tablero
 shell-view-history = Historial
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
-shell-view-linear = Linear
+shell-view-issues = Incidencias
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
 shell-view-cutover = Revisión
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.

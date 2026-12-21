@@ -83,6 +83,7 @@ impl Rig {
         let config = Config {
             fake: Some(control_fake()),
             integrations: IntegrationsConfig {
+                kaneo: ensemblr_kaneo::Endpoints::cloud(),
                 linear: Some(linear.endpoints()),
                 secret_store: StoreChoice::Memory,
             },

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
+use ensemblr_client::integrations::{LinearAccountInfo, TrackerAccountState};
 use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -14,6 +14,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::h_flex;
 use gpui_component::menu::DropdownMenu as _;
+
+use gpui::prelude::FluentBuilder as _;
 
 use super::CreateFrom;
 use crate::model::create_from::LinearProject;
@@ -39,6 +41,7 @@ impl CreateFrom {
         let accounts = organizations(self.app.read(cx)).collect::<Vec<_>>();
         let projects = self.linear_project_choices(cx);
         let linear_project = self.linear_project(cx);
+        let offers_projects = offers_linear_projects(self.app.read(cx).trackers.backlog.issues());
         let all_organizations = crate::strings::integrations::linear::ALL_ORGANIZATIONS;
         let mut toolbar = h_flex().w_full().justify_end().gap_1();
         if accounts.len() >= 2 {
@@ -72,13 +75,15 @@ impl CreateFrom {
         )
         .collect();
         toolbar
-            .child(Self::filter_menu(
-                "create-from-linear-project",
-                IssueFilter::Project(linear_project),
-                choices,
-                words::ALL_LINEAR_PROJECTS.get(),
-                cx,
-            ))
+            .when(offers_projects, |toolbar| {
+                toolbar.child(Self::filter_menu(
+                    "create-from-linear-project",
+                    IssueFilter::Project(linear_project),
+                    choices,
+                    words::ALL_LINEAR_PROJECTS.get(),
+                    cx,
+                ))
+            })
             .child(self.refresh_issues(cx))
             .into_any_element()
     }
@@ -110,7 +115,7 @@ impl CreateFrom {
                 continue;
             }
             let label = match (
-                &issue.organization_name,
+                &issue.owner.as_ref().map(|owner| owner.name.clone()),
                 *multiple && organization.is_none(),
             ) {
                 (Some(organization), true) => format!("{organization} · {}", project.name),
@@ -232,20 +237,48 @@ impl CreateFrom {
 
 /// Iterates the connected Linear organizations in `app`.
 pub(crate) fn organizations(app: &AppState) -> impl Iterator<Item = &LinearAccountInfo> {
-    app.linear()
+    app.issues()
         .info
         .iter()
         .flat_map(|info| &info.linear)
-        .filter(|account| account.state == LinearAccountState::Connected)
+        .filter(|account| account.state == TrackerAccountState::Connected)
 }
 
 /// The `issue`'s Linear project and, when `multiple` organizations are
 /// connected, its organization. The organization comes first for truncation.
 pub(super) fn issue_tag(issue: &TrackerIssue, multiple: bool) -> Option<SharedString> {
-    let organization = issue.organization_name.as_deref().filter(|_| multiple);
+    let organization = issue
+        .owner
+        .as_ref()
+        .map(|owner| owner.name.as_str())
+        .filter(|_| multiple);
     match (organization, issue.project_name.as_deref()) {
         (Some(organization), Some(project)) => Some(format!("{organization} · {project}").into()),
         (Some(label), None) | (None, Some(label)) => Some(label.to_owned().into()),
         (None, None) => None,
+    }
+}
+
+/// Returns whether `issues` should retain Linear's project menu; only a Kaneo-only list hides it.
+fn offers_linear_projects(issues: &[TrackerIssue]) -> bool {
+    use ensemblr_core::integrations::TrackerKey;
+    !issues
+        .iter()
+        .any(|issue| matches!(issue.key, TrackerKey::Kaneo { .. }))
+        || issues
+            .iter()
+            .any(|issue| matches!(issue.key, TrackerKey::Linear { .. }))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Verifies empty and Linear-only lists retain the menu while Kaneo-only lists hide it.
+    #[test]
+    fn linear_project_filter_survives_without_named_projects() {
+        let model = crate::ui::snapshots::issues_view::kaneo_fixture(false);
+        assert!(super::offers_linear_projects(&[]));
+        assert!(!super::offers_linear_projects(&model.issues[..1]));
+        assert!(super::offers_linear_projects(&model.issues));
+        assert!(super::offers_linear_projects(&model.issues[1..]));
     }
 }

@@ -24,6 +24,8 @@ pub const PLAN_BLOCKED: &[&str] = &[
     "discardWorktree",
     "linearCreateIssue",
     "linearUpdateIssue",
+    "kaneoCreateIssue",
+    "kaneoUpdateIssue",
     "startReview",
 ];
 
@@ -77,6 +79,10 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "linearGetIssue",
     "linearGetMetadata",
     "linearCreateComment",
+    "kaneoListIssues",
+    "kaneoGetIssue",
+    "kaneoGetMetadata",
+    "kaneoCreateComment",
     "recallMemory",
     "getAppSettings",
     "updateAppSettings",

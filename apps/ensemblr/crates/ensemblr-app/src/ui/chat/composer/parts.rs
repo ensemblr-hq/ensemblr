@@ -75,7 +75,7 @@ const TRAY_GAP: f32 = 8.;
 /// A tray card's height: its name's row, two lines of preview, padding.
 const TRAY_CARD_HEIGHT: f32 = 84.;
 
-/// The icon an attachment's token shows.
+/// Returns the tracker or file icon for attachment `kind`.
 fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
         AttachmentKind::Folder => Icon::new(IconName::Folder),
@@ -89,6 +89,7 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
         AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
+        AttachmentKind::KaneoIssue => Icon::default().path("icons/kaneo.svg"),
         AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
             Icon::default().path(ISSUE_MARK)
         }
@@ -710,11 +711,12 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Where a `#` row comes from and where it stands: a Linear issue's
-/// organization and its state's name, GitHub's or GitLab's and whether the
-/// issue is closed, or a pull or merge request's state.
+/// Returns the organization and state tag for Tracker account `reference`, or its forge label.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
+        ReferenceKind::KaneoIssue => {
+            words::kaneo_tag(reference.organization.as_deref(), &reference.state_name).into()
+        }
         ReferenceKind::LinearIssue => {
             words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
         }
@@ -729,7 +731,7 @@ fn reference_tag(reference: &Reference) -> SharedString {
     }
 }
 
-/// A `#` row's mark, its shape the kind so colour isn't alone: Linear's
+/// Returns the mark for `kind` using theme colours from `cx`: Linear's
 /// mark, an open forge issue, or the pull or merge request's state mark
 /// (open, draft, merged, closed) in the tones the sidebar gives it
 /// (ADR 0138).
@@ -744,7 +746,10 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
     };
     let (shape, tone) = match kind {
         ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
-        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => return icon(ISSUE_MARK),
+        ReferenceKind::KaneoIssue => return icon("icons/kaneo.svg"),
+        ReferenceKind::GithubIssue | ReferenceKind::GitlabIssue => {
+            return icon(ISSUE_MARK);
+        }
         ReferenceKind::PullRequest(state) | ReferenceKind::MergeRequest(state) => match state {
             PullState::Open => (Shape::PullRequest, Tone::Idle),
             PullState::Draft => (Shape::PullRequestDraft, Tone::Idle),
@@ -817,6 +822,25 @@ fn bold_runs(text: &str, positions: &[u32]) -> Vec<(String, bool)> {
 
 #[cfg(test)]
 mod tests {
+    /// Verifies an own Kaneo issue without Backlog metadata retains its Tracker's name in the menu.
+    #[test]
+    fn own_kaneo_issue_tag_never_falls_back_to_linear() {
+        use ensemblr_core::integrations::KaneoIssueRef;
+        use ensemblr_core::{Source, Tracker};
+        let source = Source::Issue {
+            title: "Own issue".into(),
+            url: "https://kaneo.example/acme/task/APP-30".into(),
+            tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+                organization: ensemblr_core::integrations::KaneoOrganizationId::new("org"),
+                issue: ensemblr_core::integrations::KaneoIssueId::new("opaque"),
+                key: "APP-30".into(),
+                project: ensemblr_core::integrations::KaneoProjectId::new("project"),
+            })),
+        };
+        let reference = crate::model::chat::composer::own_issue(&source).unwrap();
+        assert_eq!(super::reference_tag(&reference).as_ref(), "Kaneo");
+    }
+
     use super::{bold_runs, sentence_with_reason};
 
     #[test]

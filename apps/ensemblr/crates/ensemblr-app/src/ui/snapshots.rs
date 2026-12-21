@@ -17,9 +17,10 @@ mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
 mod forge_scenes;
-pub(crate) mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
+pub(crate) mod issues_view;
+mod kaneo;
 mod linear_script;
 mod move_scenes;
 mod newer_version;
@@ -83,6 +84,7 @@ fn all() -> Vec<surface::Surface> {
     scenes()
         .into_iter()
         .map(surface::Surface::from)
+        .chain(kaneo::surfaces())
         .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
         .chain(settings_scrolled::surfaces())
@@ -137,7 +139,7 @@ fn scenes() -> Vec<Scene> {
         control::scenes(),
         cutover::scenes(),
         updates::scenes(),
-        integrations_linear::scenes(),
+        issues_view::scenes(),
         integrations_secrets::scenes(),
         integrations_trackers::scenes(),
         questions::scenes(),

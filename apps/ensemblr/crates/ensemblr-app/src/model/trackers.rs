@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource};
 use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{IssueSource, LinearTeamId, Person, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{ContainerId, IssueSource, Person, TrackerIssue, TrackerKey};
 use ensemblr_core::message::Message;
 
 use crate::model::chat::composer::{message, token_text};
@@ -123,6 +123,8 @@ pub(crate) enum SourceFacet {
     All,
     /// Linear's.
     Linear,
+    /// Kaneo's.
+    Kaneo,
     /// GitHub's.
     Github,
     /// GitLab's.
@@ -158,7 +160,7 @@ pub(crate) enum Sort {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Team {
     /// Its id.
-    pub(crate) id: LinearTeamId,
+    pub(crate) id: ContainerId,
     /// `ENG`, or `ENG · Acme`.
     pub(crate) label: String,
 }
@@ -202,7 +204,12 @@ impl Filters {
 
 /// Whether `issue` is of `team`, when one is chosen.
 fn of_team(issue: &TrackerIssue, team: Option<&Team>) -> bool {
-    team.is_none_or(|team| issue.team.as_ref().is_some_and(|its| its.id == team.id))
+    team.is_none_or(|team| {
+        issue
+            .container
+            .as_ref()
+            .is_some_and(|its| its.id == team.id.as_str())
+    })
 }
 
 /// Whether `issue` is someone's `filter` keeps; `me` are the people the
@@ -268,6 +275,7 @@ pub(crate) fn shown(
         .filter(|(_, issue)| match filters.source {
             SourceFacet::All => true,
             SourceFacet::Linear => issue.key.source() == IssueSource::Linear,
+            SourceFacet::Kaneo => issue.key.source() == IssueSource::Kaneo,
             SourceFacet::Github => issue.key.source() == IssueSource::Github,
             SourceFacet::Gitlab => issue.key.source() == IssueSource::Gitlab,
         })
@@ -347,20 +355,21 @@ pub(crate) fn assignees(issues: &[TrackerIssue]) -> Vec<Person> {
 /// Every Linear team with an issue among `issues`, once each, by label. A
 /// key two organizations share carries its organization's name.
 pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
-    let mut by_id: BTreeMap<&LinearTeamId, (&str, Option<&str>)> = BTreeMap::new();
+    let mut by_id: BTreeMap<ContainerId, (&str, Option<&str>)> = BTreeMap::new();
     for issue in issues {
-        if let Some(team) = &issue.team {
-            by_id
-                .entry(&team.id)
-                .or_insert((team.key.as_str(), issue.organization_name.as_deref()));
+        if let Some(team) = &issue.container {
+            by_id.entry(ContainerId::from(team.id.clone())).or_insert((
+                team.key.as_str(),
+                issue.owner.as_ref().map(|owner| owner.name.as_str()),
+            ));
         }
     }
-    labelled_teams(by_id)
+    labelled_teams(by_id.iter().map(|(id, labels)| (id, *labels)))
 }
 
 /// Returns `teams` sorted by label, qualifying duplicate keys with their organizations.
 pub(crate) fn labelled_teams<'a>(
-    teams: impl IntoIterator<Item = (&'a LinearTeamId, (&'a str, Option<&'a str>))>,
+    teams: impl IntoIterator<Item = (&'a ContainerId, (&'a str, Option<&'a str>))>,
 ) -> Vec<Team> {
     let teams: Vec<_> = teams.into_iter().collect();
     let mut labels: Vec<Team> = teams

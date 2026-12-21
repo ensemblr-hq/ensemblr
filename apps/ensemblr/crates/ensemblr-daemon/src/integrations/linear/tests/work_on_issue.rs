@@ -68,7 +68,7 @@ async fn open(
 
 /// Opens the named account's issue despite duplicate identifiers and reuses the linked Workspace.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_linear_view_opens_and_reopens_a_started_issue_in_the_selected_account() {
+async fn the_issues_view_opens_and_reopens_a_started_issue_in_the_selected_account() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     sign_in(shared, &fake, "org-a").await;

@@ -58,7 +58,7 @@ integrations-trackers-priority-low = 低
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = 優先度なし
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = 課題はまだありません。設定で Linear を接続するか、GitHub または GitLab のリポジトリを追加してください。
+integrations-trackers-no-trackers = 課題はまだありません。設定で Linear または Kaneo のアカウントを接続するか、GitHub または GitLab のリポジトリを追加してください。
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
@@ -84,9 +84,9 @@ integrations-trackers-picker-create = ワークスペースを作成
 # Its cancel button.
 integrations-trackers-picker-cancel = キャンセル
 # Its list with nothing in it.
-integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
+integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は Linear ビューで開けます。
+integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
 # How many issues the picker lists.
@@ -130,3 +130,12 @@ integrations-trackers-open-in-forge = { $forge ->
     [gitlab] GitLab で開く
    *[other] GitHub で開く
 }
+
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Kaneo で開く
+integrations-trackers-kaneo-column = 列
+integrations-trackers-kaneo-labels = ラベル
+
+integrations-trackers-kaneo-due = 期限
+integrations-trackers-kaneo-no-due = 期限なし

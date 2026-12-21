@@ -84,7 +84,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
-        Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
+        Tracker::Kaneo(_) | Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }
@@ -153,7 +153,7 @@ impl Merges {
         Self {
             github: Arc::new(GithubIssueCloser),
             gitlab: Arc::new(gitlab::GitlabIssueCloser),
-            linear: Arc::new(crate::integrations::linear::Closer),
+            linear: Arc::new(crate::integrations::tracker::AccountCloser),
             closing: Mutex::default(),
             merging: Mutex::default(),
             #[cfg(test)]
@@ -162,23 +162,23 @@ impl Merges {
     }
 
     /// Returns the close-out port selected by `issue`'s tracker from this registry.
-    fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
-        let github = matches!(issue.tracker, Tracker::Github { .. });
+    pub(crate) fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
+        use crate::integrations::tracker::TrackerRegistry;
         #[cfg(test)]
-        if let Some((doubled_github, doubled_linear)) = lock(&self.doubles).clone() {
-            return if github {
-                doubled_github
-            } else {
-                doubled_linear
-            };
+        if let Some((github, linear)) = lock(&self.doubles).clone() {
+            return TrackerRegistry::closer(
+                &issue.tracker,
+                github,
+                Arc::clone(&self.gitlab),
+                linear,
+            );
         }
-        if matches!(issue.tracker, Tracker::Gitlab { .. }) {
-            Arc::clone(&self.gitlab)
-        } else if github {
-            Arc::clone(&self.github)
-        } else {
-            Arc::clone(&self.linear)
-        }
+        TrackerRegistry::closer(
+            &issue.tracker,
+            Arc::clone(&self.github),
+            Arc::clone(&self.gitlab),
+            Arc::clone(&self.linear),
+        )
     }
 
     /// Puts `github` and `linear` in place of the production ports.

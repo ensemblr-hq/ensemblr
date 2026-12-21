@@ -51,11 +51,11 @@ integrations-linear-issues = 議題
 # Reset filters.
 integrations-linear-reset-filters = 重設篩選條件
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = 從 Linear 重新載入議題
+integrations-linear-refresh = 重新載入議題
 # The search box's placeholder: what it searches.
 integrations-linear-search = 依標題或編號搜尋
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = 正在搜尋 Linear…
+integrations-linear-searching = 正在搜尋議題…
 # The empty search's way out.
 integrations-linear-clear-search = 清除搜尋
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = 編輯議題
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = 在 Linear 中開啟
 # Loading.
-integrations-linear-loading = 正在載入 Linear 議題…
+integrations-linear-loading = 正在載入議題…
 # Empty.
-integrations-linear-empty = 沒有符合篩選條件的 Linear 議題。
+integrations-linear-empty = 沒有符合篩選條件的議題。
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = 返回議題
 # Pick.
@@ -100,7 +100,6 @@ integrations-linear-not-connected = 尚未連線至任何 Linear 帳號。
 # All organizations.
 integrations-linear-all-organizations = 所有組織
 # Organization.
-integrations-linear-organization = 組織
 # All teams.
 integrations-linear-all-teams = 所有團隊
 # Team.
@@ -214,7 +213,7 @@ integrations-linear-script-done = 指令碼已安裝。請在 Linear 設定中�
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = 已連線的 Linear 組織中沒有 { $identifier }。
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = 已連線的多個 Linear 組織都有 { $identifier }。請在 Linear 檢視中選擇議題所屬的組織，再點選「{ integrations-linear-new-workspace }」。
+integrations-linear-script-refused-ambiguous = 已連線的多個 Linear 組織都有 { $identifier }。請在議題檢視中選擇議題所屬的組織，再點選「{ integrations-linear-new-workspace }」。
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = 沒有專案適用於 { $identifier }。請在 Linear 中選擇接收該議題的專案資料夾，或在專案設定檔的 [linear] teams 中加入該議題所屬的團隊。
 # A toast: several Projects fit the issue, named.
@@ -228,12 +227,12 @@ integrations-linear-script-refused-other-command = Linear 的 Custom script 執�
 
 integrations-linear-open-integrations = 開啟整合設定
 integrations-linear-new-workspace = 新增工作區
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = 開啟工作區
 integrations-linear-apply-immediately = 變更立即生效
-integrations-linear-open-in-view = 在 Linear 檢視中開啟
+integrations-linear-open-in-view = 在議題檢視中開啟
 integrations-linear-open-in-browser = 在瀏覽器中開啟
 integrations-linear-another-organization = 其他組織
 integrations-linear-waiting-for-organization = 請在瀏覽器中選擇 { $organization } 以重新連線。
-integrations-linear-view-refused-project = 請在接收 { $identifier } 的專案中選擇工作區，再回到這裡重試。你可以在專案設定檔中用 [linear] teams 指定接收哪些團隊的議題。
-integrations-linear-view-refused-several-projects = { $identifier } 適用於多個專案：{ $projects }。請在其中一個專案中選擇工作區，再回到這裡重試。
+integrations-issues-view-refused-project = 請在接收 { $identifier } 的專案中選擇工作區，再回到這裡重試。你可以在專案設定檔中用 [linear] teams 指定接收哪些團隊的議題。
+integrations-issues-view-refused-several-projects = { $identifier } 適用於多個專案：{ $projects }。請在其中一個專案中選擇工作區，再回到這裡重試。

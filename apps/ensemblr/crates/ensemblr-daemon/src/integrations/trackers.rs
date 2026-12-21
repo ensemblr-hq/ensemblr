@@ -3,7 +3,7 @@
 //! (`gh issue list`, through phase 10's gh semaphore; issues turned off is
 //! no issues and no failure; `origin`'s repository, or with
 //! `show_upstream_issues` the default or `upstream` one) and every
-//! connected Linear account's unstarted issues (`linear::backlog`), each
+//! connected Tracker account's cached unstarted issues, each
 //! with its takers from the Projects' `[linear] teams`, less this
 //! Machine's dismissals and the issues a live Workspace was created from.
 //!
@@ -38,7 +38,7 @@ use ensemblr_protocol::{
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinSet;
 
-pub(crate) use seed::linear_source;
+pub(crate) use seed::{kaneo_source, linear_source};
 
 use crate::hub::FRAME;
 use crate::outbox::{ConnectionId, Subscriber};
@@ -128,7 +128,10 @@ pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
     let (issues, freshness) = swap(shared, Some(subscriber));
     let now = now_ms();
     let linear_stale = freshness.iter().any(|source| {
-        matches!(source.source, TrackerSource::Linear { .. }) && is_stale(source, now)
+        matches!(
+            source.source,
+            TrackerSource::Linear { .. } | TrackerSource::Kaneo { .. }
+        ) && is_stale(source, now)
     });
     let fetched = store::fetched_at(shared);
     let github_due = github_projects(shared)
@@ -222,7 +225,19 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
         }
     }
     let github = async { while runs.join_next().await.is_some() {} };
-    let ((), _linear) = tokio::join!(github, super::linear::refresh(shared, force));
+    let ((), _linear, _kaneo) = tokio::join!(
+        github,
+        super::tracker::TrackerRegistry::implementations()[0].refresh(
+            shared,
+            ensemblr_protocol::IssueScope::Unstarted,
+            force
+        ),
+        super::tracker::TrackerRegistry::implementations()[1].refresh(
+            shared,
+            ensemblr_protocol::IssueScope::Window,
+            force
+        )
+    );
     changed(shared);
     lock(&shared.integrations.trackers.current)
         .freshness

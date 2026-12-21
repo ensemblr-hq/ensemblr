@@ -13,16 +13,15 @@ pub mod fake;
 
 // Builder B's modules, beside the lead's `Endpoints`.
 pub mod assets;
-pub mod callback;
 pub mod client;
 mod error;
 mod http;
 pub mod model;
 pub mod oauth;
-pub mod pkce;
 pub mod queries;
 mod token;
 
+pub use ensemblr_oauth::{callback, pkce};
 pub use error::LinearError;
 pub use token::Token;
 

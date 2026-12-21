@@ -2557,6 +2557,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit",
  "image",
+ "markdown",
  "nucleo-matcher",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -2574,6 +2575,7 @@ dependencies = [
  "tracing-subscriber",
  "tree-sitter",
  "unicode-width",
+ "url",
  "uuid",
  "zbus",
 ]
@@ -2772,6 +2774,7 @@ dependencies = [
  "ensemblr-fleet",
  "ensemblr-harness",
  "ensemblr-infisical",
+ "ensemblr-kaneo",
  "ensemblr-linear",
  "ensemblr-log",
  "ensemblr-media",
@@ -2916,6 +2919,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-kaneo"
+version = "0.3.3"
+dependencies = [
+ "axum",
+ "ensemblr-oauth",
+ "form_urlencoded",
+ "log",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "ensemblr-lang"
 version = "0.3.3"
 dependencies = [
@@ -2933,13 +2955,10 @@ name = "ensemblr-linear"
 version = "0.3.3"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "ensemblr-oauth",
  "form_urlencoded",
- "getrandom 0.4.3",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2971,6 +2990,22 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "ensemblr-oauth"
+version = "0.3.3"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ureq",
+ "zeroize",
 ]
 
 [[package]]

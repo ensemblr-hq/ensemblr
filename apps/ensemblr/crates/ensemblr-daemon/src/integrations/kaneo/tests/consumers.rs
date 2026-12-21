@@ -1,0 +1,292 @@
+//! Repository consumer checks through daemon requests and the Backlog subscription.
+use super::*;
+
+/// Verifies explicit repository claims gate Backlog and create-from, and Kaneo seeds retain their chip.
+#[tokio::test]
+async fn repository_consumers_require_claims_and_seed_kaneo_links() {
+    use ensemblr_protocol::{NewWorkspace, Request, SourceRequest};
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    let create = || {
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::KaneoIssue {
+                account,
+                issue: KaneoIssueId::new("issue"),
+            },
+            base: None,
+            name: Some("kaneo-consumer".into()),
+            prompt: None,
+        })
+    };
+    assert_eq!(consumer_backlog(shared).len(), 1);
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]\nprojects=['other']\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        crate::ops::handle(shared, create()).await,
+        Err(Failure::Integrations(
+            ensemblr_protocol::IntegrationsFailure::IssueNotTaken { .. }
+        ))
+    ));
+    assert_eq!(consumer_backlog(shared), []);
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]\nprojects=['kan']\n",
+    )
+    .unwrap();
+    assert_eq!(consumer_backlog(shared).len(), 1);
+    let response = crate::ops::handle(shared, create()).await.unwrap();
+    let Response::Workspace { summary, .. } = response else {
+        panic!("expected Workspace")
+    };
+    let response = crate::integrations::trackers::handle(
+        shared,
+        R::IssueSeed {
+            workspace: summary.id,
+        },
+    )
+    .await
+    .unwrap();
+    let Response::Integrations(IntegrationsResponse::Seed {
+        prompt,
+        attachments,
+    }) = response
+    else {
+        panic!("expected seed")
+    };
+    assert!(prompt.contains("KAN-1"));
+    assert_eq!(
+        attachments[0].kind,
+        ensemblr_core::attachment::AttachmentKind::KaneoIssue
+    );
+    assert_eq!(attachments[0].name, "KAN-1");
+    assert_eq!(consumer_backlog(shared), []);
+    assert_consumer_directive(shared, summary.id);
+    let source = shared.state.records().workspaces[&summary.id]
+        .workspace
+        .source
+        .clone();
+    let linked = ensemblr_core::review::merge::linked_issue(&source).unwrap();
+    assert_eq!(
+        shared
+            .review
+            .merge
+            .closer(&linked)
+            .complete(shared, &linked)
+            .await,
+        IssueCloseOut::Closed
+    );
+    assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
+}
+
+/// Verifies duplicate project keys require an id pin and terminal cached rows stay off the Backlog.
+#[tokio::test]
+async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
+    let fake = fake().await;
+    fake.set("/project",json!([
+        {"id":"project","workspaceId":"org","slug":"KAN","name":"First","createdAt":"x","position":0,"lastTaskNumber":1},
+        {"id":"second","workspaceId":"org","slug":"kan","name":"Second","createdAt":"x","position":1,"lastTaskNumber":0}
+    ]));
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]\nprojects=['kan']\n",
+    )
+    .unwrap();
+    let mut notices = crate::integrations::linear::tests::follow(shared);
+    assert_eq!(consumer_backlog(shared), []);
+    assert!(
+        crate::integrations::linear::tests::notices(&mut notices)
+            .iter()
+            .any(|n| matches!(
+                n,
+                ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous { .. }
+            ))
+    );
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]\nprojects=['project']\n",
+    )
+    .unwrap();
+    assert_eq!(consumer_backlog(shared).len(), 1);
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+    let closer = shared.review.merge.closer(&linked);
+    assert_eq!(
+        closer.complete(shared, &linked).await,
+        IssueCloseOut::Closed
+    );
+    assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
+    assert_eq!(consumer_backlog(shared), []);
+}
+
+/// Returns the Backlog through the subscription boundary of `shared`.
+fn consumer_backlog(shared: &Arc<Shared>) -> Vec<TrackerIssue> {
+    let (frames, _received) = tokio::sync::mpsc::channel(64);
+    let subscriber = crate::outbox::Subscriber::new(
+        ensemblr_protocol::RequestId(912),
+        crate::outbox::Outbox::new(crate::outbox::ConnectionId(912), frames),
+    );
+    let Response::Integrations(IntegrationsResponse::Trackers { issues, .. }) =
+        crate::integrations::trackers::subscribe(shared, subscriber)
+    else {
+        panic!("expected Backlog")
+    };
+    issues
+}
+
+/// Verifies Setup reports missing projects and separates refused specifications from expired credentials.
+#[tokio::test]
+async fn repository_setup_reports_kaneo_health() {
+    use ensemblr_core::setup::CheckProblem;
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(
+        root.join(".ensemblr/settings.toml"),
+        "[kaneo]\nprojects=['missing']\n",
+    )
+    .unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoUnreachable {
+            project: "missing".into()
+        }]
+    );
+    accounts::state(shared, account, KaneoAccountState::ReconnectRequired).unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoReconnect]
+    );
+    accounts::state(
+        shared,
+        account,
+        KaneoAccountState::SpecRefused {
+            missing: vec!["GET /task/{id}".into()],
+            floor: "v2.29.3".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoSpecRefused]
+    );
+}
+
+/// Opens a Session in `workspace` through `shared` and verifies the cached linked-issue moves.
+fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_core::WorkspaceId) {
+    let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::now_v7());
+    let event = ensemblr_core::events::WorkspaceEvent::SessionOpened {
+        session,
+        harness: ensemblr_core::HarnessId::Fake,
+        model: None,
+        thinking: None,
+        harness_session: None,
+        branch_of: None,
+        modes: ensemblr_core::modes::SessionModes::OFF,
+        lineage: ensemblr_core::control::Lineage::ROOT,
+        worktree: None,
+    };
+    crate::workspaces::record(shared, workspace, &event, |_| Ok(())).unwrap();
+    let text = crate::sessions::modes::preamble(shared, session, None)
+        .text
+        .unwrap();
+    assert!(text.contains("in-progress"));
+    assert!(text.contains("in-review"));
+    assert!(text.contains("kaneo_get_issue"));
+}
+
+/// Verifies an unscoped repository creates a Kaneo Workspace through the daemon request.
+#[tokio::test]
+async fn unset_claims_allow_create_from() {
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let response = crate::ops::handle(
+        shared,
+        ensemblr_protocol::Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+            id: None,
+            project,
+            source: ensemblr_protocol::SourceRequest::KaneoIssue {
+                account,
+                issue: KaneoIssueId::new("issue"),
+            },
+            base: None,
+            name: Some("unscoped-kaneo".into()),
+            prompt: None,
+        }),
+    )
+    .await;
+    assert!(
+        matches!(response, Ok(Response::Workspace { .. })),
+        "{response:?}"
+    );
+}
+
+/// Verifies Backlog inclusion follows actual column final flags and the archived slug.
+#[tokio::test]
+async fn backlog_uses_actual_column_flags() {
+    for (slug, final_column, expected) in [
+        ("in-review", true, 0),
+        ("done", false, 1),
+        ("archived", false, 0),
+    ] {
+        let fake = fake().await;
+        fake.set("/column/project", json!([{"id":"state","projectId":"project","name":"State","slug":slug,"position":0,"isFinal":final_column,"createdAt":"x","updatedAt":"x"}]));
+        fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Issue","status":slug,"priority":"high","createdAt":"x"}));
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let account = connect(shared, &fake).await;
+        sync::refresh(shared, account, true).await.unwrap();
+        let project = shared.state.records().workspaces[&fixture.workspace]
+            .workspace
+            .project;
+        let root = shared.state.records().projects[&project].place.path.clone();
+        std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+        std::fs::write(
+            root.join(".ensemblr/settings.toml"),
+            "[kaneo]\nprojects=['project']\n",
+        )
+        .unwrap();
+        assert_eq!(consumer_backlog(shared).len(), expected, "{slug}");
+    }
+}

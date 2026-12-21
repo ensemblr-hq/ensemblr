@@ -32,9 +32,9 @@ create_from-nothing-branches = 検索に一致するブランチはありませ�
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = ブランチはありません。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
+create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。着手済みの課題は 課題ビューで開けます。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は Linear ビューで開けます。
+create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は 課題ビューで開けます。
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
 # The default choice in the Issues tab's Linear project filter.

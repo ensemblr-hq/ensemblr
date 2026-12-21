@@ -33,9 +33,9 @@ create_from-nothing-branches = Aucune branche ne correspond à votre recherche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Aucune branche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Aucun ticket en attente dans ce dépôt ne correspond. Ouvrez les tickets déjà commencés dans la vue Linear.
+create_from-nothing-issues = Aucun ticket en attente dans ce dépôt ne correspond. Ouvrez les tickets déjà commencés dans la vue Tickets.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt. Ouvrez les tickets déjà commencés dans la vue Linear.
+create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt. Ouvrez les tickets déjà commencés dans la vue Tickets.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Aucun ticket ne correspond aux filtres.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.

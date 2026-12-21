@@ -12,7 +12,7 @@ use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
 use super::github::{known_repo, repo_from_issue_url};
 use super::store::{self, GithubRow, SourceRow};
-use crate::integrations::{feed, linear};
+use crate::integrations::{feed, tracker::TrackerRegistry};
 use crate::settings;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -104,7 +104,7 @@ pub(crate) struct Taker {
     pub(crate) teams: Option<Vec<String>>,
 }
 
-/// The Backlog as the cache has it now.
+/// Returns the Backlog from `shared`'s cached issues and repository claims.
 pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let scopes = projects(shared);
     let (rows, sources, dismissed) = shared
@@ -124,11 +124,21 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let started = started(shared);
     let mut issues = HashMap::new();
     let github = rows.into_iter().map(github_issue);
-    let linear = linear::backlog(shared).into_iter().filter_map(|mut issue| {
-        let team = issue.team.clone()?;
-        issue.takers = taken_by(&scopes, &team);
-        (!issue.takers.is_empty()).then_some(issue)
-    });
+    let linear = TrackerRegistry::backlog(shared)
+        .into_iter()
+        .filter_map(|mut issue| {
+            if matches!(issue.key, TrackerKey::Kaneo { .. }) {
+                issue.takers = kaneo_takers(shared, &issue);
+                return (!issue.takers.is_empty()).then_some(issue);
+            }
+            let container = issue.container.as_ref()?;
+            let team = TeamRef {
+                id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
+                key: container.key.clone(),
+            };
+            issue.takers = taken_by(&scopes, &team);
+            (!issue.takers.is_empty()).then_some(issue)
+        });
     for issue in github.chain(linear) {
         if dismissed.contains(&store::dismissal(&issue.key)) || started.contains(&issue.key) {
             continue;
@@ -180,13 +190,13 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
         identifier: format!("#{}", issue.number),
         title: issue.title,
         url: issue.url,
-        team: None,
+        container: None,
         project_name: None,
         priority: 0,
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
-        organization_name: None,
+        owner: None,
         account: None,
         takers: vec![project],
         updated_at: issue.updated_at,
@@ -221,7 +231,7 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
     )
 }
 
-/// The issues a live Workspace was created from.
+/// Returns the issue keys a live Workspace in `shared` was created from.
 fn started(shared: &Shared) -> HashSet<TrackerKey> {
     let sources: Vec<(ProjectId, String, Tracker)> = shared
         .state
@@ -255,6 +265,10 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                     iid,
                 })
             }
+            Tracker::Kaneo(issue) => Some(TrackerKey::Kaneo {
+                organization: issue.organization,
+                key: issue.key,
+            }),
             Tracker::Other => None,
         })
         .collect()
@@ -294,7 +308,9 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
             }
         })
         .collect();
-    all.extend(linear::freshness(shared));
+    for implementation in TrackerRegistry::implementations() {
+        all.extend(implementation.freshness(shared));
+    }
     all
 }
 
@@ -311,11 +327,14 @@ pub(crate) fn ambiguous(
             let mut organizations: BTreeSet<String> = BTreeSet::new();
             let mut pinned = false;
             for issue in issues {
-                let Some(team) = &issue.team else { continue };
+                let Some(team) = &issue.container else {
+                    continue;
+                };
                 if team.id.as_str() == named {
                     pinned = true;
                 } else if team.key.eq_ignore_ascii_case(named)
-                    && let Some(organization) = &issue.organization_name
+                    && let Some(organization) =
+                        &issue.owner.as_ref().map(|owner| owner.name.clone())
                 {
                     organizations.insert(organization.clone());
                 }
@@ -334,7 +353,10 @@ pub(crate) fn ambiguous(
 
 /// Says `linear_team_key_ambiguous` once per Project and key this run.
 pub(crate) fn say_ambiguous(shared: &Shared) {
-    let issues = linear::backlog(shared);
+    let issues = TrackerRegistry::backlog(shared)
+        .into_iter()
+        .filter(|issue| matches!(issue.key, TrackerKey::Linear { .. }))
+        .collect::<Vec<_>>();
     if issues.is_empty() {
         return;
     }
@@ -352,6 +374,30 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
             );
         }
     }
+}
+
+/// Returns the repository Projects in `shared` explicitly claiming `issue`'s Kaneo project.
+fn kaneo_takers(shared: &Shared, issue: &TrackerIssue) -> Vec<ProjectId> {
+    let Some(container) = &issue.container else {
+        return Vec::new();
+    };
+    shared
+        .state
+        .records()
+        .projects
+        .values()
+        .filter_map(|entry| {
+            let claims = settings::read(&entry.place.path).settings.kaneo_projects;
+            crate::integrations::kaneo::claimed(
+                shared,
+                entry.project.id,
+                &claims,
+                &container.id,
+                &container.key,
+            )
+            .then_some(entry.project.id)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -381,16 +427,19 @@ mod tests {
             identifier: format!("{}-1", team.1),
             title: "An issue".to_owned(),
             url: "https://linear.app/x/issue/ENG-1".to_owned(),
-            team: Some(TeamRef {
-                id: LinearTeamId::new(team.0),
-                key: team.1.to_owned(),
-            }),
+            container: Some(
+                TeamRef {
+                    id: LinearTeamId::new(team.0),
+                    key: team.1.to_owned(),
+                }
+                .into(),
+            ),
             project_name: None,
             priority: 2,
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
-            organization_name: Some(organization.to_owned()),
+            owner: Some(organization.to_owned().into()),
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-20T10:00:00Z".to_owned(),

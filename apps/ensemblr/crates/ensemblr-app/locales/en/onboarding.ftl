@@ -4,14 +4,14 @@
 onboarding-title-welcome = Welcome to Ensemblr
 onboarding-title-harness = Choose an agent
 onboarding-title-forge = Connect a forge
-onboarding-title-linear = Connect Linear
+onboarding-title-linear = Trackers
 onboarding-title-ready = Ready to start
 
 # The sentence under a step's title.
 onboarding-line-welcome = Each agent works in a Workspace of its own. How do you want to start?
 onboarding-line-harness = Ensemblr drives the agent programs you already use. One installed and signed in is enough.
 onboarding-line-forge = Ensemblr uses git, plus gh for GitHub or glab for GitLab, to clone your repositories and open pull or merge requests from a Workspace. One forge installed and signed in is enough.
-onboarding-line-linear = Optional. Agents can read the issue they work on and move it along.
+onboarding-line-linear = Connect Linear or Kaneo to work on issues. You can do this later.
 onboarding-line-ready = Here is what is set up. You can change any of it later in Settings.
 
 # The progress line on a gated step, for example "Step 2 of 3".
@@ -80,7 +80,7 @@ onboarding-not-connected = Not connected
 # A gated step's name in Ready's summary.
 onboarding-summary-harness = An agent
 onboarding-summary-forge = A forge
-onboarding-summary-linear = Linear
+onboarding-summary-linear = Trackers
 
 # A resolved step in Ready's summary; $harness names the agent that is ready.
 onboarding-done-harness = { $harness } is ready.
@@ -101,7 +101,7 @@ onboarding-almost-ready = Almost ready
 # What a missing step costs, in Ready's summary.
 onboarding-consequence-agents = No agent can start until one is installed and signed in.
 onboarding-consequence-pull-requests = Pull and merge requests won't work until gh or glab is installed and signed in.
-onboarding-consequence-issues = Workspaces won't link to Linear issues.
+onboarding-consequence-issues = Workspaces won't link to Linear or Kaneo issues.
 
 # The folder prompt's button for "Open a folder".
 onboarding-open-folder-prompt = Open

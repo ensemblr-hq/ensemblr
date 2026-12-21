@@ -180,7 +180,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 66] = [
+pub static TOOLS: [ToolDef; 72] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -525,6 +525,48 @@ pub static TOOLS: [ToolDef; 66] = [
         SUB,
     ),
     row(
+        Op::KaneoListIssues,
+        "kaneoListIssues",
+        "ensemblr_kaneo_list_issues",
+        Gate::R,
+        NONE,
+    ),
+    row(
+        Op::KaneoGetIssue,
+        "kaneoGetIssue",
+        "ensemblr_kaneo_get_issue",
+        Gate::R,
+        NONE,
+    ),
+    row(
+        Op::KaneoGetMetadata,
+        "kaneoGetMetadata",
+        "ensemblr_kaneo_get_metadata",
+        Gate::R,
+        NONE,
+    ),
+    row(
+        Op::KaneoCreateComment,
+        "kaneoCreateComment",
+        "ensemblr_kaneo_create_comment",
+        Gate::W,
+        NONE,
+    ),
+    row(
+        Op::KaneoCreateIssue,
+        "kaneoCreateIssue",
+        "ensemblr_kaneo_create_issue",
+        Gate::W,
+        SUB,
+    ),
+    row(
+        Op::KaneoUpdateIssue,
+        "kaneoUpdateIssue",
+        "ensemblr_kaneo_update_issue",
+        Gate::W,
+        SUB,
+    ),
+    row(
         Op::RecallMemory,
         "recallMemory",
         "ensemblr_recall_memory",
@@ -619,7 +661,7 @@ mod tests {
                 Some(serde_json::Value::from(def.name))
             );
         }
-        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 54);
+        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 60);
     }
 
     #[test]
@@ -635,8 +677,8 @@ mod tests {
             .chain(withheld_by(Withheld::LEAF))
             .collect();
         // Sub-agents hold the terminal ops (ADR 0177).
-        assert_eq!(leaf.len(), 19);
-        assert_eq!(names(Withheld::SUB).len(), 14);
+        assert_eq!(leaf.len(), 21);
+        assert_eq!(names(Withheld::SUB).len(), 16);
         assert_eq!(
             names(Withheld::LEAF),
             [

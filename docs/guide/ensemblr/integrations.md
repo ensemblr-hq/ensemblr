@@ -37,7 +37,7 @@ Each Linear organization is its own account, and the section lists the organizat
 
 Sign-in failures are named: timed out, denied, canceled, or no free local callback port. If the build has no Linear app configured, the section says **This build has no Linear app to sign in with** and points to the `app.linear.clientId` setting in `config.json`.
 
-### The Linear view
+### The Issues view
 
 Once an account is connected, a **Linear** row appears in the sidebar. The view lists issues on the left and the open issue on the right.
 
@@ -49,13 +49,13 @@ Once an account is connected, a **Linear** row appears in the sidebar. The view 
 
 If one organization can't be read, the view shows the issues it loaded before and says so, with **Retry**. A read that touches several organizations narrows to the ones that answered.
 
-![The Linear view with a banner saying one organization couldn't be loaded, the issue list on the left and the open issue on the right](images/integrations-linear-view.png)
+![The Issues view with a banner saying one organization couldn't be loaded, the issue list on the left and the open issue on the right](images/integrations-linear-view.png)
 
 ### Linked issues
 
 When you create a Workspace from an issue (see [Tracker issues](#tracker-issues) and [Workspaces](workspaces.md)), the Workspace keeps a link to it, and its header shows the issue. Three things follow from the link.
 
-- **Open Linked Issue** in the command palette opens the issue in the Linear view when it is a Linear issue, and in your browser when the link points to a web issue from another tracker. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
+- **Open Linked Issue** in the command palette opens the issue in the Issues view when it is a Linear issue, and in your browser when the link points to a web issue from another tracker. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
 - The agent knows the issue. Ensemblr adds the linked issue to the instructions each turn carries, and the agent can read it with the control layer's Linear tools: `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, `ensemblr_linear_create_comment`, `ensemblr_linear_create_issue` and `ensemblr_linear_update_issue`. See [Orchestration](orchestration.md) for the control layer.
 - Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, nothing moves and a notice says so; in the merge dialog, **Its Linear issue closes once Linear is connected**.
 
@@ -135,7 +135,7 @@ A Project that lists `[linear] teams` still takes only those teams' issues when 
 Linear shows nothing a script prints, so the app shows the reason itself, in a toast over the window it brings forward. `ensemblr linear open` also exits 1 with the same reason on standard error. The reasons:
 
 - Linear isn't connected, or no connected organization has the issue.
-- More than one connected organization has the issue. Open it from the Linear view instead.
+- More than one connected organization has the issue. Open it from the Issues view instead.
 - No Project fits: the folder isn't in a Project and no Project's `[linear] teams` name the issue's team.
 - Several Projects fit. The toast names them. Choose a folder inside one of them in Linear.
 - The Project doesn't take the issue's team.
@@ -270,3 +270,8 @@ If Concierge isn't running or the Bridge isn't turned on in Concierge, nothing h
 - [Orchestration](orchestration.md): the control layer that Linear tools and the Bridge use
 - [Terminals](terminals.md): scripts that receive secrets, and the `settings.toml` reference
 - [Environments](environments.md): **Copy Sign-in to…**, which copies a sign-in to another Environment
+
+## Kaneo
+
+[Connect a Kaneo account](kaneo.md) with an API key or a browser sign-in, and choose
+which Kaneo projects a repository takes issues from.

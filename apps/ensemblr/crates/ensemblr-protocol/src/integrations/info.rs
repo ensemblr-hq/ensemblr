@@ -2,8 +2,8 @@
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, IssueState, LinearAccountId, LinearOrganizationId, LinearTeamId, Person,
-    TrackerIssue,
+    ContainerId, InfisicalAccountId, IssueAccountId, IssueState as DomainIssueState,
+    KaneoAccountId, LinearAccountId, LinearOrganizationId, Person, TrackerAccountRef, TrackerIssue,
 };
 use ensemblr_core::settings::Infisical;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,9 @@ pub struct IntegrationsInfo {
     pub linear_client_id: bool,
     /// The Linear accounts, one per organization.
     pub linear: Vec<LinearAccountInfo>,
+    /// Connected Kaneo accounts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kaneo: Vec<KaneoAccountInfo>,
     /// The Machine Identities.
     pub infisical: Vec<InfisicalAccountInfo>,
 }
@@ -59,6 +62,12 @@ pub enum KeyringProblem {
 /// A Linear account on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinearAccountInfo {
+    /// Operations this account supports.
+    #[serde(
+        default = "linear_capabilities",
+        skip_serializing_if = "all_capabilities"
+    )]
+    pub capabilities: ensemblr_core::integrations::IssueCapabilities,
     /// This Machine's id of it.
     pub id: LinearAccountId,
     /// Its organization.
@@ -73,13 +82,13 @@ pub struct LinearAccountInfo {
     /// Who it is signed in as.
     pub viewer_name: String,
     /// Whether it works.
-    pub state: LinearAccountState,
+    pub state: TrackerAccountState,
 }
 
-/// Whether a Linear account works.
+/// Whether a Tracker account works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LinearAccountState {
+pub enum TrackerAccountState {
     /// It does.
     Connected,
     /// Its refresh token was refused: Reconnect. Its cached issues stay,
@@ -91,17 +100,29 @@ pub enum LinearAccountState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountFailure {
     /// The account.
-    pub account: LinearAccountId,
+    pub account: TrackerAccountRef,
     /// Its organization's name.
     pub organization_name: String,
     /// Why.
-    pub problem: LinearProblem,
+    pub problem: TrackerProblem,
 }
 
-/// Why a Linear account couldn't answer.
+/// Why a Tracker account couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
-pub enum LinearProblem {
+pub enum TrackerProblem {
+    /// A tracker instance address is invalid.
+    AddressInvalid,
+    /// An asset address is outside the account instance.
+    AssetHostRefused,
+    /// A paced sync resumes at the next refresh.
+    SyncPaused,
+    /// The requested issue was not found.
+    NotFound,
+    /// The service refused an input value.
+    InvalidRequest,
+    /// The instance does not serve the required REST operations.
+    SpecRefused,
     /// It must be connected again.
     ReconnectRequired,
     /// Linear limits its requests until then, if it said (ms since the
@@ -116,33 +137,40 @@ pub enum LinearProblem {
     Unreachable,
 }
 
-/// Which Linear issues the Linear view lists, from the cache.
+/// Which Tracker issues the Issues view lists, from the cache.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearFilter {
+pub struct TrackerFilter {
     /// One account's, or every account's.
-    pub account: Option<LinearAccountId>,
+    pub account: Option<TrackerAccountRef>,
     /// One team's.
-    pub team: Option<LinearTeamId>,
+    pub team: Option<ContainerId>,
     /// Which synced set.
-    pub scope: LinearScope,
+    pub scope: IssueScope,
 }
 
-/// A synced set of Linear issues.
+/// A cached set of Tracker issues.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LinearScope {
+pub enum IssueScope {
     /// Backlog and unstarted: the Board's Backlog and the picker.
     Unstarted,
     /// Started.
     Started,
-    /// The most recently updated, in every state: the Linear view.
+    /// The most recently updated, in every state: the Issues view.
     #[default]
     Window,
 }
 
-/// One Linear issue in full, as the Linear view's detail shows it.
+/// One Linear issue in full, as the Issues view's detail shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearIssueDetail {
+#[serde(rename = "LinearIssueDetail")]
+pub struct IssueDetail {
+    /// The issue's due date, when its tracker supplies one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<String>,
+    /// Labels currently attached to this issue; omitted by legacy accounts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<NamedChoice>,
     /// Its row.
     pub issue: TrackerIssue,
     /// Its state's id, for the editor.
@@ -153,7 +181,7 @@ pub struct LinearIssueDetail {
     /// signature.
     pub description: Option<String>,
     /// Its comments, oldest first.
-    pub comments: Vec<LinearComment>,
+    pub comments: Vec<IssueComment>,
     /// Linear said more comments follow the ones read: a later page failed
     /// or the limit of pages was reached.
     #[serde(default)]
@@ -166,7 +194,8 @@ pub struct LinearIssueDetail {
 
 /// A comment on a Linear issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearComment {
+#[serde(rename = "LinearComment")]
+pub struct IssueComment {
     /// Its id.
     pub id: String,
     /// Who wrote it.
@@ -177,50 +206,59 @@ pub struct LinearComment {
     pub created_at: String,
 }
 
-/// One account's tables, for the editor.
+/// One account's tables, for the editor: the containers that number its
+/// issues with their states, its people, projects and labels.
+///
+/// The wire keeps Linear's names (`LinearMetadata`, `teams`), so a daemon and
+/// an app of different versions still understand each other.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearMetadata {
+#[serde(rename = "LinearMetadata")]
+pub struct IssueMetadata {
     /// The account.
-    pub account: LinearAccountId,
+    pub account: IssueAccountId,
     /// Who it is signed in as.
     pub viewer: Person,
-    /// Its teams.
-    pub teams: Vec<LinearTeam>,
+    /// Its containers, each with its states.
+    #[serde(rename = "teams")]
+    pub containers: Vec<ContainerChoice>,
     /// Its users.
     pub users: Vec<Person>,
     /// Its projects, at most 250.
-    pub projects: Vec<LinearNamed>,
+    pub projects: Vec<NamedChoice>,
     /// Its labels, at most 250.
-    pub labels: Vec<LinearNamed>,
+    pub labels: Vec<NamedChoice>,
 }
 
-/// A team and its workflow states, in the team's order.
+/// A container and its workflow states, in the container's order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearTeam {
+#[serde(rename = "ContainerChoice")]
+pub struct ContainerChoice {
     /// Its id.
-    pub id: LinearTeamId,
-    /// Its key.
+    pub id: ContainerId,
+    /// Its numbering prefix.
     pub key: String,
     /// Its name.
     pub name: String,
     /// Its states, by position.
-    pub states: Vec<LinearState>,
+    pub states: Vec<StateChoice>,
 }
 
-/// A workflow state.
+/// A workflow state the editor offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearState {
+#[serde(rename = "LinearState")]
+pub struct StateChoice {
     /// Its id.
     pub id: String,
     /// Its name.
     pub name: String,
     /// What it means; `None` for a type Ensemblr doesn't know.
-    pub state: Option<IssueState>,
+    pub state: Option<DomainIssueState>,
 }
 
-/// A project or a label.
+/// A project or a label the editor offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearNamed {
+#[serde(rename = "NamedChoice")]
+pub struct NamedChoice {
     /// Its id.
     pub id: String,
     /// Its name.
@@ -385,6 +423,12 @@ pub struct SecretRow {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum TrackerSource {
+    /// A Kaneo account.
+    Kaneo {
+        /// The local account.
+        #[serde(default)]
+        account: KaneoAccountId,
+    },
     /// A Linear account's unstarted issues.
     Linear {
         /// The account.
@@ -446,9 +490,106 @@ pub enum SourceProblem {
     GlabRateLimited,
     /// `glab` failed otherwise.
     GlabFailed,
+    /// A Kaneo account's problem.
+    Kaneo {
+        /// Why the instance could not answer.
+        #[serde(default = "unreachable_problem")]
+        kaneo: TrackerProblem,
+    },
     /// A Linear account's problem.
     Linear {
         /// It.
-        linear: LinearProblem,
+        linear: TrackerProblem,
     },
+}
+
+/// Returns the capabilities supported by legacy Linear accounts.
+fn linear_capabilities() -> ensemblr_core::integrations::IssueCapabilities {
+    ensemblr_core::integrations::IssueCapabilities {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    }
+}
+
+/// Returns whether `capabilities` matches the legacy Linear account contract.
+fn all_capabilities(capabilities: &ensemblr_core::integrations::IssueCapabilities) -> bool {
+    *capabilities == linear_capabilities()
+}
+
+/// A Kaneo organization reachable through an account.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KaneoOrganization {
+    /// Its opaque id.
+    #[serde(default)]
+    pub id: String,
+    /// Its displayed name.
+    #[serde(default)]
+    pub name: String,
+    /// Its URL slug.
+    #[serde(default)]
+    pub slug: String,
+}
+
+/// One user of one Kaneo instance on this Machine.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KaneoAccountInfo {
+    /// Local identity.
+    #[serde(default)]
+    pub id: KaneoAccountId,
+    /// Web address.
+    #[serde(default)]
+    pub address: String,
+    /// REST API address.
+    #[serde(default)]
+    pub api_address: String,
+    /// Signed-in person.
+    #[serde(default)]
+    pub user: Person,
+    /// Reachable organizations.
+    #[serde(default)]
+    pub organizations: Vec<KaneoOrganization>,
+    /// Connection health.
+    #[serde(default)]
+    pub state: KaneoAccountState,
+    /// Session expiry in milliseconds since the epoch; absent for API keys.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Supported operations.
+    #[serde(default)]
+    pub capabilities: ensemblr_core::integrations::IssueCapabilities,
+}
+
+/// The health of a Kaneo account.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum KaneoAccountState {
+    /// The credential works.
+    Connected,
+    /// The credential was refused or expired.
+    ReconnectRequired,
+    /// The instance cannot be reached.
+    #[default]
+    Unreachable,
+    /// The instance lacks required operations.
+    SpecRefused {
+        /// Missing method/path pairs.
+        #[serde(default)]
+        missing: Vec<String>,
+        /// First supported release.
+        #[serde(default)]
+        floor: String,
+    },
+}
+
+/// Returns the fail-closed health for an omitted Kaneo source problem.
+pub(super) fn unreachable_problem() -> TrackerProblem {
+    TrackerProblem::Unreachable
 }

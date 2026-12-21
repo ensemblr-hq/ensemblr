@@ -150,7 +150,7 @@ impl BoardView {
             &backlog.board,
             backlog.board_project,
             &self.filter_text,
-            &app.linear().me(),
+            &app.issues().me(),
         );
         let selection_hidden = backlog.selected.as_ref().is_some_and(|key| {
             !issues.iter().any(|index| {

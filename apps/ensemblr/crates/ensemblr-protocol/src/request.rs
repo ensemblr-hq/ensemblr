@@ -605,6 +605,15 @@ pub struct NewWorkspace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceRequest {
+    /// Cuts a branch from a Kaneo issue.
+    KaneoIssue {
+        /// Its local account.
+        #[serde(default)]
+        account: ensemblr_core::integrations::KaneoAccountId,
+        /// Its issue id.
+        #[serde(default)]
+        issue: ensemblr_core::integrations::KaneoIssueId,
+    },
     /// Cut a new branch from `branch_from` or the default branch.
     DefaultBranch,
     /// Adopt this branch, or with `duplicate` cut a new one from its tip

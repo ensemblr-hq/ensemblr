@@ -27,7 +27,7 @@ pub(crate) const BOARD: Msg = msg("sidebar-board");
 /// History.
 pub(crate) const HISTORY: Msg = msg("sidebar-history");
 /// The Issues view, while a Linear account is connected.
-pub(crate) const LINEAR: Msg = msg("sidebar-linear");
+pub(crate) const ISSUES: Msg = msg("sidebar-issues");
 /// Needs you.
 pub(crate) const NEEDS_YOU: Msg = msg("sidebar-needs-you");
 /// The pinned group's header.

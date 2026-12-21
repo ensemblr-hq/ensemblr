@@ -51,6 +51,7 @@ impl std::fmt::Debug for IntegrationsPane {
 }
 
 impl Render for IntegrationsPane {
+    /// Renders the pane using `window` and `cx`; returns its element.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![super::dictation::group(
             &self.form,
@@ -65,6 +66,7 @@ impl Render for IntegrationsPane {
         sections.push(crate::ui::integrations::linear::settings::section(
             &self.app, None, cx,
         ));
+        sections.push(crate::ui::integrations::kaneo::section(&self.app, cx));
         stack(sections)
     }
 }

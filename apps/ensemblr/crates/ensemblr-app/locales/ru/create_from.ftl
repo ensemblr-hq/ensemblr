@@ -32,9 +32,9 @@ create_from-nothing-branches = Нет веток, подходящих под з
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Веток нет.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
+create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы. Уже начатые задачи можно открыть в разделе «Задачи».
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в представлении Linear.
+create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в разделе «Задачи».
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Нет задач, подходящих под фильтры.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.

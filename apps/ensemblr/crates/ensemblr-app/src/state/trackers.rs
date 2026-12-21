@@ -230,8 +230,8 @@ pub(crate) fn open(issue: &TrackerIssue, cx: &App) {
     cx.open_url(&issue.url);
 }
 
-/// What creating a Workspace from `issue` asks the daemon for; `None` for
-/// a Linear issue that came through no account here.
+/// Returns the immediate source for `issue`, or none without a local account.
+/// Kaneo creation resolves its scoped URL asynchronously before constructing the source.
 pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
     match &issue.key {
         TrackerKey::Github { repo, number } | TrackerKey::Gitlab { repo, iid: number } => {
@@ -240,8 +240,9 @@ pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
                 number: *number,
             })
         }
+        TrackerKey::Kaneo { .. } => None,
         TrackerKey::Linear { issue: id, .. } => Some(SourceRequest::LinearIssue {
-            account: issue.account?,
+            account: issue.account?.linear()?,
             issue: id.clone(),
         }),
     }
@@ -270,6 +271,10 @@ pub(crate) fn create(
 /// the new Workspace or why it wasn't made, which the caller says: Create
 /// from… on its chosen row. A seed that can't be read is said in a toast
 /// of `window`; the Workspace stays.
+///
+/// # Errors
+/// Returns connection, scoped-link resolution or Workspace creation failures.
+/// The Project's own Environment makes the Workspace and supplies its feed.
 pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
@@ -277,8 +282,6 @@ pub(crate) fn create_issue(
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) -> Task<Result<WorkspaceId, ClientError>> {
-    // The Project's clone may be on another Environment: it makes the
-    // Workspace, and its own feed brings it.
     let (client, io, env) = {
         let state = app.read(cx);
         let env = state.project_key(project).env;
@@ -287,23 +290,34 @@ pub(crate) fn create_issue(
     let (Some(client), Some(io)) = (client, io) else {
         return Task::ready(Err(ClientError::Disconnected));
     };
-    let Some(source) = source_of(issue) else {
-        return Task::ready(Err(ClientError::Unexpected));
-    };
+    let issue = issue.clone();
     let key = issue.key.clone();
     app.update(cx, |app, cx| {
         app.trackers.backlog.pending = Some(key.clone());
         cx.notify();
     });
-    let new = NewWorkspace {
-        id: picked,
-        project,
-        source,
-        base: None,
-        name: None,
-        prompt: None,
-    };
     let asked = io.run(async move {
+        let source = if matches!(issue.key, TrackerKey::Kaneo { .. }) {
+            let Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(account)) =
+                issue.account
+            else {
+                return Err(ClientError::Unexpected);
+            };
+            SourceRequest::KaneoIssue {
+                account,
+                issue: client.resolve_kaneo_link(account, issue.url).await?,
+            }
+        } else {
+            source_of(&issue).ok_or(ClientError::Unexpected)?
+        };
+        let new = NewWorkspace {
+            id: picked,
+            project,
+            source,
+            base: None,
+            name: None,
+            prompt: None,
+        };
         let created = client.create_workspace(new).await?;
         let seed = client.issue_seed(created.summary.id).await;
         Ok::<_, ClientError>((created, seed))
@@ -325,7 +339,6 @@ pub(crate) fn create_issue(
                 if let Ok(seed) = &seed {
                     seed_draft(app, workspace, seed);
                 }
-                // Before the feed brings it, its Project unfolds here too.
                 cx.emit(crate::state::app::Ask::Reveal(project));
                 app.select(workspace, cx);
             });
@@ -440,6 +453,7 @@ mod tests {
         });
     }
 
+    /// Checks that a GitHub row retains its repository; takes no inputs and returns nothing.
     #[test]
     fn a_github_issue_source_keeps_its_repository() {
         let issue = TrackerIssue {
@@ -450,13 +464,13 @@ mod tests {
             identifier: "#7".to_owned(),
             title: "Fix upstream".to_owned(),
             url: "https://github.com/octocat/upstream/issues/7".to_owned(),
-            team: None,
+            container: None,
             project_name: None,
             priority: 0,
             state: IssueState::Open,
             state_name: String::new(),
             assignee: None,
-            organization_name: None,
+            owner: None,
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-27T00:00:00Z".to_owned(),

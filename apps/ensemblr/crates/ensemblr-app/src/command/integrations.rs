@@ -1,4 +1,4 @@
-//! Phase 14's commands (Builder C's after step 0): the Linear view,
+//! Phase 14's commands (Builder C's after step 0): the Issues view,
 //! connecting Linear, adding a Machine Identity, a repository's Secrets,
 //! refreshing the Backlog, the linked issue, and the commands on the
 //! Board's selected Tracker issue. Phase 7's table gets them through one
@@ -15,9 +15,9 @@ use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPla
 actions!(
     ensemblr,
     [
-        /// Shows the Linear view.
+        /// Shows the Issues view.
         ShowLinear,
-        /// Puts the keyboard in the Linear view's search box.
+        /// Puts the keyboard in the Issues view's search box.
         FindIssues,
         /// Connects a Linear account.
         ConnectLinear,
@@ -41,8 +41,8 @@ actions!(
     ]
 );
 
-/// The Linear view's key context, where Find is bound.
-pub(crate) const LINEAR_CONTEXT: &str = "Linear";
+/// The Issues view's key context, where Find is bound.
+pub(crate) const ISSUES_CONTEXT: &str = "Issues";
 
 /// Every phase 14 command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -103,18 +103,16 @@ const fn command(id: IntegrationsCommand, places: &'static [(MenuPlace, u8)]) ->
 /// app menu's group 2 beside the Account's, the issues' in File's group 1,
 /// and the Workspace's own in its menu's group 2.
 pub(crate) const COMMANDS: &[Command] = &[
-    // ⌘⇧L (Ctrl+Shift+L): L for Linear; no other table uses it.
     Command {
         id: CommandId::Integrations(IntegrationsCommand::ShowLinear),
         places: &[(MenuPlace::View, 12)],
         keys: Keys::Global("secondary-shift-l"),
         scope: Scope::Window,
     },
-    // ⌘F (Ctrl+F) in the Linear view: a binding, in no menu; its box handles it.
     Command {
         id: CommandId::Integrations(IntegrationsCommand::FindIssues),
         places: &[],
-        keys: Keys::Context(LINEAR_CONTEXT, "secondary-f"),
+        keys: Keys::Context(ISSUES_CONTEXT, "secondary-f"),
         scope: Scope::Window,
     },
     command(IntegrationsCommand::RefreshIssues, &[(MenuPlace::View, 12)]),

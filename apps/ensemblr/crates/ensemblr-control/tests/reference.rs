@@ -263,3 +263,23 @@ fn every_tool_and_argument_is_on_the_page() {
         ]
     );
 }
+
+/// Verifies every Kaneo tool description and schema excludes the unsupported projectId argument.
+#[test]
+fn kaneo_tools_never_advertise_project_id() {
+    for def in TOOLS
+        .iter()
+        .filter(|def| def.op.name().starts_with("kaneo"))
+    {
+        assert!(
+            !description(def.op, Spelling::Bare).contains("projectId"),
+            "{} advertises projectId",
+            def.op.name()
+        );
+        assert!(
+            schema(def.op)["properties"].get("projectId").is_none(),
+            "{} accepts projectId",
+            def.op.name()
+        );
+    }
+}

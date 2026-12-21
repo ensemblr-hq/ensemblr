@@ -356,6 +356,7 @@ fn source_facets(freshness: &[SourceFreshness], chosen: SourceFacet) -> Vec<Sour
     let mut facets = vec![SourceFacet::All];
     for facet in [
         SourceFacet::Linear,
+        SourceFacet::Kaneo,
         SourceFacet::Github,
         SourceFacet::Gitlab,
     ] {
@@ -363,6 +364,7 @@ fn source_facets(freshness: &[SourceFreshness], chosen: SourceFacet) -> Vec<Sour
             matches!(
                 (&fresh.source, facet),
                 (TrackerSource::Linear { .. }, SourceFacet::Linear)
+                    | (TrackerSource::Kaneo { .. }, SourceFacet::Kaneo)
                     | (TrackerSource::Github { .. }, SourceFacet::Github)
                     | (TrackerSource::Gitlab { .. }, SourceFacet::Gitlab)
             )
@@ -559,6 +561,7 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
                     .unwrap_or_default()
             })
         }
+        TrackerSource::Kaneo { account } => account.to_string(),
         TrackerSource::Linear { account } => account.to_string(),
     })
 }
@@ -654,6 +657,30 @@ mod tests {
         assert_eq!(
             source_facets(&[], SourceFacet::Gitlab),
             vec![SourceFacet::All, SourceFacet::Gitlab]
+        );
+    }
+}
+
+#[cfg(test)]
+mod kaneo_tests {
+    /// A connected Kaneo source offers its own Board facet.
+    #[gpui::test]
+    fn kaneo_source_offers_its_facet(_cx: &mut gpui::TestAppContext) {
+        use super::*;
+        let source = SourceFreshness {
+            source: TrackerSource::Kaneo {
+                account: ensemblr_core::integrations::KaneoAccountId::from_uuid(
+                    uuid::Uuid::from_u128(30),
+                ),
+            },
+            fetched_at: None,
+            refreshing: false,
+            failure: None,
+            failure_since: None,
+        };
+        assert_eq!(
+            source_facets(&[source], SourceFacet::All),
+            vec![SourceFacet::All, SourceFacet::Kaneo]
         );
     }
 }

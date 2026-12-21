@@ -29,19 +29,20 @@ use std::path::PathBuf;
 
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, LinearAccountId, LinearIssueId, LinearTeamId, SecretScope, SignInId,
-    TrackerIssue, TrackerKey,
+    InfisicalAccountId, KaneoAccountId, LinearAccountId, LinearIssueId, SecretScope, SignInId,
+    TrackerAccountRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use info::{
-    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
-    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject, IntegrationsInfo,
-    IssuePatch, KeyringProblem, KeyringState, LinearAccountInfo, LinearAccountState, LinearComment,
-    LinearFilter, LinearIssueDetail, LinearMetadata, LinearNamed, LinearProblem, LinearScope,
-    LinearState, LinearTeam, LinkOrigin, SecretRow, SourceFreshness, SourceProblem, TrackerSource,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
+    InfisicalProject, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata, IssuePatch,
+    IssueScope, KaneoAccountInfo, KaneoAccountState, KaneoOrganization, KeyringProblem,
+    KeyringState, LinearAccountInfo, LinkOrigin, NamedChoice, SecretRow, SourceFreshness,
+    SourceProblem, StateChoice, TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
 };
 
 /// A phase 14 request. The comment on each names its answer and its
@@ -49,6 +50,87 @@ pub use info::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
 pub enum IntegrationsRequest {
+    /// Resolves an organization-scoped Kaneo link to its opaque id → `KaneoIssueResolved`.
+    ResolveKaneoLink {
+        /// The local account to use.
+        account: KaneoAccountId,
+        /// The full issue link, retaining its organization and project identity.
+        link: String,
+    },
+    /// Connects an API key to a Kaneo instance.
+    KaneoConnect {
+        /// Web address.
+        #[serde(default)]
+        address: String,
+        /// Optional separate API address.
+        #[serde(default)]
+        api_address: Option<String>,
+        /// API key, sent only once.
+        #[serde(default)]
+        key: SecretValue,
+        /// API key by default; session when copying a browser sign-in.
+        #[serde(default)]
+        kind: KaneoCredentialKind,
+        /// Copied browser session expiry, milliseconds since the epoch.
+        #[serde(default)]
+        expires_at: Option<i64>,
+    },
+    /// Starts a Kaneo browser sign-in, optionally relayed.
+    KaneoSignIn {
+        /// Web address.
+        #[serde(default)]
+        address: String,
+        /// Optional API address.
+        #[serde(default)]
+        api_address: Option<String>,
+        /// Callback held by another Environment.
+        #[serde(default)]
+        relay: Option<KaneoRelay>,
+    },
+    /// Waits for the browser sign-in.
+    AwaitKaneoSignIn {
+        /// Sign-in attempt.
+        #[serde(default)]
+        attempt: SignInId,
+    },
+    /// Cancels the browser sign-in.
+    CancelKaneoSignIn {
+        /// Sign-in attempt.
+        #[serde(default)]
+        attempt: SignInId,
+    },
+    /// Binds an ephemeral loopback callback.
+    BindKaneoCallback,
+    /// Waits for the callback code.
+    AwaitKaneoCallback {
+        /// Callback handle.
+        #[serde(default)]
+        callback: CallbackId,
+    },
+    /// Cancels a bound callback.
+    CancelKaneoCallback {
+        /// Callback handle.
+        #[serde(default)]
+        callback: CallbackId,
+    },
+    /// Finishes a relayed browser sign-in.
+    FinishKaneoSignIn {
+        /// Sign-in attempt.
+        #[serde(default)]
+        attempt: SignInId,
+        /// Authorization code.
+        #[serde(default)]
+        code: SecretValue,
+        /// Callback state.
+        #[serde(default)]
+        state: String,
+    },
+    /// Forgets a Kaneo account and its local credential.
+    KaneoSignOut {
+        /// Account to forget.
+        #[serde(default)]
+        account: KaneoAccountId,
+    },
     /// The keyring, the Linear accounts and the Machine Identities →
     /// `Integrations(Info)` (B).
     Overview,
@@ -64,7 +146,7 @@ pub enum IntegrationsRequest {
         identifier: String,
         /// A checkout or worktree that identifies the preferred Project.
         work_dir: Option<PathBuf>,
-        /// The account selected in the Linear view, when the request came from there.
+        /// The account selected in the Issues view, when the request came from there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<LinearAccountId>,
     },
@@ -163,11 +245,15 @@ pub enum IntegrationsRequest {
         /// The account.
         account: LinearAccountId,
     },
-    /// The Linear view's list, from the cache → `Integrations(LinearIssues)`
+    /// The Issues view's list, from the cache → `Integrations(Issues)`
     /// (B).
-    LinearIssues {
+    #[serde(rename = "linear_issues")]
+    Issues {
+        /// The account selector; absent selects every account.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// Which.
-        filter: LinearFilter,
+        filter: TrackerFilter,
         /// Syncs from Linear though the cache is fresh, as the view's
         /// Refresh does.
         #[serde(default)]
@@ -176,46 +262,58 @@ pub enum IntegrationsRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
     },
-    /// Read the cached list without refreshing or posting notices → `Integrations(LinearIssues)` (B).
-    LinearIssuesCached {
+    /// Read the cached list without refreshing or posting notices → `Integrations(Issues)` (B).
+    #[serde(rename = "linear_issues_cached")]
+    IssuesCached {
+        /// The account selector; absent selects every account.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// Which cached rows to return.
-        filter: LinearFilter,
+        filter: TrackerFilter,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
-    /// `Integrations(LinearIssues)` (B).
-    LinearSearch {
+    /// `Integrations(Issues)` (B).
+    #[serde(rename = "linear_search")]
+    SearchIssues {
         /// What to look for.
         term: String,
         /// One account's, or every account's.
-        account: Option<LinearAccountId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// One team's.
-        team: Option<LinearTeamId>,
+        team: Option<ensemblr_core::integrations::ContainerId>,
         /// Started issues too, as the picker's search does.
         started: bool,
     },
     /// One issue with its description and comments →
     /// `Integrations(LinearIssue)`; ambiguous across accounts is refused
     /// (B).
-    LinearIssue {
+    #[serde(rename = "linear_issue")]
+    Issue {
         /// The account, when known.
-        account: Option<LinearAccountId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// Its id, or its identifier `ENG-1`.
         issue: String,
     },
     /// An account's teams with their states, users, projects and labels →
-    /// `Integrations(LinearMetadata)` (B).
-    LinearMetadata {
+    /// `Integrations(IssueMetadata)` (B).
+    #[serde(rename = "linear_metadata")]
+    IssueMetadata {
         /// The account.
-        account: LinearAccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// Read from Linear even if the cached tables are fresh.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         force: bool,
     },
     /// The user's edit of an issue; any state, completed or canceled
     /// included → `Integrations(LinearIssue)` (B).
-    LinearUpdateIssue {
+    #[serde(rename = "linear_update_issue")]
+    UpdateIssue {
         /// The account.
-        account: LinearAccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// The issue.
         issue: LinearIssueId,
         /// What changes.
@@ -224,9 +322,11 @@ pub enum IntegrationsRequest {
     /// An image of an issue's, fetched by the daemon with the account's
     /// token → `Integrations(AssetFile)`; a host other than Linear's
     /// uploads is refused (B).
-    LinearAsset {
+    #[serde(rename = "linear_asset")]
+    IssueAsset {
         /// The account.
-        account: LinearAccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TrackerAccountRef>,
         /// The image's address as the description has it.
         url: String,
     },
@@ -354,6 +454,12 @@ pub struct LinearRelay {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "sign_in", rename_all = "snake_case")]
 pub enum SignInRef {
+    /// A Kaneo credential that does not rotate.
+    Kaneo {
+        /// The local account.
+        #[serde(default)]
+        account: KaneoAccountId,
+    },
     /// A Machine Identity.
     Infisical {
         /// The account.
@@ -373,6 +479,24 @@ pub enum SignInRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "snake_case")]
 pub enum SignInExport {
+    /// A Kaneo credential copied to another Environment.
+    Kaneo {
+        /// Web address.
+        #[serde(default)]
+        address: String,
+        /// API address.
+        #[serde(default)]
+        api_address: String,
+        /// Credential, sent only once.
+        #[serde(default)]
+        credential: SecretValue,
+        /// API key or browser session.
+        #[serde(default)]
+        kind: KaneoCredentialKind,
+        /// Browser session expiry, milliseconds since the epoch.
+        #[serde(default)]
+        expires_at: Option<i64>,
+    },
     /// What `InfisicalAddAccount` takes on the other Environment.
     Infisical {
         /// What the user calls it.
@@ -445,6 +569,35 @@ pub enum LinearScriptKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
 pub enum IntegrationsResponse {
+    /// An opaque issue id resolved within the requested account and organization.
+    KaneoIssueResolved {
+        /// The resolved issue.
+        issue: ensemblr_core::integrations::KaneoIssueId,
+    },
+    /// A new or reconnected Kaneo account.
+    KaneoSignedIn {
+        /// The account.
+        #[serde(default)]
+        account: KaneoAccountInfo,
+    },
+    /// Bound callback held on this Environment.
+    KaneoCallbackBound {
+        /// Callback handle.
+        #[serde(default)]
+        callback: CallbackId,
+        /// Loopback address.
+        #[serde(default)]
+        redirect_uri: String,
+        /// Expected callback state.
+        #[serde(default)]
+        state: String,
+    },
+    /// Code caught for the relayed sign-in.
+    KaneoCallbackCaught {
+        /// Authorization code.
+        #[serde(default)]
+        code: SecretValue,
+    },
     /// The keyring and the accounts.
     Info {
         /// All of it.
@@ -484,21 +637,24 @@ pub enum IntegrationsResponse {
         account: LinearAccountInfo,
     },
     /// Linear issues, merged across accounts.
-    LinearIssues {
+    #[serde(rename = "linear_issues")]
+    Issues {
         /// The issues.
         issues: Vec<TrackerIssue>,
         /// The accounts left out, and why.
         narrowed: Vec<AccountFailure>,
     },
     /// One Linear issue.
-    LinearIssue {
+    #[serde(rename = "linear_issue")]
+    Issue {
         /// It, in full.
-        detail: Box<LinearIssueDetail>,
+        detail: Box<IssueDetail>,
     },
     /// An account's tables.
-    LinearMetadata {
+    #[serde(rename = "linear_metadata")]
+    IssueMetadata {
         /// The tables.
-        metadata: LinearMetadata,
+        metadata: IssueMetadata,
     },
     /// The own Environment's callback is bound: the app puts `redirect_uri`
     /// and `state` in the relayed sign-in's request.
@@ -592,4 +748,18 @@ pub enum IntegrationsUpdate {
         /// list replaces the follower's, so a source that went is gone.
         freshness: Option<Vec<SourceFreshness>>,
     },
+}
+
+/// A relay callback for Kaneo's dynamic OAuth registration.
+pub type KaneoRelay = LinearRelay;
+
+/// The kind of a copied Kaneo credential.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KaneoCredentialKind {
+    /// A user-created API key.
+    #[default]
+    ApiKey,
+    /// A non-refreshable browser session.
+    Session,
 }

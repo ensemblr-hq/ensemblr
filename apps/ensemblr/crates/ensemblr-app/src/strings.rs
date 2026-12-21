@@ -91,6 +91,7 @@ ensemblr_lang::catalogue!(
         "folders",
         "integrations",
         "integrations-linear",
+        "integrations-kaneo",
         "integrations-secrets",
         "integrations-trackers",
         "moving",

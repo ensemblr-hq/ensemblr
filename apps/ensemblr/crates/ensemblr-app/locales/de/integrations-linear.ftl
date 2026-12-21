@@ -51,11 +51,11 @@ integrations-linear-issues = Issues
 # Reset filters.
 integrations-linear-reset-filters = Filter zurücksetzen
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Issues neu von Linear laden
+integrations-linear-refresh = Issues neu laden
 # The search box's placeholder: what it searches.
 integrations-linear-search = Titel oder Nummer suchen
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Durchsucht Linear…
+integrations-linear-searching = Durchsucht Issues…
 # The empty search's way out.
 integrations-linear-clear-search = Suche löschen
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = Issue bearbeiten
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = In Linear öffnen
 # Loading.
-integrations-linear-loading = Lädt Linear-Issues…
+integrations-linear-loading = Lädt Issues…
 # Empty.
-integrations-linear-empty = Keine Linear-Issues passen zu diesen Filtern.
+integrations-linear-empty = Keine Issues passen zu diesen Filtern.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = Zur Issue-Liste
 # Pick.
@@ -100,7 +100,6 @@ integrations-linear-not-connected = Kein Linear-Konto verbunden.
 # All organizations.
 integrations-linear-all-organizations = Alle Organisationen
 # Organization.
-integrations-linear-organization = Organisation
 # All teams.
 integrations-linear-all-teams = Alle Teams
 # Team.
@@ -217,7 +216,7 @@ integrations-linear-script-done = Skript installiert. Aktiviere „Custom script
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = Keine verbundene Linear-Organisation hat { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = Mehr als eine verbundene Linear-Organisation hat { $identifier }. Wählen Sie in der Linear-Ansicht die Organisation des Issues und danach „{ integrations-linear-new-workspace }“.
+integrations-linear-script-refused-ambiguous = Mehr als eine verbundene Linear-Organisation hat { $identifier }. Wählen Sie in der Issues-Ansicht die Organisation des Issues und danach „{ integrations-linear-new-workspace }“.
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = Zu { $identifier } passt kein Projekt. Wählen Sie in Linear einen Ordner in einem passenden Projekt oder tragen Sie das Team des Issues unter [linear] teams in der Einstellungsdatei des Projekts ein.
 # A toast: several Projects fit the issue, named.
@@ -231,12 +230,12 @@ integrations-linear-script-refused-other-command = Linears Custom script startet
 
 integrations-linear-open-integrations = Integrationen öffnen
 integrations-linear-new-workspace = Neuer Workspace
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = Workspace öffnen
 integrations-linear-apply-immediately = Änderungen werden sofort übernommen
-integrations-linear-open-in-view = In der Linear-Ansicht öffnen
+integrations-linear-open-in-view = In der Issues-Ansicht öffnen
 integrations-linear-open-in-browser = Im Browser öffnen
 integrations-linear-another-organization = Weitere Organisation
 integrations-linear-waiting-for-organization = Wähle { $organization } im Browser aus, um die Verbindung wiederherzustellen.
-integrations-linear-view-refused-project = Wählen Sie einen Workspace in einem Projekt, das { $identifier } annimmt, und versuchen Sie es hier erneut. In der Einstellungsdatei des Projekts können Sie unter [linear] teams die Zuordnung festlegen.
-integrations-linear-view-refused-several-projects = { $identifier } passt zu mehreren Projekten: { $projects }. Wählen Sie einen Workspace in einem davon und versuchen Sie es hier erneut.
+integrations-issues-view-refused-project = Wählen Sie einen Workspace in einem Projekt, das { $identifier } annimmt, und versuchen Sie es hier erneut. In der Einstellungsdatei des Projekts können Sie unter [linear] teams die Zuordnung festlegen.
+integrations-issues-view-refused-several-projects = { $identifier } passt zu mehreren Projekten: { $projects }. Wählen Sie einen Workspace in einem davon und versuchen Sie es hier erneut.

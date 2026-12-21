@@ -171,11 +171,12 @@ fn the_title_band_stays_over_the_wizard(cx: &mut TestAppContext) {
 }
 
 #[test]
+/// Verifies only the gated steps show the progress dots; takes no inputs and returns nothing.
 fn only_the_gated_steps_show_the_progress_dots() {
     use super::shows_progress;
     assert!(!shows_progress(Step::Welcome));
     assert!(shows_progress(Step::Harness));
-    assert!(shows_progress(Step::Linear));
+    assert!(shows_progress(Step::Trackers));
     assert!(!shows_progress(Step::Ready));
     assert_eq!(
         crate::strings::onboarding::ready_tally(1, 3),

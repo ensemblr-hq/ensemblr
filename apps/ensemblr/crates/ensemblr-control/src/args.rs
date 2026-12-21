@@ -132,8 +132,13 @@ macro_rules! ops {
         /// `op`'s `inputSchema`.
         #[must_use]
         pub fn schema(op: Op) -> Value {
-            match op {
+            let schema = match op {
                 $(Op::$op => schema_of::<$module::$op>(),)*
+            };
+            if matches!(op, Op::KaneoListIssues | Op::KaneoGetIssue | Op::KaneoGetMetadata | Op::KaneoCreateComment | Op::KaneoCreateIssue | Op::KaneoUpdateIssue) {
+                workspace::kaneo_schema(schema)
+            } else {
+                schema
             }
         }
 
@@ -199,6 +204,12 @@ ops! {
     LinearCreateComment: workspace => Workspace,
     LinearCreateIssue: workspace => Workspace,
     LinearUpdateIssue: workspace => Workspace,
+    KaneoListIssues: workspace => Workspace,
+    KaneoGetIssue: workspace => Workspace,
+    KaneoGetMetadata: workspace => Workspace,
+    KaneoCreateComment: workspace => Workspace,
+    KaneoCreateIssue: workspace => Workspace,
+    KaneoUpdateIssue: workspace => Workspace,
     RecallMemory: workspace => Workspace,
     GetAppSettings: workspace => Workspace,
     UpdateAppSettings: workspace => Workspace,

@@ -14,9 +14,9 @@ sidebar-filter-placeholder = Фильтр проектов и пространс
 sidebar-board = Доска
 # History.
 sidebar-history = История
-# The Issues view, while a Linear account is connected.
+# The Issues view, while a tracker account is connected.
 # Same as English.
-sidebar-linear = Linear
+sidebar-issues = Задачи
 # Needs you.
 sidebar-needs-you = Ждут вас
 # The pinned group's header.

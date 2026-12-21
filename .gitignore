@@ -9,6 +9,10 @@
 # OS
 .DS_Store
 
+# ENV
+.env*
+!.env.example
+
 # Ensemblr compute-queue logs
 /.context/
 

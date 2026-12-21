@@ -54,6 +54,7 @@ fn source_key(shared: &Shared, project: ProjectId) -> String {
 /// `tracker_dismissals`' `(source, key)` for `key`.
 pub(super) fn dismissal(key: &TrackerKey) -> (String, String) {
     match key {
+        TrackerKey::Kaneo { organization, key } => (format!("kaneo:{organization}"), key.clone()),
         TrackerKey::Linear {
             organization,
             issue,

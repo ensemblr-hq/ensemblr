@@ -51,11 +51,11 @@ integrations-linear-issues = Issues
 # Reset filters.
 integrations-linear-reset-filters = Reset filters
 # Refresh's tooltip: what it reloads.
-integrations-linear-refresh = Reload issues from Linear
+integrations-linear-refresh = Reload issues
 # The search box's placeholder: what it searches.
 integrations-linear-search = Search title or number
 # While Linear's search answers and the loaded issues hold no match.
-integrations-linear-searching = Searching Linear…
+integrations-linear-searching = Searching issues…
 # The empty search's way out.
 integrations-linear-clear-search = Clear search
 # The list's words when `query` matches no issue.
@@ -77,9 +77,9 @@ integrations-linear-edit-issue = Edit issue
 # The open issue's way to its page on Linear, beside Edit.
 integrations-linear-open-in-linear = Open in Linear
 # Loading.
-integrations-linear-loading = Loading Linear issues…
+integrations-linear-loading = Loading issues…
 # Empty.
-integrations-linear-empty = No Linear issues match these filters.
+integrations-linear-empty = No issues match these filters.
 # Above the open issue when it replaces the list in a narrow window.
 integrations-linear-back = Back to issues
 # Pick.
@@ -99,7 +99,6 @@ integrations-linear-not-connected = No Linear account is connected.
 # All organizations.
 integrations-linear-all-organizations = All organizations
 # Organization.
-integrations-linear-organization = Organization
 # All teams.
 integrations-linear-all-teams = All teams
 # Team.
@@ -213,7 +212,7 @@ integrations-linear-script-done = Script installed. Enable Custom script in Line
 # A toast: no connected organization has the issue Linear passed.
 integrations-linear-script-refused-not-found = No connected Linear organization has { $identifier }.
 # A toast: the issue is in more than one connected organization.
-integrations-linear-script-refused-ambiguous = More than one connected Linear organization has { $identifier }. Choose the issue’s organization in the Linear view, then choose { integrations-linear-new-workspace }.
+integrations-linear-script-refused-ambiguous = More than one connected Linear organization has { $identifier }. Choose the issue’s organization in the Issues view, then choose { integrations-linear-new-workspace }.
 # A toast: no Project fits the issue.
 integrations-linear-script-refused-no-project = No Project fits { $identifier }. In Linear, choose a folder in a Project that takes the issue, or add its team to [linear] teams in the Project’s settings file.
 # A toast: several Projects fit the issue, named.
@@ -227,12 +226,12 @@ integrations-linear-script-refused-other-command = Linear's Custom script runs {
 
 integrations-linear-open-integrations = Open integrations
 integrations-linear-new-workspace = New Workspace
-# The Linear view's button when a live Workspace already holds the issue.
+# The Issues view's button when a live Workspace already holds the issue.
 integrations-linear-open-workspace = Open Workspace
 integrations-linear-apply-immediately = Changes apply immediately
-integrations-linear-open-in-view = Open in Linear view
+integrations-linear-open-in-view = Open in Issues view
 integrations-linear-open-in-browser = Open in browser
 integrations-linear-another-organization = Another organization
 integrations-linear-waiting-for-organization = Choose { $organization } in your browser to reconnect.
-integrations-linear-view-refused-project = Select a Workspace in a Project that takes { $identifier }, then try again here. You can route issues with [linear] teams in the Project’s settings file.
-integrations-linear-view-refused-several-projects = { $identifier } fits several Projects: { $projects }. Select a Workspace in one of them, then try again here.
+integrations-issues-view-refused-project = Select a Workspace in a Project that takes { $identifier }, then try again here. You can route issues with [linear] teams in the Project’s settings file.
+integrations-issues-view-refused-several-projects = { $identifier } fits several Projects: { $projects }. Select a Workspace in one of them, then try again here.

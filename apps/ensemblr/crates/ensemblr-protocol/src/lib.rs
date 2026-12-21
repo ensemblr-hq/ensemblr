@@ -117,14 +117,15 @@ pub use info::{
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 pub use integrations::{
-    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
-    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
-    IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
-    IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
-    LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearScriptKind,
-    LinearScriptState, LinearState, LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport,
-    SignInRef, SourceFreshness, SourceProblem, TrackerSource,
+    AccountFailure, AccountMatch, Assignee, ContainerChoice, InfisicalAccountInfo,
+    InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
+    InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
+    IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,
+    IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
+    KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
+    LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
+    SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, StateChoice,
+    TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};

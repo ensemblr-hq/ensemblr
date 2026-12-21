@@ -107,7 +107,7 @@ impl IssuePicker {
             project,
             &self.text,
             &self.assignee,
-            &self.app.read(cx).linear().me(),
+            &self.app.read(cx).issues().me(),
         )
         .into_iter()
         .filter_map(|index| backlog.issues().get(index).cloned())
@@ -433,7 +433,11 @@ fn issue_row(
 fn detail_line(issue: &TrackerIssue, multiple: bool) -> String {
     [
         issue.assignee.as_ref().map(|person| person.name.as_str()),
-        issue.organization_name.as_deref().filter(|_| multiple),
+        issue
+            .owner
+            .as_ref()
+            .map(|owner| owner.name.as_str())
+            .filter(|_| multiple),
         issue.project_name.as_deref(),
     ]
     .into_iter()
@@ -482,7 +486,7 @@ mod tests {
             let issues = crate::ui::create_from::testing::long_backlog()
                 .into_iter()
                 .map(|issue| TrackerIssue {
-                    account: Some(account),
+                    account: Some(account.into()),
                     ..issue
                 })
                 .collect();

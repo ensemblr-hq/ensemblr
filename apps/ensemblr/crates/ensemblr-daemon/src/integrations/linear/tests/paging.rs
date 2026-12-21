@@ -69,16 +69,18 @@ async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
     assert_eq!(cut["truncated"], true, "{cut}");
 }
 
-/// The detail of `ENG-1` as the Linear view reads it: whether more comments
+/// The detail of `ENG-1` as the Issues view reads it: whether more comments
 /// follow the ones read.
 async fn comments_incomplete(
     shared: &std::sync::Arc<crate::shared::Shared>,
     account: ensemblr_core::integrations::LinearAccountId,
 ) -> bool {
-    let Response::Integrations(IntegrationsResponse::LinearIssue { detail }) = handle(
+    let Response::Integrations(IntegrationsResponse::Issue { detail }) = handle(
         shared,
-        R::LinearIssue {
-            account: Some(account),
+        R::Issue {
+            account: Some(ensemblr_core::integrations::TrackerAccountRef::Linear(
+                account,
+            )),
             issue: "a-1".to_owned(),
         },
     )

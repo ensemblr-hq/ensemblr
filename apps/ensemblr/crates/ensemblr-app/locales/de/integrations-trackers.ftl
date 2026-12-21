@@ -80,7 +80,7 @@ integrations-trackers-priority-low = Niedrig
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = Keine Priorität
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = Noch keine Issues. Verbinden Sie Linear in den Einstellungen oder fügen Sie ein GitHub- oder GitLab-Repository hinzu.
+integrations-trackers-no-trackers = Noch keine Issues. Verbinden Sie in den Einstellungen ein Linear- oder Kaneo-Konto oder fügen Sie ein GitHub- oder GitLab-Repository hinzu.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
 # Same as English.
 integrations-trackers-origin = { $tracker } · { $place }
@@ -113,9 +113,9 @@ integrations-trackers-picker-create = Workspace erstellen
 # Its cancel button.
 integrations-trackers-picker-cancel = Abbrechen
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Für dieses Repository warten keine Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Linear-Ansicht.
+integrations-trackers-picker-empty = Für dieses Repository warten keine Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Issues-Ansicht.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Für dieses Repository warten keine passenden Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Linear-Ansicht.
+integrations-trackers-picker-no-match = Für dieses Repository warten keine passenden Issues auf Bearbeitung. Bereits begonnene Issues findest du in der Issues-Ansicht.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Öffnen Sie zuerst ein Projekt.
 # How many issues the picker lists.
@@ -127,3 +127,11 @@ integrations-trackers-picker-count = { $count ->
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 # Same as English.
 integrations-trackers-linked-issue-label = Issue
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = In Kaneo öffnen
+integrations-trackers-kaneo-column = Spalte
+integrations-trackers-kaneo-labels = Etiketten
+
+integrations-trackers-kaneo-due = Fälligkeitsdatum
+integrations-trackers-kaneo-no-due = Kein Fälligkeitsdatum

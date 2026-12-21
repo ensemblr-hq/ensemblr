@@ -1,4 +1,4 @@
-//! The Linear view's requests (plan §1.2): merged reads that narrow (an
+//! The Issues view's requests (plan §1.2): merged reads that narrow (an
 //! account that fails drops out by name, its rows left out, with a
 //! notice), the issue by id or identifier refusing ambiguity, an account's
 //! tables, and the user's edit, which may set any state.
@@ -10,12 +10,14 @@ use ensemblr_core::integrations::{
     TrackerKey,
 };
 use ensemblr_linear::assets::strip_signatures_in;
-use ensemblr_linear::model::{Issue, IssueDetail, IssueUpdate, Metadata, Nodes, SearchIssues};
+use ensemblr_linear::model::{
+    Issue, IssueDetail as LinearDetail, IssueUpdate, Metadata, Nodes, SearchIssues,
+};
 use ensemblr_linear::queries;
 use ensemblr_protocol::{
-    AccountFailure, Assignee, Failure, IntegrationsFailure, IntegrationsNotice,
-    IntegrationsResponse, IssuePatch, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, Response,
+    AccountFailure, Assignee, ContainerChoice, Failure, IntegrationsFailure, IntegrationsNotice,
+    IntegrationsResponse, IssueComment, IssueDetail, IssueMetadata, IssuePatch, IssueScope,
+    NamedChoice, Response, StateChoice, TrackerFilter, TrackerProblem,
 };
 use serde_json::{Map, Value, json};
 
@@ -29,9 +31,9 @@ use crate::shared::Shared;
 const SEARCH_FIRST: u64 = 50;
 
 /// A narrowed read's entry for `row`.
-fn narrowed(row: &Row, problem: LinearProblem) -> AccountFailure {
+fn narrowed(row: &Row, problem: TrackerProblem) -> AccountFailure {
     AccountFailure {
-        account: row.id,
+        account: row.id.into(),
         organization_name: row.organization_name.clone(),
         problem,
     }
@@ -55,11 +57,14 @@ fn notice_narrowed(shared: &Shared, failures: &[AccountFailure], answered: &[Lin
 /// beforehand, forcing a full sync if true. `quiet` suppresses feed notices.
 pub(super) async fn issues(
     shared: &Arc<Shared>,
-    filter: &LinearFilter,
+    filter: &TrackerFilter,
     refresh: Option<bool>,
     quiet: bool,
 ) -> Result<Response, Failure> {
-    let (live, gone) = super::reach(shared, filter.account)?;
+    let (live, gone) = super::reach(
+        shared,
+        filter.account.map(super::linear_account).transpose()?,
+    )?;
     let outcomes = if let Some(force) = refresh {
         let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
         sync::each(shared, &ids, filter.scope, force).await
@@ -68,7 +73,7 @@ pub(super) async fn issues(
     };
     let mut failures: Vec<AccountFailure> = gone
         .iter()
-        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .map(|row| narrowed(row, TrackerProblem::ReconnectRequired))
         .collect();
     let mut answering = Vec::new();
     for row in live {
@@ -78,7 +83,12 @@ pub(super) async fn issues(
         }
     }
     let bit = scope_bit(filter.scope);
-    let issues = cache::rows(shared, &answering, bit, filter.team.as_ref());
+    let issues = cache::rows(
+        shared,
+        &answering,
+        bit,
+        filter.team.as_ref().map(LinearTeamId::new).as_ref(),
+    );
     if !quiet {
         let answered: Vec<_> = outcomes
             .iter()
@@ -86,19 +96,19 @@ pub(super) async fn issues(
             .collect();
         notice_narrowed(shared, &failures, &answered);
     }
-    Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
+    Ok(Response::Integrations(IntegrationsResponse::Issues {
         issues,
         narrowed: failures,
     }))
 }
 
 /// A scope's bit in the cache.
-const fn scope_bit(scope: LinearScope) -> i64 {
+const fn scope_bit(scope: IssueScope) -> i64 {
     use crate::integrations::local::{SCOPE_STARTED, SCOPE_UNSTARTED, SCOPE_WINDOW};
     match scope {
-        LinearScope::Unstarted => SCOPE_UNSTARTED,
-        LinearScope::Started => SCOPE_STARTED,
-        LinearScope::Window => SCOPE_WINDOW,
+        IssueScope::Unstarted => SCOPE_UNSTARTED,
+        IssueScope::Started => SCOPE_STARTED,
+        IssueScope::Window => SCOPE_WINDOW,
     }
 }
 
@@ -114,11 +124,11 @@ pub(super) async fn search(
     let (live, gone) = super::reach(shared, account)?;
     let mut failures: Vec<AccountFailure> = gone
         .iter()
-        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .map(|row| narrowed(row, TrackerProblem::ReconnectRequired))
         .collect();
     if started {
         let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
-        sync::each(shared, &ids, LinearScope::Started, false).await;
+        sync::each(shared, &ids, IssueScope::Started, false).await;
     }
     let mut running = tokio::task::JoinSet::new();
     for row in &live {
@@ -163,7 +173,7 @@ pub(super) async fn search(
     }
     issues.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     notice_narrowed(shared, &failures, &answered);
-    Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
+    Ok(Response::Integrations(IntegrationsResponse::Issues {
         issues,
         narrowed: failures,
     }))
@@ -190,23 +200,29 @@ pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
         identifier: issue.identifier.clone(),
         title: issue.title.clone(),
         url: issue.url.clone(),
-        team: Some(TeamRef {
-            id: LinearTeamId::new(issue.team.id.clone()),
-            key: issue.team.key.clone(),
-        }),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new(issue.team.id.clone()),
+                key: issue.team.key.clone(),
+            }
+            .into(),
+        ),
         project_name: issue
             .project
             .as_ref()
             .and_then(|project| project.name.clone()),
         priority: cache::priority(issue.priority),
-        state: IssueState::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
+        state: super::mapping::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
         state_name: issue.state.name.clone(),
         assignee: issue.assignee.as_ref().map(|user| Person {
             id: user.id.clone(),
             name: user.name.clone(),
         }),
-        organization_name: Some(row.organization_name.clone()),
-        account: Some(row.id),
+        owner: Some(ensemblr_core::integrations::IssueOwner {
+            id: row.organization.to_string(),
+            name: row.organization_name.clone(),
+        }),
+        account: Some(row.id.into()),
         takers: Vec::new(),
         updated_at: issue.updated_at.clone(),
     }
@@ -219,7 +235,7 @@ pub(super) async fn lookup(
     issue: &str,
 ) -> Result<Issue, Problem> {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
-    let found: IssueDetail =
+    let found: LinearDetail =
         call::run(shared, account, queries::ISSUE_LOOKUP, json!({"id": issue})).await?;
     found.issue.ok_or(Problem::NotFound)
 }
@@ -232,7 +248,7 @@ pub(super) async fn fetch_detail(
     issue: &str,
 ) -> Result<Issue, Problem> {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
-    let found: IssueDetail =
+    let found: LinearDetail =
         call::run(shared, account, queries::ISSUE_DETAIL, json!({"id": issue})).await?;
     let found = found.issue.ok_or(Problem::NotFound)?;
     let found = comments::complete(shared, account, found).await;
@@ -246,7 +262,7 @@ pub(super) async fn fetch_detail(
 
 /// The one account `issue` (an id or an identifier) is in, and it: the
 /// account named, or every reachable account. Multiple matches are refused.
-async fn resolve(
+pub(super) async fn resolve(
     shared: &Arc<Shared>,
     named: Option<LinearAccountId>,
     issue: &str,
@@ -310,26 +326,27 @@ async fn resolve(
 }
 
 /// `LinearIssue`.
+#[cfg(test)]
 pub(super) async fn issue(
     shared: &Arc<Shared>,
     account: Option<LinearAccountId>,
     issue: &str,
-) -> Result<LinearIssueDetail, Failure> {
+) -> Result<IssueDetail, Failure> {
     let (row, found) = resolve(shared, account, issue).await?;
     Ok(detail(shared, &row, &found))
 }
 
-/// `found` as the Linear view's detail shows it: every image address
+/// `found` as the Issues view's detail shows it: every image address
 /// without its signature, comments oldest first.
-pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> LinearIssueDetail {
+pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> IssueDetail {
     let host = uploads_host(shared);
-    let mut comments: Vec<LinearComment> = found
+    let mut comments: Vec<IssueComment> = found
         .comments
         .as_ref()
         .map(|comments| comments.nodes.clone())
         .unwrap_or_default()
         .into_iter()
-        .map(|comment| LinearComment {
+        .map(|comment| IssueComment {
             id: comment.id,
             author: comment.user.and_then(|user| user.name),
             body: strip_signatures_in(&comment.body, &host),
@@ -337,7 +354,8 @@ pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> LinearIssueDe
         })
         .collect();
     comments.sort_by(|a, b| a.created_at.cmp(&b.created_at));
-    LinearIssueDetail {
+    IssueDetail {
+        due_date: None,
         issue: tracker_issue(row, found),
         state_id: found.state.id.clone(),
         state_name: found.state.name.clone(),
@@ -346,6 +364,7 @@ pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> LinearIssueDe
             .as_deref()
             .map(|text| strip_signatures_in(text, &host)),
         comments,
+        labels: Vec::new(),
         comments_incomplete: found.comments.as_ref().is_some_and(Nodes::has_next_page),
         cycle: found.cycle.as_ref().and_then(|cycle| {
             cycle
@@ -412,7 +431,7 @@ pub(super) async fn metadata(
     let named = |items: &[ensemblr_linear::model::Named]| {
         items
             .iter()
-            .map(|item| LinearNamed {
+            .map(|item| NamedChoice {
                 id: item.id.clone(),
                 name: item.name.clone(),
             })
@@ -425,14 +444,14 @@ pub(super) async fn metadata(
         .map(|team| {
             let mut states = team.states.nodes.clone();
             states.sort_by(|a, b| a.position.total_cmp(&b.position));
-            LinearTeam {
-                id: LinearTeamId::new(team.id.clone()),
+            ContainerChoice {
+                id: team.id.clone(),
                 key: team.key.clone(),
                 name: team.name.clone(),
                 states: states
                     .into_iter()
-                    .map(|state| LinearState {
-                        state: IssueState::of_linear(&state.kind),
+                    .map(|state| StateChoice {
+                        state: super::mapping::of_linear(&state.kind),
                         id: state.id,
                         name: state.name,
                     })
@@ -445,11 +464,11 @@ pub(super) async fn metadata(
         name: user.name.clone(),
     };
     Ok(Response::Integrations(
-        IntegrationsResponse::LinearMetadata {
-            metadata: LinearMetadata {
-                account,
+        IntegrationsResponse::IssueMetadata {
+            metadata: IssueMetadata {
+                account: account.into(),
                 viewer: person(&metadata.viewer),
-                teams,
+                containers: teams,
                 users: metadata.users.nodes.iter().map(person).collect(),
                 projects: named(&metadata.projects.nodes),
                 labels: named(&metadata.issue_labels.nodes),
@@ -518,7 +537,7 @@ pub(super) async fn write(
     Ok(comments::complete(shared, account, updated).await)
 }
 
-/// `LinearUpdateIssue`: the user's edit; any state.
+/// `UpdateIssue`: the user's edit; any state.
 pub(super) async fn update(
     shared: &Arc<Shared>,
     account: LinearAccountId,
@@ -531,7 +550,7 @@ pub(super) async fn update(
     let updated = write(shared, account, issue.as_str(), input(patch))
         .await
         .map_err(|problem| problem.failure(account, issue.as_str()))?;
-    Ok(Response::Integrations(IntegrationsResponse::LinearIssue {
+    Ok(Response::Integrations(IntegrationsResponse::Issue {
         detail: Box::new(detail(shared, &row, &updated)),
     }))
 }

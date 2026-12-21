@@ -11,7 +11,7 @@ shell-view-board = Bacheca
 shell-view-history = Cronologia
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
-shell-view-linear = Linear
+shell-view-issues = Issue
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
 shell-view-cutover = Revisione
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.

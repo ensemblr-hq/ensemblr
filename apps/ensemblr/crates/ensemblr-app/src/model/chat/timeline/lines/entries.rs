@@ -368,11 +368,14 @@ pub(crate) fn inline(tokens: &[Token]) -> Vec<Range<usize>> {
 }
 
 /// A prompt's file, or its issue or pull request, as its chip shows it.
+///
+/// Read pictures aren't kept on the timeline: each shows as a chip.
+/// A link's path is its page, a Session's or a terminal's its id:
+/// the chip says its name instead. Returns the display attachment for `attachment`.
 pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
     Attachment {
         path: attachment.path.clone(),
         picture: None,
-        // Read pictures aren't kept on the timeline: each shows as a chip.
         is_picture: false,
         mentioned: false,
         icon: match attachment.kind {
@@ -388,6 +391,7 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name).into(),
             AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText.into(),
             AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
+            AttachmentKind::KaneoIssue => Glyph::Svg("icons/kaneo.svg"),
             AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => {
                 Glyph::Svg(composer::ISSUE_MARK)
             }
@@ -396,8 +400,6 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             }
             AttachmentKind::Session => Glyph::Svg(composer::CHAT_MARK),
         },
-        // A link's path is its page, a Session's or a terminal's its id:
-        // the chip says its name instead.
         label: attachment
             .kind
             .is_reference()

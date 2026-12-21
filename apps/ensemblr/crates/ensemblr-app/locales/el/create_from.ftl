@@ -33,9 +33,9 @@ create_from-nothing-branches = Κανένας κλάδος δεν ταιριάζ
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Δεν υπάρχουν κλάδοι.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
+create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Ζητημάτων.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Linear.
+create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Ζητημάτων.
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιριάζει με τα φίλτρα.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.

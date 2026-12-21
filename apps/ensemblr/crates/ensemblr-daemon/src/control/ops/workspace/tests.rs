@@ -26,6 +26,7 @@ async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) ->
     super::run(shared, origin, parsed).await
 }
 
+/// Returns the control status carried by `reply`, or a failure label.
 fn status(reply: &Reply) -> &str {
     reply
         .as_ref()
@@ -34,6 +35,7 @@ fn status(reply: &Reply) -> &str {
         .unwrap_or("not ok")
 }
 
+/// Installs `accounts` in `shared` through the seam and returns their write-recording double.
 fn connect(shared: &Shared, accounts: Vec<Account>) -> Arc<Double> {
     let double = Arc::new(Double {
         accounts,
@@ -44,7 +46,7 @@ fn connect(shared: &Shared, accounts: Vec<Account>) -> Arc<Double> {
         .policy
         .workspace
         .linear
-        .connect(Arc::clone(&double) as Arc<dyn super::linear::Backend>);
+        .connect(Arc::clone(&double) as Arc<dyn crate::integrations::tracker::TrackerAccounts>);
     double
 }
 
@@ -58,8 +60,37 @@ async fn linear_says_it_isnt_connected_until_an_account_is() {
     assert_eq!(linked.ok(), Some(json!({"issue": null})));
 }
 
+/// Requires each caller to list before creating, even when another caller already populated the team's cache.
 #[tokio::test]
-async fn a_new_issue_needs_a_search_first_a_known_team_and_an_open_state() {
+async fn a_new_issue_needs_a_prior_list_by_the_same_caller() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
+    let caller_a = fixture.root(SessionModes::OFF);
+    let caller_b = fixture.root(SessionModes::OFF);
+    assert_ne!(caller_a.session(), caller_b.session());
+    let listed = run(shared, &caller_a, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&listed), "ok");
+    assert_eq!(listed.unwrap()["issues"][0]["teamId"], "eng");
+    let metadata = run(shared, &caller_a, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let request = json!({"teamId":"eng", "title":"A new thing", "stateId":"eng-backlog"});
+    let refused = run(shared, &caller_b, Op::LinearCreateIssue, request.clone()).await;
+    assert_eq!(status(&refused), "refused", "{refused:?}");
+    assert!(double.writes.lock().unwrap().is_empty());
+    let listed = run(shared, &caller_b, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&listed), "ok");
+    let created = run(shared, &caller_b, Op::LinearCreateIssue, request).await;
+    assert_eq!(status(&created), "ok", "{created:?}");
+    assert_eq!(
+        *double.writes.lock().unwrap(),
+        vec![("create".to_owned(), "acme".to_owned(), "eng".to_owned())]
+    );
+}
+
+/// Refuses unknown containers, mismatched accounts and initial states that are not open.
+#[tokio::test]
+async fn a_new_issue_needs_a_known_team_matching_account_and_open_state() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
@@ -71,9 +102,6 @@ async fn a_new_issue_needs_a_search_first_a_known_team_and_an_open_state() {
         }
         new
     };
-
-    let first = run(shared, &origin, Op::LinearCreateIssue, create(None)).await;
-    assert_eq!(status(&first), "refused", "{first:?}");
 
     let listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
     assert_eq!(status(&listed), "ok");
@@ -164,30 +192,36 @@ async fn an_issue_is_never_closed_and_an_unknown_state_fails_closed() {
     assert_eq!(status(&review), "ok", "{review:?}");
 }
 
+/// Writes exactly once to the named account, covering both the first and second connected accounts.
 #[tokio::test]
 async fn a_new_issue_for_a_team_two_accounts_see_is_refused_until_one_is_named() {
-    let fixture = Fixture::new().await;
-    let shared = &fixture.shared;
-    let double = connect(
-        shared,
-        vec![
-            Double::account("personal", "eng", &["ENG-1"]),
-            Double::account("work", "eng", &["ENG-2"]),
-        ],
-    );
-    let origin = fixture.root(SessionModes::OFF);
-    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
-    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    for selected in ["personal", "work"] {
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let double = connect(
+            shared,
+            vec![
+                Double::account("personal", "eng", &["ENG-1"]),
+                Double::account("work", "eng", &["ENG-2"]),
+            ],
+        );
+        let origin = fixture.root(SessionModes::OFF);
+        let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+        let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
 
-    let unnamed = json!({"teamId": "eng", "title": "x"});
-    let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
-    assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
-    assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
+        let unnamed = json!({"teamId": "eng", "title": "x"});
+        let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+        assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
+        assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
 
-    let named = json!({"teamId": "eng", "title": "x", "accountId": "personal"});
-    let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
-    assert_eq!(status(&filed), "ok", "{filed:?}");
-    assert_eq!(double.writes.lock().unwrap()[0].1, "personal");
+        let named = json!({"teamId": "eng", "title": "x", "accountId": selected});
+        let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
+        assert_eq!(status(&filed), "ok", "{filed:?}");
+        assert_eq!(
+            *double.writes.lock().unwrap(),
+            vec![("create".to_owned(), selected.to_owned(), "eng".to_owned())]
+        );
+    }
 }
 
 #[tokio::test]
@@ -449,4 +483,290 @@ async fn the_gate_check_gives_the_permission_paths_verdict() {
     .await
     .unwrap();
     assert_eq!(unheld["allowed"], false);
+}
+
+/// Refuses a terminal state in one account when another account reuses its id for an open state.
+#[tokio::test]
+async fn tracker_state_classification_stays_with_its_account() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let first = Double::account("acme", "eng", &["ENG-1"]);
+    let states = first
+        .metadata
+        .states
+        .into_iter()
+        .map(|state| {
+            if state.id == "eng-todo" {
+                super::linear::WorkflowState {
+                    kind: Some("completed".to_owned()),
+                    ..state
+                }
+            } else {
+                state
+            }
+        })
+        .collect();
+    let first = Account {
+        metadata: super::linear::Metadata {
+            states,
+            ..first.metadata
+        },
+        ..first
+    };
+    let double = connect(
+        &fixture.shared,
+        vec![first, Double::account("bolt", "eng", &["ENG-2"])],
+    );
+    let metadata = run(&fixture.shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        json!({"accountId":"acme", "issueId":"ENG-1", "stateId":"eng-todo"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "refused");
+    let suggestions = reply.unwrap()["states"].as_array().unwrap().clone();
+    assert!(
+        suggestions
+            .iter()
+            .all(|state| state["id"] != "eng-todo" && state["id"] != "eng-mystery")
+    );
+    assert_eq!(suggestions.len(), 3);
+    assert!(double.writes.lock().unwrap().is_empty());
+}
+
+/// Distinguishes an empty connected seam from an empty backlog through the public control operation.
+#[tokio::test]
+async fn tracker_double_with_no_accounts_is_not_connected() {
+    let fixture = Fixture::new().await;
+    connect(&fixture.shared, Vec::new());
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(&fixture.shared, &origin, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&reply), "not-connected");
+}
+
+/// Reports a missing issue through the connected seam without attempting a write.
+#[tokio::test]
+async fn tracker_double_with_a_missing_issue_is_not_found() {
+    let fixture = Fixture::new().await;
+    let double = connect(&fixture.shared, vec![Double::account("acme", "eng", &[])]);
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"ENG-404", "commentBody":"Missing"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "not-found");
+    assert!(double.writes.lock().unwrap().is_empty());
+}
+
+/// Reports a provider failure through the seam without disguising it as a missing issue.
+#[tokio::test]
+async fn tracker_double_with_a_provider_error_is_failed() {
+    let fixture = Fixture::new().await;
+    let double = Arc::new(Double {
+        accounts: vec![Double::account("acme", "eng", &["ENG-1"])],
+        issue_failure: true,
+        ..Double::default()
+    });
+    fixture
+        .shared
+        .control
+        .policy
+        .workspace
+        .linear
+        .connect(double.clone());
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(
+        &fixture.shared,
+        &origin,
+        Op::LinearCreateComment,
+        json!({"issueId":"ENG-1", "commentBody":"Unavailable"}),
+    )
+    .await;
+    assert_eq!(status(&reply), "failed");
+    assert!(double.writes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn kaneo_shares_list_first_and_terminal_guards_with_organization_isolation() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let double = Arc::new(Double {
+        kaneo: true,
+        accounts: vec![Double::account("org", "project", &["1"])],
+        ..Double::default()
+    });
+    shared
+        .control
+        .policy
+        .workspace
+        .kaneo
+        .connect(double.clone());
+    let create = json!({"organization":"org", "teamId":"project", "title":"new"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoCreateIssue, create.clone()).await),
+        "refused"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoListIssues,
+                json!({"organization":"wrong"})
+            )
+            .await
+        ),
+        "not-found"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoListIssues,
+                json!({"organization":"org"})
+            )
+            .await
+        ),
+        "ok"
+    );
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoCreateIssue, create).await),
+        "ok"
+    );
+    for state in ["project-done", "project-canceled", "project-mystery"] {
+        let update =
+            json!({"organization":"org", "issueId":"1", "stateId":state, "title":"must not apply"});
+        assert_eq!(
+            status(&run(shared, &origin, Op::KaneoUpdateIssue, update).await),
+            "refused"
+        );
+    }
+    assert_eq!(double.writes.lock().unwrap().len(), 1);
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoGetIssue,
+                json!({"organization":"org", "issueId":"1"})
+            )
+            .await
+        ),
+        "ok"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoCreateComment,
+                json!({"organization":"org", "issueId":"1", "commentBody":"work done"})
+            )
+            .await
+        ),
+        "ok"
+    );
+}
+
+#[tokio::test]
+async fn kaneo_distinguishes_unconnected_missing_and_failed_reads() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let request = json!({"organization":"org", "issueId":"1"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoGetIssue, request.clone()).await),
+        "not-connected"
+    );
+    let double = Arc::new(Double {
+        kaneo: true,
+        issue_failure: true,
+        accounts: vec![Double::account("org", "project", &["1"])],
+        ..Double::default()
+    });
+    shared.control.policy.workspace.kaneo.connect(double);
+    assert_eq!(
+        status(&run(shared, &origin, Op::KaneoGetIssue, request).await),
+        "failed"
+    );
+    assert_eq!(
+        status(
+            &run(
+                shared,
+                &origin,
+                Op::KaneoGetIssue,
+                json!({"organization":"other", "issueId":"1"})
+            )
+            .await
+        ),
+        "not-found"
+    );
+}
+
+/// Verifies a real Kaneo refusal names the caller's Kaneo metadata tool in both spellings.
+#[tokio::test]
+async fn kaneo_refusals_use_spelled_kaneo_tools() {
+    use ensemblr_policy::Spelling;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    shared
+        .control
+        .policy
+        .workspace
+        .kaneo
+        .connect(Arc::new(Double {
+            kaneo: true,
+            accounts: vec![Double::account("org", "project", &["1"])],
+            ..Double::default()
+        }));
+    for spelling in [Spelling::Mcp, Spelling::Bare] {
+        let origin = Origin {
+            spelling,
+            ..fixture.root(SessionModes::OFF)
+        };
+        let reply = run(
+            shared,
+            &origin,
+            Op::KaneoUpdateIssue,
+            json!({"organization":"org","issueId":"1","stateId":"missing"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply["status"], "refused");
+        let message = reply["message"].as_str().unwrap();
+        assert!(
+            message.contains(&spelling.tool("kaneo_get_metadata")),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&spelling.tool("linear_get_metadata")),
+            "{message}"
+        );
+        let create = run(
+            shared,
+            &origin,
+            Op::KaneoCreateIssue,
+            json!({"organization":"org","teamId":"project","title":"Needs a list"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(create["status"], "refused");
+        let message = create["message"].as_str().unwrap();
+        assert!(
+            message.contains(&spelling.tool("kaneo_list_issues")),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&spelling.tool("linear_list_issues")),
+            "{message}"
+        );
+    }
 }

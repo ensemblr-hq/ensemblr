@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use clap::Subcommand;
 use ensemblr_client::ClientError;
-use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState, LinearScriptKind};
+use ensemblr_client::integrations::{LinearAccountInfo, LinearScriptKind, TrackerAccountState};
 use ensemblr_core::appimage::scrub_launch;
 
 use crate::render::{error_chain, visible};
@@ -322,8 +322,8 @@ fn table(accounts: &[LinearAccountInfo]) -> String {
     let mut text = String::new();
     for account in accounts {
         let state = match account.state {
-            LinearAccountState::Connected => "connected",
-            LinearAccountState::ReconnectRequired => "connect again",
+            TrackerAccountState::Connected => "connected",
+            TrackerAccountState::ReconnectRequired => "connect again",
         };
         let _ = writeln!(
             text,
@@ -339,7 +339,7 @@ fn table(accounts: &[LinearAccountInfo]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState};
+    use ensemblr_client::integrations::{LinearAccountInfo, TrackerAccountState};
     use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
 
     use super::{named, table};
@@ -362,13 +362,25 @@ mod tests {
 
     fn account(id: u128, name: &str, key: &str) -> LinearAccountInfo {
         LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities {
+                label_filter: true,
+                assignee_filter: true,
+                search: true,
+                create: true,
+                update_state: true,
+                container_filter: true,
+                update_assignee: true,
+                update_priority: true,
+                comments: true,
+                assets: true,
+            },
             id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(id)),
             organization: LinearOrganizationId::new(key),
             organization_name: name.to_owned(),
             url_key: key.to_owned(),
             viewer_id: "ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::Connected,
+            state: TrackerAccountState::Connected,
         }
     }
 
@@ -391,13 +403,25 @@ mod tests {
     fn the_table_names_each_organization_and_whether_it_works() {
         assert!(table(&[]).contains("ensemblr linear connect"));
         let account = LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities {
+                label_filter: true,
+                assignee_filter: true,
+                search: true,
+                create: true,
+                update_state: true,
+                container_filter: true,
+                update_assignee: true,
+                update_priority: true,
+                comments: true,
+                assets: true,
+            },
             id: LinearAccountId::from_uuid(uuid::Uuid::nil()),
             organization: LinearOrganizationId::new("org"),
             organization_name: "Acme".to_owned(),
             url_key: "acme".to_owned(),
             viewer_id: "ada".to_owned(),
             viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::ReconnectRequired,
+            state: TrackerAccountState::ReconnectRequired,
         };
         let text = table(&[account]);
         assert!(text.contains("Acme (acme)  Ada  connect again"), "{text}");

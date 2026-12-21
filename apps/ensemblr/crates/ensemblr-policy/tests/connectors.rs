@@ -192,3 +192,33 @@ fn plan_mode_still_refuses_an_ask_first_tool_it_cant_vouch_for() {
     };
     assert_eq!(refusal.code, RefuseReason::Unvouched);
 }
+
+#[test]
+fn kaneo_connector_rules_do_not_hide_native_control_tools() {
+    let rules = [ConnectorRule {
+        server: "kaneo".to_owned(),
+        prefix: "mcp__kaneo__".to_owned(),
+        setting: ConnectorSetting::Off,
+    }];
+    for tool in [
+        "ensemblr_kaneo_list_issues",
+        "ensemblr_kaneo_get_issue",
+        "ensemblr_kaneo_get_metadata",
+        "ensemblr_kaneo_create_comment",
+        "ensemblr_kaneo_create_issue",
+        "ensemblr_kaneo_update_issue",
+    ] {
+        assert_eq!(
+            judge(
+                &moment(&rules),
+                &format!("mcp__ensemblr__{tool}"),
+                &json!({})
+            ),
+            Gate::Pass
+        );
+    }
+    assert!(matches!(
+        judge(&moment(&rules), "mcp__kaneo__list_issues", &json!({})),
+        Gate::Refuse(_)
+    ));
+}

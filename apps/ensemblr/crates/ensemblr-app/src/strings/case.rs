@@ -192,7 +192,12 @@ const TERMS: [&str; 12] = [
 
 /// Phrases where one of [`TERMS`] names another product's thing and stays
 /// lower case.
-const OTHERS: [&str; 3] = ["Infisical project", "Linear project", "login session"];
+const OTHERS: [&str; 4] = [
+    "Infisical project",
+    "Linear project",
+    "Kaneo project",
+    "login session",
+];
 
 /// Every `.rs` file under `dir`, but tests and snapshot scenes.
 fn sources(dir: &Path, into: &mut Vec<PathBuf>) {

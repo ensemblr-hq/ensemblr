@@ -167,10 +167,14 @@ impl<'a> Facts<'a> {
             | O::AddDiffComments
             | O::ResolveDiffComments => self.diff(),
             O::LinearGetIssue
+            | O::KaneoGetIssue
             | O::LinearCreateComment
+            | O::KaneoCreateComment
             | O::LinearCreateIssue
-            | O::LinearUpdateIssue => self.issue(),
-            O::LinearListIssues => join(
+            | O::KaneoCreateIssue
+            | O::LinearUpdateIssue
+            | O::KaneoUpdateIssue => self.issue(),
+            O::LinearListIssues | O::KaneoListIssues => join(
                 field(self.input, "/query"),
                 count(self.result, "/issues", words::ISSUES).as_deref(),
             ),
@@ -196,6 +200,7 @@ impl<'a> Facts<'a> {
             (Op::ListWorktrees, "/worktrees", words::WORKTREES),
             (Op::ListTabs, "/tabs", words::TABS),
             (Op::LinearGetMetadata, "/teams", words::TEAMS),
+            (Op::KaneoGetMetadata, "/teams", words::TEAMS),
         ]
         .into_iter()
         .find(|(op, _, _)| *op == self.op)

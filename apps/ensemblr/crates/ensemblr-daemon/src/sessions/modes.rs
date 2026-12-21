@@ -38,6 +38,7 @@ use ensemblr_update::daemon::PromptAdmission;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
+use crate::integrations::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::workspaces;
@@ -510,7 +511,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         mismatch: branch_notes.mismatch(),
     };
     let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
-    let preamble = crate::integrations::linear::directive(
+    let preamble = crate::integrations::tracker::TrackerRegistry.directive(
         shared,
         session,
         &brief,

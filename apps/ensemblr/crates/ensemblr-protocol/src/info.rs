@@ -337,7 +337,7 @@ pub struct WorkspaceSummary {
     /// the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub running: Vec<Running>,
-    /// The Linear issue it was made from, so a Linear view can say the issue
+    /// The Linear issue it was made from, so a Issues view can say the issue
     /// has a live Workspace and select it; `None` for any other source, or
     /// from a daemon older than the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]

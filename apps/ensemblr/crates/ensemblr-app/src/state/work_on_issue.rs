@@ -23,6 +23,32 @@ use crate::strings::integrations::linear_script as words;
 const LIVE_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
+    /// Finds a live Workspace already loaded for `issue` in `cx`, retaining organization and instance identity.
+    pub(crate) fn live_kaneo_workspace(
+        &self,
+        issue: &ensemblr_core::integrations::TrackerIssue,
+        cx: &App,
+    ) -> Option<(WorkspaceId, ProjectId)> {
+        self.store().live().find(|workspace| {
+            self.models.get(&self.key(workspace.id)).and_then(|model| model.read(cx).detail()).is_some_and(|detail| {
+                matches!(&detail.source, ensemblr_core::Source::Issue { url, tracker: ensemblr_core::Tracker::Kaneo(linked), .. } if url == &issue.url && matches!(&issue.key, ensemblr_core::integrations::TrackerKey::Kaneo { organization, key } if organization == &linked.organization && key == &linked.key))
+            })
+        }).map(|workspace| (workspace.id, workspace.project))
+    }
+    /// Selects an existing live Workspace for `issue`, returning whether one was found; `cx` redraws it.
+    pub(crate) fn show_live_kaneo_issue(
+        &mut self,
+        issue: &ensemblr_core::integrations::TrackerIssue,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some((workspace, project)) = self.live_kaneo_workspace(issue, cx) else {
+            return false;
+        };
+        cx.emit(Ask::Reveal(project));
+        self.select(workspace, cx);
+        true
+    }
+
     /// Opens a Workspace for `identifier` in the selected Linear `account`,
     /// or selects the live Workspace the app already lists for it, with no
     /// request. Otherwise the daemon picks the Project by the issue's team; only when several
@@ -34,12 +60,16 @@ impl AppState {
     /// the request in `cx` answers.
     pub(crate) fn work_on_linear_issue(
         &mut self,
-        account: LinearAccountId,
+        account: ensemblr_core::integrations::TrackerAccountRef,
         identifier: String,
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some((workspace, project)) = self.live_linear_workspace(account, &identifier) {
+        let Some(account) = account.linear() else {
+            return;
+        };
+        if let Some((workspace, project)) = self.live_linear_workspace(account.into(), &identifier)
+        {
             cx.emit(Ask::Reveal(project));
             self.select(workspace, cx);
             return;
@@ -57,9 +87,9 @@ impl AppState {
         identifier: &str,
         cx: &mut Context<'_, Self>,
     ) {
-        self.linear
+        self.issues
             .opening
-            .remove(&(account, identifier.to_owned()));
+            .remove(&(account.into(), identifier.to_owned()));
         cx.notify();
     }
 
@@ -68,11 +98,12 @@ impl AppState {
     /// lists; the first one when several hold the issue.
     pub(crate) fn live_linear_workspace(
         &self,
-        account: LinearAccountId,
+        account: ensemblr_core::integrations::TrackerAccountRef,
         identifier: &str,
     ) -> Option<(WorkspaceId, ProjectId)> {
+        let account = account.linear()?;
         let organization = &self
-            .linear
+            .issues
             .info
             .as_ref()?
             .linear
@@ -126,7 +157,9 @@ impl AppState {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
-        self.linear.opening.insert((account, identifier.clone()));
+        self.issues
+            .opening
+            .insert((account.into(), identifier.clone()));
         cx.notify();
         let wanted = identifier.clone();
         let first_path = checkout
@@ -330,7 +363,7 @@ pub(crate) fn refused(
 }
 
 /// Returns `failure` in the UI language from `cx`, naming Projects in `app`.
-/// `view_issue` is the identifier for a request from the Linear view.
+/// `view_issue` is the identifier for a request from the Issues view.
 fn refusal_text(
     app: &Entity<AppState>,
     failure: &Failure,

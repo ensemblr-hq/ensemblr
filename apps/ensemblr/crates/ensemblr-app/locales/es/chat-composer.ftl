@@ -141,7 +141,7 @@ chat-composer-earlier-chats = Chats anteriores
 chat-composer-open-attachment = Abrir { $name }
 # A folder chip's tooltip: a click shows it in the file manager.
 chat-composer-reveal-attachment = Mostrar { $name } en el gestor de archivos
-# A Linear issue chip's tooltip: a click opens it in the Linear view.
+# A Linear issue chip's tooltip: a click opens it in the Issues view.
 chat-composer-open-in-linear = Abrir { $name } en Linear
 # A GitHub issue or pull request chip's tooltip.
 chat-composer-open-in-browser = Abrir { $name } en el navegador
@@ -245,3 +245,4 @@ chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 # Same as English.
 chat-composer-with-reason = { $sentence }: { $reason }
+chat-composer-open-in-kaneo = Abrir { $name } en Kaneo

@@ -32,6 +32,7 @@ pub(crate) mod forges;
 pub(crate) mod health;
 pub(crate) mod integrations;
 pub(crate) mod issue_mark;
+pub(crate) mod issues;
 pub(crate) mod layout;
 pub(crate) mod linear;
 pub(crate) mod linear_script;
@@ -86,8 +87,8 @@ pub(crate) enum View {
     Board,
     /// Archived Workspaces.
     History,
-    /// Linear's issues across every connected organization.
-    Linear,
+    /// The issues of every connected Tracker account.
+    Issues,
     /// Settings, over the whole window: the sidebar's place holds its nav
     /// (phase 15).
     Settings(settings::Route),

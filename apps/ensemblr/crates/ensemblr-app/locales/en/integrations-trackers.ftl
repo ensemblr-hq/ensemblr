@@ -77,7 +77,7 @@ integrations-trackers-priority-low = Low
 # A priority's name, Linear's scale.
 integrations-trackers-priority-no-priority = No priority
 # The empty Backlog when no tracker is connected.
-integrations-trackers-no-trackers = No issues yet. Connect Linear in Settings, or add a GitHub or GitLab repository.
+integrations-trackers-no-trackers = No issues yet. Connect a Linear or Kaneo account in Settings, or add a GitHub or GitLab repository.
 # Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub or GitLab repository's name, short enough to stay whole on a narrow card.
 integrations-trackers-origin = { $tracker } · { $place }
 # The card menu's.
@@ -108,9 +108,9 @@ integrations-trackers-picker-create = Create Workspace
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancel
 # Its list with nothing in it.
-integrations-trackers-picker-empty = No issues are waiting to start for this repository. Open started issues in the Linear view.
+integrations-trackers-picker-empty = No issues are waiting to start for this repository. Open started issues in the Issues view.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No matching issues are waiting to start for this repository. Open started issues in the Linear view.
+integrations-trackers-picker-no-match = No matching issues are waiting to start for this repository. Open started issues in the Issues view.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Open a Project first.
 # How many issues the picker lists.
@@ -121,3 +121,11 @@ integrations-trackers-picker-count = { $count ->
 
 # The chip of a linked issue from a tracker the app has no name for; keep it short.
 integrations-trackers-linked-issue-label = Issue
+# Same as English.
+integrations-trackers-source-kaneo = Kaneo
+integrations-trackers-open-in-kaneo = Open in Kaneo
+integrations-trackers-kaneo-column = Column
+integrations-trackers-kaneo-labels = Labels
+
+integrations-trackers-kaneo-due = Due date
+integrations-trackers-kaneo-no-due = No due date

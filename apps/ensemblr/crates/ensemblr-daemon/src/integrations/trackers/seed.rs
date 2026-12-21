@@ -17,7 +17,7 @@ use ensemblr_protocol::{
 };
 
 use crate::attachments;
-use crate::integrations::linear;
+use crate::integrations::tracker::TrackerRegistry;
 use crate::shared::Shared;
 
 /// What a Linear issue makes of a new Workspace.
@@ -37,7 +37,7 @@ pub(crate) struct LinkedSource {
 /// # Errors
 ///
 /// `integrations` `issue_not_taken` when the teams don't take its team;
-/// what `linear::issue_source` fails with.
+/// the registry's account or issue lookup failure.
 pub(crate) async fn linear_source(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -45,7 +45,7 @@ pub(crate) async fn linear_source(
     account: LinearAccountId,
     issue: &LinearIssueId,
 ) -> Result<LinkedSource, Failure> {
-    let found = linear::issue_source(shared, account, issue).await?;
+    let found = TrackerRegistry::source(shared, account, issue).await?;
     let takes = teams.is_none_or(|teams| teams.is_empty() || team_claims(teams, &found.team));
     if !takes {
         return Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken {
@@ -113,12 +113,7 @@ pub(super) async fn seed(
 /// attaches, its chip named `ENG-1` or `#42`; `None` for an issue elsewhere,
 /// which has no chip of its own.
 fn link(tracker: &Tracker, url: &str) -> Option<Attachment> {
-    let (kind, name) = match tracker {
-        Tracker::Linear(linked) => (AttachmentKind::LinearIssue, linked.identifier.clone()),
-        Tracker::Github { number } => (AttachmentKind::GithubIssue, format!("#{number}")),
-        Tracker::Gitlab { iid } => (AttachmentKind::GitlabIssue, format!("#{iid}")),
-        Tracker::Other => return None,
-    };
+    let (kind, name) = TrackerRegistry::link(tracker)?;
     Some(Attachment {
         kind,
         name,
@@ -144,6 +139,52 @@ fn prompt(identifier: &str, title: &str) -> String {
     } else {
         format!("Work on {identifier}: {title}. The issue is attached.")
     }
+}
+
+/// Resolves `issue` through `account` in `shared` for repository `project` and explicit `claims`.
+/// # Errors
+/// Returns lookup failures or `IssueNotTaken` when the repository does not claim its project.
+pub(crate) async fn kaneo_source(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    claims: &[String],
+    account: ensemblr_core::integrations::KaneoAccountId,
+    issue: &ensemblr_core::integrations::KaneoIssueId,
+) -> Result<LinkedSource, Failure> {
+    use crate::integrations::tracker::ReadDepth;
+    use ensemblr_core::integrations::{KaneoIssueRef, KaneoProjectId, TrackerKey};
+    let detail = TrackerRegistry::account(account.into())
+        .issue(
+            shared,
+            Some(account.into()),
+            issue.as_str(),
+            ReadDepth::Lookup,
+        )
+        .await?;
+    let row = detail.wire.ok_or(Failure::Internal)?.issue;
+    let container = row.container.ok_or(Failure::Internal)?;
+    if !crate::integrations::kaneo::claimed(shared, project, claims, &container.id, &container.key)
+    {
+        return Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken {
+            project,
+        }));
+    }
+    let TrackerKey::Kaneo { organization, key } = row.key else {
+        return Err(Failure::Internal);
+    };
+    Ok(LinkedSource {
+        prompt: format!("{} {}", row.identifier, row.title),
+        source: Source::Issue {
+            title: row.title,
+            url: row.url,
+            tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+                organization,
+                issue: ensemblr_core::integrations::KaneoIssueId::new(detail.control.id),
+                key,
+                project: KaneoProjectId::new(container.id),
+            })),
+        },
+    })
 }
 
 #[cfg(test)]

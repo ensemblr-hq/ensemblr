@@ -48,6 +48,9 @@ pub struct RepoSettings {
     pub infisical: Option<Infisical>,
     /// `[linear] teams` (phase 14).
     pub linear_teams: Option<Vec<String>>,
+    /// `[kaneo] projects`, empty meaning every reachable project.
+    #[serde(default)]
+    pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
     /// `[prompts]`.
     pub prompts: Prompts,
     /// `[automations.<name>]`: commands the daemon runs on an interval once

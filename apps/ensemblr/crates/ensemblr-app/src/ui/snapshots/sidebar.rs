@@ -187,7 +187,7 @@ fn create_from_with(
         app.update(cx, |app, _| on_forge(app, forge));
     }
     app.update(cx, |app, cx| {
-        app.set_linear_fixture(crate::ui::create_from::testing::two_organizations(), cx);
+        app.set_issues_fixture(crate::ui::create_from::testing::two_organizations(), cx);
         crate::state::trackers::receive(
             &mut app.trackers.backlog,
             TrackersEvent::Resubscribed {

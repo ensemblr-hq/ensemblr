@@ -102,12 +102,13 @@ pub(super) enum Group {
     Glab,
     Harnesses,
     Linear,
+    Kaneo,
 }
 
 impl Group {
     /// Every group that runs something: the shell, the keyring and Linear
     /// wait for their phases.
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Config,
         Self::Store,
         Self::Root,
@@ -116,6 +117,7 @@ impl Group {
         Self::Glab,
         Self::Harnesses,
         Self::Linear,
+        Self::Kaneo,
     ];
 
     /// Returns whether `id` belongs to this command group, using its forge ownership.
@@ -132,6 +134,7 @@ impl Group {
                 | (Self::Git, CheckId::Git)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
+                | (Self::Kaneo, CheckId::Kaneo)
         )
     }
 
@@ -161,6 +164,7 @@ impl Group {
             Self::Glab => glab(shared, offer(config).await, probe).await,
             Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
+            Self::Kaneo => vec![(CheckId::Kaneo, kaneo(shared))],
         }
     }
 }
@@ -176,7 +180,11 @@ async fn offer(config: &Config) -> Offer {
 
 /// A Linear account is connected (phase 14): a warning, never a block.
 fn linear(shared: &Shared) -> Outcome {
-    let state = crate::integrations::linear::check(shared);
+    let state = crate::integrations::tracker::TrackerRegistry::implementations()[0]
+        .check(shared)
+        .into_iter()
+        .next()
+        .map_or(CheckState::Passed, CheckState::Warning);
     let fixes = match state {
         CheckState::Passed => Vec::new(),
         _ => vec![Fix::OpenPane {
@@ -663,6 +671,34 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
                 ..Outcome::failed(CheckProblem::GlabSignedOut { hosts: missing }, fixes)
             }
         }
+    }
+}
+
+/// Returns the advisory Kaneo Setup outcome for `shared`, opening Integrations for repairs.
+fn kaneo(shared: &Shared) -> Outcome {
+    let configured = shared.state.records().projects.values().any(|entry| {
+        !crate::settings::read(&entry.place.path)
+            .settings
+            .kaneo_projects
+            .is_empty()
+    });
+    if !configured {
+        return Outcome::passed(Vec::new());
+    }
+    let problem = crate::integrations::tracker::TrackerRegistry::implementations()[1]
+        .check(shared)
+        .into_iter()
+        .next();
+    match problem {
+        None => Outcome::passed(Vec::new()),
+        Some(problem) => Outcome {
+            state: CheckState::Warning(problem),
+            fixes: vec![Fix::OpenPane {
+                pane: ensemblr_core::setup::SettingsPane::Integrations,
+            }],
+            facts: Vec::new(),
+            output: None,
+        },
     }
 }
 

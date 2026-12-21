@@ -211,9 +211,9 @@ fn the_sets_hold_their_counts() {
             .map_or_else(|| panic!("{name}"), |(_, audience)| *audience)
     };
     let root = by("root");
-    assert_eq!(refused_beyond(by("leaf"), root).len(), 19);
-    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 19);
-    assert_eq!(refused_beyond(by("manager"), root).len(), 14);
+    assert_eq!(refused_beyond(by("leaf"), root).len(), 21);
+    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 21);
+    assert_eq!(refused_beyond(by("manager"), root).len(), 16);
     assert_eq!(refused_beyond(by("root-native"), root).len(), 5);
     assert_eq!(
         refused_beyond(by("terminal"), root),
@@ -251,7 +251,7 @@ fn the_sets_hold_their_counts() {
 /// phase 12's 54, phase 21 added three), less the 14 withheld from it, `askUserQuestion` (no chat tab) and the retired
 /// `recallMemory`. The linked Projects opened six of phase 13's first 17: the run and setup
 /// scripts, stopping a terminal, a merge, a branch's name and a review.
-const CONCIERGE_TOOLS: [&str; 38] = [
+const CONCIERGE_TOOLS: [&str; 44] = [
     "ensemblr_start_conversation",
     "ensemblr_send_follow_up",
     "ensemblr_wait_for_agents",
@@ -288,6 +288,12 @@ const CONCIERGE_TOOLS: [&str; 38] = [
     "ensemblr_linear_create_comment",
     "ensemblr_linear_create_issue",
     "ensemblr_linear_update_issue",
+    "ensemblr_kaneo_list_issues",
+    "ensemblr_kaneo_get_issue",
+    "ensemblr_kaneo_get_metadata",
+    "ensemblr_kaneo_create_comment",
+    "ensemblr_kaneo_create_issue",
+    "ensemblr_kaneo_update_issue",
     "ensemblr_get_app_settings",
     "ensemblr_update_app_settings",
 ];
@@ -398,7 +404,7 @@ fn the_bridge_holds_only_its_own_operations() {
         }
         assert!(!listed(&bridge, op), "the Bridge lists no tools");
     }
-    assert_eq!(refused, 59);
+    assert_eq!(refused, 65);
     for (who, audience) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
         for op in bridge_ops {
             let verdict = decide(&audience, None, op, &OpFacts::default());

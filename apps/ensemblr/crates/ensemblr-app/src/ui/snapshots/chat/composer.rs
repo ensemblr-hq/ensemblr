@@ -50,6 +50,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
+        scene("composer-kaneo", kaneo_attachments),
         scene("composer-attachments", attachments),
         scene("composer-gitlab-attachments", gitlab_attachments),
         scene("composer-gitlab-references", gitlab_references),
@@ -374,42 +375,21 @@ fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
-/// A GitLab issue and a merge request as chips inside the message: their
-/// marks are the issue's and the pull-request's, their names `#iid` and
-/// `MR !iid`.
-fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let text = "Fix #12 the way MR !7 does, and see MR !9 for what was merged. Also ";
+/// Draws the chat in `chrome`, `window` and `cx` with a draft of `text`,
+/// each of `chips` (its word, address and kind) as a chip over that word.
+fn draft_window(
+    text: &str,
+    chips: &[(&str, &str, AttachmentKind)],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let message = Message {
         text: text.to_owned(),
-        tokens: vec![
-            token(
-                text,
-                "#12",
-                file(
-                    "#12",
-                    "https://gitlab.com/acme/app/-/issues/12",
-                    AttachmentKind::GitlabIssue,
-                ),
-            ),
-            token(
-                text,
-                "MR !7",
-                file(
-                    "MR !7",
-                    "https://gitlab.com/acme/app/-/merge_requests/7",
-                    AttachmentKind::MergeRequest,
-                ),
-            ),
-            token(
-                text,
-                "MR !9",
-                file(
-                    "MR !9",
-                    "https://gitlab.com/acme/app/-/merge_requests/9",
-                    AttachmentKind::MergeRequest,
-                ),
-            ),
-        ],
+        tokens: chips
+            .iter()
+            .map(|&(word, url, kind)| token(text, word, file(word, url, kind)))
+            .collect(),
         tray: Vec::new(),
     };
     let draft = Draft {
@@ -426,6 +406,31 @@ fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
         cx,
         |_, _, _, _| {},
     )
+}
+
+/// A GitLab issue and a merge request as chips inside the message: their
+/// marks are the issue's and the pull-request's, their names `#iid` and
+/// `MR !iid`.
+fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "Fix #12 the way MR !7 does, and see MR !9 for what was merged. Also ";
+    let chips = [
+        (
+            "#12",
+            "https://gitlab.com/acme/app/-/issues/12",
+            AttachmentKind::GitlabIssue,
+        ),
+        (
+            "MR !7",
+            "https://gitlab.com/acme/app/-/merge_requests/7",
+            AttachmentKind::MergeRequest,
+        ),
+        (
+            "MR !9",
+            "https://gitlab.com/acme/app/-/merge_requests/9",
+            AttachmentKind::MergeRequest,
+        ),
+    ];
+    draft_window(text, &chips, chrome, window, cx)
 }
 
 /// The `#` popup on a GitLab Project: merge requests open, draft, merged and
@@ -907,4 +912,15 @@ fn summaries(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             state.update(cx, |state, cx| state.set_summaries(summaries, cx));
         }
     })
+}
+
+/// Renders a draft with a Kaneo issue chip in `chrome`, `window` and `cx`.
+fn kaneo_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "Work on APP-30 and keep the selected card visible. ";
+    let chips = [(
+        "APP-30",
+        "https://cloud.kaneo.app/dashboard/organization/org-acme/project/app/task/issue-30",
+        AttachmentKind::KaneoIssue,
+    )];
+    draft_window(text, &chips, chrome, window, cx)
 }
