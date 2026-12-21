@@ -752,8 +752,7 @@ impl Render for SecretsPane {
                 .into_any_element();
         }
         let failure = state
-            .failure
-            .as_ref()
+            .shown_failure()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         v_flex()
             .gap_6()

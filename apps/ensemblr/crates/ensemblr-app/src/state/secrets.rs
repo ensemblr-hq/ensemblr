@@ -207,6 +207,9 @@ pub(crate) struct RepoSecrets {
     pub(crate) scope: RowScope,
     pub(crate) busy: bool,
     pub(crate) failure: Option<SharedString>,
+    /// Why the last read of the rows failed. The next one that works takes
+    /// it down, unlike `failure`, which answers the user's own request.
+    read_failure: Option<SharedString>,
     /// Which full load was asked last: an older one's answer is dropped.
     loads: u64,
     /// Which request about the rows was asked last, a change to one too: only
@@ -284,6 +287,7 @@ impl RepoSecrets {
             scope: RowScope::Repository,
             busy: false,
             failure: None,
+            read_failure: None,
             loads: 0,
             reads: 0,
         };
@@ -343,7 +347,22 @@ impl RepoSecrets {
     fn take_rows(&mut self, read: u64, rows: BTreeMap<RowScope, Vec<SecretRow>>) {
         if self.reads == read {
             self.rows = rows;
+            self.read_failure = None;
         }
+    }
+
+    /// Notes that `read` failed with `message`, unless a newer request about
+    /// the rows was asked since.
+    fn read_failed(&mut self, read: u64, message: SharedString) {
+        if self.reads == read {
+            self.read_failure = Some(message);
+        }
+    }
+
+    /// The failure the pane shows: the user's own request's, else the last
+    /// read's.
+    pub(crate) fn shown_failure(&self) -> Option<&SharedString> {
+        self.failure.as_ref().or(self.read_failure.as_ref())
     }
 
     /// Reads only the rows again, through `cx`. The pane isn't busy meanwhile,
@@ -364,17 +383,14 @@ impl RepoSecrets {
                 let _gone = state.update(cx, |state, cx| {
                     match answer {
                         Ok(rows) => state.take_rows(read, rows),
-                        Err(error) => {
-                            state.failure.get_or_insert_with(|| said(&error));
-                        }
+                        Err(error) => state.read_failed(read, said(&error)),
                     }
                     cx.notify();
                 });
             },
         );
         if !asked {
-            self.failure
-                .get_or_insert_with(|| words::NOT_CONNECTED.into());
+            self.read_failed(read, words::NOT_CONNECTED.into());
             cx.notify();
         }
     }
@@ -663,6 +679,7 @@ mod tests {
             scope: RowScope::Repository,
             busy: false,
             failure: None,
+            read_failure: None,
             loads: 0,
             reads: 0,
         });
@@ -708,7 +725,7 @@ mod tests {
         cx.run_until_parked();
         state.read_with(cx, |state, _| {
             assert_eq!(
-                state.failure.as_deref(),
+                state.shown_failure().map(AsRef::as_ref),
                 Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())
             );
         });
@@ -739,6 +756,27 @@ mod tests {
             state.next_read();
             state.take_rows(read, rows(false));
             assert_eq!(state.rows, rows(true), "a change was asked since");
+        });
+    }
+
+    /// A background read's failure goes with the next read that works, and a
+    /// superseded read's says nothing.
+    #[gpui::test]
+    fn a_read_failure_lasts_until_a_read_works(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let state = cx.new(|cx| RepoSecrets::new(app, None, cx));
+        state.update(cx, |state, _| {
+            let (older, newer) = (state.next_read(), state.next_read());
+            state.read_failed(older, "away".into());
+            assert_eq!(state.shown_failure(), None);
+            state.read_failed(newer, "away".into());
+            assert_eq!(state.shown_failure().map(AsRef::as_ref), Some("away"));
+            state.failure = Some("refused".into());
+            assert_eq!(state.shown_failure().map(AsRef::as_ref), Some("refused"));
+            let next = state.next_read();
+            state.take_rows(next, BTreeMap::new());
+            state.failure = None;
+            assert_eq!(state.shown_failure(), None);
         });
     }
 
