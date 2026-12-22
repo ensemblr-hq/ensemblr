@@ -234,7 +234,6 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
     issues(&fixture, "octocat/upstream", &[(7, "Fix upstream")]);
     fixture.issue_in("octocat/fork", 7, "Wrong fork issue", "wrong body");
     fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
-    fixture.issue_in("octocat/other", 7, "Somebody else's issue", "other body");
     let settings = fixture.root.join(".ensemblr/settings.toml");
     let mut text = fs::read_to_string(&settings).unwrap_or_default();
     text.push_str("\n[git]\nshow_upstream_issues = true\n");
@@ -255,21 +254,6 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         [github("octocat/upstream", 7)],
         "the upstream card comes from the persisted cache after restart"
     );
-
-    let spoofed = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/other".to_owned()),
-                number: 7,
-            },
-        ))
-        .await;
-    assert!(matches!(
-        spoofed,
-        Err(ClientError::Daemon(Failure::InvalidRequest { field }))
-            if field == "source.repo"
-    ));
 
     let created = client
         .create_workspace(new_workspace(
@@ -601,21 +585,18 @@ fn viewed(fixture: &Fixture, number: u64, standing: &serde_json::Value) {
     fs::write(file, json.to_string()).unwrap();
 }
 
-/// A fork's fresh clone has neither the personal setting nor the remote that
-/// made another Machine list the upstream's issue; the forge's word on the
-/// fork's parent is what takes it.
+/// A fresh clone holds `origin` alone, so a committed `remote_origin` names a
+/// remote it lacks. The issue another Machine listed is still read where its
+/// row says it is.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_fork_takes_an_upstream_issue_on_a_fresh_clone() {
+async fn a_fresh_clone_takes_an_issue_though_its_configured_remote_is_missing() {
     let fixture = Fixture::new();
     on_github(&fixture, &fixture.root, "origin", "octocat/fork");
-    issues(&fixture, "octocat/fork", &[]);
-    issues(&fixture, "octocat/upstream", &[(7, "Fix upstream")]);
+    let settings = fixture.root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
+    fs::write(settings, text).unwrap();
     fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
-    fs::write(
-        fixture.gh.join("parent-octocat-fork.json"),
-        r#"{"parent":{"name":"upstream","owner":{"login":"octocat"}}}"#,
-    )
-    .unwrap();
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
 
@@ -629,6 +610,37 @@ async fn a_fork_takes_an_upstream_issue_on_a_fresh_clone() {
         ))
         .await
         .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A name that is neither `owner/name` nor `host/path/name` is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_name_no_forge_writes_is_refused() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    for repo in ["demo", "octocat/", "/demo", "gitlab.com//demo"] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some(repo.to_owned()),
+                    number: 3,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::InvalidRequest { ref field }))
+                    if field == "source.repo"
+            ),
+            "{repo}: {refused:?}"
+        );
+    }
     drop(client);
     daemon.shutdown().await;
 }

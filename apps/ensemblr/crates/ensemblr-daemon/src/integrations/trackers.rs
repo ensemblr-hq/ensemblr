@@ -194,34 +194,6 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
-/// The forge a Workspace of `project`, in the checkout at `root`, takes the
-/// issues of the repository `asked` from, read as its Backlog reads it:
-/// GitLab when the configured remote is on GitLab, else GitHub. `None` when it
-/// takes none of `asked`'s: it is neither the remote's, the one the Backlog
-/// asks, nor the one the fork came from.
-///
-/// # Errors
-///
-/// What the forge's CLI did instead of answering.
-pub(crate) async fn takes_issues_of(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    root: &std::path::Path,
-    asked: &str,
-) -> Result<Option<Forge>, Failure> {
-    let gitlab = github::remote_forge(shared, project, root)
-        .await
-        .filter(|own| own.forge == Forge::Gitlab);
-    let (forge, takes) = match gitlab {
-        Some(own) => (Forge::Gitlab, gitlab::takes(shared, &own, asked).await),
-        None => (
-            Forge::Github,
-            github::takes(shared, project, root, asked).await,
-        ),
-    };
-    Ok(takes.map_err(refusal)?.then_some(forge))
-}
-
 /// The failure `gh`'s error output `said` means when the user can repair it, a
 /// sign-in or a rate limit.
 pub(crate) fn gh_repair(said: &str) -> Option<Failure> {

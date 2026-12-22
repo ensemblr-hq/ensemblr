@@ -105,30 +105,6 @@ async fn open_issues(
         .collect())
 }
 
-/// Whether `asked` is the repository `target`, or the parent GitLab names for
-/// it as a fork.
-///
-/// # Errors
-///
-/// How `glab` failed to name the parent.
-pub(super) async fn takes(
-    shared: &Shared,
-    target: &ForgeRepo,
-    asked: &str,
-) -> Result<bool, SourceProblem> {
-    if format!("{}/{}", target.host, target.path).eq_ignore_ascii_case(asked) {
-        return Ok(true);
-    }
-    let encoded = url::form_urlencoded::byte_serialize(target.path.as_bytes()).collect::<String>();
-    let fork: Project = get(shared, &target.host, &format!("projects/{encoded}")).await?;
-    let Some(parent) = fork.upstream else {
-        return Ok(false);
-    };
-    let parent: Project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
-    let named = format!("{}/{}", target.host, parent.path_with_namespace);
-    Ok(named.eq_ignore_ascii_case(asked))
-}
-
 /// Reads typed JSON from `host` and `path`, returning bounded source failures.
 async fn get<T: serde::de::DeserializeOwned>(
     shared: &Shared,

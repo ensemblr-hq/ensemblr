@@ -631,8 +631,10 @@ pub enum SourceRequest {
     },
     /// Cut a branch for this GitHub issue.
     Issue {
-        /// Its `owner/name`, when the issue came from the Backlog. `None`
-        /// asks the Project's repository, as the CLI did before phase 14.
+        /// Its repository as the Backlog writes it, `owner/name` on GitHub
+        /// and `host/path/name` on GitLab, when the issue came from there.
+        /// `None` asks the Project's repository, as the CLI did before phase
+        /// 14.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repo: Option<String>,
         /// Its number.

@@ -105,18 +105,18 @@ pub(super) async fn resolve(
     })
 }
 
-/// Resolves issue `number` of `repo`, or of `repository` at `root`, on
-/// `project`'s forge through `shared`.
+/// Resolves issue `number` of `repo` through `shared`, else of `repository` at
+/// `root` on `project`'s forge.
 ///
 /// # Remarks
 ///
 /// An explicit `repo` is a Backlog's row, which another Machine may have
-/// listed. It is read on the forge the Backlog reads here, and the issue's own
-/// state and assignees say whether a Workspace may still be made from it,
-/// never a list, which holds the newest hundred and may be minutes old.
+/// listed. It is read where its name says, and the issue's own state and
+/// assignees say whether a Workspace may still be made from it, never a list,
+/// which holds the newest hundred and may be minutes old.
 ///
 /// # Errors
-/// Returns a repository `project` takes no issues of, `IssueNotOpen` for an
+/// Returns `InvalidRequest` for a `repo` no forge writes, `IssueNotOpen` for an
 /// issue of `repo` that is closed or assigned, or a forge read failure.
 async fn resolve_issue(
     shared: &Arc<Shared>,
@@ -126,10 +126,7 @@ async fn resolve_issue(
     number: u64,
 ) -> Result<Resolved, Failure> {
     let gitlab = match repo.as_deref() {
-        Some(asked) => match take_issues_of(shared, project, root, asked).await? {
-            Forge::Gitlab => Some(gitlab_repository(asked)?),
-            Forge::Github => None,
-        },
+        Some(asked) => named_gitlab(asked)?,
         None => crate::forge::resolve(shared, project).filter(|own| own.forge == Forge::Gitlab),
     };
     if let Some(forge) = gitlab {
@@ -162,39 +159,27 @@ async fn resolve_issue(
     })
 }
 
-/// The forge a Workspace of `project`, in the checkout at `root`, takes the
-/// issues of the repository `asked` from.
+/// The GitLab repository an explicit `source.repo` names, `None` when it names
+/// a GitHub one.
+///
+/// # Remarks
+///
+/// The name itself says the forge, as the Backlog writes its rows: GitHub's is
+/// `owner/name`, GitLab's `host/path/name`.
 ///
 /// # Errors
 ///
-/// How the forge failed to say, or `InvalidRequest` for a repository it takes
-/// no issues of.
-async fn take_issues_of(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    root: &Path,
-    asked: &str,
-) -> Result<Forge, Failure> {
-    crate::integrations::trackers::takes_issues_of(shared, project, root, asked)
-        .await?
-        .ok_or_else(unknown_repository)
-}
-
-/// The GitLab repository `asked` names as `host/path`.
-///
-/// # Errors
-///
-/// `InvalidRequest` for a name without a path.
-fn gitlab_repository(asked: &str) -> Result<ForgeRepo, Failure> {
-    let (host, path) = asked.split_once('/').ok_or_else(unknown_repository)?;
-    Ok(ForgeRepo::new(Forge::Gitlab, host, path))
-}
-
-/// The refusal of an explicit `source.repo`.
-fn unknown_repository() -> Failure {
-    Failure::InvalidRequest {
-        field: "source.repo".to_owned(),
-    }
+/// `InvalidRequest` for a name of neither shape.
+fn named_gitlab(asked: &str) -> Result<Option<ForgeRepo>, Failure> {
+    let (first, rest) = asked
+        .split_once('/')
+        .filter(|_| asked.split('/').all(|part| !part.is_empty()))
+        .ok_or_else(|| Failure::InvalidRequest {
+            field: "source.repo".to_owned(),
+        })?;
+    Ok(rest
+        .contains('/')
+        .then(|| ForgeRepo::new(Forge::Gitlab, first, rest)))
 }
 
 /// Refuses an explicit issue unless its forge says it is `open`, its own word

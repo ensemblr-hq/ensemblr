@@ -209,9 +209,9 @@ async fn gitlab_username_is_cached_across_repository_settings_reads() {
     daemon.close();
 }
 
-/// An upstream Backlog issue can create a Workspace, while an unrelated repository is refused.
+/// An upstream Backlog issue can create a Workspace.
 #[tokio::test]
-async fn cached_upstream_issue_selection_is_accepted_and_unknown_repository_is_refused() {
+async fn cached_upstream_issue_selection_is_accepted() {
     use ensemblr_protocol::IntegrationsRequest;
     let fixture = Fixture::new();
     git(
@@ -243,18 +243,6 @@ async fn cached_upstream_issue_selection_is_accepted_and_unknown_repository_is_r
         ))
         .await
         .unwrap();
-    let refused = create(
-        &daemon,
-        new_workspace(
-            project.id,
-            SourceRequest::Issue {
-                repo: Some("gitlab.com/unknown/repo".into()),
-                number: 3,
-            },
-        ),
-    )
-    .await;
-    assert!(matches!(refused, Err(Failure::InvalidRequest { field }) if field == "source.repo"));
     let (workspace, _) = create(
         &daemon,
         new_workspace(
@@ -274,85 +262,6 @@ async fn cached_upstream_issue_selection_is_accepted_and_unknown_repository_is_r
             .any(|line| line.contains("projects/upstream%2Frepo/issues?")
                 && line.contains("iids%5B%5D=3"))
     );
-    daemon.close();
-}
-
-/// A fork's fresh clone, listing the fork's own issues, still takes the
-/// issue of the parent GitLab names.
-#[tokio::test]
-async fn a_fork_takes_an_upstream_issue_without_the_setting() {
-    let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/fork.git",
-        ],
-    );
-    fixture.gitlab_get(
-        "projects/group%2Ffork",
-        r#"{"id":7,"path_with_namespace":"group/fork","forked_from_project":{"id":8}}"#,
-    );
-    fixture.gitlab_get(
-        "projects/8",
-        r#"{"id":8,"path_with_namespace":"upstream/repo","issues_enabled":true}"#,
-    );
-    fixture.gitlab_get("projects/7/issues", "[]");
-    fixture.gitlab_get("projects/8/issues", r#"[{"iid":3,"title":"Fix upstream","web_url":"https://gitlab.com/upstream/repo/-/issues/3","labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#);
-    fixture.gitlab_get("projects/upstream%2Frepo/issues", r#"[{"iid":3,"title":"Fix upstream","web_url":"https://gitlab.com/upstream/repo/-/issues/3","state":"opened","assignees":[]}]"#);
-    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-
-    create(
-        &daemon,
-        new_workspace(
-            project.id,
-            SourceRequest::Issue {
-                repo: Some("gitlab.com/upstream/repo".into()),
-                number: 3,
-            },
-        ),
-    )
-    .await
-    .unwrap();
-    daemon.close();
-}
-
-/// A fork's own issue, listed by a Machine without the setting, is still
-/// taken where the setting lists the parent's.
-#[tokio::test]
-async fn a_fork_takes_its_own_issue_on_a_machine_listing_upstream() {
-    let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/fork.git",
-        ],
-    );
-    write_project_settings(&fixture, "[git]\nshow_upstream_issues = true\n").unwrap();
-    fixture.gitlab_get("projects/group%2Ffork/issues", r#"[{"iid":3,"title":"Fix the fork","web_url":"https://gitlab.com/group/fork/-/issues/3","state":"opened","assignees":[]}]"#);
-    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-
-    create(
-        &daemon,
-        new_workspace(
-            project.id,
-            SourceRequest::Issue {
-                repo: Some("gitlab.com/group/fork".into()),
-                number: 3,
-            },
-        ),
-    )
-    .await
-    .unwrap();
     daemon.close();
 }
 
@@ -460,10 +369,10 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
     daemon.close();
 }
 
-/// `origin` points elsewhere while `remote_origin` names the repository the
-/// Backlog lists, so an issue of it can be created from.
+/// A project GitLab moved keeps its old path in the remote, while the Backlog
+/// lists it by its new one.
 #[tokio::test]
-async fn an_issue_of_the_configured_remote_is_taken() {
+async fn an_issue_of_a_moved_project_is_taken_by_its_new_path() {
     let fixture = Fixture::new();
     git(
         &fixture.root,
@@ -471,20 +380,19 @@ async fn an_issue_of_the_configured_remote_is_taken() {
             "remote",
             "set-url",
             "origin",
-            "https://gitlab.com/group/fork.git",
+            "https://gitlab.com/group/old.git",
         ],
     );
-    git(
-        &fixture.root,
-        &["remote", "add", "team", "https://gitlab.com/team/repo.git"],
+    fixture.gitlab_get(
+        "projects/group%2Fold",
+        r#"{"id":7,"path_with_namespace":"group/new"}"#,
     );
-    write_project_settings(&fixture, "[git]\nremote_origin = 'team'\n").unwrap();
-    fixture.gitlab_get("projects/team%2Frepo/issues", r#"[{"iid":3,"title":"Fix the team's","web_url":"https://gitlab.com/team/repo/-/issues/3","state":"opened","assignees":[]}]"#);
+    fixture.gitlab_get("projects/group%2Fnew/issues", r#"[{"iid":3,"title":"Fix the moved","web_url":"https://gitlab.com/group/new/-/issues/3","state":"opened","assignees":[]}]"#);
     fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
 
-    create(&daemon, ask_of(project.id, "gitlab.com/team/repo"))
+    create(&daemon, ask_of(project.id, "gitlab.com/group/new"))
         .await
         .unwrap();
     daemon.close();

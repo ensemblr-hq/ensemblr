@@ -9,8 +9,7 @@
 # without one) and refuses a search without `no:assignee`; a repository
 # named in `disabled` has its Issues off, with gh's own words; and
 # `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
-# prints `default-repo`, if there is one. `repo view <o/n> --json parent`
-# prints `parent-<o>-<n>.json`, else a repository that is no fork.
+# prints `default-repo`, if there is one.
 # ADR 0191: `auth token` prints `token` (or fails like a signed-out gh), and
 # `auth login --with-token` keeps its standard input as `token`.
 # `pr list` prints `prs.json` (`[]` without one), or `prs.fail` as its error.
@@ -150,16 +149,6 @@ case "$1 $2" in
 "auth login")
     cat > "$state/token"
     exit 0
-    ;;
-"repo view")
-    case "$*" in
-    *"--json parent"*)
-        name=$(printf '%s' "$3" | tr '/' '-')
-        if [ -f "$state/parent-$name.json" ]; then exec cat "$state/parent-$name.json"; fi
-        echo '{"parent":null}'
-        exit 0
-        ;;
-    esac
     ;;
 "repo set-default")
     if [ -f "$state/default-repo" ]; then exec cat "$state/default-repo"; fi
