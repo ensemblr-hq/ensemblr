@@ -131,11 +131,21 @@ impl AppState {
         self.fold_slot(slot, feed);
     }
 
+    /// Adds the saved Environment `id`, named `name`, reached over ssh as a
+    /// Machine of that name, and returns its slot.
     fn push_environment(&mut self, id: EnvironmentId, name: &str) -> Slot {
         self.environments.others.push(EnvironmentConn::saved(
             id,
             name.to_owned(),
-            Reach::default(),
+            Reach::Ssh(
+                ensemblr_client::SshTarget {
+                    host: name.to_lowercase(),
+                    user: None,
+                    port: None,
+                    identity: None,
+                },
+                None,
+            ),
         ));
         Slot::Other(self.environments.others.len() - 1)
     }
