@@ -814,7 +814,8 @@ fn refused_on_a_listing_that_then_drops<'a>(
         cx.set_reduce_motion(true);
     });
     let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
-    let state = AppState::two_environments().with_backlog_in(studio, issues_taken_by(project_id(101)));
+    let state =
+        AppState::two_environments().with_backlog_in(studio, issues_taken_by(project_id(101)));
     let (state, runtime) = with_big_tasty(state, fake, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| gpui::Empty);
@@ -897,6 +898,9 @@ fn a_picked_issue_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut
         assert_eq!(picker.failed, None);
         assert!(picker.making.is_none());
     });
-    assert_eq!(window.update(|window, cx| window.notifications(cx).len()), 1);
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1
+    );
     assert_eq!(fake.requests("clone_project").len(), 1);
 }

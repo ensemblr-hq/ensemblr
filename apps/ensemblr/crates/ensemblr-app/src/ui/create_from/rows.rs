@@ -224,7 +224,7 @@ pub(crate) fn columns(
         .gap_3()
         .px_3()
         .rounded(cx.theme().radius)
-        .when(!busy, |row| row.cursor_pointer())
+        .when(!busy, gpui::Styled::cursor_pointer)
         .when(busy && !selected, |row| row.opacity(DISABLED_OPACITY))
         .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .when(!selected && !busy, |row| {
@@ -335,31 +335,37 @@ fn row(
         tag: line.tag.clone(),
     };
     let id = SharedString::from(format!("create-from-{key:?}"));
-    columns(id, contents, (selected, shown.creating.is_some()), below, cx)
-        .debug_selector(move || format!("create-from-row-{at}"))
-        .on_click(move |event, window, cx| {
-            let _gone = pick.update(cx, |this, cx| {
-                if event.click_count() >= 2 && this.selected_key() == Some(&key) {
-                    this.act(&key, false, window, cx);
-                } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
-                    this.held = false;
-                    this.selected = Selection::Key(key.clone());
-                    cx.notify();
-                }
-            });
-        })
-        .map(|row| match shown.creating {
-            Some(true) => row
-                .children(cloning.map(|_| cancel(this)))
-                .child(creating("create-from-creating")),
-            Some(false) if selected => row.child(buttons(line, (true, false), this, cx)),
-            _ if selected => {
-                let failed = shown.failed.is_some();
-                row.child(buttons(line, (false, failed), this, cx))
+    columns(
+        id,
+        contents,
+        (selected, shown.creating.is_some()),
+        below,
+        cx,
+    )
+    .debug_selector(move || format!("create-from-row-{at}"))
+    .on_click(move |event, window, cx| {
+        let _gone = pick.update(cx, |this, cx| {
+            if event.click_count() >= 2 && this.selected_key() == Some(&key) {
+                this.act(&key, false, window, cx);
+            } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
+                this.held = false;
+                this.selected = Selection::Key(key.clone());
+                cx.notify();
             }
-            _ => row,
-        })
-        .into_any_element()
+        });
+    })
+    .map(|row| match shown.creating {
+        Some(true) => row
+            .children(cloning.map(|_| cancel(this)))
+            .child(creating("create-from-creating")),
+        Some(false) if selected => row.child(buttons(line, (true, false), this, cx)),
+        _ if selected => {
+            let failed = shown.failed.is_some();
+            row.child(buttons(line, (false, failed), this, cx))
+        }
+        _ => row,
+    })
+    .into_any_element()
 }
 
 /// Tells `dialog` that the failure `words`, laid out by `layout`, didn't fit

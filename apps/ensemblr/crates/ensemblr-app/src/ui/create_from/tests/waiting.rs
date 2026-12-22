@@ -432,8 +432,7 @@ fn creating_the_second_studio_issue<'a>(
     let (state, runtime) = with_big_tasty(state, fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
-    let key = dialog
-        .read_with(window, |dialog, _| dialog.rows[1].key.clone());
+    let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
     create_on(&dialog, 3, window);
     (window, app, dialog, key, runtime)
 }
@@ -498,7 +497,10 @@ fn the_picked_row_outlives_a_drop_during_the_create(cx: &mut TestAppContext) {
     release.send(()).expect("the clone waits");
     wait_for_refusal(&dialog, window);
 
-    assert_eq!(window.update(|window, cx| window.notifications(cx).len()), 0);
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        0
+    );
     relist(&app, issues_taken_by(here()), window);
     assert_eq!(picked(&dialog, window), (Some(key), 2, true));
 }
@@ -520,7 +522,10 @@ fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut T
     window.simulate_keystrokes("enter");
     settle(window);
 
-    assert_eq!(window.update(|window, cx| window.notifications(cx).len()), 1);
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1
+    );
     assert_eq!(picked(&dialog, window), (Some(key), 1, false));
     assert_eq!(fake.requests("clone_project").len(), 1);
 }
