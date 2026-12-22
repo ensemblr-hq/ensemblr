@@ -312,13 +312,13 @@ impl CreateFrom {
         crate::state::trackers::follow_backlog_of(&self.app.clone(), self.project, cx);
     }
 
-    /// Asks the daemon for the Project's branches and pull requests.
+    /// Asks the daemon of the clone's own Environment for the Project's
+    /// branches and pull requests.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.branches = Loaded::Loading;
         self.pulls = Loaded::Loading;
         self.refilter(false, cx);
         let app = self.app.read(cx);
-        // The clone's own Environment lists its branches and pull requests.
         let env = app.project_key(self.project).env;
         let (Some(client), Some(io)) = (app.client_for(env).cloned(), app.io().cloned()) else {
             let why = failures::of(&ClientError::Disconnected);
