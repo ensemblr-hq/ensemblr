@@ -4,6 +4,9 @@
 use super::*;
 
 impl AppState {
+    /// Rebuilds the merged Store after the list of Environments or their
+    /// connections changed, forgets what is gone, and drops the Backlogs of
+    /// Environments that no longer follow their daemons.
     pub(in crate::state) fn environments_changed(&mut self) {
         self.sync_merged(None);
         self.forget_the_gone();

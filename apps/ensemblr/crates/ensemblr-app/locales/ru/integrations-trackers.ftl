@@ -117,11 +117,13 @@ integrations-trackers-picker-create = Создать рабочее простр
 # Its cancel button.
 integrations-trackers-picker-cancel = Отмена
 # Its list with nothing in it.
-integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
+integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
+integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Сначала откройте проект.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = «{ $machine }» не показывает эту задачу среди ожидающих начала работы, поэтому Workspace там не создан. Если задачи ещё загружаются, повторите попытку.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } задача

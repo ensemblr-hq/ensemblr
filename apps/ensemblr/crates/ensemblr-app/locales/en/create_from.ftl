@@ -32,16 +32,19 @@ create_from-nothing-branches = No branches match your search.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No branches.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No matching issues are waiting to start for this repository. Open started issues in the Issues view.
+create_from-nothing-issues = No matching issues are waiting to start for this repository.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No issues are waiting to start for this repository. Open started issues in the Issues view.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = No issues match the filters.
+create_from-nothing-issues-2 = No issues are waiting to start for this repository.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = This Project has no GitHub or GitLab remote, so it has no pull or merge requests here.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = All projects
-create_from-issues-unavailable = Can't load this repository's issues right now. Check that its computer is connected, then refresh.
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Can't reach { $machine }, so its issues can't be loaded.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Couldn't load issues from { $machine }.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Open Issues
 # The destination Project button's tooltip.
 create_from-workspace-destination = Workspace destination
 # The button that cuts a new branch.

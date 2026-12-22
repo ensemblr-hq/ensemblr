@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
+use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -29,16 +29,19 @@ use gpui_component::{
 
 use crate::model::View;
 use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
-use crate::model::trackers::{Backlog, Standing};
+use crate::model::trackers::Backlog;
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
 use crate::ui::projects::Loaded;
 
+mod empty;
 mod filters;
 mod rows;
 
-pub(crate) use filters::taken;
+pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
+pub(crate) use filters::{issue_tag, taken};
+pub(crate) use rows::{Columns, columns, issue_glyph, widest};
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -428,7 +431,9 @@ impl CreateFrom {
         self.refilter(true, cx);
     }
 
-    /// Shows `project`'s sources in `cx`, preferring a clone on the current Environment.
+    /// Shows `project`'s sources in `cx`, preferring a clone on the current
+    /// Environment. Its Backlog is followed, and followed again if it had
+    /// failed; nothing is forced.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let here = app.project_key(self.project).env;
@@ -443,8 +448,7 @@ impl CreateFrom {
             self.failed = None;
             self.project = project;
             self.load(cx);
-            let env = self.app.read(cx).project_key(project).env;
-            crate::state::trackers::refresh_in(&self.app.clone(), env, None, cx);
+            crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
         }
     }
 
@@ -508,7 +512,7 @@ impl CreateFrom {
         let (app, project) = (self.app.clone(), self.project);
         let handle = window.window_handle();
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
-        let made = match line.act {
+        let source: Result<SourceRequest, Box<TrackerIssue>> = match line.act {
             Act::Source(Pick::Fork) => return,
             Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
                 app.update(cx, |app, cx| {
@@ -523,16 +527,18 @@ impl CreateFrom {
                     duplicate: source, ..
                 }
                 | Pick::New { source },
-            ) => app.update(cx, |app, cx| {
-                app.create_picked(project, (id, source), Some(handle), cx)
-            }),
-            Act::Source(Pick::Free { adopt, fresh }) => {
-                let source = if duplicate { fresh } else { adopt };
-                app.update(cx, |app, cx| {
+            ) => Ok(source),
+            Act::Source(Pick::Free { adopt, fresh }) => Ok(if duplicate { fresh } else { adopt }),
+            Act::Issue(issue) => Err(issue),
+        };
+        let made = match source {
+            Ok(source) => {
+                let made = app.update(cx, |app, cx| {
                     app.create_picked(project, (id, source), Some(handle), cx)
-                })
+                });
+                cx.spawn(async move |_, _| made.await.map_err(|error| failures::of(&error)))
             }
-            Act::Issue(issue) => {
+            Err(issue) => {
                 let made = crate::state::trackers::create_issue(
                     &app,
                     &issue,
@@ -540,7 +546,7 @@ impl CreateFrom {
                     Some(handle),
                     cx,
                 );
-                cx.spawn(async move |_, _| made.await.map(Some))
+                cx.spawn(async move |_, _| made.await.map(Some).map_err(|why| why.words()))
             }
         };
         self.creating = Some((line.key.clone(), id));
@@ -553,7 +559,7 @@ impl CreateFrom {
                 match &made {
                     Ok(Some(_)) => {}
                     Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_string())),
-                    Err(error) => this.failed = Some((line.key, failures::of(error))),
+                    Err(why) => this.failed = Some((line.key, why.clone())),
                 }
                 cx.notify();
             });
@@ -561,8 +567,8 @@ impl CreateFrom {
                 (Ok(()), Ok(Some(_))) => {
                     let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
                 }
-                (Err(_), Err(error)) => cx.update(|cx| {
-                    crate::state::toast::error(handle, failures::of(&error), cx);
+                (Err(_), Err(why)) => cx.update(|cx| {
+                    crate::state::toast::error(handle, why, cx);
                 }),
                 _ => {}
             }
@@ -615,6 +621,7 @@ impl CreateFrom {
             })
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
+        let machine = app.project_environment_mark(self.project);
         let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
         Button::new("create-from-project")
@@ -626,6 +633,10 @@ impl CreateFrom {
                     .gap_2()
                     .child(avatar)
                     .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                    .when_some(machine, |row, machine| {
+                        let id = "create-from-machine".into();
+                        row.child(crate::ui::sidebar::environments::chip(id, &machine, cx))
+                    })
                     .child(Icon::new(IconName::ChevronsUpDown).small()),
             )
             .dropdown_menu(move |menu, window, cx| {
@@ -645,26 +656,28 @@ impl CreateFrom {
             .into_any_element()
     }
 
-    /// Returns why the list is empty using the source state in `cx`.
-    /// An initial Backlog read or an active refresh is still loading.
-    fn status(&self, cx: &App) -> String {
+    /// Returns why the list is empty, and the way out, using the source
+    /// state in `cx`. Only a search narrows a list to nothing: a filter is
+    /// offered and kept only while an issue is under it.
+    fn status(&self, cx: &App) -> Note {
+        let narrowed = !self.text.is_empty();
+        let forge = forge_of(&self.app, self.project, cx);
+        let nothing = || words::nothing(self.tab, narrowed, forge);
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
-            Tab::Issues => match self.app.read(cx).backlog_standing(self.project) {
-                Standing::Loading => Some(words::LOADING.to_string()),
-                Standing::Unavailable => Some(words::ISSUES_UNAVAILABLE.to_string()),
-                Standing::Ready => None,
-            },
+            Tab::Issues => {
+                let app = self.app.read(cx);
+                return held_back(app, self.project).unwrap_or_else(|| {
+                    if narrowed {
+                        Note::plain(nothing())
+                    } else {
+                        nothing_waiting(app, nothing())
+                    }
+                });
+            }
         };
-        let filtered = self.tab == Tab::Issues
-            && (self.made_at.3.is_some() || self.issue_project(cx).is_some());
-        if filtered && self.text.is_empty() {
-            return waiting.unwrap_or_else(|| words::NOTHING_FILTERED.to_string());
-        }
-        let narrowed = !self.text.is_empty() || filtered;
-        let forge = forge_of(&self.app, self.project, cx);
-        waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed, forge))
+        Note::plain(waiting.unwrap_or_else(nothing))
     }
 }
 

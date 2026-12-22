@@ -38,11 +38,15 @@ pub(super) struct IssueLookup {
     listing: bool,
     /// The search for what was typed is on its way.
     searching: bool,
+    /// The Backlog the rows were last read from: its Project's and its
+    /// revision.
+    backlog: (Option<ProjectId>, Option<u64>),
 }
 
 impl ComposerState {
-    /// The `#` rows for `query`: `opening` starts again from the Backlog
-    /// and asks for the lists; a query typed since searches for it.
+    /// The `#` rows for `query`: `opening` starts again from the Backlog,
+    /// following it again if it had failed, and asks for the lists; a query
+    /// typed since searches for it.
     pub(super) fn issue_rows(
         &mut self,
         opening: bool,
@@ -52,12 +56,47 @@ impl ComposerState {
         if opening {
             self.lookup.found = Found::default();
             self.lookup.searching = false;
+            if let Some(project) = self.project(cx) {
+                crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
+            }
+            self.lookup.backlog = self.backlog_read(cx);
             self.list_issues(cx);
         }
         if !query.trim().is_empty() {
             self.search_issues(query.to_owned(), cx);
         }
         self.issues(query, cx)
+    }
+
+    /// The Project of the composer's Workspace and the revision of the
+    /// Backlog its `#` rows read.
+    fn backlog_read(&self, cx: &App) -> (Option<ProjectId>, Option<u64>) {
+        let project = self.project(cx);
+        let revision = project
+            .and_then(|project| self.app.read(cx).backlog_for(project))
+            .map(Backlog::revision);
+        (project, revision)
+    }
+
+    /// Rebuilds an open `#` popup when the Backlog it reads changed: a first
+    /// snapshot or a delta that arrived after it opened. Follows the Backlog
+    /// again once its Environment has reconnected.
+    pub(super) fn backlog_changed(&mut self, cx: &mut Context<'_, Self>) {
+        let open = self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.trigger.sigil == Sigil::Issues);
+        if !open {
+            return;
+        }
+        if let Some(project) = self.project(cx) {
+            crate::state::trackers::follow_backlog_of(&self.app.clone(), project, cx);
+        }
+        let read = self.backlog_read(cx);
+        if read != self.lookup.backlog {
+            self.lookup.backlog = read;
+            self.found_issues(None, cx);
+        }
     }
 
     /// The Project of the composer's Workspace.
@@ -151,7 +190,6 @@ impl ComposerState {
         let Some(project) = self.project(cx) else {
             return;
         };
-        crate::state::trackers::follow_backlog_of(&self.app.clone(), project, cx);
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (
             app.client_of_workspace(self.workspace).cloned(),

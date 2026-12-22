@@ -21,6 +21,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::model::Connection;
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
+use crate::model::environment_picker::environment_name;
 use crate::model::trackers::{Backlog, Standing, seed_message};
 use crate::runtime::Io;
 use crate::state::app::{AppState, Feed};
@@ -38,8 +39,6 @@ pub(crate) struct Trackers {
     /// The Backlogs of other Environments, each followed once something
     /// asked for it and kept while that Environment stays connected.
     elsewhere: BTreeMap<EnvironmentId, Elsewhere>,
-    /// Counts the followers started, so each one is told apart.
-    followers: u64,
 }
 
 /// One other Environment's Backlog and the pump that follows it.
@@ -49,9 +48,9 @@ struct Elsewhere {
     backlog: Backlog,
     /// Its pump, while following.
     follow: Option<Task<()>>,
-    /// The follower whose events fold here: an event of an earlier one, or
-    /// of a dropped one, is no longer this Environment's.
-    follower: u64,
+    /// The Refresh under way, dropped with the Backlog so its answer never
+    /// lands on a later connection's.
+    refresh: Option<Task<()>>,
 }
 
 /// What a Backlog's pump hands on.
@@ -66,24 +65,18 @@ pub(crate) enum Fed {
 }
 
 impl Trackers {
-    /// Folds `fed`, from follower `follower` of Environment `env`, into that
-    /// Environment's Backlog. Answers `false`, folding nothing, when
-    /// `follower` is no longer the one that follows `env`: a reply of an
-    /// earlier connection never lands in the current one.
-    pub(crate) fn fold_elsewhere(&mut self, env: EnvironmentId, follower: u64, fed: Fed) -> bool {
-        let Some(held) = self
-            .elsewhere
-            .get_mut(&env)
-            .filter(|held| held.follower == follower)
-        else {
-            return false;
+    /// Folds `fed` into the Backlog of Environment `env`, and nothing when
+    /// none is followed. Dropping an entry drops its pump, so what arrives
+    /// is always the current connection's.
+    pub(crate) fn fold_elsewhere(&mut self, env: EnvironmentId, fed: Fed) {
+        let Some(held) = self.elsewhere.get_mut(&env) else {
+            return;
         };
         match fed {
             Fed::Event(event) => receive(&mut held.backlog, event),
             Fed::Failed => held.backlog.feed_failed(),
             Fed::Ended => held.follow = None,
         }
-        true
     }
 }
 
@@ -109,33 +102,37 @@ impl AppState {
         self.backlog_for(project).map_or(&[][..], Backlog::issues)
     }
 
-    /// Whether `project`'s Backlog can be read now. What was loaded stays
-    /// readable while its Environment is away, as the cache does; an
-    /// Environment that was never read, or whose feed couldn't be followed,
-    /// is unavailable until it is. The own Environment is loading while its
-    /// daemon starts, another one only while it follows its daemon.
+    /// Why `project`'s Backlog gives an empty list, or [`Standing::Ready`]
+    /// when the list is what there is. A refresh under way reads as loading,
+    /// then a failed feed as failed, and a loaded Backlog by what its
+    /// sources say. An Environment never read is offline until it is
+    /// reached; the own one is loading while its daemon starts, another only
+    /// while it follows its daemon.
     pub(crate) fn backlog_standing(&self, project: ProjectId) -> Standing {
         let env = self.project_key(project).env;
-        let own = env == self.environments.own_key();
         let connection = self.environments.get(env).map(|conn| conn.connection);
-        let down = matches!(
-            connection,
-            Some(Connection::Unreachable | Connection::Incompatible)
-        );
+        let offline = if env == self.environments.own_key() {
+            matches!(
+                connection,
+                Some(Connection::Unreachable | Connection::Incompatible)
+            )
+        } else {
+            connection != Some(Connection::Ready)
+        };
         match self.backlog_in(env) {
-            Some(backlog) if backlog.loaded && backlog.refreshing && !down => Standing::Loading,
+            Some(backlog) if backlog.refreshing && !offline => Standing::Loading,
+            Some(backlog) if backlog.failed && !offline => Standing::Failed,
+            Some(backlog) if backlog.loaded && !offline => backlog.sources_standing(project),
             Some(backlog) if backlog.loaded => Standing::Ready,
-            Some(backlog) if backlog.failed => Standing::Unavailable,
-            _ if own && !down => Standing::Loading,
-            _ if connection == Some(Connection::Ready) => Standing::Loading,
-            _ => Standing::Unavailable,
+            _ if offline => Standing::Offline,
+            _ => Standing::Loading,
         }
     }
 
     /// Whether nothing has followed the Backlog of Environment `env` yet and
     /// it can be: another Environment that follows its daemon. One whose feed
-    /// couldn't be followed isn't, so a failure isn't retried without a
-    /// Refresh asking.
+    /// couldn't be followed isn't, so a failure isn't retried until someone
+    /// asks ([`retry_backlog_of`]).
     pub(crate) fn backlog_unfollowed(&self, env: EnvironmentId) -> bool {
         env != self.environments.own_key()
             && !self.trackers.elsewhere.contains_key(&env)
@@ -188,7 +185,6 @@ pub(crate) fn follow(app: &mut AppState, cx: &mut Context<'_, AppState>) {
     app.trackers.follow = Some(pump_task(&io, client, cx, |app, fed| match fed {
         Fed::Event(event) => receive(&mut app.trackers.backlog, event),
         Fed::Failed => app.trackers.backlog.feed_failed(),
-        // The feed ended: free the slot so the next `receive` follows again.
         Fed::Ended => app.trackers.follow = None,
     }));
 }
@@ -221,13 +217,13 @@ pub(crate) fn follow_environment(
     {
         return;
     }
-    app.trackers.followers += 1;
-    let follower = app.trackers.followers;
     let task = pump_task(&io, client, cx, move |app, fed| {
-        app.trackers.fold_elsewhere(env, follower, fed);
+        app.trackers.fold_elsewhere(env, fed);
     });
     let held = app.trackers.elsewhere.entry(env).or_default();
-    held.follower = follower;
+    if held.backlog.failed {
+        held.backlog.restarted();
+    }
     held.follow = Some(task);
     cx.notify();
 }
@@ -244,6 +240,15 @@ pub(crate) fn follow_backlog_of(app: &Entity<AppState>, project: ProjectId, cx: 
     if let Some(env) = wanted {
         app.update(cx, |app, cx| follow_environment(app, env, cx));
     }
+}
+
+/// [`follow_backlog_of`] for an explicit ask, a list opened or a repository
+/// picked: a feed that couldn't be followed starts over too.
+pub(crate) fn retry_backlog_of(app: &Entity<AppState>, project: ProjectId, cx: &mut App) {
+    app.update(cx, |app, cx| {
+        let env = app.project_key(project).env;
+        follow_environment(app, env, cx);
+    });
 }
 
 /// Drops the followers of Environments that no longer follow their daemons,
@@ -403,11 +408,11 @@ pub(crate) fn refresh_in(
         cx.notify();
     });
     let asked = io.run(async move { client.refresh_trackers(true).await });
-    let app = app.clone();
-    cx.spawn(async move |cx| {
+    let weak = app.downgrade();
+    let answered = cx.spawn(async move |cx| {
         let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
         cx.update(|cx| {
-            app.update(cx, |app, cx| {
+            let _gone = weak.update(cx, |app, cx| {
                 if let Some(backlog) = app.backlog_mut(env) {
                     backlog.refreshing = false;
                 }
@@ -417,8 +422,11 @@ pub(crate) fn refresh_in(
                 refused(window, &error, cx);
             }
         });
-    })
-    .detach();
+    });
+    app.update(cx, |app, _| match app.trackers.elsewhere.get_mut(&env) {
+        Some(held) => held.refresh = Some(answered),
+        None => answered.detach(),
+    });
 }
 
 /// Leaves `key` off this Machine's Backlog, with an Undo in the toast.
@@ -525,11 +533,58 @@ pub(crate) fn create(
 ) {
     let made = create_issue(app, issue, (project, None), window, cx);
     cx.spawn(async move |cx| {
-        if let Err(error) = made.await {
-            cx.update(|cx| refused(window, &error, cx));
+        if let Err(why) = made.await {
+            cx.update(|cx| {
+                tracing::warn!(?why, "no Workspace was made from the issue");
+                if let Some(window) = window {
+                    crate::state::toast::error(window, why.words(), cx);
+                }
+            });
         }
     })
     .detach();
+}
+
+/// Why [`create_issue`] made no Workspace.
+#[derive(Debug)]
+pub(crate) enum NotMade {
+    /// The daemon, or the connection to it, refused.
+    Failed(ClientError),
+    /// The destination Machine, named here, lists no such issue, so which of
+    /// its sign-ins reads it isn't known.
+    NotListed(String),
+}
+
+impl NotMade {
+    /// What the app says about it.
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Self::Failed(error) => failures::of(error),
+            Self::NotListed(machine) => words::issue_not_listed(machine),
+        }
+    }
+}
+
+impl From<ClientError> for NotMade {
+    /// Wraps `error`.
+    fn from(error: ClientError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// `issue` as Environment `env`'s daemon can be asked about it. An account
+/// id means something to one daemon alone, and the Issues view reads this
+/// Machine's, so for another Environment the account is the one its own
+/// Backlog names for the issue. `None` when that Backlog doesn't list it.
+fn as_read_by(app: &AppState, env: EnvironmentId, issue: &TrackerIssue) -> Option<TrackerIssue> {
+    if issue.account.is_none() || env == app.environments.own_key() {
+        return Some(issue.clone());
+    }
+    let theirs = app.backlog_in(env)?.issue(&issue.key)?;
+    Some(TrackerIssue {
+        account: theirs.account,
+        ..issue.clone()
+    })
 }
 
 /// [`create`] under the id `picked`, when the caller picked one, answering
@@ -537,27 +592,33 @@ pub(crate) fn create(
 /// from… on its chosen row. A seed that can't be read is said in a toast
 /// of `window`; the Workspace stays.
 ///
+/// The Project's own Environment makes the Workspace, through the account it
+/// knows the issue by ([`as_read_by`]); when its Backlog doesn't list the
+/// issue yet, it is followed and nothing is asked.
+///
 /// # Errors
-/// Returns connection, scoped-link resolution or Workspace creation failures.
-/// The Project's own Environment makes the Workspace, and its own Backlog
-/// supplied `issue`, so the account it names is the one that Environment
-/// knows.
+/// Returns connection, scoped-link resolution or Workspace creation
+/// failures, or that the destination doesn't list the issue.
 pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
     (project, picked): (ProjectId, Option<WorkspaceId>),
     window: Option<AnyWindowHandle>,
     cx: &mut App,
-) -> Task<Result<WorkspaceId, ClientError>> {
+) -> Task<Result<WorkspaceId, NotMade>> {
     let (client, io, env) = {
         let state = app.read(cx);
         let env = state.project_key(project).env;
         (state.client_for(env).cloned(), state.io().cloned(), env)
     };
     let (Some(client), Some(io)) = (client, io) else {
-        return Task::ready(Err(ClientError::Disconnected));
+        return Task::ready(Err(ClientError::Disconnected.into()));
     };
-    let issue = issue.clone();
+    let Some(issue) = as_read_by(app.read(cx), env, issue) else {
+        app.update(cx, |app, cx| follow_environment(app, env, cx));
+        let machine = environment_name(&app.read(cx).environments, env);
+        return Task::ready(Err(NotMade::NotListed(machine)));
+    };
     let key = issue.key.clone();
     app.update(cx, |app, cx| {
         if let Some(backlog) = app.backlog_mut(env) {
@@ -689,7 +750,7 @@ mod tests {
     }
 
     use crate::model::workspaces::Everything;
-    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::state::app::{AppState, Feed};
 
     #[gpui::test]
@@ -754,6 +815,100 @@ mod tests {
                 repo: Some("octocat/upstream".to_owned()),
                 number: 7,
             })
+        );
+    }
+
+    /// Asks, on Studio's clone, for a Workspace of the Kaneo issue this
+    /// Machine reads through account 2, while Studio's Backlog holds
+    /// `theirs`. Returns what the daemon was asked and the answer.
+    fn create_on_studio(
+        theirs: Vec<TrackerIssue>,
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        crate::state::fake_daemon::FakeDaemon,
+        Result<ensemblr_core::WorkspaceId, String>,
+    ) {
+        use crate::state::fake_daemon::{FakeDaemon, done};
+        use crate::ui::create_from::testing::kaneo_issue;
+        use serde_json::json;
+
+        FakeDaemon::allow(cx);
+        let fake = FakeDaemon::start(|request| match request["integrations"].as_str() {
+            Some("resolve_kaneo_link") => {
+                json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-4"}})
+            }
+            Some("subscribe_trackers") => {
+                json!({"ok": {"type": "integrations", "integrations": "trackers", "issues": [], "freshness": []}})
+            }
+            _ => done(),
+        });
+        let runtime = crate::runtime::start().expect("the runtime starts");
+        let io = crate::runtime::Io::new(runtime.handle().clone());
+        let client = runtime
+            .block_on(ensemblr_client::Client::connect(
+                fake.socket(),
+                "account tests",
+            ))
+            .expect("the fake answers");
+        let app = cx.new(|_| {
+            AppState::two_environments()
+                .with_io(&io)
+                .with_environment_client(env(2), client)
+                .with_backlog_in(env(2), theirs)
+        });
+        let mine = kaneo_issue(
+            4,
+            ("kan-beta", "Beta"),
+            ("p-board", "Board"),
+            (project_id(1), 2),
+        );
+        let made =
+            cx.update(|cx| super::create_issue(&app, &mine, (project_id(101), None), None, cx));
+        let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let kept = std::rc::Rc::clone(&answer);
+        cx.spawn(async move |_| {
+            *kept.borrow_mut() = Some(made.await.map_err(|why| why.words()));
+        })
+        .detach();
+        crate::state::fake_daemon::wait_until(cx, |_| answer.borrow().is_some());
+        let answer = answer.borrow_mut().take().expect("the answer arrived");
+        (fake, answer)
+    }
+
+    #[gpui::test]
+    fn a_workspace_on_another_machine_names_that_machines_account(cx: &mut gpui::TestAppContext) {
+        use crate::ui::create_from::testing::kaneo_issue;
+        let theirs = kaneo_issue(
+            4,
+            ("kan-beta", "Beta"),
+            ("p-board", "Board"),
+            (project_id(101), 8),
+        );
+        let (fake, _) = create_on_studio(vec![theirs], cx);
+        let asked = fake
+            .requests("integrations")
+            .into_iter()
+            .find(|request| request["integrations"] == "resolve_kaneo_link")
+            .expect("Studio resolves the link");
+        assert_eq!(asked["account"], "00000000-0000-0000-0000-000000000008");
+    }
+
+    #[gpui::test]
+    fn an_issue_the_destination_doesnt_list_is_refused_with_no_request(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (fake, answer) = create_on_studio(Vec::new(), cx);
+        assert!(answer.is_err());
+        assert_eq!(
+            fake.requests("create_workspace"),
+            Vec::<serde_json::Value>::new()
+        );
+        assert!(
+            !fake
+                .requests("integrations")
+                .iter()
+                .any(|request| request["integrations"] == "resolve_kaneo_link"),
+            "this Machine's account never reaches Studio"
         );
     }
 }

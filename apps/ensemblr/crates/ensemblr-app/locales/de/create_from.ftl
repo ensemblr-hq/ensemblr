@@ -33,16 +33,19 @@ create_from-nothing-branches = Keine Branches gefunden.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Keine Branches.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearbeitung warten, passen zur Auswahl. Bereits begonnene Vorgänge findest du in der Issues-Ansicht.
+create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearbeitung warten, passen zur Auswahl.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung. Bereits begonnene Vorgänge findest du in der Issues-Ansicht.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Keine Vorgänge passen zu den Filtern.
+create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Alle Projekte
-create_from-issues-unavailable = Die Vorgänge dieses Repositorys lassen sich gerade nicht laden. Prüfe, ob der zugehörige Computer verbunden ist, und aktualisiere dann.
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = { $machine } ist nicht erreichbar, deshalb lassen sich die Vorgänge nicht laden.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = { $machine }: Die Vorgänge konnten nicht geladen werden.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Issues öffnen
 # The destination Project button's tooltip.
 create_from-workspace-destination = Ziel für den Workspace
 # The button that cuts a new branch.

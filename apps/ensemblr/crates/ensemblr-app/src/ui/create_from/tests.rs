@@ -535,7 +535,7 @@ fn a_filter_and_a_search_that_hide_every_issue_say_nothing_matches(cx: &mut Test
             dialog.refilter(false, cx);
             assert!(dialog.rows.is_empty(), "no issue is titled zzz");
             assert_eq!(
-                dialog.status(cx),
+                dialog.status(cx).text,
                 crate::strings::create_from::nothing(Tab::Issues, true, None)
             );
         });

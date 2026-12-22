@@ -264,6 +264,14 @@ pub(crate) const PICKER_NO_MATCH: Msg = msg("integrations-trackers-picker-no-mat
 /// Its list with no Project yet.
 pub(crate) const PICKER_NO_PROJECT: Msg = msg("integrations-trackers-picker-no-project");
 
+/// Why no Workspace was made on `machine`: it lists no such issue.
+pub(crate) fn issue_not_listed(machine: &str) -> String {
+    tr_with(
+        "integrations-trackers-issue-not-listed",
+        &[("machine", machine.into())],
+    )
+}
+
 /// How many issues the picker lists.
 pub(crate) fn picker_count(count: usize) -> String {
     tr_with(

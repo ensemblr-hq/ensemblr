@@ -32,14 +32,17 @@ create_from-nothing-branches = 検索に一致するブランチはありませ�
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = ブランチはありません。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。着手済みの課題は 課題ビューで開けます。
+create_from-nothing-issues = このリポジトリには、条件に一致する未着手の課題がありません。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。着手済みの課題は 課題ビューで開けます。
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
+create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = すべてのプロジェクト
-create_from-issues-unavailable = このリポジトリの課題を今は読み込めません。リポジトリのあるコンピューターが接続されているか確認して、更新してください。
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = 「{ $machine }」に接続できないため、課題を読み込めません。
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = 「{ $machine }」の課題を読み込めませんでした。
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = 課題を開く
 # The destination Project button's tooltip.
 create_from-workspace-destination = ワークスペースの作成先
 # The button that cuts a new branch.

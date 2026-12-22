@@ -3,7 +3,7 @@
 //! the app is on, and creates through that Environment's daemon with its
 //! own account.
 
-use ensemblr_client::integrations::TrackersEvent;
+use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource, TrackersEvent};
 use ensemblr_client::{Client, WorkspacesEvent};
 use ensemblr_core::{EnvironmentId, ProjectId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px, size};
@@ -12,7 +12,7 @@ use super::super::filters::IssueFilter;
 use super::super::testing::{linear_issue, long_backlog, mixed_backlog};
 use super::super::{CreateFrom, RowKey};
 use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
-use crate::model::trackers::Backlog;
+use crate::model::trackers::Standing;
 use crate::model::workspaces::testing::{project_id, workspace};
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
@@ -118,15 +118,13 @@ fn a_late_reply_of_the_other_environment_never_replaces_the_rows_shown(cx: &mut 
     let late = vec![linear_issue(40, ("org-late", "Late"), None, (there(), 7))];
     window.update(|_, cx| {
         app.update(cx, |app, cx| {
-            let held = app.trackers.fold_elsewhere(
+            app.trackers.fold_elsewhere(
                 env(2),
-                0,
                 crate::state::trackers::Fed::Event(TrackersEvent::Resubscribed {
                     issues: late,
                     freshness: Vec::new(),
                 }),
             );
-            assert!(held, "Studio's follower is still its own");
             cx.notify();
         });
     });
@@ -140,20 +138,11 @@ fn a_late_reply_of_the_other_environment_never_replaces_the_rows_shown(cx: &mut 
 }
 
 #[gpui::test]
-fn a_reply_of_an_earlier_connection_is_dropped_after_the_environment_reconnects(
-    cx: &mut TestAppContext,
-) {
+fn reconnecting_drops_the_environments_backlog(cx: &mut TestAppContext) {
     let (window, app, _) = dialog_over(cx, two_machines(), there());
     window.update(|_, cx| {
         app.update(cx, |app, cx| {
-            let reconnected = Some(env(2));
-            assert!(crate::state::trackers::settle(app, reconnected));
-            let stale = app.trackers.fold_elsewhere(
-                env(2),
-                0,
-                crate::state::trackers::Fed::Event(TrackersEvent::Disconnected),
-            );
-            assert!(!stale, "no follower is left to take the reply");
+            assert!(crate::state::trackers::settle(app, Some(env(2))));
             cx.notify();
         });
     });
@@ -175,7 +164,7 @@ fn a_destination_that_disconnects_says_it_is_unavailable_not_empty(cx: &mut Test
     window.run_until_parked();
     dialog.read_with(window, |dialog, cx| {
         assert!(dialog.rows.is_empty());
-        assert_eq!(dialog.status(cx), words::ISSUES_UNAVAILABLE.to_string());
+        assert_eq!(dialog.status(cx).text, words::issues_offline("Studio"));
     });
 }
 
@@ -185,17 +174,16 @@ fn a_destination_still_loading_says_loading_not_empty(cx: &mut TestAppContext) {
     let (window, _, dialog) = dialog_over(cx, state, there());
     dialog.read_with(window, |dialog, cx| {
         assert!(dialog.rows.is_empty());
-        assert_eq!(dialog.status(cx), words::LOADING.to_string());
+        assert_eq!(dialog.status(cx).text, words::LOADING.to_string());
     });
 }
 
 #[test]
 fn a_destination_not_following_its_daemon_is_unavailable_until_it_does() {
-    use crate::model::trackers::Standing;
     let mut state = AppState::two_environments();
     assert_eq!(state.backlog_standing(there()), Standing::Loading);
     state.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
-    assert_eq!(state.backlog_standing(there()), Standing::Unavailable);
+    assert_eq!(state.backlog_standing(there()), Standing::Offline);
 }
 
 #[gpui::test]
@@ -291,7 +279,6 @@ fn a_choice_that_vanishes_after_a_reload_falls_back_to_all(cx: &mut TestAppConte
                 .collect();
             app.trackers.fold_elsewhere(
                 env(2),
-                0,
                 crate::state::trackers::Fed::Event(TrackersEvent::Resubscribed {
                     issues: own,
                     freshness: Vec::new(),
@@ -420,11 +407,133 @@ fn the_remote_backlog_is_followed_through_its_client_once_and_dropped_when_it_le
     });
 }
 
+/// A Studio daemon that refuses the first `subscribe_trackers` and answers
+/// every later one with `issues`.
+fn refusing_once(issues: serde_json::Value) -> FakeDaemon {
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let refused = AtomicBool::new(false);
+    FakeDaemon::start(move |request| match request["integrations"].as_str() {
+        Some("subscribe_trackers") if !refused.swap(true, Ordering::Relaxed) => {
+            json!({"err": {"code": "unsupported"}})
+        }
+        Some("subscribe_trackers") => {
+            json!({"ok": {"type": "integrations", "integrations": "trackers", "issues": issues, "freshness": []}})
+        }
+        Some("refresh_trackers") => {
+            json!({"ok": {"type": "integrations", "integrations": "freshness", "freshness": []}})
+        }
+        _ => done(),
+    })
+}
+
+#[gpui::test]
+fn a_refused_first_subscribe_is_unavailable_until_try_again_brings_the_rows(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let fake = refusing_once(serde_json::to_value(mixed_backlog(there(), (7, 8))).unwrap());
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), "retry tests"))
+        .expect("the fake answers");
+    let state = AppState::two_environments()
+        .with_io(&io)
+        .with_environment_client(env(2), client);
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        cx.update(|_, cx| app.read(cx).backlog_standing(there()) == Standing::Failed)
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let again = window
+        .debug_bounds("issues-try-again")
+        .expect("the state offers Try again");
+    window.simulate_click(again.center(), gpui::Modifiers::none());
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        cx.update(|_, cx| dialog.read(cx).rows.len() == 8)
+    });
+}
+
 #[test]
-fn a_backlog_that_failed_to_follow_says_so_until_it_answers() {
-    let mut backlog = Backlog::default();
-    backlog.feed_failed();
-    assert!(backlog.failed && !backlog.loaded);
-    backlog.reset(Vec::new(), Vec::new());
-    assert!(!backlog.failed && backlog.loaded);
+fn a_loaded_backlog_whose_feed_failed_is_unavailable_over_an_empty_list() {
+    let mut state = AppState::two_environments().with_backlog_in(env(2), Vec::new());
+    assert_eq!(state.backlog_standing(there()), Standing::Ready);
+    state
+        .trackers
+        .fold_elsewhere(env(2), crate::state::trackers::Fed::Failed);
+    assert_eq!(state.backlog_standing(there()), Standing::Failed);
+}
+
+#[test]
+fn a_failed_backlog_being_refreshed_says_loading() {
+    let mut state = AppState::two_environments();
+    state.trackers.backlog.feed_failed();
+    state.trackers.backlog.refreshing = true;
+    assert_eq!(state.backlog_standing(here()), Standing::Loading);
+}
+
+/// A source of `issues` that answered at `fetched_at` and failed with
+/// `failure`, when given.
+fn source(
+    source: TrackerSource,
+    fetched_at: Option<i64>,
+    failure: Option<SourceProblem>,
+) -> SourceFreshness {
+    SourceFreshness {
+        source,
+        fetched_at,
+        refreshing: false,
+        failure,
+        failure_since: None,
+    }
+}
+
+#[test]
+fn an_empty_list_is_loading_or_unavailable_until_a_source_of_the_repository_answered() {
+    let github = |project| TrackerSource::Github {
+        project,
+        repo: None,
+    };
+    let linear = TrackerSource::Linear {
+        account: ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(7)),
+    };
+    let standing = |freshness: Vec<SourceFreshness>| {
+        let mut state = AppState::two_environments().with_backlog_in(env(2), Vec::new());
+        state.trackers.fold_elsewhere(
+            env(2),
+            crate::state::trackers::Fed::Event(TrackersEvent::Resubscribed {
+                issues: Vec::new(),
+                freshness,
+            }),
+        );
+        state.backlog_standing(there())
+    };
+    let failed = || Some(SourceProblem::GhFailed);
+    assert_eq!(
+        standing(vec![
+            source(linear.clone(), None, None),
+            source(github(there()), None, failed()),
+        ]),
+        Standing::Loading
+    );
+    assert_eq!(
+        standing(vec![
+            source(linear.clone(), Some(1), failed()),
+            source(github(there()), None, failed()),
+        ]),
+        Standing::Failed
+    );
+    assert_eq!(
+        standing(vec![
+            source(linear, Some(1), None),
+            source(github(there()), None, failed()),
+        ]),
+        Standing::Ready
+    );
+    assert_eq!(
+        standing(vec![source(github(here()), None, failed())]),
+        Standing::Ready,
+        "another repository's source doesn't count"
+    );
 }

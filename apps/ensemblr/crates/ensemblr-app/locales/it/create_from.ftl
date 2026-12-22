@@ -32,16 +32,19 @@ create_from-nothing-branches = Nessun branch corrisponde alla ricerca.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Nessun branch.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Nessun ticket da avviare in questo repository corrisponde. Apri i ticket già avviati nella vista Issue.
+create_from-nothing-issues = Nessun ticket da avviare in questo repository corrisponde.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Non ci sono ticket da avviare in questo repository. Apri i ticket già avviati nella vista Issue.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Nessun ticket corrisponde ai filtri.
+create_from-nothing-issues-2 = Non ci sono ticket da avviare in questo repository.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Il progetto non ha un remoto GitHub o GitLab, quindi qui non ci sono pull request né richieste di merge.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Tutti i progetti
-create_from-issues-unavailable = Al momento non è possibile caricare i ticket di questo repository. Controlla che il suo computer sia connesso, poi aggiorna.
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Impossibile raggiungere { $machine }, quindi i suoi ticket non si possono caricare.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Impossibile caricare i ticket di { $machine }.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Apri Issue
 # The destination Project button's tooltip.
 create_from-workspace-destination = Destinazione dello spazio di lavoro
 # The button that cuts a new branch.

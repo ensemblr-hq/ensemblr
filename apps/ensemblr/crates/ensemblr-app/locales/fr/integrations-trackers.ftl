@@ -114,11 +114,13 @@ integrations-trackers-picker-create = Créer l'espace de travail
 # Its cancel button.
 integrations-trackers-picker-cancel = Annuler
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
+integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
+integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ouvrez d'abord un projet.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = { $machine } n’affiche pas ce ticket parmi ceux en attente, aucun Workspace n’y a donc été créé. Si ses tickets sont encore en cours de chargement, réessayez.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } ticket

@@ -111,11 +111,13 @@ integrations-trackers-picker-create = Δημιουργία χώρου εργασ
 # Its cancel button.
 integrations-trackers-picker-cancel = Άκυρο
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Δεν υπάρχουν ζητήματα στο αποθετήριο που περιμένουν να ξεκινήσουν. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Ζητημάτων.
+integrations-trackers-picker-empty = Δεν υπάρχουν ζητήματα στο αποθετήριο που περιμένουν να ξεκινήσουν.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα που να ταιριάζουν και να περιμένουν έναρξη στο αποθετήριο. Όσα έχουν ξεκινήσει ανοίγουν στην προβολή Ζητημάτων.
+integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα που να ταιριάζουν και να περιμένουν έναρξη στο αποθετήριο.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ανοίξτε πρώτα ένα έργο.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = Το «{ $machine }» δεν εμφανίζει αυτό το ζήτημα σε όσα εκκρεμούν, οπότε δεν δημιουργήθηκε Workspace εκεί. Αν τα ζητήματα φορτώνονται ακόμη, δοκίμασε ξανά.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } ζήτημα

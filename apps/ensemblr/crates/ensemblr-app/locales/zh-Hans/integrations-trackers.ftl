@@ -112,11 +112,13 @@ integrations-trackers-picker-create = 创建工作区
 # Its cancel button.
 integrations-trackers-picker-cancel = 取消
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 此仓库没有待开始的事项。请在事项视图中打开已开始的事项。
+integrations-trackers-picker-empty = 此仓库没有待开始的事项。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。请在事项视图中打开已开始的事项。
+integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始事项。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 请先打开一个项目。
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = “{ $machine }”的待开始议题中没有此议题，因此未在那里创建 Workspace。如果议题仍在加载，请重试。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count } 个事项
 

@@ -9,8 +9,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
-use gpui_component::button::ButtonVariants as _;
-use gpui_component::h_flex;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{Disableable as _, h_flex};
 
 use super::CreateFrom;
 use crate::model::create_from::{self, IssueOrganization, IssueProject};
@@ -147,12 +147,25 @@ impl CreateFrom {
     }
 
     /// The project menu over `projects`, `chosen` ticked, each row leading
-    /// with its service's mark, "All" first.
+    /// with its service's mark, "All" first. With no project to choose it
+    /// stays in place, greyed out.
     fn project_menu(
         projects: Vec<(IssueProject, String)>,
         chosen: Option<IssueProject>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
+        if projects.is_empty() {
+            let button = Button::new("create-from-project-filter")
+                .ghost()
+                .dense()
+                .dropdown_caret(true)
+                .label(words::ALL_PROJECTS.get())
+                .disabled(true);
+            return div()
+                .probe("create-from-project-filter")
+                .child(button)
+                .into_any_element();
+        }
         let label = projects
             .iter()
             .find(|(project, _)| Some(project) == chosen.as_ref())
@@ -234,7 +247,7 @@ impl CreateFrom {
 
 /// The `issue`'s project and, when `multiple` organizations are in play,
 /// its organization. The organization comes first for truncation.
-pub(super) fn issue_tag(issue: &TrackerIssue, multiple: bool) -> Option<SharedString> {
+pub(crate) fn issue_tag(issue: &TrackerIssue, multiple: bool) -> Option<SharedString> {
     let organization = issue
         .owner
         .as_ref()

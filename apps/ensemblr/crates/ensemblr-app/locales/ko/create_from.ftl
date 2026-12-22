@@ -32,14 +32,17 @@ create_from-nothing-branches = 검색에 맞는 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 브랜치가 없어요.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
+create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이슈가 없습니다.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
+create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = 모든 프로젝트
-create_from-issues-unavailable = 지금은 이 저장소의 이슈를 불러올 수 없습니다. 해당 컴퓨터가 연결되어 있는지 확인한 뒤 새로고침하세요.
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = { $machine }에 연결할 수 없어 이슈를 불러올 수 없습니다.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = { $machine }에서 이슈를 불러오지 못했습니다.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = 이슈 열기
 # The destination Project button's tooltip.
 create_from-workspace-destination = 작업 공간을 만들 위치
 # The button that cuts a new branch.

@@ -108,6 +108,46 @@ impl Backlog {
         self.revision += 1;
     }
 
+    /// A failed feed is being followed again: what was loaded stays on
+    /// screen, and the new feed hasn't answered yet.
+    pub(crate) fn restarted(&mut self) {
+        self.loaded = false;
+        self.failed = false;
+        self.revision += 1;
+    }
+
+    /// What the sources that fill `project`'s list say about an empty one:
+    /// the trackers, which every repository reads, and its own forge.
+    /// Ready once one of them answered, or when none is asked; loading while
+    /// one has yet to answer; failed when each of them did.
+    pub(crate) fn sources_standing(&self, project: ProjectId) -> Standing {
+        let mut pending = false;
+        let mut asked = false;
+        for held in &self.freshness {
+            let counts = match held.source {
+                TrackerSource::Linear { .. } | TrackerSource::Kaneo { .. } => true,
+                TrackerSource::Github { project: of, .. }
+                | TrackerSource::Gitlab { project: of, .. } => of == project,
+            };
+            if !counts {
+                continue;
+            }
+            asked = true;
+            match (&held.failure, held.fetched_at) {
+                (None, Some(_)) => return Standing::Ready,
+                (None, None) => pending = true,
+                (Some(_), _) => {}
+            }
+        }
+        if pending {
+            Standing::Loading
+        } else if asked {
+            Standing::Failed
+        } else {
+            Standing::Ready
+        }
+    }
+
     /// The connection dropped: what was loaded stays, as the cache does.
     pub(crate) fn disconnected(&mut self) {
         self.refreshing = false;
@@ -128,16 +168,17 @@ impl Backlog {
     }
 }
 
-/// Whether a destination's Backlog can be read now, for a list that has no
-/// rows to say why.
+/// Why a destination's Backlog gives an empty list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Standing {
-    /// Its rows are in, and none is being fetched.
+    /// Its rows are in, so an empty list means there are none.
     Ready,
-    /// The feed hasn't answered yet, or a refresh is under way.
+    /// The feed or every source has yet to answer, or a refresh is under way.
     Loading,
-    /// Its Environment can't be reached, or its feed couldn't be followed.
-    Unavailable,
+    /// Its Environment can't be reached.
+    Offline,
+    /// It can be reached, but its feed or every source failed.
+    Failed,
 }
 
 /// Which trackers the Board shows.

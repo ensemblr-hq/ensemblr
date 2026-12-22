@@ -511,3 +511,71 @@ fn hash_in_a_workspace_on_another_machine_lists_that_machines_issues(cx: &mut Te
         popup.items
     );
 }
+
+/// `#` opened before another Machine's Backlog answered fills in when it
+/// does, and takes what changes after, keeping the highlighted row.
+#[gpui::test]
+fn an_open_hash_popup_takes_a_late_snapshot_and_a_delta(cx: &mut TestAppContext) {
+    use crate::state::trackers::Fed;
+    use crate::ui::create_from::testing::github_issue;
+    use ensemblr_client::integrations::TrackersEvent;
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let remote = crate::model::workspaces::testing::project_id(101);
+    let app = cx.new(|_| AppState::two_environments().with_backlog_in(studio, Vec::new()));
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(101), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, 5, cx));
+    let said = |event: TrackersEvent, cx: &mut TestAppContext| {
+        app.update(cx, |app, cx| {
+            app.trackers.fold_elsewhere(studio, Fed::Event(event));
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let listed = |cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            let popup = state.popup().expect("the popup stays open");
+            let identifiers: Vec<_> = popup
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    PopupItem::Reference(reference) => Some(reference.identifier.clone()),
+                    _ => None,
+                })
+                .collect();
+            let selected = match popup.items.get(popup.selected) {
+                Some(PopupItem::Reference(reference)) => Some(reference.identifier.clone()),
+                _ => None,
+            };
+            (identifiers, selected)
+        })
+    };
+    assert_eq!(listed(cx).0, Vec::<String>::new());
+
+    said(
+        TrackersEvent::Resubscribed {
+            issues: vec![github_issue(12, remote)],
+            freshness: Vec::new(),
+        },
+        cx,
+    );
+    assert_eq!(listed(cx).0, ["#12"]);
+
+    said(
+        TrackersEvent::Changed {
+            upserts: vec![github_issue(13, remote)],
+            removed: Vec::new(),
+            freshness: None,
+        },
+        cx,
+    );
+    let (identifiers, selected) = listed(cx);
+    assert_eq!(
+        identifiers.len(),
+        2,
+        "the delta's issue joins: {identifiers:?}"
+    );
+    assert_eq!(selected.as_deref(), Some("#12"));
+}
