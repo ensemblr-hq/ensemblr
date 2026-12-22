@@ -66,7 +66,12 @@ impl CreateFrom {
             toolbar = toolbar.child(self.organization_menu(organizations, cx));
         }
         toolbar
-            .child(Self::project_menu(projects, project, cx))
+            .child(Self::project_menu(
+                projects,
+                project,
+                self.creating.is_some(),
+                cx,
+            ))
             .child(self.refresh_issues(cx))
             .into_any_element()
     }
@@ -118,7 +123,7 @@ impl CreateFrom {
     }
 
     /// The organization menu over `organizations`, each row leading with its
-    /// service's mark, "All" first.
+    /// service's mark, "All" first. It is greyed while a Workspace is made.
     fn organization_menu(
         &self,
         organizations: Vec<(IssueOrganization, String)>,
@@ -137,6 +142,7 @@ impl CreateFrom {
                         .into_iter()
                         .map(|(organization, label)| (Some(organization), label)),
                 )
+                .filter(|_| self.creating.is_none())
                 .collect();
         let picker = cx.entity().downgrade();
         let menu = pickers::marked_picker(
@@ -159,11 +165,12 @@ impl CreateFrom {
     }
 
     /// The project menu over `projects`, `chosen` ticked, each row leading
-    /// with its service's mark, "All" first. With no project to choose it
-    /// stays in place, greyed out.
+    /// with its service's mark, "All" first. With no project to choose, or
+    /// while `held` says a Workspace is made, it stays in place, greyed out.
     fn project_menu(
         projects: Vec<(IssueProject, String)>,
         chosen: Option<IssueProject>,
+        held: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let label = projects
@@ -185,6 +192,7 @@ impl CreateFrom {
                     .into_iter()
                     .map(|(project, label)| (Some(project), label)),
             )
+            .filter(|_| !held)
             .collect();
         let picker = cx.entity().downgrade();
         let menu = pickers::marked_picker(
@@ -241,7 +249,11 @@ impl CreateFrom {
 
     /// Remembers the Issues toolbar `choice` and updates the visible rows through `cx`.
     /// Choosing an organization clears a remembered project of another one.
+    /// Does nothing while a Workspace is being made.
     pub(super) fn filter(&mut self, choice: IssueFilter, cx: &mut Context<'_, Self>) {
+        if self.creating.is_some() {
+            return;
+        }
         self.app.update(cx, |app, _| match choice {
             IssueFilter::Organization(id) => {
                 let preferences = &mut app.create_from;

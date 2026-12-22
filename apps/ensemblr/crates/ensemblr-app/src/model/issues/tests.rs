@@ -1004,8 +1004,10 @@ fn me_is_the_assignees_own_listing_of_an_issue_two_accounts_list() {
     let a = listed("a", "00000000-0000-0000-0000-000000000001");
     let b = listed("b", "00000000-0000-0000-0000-000000000002");
     for order in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
-        let mut model = IssuesModel::default();
-        model.assignee = AssigneeFilter::Me;
+        let mut model = IssuesModel {
+            assignee: AssigneeFilter::Me,
+            ..IssuesModel::default()
+        };
         model.set_list(order, Vec::new());
         let merged = model.merged_rows();
         let shown = model.filtered_rows(&merged);

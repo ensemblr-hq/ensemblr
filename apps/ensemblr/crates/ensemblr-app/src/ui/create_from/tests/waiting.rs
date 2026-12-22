@@ -11,9 +11,10 @@ use gpui::{
 use gpui_component::WindowExt;
 use serde_json::Value;
 
+use super::super::filters::IssueFilter;
 use super::cloning::{create_on, on_branches};
 use super::elsewhere::{dialog_over, env, here, there, two_machines};
-use crate::model::create_from::Tab;
+use crate::model::create_from::{IssueOrganization, Tab};
 use crate::model::workspaces::testing::project_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
@@ -149,7 +150,7 @@ fn the_list_holds_still_while_a_workspace_is_being_made(cx: &mut TestAppContext)
     let (release, clones) = held_clone();
     let fake = big_tasty(clones);
     let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
-    let (window, _, dialog) = dialog_over(cx, state, here());
+    let (window, app, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
@@ -166,11 +167,16 @@ fn the_list_holds_still_while_a_workspace_is_being_made(cx: &mut TestAppContext)
     window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.show_tab(Tab::PullRequests, window, cx);
+            let acme = IssueOrganization::linear("org-acme");
+            dialog.filter(IssueFilter::Organization(Some(acme)), cx);
         });
     });
     window.run_until_parked();
 
     assert_eq!(shown(window), before);
+    app.read_with(window, |app, _| {
+        assert!(app.create_from.organization.is_none());
+    });
     drop(release);
 }
 

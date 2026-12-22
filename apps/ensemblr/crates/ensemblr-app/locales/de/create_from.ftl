@@ -49,6 +49,7 @@ create_from-issues-failed = { $machine }: Die Vorgänge konnten nicht geladen we
 create_from-open-issues = Issues öffnen
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
+# Same as English.
 create_from-repository-tip = Repository
 # The button that cuts a new branch.
 create_from-create = Erstellen

@@ -671,7 +671,7 @@ impl CreateFrom {
                 .dense()
                 .label(words::tab(tab, forge))
                 .selected(self.tab == tab)
-                .disabled(self.creating.is_some())
+                .disabled(self.creating.is_some() && self.tab != tab)
                 .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
         });
         h_flex()

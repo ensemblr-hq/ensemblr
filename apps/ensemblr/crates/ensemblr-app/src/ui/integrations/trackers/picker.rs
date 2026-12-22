@@ -670,39 +670,45 @@ impl Render for IssuePicker {
                     .prefix(Icon::new(IconName::Search).small()),
             )
             .child(list)
+            .child(self.footer(can_create, cx))
+    }
+}
+
+impl IssuePicker {
+    /// The foot: the status line, Cancel and Create, which takes the press
+    /// only while `can_create`. `cx` wires both buttons.
+    fn footer(&self, can_create: bool, cx: &mut Context<'_, Self>) -> gpui::Div {
+        h_flex()
+            .gap_2()
+            .child(self.status_line(cx))
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(self.status_line(cx))
-                    .child(
-                        Button::new("issue-cancel")
-                            .debug_selector(|| "issue-cancel".to_owned())
-                            .ghost()
-                            .dense()
-                            .label(words::PICKER_CANCEL)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.own.dismiss();
-                                window.close_dialog(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("issue-create")
-                            .primary_action(can_create, cx)
-                            .dense()
-                            .label(if self.making.is_some() {
-                                lists::CREATING
-                            } else {
-                                words::PICKER_CREATE
-                            })
-                            .when(self.making.is_some(), |button| {
-                                button
-                                    .icon(Icon::default().path("icons/loader-circle.svg"))
-                                    .loading(true)
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.create(window, cx);
-                            })),
-                    ),
+                Button::new("issue-cancel")
+                    .debug_selector(|| "issue-cancel".to_owned())
+                    .ghost()
+                    .dense()
+                    .label(words::PICKER_CANCEL)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.own.dismiss();
+                        window.close_dialog(cx);
+                    })),
+            )
+            .child(
+                Button::new("issue-create")
+                    .primary_action(can_create, cx)
+                    .dense()
+                    .label(if self.making.is_some() {
+                        lists::CREATING
+                    } else {
+                        words::PICKER_CREATE
+                    })
+                    .when(self.making.is_some(), |button| {
+                        button
+                            .icon(Icon::default().path("icons/loader-circle.svg"))
+                            .loading(true)
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.create(window, cx);
+                    })),
             )
     }
 }
