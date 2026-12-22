@@ -9,8 +9,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{Disableable as _, h_flex};
+use gpui_component::button::ButtonVariants as _;
+use gpui_component::h_flex;
 
 use super::CreateFrom;
 use crate::model::create_from::{self, IssueOrganization, IssueProject};
@@ -154,18 +154,6 @@ impl CreateFrom {
         chosen: Option<IssueProject>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        if projects.is_empty() {
-            let button = Button::new("create-from-project-filter")
-                .ghost()
-                .dense()
-                .dropdown_caret(true)
-                .label(words::ALL_PROJECTS.get())
-                .disabled(true);
-            return div()
-                .probe("create-from-project-filter")
-                .child(button)
-                .into_any_element();
-        }
         let label = projects
             .iter()
             .find(|(project, _)| Some(project) == chosen.as_ref())
@@ -177,14 +165,15 @@ impl CreateFrom {
             mark_of(project.as_ref().map(|project| &project.organization))
         };
         let shown = mark(&chosen);
-        let choices: Vec<Choice<Option<IssueProject>>> =
-            std::iter::once((None, words::ALL_PROJECTS.to_string()))
-                .chain(
-                    projects
-                        .into_iter()
-                        .map(|(project, label)| (Some(project), label)),
-                )
-                .collect();
+        let all = (!projects.is_empty()).then(|| (None, words::ALL_PROJECTS.to_string()));
+        let choices: Vec<Choice<Option<IssueProject>>> = all
+            .into_iter()
+            .chain(
+                projects
+                    .into_iter()
+                    .map(|(project, label)| (Some(project), label)),
+            )
+            .collect();
         let picker = cx.entity().downgrade();
         let menu = pickers::marked_picker(
             "create-from-project-filter",
