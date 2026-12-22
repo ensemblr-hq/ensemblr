@@ -139,16 +139,10 @@ impl IssuePicker {
             return Vec::new();
         };
         let issues = self.app.read(cx).backlog_issues_for(project);
-        trackers::picker(
-            issues,
-            project,
-            &self.text,
-            &self.assignee,
-            &self.app.read(cx).issues().me(),
-        )
-        .into_iter()
-        .filter_map(|index| issues.get(index).cloned())
-        .collect()
+        trackers::picker(issues, project, &self.text, &self.assignee)
+            .into_iter()
+            .filter_map(|index| issues.get(index).cloned())
+            .collect()
     }
 
     /// Creates from the selected visible row and closes the picker in `window`.
@@ -700,6 +694,47 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("issue-machine").is_none());
+    }
+
+    /// "Me" in another Machine's Backlog is that Machine's viewer, whether or
+    /// not this Machine holds the account.
+    #[gpui::test]
+    fn me_on_another_machine_is_that_machines_viewer(cx: &mut TestAppContext) {
+        use gpui::AppContext as _;
+
+        use crate::model::trackers::AssigneeFilter;
+        use crate::state::app::AppState;
+        use crate::ui::create_from::testing::long_backlog;
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+        let theirs: Vec<TrackerIssue> = long_backlog()
+            .into_iter()
+            .take(2)
+            .enumerate()
+            .map(|(n, issue)| TrackerIssue {
+                assignee: (n == 0).then(|| ensemblr_core::integrations::Person {
+                    id: "user-studio".to_owned(),
+                    name: "Ada".to_owned(),
+                }),
+                viewer: Some("user-studio".to_owned()),
+                takers: vec![project_id(101)],
+                ..issue
+            })
+            .collect();
+        let app = cx.new(|_| AppState::two_environments().with_backlog_in(studio, theirs));
+        let (picker, cx) =
+            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+        cx.update(|_, cx| {
+            picker.update(cx, |picker, cx| {
+                picker.retarget(project_id(101), cx);
+                picker.assignee = AssigneeFilter::Me;
+                assert_eq!(picker.rows(cx).len(), 1);
+            });
+        });
     }
 
     /// A picker opened on 101 while Project 1's computer is away keeps its

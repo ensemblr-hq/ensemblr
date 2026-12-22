@@ -240,94 +240,18 @@ fn search_hits_from_linear_join_the_list_only_for_the_query_they_answer() {
 }
 
 #[test]
-///
-/// An account from an older daemon has no id and matches no one.
-fn me_is_who_each_linear_account_is_signed_in_as() {
-    use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
-    };
-    let account = |viewer_id: &str| LinearAccountInfo {
-        capabilities: ensemblr_core::integrations::IssueCapabilities {
-            label_filter: true,
-            assignee_filter: true,
-            search: true,
-            create: true,
-            update_state: true,
-            container_filter: true,
-            update_assignee: true,
-            update_priority: true,
-            comments: true,
-            assets: true,
-        },
-        id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
-        organization: LinearOrganizationId::new("org"),
-        organization_name: "Acme".to_owned(),
-        url_key: "acme".to_owned(),
-        viewer_id: viewer_id.to_owned(),
-        viewer_name: "Ada".to_owned(),
-        state: TrackerAccountState::Connected,
-    };
-    let mut model = IssuesModel::default();
-    assert_eq!(model.me(), Vec::new());
-    model.info = Some(IntegrationsInfo {
-        kaneo: Vec::new(),
-        keyring: KeyringState::Memory,
-        linear_client_id: true,
-        linear: vec![account("user-ada"), account("")],
-        infisical: Vec::new(),
-        fleet: None,
-    });
-    let me = model.me();
-    assert_eq!(me.len(), 1);
-    assert_eq!(me[0].id, "user-ada");
-}
-
-#[test]
-fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
-    use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
-    };
+fn assigned_to_me_matches_the_rows_viewer_id_not_the_display_name() {
     use ensemblr_core::integrations::Person;
 
     use super::AssigneeFilter;
-    let mut model = IssuesModel {
-        info: Some(IntegrationsInfo {
-            kaneo: Vec::new(),
-            keyring: KeyringState::Memory,
-            linear_client_id: true,
-            linear: vec![LinearAccountInfo {
-                capabilities: ensemblr_core::integrations::IssueCapabilities {
-                    label_filter: true,
-                    assignee_filter: true,
-                    search: true,
-                    create: true,
-                    update_state: true,
-                    container_filter: true,
-                    update_assignee: true,
-                    update_priority: true,
-                    comments: true,
-                    assets: true,
-                },
-                id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
-                organization: LinearOrganizationId::new("org"),
-                organization_name: "Acme".to_owned(),
-                url_key: "acme".to_owned(),
-                viewer_id: "user-ada".to_owned(),
-                viewer_name: "Ada".to_owned(),
-                state: TrackerAccountState::Connected,
-            }],
-            infisical: Vec::new(),
-            fleet: None,
-        }),
-        ..IssuesModel::default()
-    };
-    let assigned = |identifier: &str, id: &str| {
-        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-        row.assignee = Some(Person {
+    let mut model = IssuesModel::default();
+    let assigned = |identifier: &str, id: &str| TrackerIssue {
+        assignee: Some(Person {
             id: id.to_owned(),
             name: "Ada".to_owned(),
-        });
-        row
+        }),
+        viewer: Some("user-ada".to_owned()),
+        ..issue(identifier, "2026-03-01T00:00:00Z")
     };
     model.set_list(
         vec![

@@ -329,20 +329,7 @@ impl IssuesModel {
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match assignee {
                 AssigneeFilter::All => true,
-                AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
-                    issue.account.is_some_and(|id| {
-                        self.info.as_ref().is_some_and(|info| {
-                            info.linear.iter().any(|account| {
-                                account.id == id
-                                    && !account.viewer_id.is_empty()
-                                    && account.viewer_id == person.id
-                            }) || info.kaneo.iter().any(|account| {
-                                IssueAccountId::from(account.id) == id
-                                    && account.user.id == person.id
-                            })
-                        })
-                    })
-                }),
+                AssigneeFilter::Me => issue.is_mine(),
                 AssigneeFilter::Unassigned => issue.assignee.is_none(),
             })
             .collect()

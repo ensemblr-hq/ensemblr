@@ -279,16 +279,12 @@ fn of_team(issue: &TrackerIssue, team: Option<&Team>) -> bool {
     })
 }
 
-/// Whether `issue` is someone's `filter` keeps; `me` are the people the
-/// user is signed in as.
-fn assigned(issue: &TrackerIssue, filter: &AssigneeFilter, me: &[Person]) -> bool {
+/// Returns whether `filter` keeps `issue` by who has it.
+fn assigned(issue: &TrackerIssue, filter: &AssigneeFilter) -> bool {
     match filter {
         AssigneeFilter::Anyone => true,
         AssigneeFilter::Unassigned => issue.assignee.is_none(),
-        AssigneeFilter::Me => issue
-            .assignee
-            .as_ref()
-            .is_some_and(|who| me.iter().any(|me| me.id == who.id)),
+        AssigneeFilter::Me => issue.is_mine(),
         AssigneeFilter::Person(id) => issue.assignee.as_ref().is_some_and(|who| who.id == *id),
     }
 }
@@ -334,7 +330,6 @@ pub(crate) fn shown(
     filters: &Filters,
     facet: Option<ProjectId>,
     text: &str,
-    me: &[Person],
 ) -> Vec<usize> {
     let kept = issues
         .iter()
@@ -347,7 +342,7 @@ pub(crate) fn shown(
             SourceFacet::Gitlab => issue.key.source() == IssueSource::Gitlab,
         })
         .filter(|(_, issue)| of_team(issue, filters.team.as_ref()))
-        .filter(|(_, issue)| assigned(issue, &filters.assignee, me))
+        .filter(|(_, issue)| assigned(issue, &filters.assignee))
         .filter(|(_, issue)| facet.is_none_or(|facet| issue.takers.contains(&facet)))
         .filter(|(_, issue)| matches(issue, text))
         .map(|(index, _)| index)
@@ -395,13 +390,12 @@ pub(crate) fn picker(
     project: ProjectId,
     search: &str,
     assignee: &AssigneeFilter,
-    me: &[Person],
 ) -> Vec<usize> {
     let kept = issues
         .iter()
         .enumerate()
         .filter(|(_, issue)| issue.takers.contains(&project))
-        .filter(|(_, issue)| assigned(issue, assignee, me))
+        .filter(|(_, issue)| assigned(issue, assignee))
         .filter(|(_, issue)| matches(issue, search))
         .map(|(index, _)| index)
         .collect();

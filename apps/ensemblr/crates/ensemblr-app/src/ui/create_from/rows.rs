@@ -68,7 +68,7 @@ impl CreateFrom {
                 let issues = app.backlog_issues_for(project);
                 let (_, _, multiple, organization) = &self.made_at;
                 let chosen = self.issue_project(cx);
-                trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone, &[])
+                trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone)
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .filter(|issue| {
