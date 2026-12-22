@@ -52,6 +52,11 @@ pub(crate) const NOT_ON_FORGE: Msg = msg("create_from-not-on-forge");
 /// The default choice in the Issues tab's project filter.
 pub(crate) const ALL_PROJECTS: Msg = msg("create_from-all-projects");
 
+/// Why an Issues list is still empty, naming the Machine `machine` it is
+/// read from.
+pub(crate) fn issues_loading(machine: &str) -> String {
+    tr_with("create_from-issues-loading", &[("machine", machine.into())])
+}
 /// The Issues list with nothing in it because `machine`, which holds the
 /// repository, can't be reached.
 pub(crate) fn issues_offline(machine: &str) -> String {

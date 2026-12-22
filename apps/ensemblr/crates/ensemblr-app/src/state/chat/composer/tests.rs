@@ -14,6 +14,8 @@ use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::strings::chat::composer as words;
 
+/// Builds in `cx` the composer of Workspace 1 on this Machine, whose Backlog
+/// is loaded and empty.
 fn composer(cx: &mut TestAppContext) -> Entity<ComposerState> {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
@@ -602,7 +604,10 @@ fn an_empty_hash_popup_says_why_the_destinations_backlog_is_empty(cx: &mut TestA
             state.popup().expect("the popup opens on #").items.clone()
         })
     };
-    assert_eq!(items(cx), [PopupItem::Note(lists::LOADING)]);
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_loading("Studio"))]
+    );
 
     app.update(cx, |app, _| {
         *app = std::mem::take(app).with_backlog_in(studio, Vec::new());
@@ -626,4 +631,35 @@ fn an_empty_hash_popup_says_why_the_destinations_backlog_is_empty(cx: &mut TestA
             [PopupItem::HeldBack(note)] if note.ends_with("when it reconnects.")
         ));
     });
+}
+
+#[gpui::test]
+fn an_open_hash_popup_says_its_machine_went_offline(cx: &mut TestAppContext) {
+    use crate::strings::create_from as lists;
+
+    let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let app = cx.new(|_| AppState::two_environments().with_backlog_in(own, Vec::new()));
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, 5, cx));
+    let items = |cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            state.popup().expect("the popup stays open").items.clone()
+        })
+    };
+    assert!(matches!(items(cx).as_slice(), [PopupItem::Note(_)]));
+
+    app.update(cx, |app, cx| {
+        app.set_own_connection(crate::model::Connection::Unreachable);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let machine = app.read_with(cx, |app, _| {
+        app.project_environment_name(crate::model::workspaces::testing::project_id(1))
+    });
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_offline(&machine))]
+    );
 }

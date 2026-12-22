@@ -49,7 +49,7 @@ pub(crate) fn held_back(app: &AppState, project: ProjectId) -> Option<Note> {
     let machine = || app.project_environment_name(project);
     match app.backlog_standing(project) {
         Standing::Ready => None,
-        Standing::Loading => Some(Note::plain(words::LOADING.to_string())),
+        Standing::Loading => Some(Note::plain(words::issues_loading(&machine()))),
         Standing::Offline => Some(Note::plain(words::issues_offline(&machine()))),
         Standing::Failed => Some(Note {
             text: words::issues_failed(&machine()),

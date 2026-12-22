@@ -39,6 +39,7 @@ create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。
 create_from-not-on-forge = 此專案沒有 GitHub 或 GitLab 遠端儲存庫，因此這裡沒有拉取請求或合併請求。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = 所有專案
+create_from-issues-loading = 正在從「{ $machine }」載入議題…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = 無法連線到「{ $machine }」，因此無法載入其議題。重新連線後會自動載入。
 # The Issues list with nothing in it because $machine's issues couldn't be read.

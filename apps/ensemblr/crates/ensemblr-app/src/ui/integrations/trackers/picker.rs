@@ -256,6 +256,27 @@ impl IssuePicker {
         rows.iter().find(|(id, _)| held.holds(*id))
     }
 
+    /// Returns the repository button's words: the `chosen` row's name, else,
+    /// while the picker's Machine is away, the name its Store in `app` still
+    /// holds.
+    fn project_label(
+        &self,
+        chosen: Option<&(ProjectId, SharedString)>,
+        app: &AppState,
+    ) -> SharedString {
+        chosen.map_or_else(
+            || {
+                self.project
+                    .and_then(|project| app.retained_project(project))
+                    .map_or_else(
+                        || words::PICKER_NO_PROJECT.into(),
+                        |project| project.name.as_str().to_owned().into(),
+                    )
+            },
+            |(_, name)| name.clone(),
+        )
+    }
+
     /// Shows the repository of `project` in `cx`; the one already shown
     /// keeps its Machine.
     fn choose_repository(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
@@ -403,9 +424,7 @@ impl Render for IssuePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let projects = super::repositories(self.app.read(cx), None);
         let chosen = self.chosen(&projects, self.app.read(cx)).cloned();
-        let project_name = chosen
-            .as_ref()
-            .map_or_else(|| words::PICKER_NO_PROJECT.into(), |(_, name)| name.clone());
+        let project_name = self.project_label(chosen.as_ref(), self.app.read(cx));
         let assignees = trackers::assignees(self.project.map_or(&[][..], |project| {
             self.app.read(cx).backlog_issues_for(project)
         }));
@@ -425,9 +444,12 @@ impl Render for IssuePicker {
         let list = self.issue_list(rows, note, cx);
         let machine_picker = self.machine_picker(cx);
         let chosen = chosen.map(|(id, _)| id);
-        let avatar = self
-            .project
-            .map(|project| project_avatar(&self.app.clone(), project, px(AVATAR), cx));
+        let tinted = chosen.or(self.project).map(|project| {
+            let copy = self.app.read(cx).connected_copy(project);
+            copy.unwrap_or(project)
+        });
+        let avatar =
+            tinted.map(|project| project_avatar(&self.app.clone(), project, px(AVATAR), cx));
         let project_button = Self::project_button(projects, (project_name, avatar), chosen, cx);
         let assignee_button =
             Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
@@ -454,12 +476,15 @@ impl Render for IssuePicker {
                     )
                     .child(assignee_button)
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_small()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(words::picker_count(count)),
-                    ),
+                    .when(count > 0, |bar| {
+                        bar.child(
+                            div()
+                                .debug_selector(|| "issue-count".to_owned())
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(words::picker_count(count)),
+                        )
+                    }),
             )
             .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
             .child(list)
@@ -722,6 +747,68 @@ mod tests {
                 "the row of the shown repository"
             );
         });
+    }
+
+    /// Studio dropping out keeps its repository's name and the Machine
+    /// picker on the button row.
+    #[gpui::test]
+    fn a_picker_whose_machine_drops_out_keeps_its_repository_name(cx: &mut TestAppContext) {
+        use ensemblr_client::WorkspacesEvent;
+        use gpui::AppContext as _;
+
+        use crate::state::app::{AppState, Feed};
+        use crate::state::environments::Slot;
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let app = cx.new(|_| AppState::two_environments());
+        let (picker, cx) =
+            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+        cx.update(|_, cx| picker.update(cx, |picker, cx| picker.retarget(project_id(101), cx)));
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.receive_from(
+                    Slot::Other(0),
+                    Feed::Event(WorkspacesEvent::Disconnected),
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        picker.read_with(cx, |picker, cx| {
+            let app = picker.app.read(cx);
+            let rows = super::super::repositories(app, None);
+            let chosen = picker.chosen(&rows, app);
+            assert_eq!(chosen, None);
+            assert_eq!(picker.project_label(chosen, app), "r");
+        });
+        assert!(cx.debug_bounds("issue-machine").is_some());
+    }
+
+    /// A list with no rows shows no count, which would claim zero issues
+    /// before the Backlog is read.
+    #[gpui::test]
+    fn the_picker_counts_only_rows_it_lists(cx: &mut TestAppContext) {
+        use gpui::AppContext as _;
+
+        use crate::state::app::AppState;
+        use crate::ui::create_from::testing::long_backlog;
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+        for (issues, counted) in [(Vec::new(), false), (long_backlog(), true)] {
+            let app = cx.new(|_| AppState::two_environments().with_backlog_in(own, issues));
+            let (_, window) =
+                cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(window.debug_bounds("issue-count").is_some(), counted);
+        }
     }
 
     /// A picker on Studio's clone lists Studio's Backlog, not this

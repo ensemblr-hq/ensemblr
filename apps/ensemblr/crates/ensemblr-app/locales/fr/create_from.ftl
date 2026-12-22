@@ -40,6 +40,7 @@ create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt.
 create_from-not-on-forge = Ce projet n'a pas de dépôt distant GitHub ou GitLab, donc aucune pull request ni demande de fusion ici.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Tous les projets
+create_from-issues-loading = Chargement des tickets de { $machine }…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = Impossible de joindre { $machine } : ses tickets ne peuvent pas être chargés. Ils se chargeront à la reconnexion.
 # The Issues list with nothing in it because $machine's issues couldn't be read.

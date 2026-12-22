@@ -37,6 +37,7 @@ create_from-nothing-issues = このリポジトリには、条件に一致する
 create_from-nothing-issues-2 = このリポジトリには未着手の課題がありません。
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = すべてのプロジェクト
+create_from-issues-loading = 「{ $machine }」の課題を読み込み中…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = 「{ $machine }」に接続できないため、課題を読み込めません。再接続すると読み込まれます。
 # The Issues list with nothing in it because $machine's issues couldn't be read.

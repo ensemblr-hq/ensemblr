@@ -37,6 +37,7 @@ create_from-nothing-issues = 이 저장소에서 조건에 맞는 시작 전 이
 create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니다.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = 모든 프로젝트
+create_from-issues-loading = { $machine }에서 이슈를 불러오는 중…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = { $machine }에 연결할 수 없어 이슈를 불러올 수 없습니다. 다시 연결되면 불러옵니다.
 # The Issues list with nothing in it because $machine's issues couldn't be read.

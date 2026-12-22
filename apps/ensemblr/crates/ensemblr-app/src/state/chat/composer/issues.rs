@@ -29,6 +29,10 @@ use crate::strings::create_from as lists;
 /// limits searches a minute.
 const SEARCH_DELAY: Duration = Duration::from_millis(300);
 
+/// The Project whose Backlog the `#` rows read, the Backlog's revision, and
+/// why it lists nothing: a change of any of them rebuilds the rows.
+type BacklogRead = (Option<ProjectId>, Option<u64>, Option<Standing>);
+
 /// What `ComposerState` keeps for `#`.
 #[derive(Debug, Default)]
 pub(super) struct IssueLookup {
@@ -40,9 +44,8 @@ pub(super) struct IssueLookup {
     listing: bool,
     /// The search for what was typed is on its way.
     searching: bool,
-    /// The Backlog the rows were last read from: its Project's and its
-    /// revision.
-    backlog: (Option<ProjectId>, Option<u64>),
+    /// The Backlog the rows were last read from.
+    backlog: BacklogRead,
 }
 
 impl ComposerState {
@@ -70,19 +73,22 @@ impl ComposerState {
         self.issues(query, cx)
     }
 
-    /// The Project of the composer's Workspace and the revision of the
-    /// Backlog its `#` rows read.
-    fn backlog_read(&self, cx: &App) -> (Option<ProjectId>, Option<u64>) {
+    /// Returns what the `#` rows of the composer's Workspace read from the
+    /// Backlog in `cx`.
+    fn backlog_read(&self, cx: &App) -> BacklogRead {
         let project = self.project(cx);
+        let app = self.app.read(cx);
         let revision = project
-            .and_then(|project| self.app.read(cx).backlog_for(project))
+            .and_then(|project| app.backlog_for(project))
             .map(Backlog::revision);
-        (project, revision)
+        let standing = project.map(|project| app.backlog_standing(project));
+        (project, revision, standing)
     }
 
-    /// Rebuilds an open `#` popup when the Backlog it reads changed: a first
-    /// snapshot or a delta that arrived after it opened. Follows the Backlog
-    /// again once its Environment has reconnected.
+    /// Rebuilds an open `#` popup in `cx` when the Backlog it reads changed:
+    /// a first snapshot or a delta that arrived after it opened, or its
+    /// Environment going away or coming back. Follows the Backlog again once
+    /// that Environment has reconnected.
     pub(super) fn backlog_changed(&mut self, cx: &mut Context<'_, Self>) {
         let open = self
             .popup
@@ -284,7 +290,7 @@ fn backlog_note(app: &AppState, project: ProjectId) -> Option<PopupItem> {
     let machine = || app.project_environment_name(project);
     match app.backlog_standing(project) {
         Standing::Ready => None,
-        Standing::Loading => Some(PopupItem::Note(lists::LOADING)),
+        Standing::Loading => Some(PopupItem::HeldBack(lists::issues_loading(&machine()))),
         Standing::Offline => Some(PopupItem::HeldBack(lists::issues_offline(&machine()))),
         Standing::Failed => Some(PopupItem::HeldBack(lists::issues_failed(&machine()))),
     }

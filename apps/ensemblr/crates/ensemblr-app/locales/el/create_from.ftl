@@ -40,6 +40,7 @@ create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που �
 create_from-not-on-forge = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub ή στο GitLab, επομένως δεν έχει εδώ pull requests ή αιτήματα συγχώνευσης.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Όλα τα έργα
+create_from-issues-loading = Φόρτωση ζητημάτων από «{ $machine }»…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = Δεν είναι δυνατή η σύνδεση με «{ $machine }», οπότε τα ζητήματά του δεν μπορούν να φορτωθούν. Θα φορτωθούν όταν συνδεθεί ξανά.
 # The Issues list with nothing in it because $machine's issues couldn't be read.

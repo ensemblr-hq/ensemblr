@@ -265,11 +265,7 @@ pub(crate) fn project_avatar(
     cx: &mut App,
 ) -> AnyElement {
     let state = app.read(cx);
-    let held = state.store().project(id).or_else(|| {
-        state
-            .store_for(state.project_key(id).env)
-            .and_then(|store| store.project(id))
-    });
+    let held = state.retained_project(id);
     let (name, subject, forge) = held.map_or_else(
         || (String::new(), None, None),
         |project| {

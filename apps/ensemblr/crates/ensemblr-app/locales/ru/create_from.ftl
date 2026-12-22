@@ -39,6 +39,7 @@ create_from-nothing-issues-2 = Для этого репозитория нет �
 create_from-not-on-forge = У этого проекта нет удалённого репозитория на GitHub или GitLab, поэтому pull request и запросов на слияние здесь нет.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Все проекты
+create_from-issues-loading = Загрузка задач с «{ $machine }»…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = Не удаётся подключиться к «{ $machine }», поэтому задачи не загружаются. Они загрузятся после восстановления связи.
 # The Issues list with nothing in it because $machine's issues couldn't be read.

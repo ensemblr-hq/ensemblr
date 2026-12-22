@@ -206,6 +206,13 @@ impl CreateFrom {
             .into_any_element()
     }
 
+    /// Returns whether Refresh is disabled in `cx`: the destination's Backlog
+    /// can't be read now.
+    pub(super) fn refresh_off(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        app.backlog_offline(app.project_key(self.project).env)
+    }
+
     /// Builds the Issues Refresh button using the Backlog's state in `cx`.
     fn refresh_issues(&self, cx: &App) -> AnyElement {
         let app = self.app.clone();
@@ -214,7 +221,7 @@ impl CreateFrom {
             .read(cx)
             .backlog_in(env)
             .is_some_and(|backlog| backlog.refreshing);
-        let offline = app.read(cx).backlog_offline(env);
+        let offline = self.refresh_off(cx);
         let button = Refresh::new("create-from-refresh", refreshing)
             .map(|button| {
                 button

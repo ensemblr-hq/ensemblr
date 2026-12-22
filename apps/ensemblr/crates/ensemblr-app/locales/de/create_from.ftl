@@ -40,6 +40,7 @@ create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf B
 create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Alle Projekte
+create_from-issues-loading = Vorgänge von { $machine } werden geladen…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = { $machine } ist nicht erreichbar, deshalb lassen sich die Vorgänge nicht laden. Sie werden geladen, sobald die Verbindung wieder steht.
 # The Issues list with nothing in it because $machine's issues couldn't be read.

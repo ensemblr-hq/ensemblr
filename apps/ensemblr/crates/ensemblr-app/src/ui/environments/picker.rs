@@ -23,19 +23,27 @@ use crate::strings::environments as words;
 /// The picker of the Machine whose clone of `project`'s repository a dialog
 /// works in: `pick` gets the clone of the Machine clicked, when it is another.
 ///
-/// Returns `None` unless two or more connected Environments of `app` hold a
-/// clone, `project`'s among them or not.
+/// Returns `None` unless `project`'s Environment in `app` is connected and two
+/// or more connected ones hold a clone, or `project`'s is away and another
+/// connected one holds a clone standing in for it, so the picker stays to name
+/// the Machine that dropped out.
 pub(crate) fn of_clones(
     id: &'static str,
     app: &AppState,
     project: ProjectId,
     pick: impl Fn(ProjectId, &mut App) + 'static,
 ) -> Option<AnyElement> {
-    let (held, choices) = app.holders(project)?;
-    if choices.len() < 2 {
+    let copy = app.connected_copy(project)?;
+    let (held, holding) = app.holders(copy)?;
+    if copy == project && holding.len() < 2 {
         return None;
     }
     let env = app.project_key(project).env;
+    let choices: Vec<Choice> = app
+        .environment_choices()
+        .into_iter()
+        .filter(|choice| choice.id == env || held.clone_in(choice.id).is_some())
+        .collect();
     let shown = choices.iter().find(|choice| choice.id == env)?.clone();
     Some(picker(
         id,

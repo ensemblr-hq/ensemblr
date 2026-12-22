@@ -174,7 +174,7 @@ fn a_destination_still_loading_says_loading_not_empty(cx: &mut TestAppContext) {
     let (window, _, dialog) = dialog_over(cx, state, there());
     dialog.read_with(window, |dialog, cx| {
         assert!(dialog.rows.is_empty());
-        assert_eq!(dialog.status(cx).text, words::LOADING.to_string());
+        assert_eq!(dialog.status(cx).text, words::issues_loading("Studio"));
     });
 }
 
@@ -619,7 +619,16 @@ fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext)
     let state = two_machines()
         .with_io(&io)
         .with_environment_client(env(2), client);
-    let (window, app, _) = dialog_over(cx, state, there());
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    let asked = || {
+        fake.requests("integrations")
+            .iter()
+            .filter(|request| request["integrations"] == "refresh_trackers")
+            .count()
+    };
+    wait_until(window, |_| asked() > 0);
+    let opening = asked();
+    dialog.read_with(window, |dialog, cx| assert!(!dialog.refresh_off(cx)));
     window.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.receive_from(
@@ -638,13 +647,33 @@ fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext)
     window.update(|window, cx| {
         crate::state::trackers::refresh_in(&app, env(2), Some(window.window_handle()), cx);
     });
-    app.read_with(window, |app, _| {
-        assert!(
-            app.backlog_for(there())
-                .is_none_or(|backlog| !backlog.refreshing),
-            "nothing was asked of a Machine that can't be reached"
-        );
+    window.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    dialog.read_with(window, |dialog, cx| assert!(dialog.refresh_off(cx)));
+    assert_eq!(
+        asked(),
+        opening,
+        "nothing was asked of a Machine that can't be reached"
+    );
+}
+
+/// Studio dropping out of an open dialog keeps the Machine picker, so the
+/// Machine that went away is named and the other can be picked.
+#[gpui::test]
+fn the_machine_picker_stays_while_the_shown_machine_is_away(cx: &mut TestAppContext) {
+    let (window, app, _) = dialog_over(cx, two_machines(), there());
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
+        });
     });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.debug_bounds("create-from-machine").is_some());
 }
 
 #[gpui::test]

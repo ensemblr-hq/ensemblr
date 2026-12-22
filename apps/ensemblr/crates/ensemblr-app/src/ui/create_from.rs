@@ -647,15 +647,11 @@ impl CreateFrom {
             .find(|project| project.holds(self.project))
             .map_or(self.project, |project| project.rep());
         let name = app
-            .store()
-            .project(self.project)
-            .or_else(|| {
-                app.store_for(app.project_key(self.project).env)
-                    .and_then(|store| store.project(self.project))
-            })
+            .retained_project(self.project)
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
-        let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
+        let tinted = app.connected_copy(chosen).unwrap_or(chosen);
+        let avatar = project_avatar(&self.app.clone(), tinted, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
         Button::new("create-from-project")
             .ghost()
