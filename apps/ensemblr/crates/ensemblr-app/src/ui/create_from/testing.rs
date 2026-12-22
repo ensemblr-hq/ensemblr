@@ -72,6 +72,7 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: Some("Acme".to_owned().into()),
             account: None,
             takers: vec![project_id(1)],
@@ -169,6 +170,7 @@ pub(crate) fn linear_issue(
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: Some(owner.to_owned().into()),
         account: Some(TrackerAccountRef::Linear(LinearAccountId::from_uuid(
             uuid::Uuid::from_u128(account),
@@ -208,6 +210,7 @@ pub(crate) fn kaneo_issue(
         state: IssueState::Unstarted,
         state_name: "To do".to_owned(),
         assignee: None,
+        viewer: None,
         owner: Some(IssueOwner {
             id: organization.to_owned(),
             name: owner.to_owned(),
@@ -236,6 +239,7 @@ pub(crate) fn github_issue(number: u64, taker: ProjectId) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![taker],

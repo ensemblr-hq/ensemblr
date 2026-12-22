@@ -20,6 +20,7 @@ fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
         state: IssueState::Started,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: Some("Acme".to_owned().into()),
         account: Some("00000000-0000-0000-0000-000000000001".parse().unwrap()),
         takers: Vec::new(),

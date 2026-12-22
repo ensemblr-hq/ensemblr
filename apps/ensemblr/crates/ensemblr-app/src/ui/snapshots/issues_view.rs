@@ -177,6 +177,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
         }),
+        viewer: None,
         owner: Some(account.organization_name.clone().into()),
         account: Some(account.id.into()),
         takers: Vec::new(),

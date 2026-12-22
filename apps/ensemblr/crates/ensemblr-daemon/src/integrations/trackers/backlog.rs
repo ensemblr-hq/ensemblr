@@ -196,6 +196,7 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![project],
@@ -439,11 +440,32 @@ mod tests {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: Some(organization.to_owned().into()),
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-20T10:00:00Z".to_owned(),
         }
+    }
+
+    #[test]
+    fn a_viewer_change_alone_is_a_change() {
+        let held = TrackerIssue {
+            viewer: Some("old".to_owned()),
+            ..linear("org", "a", ("t-eng", "ENG"))
+        };
+        let replaced = TrackerIssue {
+            viewer: Some("new".to_owned()),
+            ..held.clone()
+        };
+        let snapshot = |issue: &TrackerIssue| Snapshot {
+            issues: HashMap::from([(issue.key.clone(), issue.clone())]),
+            freshness: Vec::new(),
+        };
+        assert_eq!(
+            diff(&snapshot(&held), &snapshot(&replaced)).upserts,
+            [replaced]
+        );
     }
 
     #[test]

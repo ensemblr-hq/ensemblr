@@ -19,7 +19,8 @@ use super::PROTOCOL_VERSION;
 /// organization-scoped link resolution and the tracker problem cases at
 /// version 79; legacy Linear messages retain their serialized fields and tags.
 /// Version 80 adds a Kaneo account's instance name.
-const RECORDED: (u32, u64) = (81, 0x8d92_859a_7bce_da01);
+/// Version 82 adds the user a Tracker issue's account is signed in as.
+const RECORDED: (u32, u64) = (82, 0x8d92_859a_7bce_da01);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

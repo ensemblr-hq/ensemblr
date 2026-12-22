@@ -834,6 +834,7 @@ mod tests {
             state: IssueState::Open,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: None,
             account: None,
             takers: Vec::new(),

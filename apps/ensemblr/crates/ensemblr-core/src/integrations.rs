@@ -346,6 +346,10 @@ pub struct TrackerIssue {
     pub state_name: String,
     /// Who has it.
     pub assignee: Option<Person>,
+    /// The tracker's id of the user the account that listed it is signed in
+    /// as, on the daemon that listed it; `None` where no account did
+    /// (GitHub, GitLab).
+    pub viewer: Option<String>,
     /// Its owner, encoded as the legacy Linear organization name.
     #[serde(rename = "organization_name", serialize_with = "wire::owner")]
     pub owner: Option<IssueOwner>,
@@ -356,6 +360,24 @@ pub struct TrackerIssue {
     pub takers: Vec<ProjectId>,
     /// When it last changed, RFC 3339.
     pub updated_at: String,
+}
+
+impl TrackerIssue {
+    /// Returns whether the account that listed it is its assignee's: the
+    /// user's own issue.
+    ///
+    /// # Remarks
+    ///
+    /// Each row carries its own account's user, so a list from another
+    /// Machine reads the same "Me" without this Machine's sign-ins.
+    #[must_use]
+    pub fn is_mine(&self) -> bool {
+        self.viewer.as_ref().is_some_and(|viewer| {
+            self.assignee
+                .as_ref()
+                .is_some_and(|held| held.id == *viewer)
+        })
+    }
 }
 
 /// A numbering container whose key or exact id can be claimed by a repository.

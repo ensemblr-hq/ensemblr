@@ -33,6 +33,8 @@ use ensemblr_secrets::{Store, StoreError};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use std::collections::HashSet;
+
 use super::{Closer, accounts, backlog, directive, handle, sync, tokens};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::local::keys;
@@ -575,6 +577,41 @@ async fn a_synced_issue_lists_with_its_states_own_name() {
         .map(|issue| (issue.identifier.as_str(), issue.state_name.as_str()))
         .collect();
     assert!(named.contains(&("ENG-7", "In Progress")), "{named:?}");
+}
+
+/// A cached row and a live search hit both name the user their account signed
+/// in as.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linear_row_names_its_accounts_viewer() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, IssueScope::Unstarted)
+        .await
+        .unwrap();
+
+    let viewers = |rows: &[ensemblr_core::integrations::TrackerIssue]| {
+        rows.iter()
+            .map(|row| row.viewer.clone())
+            .collect::<HashSet<_>>()
+    };
+    let signed_in = HashSet::from([Some("org-a-viewer".to_owned())]);
+    assert_eq!(viewers(&backlog(shared)), signed_in);
+
+    let Ok(Response::Integrations(IntegrationsResponse::Issues { issues, .. })) = handle(
+        shared,
+        R::SearchIssues {
+            term: "ENG".to_owned(),
+            account: None,
+            team: None,
+            started: false,
+        },
+    )
+    .await
+    else {
+        panic!("expected search hits");
+    };
+    assert_eq!(viewers(&issues), signed_in);
 }
 
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
