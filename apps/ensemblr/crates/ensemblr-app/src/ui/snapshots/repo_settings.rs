@@ -58,6 +58,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("repo-security", security),
         scene("repo-scripts-no-workspace", scripts_no_workspace),
         scene("repo-settings-file-conflict", settings_file_conflict),
+        scene(
+            "repo-settings-file-no-workspace",
+            settings_file_no_workspace,
+        ),
     ]
 }
 
@@ -194,6 +198,27 @@ fn scripts_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     }));
     framed(
         Pane::RepoScripts,
+        app,
+        checkout(),
+        Merge::Idle,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The Settings file pane with no Workspace to publish to: its "Publish to"
+/// menu draws disabled.
+fn settings_file_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = AppState::offline();
+    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(PROJECT, "concierge")],
+        workspaces: Vec::new(),
+        sessions: Vec::new(),
+        harnesses: Vec::new(),
+    }));
+    framed(
+        Pane::RepoSettingsFile,
         app,
         checkout(),
         Merge::Idle,
