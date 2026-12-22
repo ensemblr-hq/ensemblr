@@ -20,7 +20,8 @@ use crate::{gh, settings};
 pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let (root, _, _) = create::project_place(shared, project)?;
     let layers = settings::layer_data(shared, project, settings::read(&root).settings)?;
-    let remote = layers::remote(&layers.layers());
+    let configured = layers::remote(&layers.layers());
+    let remote = base::remote(&shared.config, &root, configured).await?;
     let default = base::default_branch(&shared.config, &root, &remote).await?;
     // What `SourceRequest::DefaultBranch` cuts from, as `create` decides it.
     let cuts_from = layers::branch_from(&layers.layers()).or(default);

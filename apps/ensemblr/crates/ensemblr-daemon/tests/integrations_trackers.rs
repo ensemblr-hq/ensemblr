@@ -31,7 +31,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, TrackerKey};
 use ensemblr_daemon::Daemon;
 use ensemblr_protocol::{Failure, GhCommand, ReviewFailure, SourceRequest};
-use support::{Fixture, git, new_workspace, path};
+use support::{Fixture, git, git_out, new_workspace, path};
 use tokio::time::timeout;
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
@@ -610,6 +610,53 @@ async fn a_fresh_clone_takes_an_issue_though_its_configured_remote_is_missing() 
         ))
         .await
         .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// With no `main` or `master` to fall back to, a missing configured remote
+/// still leaves the default branch to `origin`, which is also what gets
+/// fetched: the cut holds a commit only `origin` has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_clone_finds_its_base_through_origin() {
+    let fixture = Fixture::new();
+    let root = &fixture.root;
+    git(root, &["branch", "--quiet", "-m", "main", "develop"]);
+    git(root, &["push", "--quiet", "origin", "develop"]);
+    git(root, &["remote", "set-head", "origin", "develop"]);
+    git(
+        &fixture.seed,
+        &["commit", "--quiet", "--allow-empty", "-m", "newer"],
+    );
+    git(
+        &fixture.seed,
+        &["push", "--quiet", "origin", "main:develop"],
+    );
+    let newest = git_out(&fixture.seed, &["rev-parse", "HEAD"]);
+    let settings = root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
+    fs::write(settings, text).unwrap();
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(root.clone()).await.unwrap().id;
+
+    let summary = client
+        .create_workspace(new_workspace(project, SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        summary
+            .summary
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        Some("develop")
+    );
+    assert_eq!(
+        git_out(&fixture.worktree(&summary.summary), &["rev-parse", "HEAD"]),
+        newest
+    );
     drop(client);
     daemon.shutdown().await;
 }
