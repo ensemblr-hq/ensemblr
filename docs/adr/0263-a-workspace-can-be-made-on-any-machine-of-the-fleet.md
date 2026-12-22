@@ -20,7 +20,8 @@ changes nothing in them, except that Branches shows only what the remote has,
 and no branch counts as open there. A default branch picked from such a list is
 cut from by its name, because the destination's default may be another branch.
 If the Machine that listed them has dropped out, the lists move to a connected
-copy and the destination stays. Create clones the repository to that Machine
+copy and the destination stays. A picked Machine that has been removed stays
+named until another is picked, and nothing is redirected. Create clones the repository to that Machine
 and then makes the Workspace. An issue's account on the destination is found
 before the clone, so a Machine that isn't signed in clones nothing. The
 composer's picker runs the same steps, and the app clones one repository to one
@@ -28,8 +29,10 @@ Environment once at a time. The destination travels with the create: if it is
 gone by the time the clone ends, nothing is made on any other Machine.
 
 The dialog shows the clone and its failure in place, and stays open until the
-Workspace is made. While it is being made, the tabs, search, filters and
-selection hold still. Dismissing the dialog during the clone (Cancel, Escape or
+Workspace is made. A failure too long for its row is said in full under the
+list, and one whose issue left the list meanwhile is said in a toast. While a
+Workspace is being made, the tabs, search, filters and selection hold still,
+and both dialogs offer Cancel. Dismissing the dialog during the clone (Cancel, Escape or
 a click outside) cancels the create, even while the dialog is still fading. The
 clone finishes and stays. A dialog opened above keeps its place, and the
 finished one closes once it is on top again. A clone that git or a forge CLI
@@ -43,12 +46,16 @@ account is signed in as. Where two accounts of one organization list the same
 issue, the assignee's own listing wins, in the Backlog and in the Issues view.
 The destination takes the issue through its own account for the same Linear or
 Kaneo organization, which also holds when the composer's picker moves the
-Workspace later. A GitHub or GitLab issue the destination hasn't cached yet
-makes it refresh that source once. If the issue is still missing, the
-destination asks the forge whether its repository is a fork of the one asked
-for, and takes an open, unassigned issue of that parent whatever its own
-settings say. A refresh that fails reaches the dialog as what the forge's CLI
-did, and an issue that isn't open and unassigned there has its own words.
+Workspace later.
+
+A GitHub or GitLab issue decides its own eligibility. The destination accepts
+the repository when it is the one its checkout's remote names, the one its own
+Backlog asks, or the one that fork came from, whatever its settings say, and
+refuses any other. It then reads that one issue and takes it only while it is
+open and unassigned, whether or not its Backlog lists it: a list holds the
+newest hundred issues and may be minutes old. A failed read reaches the dialog
+as what the forge's CLI did, and an issue that is closed or assigned has its
+own words.
 
 ## Limits
 
