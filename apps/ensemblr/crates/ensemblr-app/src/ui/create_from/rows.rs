@@ -5,7 +5,7 @@ use std::rc::Rc;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::state::Fill;
+use ensemblr_ui::state::{DISABLED_OPACITY, Fill};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -165,6 +165,7 @@ impl CreateFrom {
                 .debug_selector(|| "create-from-failed-below".to_owned())
                 .text_small()
                 .text_color(cx.theme().danger)
+                .pb_2()
                 .child(SharedString::from(why.clone())),
         )
     }
@@ -205,12 +206,13 @@ pub(crate) struct Columns {
 }
 
 /// The row `id` showing `columns`, `selected` or not, with `below` under its
-/// title; the caller adds what it does and what ends it. `cx` supplies the
-/// theme.
+/// title; the caller adds what it does and what ends it. While `busy`, with a
+/// Workspace being made, it can't be picked: it shows no hover and no hand
+/// cursor, and is dimmed unless it is the row picked. `cx` supplies the theme.
 pub(crate) fn columns(
     id: SharedString,
     columns: Columns,
-    selected: bool,
+    (selected, busy): (bool, bool),
     below: Option<AnyElement>,
     cx: &App,
 ) -> Stateful<Div> {
@@ -222,9 +224,10 @@ pub(crate) fn columns(
         .gap_3()
         .px_3()
         .rounded(cx.theme().radius)
-        .cursor_pointer()
+        .when(!busy, |row| row.cursor_pointer())
+        .when(busy && !selected, |row| row.opacity(DISABLED_OPACITY))
         .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        .when(!selected, |row| {
+        .when(!selected && !busy, |row| {
             row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .child(columns.glyph.size(px(16.)).text_color(muted))
@@ -332,7 +335,7 @@ fn row(
         tag: line.tag.clone(),
     };
     let id = SharedString::from(format!("create-from-{key:?}"));
-    columns(id, contents, selected, below, cx)
+    columns(id, contents, (selected, shown.creating.is_some()), below, cx)
         .debug_selector(move || format!("create-from-row-{at}"))
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
@@ -417,6 +420,11 @@ pub(crate) fn creating(id: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+/// The ↵ that says Enter presses a New Workspace dialog's primary button.
+pub(crate) fn enter_mark() -> Div {
+    div().ml_1().opacity(0.6).child("↵")
+}
+
 /// The selected row's buttons: what Enter does, with ↵ in it, and New
 /// branch beside Open or Continue; none pressable while another row's
 /// Workspace is made (`busy`), and Try again on a one-button row whose
@@ -446,7 +454,7 @@ fn buttons(
                 let _gone = this.update(cx, |this, cx| this.act(&key, duplicate, window, cx));
             });
         if enter {
-            button.primary().child(div().ml_1().opacity(0.6).child("↵"))
+            button.primary().child(enter_mark())
         } else {
             button.outline()
         }

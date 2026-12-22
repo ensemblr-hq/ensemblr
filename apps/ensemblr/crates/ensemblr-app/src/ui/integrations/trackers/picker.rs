@@ -36,7 +36,7 @@ use crate::strings::integrations::trackers as words;
 use crate::ui::avatar::project_avatar;
 use crate::ui::create_from::{
     AVATAR, Columns, Note, Own, clone_then_make, close_on_made, columns, creating, empty_view,
-    held_back, issue_glyph, issue_tag, make, nothing_waiting, widest,
+    enter_mark, held_back, issue_glyph, issue_tag, make, nothing_waiting, widest,
 };
 
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -347,6 +347,7 @@ impl IssuePicker {
             return empty_view(note, ROW * 2., &self.app, self.project, cx);
         }
         let selected = self.selected.clone();
+        let busy = self.making.is_some();
         let multiple = self.project.is_some_and(|project| {
             crate::model::create_from::organizations(crate::ui::create_from::taken(
                 self.app.read(cx),
@@ -370,7 +371,7 @@ impl IssuePicker {
                 let this = this.clone();
                 let confirm = this.clone();
                 let confirmed_key = key.clone();
-                let shown = (selected.as_ref() == Some(&key), multiple);
+                let shown = (selected.as_ref() == Some(&key), multiple, busy);
                 issue_row(&issue, widest.clone(), shown, cx)
                     .on_click(move |event, window, cx| {
                         let key = key.clone();
@@ -778,7 +779,8 @@ impl IssuePicker {
                 Button::new("issue-create")
                     .primary_action(can_create, cx)
                     .dense()
-                    .label(words::PICKER_CREATE)
+                    .label(lists::CREATE)
+                    .when(can_create, |button| button.child(enter_mark()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.create(window, cx);
                     }))
@@ -789,12 +791,13 @@ impl IssuePicker {
 
 /// The row of `issue` as Create from… draws it, ending in its assignee's
 /// name. `widest` is the list's longest identifier, and `(selected,
-/// multiple)` says whether the row is selected and whether several
-/// organizations are in play, which is when the organization shows.
+/// multiple, busy)` says whether the row is selected, whether several
+/// organizations are in play, which is when the organization shows, and
+/// whether a Workspace is being made.
 fn issue_row(
     issue: &TrackerIssue,
     widest: Option<SharedString>,
-    (selected, multiple): (bool, bool),
+    (selected, multiple, busy): (bool, bool, bool),
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let contents = Columns {
@@ -806,7 +809,7 @@ fn issue_row(
     };
     let id = SharedString::from(format!("pick-{:?}", issue.key));
     let assignee = issue.assignee.as_ref().map(|person| person.name.clone());
-    columns(id, contents, selected, None, cx).when_some(assignee, |row, name| {
+    columns(id, contents, (selected, busy), None, cx).when_some(assignee, |row, name| {
         row.child(
             div()
                 .flex_none()

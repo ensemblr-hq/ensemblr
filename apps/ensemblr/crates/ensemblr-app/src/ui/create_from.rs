@@ -46,7 +46,7 @@ mod rows;
 pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
 pub(crate) use filters::{issue_tag, taken};
 pub(crate) use making::{Own, clone_then_make, close_on_made, make};
-pub(crate) use rows::{Columns, columns, creating, issue_glyph, widest};
+pub(crate) use rows::{Columns, columns, creating, enter_mark, issue_glyph, widest};
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
