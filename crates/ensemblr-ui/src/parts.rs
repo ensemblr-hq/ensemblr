@@ -42,7 +42,9 @@ pub trait MenuCaret {
     ///
     /// gpui-component's own caret keeps the enabled ink on a button that is
     /// off, so an off trigger draws the same glyph as its own last child,
-    /// which takes the button's ink.
+    /// which takes the button's ink. gpui-component spreads a trigger's
+    /// content only around its own caret, so the glyph takes the free space
+    /// before it, and a wide trigger's label stays put.
     #[must_use]
     fn menu_caret(self, off: bool) -> Self;
 }
@@ -51,7 +53,12 @@ impl MenuCaret for gpui_component::button::Button {
     /// Draws the caret of the trigger, its own glyph when `off`.
     fn menu_caret(self, off: bool) -> Self {
         if off {
-            self.child(Icon::new(IconName::ChevronDown).small())
+            self.child(
+                div()
+                    .ml_auto()
+                    .debug_selector(|| "menu-caret-off".to_owned())
+                    .child(Icon::new(IconName::ChevronDown).small()),
+            )
         } else {
             self.dropdown_caret(true)
         }

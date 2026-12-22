@@ -4,12 +4,14 @@ use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _,
     Render, Styled as _, TestAppContext, Window, div, px,
 };
-use gpui_component::Root;
+use gpui_component::button::Button;
+use gpui_component::{Disableable as _, Root};
 
 use super::{
     CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, RadioKey, choice_with_lead, grouped_picker,
     next_choice, picker, radio_key, ring,
 };
+use crate::parts::{Dense as _, MenuCaret as _};
 
 /// Two pickers, one with a short choice and one with a long one, each
 /// in a box the size it takes.
@@ -55,6 +57,48 @@ fn pickers_take_the_control_width_whatever_their_choice_so_they_start_in_one_col
     let long = cx.debug_bounds("long").unwrap();
     assert_eq!(short.size.width, px(super::super::CONTROL_WIDTH));
     assert_eq!(short.origin.x, long.origin.x);
+}
+
+/// A wide menu trigger that is on over one that is off, each with its label
+/// as a child of its own to measure.
+struct Triggers;
+
+impl Render for Triggers {
+    /// Draws the two triggers.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        let trigger = |name: &'static str, label: &'static str, off: bool| {
+            Button::new(name)
+                .dense()
+                .outline()
+                .min_w(px(super::super::CONTROL_WIDTH))
+                .child(div().debug_selector(move || label.to_owned()).child("On"))
+                .disabled(off)
+                .menu_caret(off)
+        };
+        gpui_component::v_flex()
+            .items_start()
+            .child(trigger("on", "on-label", false))
+            .child(trigger("off", "off-label", true))
+    }
+}
+
+#[gpui::test]
+fn a_trigger_keeps_its_label_and_caret_where_they_were_when_it_goes_off(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Triggers);
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let on = cx.debug_bounds("on-label").unwrap();
+    let off = cx.debug_bounds("off-label").unwrap();
+    let caret = cx.debug_bounds("menu-caret-off").unwrap();
+    assert_eq!(off.origin.x, on.origin.x, "the label holds still");
+    assert!(
+        caret.right() > px(super::super::CONTROL_WIDTH - 20.),
+        "the caret stays at the right edge, not at {:?}",
+        caret.right()
+    );
 }
 
 /// One pick, unchecked, named `label`.
