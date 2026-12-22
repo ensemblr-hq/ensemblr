@@ -196,6 +196,29 @@ fn a_failed_clone_says_so_on_the_row_and_try_again_works(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_clone_that_lost_to_another_uses_the_project_it_left(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones {
+        refused: 1,
+        raced: true,
+        ..Clones::default()
+    });
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, _, dialog) = dialog_over(cx, state, here());
+    on_branches(&dialog, window);
+
+    create_on(&dialog, 3, window);
+
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        !fake.requests("create_workspace").is_empty()
+    });
+    assert_eq!(
+        fake.requests("create_workspace")[0]["project"],
+        json!(project_id(301))
+    );
+}
+
+#[gpui::test]
 fn two_creates_to_one_destination_clone_once(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
     let fake = big_tasty(clones);

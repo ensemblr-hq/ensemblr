@@ -33,6 +33,9 @@ pub(crate) fn cloned_project() -> ProjectInfo {
 pub(crate) struct Clones {
     /// How many of its first clones it refuses.
     pub(crate) refused: usize,
+    /// Someone else's clone lands while a refused one runs, so the Project
+    /// is there afterwards all the same.
+    pub(crate) raced: bool,
     /// Every clone waits for a word on this before it answers.
     pub(crate) held: Option<Receiver<()>>,
 }
@@ -58,6 +61,7 @@ pub(crate) fn big_tasty(clones: Clones) -> FakeDaemon {
                 let _released = held.recv();
             }
             if attempts.fetch_add(1, Ordering::SeqCst) < clones.refused {
+                registered.fetch_or(clones.raced, Ordering::SeqCst);
                 return json!({"err": {"code": "unsupported"}});
             }
             registered.store(true, Ordering::SeqCst);

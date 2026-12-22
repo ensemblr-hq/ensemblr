@@ -52,6 +52,12 @@ pub struct SettingsCopied {
 /// Returns the Project with `origin` on `to`. If unregistered, asks `to` to
 /// adopt or clone `origin_url`, passing clone progress to `log`.
 ///
+/// # Remarks
+///
+/// A clone can fail because another one of the same repository got there
+/// first and took its folder, so a failed clone lists again and reuses a
+/// Project with the same `origin`, and no other.
+///
 /// # Errors
 ///
 /// [`AcrossError::NoRemote`] when `origin_url` is empty;
@@ -62,19 +68,35 @@ pub async fn ensure_project(
     origin_url: &str,
     log: impl FnMut(CloneLine) + Send,
 ) -> Result<ProjectInfo, AcrossError> {
-    let projects = to.list_projects().await?;
-    if let Some(found) = projects
-        .into_iter()
-        .find(|project| project.origin.as_deref() == Some(origin))
-    {
+    if let Some(found) = project_at(to, origin).await? {
         return Ok(found);
     }
     if origin_url.is_empty() {
         return Err(AcrossError::NoRemote);
     }
-    Ok(to
+    match to
         .clone_project_logged(origin_url.to_owned(), None, log)
-        .await?)
+        .await
+    {
+        Ok(cloned) => Ok(cloned),
+        Err(error) => match project_at(to, origin).await {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) | Err(_) => Err(error.into()),
+        },
+    }
+}
+
+/// Returns the Project `to` lists with `origin`, if any.
+///
+/// # Errors
+///
+/// As every request.
+async fn project_at(to: &Client, origin: &str) -> Result<Option<ProjectInfo>, ClientError> {
+    Ok(to
+        .list_projects()
+        .await?
+        .into_iter()
+        .find(|project| project.origin.as_deref() == Some(origin)))
 }
 
 /// Returns the source `to` makes a Workspace from for `issue`, through the
