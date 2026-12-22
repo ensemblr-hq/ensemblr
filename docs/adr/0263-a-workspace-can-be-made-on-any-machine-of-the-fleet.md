@@ -20,22 +20,33 @@ changes nothing in them, except that Branches shows only what the remote has,
 and no branch counts as open there. A default branch picked from such a list
 is cut from by its name, because the destination's default may be another
 branch. If the Machine that listed them has dropped out, the lists move to a
-connected copy, and the destination and the picked row stay. Enter waits for
-that row and doesn't act on another until the user picks one. When a picked
-Machine has been removed, the Machine picker stays so another can be chosen,
-and the destination never changes by itself. Create clones the repository to
-that Machine and then makes the Workspace. An issue's account on the
-destination is found before the clone, so a Machine that isn't signed in
-clones nothing. The composer's picker runs the same steps, and the app clones
-one repository to one Environment once at a time. The destination travels with
-the create: if it is gone by the time the clone ends, nothing is made on any
-other Machine.
+connected copy and the destination stays. When a picked Machine has been
+removed, the Machine picker stays so another can be chosen, and the
+destination never changes by itself. Create clones the repository to that
+Machine and then makes the Workspace. An issue's account on the destination
+is found before the clone, so a Machine that isn't signed in clones nothing.
+The composer's picker runs the same steps, and the app clones one repository
+to one Environment once at a time. The destination travels with the create:
+if it is gone by the time the clone ends, nothing is made on any other
+Machine.
+
+Only the user moves the selection. A dialog takes the first row when it opens
+and again when the user changes the tab, the repository, the search or a
+filter. On the Issues lists a search or a filter keeps the picked issue while
+it is still listed, and so does another repository in the Issues view. A row
+the user reaches with the keys or the mouse, or submits, is picked. Nothing
+else moves the selection: a Backlog that reloads or puts a new issue first, a
+Machine that drops or reconnects and another destination all leave the picked
+row where it is. While that row isn't listed, nothing is selected and Enter
+does nothing until the row comes back or the user chooses again.
 
 The dialog shows the clone and its failure in place, and stays open until the
-Workspace is made. A failure too long for its row is said in full under the
-list, and one whose row left the list meanwhile is said in a toast. While a
-Workspace is being made, the tabs, search, filters and selection hold still,
-and the other rows are dimmed. Both dialogs offer Cancel while the clone runs.
+Workspace is made. A failure shows beside its row while that row is on screen
+under the current search and filters. Otherwise it is said once in a toast,
+once the list can be read. A failure too long for its row is said in full
+under the list. While a Workspace is being made, the tabs, search, filters
+and selection hold still, and the other rows are dimmed. Both dialogs offer
+Cancel while the clone runs.
 Dismissing the dialog during the clone (Cancel, Escape or a click outside)
 cancels the create, even while the dialog is still fading. The clone finishes
 and stays. A dialog opened above keeps its place, and the finished one closes
@@ -52,15 +63,16 @@ The destination takes the issue through its own account for the same Linear or
 Kaneo organization, which also holds when the composer's picker moves the
 Workspace later.
 
-A GitHub or GitLab issue decides its own eligibility. The destination accepts
-the repository when it is the one its checkout's configured remote names
-(`origin` unless `remote_origin` says otherwise), the one its own Backlog
-asks, or the one that fork came from, whatever its settings say, and refuses
-any other. It then reads that one issue and takes it only while it is open and
+A GitHub or GitLab issue is read where its row says it is. The name says the
+forge (`owner/name` is GitHub, `host/path/name` GitLab), and any other shape
+is refused. The destination doesn't ask whether one of its remotes, or a
+fork's parent, leads there. A client that names a repository can read the
+issue anyway, and such a check refused issues that another Machine listed.
+The destination reads that one issue and takes it only while it is open and
 unassigned, whether or not its Backlog lists it: a list holds the newest
-hundred issues and may be minutes old. A reply without a state or assignees is
-a failed read. A failed read reaches the dialog as what the forge's CLI did,
-and an issue that is closed or assigned has its own words.
+hundred issues and may be minutes old. A reply without a state or assignees
+is a failed read. A failed read reaches the dialog as what the forge's CLI
+did, and an issue that is closed or assigned has its own words.
 
 ## Limits
 
