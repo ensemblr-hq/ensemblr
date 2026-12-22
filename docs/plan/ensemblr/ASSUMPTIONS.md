@@ -4384,3 +4384,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** Linux reads `LC_TIME` and no desktop clock setting. A region change shows at the first draw after a second on macOS (the formatter is reused for that long) and at the next start on Linux. A reset more than a day away still shows only a time.
 - **How to undo:** the forms in `crates/ensemblr-ui/src/clock/dates.rs`, `Moment` in `crates/ensemblr-chart/src/ticks.rs` and `tick_text` in `crates/ensemblr-ui/src/markdown/rich/plot.rs`.
 - **ADR:** 0261.
+
+### 2026-12-22 · A New Workspace dialog can target a Machine with no clone
+
+- **Decision:** chosen without the user: only a Machine the user picked stays picked when another repository is chosen; until then the dialog follows the repository's own clone. A failed clone says "Couldn't clone the Project." and the reason, leaving the Machine's name to the picker above it. The picker button cuts a long name at 180 px.
+- **Why:** an unpicked default that cloned a repository to another Machine would do something nobody asked for, and the name pushed the reason off the row.
+- **Known limits:** the clone's own log lines are dropped, as in the composer. Two apps cloning one repository to one Machine at once are not held apart; a clone that fails then reuses the Project with the same `origin`.
+- **How to undo:** `listing_for` in `ensemblr-app/src/state/app/place.rs`, `picker-clone-failed`, and `NAME_WIDTH` in `ensemblr-app/src/ui/environments/picker.rs`.
+- **ADR:** 0263.
