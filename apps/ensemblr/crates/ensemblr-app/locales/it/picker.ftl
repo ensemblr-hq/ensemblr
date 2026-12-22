@@ -43,5 +43,7 @@ picker-touched = Lo spazio di lavoro è cambiato durante lo spostamento e rimane
 picker-no-remote = Il progetto non ha un repository remoto da clonare in un altro ambiente.
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = Lo spostamento annullato non è ancora terminato. Riprova quando avrà finito.
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = Impossibile clonare il progetto su { $machine }.
 # The line before a failure's own words.
 picker-failed = Impossibile spostare lo spazio di lavoro su { $machine }.

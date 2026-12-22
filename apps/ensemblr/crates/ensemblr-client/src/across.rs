@@ -34,6 +34,10 @@ pub enum AcrossError {
     /// Environment.
     #[error("the Project has no remote")]
     NoRemote,
+    /// The target isn't signed in to the account of the issue the Workspace
+    /// is made from.
+    #[error("not signed in to the issue's account")]
+    NotSignedIn,
 }
 
 /// What [`copy_settings`] wrote.

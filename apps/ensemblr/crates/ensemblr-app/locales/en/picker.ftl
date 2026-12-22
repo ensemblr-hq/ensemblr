@@ -42,5 +42,7 @@ picker-touched = This Workspace changed while it was being moved, so it stays wh
 picker-no-remote = This Project has no remote, so it can't be cloned to another Environment.
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = The cancelled move is still finishing. Try again once it has.
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = Couldn't clone the Project to { $machine }.
 # The line before a failure's own words.
 picker-failed = Couldn't move the Workspace to { $machine }.

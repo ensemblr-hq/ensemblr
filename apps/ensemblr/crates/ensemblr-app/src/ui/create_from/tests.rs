@@ -684,4 +684,5 @@ fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut Te
     );
 }
 
+mod cloning;
 mod elsewhere;

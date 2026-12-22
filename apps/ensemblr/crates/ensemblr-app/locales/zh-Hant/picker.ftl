@@ -42,5 +42,7 @@ picker-touched = 此工作區在移動過程中有變更，因此會留在原處
 picker-no-remote = 此專案沒有遠端儲存庫，無法複製到其他環境。
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = 正在完成取消移動的作業。請等候作業完成後再試。
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = 無法將專案複製到 { $machine }。
 # The line before a failure's own words.
 picker-failed = 無法將工作區移動到 { $machine }。

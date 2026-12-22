@@ -16,15 +16,16 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString, Styled as _,
-    Subscription, UniformListScrollHandle, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    Styled as _, Subscription, Task, UniformListScrollHandle, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::View;
@@ -124,6 +125,12 @@ pub(crate) struct CreateFrom {
     /// picked for it. Nothing else is made until it shows, then the
     /// dialog closes.
     creating: Option<(RowKey, WorkspaceId)>,
+    /// The Machine the user picked for the Workspace; `None` while the
+    /// dialog's own clone decides.
+    machine: Option<EnvironmentId>,
+    /// The Machine the repository is being cloned to before the Workspace
+    /// is made.
+    cloning: Option<EnvironmentId>,
     /// The row whose Workspace couldn't be made, and why: said on the row,
     /// whose button tries again.
     failed: Option<(RowKey, String)>,
@@ -257,6 +264,8 @@ impl CreateFrom {
             selected: Selection::First,
             scroll: UniformListScrollHandle::new(),
             creating: None,
+            machine: None,
+            cloning: None,
             failed: None,
             _subscriptions: [typed, followed, language],
         };
@@ -436,22 +445,43 @@ impl CreateFrom {
         self.refilter(true, cx);
     }
 
-    /// Shows the repository of `project` in `cx`, on the clone of the
-    /// Machine the dialog opened on when it holds one, else on the first.
-    /// The repository already shown keeps its Machine.
-    fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let held = crate::model::project::merge(app.project_stores())
-            .into_iter()
-            .find(|held| held.holds(project));
-        if held.as_ref().is_some_and(|held| held.holds(self.project)) {
+    /// The Environment that makes the Workspace: the one picked, else the
+    /// one that holds the listed clone.
+    fn destination(&self, app: &AppState) -> EnvironmentId {
+        self.machine
+            .unwrap_or_else(|| app.project_key(self.project).env)
+    }
+
+    /// Makes the Workspace on `env`, from `cx`. With a clone there the lists
+    /// follow it; without one they stay as they are, and Create clones
+    /// first. Does nothing while a Workspace is being made.
+    fn choose_machine(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if self.creating.is_some() {
             return;
         }
-        let project = held.map_or(project, |held| {
-            held.clone_in(self.opened_on)
-                .map_or_else(|| held.rep(), |clone| clone.id)
-        });
-        self.retarget(project, cx);
+        self.machine = Some(env);
+        self.failed = None;
+        match self.app.read(cx).clone_on(self.project, env) {
+            Some(clone) if clone != self.project => self.retarget(clone, cx),
+            _ => self.refilter(false, cx),
+        }
+    }
+
+    /// Shows the repository of `project` in `cx`. The Machine picked stays
+    /// while it can take it; else the dialog lists the clone of the Machine
+    /// it opened on when that holds one, else the first. The repository
+    /// already shown keeps its clone.
+    fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let shown = crate::model::project::merge(app.project_stores())
+            .into_iter()
+            .any(|held| held.holds(project) && held.holds(self.project));
+        if shown || self.creating.is_some() {
+            return;
+        }
+        let (listing, machine) = app.listing_for(project, self.machine, self.opened_on);
+        self.machine = machine;
+        self.retarget(listing, cx);
     }
 
     /// Shows the sources of the clone `project` in `cx`. Its Backlog is
@@ -545,50 +575,128 @@ impl CreateFrom {
             Act::Source(Pick::Free { adopt, fresh }) => Ok(if duplicate { fresh } else { adopt }),
             Act::Issue(issue) => Err(issue),
         };
-        let made = match source {
-            Ok(source) => {
-                let made = app.update(cx, |app, cx| {
-                    app.create_picked(project, (id, source), Some(handle), cx)
-                });
-                cx.spawn(async move |_, _| made.await.map_err(|error| failures::of(&error)))
-            }
-            Err(issue) => {
-                let made = crate::state::trackers::create_issue(
-                    &app,
-                    &issue,
-                    (project, Some(id)),
-                    Some(handle),
-                    cx,
-                );
-                cx.spawn(async move |_, _| made.await.map(Some).map_err(|why| why.words()))
-            }
+        let destination = self.destination(app.read(cx));
+        let made = if let Some(there) = app.read(cx).clone_on(project, destination) {
+            make(&app, source, (there, id), handle, cx)
+        } else {
+            self.cloning = Some(destination);
+            clone_then_make(
+                &app,
+                source,
+                (project, destination, id),
+                handle,
+                |this: &mut Self| this.cloning = None,
+                cx,
+            )
         };
         self.creating = Some((line.key.clone(), id));
         self.failed = None;
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            let made = made.await;
-            let shown = this.update(cx, |this, cx| {
+        close_on_made(
+            made,
+            handle,
+            |this: &mut Self, why| {
                 this.creating = None;
-                match &made {
-                    Ok(Some(_)) => {}
-                    Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_string())),
-                    Err(why) => this.failed = Some((line.key, why.clone())),
-                }
-                cx.notify();
-            });
-            match (shown, made) {
-                (Ok(()), Ok(Some(_))) => {
-                    let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
-                }
-                (Err(_), Err(why)) => cx.update(|cx| {
-                    crate::state::toast::error(handle, why, cx);
-                }),
-                _ => {}
-            }
-        })
-        .detach();
+                this.cloning = None;
+                this.failed = why.map(|why| (line.key, why));
+            },
+            cx,
+        );
     }
+}
+
+/// Clones the repository of `project` to `destination` through `app`, then
+/// makes the Workspace `id` there from `source`, as [`make`]; `cloned` tells
+/// the view once the clone is done. Closing the dialog during the clone
+/// cancels the Workspace; the clone goes on and stays.
+pub(crate) fn clone_then_make<V: 'static>(
+    app: &Entity<AppState>,
+    source: Result<SourceRequest, Box<TrackerIssue>>,
+    (project, destination, id): (ProjectId, EnvironmentId, WorkspaceId),
+    handle: AnyWindowHandle,
+    cloned: impl FnOnce(&mut V) + 'static,
+    cx: &mut Context<'_, V>,
+) -> Task<Result<Option<WorkspaceId>, String>> {
+    let placed = app.update(cx, |app, cx| app.project_on(project, destination, cx));
+    let app = app.clone();
+    cx.spawn(async move |this, cx| {
+        let placed = placed.await;
+        let made = this.update(cx, |this, cx| {
+            cloned(this);
+            cx.notify();
+            match placed {
+                Ok(there) => make(&app, source, (there, id), handle, cx),
+                Err(error) => Task::ready(Err(app.read(cx).clone_failed(destination, &error))),
+            }
+        });
+        match made {
+            Ok(made) => made.await,
+            Err(_) => Ok(None),
+        }
+    })
+}
+
+/// Makes the Workspace `id` in the clone `project` from `source`, a branch's
+/// or pull request's, or else an issue: the new Workspace, `None` while
+/// another is being made there, or the words of why not.
+pub(crate) fn make(
+    app: &Entity<AppState>,
+    source: Result<SourceRequest, Box<TrackerIssue>>,
+    (project, id): (ProjectId, WorkspaceId),
+    handle: AnyWindowHandle,
+    cx: &mut App,
+) -> Task<Result<Option<WorkspaceId>, String>> {
+    match source {
+        Ok(source) => {
+            let made = app.update(cx, |app, cx| {
+                app.create_picked(project, (id, source), Some(handle), cx)
+            });
+            cx.spawn(async move |_| made.await.map_err(|error| failures::of(&error)))
+        }
+        Err(issue) => {
+            let made = crate::state::trackers::create_issue(
+                app,
+                &issue,
+                (project, Some(id)),
+                Some(handle),
+                cx,
+            );
+            cx.spawn(async move |_| made.await.map(Some).map_err(|why| why.words()))
+        }
+    }
+}
+
+/// Waits for `made`, hands `settled` why nothing was made when nothing was,
+/// and closes the dialog in `handle` once the Workspace is there. A dialog
+/// the user closed meanwhile gets a failure as a toast.
+pub(crate) fn close_on_made<V: 'static>(
+    made: Task<Result<Option<WorkspaceId>, String>>,
+    handle: AnyWindowHandle,
+    settled: impl FnOnce(&mut V, Option<String>) + 'static,
+    cx: &mut Context<'_, V>,
+) {
+    cx.spawn(async move |this, cx| {
+        let made = made.await;
+        let why = match &made {
+            Ok(Some(_)) => None,
+            Ok(None) => Some(words::ONE_AT_A_TIME.to_string()),
+            Err(why) => Some(why.clone()),
+        };
+        let shown = this.update(cx, |this, cx| {
+            settled(this, why);
+            cx.notify();
+        });
+        match (shown, made) {
+            (Ok(()), Ok(Some(_))) => {
+                let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+            }
+            (Err(_), Err(why)) => cx.update(|cx| {
+                crate::state::toast::error(handle, why, cx);
+            }),
+            _ => {}
+        }
+    })
+    .detach();
 }
 
 /// The repositories of `app` as the destination menu lists them: each once,
@@ -624,17 +732,18 @@ impl CreateFrom {
     }
 
     /// Builds the picker of the Machine that makes the Workspace in `cx`,
-    /// `None` unless several hold the repository.
+    /// `None` while the app has only one. It is off while one is made.
     fn machine_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let picker = cx.entity().downgrade();
-        crate::ui::environments::picker::of_clones(
+        let app = self.app.read(cx);
+        Some(crate::ui::environments::picker::for_new(
             "create-from-machine",
-            self.app.read(cx),
-            self.project,
-            move |clone, cx| {
-                let _gone = picker.update(cx, |picker, cx| picker.retarget(clone, cx));
+            app.machines(self.project, self.destination(app))?,
+            self.creating.is_some(),
+            move |env, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.choose_machine(env, cx));
             },
-        )
+        ))
     }
 
     /// Builds the destination button and menu in `cx`, listing each Project
@@ -656,6 +765,7 @@ impl CreateFrom {
         Button::new("create-from-project")
             .ghost()
             .dense()
+            .disabled(self.creating.is_some())
             .tip(words::WORKSPACE_DESTINATION)
             .child(
                 h_flex()

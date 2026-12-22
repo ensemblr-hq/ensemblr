@@ -42,5 +42,7 @@ picker-touched = 移動中にこのワークスペースが変更されたため
 picker-no-remote = このプロジェクトにはリモートがないため、別の環境にクローンできません。
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = キャンセルした移動がまだ終わっていません。終わってからもう一度お試しください。
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = プロジェクトを { $machine } にクローンできませんでした。
 # The line before a failure's own words.
 picker-failed = ワークスペースを { $machine } に移動できませんでした。

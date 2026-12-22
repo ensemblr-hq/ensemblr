@@ -5,10 +5,12 @@
 use std::time::Duration;
 
 use ensemblr_client::{ClientError, NewWorkspace, SourceRequest};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Task};
 
 use super::{AppState, changed};
+use crate::model::environment::At;
 use crate::strings::failures;
 
 /// The least time between two new Workspaces of one Project.
@@ -120,8 +122,7 @@ impl AppState {
             let made = created.await;
             if let Ok(Some(id)) = made {
                 let _gone = this.update(cx, |app, cx| {
-                    app.sources.insert(id, remembered);
-                    cx.emit(super::Ask::LastEnvironment(project_key));
+                    app.remember_made(id, (project_key.env, remembered), None, cx);
                 });
             }
             if open && let Ok(Some(id)) = made {
@@ -148,6 +149,21 @@ impl AppState {
             .detach();
             made
         })
+    }
+
+    /// Keeps what `workspace` was made from, the request `new` and the
+    /// Tracker `issue` when it had one, for a switch to ask another Machine
+    /// for the same, and says `env` was the Environment last used for the
+    /// Project.
+    pub(crate) fn remember_made(
+        &mut self,
+        workspace: WorkspaceId,
+        (env, new): (EnvironmentId, NewWorkspace),
+        issue: Option<TrackerIssue>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        cx.emit(super::Ask::LastEnvironment(At::new(env, new.project)));
+        self.sources.insert(workspace, (new, issue.map(Box::new)));
     }
 
     /// The clone of `project` that `+` makes a Workspace in: the one on the

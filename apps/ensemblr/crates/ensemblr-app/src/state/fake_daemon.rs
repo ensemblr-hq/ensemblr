@@ -8,6 +8,7 @@
 //! protocol crate, so the frames here are written by hand.
 
 pub(crate) mod activity;
+pub(crate) mod cloning;
 
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -222,7 +223,7 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
 }
 
 /// Welcomes the client on `stream` using `pending` and answers through `respond`.
-/// Records request frames in `requests` and serializes response writes with
+/// Records each request frame in `requests` before it is answered, and serializes response writes with
 /// the push side through the `streams` lock so frames never interleave.
 fn serve(
     mut stream: UnixStream,
@@ -245,12 +246,12 @@ fn serve(
         return;
     }
     while let Some(frame) = read_frame(&mut stream) {
-        let outcome = respond(&frame["request"]);
-        let response = json!({"frame": "response", "id": frame["id"], "outcome": outcome});
         requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(frame);
+            .push(frame.clone());
+        let outcome = respond(&frame["request"]);
+        let response = json!({"frame": "response", "id": frame["id"], "outcome": outcome});
         let _held = streams.lock().unwrap_or_else(PoisonError::into_inner);
         if write_frame(&mut writer, &response).is_err() {
             return;

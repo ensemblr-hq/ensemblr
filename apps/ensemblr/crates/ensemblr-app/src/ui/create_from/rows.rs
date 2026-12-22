@@ -24,9 +24,16 @@ use crate::strings::create_from as words;
 
 impl CreateFrom {
     /// Returns rows for the current tab and filters from the sources in `cx`.
+    ///
+    /// A Workspace made in another clone than the one listed can only start
+    /// from a branch the remote has, and only that clone's Workspaces hold
+    /// one.
     pub(super) fn lines(&self, cx: &App) -> Vec<Line> {
         let app = self.app.read(cx);
         let (store, project) = (app.store(), self.project);
+        let destination = self.destination(app);
+        let elsewhere = app.project_key(project).env != destination;
+        let holder = app.clone_on(project, destination);
         match self.tab {
             Tab::PullRequests => ready(&self.pulls)
                 .map(|pulls| {
@@ -43,7 +50,7 @@ impl CreateFrom {
                             } else {
                                 pull.author.clone().into()
                             }),
-                            act: Act::Source(create_from::pull_pick(store, project, pull)),
+                            act: Act::Source(create_from::pull_pick(store, holder, pull)),
                         })
                         .collect()
                 })
@@ -53,13 +60,14 @@ impl CreateFrom {
                     create_from::branches(branches, &self.text)
                         .into_iter()
                         .filter_map(|at| branches.get(at))
+                        .filter(|branch| !elsewhere || branch.remote)
                         .map(|branch| Line {
                             key: RowKey::Source(format!("branch-{}", branch.name).into()),
                             glyph: Icon::default().path("icons/git-branch.svg"),
                             lead: None,
                             title: branch.name.clone().into(),
                             tag: (!branch.local).then(|| words::REMOTE.into()),
-                            act: Act::Source(create_from::branch_pick(store, project, branch)),
+                            act: Act::Source(create_from::branch_pick(store, holder, branch)),
                         })
                         .collect()
                 })
@@ -105,6 +113,9 @@ impl CreateFrom {
             self.creating.as_ref().map(|(key, _)| key.clone()),
             self.failed.clone(),
         );
+        let cloning = self
+            .cloning
+            .map(|env| crate::strings::picker::cloning(&self.app.read(cx).machine_name(env)));
         let list = uniform_list("create-from-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
@@ -113,6 +124,7 @@ impl CreateFrom {
                         widest: widest.clone(),
                         selected: selected.as_ref() == Some(&line.key),
                         creating: creating.as_ref().map(|key| *key == line.key),
+                        cloning: cloning.as_deref(),
                         failed: failed
                             .as_ref()
                             .filter(|(key, _)| *key == line.key)
@@ -237,13 +249,16 @@ struct Shown<'a> {
     selected: bool,
     /// While a Workspace is made: whether it is this row's.
     creating: Option<bool>,
+    /// While the repository is cloned for it, what says so.
+    cloning: Option<&'a str>,
     /// Why this row's Workspace couldn't be made.
     failed: Option<&'a str>,
 }
 
 /// Row `at`: its glyph, number, title and tag, and, selected, its buttons;
-/// its Workspace on its way, "Creating…" whether selected or not; why it
-/// couldn't be made under its title, with Try again. `shown` holds the
+/// its Workspace on its way, "Creating…" whether selected or not, with the
+/// clone it waits for under its title; why it couldn't be made there, with
+/// Try again. `shown` holds the
 /// visual state, `this` handles clicks, and `cx` supplies the theme.
 fn row(
     at: usize,
@@ -255,15 +270,22 @@ fn row(
     let selected = shown.selected;
     let pick = this.clone();
     let key = line.key.clone();
-    let why = shown.failed.map(|why| {
-        div()
-            .debug_selector(move || format!("create-from-failed-{at}"))
-            .truncate()
-            .text_small()
-            .text_color(cx.theme().danger)
-            .child(SharedString::from(why.to_owned()))
-            .into_any_element()
-    });
+    let cloning = shown.cloning.filter(|_| shown.creating == Some(true));
+    let below = cloning
+        .map(|line| ("cloning", line, cx.theme().muted_foreground))
+        .or_else(|| shown.failed.map(|why| ("failed", why, cx.theme().danger)))
+        .map(|(state, words, color)| {
+            let words = SharedString::from(words.to_owned());
+            div()
+                .id(SharedString::from(format!("create-from-{state}-{at}")))
+                .debug_selector(move || format!("create-from-{state}-{at}"))
+                .truncate()
+                .text_small()
+                .text_color(color)
+                .tip(words.clone())
+                .child(words)
+                .into_any_element()
+        });
     let contents = Columns {
         glyph: line.glyph.clone(),
         lead: line.lead.clone(),
@@ -272,7 +294,7 @@ fn row(
         tag: line.tag.clone(),
     };
     let id = SharedString::from(format!("create-from-{key:?}"));
-    columns(id, contents, selected, why, cx)
+    columns(id, contents, selected, below, cx)
         .debug_selector(move || format!("create-from-row-{at}"))
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {

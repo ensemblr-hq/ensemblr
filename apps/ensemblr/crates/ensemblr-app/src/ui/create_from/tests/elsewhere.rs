@@ -21,22 +21,22 @@ use crate::strings::create_from as words;
 
 /// Environment `n`, as `AppState::two_environments` numbers them: this
 /// Machine is 1, Studio is 2.
-fn env(n: u128) -> EnvironmentId {
+pub(super) fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 /// This Machine's clone of the repository both Machines hold.
-fn here() -> ProjectId {
+pub(super) fn here() -> ProjectId {
     project_id(1)
 }
 
 /// Studio's clone of it.
-fn there() -> ProjectId {
+pub(super) fn there() -> ProjectId {
     project_id(101)
 }
 
 /// The two Machines, each with its own Backlog for its own clone.
-fn two_machines() -> AppState {
+pub(super) fn two_machines() -> AppState {
     AppState::two_environments()
         .with_backlog_in(env(1), long_backlog())
         .with_backlog_in(env(2), mixed_backlog(there(), (7, 8)))
@@ -44,7 +44,7 @@ fn two_machines() -> AppState {
 
 /// Create from… on the Issues tab for `destination` over `state`, in a
 /// window of `cx`. Returns the painted window, the app and the dialog.
-fn dialog_over(
+pub(super) fn dialog_over(
     cx: &mut TestAppContext,
     state: AppState,
     destination: ProjectId,
@@ -680,7 +680,7 @@ fn the_machine_picker_stays_while_the_shown_machine_is_away(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn the_repository_menu_lists_each_once_and_the_machine_picker_needs_two_holders(
+fn the_repository_menu_lists_each_once_and_one_holder_keeps_the_machine_picker(
     cx: &mut TestAppContext,
 ) {
     let (window, app, dialog) = dialog_over(cx, two_machines(), here());
@@ -699,7 +699,10 @@ fn the_repository_menu_lists_each_once_and_the_machine_picker_needs_two_holders(
     });
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(window.debug_bounds("create-from-machine").is_none());
+    assert!(
+        window.debug_bounds("create-from-machine").is_some(),
+        "a repository one Machine holds can still be made on another"
+    );
 }
 
 #[gpui::test]
