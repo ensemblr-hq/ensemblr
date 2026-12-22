@@ -324,3 +324,50 @@ fn write_project_settings(fixture: &Fixture, settings: &str) -> std::io::Result<
     std::fs::create_dir_all(&directory)?;
     std::fs::write(directory.join("settings.toml"), settings)
 }
+
+/// A clone whose cache is behind asks GitLab once before refusing an issue.
+#[tokio::test]
+async fn a_gitlab_issue_the_cache_misses_is_refreshed_then_taken() {
+    use ensemblr_protocol::IntegrationsRequest;
+    let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/group/repo.git",
+        ],
+    );
+    fixture.gitlab_get(
+        "projects/group%2Frepo",
+        r#"{"id":7,"path_with_namespace":"group/repo"}"#,
+    );
+    fixture.gitlab_get("projects/7/issues", "[]");
+    let row = r#"[{"iid":3,"title":"Just opened","web_url":"https://gitlab.com/group/repo/-/issues/3","labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#;
+    fixture.gitlab_get("projects/group%2Frepo/issues", row);
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    daemon
+        .request(Request::Integrations(
+            IntegrationsRequest::RefreshTrackers { force: true },
+        ))
+        .await
+        .unwrap();
+    fixture.gitlab_get("projects/7/issues", row);
+
+    create(
+        &daemon,
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: Some("gitlab.com/group/repo".into()),
+                number: 3,
+            },
+        ),
+    )
+    .await
+    .unwrap();
+    daemon.close();
+}

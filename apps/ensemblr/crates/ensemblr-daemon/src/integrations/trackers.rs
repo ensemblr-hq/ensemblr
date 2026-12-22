@@ -212,6 +212,16 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
+/// Asks `project`'s GitHub or GitLab for its Backlog from the checkout at
+/// `root` and waits for it, joining a fetch already running.
+pub(crate) async fn refresh_project(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    root: &std::path::Path,
+) {
+    github::refresh(Arc::clone(shared), project, root.to_path_buf()).await;
+}
+
 /// Refreshes the sources: every one with `force`, else the stale ones,
 /// GitHub's and Linear's at once. Once each has finished: where every one
 /// stands.

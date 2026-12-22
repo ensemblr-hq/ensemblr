@@ -433,3 +433,60 @@ async fn a_linear_issue_whose_organization_has_no_account_here_is_refused() {
     drop(client);
     daemon.shutdown().await;
 }
+
+/// A clone whose cache is behind asks its forge once before refusing an issue.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_issue_the_cache_misses_is_refreshed_then_taken() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    issues(&fixture, "octocat/demo", &[]);
+    fixture.issue(3, "Just opened");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    issues(&fixture, "octocat/demo", &[(3, "Just opened")]);
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 3,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// One refresh that doesn't bring the issue still refuses it: the cache holds
+/// only unassigned open issues of this repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_a_refresh_doesnt_bring_is_still_refused() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    issues(&fixture, "octocat/demo", &[(1, "First")]);
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    let asked = lists(&fixture);
+
+    let refused = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 9,
+            },
+        ))
+        .await;
+    assert!(matches!(
+        refused,
+        Err(ClientError::Daemon(Failure::InvalidRequest { field }))
+            if field == "source.repo"
+    ));
+    assert_eq!(lists(&fixture), asked + 1, "the forge is asked once more");
+    drop(client);
+    daemon.shutdown().await;
+}

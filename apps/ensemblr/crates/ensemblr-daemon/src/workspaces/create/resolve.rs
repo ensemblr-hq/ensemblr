@@ -119,19 +119,19 @@ async fn resolve_issue(
     if let Some(forge) = crate::forge::resolve(shared, project)
         && forge.forge == ensemblr_core::forge::Forge::Gitlab
     {
-        return resolve_gitlab_issue(shared, project, forge, repo.as_deref(), number).await;
+        return resolve_gitlab_issue(shared, (project, root), forge, repo.as_deref(), number).await;
     }
 
     let selected = match repo.as_deref() {
-        Some(asked)
-            if crate::integrations::trackers::has_github_issue(shared, project, asked, number) =>
-        {
+        Some(asked) => {
+            let held =
+                || crate::integrations::trackers::has_github_issue(shared, project, asked, number);
+            if !listed(shared, project, root, held).await {
+                return Err(Failure::InvalidRequest {
+                    field: "source.repo".to_owned(),
+                });
+            }
             Some(asked)
-        }
-        Some(_) => {
-            return Err(Failure::InvalidRequest {
-                field: "source.repo".to_owned(),
-            });
         }
         None => repository,
     };
@@ -146,6 +146,27 @@ async fn resolve_issue(
             },
         })
     })
+}
+
+/// Returns whether `project`'s cached Backlog holds the issue `held` asks
+/// for, fetching it once from the checkout at `root` when it doesn't.
+///
+/// # Remarks
+///
+/// A clone just made, or one last asked a while ago, may not list an issue
+/// another Machine does. The fetch is the same open, unassigned query, so
+/// any other issue stays refused.
+async fn listed(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    root: &Path,
+    held: impl Fn() -> bool,
+) -> bool {
+    if held() {
+        return true;
+    }
+    crate::integrations::trackers::refresh_project(shared, project, root).await;
+    held()
 }
 
 /// Reads pull request `number` for `project` through `shared`'s forge CLI,
@@ -189,28 +210,29 @@ async fn source_pull_request(
     )
 }
 
-/// Resolves `number` on `forge` for `project`, authorizing `asked_repo` against
-/// `shared`'s Backlog cache. Returns its linked issue or a typed refusal.
+/// Resolves `number` on `forge` for `project` at `root`, authorizing
+/// `asked_repo` against `shared`'s Backlog cache. Returns its linked issue or a
+/// typed refusal.
 async fn resolve_gitlab_issue(
     shared: &Arc<Shared>,
-    project: ProjectId,
+    (project, root): (ProjectId, &Path),
     forge: ensemblr_core::forge::ForgeRepo,
     asked_repo: Option<&str>,
     number: u64,
 ) -> Result<Resolved, Failure> {
     let forge = match asked_repo {
-        Some(asked)
-            if crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number) =>
-        {
+        Some(asked) => {
+            let held =
+                || crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number);
+            if !listed(shared, project, root, held).await {
+                return Err(Failure::InvalidRequest {
+                    field: "source.repo".into(),
+                });
+            }
             let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
                 field: "source.repo".into(),
             })?;
             ensemblr_core::forge::ForgeRepo::new(ensemblr_core::forge::Forge::Gitlab, host, path)
-        }
-        Some(_) => {
-            return Err(Failure::InvalidRequest {
-                field: "source.repo".into(),
-            });
         }
         None => forge,
     };
