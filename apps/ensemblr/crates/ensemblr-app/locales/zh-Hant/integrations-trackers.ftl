@@ -116,7 +116,7 @@ integrations-trackers-picker-no-match = 此儲存庫沒有符合條件的待開�
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 請先開啟專案。
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = 「{ $machine }」的待開始議題中沒有此議題，因此未在那裡建立 Workspace。如果議題仍在載入，請重試。
+integrations-trackers-issue-not-signed-in = 「{ $machine }」未登入此議題所屬的帳號，因此未在那裡建立 Workspace。請在那裡登入後再試一次。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count } 個議題
 

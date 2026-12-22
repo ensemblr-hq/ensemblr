@@ -112,7 +112,7 @@ integrations-trackers-picker-no-match = No matching issues are waiting to start 
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Open a Project first.
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = { $machine } doesn't list this issue among those waiting to start, so no Workspace was made there. If its issues are still loading, try again.
+integrations-trackers-issue-not-signed-in = { $machine } isn't signed in to this issue's account, so no Workspace was made there. Sign in there and try again.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } issue

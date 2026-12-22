@@ -88,7 +88,7 @@ integrations-trackers-picker-no-match = このリポジトリに条件に一致�
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = 「{ $machine }」の未着手の課題にこの課題がないため、Workspaceは作成されませんでした。課題の読み込み中の場合は、もう一度お試しください。
+integrations-trackers-issue-not-signed-in = 「{ $machine }」はこの課題のアカウントにサインインしていないため、Workspaceは作成されませんでした。そちらでサインインしてから、もう一度お試しください。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
        *[other] { $count }件の課題

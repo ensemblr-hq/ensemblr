@@ -133,6 +133,9 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
             "name": "feature/x", "local": true, "remote": false, "default": false,
             "checked_out": false, "updated": 0,
         }]}}),
+        Some("integrations") if request["integrations"] == "overview" => {
+            crate::state::fake_daemon::overview(&[], &[(30, "org-acme")])
+        }
         Some("integrations") if request["integrations"] == "resolve_kaneo_link" => {
             json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
         }

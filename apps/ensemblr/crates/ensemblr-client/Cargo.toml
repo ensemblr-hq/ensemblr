@@ -27,6 +27,7 @@ ensemblr-desktop.workspace = true
 objc2-foundation = { workspace = true, features = ["NSPathUtilities"] }
 
 [dev-dependencies]
+serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

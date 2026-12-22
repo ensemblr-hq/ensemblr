@@ -556,6 +556,9 @@ mod tests {
                 subscribed(&json!([project(1, "concierge")]), &json!([]))
             }
             Some("create_workspace") => json!({"err": {"code": "unsupported"}}),
+            _ if request["integrations"] == "overview" => {
+                crate::state::fake_daemon::overview(&[(42, "org-acme")], &[])
+            }
             _ => done(),
         })
     }

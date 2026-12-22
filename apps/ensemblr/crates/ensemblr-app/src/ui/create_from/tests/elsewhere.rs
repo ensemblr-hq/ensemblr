@@ -16,7 +16,7 @@ use crate::model::trackers::Standing;
 use crate::model::workspaces::testing::{project_id, workspace};
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, overview, wait_until};
 use crate::strings::create_from as words;
 
 /// Environment `n`, as `AppState::two_environments` numbers them: this
@@ -298,6 +298,9 @@ fn studio() -> FakeDaemon {
         }
         Some("integrations") if request["integrations"] == "issue_seed" => {
             json!({"ok": {"type": "integrations", "integrations": "seed", "prompt": "Do it", "attachments": []}})
+        }
+        Some("integrations") if request["integrations"] == "overview" => {
+            overview(&[(7, "org-acme")], &[])
         }
         _ => done(),
     })

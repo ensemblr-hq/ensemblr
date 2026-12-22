@@ -184,6 +184,32 @@ pub(crate) fn done() -> Value {
     json!({"ok": {"type": "done"}})
 }
 
+/// The outcome of an integrations overview holding one connected Linear
+/// account per `linear` and Kaneo account per `kaneo`, each an account number
+/// and its organization's id.
+pub(crate) fn overview(linear: &[(u128, &str)], kaneo: &[(u128, &str)]) -> Value {
+    let id = |number: u128| uuid::Uuid::from_u128(number).to_string();
+    let linear: Vec<Value> = linear
+        .iter()
+        .map(|(number, organization)| {
+            json!({"id": id(*number), "organization": organization,
+                "organization_name": organization, "url_key": organization,
+                "viewer_name": "Ada", "state": "connected"})
+        })
+        .collect();
+    let kaneo: Vec<Value> = kaneo
+        .iter()
+        .map(|(number, organization)| {
+            json!({"id": id(*number), "state": {"state": "connected"},
+                "organizations": [{"id": organization}]})
+        })
+        .collect();
+    json!({"ok": {"type": "integrations", "integrations": "info", "info": {
+        "keyring": {"keyring": "memory"}, "linear_client_id": true,
+        "linear": linear, "kaneo": kaneo, "infisical": [],
+    }}})
+}
+
 /// The outcome of a summaries subscription that starts from `workspaces`.
 pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
     json!({"ok": {

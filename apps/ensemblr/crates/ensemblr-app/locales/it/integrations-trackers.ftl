@@ -117,7 +117,7 @@ integrations-trackers-picker-no-match = Nessun ticket corrispondente di questo r
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Apri prima un progetto.
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = { $machine } non elenca questo ticket tra quelli da avviare, quindi lì non è stato creato alcun Workspace. Se i ticket sono ancora in caricamento, riprova.
+integrations-trackers-issue-not-signed-in = { $machine } non ha eseguito l’accesso all’account di questo ticket, quindi lì non è stato creato alcun Workspace. Accedi da lì e riprova.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } issue
