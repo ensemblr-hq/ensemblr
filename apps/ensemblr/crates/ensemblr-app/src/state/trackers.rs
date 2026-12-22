@@ -6,31 +6,171 @@
 //! a pending card, then takes the seed into its first draft before it
 //! opens. Nothing is sent without the user (plan Q11). It decides nothing.
 
+use std::collections::BTreeMap;
+
 use ensemblr_client::integrations::{IssueSeed, TrackersEvent};
 use ensemblr_client::{Client, ClientError, NewWorkspace, SourceRequest, WorkspacesEvent};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Entity, Task};
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::model::Connection;
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
-use crate::model::trackers::{Backlog, seed_message};
+use crate::model::trackers::{Backlog, Standing, seed_message};
 use crate::runtime::Io;
 use crate::state::app::{AppState, Feed};
+use crate::state::environments::EnvironmentConn;
 use crate::strings::failures;
 use crate::strings::integrations::trackers as words;
 
 /// What `AppState` keeps for the Backlog.
 #[derive(Default)]
 pub(crate) struct Trackers {
-    /// The Backlog, as the feed folded it.
+    /// This Machine's Backlog, as its feed folded it: the Board's.
     pub(crate) backlog: Backlog,
-    /// The feed's pump, once following.
+    /// The own feed's pump, once following.
     follow: Option<Task<()>>,
+    /// The Backlogs of other Environments, each followed once something
+    /// asked for it and kept while that Environment stays connected.
+    elsewhere: BTreeMap<EnvironmentId, Elsewhere>,
+    /// Counts the followers started, so each one is told apart.
+    followers: u64,
+}
+
+/// One other Environment's Backlog and the pump that follows it.
+#[derive(Default)]
+struct Elsewhere {
+    /// Its Backlog, as its daemon's feed folded it.
+    backlog: Backlog,
+    /// Its pump, while following.
+    follow: Option<Task<()>>,
+    /// The follower whose events fold here: an event of an earlier one, or
+    /// of a dropped one, is no longer this Environment's.
+    follower: u64,
+}
+
+/// What a Backlog's pump hands on.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Fed {
+    /// The feed said something.
+    Event(TrackersEvent),
+    /// The feed couldn't be followed.
+    Failed,
+    /// The feed ended; the next ask follows again.
+    Ended,
+}
+
+impl Trackers {
+    /// Folds `fed`, from follower `follower` of Environment `env`, into that
+    /// Environment's Backlog. Answers `false`, folding nothing, when
+    /// `follower` is no longer the one that follows `env`: a reply of an
+    /// earlier connection never lands in the current one.
+    pub(crate) fn fold_elsewhere(&mut self, env: EnvironmentId, follower: u64, fed: Fed) -> bool {
+        let Some(held) = self
+            .elsewhere
+            .get_mut(&env)
+            .filter(|held| held.follower == follower)
+        else {
+            return false;
+        };
+        match fed {
+            Fed::Event(event) => receive(&mut held.backlog, event),
+            Fed::Failed => held.backlog.feed_failed(),
+            Fed::Ended => held.follow = None,
+        }
+        true
+    }
+}
+
+impl AppState {
+    /// The Backlog of Environment `env`: this Machine's own, or the one
+    /// followed for another Environment. `None` while nothing followed it.
+    pub(crate) fn backlog_in(&self, env: EnvironmentId) -> Option<&Backlog> {
+        if env == self.environments.own_key() {
+            Some(&self.trackers.backlog)
+        } else {
+            self.trackers.elsewhere.get(&env).map(|held| &held.backlog)
+        }
+    }
+
+    /// The Backlog of the Environment that holds `project`: the one whose
+    /// issues name it among their takers.
+    pub(crate) fn backlog_for(&self, project: ProjectId) -> Option<&Backlog> {
+        self.backlog_in(self.project_key(project).env)
+    }
+
+    /// The issues of `project`'s Environment, none while nothing followed it.
+    pub(crate) fn backlog_issues_for(&self, project: ProjectId) -> &[TrackerIssue] {
+        self.backlog_for(project).map_or(&[][..], Backlog::issues)
+    }
+
+    /// Whether `project`'s Backlog can be read now. What was loaded stays
+    /// readable while its Environment is away, as the cache does; an
+    /// Environment that was never read, or whose feed couldn't be followed,
+    /// is unavailable until it is. The own Environment is loading while its
+    /// daemon starts, another one only while it follows its daemon.
+    pub(crate) fn backlog_standing(&self, project: ProjectId) -> Standing {
+        let env = self.project_key(project).env;
+        let own = env == self.environments.own_key();
+        let connection = self.environments.get(env).map(|conn| conn.connection);
+        let down = matches!(
+            connection,
+            Some(Connection::Unreachable | Connection::Incompatible)
+        );
+        match self.backlog_in(env) {
+            Some(backlog) if backlog.loaded && backlog.refreshing && !down => Standing::Loading,
+            Some(backlog) if backlog.loaded => Standing::Ready,
+            Some(backlog) if backlog.failed => Standing::Unavailable,
+            _ if own && !down => Standing::Loading,
+            _ if connection == Some(Connection::Ready) => Standing::Loading,
+            _ => Standing::Unavailable,
+        }
+    }
+
+    /// Whether nothing has followed the Backlog of Environment `env` yet and
+    /// it can be: another Environment that follows its daemon. One whose feed
+    /// couldn't be followed isn't, so a failure isn't retried without a
+    /// Refresh asking.
+    pub(crate) fn backlog_unfollowed(&self, env: EnvironmentId) -> bool {
+        env != self.environments.own_key()
+            && !self.trackers.elsewhere.contains_key(&env)
+            && self.environments.get(env).is_some_and(EnvironmentConn::is_ready)
+    }
+
+    /// The state with `issues` as Environment `env`'s Backlog, read as its
+    /// followed feed would have, for the tests and the scenes: no client, no
+    /// follower.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_backlog_in(mut self, env: EnvironmentId, issues: Vec<TrackerIssue>) -> Self {
+        if env == self.environments.own_key() {
+            self.trackers.backlog.reset(issues, Vec::new());
+        } else {
+            self.trackers
+                .elsewhere
+                .entry(env)
+                .or_default()
+                .backlog
+                .reset(issues, Vec::new());
+        }
+        self
+    }
+
+    /// The Backlog of `env`, to change.
+    fn backlog_mut(&mut self, env: EnvironmentId) -> Option<&mut Backlog> {
+        if env == self.environments.own_key() {
+            Some(&mut self.trackers.backlog)
+        } else {
+            self.trackers
+                .elsewhere
+                .get_mut(&env)
+                .map(|held| &mut held.backlog)
+        }
+    }
 }
 
 /// Follows the Trackers subscription once `app` has a client; the client's
@@ -42,20 +182,103 @@ pub(crate) fn follow(app: &mut AppState, cx: &mut Context<'_, AppState>) {
     let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
         return;
     };
+    app.trackers.follow = Some(pump_task(&io, client, cx, |app, fed| match fed {
+        Fed::Event(event) => receive(&mut app.trackers.backlog, event),
+        Fed::Failed => app.trackers.backlog.feed_failed(),
+        // The feed ended: free the slot so the next `receive` follows again.
+        Fed::Ended => app.trackers.follow = None,
+    }));
+}
+
+/// Follows the Backlog of Environment `env` through its own client, once,
+/// the first time something asks. The Backlog is kept while `env` stays
+/// connected and dropped as it disconnects ([`settle`]); asking again after
+/// that follows it again. The own Environment's is [`follow`]'s.
+pub(crate) fn follow_environment(
+    app: &mut AppState,
+    env: EnvironmentId,
+    cx: &mut Context<'_, AppState>,
+) {
+    if env == app.environments.own_key() {
+        return;
+    }
+    let ready = app.environments.get(env).is_some_and(EnvironmentConn::is_ready);
+    let (true, Some(client), Some(io)) = (ready, app.client_for(env).cloned(), app.io().cloned())
+    else {
+        return;
+    };
+    if app
+        .trackers
+        .elsewhere
+        .get(&env)
+        .is_some_and(|held| held.follow.is_some())
+    {
+        return;
+    }
+    app.trackers.followers += 1;
+    let follower = app.trackers.followers;
+    let task = pump_task(&io, client, cx, move |app, fed| {
+        app.trackers.fold_elsewhere(env, follower, fed);
+    });
+    let held = app.trackers.elsewhere.entry(env).or_default();
+    held.follower = follower;
+    held.follow = Some(task);
+    cx.notify();
+}
+
+/// Follows the Backlog of the Environment that holds `project` when nothing
+/// has yet and it can be: what a dialog on that repository asks for as it
+/// opens, and again as its Environment reconnects.
+pub(crate) fn follow_backlog_of(app: &Entity<AppState>, project: ProjectId, cx: &mut App) {
+    let wanted = {
+        let state = app.read(cx);
+        let env = state.project_key(project).env;
+        state.backlog_unfollowed(env).then_some(env)
+    };
+    if let Some(env) = wanted {
+        app.update(cx, |app, cx| follow_environment(app, env, cx));
+    }
+}
+
+/// Drops the followers of Environments that no longer follow their daemons,
+/// with their Backlogs, and that of `reconnected`, whose client is another:
+/// what its old feed was told isn't the new connection's. Returns whether
+/// any was dropped.
+pub(crate) fn settle(app: &mut AppState, reconnected: Option<EnvironmentId>) -> bool {
+    let environments = &app.environments;
+    let before = app.trackers.elsewhere.len();
+    app.trackers.elsewhere.retain(|env, _| {
+        Some(*env) != reconnected && environments.get(*env).is_some_and(EnvironmentConn::is_ready)
+    });
+    app.trackers.elsewhere.len() != before
+}
+
+/// Runs a Backlog's pump over `client`, handing each thing it says to
+/// `fold` in `app`, notifying the views after each. Dropping the task ends
+/// the pump. This is the part both the own Backlog and another
+/// Environment's follow share: which client, and where it folds.
+fn pump_task(
+    io: &Io,
+    client: Client,
+    cx: &mut Context<'_, AppState>,
+    mut fold: impl FnMut(&mut AppState, Fed) + 'static,
+) -> Task<()> {
     let mut feed = io.forward(move |sender| follow_trackers(client, sender));
-    app.trackers.follow = Some(cx.spawn(async move |this, cx| {
-        while let Some(event) = feed.recv().await {
+    cx.spawn(async move |this, cx| {
+        while let Some(fed) = feed.recv().await {
             let folded = this.update(cx, |app, cx| {
-                receive(&mut app.trackers.backlog, event);
+                fold(app, fed);
                 cx.notify();
             });
             if folded.is_err() {
                 return;
             }
         }
-        // The feed ended: free the slot so the next `receive` follows again.
-        let _gone = this.update(cx, |app, _| app.trackers.follow = None);
-    }));
+        let _gone = this.update(cx, |app, cx| {
+            fold(app, Fed::Ended);
+            cx.notify();
+        });
+    })
 }
 
 /// Folds one of the feed's events into `backlog`.
@@ -72,19 +295,21 @@ pub(crate) fn receive(backlog: &mut Backlog, event: TrackersEvent) {
 }
 
 /// Follows the Backlog until nobody listens.
-async fn follow_trackers(client: Client, sender: UnboundedSender<TrackersEvent>) {
+async fn follow_trackers(client: Client, sender: UnboundedSender<Fed>) {
     tokio::select! {
         () = sender.closed() => {}
         () = pump(&client, &sender) => {}
     }
 }
 
-/// Hands on the Backlog at the start, then each change.
-async fn pump(client: &Client, sender: &UnboundedSender<TrackersEvent>) {
+/// Hands on the Backlog at the start, then each change; a feed that can't
+/// be followed says so.
+async fn pump(client: &Client, sender: &UnboundedSender<Fed>) {
     let mut feed = match client.subscribe_trackers().await {
         Ok(feed) => feed,
         Err(error) => {
             tracing::warn!(%error, "the Backlog can't be followed");
+            let _gone = sender.send(Fed::Failed);
             return;
         }
     };
@@ -92,7 +317,7 @@ async fn pump(client: &Client, sender: &UnboundedSender<TrackersEvent>) {
         issues: feed.issues().to_vec(),
         freshness: feed.freshness().to_vec(),
     };
-    if sender.send(first).is_err() {
+    if sender.send(Fed::Event(first)).is_err() {
         return;
     }
     loop {
@@ -100,13 +325,20 @@ async fn pump(client: &Client, sender: &UnboundedSender<TrackersEvent>) {
             Ok(event) => event,
             Err(error) => {
                 tracing::warn!(%error, "the Backlog's feed stopped");
+                let _gone = sender.send(Fed::Failed);
                 return;
             }
         };
-        if sender.send(event).is_err() {
+        if sender.send(Fed::Event(event)).is_err() {
             return;
         }
     }
+}
+
+/// The client and the runtime of `env`, while connected.
+fn connected_in(app: &Entity<AppState>, env: EnvironmentId, cx: &App) -> Option<(Client, Io)> {
+    let app = app.read(cx);
+    Some((app.client_for(env)?.clone(), app.io()?.clone()))
 }
 
 /// The client and the runtime, while connected.
@@ -124,19 +356,41 @@ fn refused(window: Option<AnyWindowHandle>, error: &ClientError, cx: &mut App) {
     crate::state::toast::error(window, failures::of(error), cx);
 }
 
-/// Refreshes every source from the network; the toolbar spins until each
-/// has answered.
+/// Refreshes every source of this Machine's Backlog from the network; the
+/// toolbar spins until each has answered.
 pub(crate) fn refresh(app: &Entity<AppState>, window: Option<AnyWindowHandle>, cx: &mut App) {
-    let Some((client, io)) = connected(app, cx) else {
+    let own = app.read(cx).environments.own_key();
+    refresh_in(app, own, window, cx);
+}
+
+/// [`refresh`] for the Backlog of Environment `env`: asks its daemon, and
+/// follows its feed again first, so a feed that couldn't be followed starts
+/// over. A disconnected Environment has nothing to ask.
+pub(crate) fn refresh_in(
+    app: &Entity<AppState>,
+    env: EnvironmentId,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
+    let Some((client, io)) = connected_in(app, env, cx) else {
         return;
     };
-    if app.read(cx).trackers.backlog.refreshing {
+    if app
+        .read(cx)
+        .backlog_in(env)
+        .is_some_and(|backlog| backlog.refreshing)
+    {
         return;
     }
     app.update(cx, |app, cx| {
-        app.trackers.backlog.refreshing = true;
-        // A feed whose first subscription failed starts again here.
-        follow(app, cx);
+        if env == app.environments.own_key() {
+            follow(app, cx);
+        } else {
+            follow_environment(app, env, cx);
+        }
+        if let Some(backlog) = app.backlog_mut(env) {
+            backlog.refreshing = true;
+        }
         cx.notify();
     });
     let asked = io.run(async move { client.refresh_trackers(true).await });
@@ -145,7 +399,9 @@ pub(crate) fn refresh(app: &Entity<AppState>, window: Option<AnyWindowHandle>, c
         let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
         cx.update(|cx| {
             app.update(cx, |app, cx| {
-                app.trackers.backlog.refreshing = false;
+                if let Some(backlog) = app.backlog_mut(env) {
+                    backlog.refreshing = false;
+                }
                 cx.notify();
             });
             if let Err(error) = answer {
@@ -274,7 +530,9 @@ pub(crate) fn create(
 ///
 /// # Errors
 /// Returns connection, scoped-link resolution or Workspace creation failures.
-/// The Project's own Environment makes the Workspace and supplies its feed.
+/// The Project's own Environment makes the Workspace, and its own Backlog
+/// supplied `issue`, so the account it names is the one that Environment
+/// knows.
 pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
@@ -293,7 +551,9 @@ pub(crate) fn create_issue(
     let issue = issue.clone();
     let key = issue.key.clone();
     app.update(cx, |app, cx| {
-        app.trackers.backlog.pending = Some(key.clone());
+        if let Some(backlog) = app.backlog_mut(env) {
+            backlog.pending = Some(key.clone());
+        }
         cx.notify();
     });
     let asked = io.run(async move {
@@ -327,8 +587,11 @@ pub(crate) fn create_issue(
         let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
         cx.update(|cx| {
             app.update(cx, |app, cx| {
-                if app.trackers.backlog.pending.as_ref() == Some(&key) {
-                    app.trackers.backlog.pending = None;
+                if let Some(backlog) = app
+                    .backlog_mut(env)
+                    .filter(|backlog| backlog.pending.as_ref() == Some(&key))
+                {
+                    backlog.pending = None;
                 }
                 cx.notify();
             });
@@ -355,7 +618,7 @@ pub(crate) fn create_issue(
 /// the answer lands before the feed does.
 fn fold_created(
     app: &mut AppState,
-    env: ensemblr_core::EnvironmentId,
+    env: EnvironmentId,
     summary: ensemblr_client::WorkspaceSummary,
     cx: &mut Context<'_, AppState>,
 ) {

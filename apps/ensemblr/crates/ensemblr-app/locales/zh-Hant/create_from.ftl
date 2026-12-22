@@ -40,7 +40,8 @@ create_from-nothing-issues-filtered = 沒有符合篩選條件的議題。
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = 此專案沒有 GitHub 或 GitLab 遠端儲存庫，因此這裡沒有拉取請求或合併請求。
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = 所有 Linear 專案
+create_from-all-projects = 所有專案
+create_from-issues-unavailable = 目前無法載入此儲存庫的議題。請確認它所在的電腦已連線，然後重新整理。
 # The destination Project button's tooltip.
 create_from-workspace-destination = 工作區建立位置
 # The button that cuts a new branch.

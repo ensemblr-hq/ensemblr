@@ -52,6 +52,30 @@ impl AppState {
         )
     }
 
+    /// The state running on `io`, so its requests have a runtime to go
+    /// through.
+    #[cfg(test)]
+    pub(crate) fn with_io(mut self, io: &crate::runtime::Io) -> Self {
+        self.io = Some(io.clone());
+        self
+    }
+
+    /// Environment `env`, connected through `client`, as its pump would
+    /// say once the daemon answers.
+    #[cfg(test)]
+    pub(crate) fn with_environment_client(
+        mut self,
+        env: EnvironmentId,
+        client: ensemblr_client::Client,
+    ) -> Self {
+        if let Some(slot) = self.environments.slot_of(env)
+            && let Some(conn) = self.environments.slot_mut(slot)
+        {
+            conn.client = Some(client);
+        }
+        self
+    }
+
     /// A saved Environment `id`, called `name`, connected and holding
     /// `everything`.
     pub(crate) fn with_ready_environment(

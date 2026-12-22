@@ -38,7 +38,8 @@ create_from-nothing-issues-2 = このリポジトリには未着手の課題が�
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = フィルターに一致する課題がありません。
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = すべての Linear プロジェクト
+create_from-all-projects = すべてのプロジェクト
+create_from-issues-unavailable = このリポジトリの課題を今は読み込めません。リポジトリのあるコンピューターが接続されているか確認して、更新してください。
 # The destination Project button's tooltip.
 create_from-workspace-destination = ワークスペースの作成先
 # The button that cuts a new branch.

@@ -479,3 +479,36 @@ fn a_failure_rows_continue_waits_for_the_send_on_its_way(cx: &mut TestAppContext
     // Offline, a send that went would say it isn't connected.
     composer.read_with(cx, |state, _| assert_eq!(state.problem(), None));
 }
+
+/// A Workspace on another Machine lists the issues that Machine's Backlog
+/// holds for its clone, which this Machine's names no taker of.
+#[gpui::test]
+fn hash_in_a_workspace_on_another_machine_lists_that_machines_issues(cx: &mut TestAppContext) {
+    use crate::ui::create_from::testing::{github_issue, long_backlog};
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let mine = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let remote = crate::model::workspaces::testing::project_id(101);
+    let app = cx.new(|_| {
+        AppState::two_environments()
+            .with_backlog_in(mine, long_backlog())
+            .with_backlog_in(studio, vec![github_issue(12, remote)])
+    });
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(101), TabKey::Draft(1), None, cx));
+    let text = "see #";
+    let content = InputContent::new(text.to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, text.len(), cx));
+    let popup = composer
+        .read_with(cx, |state, _| state.popup().cloned())
+        .expect("the popup opens on #");
+    assert!(
+        popup.items.iter().any(|item| matches!(
+            item,
+            PopupItem::Reference(reference) if reference.identifier == "#12"
+        )),
+        "Studio's issue is listed: {:?}",
+        popup.items
+    );
+}
+

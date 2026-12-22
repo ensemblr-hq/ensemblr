@@ -41,7 +41,8 @@ create_from-nothing-issues-filtered = Keine Vorgänge passen zu den Filtern.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Alle Linear-Projekte
+create_from-all-projects = Alle Projekte
+create_from-issues-unavailable = Die Vorgänge dieses Repositorys lassen sich gerade nicht laden. Prüfe, ob der zugehörige Computer verbunden ist, und aktualisiere dann.
 # The destination Project button's tooltip.
 create_from-workspace-destination = Ziel für den Workspace
 # The button that cuts a new branch.

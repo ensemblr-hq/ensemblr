@@ -53,8 +53,12 @@ pub(crate) const NOTHING_FILTERED: Msg = msg("create_from-nothing-issues-filtere
 /// The Pull requests tab of a Project with no GitHub or GitLab remote.
 pub(crate) const NOT_ON_FORGE: Msg = msg("create_from-not-on-forge");
 
-/// The default choice in the Issues tab's Linear project filter.
-pub(crate) const ALL_LINEAR_PROJECTS: Msg = msg("create_from-all-linear-projects");
+/// The default choice in the Issues tab's project filter.
+pub(crate) const ALL_PROJECTS: Msg = msg("create_from-all-projects");
+
+/// The Issues list with nothing in it because the repository's Machine
+/// can't be read now: it is away, or its issues couldn't be followed.
+pub(crate) const ISSUES_UNAVAILABLE: Msg = msg("create_from-issues-unavailable");
 
 /// The destination Project button's tooltip.
 pub(crate) const WORKSPACE_DESTINATION: Msg = msg("create_from-workspace-destination");

@@ -19,6 +19,7 @@ use gpui::{App, Context};
 
 use super::{ComposerState, PopupItem};
 use crate::model::chat::composer::{self, Found, Own, Sigil};
+use crate::model::trackers::Backlog;
 use crate::strings::chat::composer as words;
 
 /// How long `#` waits for the typing to stop before it searches. Longer
@@ -110,12 +111,13 @@ impl ComposerState {
     /// still asking, none match, or no tracker to ask.
     fn issues(&self, query: &str, cx: &App) -> Vec<PopupItem> {
         let app = self.app.read(cx);
-        let backlog = &app.trackers.backlog;
+        let project = self.project(cx);
+        let backlog = project.and_then(|project| app.backlog_for(project));
         let rows = composer::references(
             &self.own(cx),
-            backlog.issues(),
+            backlog.map_or(&[][..], Backlog::issues),
             &self.lookup.found,
-            self.project(cx),
+            project,
             query,
         );
         if !rows.is_empty() {
@@ -126,7 +128,9 @@ impl ComposerState {
             .info
             .as_ref()
             .is_some_and(|info| !info.linear.is_empty());
-        let connected = linear || !backlog.freshness().is_empty() || self.lookup.answered;
+        let connected = linear
+            || backlog.is_some_and(|backlog| !backlog.freshness().is_empty())
+            || self.lookup.answered;
         let note = if self.lookup.listing || self.lookup.searching {
             words::LISTING_ISSUES
         } else if connected {
@@ -147,6 +151,7 @@ impl ComposerState {
         let Some(project) = self.project(cx) else {
             return;
         };
+        crate::state::trackers::follow_backlog_of(&self.app.clone(), project, cx);
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (
             app.client_of_workspace(self.workspace).cloned(),

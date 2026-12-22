@@ -8,7 +8,7 @@ use ensemblr_ui::dialog::{BODY_FOOT, BODY_TOP, LIST_INSET, RING_ROOM};
 use gpui::{AppContext as _, Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::{LIST, ROW, SEARCH, VISIBLE};
-use crate::model::create_from::{LinearProject, Tab};
+use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
 
@@ -367,7 +367,7 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|window, cx| {
         let app = dialog.read(cx).app.clone();
-        let organization = ensemblr_core::integrations::LinearOrganizationId::new("org-acme");
+        let organization = IssueOrganization::linear("org-acme");
         dialog.update(cx, |dialog, cx| {
             dialog.filter(
                 super::filters::IssueFilter::Organization(Some(organization)),
@@ -408,36 +408,33 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
     window.update(|_, cx| {
         let app = dialog.read(cx).app.clone();
         app.update(cx, |app, _| {
-            app.create_from.linear_project = Some(linear_project("org-acme", "Elsewhere"));
+            app.create_from.project = Some(linear_project("org-acme", "Elsewhere"));
         });
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
-            assert_eq!(dialog.linear_project(cx), None);
+            assert_eq!(dialog.issue_project(cx), None);
             assert_eq!(
-                dialog.app.read(cx).create_from.linear_project,
+                dialog.app.read(cx).create_from.project,
                 None,
                 "the refreshed choices don't hold it, so it is forgotten"
             );
             assert_eq!(dialog.rows.len(), 15);
 
-            let orbit = ensemblr_core::integrations::LinearOrganizationId::new("org-orbit");
+            let orbit = IssueOrganization::linear("org-orbit");
             dialog.filter(super::filters::IssueFilter::Organization(Some(orbit)), cx);
             dialog.filter(
                 super::filters::IssueFilter::Project(Some(linear_project("org-orbit", "CVRD"))),
                 cx,
             );
-            assert_eq!(dialog.linear_project(cx), None, "CVRD has no Orbit issue");
+            assert_eq!(dialog.issue_project(cx), None, "CVRD has no Orbit issue");
             assert_eq!(dialog.rows.len(), 1);
         });
     });
 }
 
 /// The Linear project `name` of `organization`.
-fn linear_project(organization: &str, name: &str) -> LinearProject {
-    LinearProject {
-        organization: ensemblr_core::integrations::LinearOrganizationId::new(organization),
-        name: name.to_owned(),
-    }
+fn linear_project(organization: &str, name: &str) -> IssueProject {
+    IssueProject::linear(organization, name)
 }
 
 #[gpui::test]
@@ -445,16 +442,15 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
     cx: &mut TestAppContext,
 ) {
     use super::filters::IssueFilter;
-    use ensemblr_core::integrations::LinearOrganizationId;
 
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
             let helix = |dialog: &super::CreateFrom, cx: &gpui::App| {
                 dialog
-                    .linear_project_choices(cx)
+                    .project_choices(cx)
                     .into_iter()
-                    .filter(|(project, _)| project.name == "Helix")
+                    .filter(|(project, _)| project.id == "Helix")
                     .collect::<Vec<_>>()
             };
             assert_eq!(
@@ -473,10 +469,10 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
             );
 
             dialog.filter(
-                IssueFilter::Organization(Some(LinearOrganizationId::new("org-orbit"))),
+                IssueFilter::Organization(Some(IssueOrganization::linear("org-orbit"))),
                 cx,
             );
-            let choices = dialog.linear_project_choices(cx);
+            let choices = dialog.project_choices(cx);
             assert_eq!(
                 choices,
                 [(linear_project("org-orbit", "Helix"), "Helix".to_owned())]
@@ -489,11 +485,11 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
             assert_eq!(dialog.rows.len(), 1);
 
             dialog.filter(
-                IssueFilter::Organization(Some(LinearOrganizationId::new("org-acme"))),
+                IssueFilter::Organization(Some(IssueOrganization::linear("org-acme"))),
                 cx,
             );
             assert!(
-                dialog.app.read(cx).create_from.linear_project.is_none(),
+                dialog.app.read(cx).create_from.project.is_none(),
                 "a project of another organization is cleared"
             );
             assert_eq!(dialog.rows.len(), 14);
@@ -525,34 +521,19 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_filter_that_hides_every_issue_is_named_while_the_search_is_empty(cx: &mut TestAppContext) {
+fn a_filter_and_a_search_that_hide_every_issue_say_nothing_matches(cx: &mut TestAppContext) {
     use super::filters::IssueFilter;
-    use ensemblr_core::integrations::LinearOrganizationId;
 
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
-        let app = dialog.read(cx).app.clone();
-        app.update(cx, |app, _| {
-            crate::state::trackers::receive(
-                &mut app.trackers.backlog,
-                TrackersEvent::Resubscribed {
-                    issues: super::testing::long_backlog(),
-                    freshness: Vec::new(),
-                },
-            );
-        });
         dialog.update(cx, |dialog, cx| {
             dialog.filter(
-                IssueFilter::Organization(Some(LinearOrganizationId::new("org-orbit"))),
+                IssueFilter::Organization(Some(IssueOrganization::linear("org-orbit"))),
                 cx,
             );
-            assert!(dialog.rows.is_empty());
-            assert_eq!(
-                dialog.status(cx),
-                crate::strings::create_from::NOTHING_FILTERED.get()
-            );
-
-            "AA".clone_into(&mut dialog.text);
+            "zzz".clone_into(&mut dialog.text);
+            dialog.refilter(false, cx);
+            assert!(dialog.rows.is_empty(), "no issue is titled zzz");
             assert_eq!(
                 dialog.status(cx),
                 crate::strings::create_from::nothing(Tab::Issues, true, None)
@@ -699,3 +680,5 @@ fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut Te
         "issue-30"
     );
 }
+
+mod elsewhere;

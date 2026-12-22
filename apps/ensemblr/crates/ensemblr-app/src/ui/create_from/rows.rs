@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueSource, TrackerKey};
+use ensemblr_core::integrations::IssueSource;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -18,7 +18,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::filters::issue_tag;
 use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, ready};
-use crate::model::create_from::{self, LinearProject, Pick, Tab};
+use crate::model::create_from::{self, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::strings::create_from as words;
 
@@ -65,18 +65,14 @@ impl CreateFrom {
                 })
                 .unwrap_or_default(),
             Tab::Issues => {
-                let issues = app.trackers.backlog.issues();
+                let issues = app.backlog_issues_for(project);
                 let (_, _, multiple, organization) = &self.made_at;
-                let linear_project = self.linear_project(cx);
+                let chosen = self.issue_project(cx);
                 trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone, &[])
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .filter(|issue| {
-                        organization.as_ref().is_none_or(|selected| {
-                            matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
-                        }) && linear_project
-                            .as_ref()
-                            .is_none_or(|selected| LinearProject::of(issue).as_ref() == Some(selected))
+                        create_from::keeps(issue, organization.as_ref(), chosen.as_ref())
                     })
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),

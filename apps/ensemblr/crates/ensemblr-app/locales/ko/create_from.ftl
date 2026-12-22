@@ -38,7 +38,8 @@ create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니�
 # The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
 create_from-nothing-issues-filtered = 필터에 맞는 이슈가 없습니다.
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = 모든 Linear 프로젝트
+create_from-all-projects = 모든 프로젝트
+create_from-issues-unavailable = 지금은 이 저장소의 이슈를 불러올 수 없습니다. 해당 컴퓨터가 연결되어 있는지 확인한 뒤 새로고침하세요.
 # The destination Project button's tooltip.
 create_from-workspace-destination = 작업 공간을 만들 위치
 # The button that cuts a new branch.

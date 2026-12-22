@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -28,7 +28,8 @@ use gpui_component::{
 };
 
 use crate::model::View;
-use crate::model::create_from::{Pick, Tab};
+use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
+use crate::model::trackers::Standing;
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
@@ -37,7 +38,7 @@ use crate::ui::projects::Loaded;
 mod filters;
 mod rows;
 
-pub(crate) use filters::organizations;
+pub(crate) use filters::taken;
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -82,7 +83,7 @@ enum Selection {
 }
 
 /// The cache inputs for the displayed rows: store, Backlog and organization scope.
-type Revisions = (u64, u64, bool, Option<LinearOrganizationId>);
+type Revisions = (u64, u64, bool, Option<IssueOrganization>);
 
 /// One row, as it shows.
 #[derive(Clone)]
@@ -142,7 +143,8 @@ pub(crate) fn open(
     );
     let app = app.clone();
     window.defer(cx, move |window, cx| {
-        crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
+        let env = app.read(cx).project_key(project).env;
+        crate::state::trackers::refresh_in(&app, env, Some(window.window_handle()), cx);
     });
     view
 }
@@ -227,7 +229,8 @@ impl CreateFrom {
             });
         });
         let followed = cx.observe(&app, |this, _, cx| {
-            if revisions(&this.app, cx) == this.made_at {
+            this.follow_backlog(cx);
+            if revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
             } else {
                 this.refilter(false, cx);
@@ -251,6 +254,13 @@ impl CreateFrom {
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Follows the Backlog of the Environment that holds the dialog's clone
+    /// when nothing has yet, so a destination on another Machine lists that
+    /// Machine's issues, and again after that Environment reconnects.
+    fn follow_backlog(&self, cx: &mut Context<'_, Self>) {
+        crate::state::trackers::follow_backlog_of(&self.app.clone(), self.project, cx);
     }
 
     /// Asks the daemon for the Project's branches and pull requests.
@@ -322,8 +332,8 @@ impl CreateFrom {
     /// Issues, a selection that is not among the rows moves to the first row,
     /// so typing an ID and pressing Enter acts on the match.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
-        self.made_at = revisions(&self.app, cx);
-        self.forget_missing_linear_project(cx);
+        self.made_at = revisions(&self.app, self.project, cx);
+        self.forget_missing_project(cx);
         let rows = self.lines(cx);
         if reset {
             self.selected = Selection::First;
@@ -433,6 +443,8 @@ impl CreateFrom {
             self.failed = None;
             self.project = project;
             self.load(cx);
+            let env = self.app.read(cx).project_key(project).env;
+            crate::state::trackers::refresh_in(&self.app.clone(), env, None, cx);
         }
     }
 
@@ -484,7 +496,7 @@ impl CreateFrom {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if revisions(&self.app, cx) != self.made_at {
+        if revisions(&self.app, self.project, cx) != self.made_at {
             self.refilter(false, cx);
         }
         let Some(line) = self.rows.iter().find(|line| line.key == *key).cloned() else {
@@ -635,15 +647,14 @@ impl CreateFrom {
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
-            Tab::Issues => {
-                let app = self.app.read(cx);
-                let backlog = &app.trackers.backlog;
-                (app.client().is_some() && (!backlog.loaded || backlog.refreshing))
-                    .then(|| words::LOADING.to_string())
-            }
+            Tab::Issues => match self.app.read(cx).backlog_standing(self.project) {
+                Standing::Loading => Some(words::LOADING.to_string()),
+                Standing::Unavailable => Some(words::ISSUES_UNAVAILABLE.to_string()),
+                Standing::Ready => None,
+            },
         };
         let filtered = self.tab == Tab::Issues
-            && (self.made_at.3.is_some() || self.linear_project(cx).is_some());
+            && (self.made_at.3.is_some() || self.issue_project(cx).is_some());
         if filtered && self.text.is_empty() {
             return waiting.unwrap_or_else(|| words::NOTHING_FILTERED.to_string());
         }
@@ -681,17 +692,22 @@ impl Render for CreateFrom {
     }
 }
 
-/// The inputs the rows follow, including a remembered organization if
-/// at least two organizations are connected and it is among them.
-fn revisions(app: &Entity<AppState>, cx: &App) -> Revisions {
+/// The inputs the rows follow: the Store's and the destination Backlog's
+/// revisions, whether the repository's issues are of two organizations or
+/// more, and the remembered organization when it is among them.
+fn revisions(app: &Entity<AppState>, project: ProjectId, cx: &App) -> Revisions {
     let app = app.read(cx);
-    let multiple = organizations(app).count() >= 2;
+    let organizations = organizations(taken(app, project));
+    let multiple = organizations.len() >= 2;
     let organization = app.create_from.organization.as_ref().filter(|selected| {
-        multiple && organizations(app).any(|account| account.organization == **selected)
+        multiple
+            && organizations
+                .iter()
+                .any(|(organization, _)| organization == *selected)
     });
     (
         app.store().revision(),
-        app.trackers.backlog.revision(),
+        app.backlog_for(project).map_or(0, |backlog| backlog.revision()),
         multiple,
         organization.cloned(),
     )

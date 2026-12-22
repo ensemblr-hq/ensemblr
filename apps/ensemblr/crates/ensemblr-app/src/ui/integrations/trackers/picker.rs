@@ -26,7 +26,7 @@ use gpui_component::{
 };
 
 use crate::model::project;
-use crate::model::trackers::{self, AssigneeFilter};
+use crate::model::trackers::{self, AssigneeFilter, Standing};
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
 
@@ -64,7 +64,13 @@ impl IssuePicker {
             }
         });
         let project = super::default_repository(app.read(cx), selected.as_ref());
+        if let Some(project) = project {
+            crate::state::trackers::follow_backlog_of(&app, project, cx);
+        }
         let app_changed = cx.observe(&app, |this, _, cx| {
+            if let Some(project) = this.project {
+                crate::state::trackers::follow_backlog_of(&this.app.clone(), project, cx);
+            }
             this.keep_selection(cx);
             cx.notify();
         });
@@ -102,16 +108,16 @@ impl IssuePicker {
         let Some(project) = self.project else {
             return Vec::new();
         };
-        let backlog = &self.app.read(cx).trackers.backlog;
+        let issues = self.app.read(cx).backlog_issues_for(project);
         trackers::picker(
-            backlog.issues(),
+            issues,
             project,
             &self.text,
             &self.assignee,
             &self.app.read(cx).issues().me(),
         )
         .into_iter()
-        .filter_map(|index| backlog.issues().get(index).cloned())
+        .filter_map(|index| issues.get(index).cloned())
         .collect()
     }
 
@@ -148,7 +154,14 @@ impl IssuePicker {
                 .into_any_element();
         }
         let selected = self.selected.clone();
-        let multiple = crate::ui::create_from::organizations(self.app.read(cx)).count() >= 2;
+        let multiple = self.project.is_some_and(|project| {
+            crate::model::create_from::organizations(crate::ui::create_from::taken(
+                self.app.read(cx),
+                project,
+            ))
+            .len()
+                >= 2
+        });
         let this = cx.entity().downgrade();
         v_flex()
             .max_h(px(LIST_MAX_HEIGHT))
@@ -223,6 +236,7 @@ impl IssuePicker {
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.project = Some(id);
+                                crate::state::trackers::follow_backlog_of(&picker.app.clone(), id, cx);
                                 picker.keep_selection(cx);
                                 cx.notify();
                             });
@@ -314,7 +328,10 @@ impl Render for IssuePicker {
         let project_name = chosen
             .as_ref()
             .map_or_else(|| words::PICKER_NO_PROJECT.into(), |(_, name)| name.clone());
-        let assignees = trackers::assignees(self.app.read(cx).trackers.backlog.issues());
+        let assignees = trackers::assignees(
+            self.project
+                .map_or(&[][..], |project| self.app.read(cx).backlog_issues_for(project)),
+        );
         let assignee_name: SharedString = match &self.assignee {
             AssigneeFilter::Anyone => words::ANYONE.into(),
             AssigneeFilter::Me => words::ME.into(),
@@ -326,8 +343,15 @@ impl Render for IssuePicker {
         };
         let rows = self.rows(cx);
         let count = rows.len();
+        let standing = self
+            .project
+            .map(|project| self.app.read(cx).backlog_standing(project));
         let empty = if self.project.is_none() {
             words::PICKER_NO_PROJECT
+        } else if standing == Some(Standing::Loading) {
+            crate::strings::create_from::LOADING
+        } else if standing == Some(Standing::Unavailable) {
+            crate::strings::create_from::ISSUES_UNAVAILABLE
         } else if self.text.is_empty() && self.assignee == AssigneeFilter::Anyone {
             words::PICKER_EMPTY
         } else {
@@ -632,6 +656,38 @@ mod tests {
                 Some(project_id(1)),
                 "the row of the shown repository"
             );
+        });
+    }
+
+    /// A picker on Studio's clone lists Studio's Backlog, not this
+    /// Machine's, which names this Machine's clones alone.
+    #[gpui::test]
+    fn a_picker_on_another_machines_clone_lists_that_machines_issues(cx: &mut TestAppContext) {
+        use ensemblr_client::WorkspacesEvent;
+        use gpui::AppContext as _;
+
+        use crate::state::app::{AppState, Feed};
+        use crate::ui::create_from::testing::{long_backlog, mixed_backlog};
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+        let mine = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+        let app = cx.new(|_| {
+            AppState::two_environments()
+                .with_backlog_in(mine, long_backlog())
+                .with_backlog_in(studio, mixed_backlog(project_id(101), (7, 8)))
+        });
+        app.update(cx, |app, _| {
+            app.fold(Feed::Event(WorkspacesEvent::Disconnected));
+        });
+        let (picker, cx) =
+            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+        picker.read_with(cx, |picker, cx| {
+            assert_eq!(picker.project, Some(project_id(101)));
+            assert_eq!(picker.rows(cx).len(), 8);
         });
     }
 }

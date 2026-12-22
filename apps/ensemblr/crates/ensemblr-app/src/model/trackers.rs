@@ -23,6 +23,8 @@ pub(crate) struct Backlog {
     revision: u64,
     /// The feed answered at least once.
     pub(crate) loaded: bool,
+    /// The feed couldn't be followed, and hasn't answered since.
+    pub(crate) failed: bool,
     /// The Tracker issue selected on the Board.
     pub(crate) selected: Option<TrackerKey>,
     /// A Refresh from the toolbar waits for every source.
@@ -68,6 +70,7 @@ impl Backlog {
         self.issues = issues;
         self.freshness = freshness;
         self.loaded = true;
+        self.failed = false;
         self.forget_the_gone();
         self.revision += 1;
     }
@@ -91,7 +94,17 @@ impl Backlog {
         if let Some(freshness) = freshness {
             self.freshness = freshness;
         }
+        self.failed = false;
         self.forget_the_gone();
+        self.revision += 1;
+    }
+
+    /// The feed couldn't be followed: what was loaded stays, and the
+    /// Backlog says why it isn't there.
+    pub(crate) fn feed_failed(&mut self) {
+        self.failed = true;
+        self.refreshing = false;
+        self.pending = None;
         self.revision += 1;
     }
 
@@ -113,6 +126,18 @@ impl Backlog {
             self.pending = None;
         }
     }
+}
+
+/// Whether a destination's Backlog can be read now, for a list that has no
+/// rows to say why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Its rows are in, and none is being fetched.
+    Ready,
+    /// The feed hasn't answered yet, or a refresh is under way.
+    Loading,
+    /// Its Environment can't be reached, or its feed couldn't be followed.
+    Unavailable,
 }
 
 /// Which trackers the Board shows.

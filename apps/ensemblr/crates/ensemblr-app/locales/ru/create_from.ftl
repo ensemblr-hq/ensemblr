@@ -40,7 +40,8 @@ create_from-nothing-issues-filtered = Нет задач, подходящих п
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = У этого проекта нет удалённого репозитория на GitHub или GitLab, поэтому pull request и запросов на слияние здесь нет.
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Все проекты Linear
+create_from-all-projects = Все проекты
+create_from-issues-unavailable = Сейчас не удаётся загрузить задачи этого репозитория. Проверьте, подключён ли его компьютер, и обновите список.
 # The destination Project button's tooltip.
 create_from-workspace-destination = Куда создать рабочую область
 # The button that cuts a new branch.

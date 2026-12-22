@@ -41,7 +41,8 @@ create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιρ�
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub ή στο GitLab, επομένως δεν έχει εδώ pull requests ή αιτήματα συγχώνευσης.
 # The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Όλα τα έργα Linear
+create_from-all-projects = Όλα τα έργα
+create_from-issues-unavailable = Δεν είναι δυνατή η φόρτωση των ζητημάτων αυτού του αποθετηρίου αυτή τη στιγμή. Έλεγξε ότι ο υπολογιστής του είναι συνδεδεμένος και μετά κάνε ανανέωση.
 # The destination Project button's tooltip.
 create_from-workspace-destination = Προορισμός χώρου εργασίας
 # The button that cuts a new branch.

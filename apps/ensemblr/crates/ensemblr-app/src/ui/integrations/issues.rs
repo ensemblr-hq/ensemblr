@@ -2,7 +2,7 @@
 //! and the linked-issue label in the title band.
 
 mod detail;
-mod pickers;
+pub(crate) mod pickers;
 mod pictures;
 mod strip;
 
