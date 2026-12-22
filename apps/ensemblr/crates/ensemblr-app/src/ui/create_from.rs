@@ -82,13 +82,6 @@ enum RowKey {
     Issue(TrackerKey),
 }
 
-/// What Enter targets. First applies only while a newly opened list loads.
-enum Selection {
-    First,
-    Key(RowKey),
-    None,
-}
-
 /// The cache inputs for the displayed rows: store, Backlog and organization scope.
 type Revisions = (u64, u64, bool, Option<IssueOrganization>);
 
@@ -122,7 +115,9 @@ pub(crate) struct CreateFrom {
     pulls: Loaded<Vec<PullRequestInfo>>,
     rows: Rc<[Line]>,
     made_at: Revisions,
-    selected: Selection,
+    /// The row picked, which only the user moves: Enter acts on it, so does
+    /// nothing while no row holds it. `None` takes the first row listed.
+    selected: Option<RowKey>,
     scroll: UniformListScrollHandle,
     /// The chosen row's Workspace on its way: the row's key and the id
     /// picked for it. Nothing else is made until it shows, then the
@@ -139,9 +134,6 @@ pub(crate) struct CreateFrom {
     failed: Option<(RowKey, String)>,
     /// The failure didn't fit its row, so it is said under the list.
     cut: bool,
-    /// The list moved to another copy by itself, so the row picked stays the
-    /// one Enter acts on until the user picks or narrows again.
-    held: bool,
     /// The window the dialog is in, for a failure no row is left to hold.
     window: AnyWindowHandle,
     /// The dialog this view is in.
@@ -252,8 +244,10 @@ impl CreateFrom {
         let typed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
-                this.held = false;
-                this.refilter(this.tab != Tab::Issues, cx);
+                if this.tab != Tab::Issues {
+                    this.selected = None;
+                }
+                this.refilter(true, cx);
             }
         });
         let language = ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
@@ -265,7 +259,7 @@ impl CreateFrom {
         let followed = cx.observe(&app, |this, _, cx| {
             this.follow_listing(cx);
             this.follow_backlog(cx);
-            if !this.held && revisions(&this.app, this.project, cx) == this.made_at {
+            if this.failed.is_none() && revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
             } else {
                 this.refilter(false, cx);
@@ -283,14 +277,13 @@ impl CreateFrom {
             pulls: Loaded::Loading,
             rows: Rc::from(Vec::new()),
             made_at: Revisions::default(),
-            selected: Selection::First,
+            selected: None,
             scroll: UniformListScrollHandle::new(),
             creating: None,
             machine: None,
             cloning: None,
             failed: None,
             cut: false,
-            held: false,
             window: window.window_handle(),
             own: Own::default(),
             _subscriptions: [typed, followed, language],
@@ -301,21 +294,14 @@ impl CreateFrom {
 
     /// Once the Machine that listed the dialog's clone has dropped out,
     /// lists a connected copy, so long as a Machine is picked and nothing is
-    /// being made. The destination stays, and so do the row picked and a
-    /// failure shown.
+    /// being made. The destination stays.
     fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
         let Some(machine) = self.machine.filter(|_| self.creating.is_none()) else {
             return;
         };
-        let app = self.app.read(cx);
-        if let Some(listing) = app.listing_after_drop(self.project, machine) {
-            let failed = self.failed.take();
-            let selected = std::mem::replace(&mut self.selected, Selection::First);
+        let listing = self.app.read(cx).listing_after_drop(self.project, machine);
+        if let Some(listing) = listing {
             self.retarget(listing, cx);
-            self.failed = failed;
-            self.selected = selected;
-            self.held = true;
-            self.refilter(false, cx);
         }
     }
 
@@ -330,7 +316,7 @@ impl CreateFrom {
     fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.branches = Loaded::Loading;
         self.pulls = Loaded::Loading;
-        self.refilter(true, cx);
+        self.refilter(false, cx);
         let app = self.app.read(cx);
         // The clone's own Environment lists its branches and pull requests.
         let env = app.project_key(self.project).env;
@@ -390,13 +376,12 @@ impl CreateFrom {
         .detach();
     }
 
-    /// Rebuilds the rows, preserving the selected key if it is still visible.
-    /// A new source or destination (`reset`) starts at the first row. On
-    /// Issues, a selection that is not among the rows moves to the first row,
-    /// so typing an ID and pressing Enter acts on the match, unless the list
-    /// moved by itself. While a Workspace is made the rows hold still, the one
-    /// asked for among them.
-    fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
+    /// Rebuilds the rows. The row picked stays picked, whether or not they
+    /// hold it, unless `narrowed`, the user having changed the search or a
+    /// filter, when one they lack gives way to the first. A failure whose row
+    /// they lack is said in a toast once the list has been read. While a
+    /// Workspace is made the rows hold still, the one asked for among them.
+    fn refilter(&mut self, narrowed: bool, cx: &mut Context<'_, Self>) {
         if self.creating.is_some() {
             cx.notify();
             return;
@@ -404,45 +389,42 @@ impl CreateFrom {
         self.made_at = revisions(&self.app, self.project, cx);
         self.forget_missing_project(cx);
         let rows = self.lines(&self.text, cx);
-        if reset {
-            self.held = false;
-            self.selected = Selection::First;
-            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        let listed = |key: &RowKey| rows.iter().position(|row| row.key == *key);
+        if narrowed
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|key| listed(key).is_none())
+        {
+            self.selected = None;
         }
-        if let Selection::Key(key) = &self.selected {
-            match rows.iter().position(|row| row.key == *key) {
-                Some(index) => {
-                    if self.rows.get(index).is_none_or(|row| row.key != *key) {
-                        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
-                    }
+        match &self.selected {
+            Some(key) => {
+                if let Some(index) = listed(key)
+                    && self.rows.get(index).is_none_or(|row| row.key != *key)
+                {
+                    self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
                 }
-                None if self.held => {}
-                None if self.tab == Tab::Issues => self.selected = Selection::First,
-                None => self.selected = Selection::None,
+            }
+            None => {
+                if let Some(first) = rows.first() {
+                    self.selected = Some(first.key.clone());
+                    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
             }
         }
-        if matches!(self.selected, Selection::First)
-            && let Some(first) = rows.first()
-        {
-            self.selected = Selection::Key(first.key.clone());
-            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        }
         self.rows = Rc::from(rows);
-        if self.held {
-            self.say_lost_failure(cx);
-        }
+        self.say_lost_failure(cx);
         cx.notify();
     }
 
-    /// Says the failure shown in a toast, and drops it, once the list holds no
-    /// row for it. A list that moved by itself says nothing until it has been
-    /// read, and a search that hides the row is no reason.
+    /// Says the failure in a toast, and drops it, once the list has been read
+    /// and holds no row to say it beside.
     fn say_lost_failure(&mut self, cx: &mut Context<'_, Self>) {
         let Some((key, _)) = &self.failed else {
             return;
         };
-        let unread = self.held && !self.rows_read(cx);
-        if unread || self.lines("", cx).iter().any(|line| line.key == *key) {
+        if !self.rows_read(cx) || self.rows.iter().any(|line| line.key == *key) {
             return;
         }
         if let Some((_, why)) = self.failed.take() {
@@ -460,12 +442,9 @@ impl CreateFrom {
         }
     }
 
-    /// The currently selected row's key, if Enter has a target.
+    /// The key of the row picked, listed or not.
     fn selected_key(&self) -> Option<&RowKey> {
-        match &self.selected {
-            Selection::Key(key) => Some(key),
-            Selection::First | Selection::None => None,
-        }
+        self.selected.as_ref()
     }
 
     /// Shows the fixture's `branches` and `pulls` on `tab` with row `selected`
@@ -482,11 +461,8 @@ impl CreateFrom {
         self.branches = Loaded::Ready(branches);
         self.pulls = Loaded::Ready(pulls);
         self.show_tab(tab, window, cx);
-        self.refilter(true, cx);
-        self.selected = self
-            .rows
-            .get(selected)
-            .map_or(Selection::None, |row| Selection::Key(row.key.clone()));
+        self.refilter(false, cx);
+        self.selected = self.rows.get(selected).map(|row| row.key.clone());
     }
 
     /// Shows the selected row's Workspace on its way, or, with `failed`,
@@ -540,7 +516,8 @@ impl CreateFrom {
             search.set_placeholder(words::search(tab), window, cx);
             search.focus(window, cx);
         });
-        self.refilter(true, cx);
+        self.selected = None;
+        self.refilter(false, cx);
     }
 
     /// The Environment that makes the Workspace: the one picked, else the
@@ -560,7 +537,6 @@ impl CreateFrom {
         }
         self.machine = Some(env);
         self.failed = None;
-        self.held = false;
         let app = self.app.read(cx);
         let listing = app
             .clone_on(self.project, env)
@@ -585,6 +561,8 @@ impl CreateFrom {
         }
         let (listing, machine) = app.listing_for(project, self.machine, self.opened_on);
         self.machine = machine;
+        self.failed = None;
+        self.selected = None;
         self.retarget(listing, cx);
     }
 
@@ -593,7 +571,6 @@ impl CreateFrom {
     /// Does nothing while a Workspace is being made.
     fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         if self.project != project && self.creating.is_none() {
-            self.failed = None;
             self.project = project;
             self.load(cx);
             crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
@@ -632,8 +609,7 @@ impl CreateFrom {
         let mut next = current.unwrap_or(if by < 0 { 0 } else { count - 1 });
         step_through(&mut next, by, count, &self.scroll);
         if let Some(row) = self.rows.get(next) {
-            self.held = false;
-            self.selected = Selection::Key(row.key.clone());
+            self.selected = Some(row.key.clone());
             cx.notify();
         }
     }
@@ -709,7 +685,6 @@ impl CreateFrom {
                 this.cut = false;
                 this.follow_listing(cx);
                 this.refilter(false, cx);
-                this.say_lost_failure(cx);
             },
             cx,
         );

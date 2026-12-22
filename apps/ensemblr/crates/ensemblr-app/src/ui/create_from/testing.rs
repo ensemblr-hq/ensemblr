@@ -289,3 +289,36 @@ pub(crate) fn relist(
     });
     cx.run_until_parked();
 }
+
+/// Brings Studio back in `app` with its clone of the shared repository and a
+/// Backlog of `issues`, through `cx`.
+#[cfg(test)]
+pub(crate) fn reconnect_studio(
+    app: &gpui::Entity<crate::state::app::AppState>,
+    issues: Vec<TrackerIssue>,
+    cx: &mut gpui::VisualTestContext,
+) {
+    use crate::model::workspaces::testing::{project, workspace};
+    use crate::state::app::{AppState, Feed};
+    use crate::state::environments::Slot;
+    use ensemblr_core::EnvironmentId;
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut theirs = project(101, "r");
+            theirs.origin = Some("github.com/o/r".to_owned());
+            theirs.origin_url = Some("git@github.com:o/r.git".to_owned());
+            let feed = Feed::Event(ensemblr_client::WorkspacesEvent::Resubscribed {
+                projects: vec![theirs],
+                workspaces: vec![workspace(101, 101, "theirs")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            });
+            app.receive_from(Slot::Other(0), feed, cx);
+            let studio = EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+            *app = std::mem::replace(app, AppState::offline()).with_backlog_in(studio, issues);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}

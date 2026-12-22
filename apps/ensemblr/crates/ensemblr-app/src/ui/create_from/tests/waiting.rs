@@ -14,7 +14,7 @@ use gpui_component::WindowExt;
 use serde_json::Value;
 
 use super::super::filters::IssueFilter;
-use super::super::testing::{linear_issue, relist};
+use super::super::testing::{linear_issue, reconnect_studio, relist};
 use super::super::{CreateFrom, RowKey};
 use super::cloning::{create_on, on_branches};
 use super::elsewhere::{dialog_over, env, here, there, two_machines};
@@ -519,6 +519,7 @@ fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut T
 
     relist(&app, kept.clone(), window);
     relist(&app, kept, window);
+    window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx)));
     window.simulate_keystrokes("enter");
     settle(window);
 
@@ -528,4 +529,78 @@ fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut T
     );
     assert_eq!(picked(&dialog, window), (Some(key), 1, false));
     assert_eq!(fake.requests("clone_project").len(), 1);
+}
+
+#[gpui::test]
+fn the_picked_row_outlives_a_drop_of_the_only_listing(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones::default());
+    let state = AppState::two_environments().with_backlog_in(env(2), issues_taken_by(there()));
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
+    let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
+
+    disconnect_studio(&app, window);
+    assert_eq!(picked(&dialog, window), (Some(key.clone()), 0, false));
+
+    reconnect_studio(&app, issues_taken_by(there()), window);
+    assert_eq!(picked(&dialog, window), (Some(key), 2, false));
+}
+
+#[gpui::test]
+fn a_failed_row_that_leaves_the_search_is_said_once_and_enter_does_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (release, clones) = held_clone();
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..clones
+    });
+    let mut issues = issues_taken_by(here());
+    let state = AppState::two_environments().with_backlog_in(env(1), issues.clone());
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    window.simulate_input("issue");
+    window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
+    let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
+    create_on(&dialog, 3, window);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+
+    for issue in &mut issues {
+        if key == RowKey::Issue(issue.key.clone()) {
+            "Acme renamed".clone_into(&mut issue.title);
+        }
+    }
+    relist(&app, issues, window);
+    release.send(()).expect("the clone waits");
+    wait_for_refusal(&dialog, window);
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1
+    );
+    window.simulate_keystrokes("enter");
+    settle(window);
+
+    assert_eq!(picked(&dialog, window), (Some(key), 1, false));
+    assert_eq!(fake.requests("clone_project").len(), 1);
+}
+
+#[gpui::test]
+fn a_new_first_issue_leaves_the_picked_row(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones::default());
+    let state = AppState::two_environments().with_backlog_in(env(1), issues_taken_by(here()));
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
+    let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
+
+    let mut first = linear_issue(39, ("org-acme", "Acme"), None, (here(), 7));
+    first.priority = 1;
+    relist(
+        &app,
+        [vec![first], issues_taken_by(here())].concat(),
+        window,
+    );
+
+    assert_eq!(picked(&dialog, window), (Some(key), 3, false));
 }

@@ -18,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, WindowExt as _, h_flex, v_flex};
 
 use super::filters::issue_tag;
-use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, empty_view, ready};
+use super::{Act, CreateFrom, Line, ROW, RowKey, VISIBLE, empty_view, ready};
 use crate::model::create_from::{self, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::strings::create_from as words;
@@ -348,8 +348,7 @@ fn row(
             if event.click_count() >= 2 && this.selected_key() == Some(&key) {
                 this.act(&key, false, window, cx);
             } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
-                this.held = false;
-                this.selected = Selection::Key(key.clone());
+                this.selected = Some(key.clone());
                 cx.notify();
             }
         });

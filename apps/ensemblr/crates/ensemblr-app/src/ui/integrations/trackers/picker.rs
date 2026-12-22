@@ -49,6 +49,8 @@ pub(crate) struct IssuePicker {
     text: String,
     project: Option<ProjectId>,
     assignee: AssigneeFilter,
+    /// The issue picked, which only the user moves: Enter acts on it, so
+    /// does nothing while no row holds it. `None` takes the first one listed.
     selected: Option<TrackerKey>,
     /// The Machine the user picked for the Workspace; `None` while the
     /// picker's own clone decides.
@@ -65,9 +67,6 @@ pub(crate) struct IssuePicker {
     cloning: Option<EnvironmentId>,
     /// The issue whose Workspace couldn't be made, and why.
     failed: Option<(TrackerKey, String)>,
-    /// The list moved to another copy by itself, so the issue picked stays the
-    /// one Enter acts on until the user picks or narrows again.
-    held: bool,
     /// The window the picker is in, for a failure no row is left to hold.
     window: AnyWindowHandle,
     /// The dialog the picker is in.
@@ -91,8 +90,7 @@ impl IssuePicker {
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
-                this.held = false;
-                this.keep_selection(cx);
+                this.narrowed(cx);
                 cx.notify();
             }
         });
@@ -121,7 +119,6 @@ impl IssuePicker {
             making: None,
             cloning: None,
             failed: None,
-            held: false,
             window: window.window_handle(),
             own: Own::default(),
             _changed: changed,
@@ -235,7 +232,6 @@ impl IssuePicker {
                 this.failed = Some((key, why));
                 this.follow_listing(cx);
                 this.keep_selection(cx);
-                this.say_lost_failure(cx);
             },
             cx,
         );
@@ -291,7 +287,6 @@ impl IssuePicker {
                             if this.making.is_some() {
                                 return;
                             }
-                            this.held = false;
                             this.selected = Some(key);
                             cx.notify();
                             if super::confirms(event) {
@@ -304,7 +299,6 @@ impl IssuePicker {
                             if picker.making.is_some() {
                                 return;
                             }
-                            picker.held = false;
                             picker.selected = Some(confirmed_key.clone());
                             picker.create(window, cx);
                         });
@@ -386,7 +380,9 @@ impl IssuePicker {
             .unwrap_or_else(|| app.project_key(project).env);
         let (listing, machine) = app.listing_for(project, self.machine, default);
         self.machine = machine;
+        self.failed = None;
         self.retarget(listing, cx);
+        self.narrowed(cx);
     }
 
     /// Makes the Workspace on `env`, from `cx`. With a clone there the list
@@ -399,7 +395,6 @@ impl IssuePicker {
         }
         self.machine = Some(env);
         self.failed = None;
-        self.held = false;
         let listed = self.project;
         let app = self.app.read(cx);
         let listing = listed.and_then(|project| {
@@ -416,8 +411,6 @@ impl IssuePicker {
     /// if that had failed.
     fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         self.project = Some(project);
-        self.failed = None;
-        self.held = false;
         crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
         self.keep_selection(cx);
         cx.notify();
@@ -497,8 +490,7 @@ impl IssuePicker {
                             let filter = filter.clone();
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.assignee = filter;
-                                picker.held = false;
-                                picker.keep_selection(cx);
+                                picker.narrowed(cx);
                                 cx.notify();
                             });
                         })

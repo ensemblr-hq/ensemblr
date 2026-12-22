@@ -602,7 +602,8 @@ fn the_issue_picker_holds_still_while_it_creates(cx: &mut TestAppContext) {
     drop(release);
 }
 
-/// A failure shows only beside the issue it belongs to.
+/// A failure is never shown beside another issue: once the search hides its
+/// row, it is said in a toast.
 #[gpui::test]
 fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
     use crate::state::fake_daemon::cloning::{Clones, big_tasty};
@@ -619,7 +620,6 @@ fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
     });
     draw(window);
     assert!(window.debug_bounds("issue-failed").is_some());
-    let mine = picker.read_with(window, |picker, _| picker.selected.clone());
 
     window.simulate_input("AC-40");
     draw(window);
@@ -627,16 +627,9 @@ fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
         window.debug_bounds("issue-failed").is_none(),
         "another issue"
     );
-
-    window.update(|_, cx| {
-        picker.update(cx, |picker, cx| {
-            picker.text.clear();
-            picker.selected = mine;
-            cx.notify();
-        });
+    picker.read_with(window, |picker, _| {
+        assert_eq!(picker.failed, None, "said once its row left the list");
     });
-    draw(window);
-    assert!(window.debug_bounds("issue-failed").is_some());
 }
 
 /// A listing Machine that drops after another was picked leaves the list on a
@@ -775,132 +768,4 @@ fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppCo
     drop(release);
 }
 
-/// Linear issues 40 and 41, taken by the clone `taker`.
-fn issues_taken_by(taker: ensemblr_core::ProjectId) -> Vec<TrackerIssue> {
-    [40, 41]
-        .map(|number| {
-            crate::ui::create_from::testing::linear_issue(
-                number,
-                ("org-acme", "Acme"),
-                None,
-                (taker, 7),
-            )
-        })
-        .to_vec()
-}
-
-/// The picker on Studio's clone, its second row picked and refused on
-/// `BigTasty`, which `fake` answers, after Studio has dropped off the network.
-/// Returns the window, the picker, the key picked and the client's runtime.
-fn refused_on_a_listing_that_then_drops<'a>(
-    fake: &FakeDaemon,
-    cx: &'a mut TestAppContext,
-) -> (
-    &'a mut VisualTestContext,
-    Entity<IssuePicker>,
-    ensemblr_core::integrations::TrackerKey,
-    tokio::runtime::Runtime,
-) {
-    use crate::state::app::{AppState, Feed};
-    use crate::state::environments::Slot;
-    use crate::state::fake_daemon::cloning::{big_tasty_env, with_big_tasty};
-    use crate::state::fake_daemon::wait_until;
-    use ensemblr_client::WorkspacesEvent;
-    use gpui::AppContext as _;
-
-    cx.update(|cx| {
-        gpui_component::init(cx);
-        ensemblr_ui::theme::init(cx);
-        cx.set_reduce_motion(true);
-    });
-    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
-    let state =
-        AppState::two_environments().with_backlog_in(studio, issues_taken_by(project_id(101)));
-    let (state, runtime) = with_big_tasty(state, fake, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| gpui::Empty);
-        gpui::base::Root::new(body, window, cx)
-    });
-    let (app, picker) = window.update(|window, cx| {
-        let app = cx.new(|_| state);
-        let picker = super::show(&app, None, window, cx);
-        picker.update(cx, |picker, cx| {
-            picker.retarget(project_id(101), cx);
-            picker.keep_selection(cx);
-            picker.selected = picker.rows(cx).get(1).map(|issue| issue.key.clone());
-            picker.choose_machine(big_tasty_env(), cx);
-            picker.create(window, cx);
-        });
-        (app, picker)
-    });
-    wait_until(window, |cx| {
-        cx.run_until_parked();
-        picker.read_with(cx, |picker, _| picker.making.is_none())
-    });
-    let key = picker
-        .read_with(window, |picker, _| picker.selected.clone())
-        .expect("a row is picked");
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
-    (window, picker, key, runtime)
-}
-
-#[gpui::test]
-fn the_picked_issue_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
-    use crate::ui::create_from::testing::relist;
-
-    let fake = big_tasty(Clones {
-        refused: 1,
-        ..Clones::default()
-    });
-    let (window, picker, key, _runtime) = refused_on_a_listing_that_then_drops(&fake, cx);
-    let app = picker.read_with(window, |picker, _| picker.app.clone());
-
-    relist(&app, issues_taken_by(project_id(1)), window);
-
-    picker.read_with(window, |picker, _| {
-        assert_eq!(picker.selected.as_ref(), Some(&key));
-        assert!(picker.failed.is_some(), "why it wasn't made stays");
-    });
-}
-
-#[gpui::test]
-fn a_picked_issue_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
-    use crate::ui::create_from::testing::relist;
-    use gpui_component::WindowExt as _;
-
-    let fake = big_tasty(Clones {
-        refused: 1,
-        ..Clones::default()
-    });
-    let (window, picker, key, _runtime) = refused_on_a_listing_that_then_drops(&fake, cx);
-    let app = picker.read_with(window, |picker, _| picker.app.clone());
-    let mut kept = issues_taken_by(project_id(1));
-    kept.retain(|issue| issue.key != key);
-
-    relist(&app, kept.clone(), window);
-    relist(&app, kept, window);
-    window.simulate_keystrokes("enter");
-    window.run_until_parked();
-
-    picker.read_with(window, |picker, _| {
-        assert_eq!(picker.selected.as_ref(), Some(&key));
-        assert_eq!(picker.failed, None);
-        assert!(picker.making.is_none());
-    });
-    assert_eq!(
-        window.update(|window, cx| window.notifications(cx).len()),
-        1
-    );
-    assert_eq!(fake.requests("clone_project").len(), 1);
-}
+mod selection;

@@ -357,8 +357,8 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
             dialog.refilter(false, cx);
             assert_eq!(
                 dialog.selected_key(),
-                Some(&super::RowKey::Issue(second.key.clone())),
-                "the vanished row's selection moves to the first row"
+                Some(&key),
+                "no other row is picked in the vanished one's place"
             );
         });
     });

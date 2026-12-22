@@ -278,8 +278,7 @@ impl CreateFrom {
             }
             IssueFilter::Project(project) => app.create_from.project = project,
         });
-        self.held = false;
-        self.refilter(false, cx);
+        self.refilter(true, cx);
     }
 }
 

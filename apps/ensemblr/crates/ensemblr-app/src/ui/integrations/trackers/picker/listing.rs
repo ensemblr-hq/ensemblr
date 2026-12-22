@@ -1,5 +1,5 @@
-//! The issue picked while the picker's list changes by itself: the Machine
-//! that listed it drops out, or its Backlog is read again.
+//! The picker's picked issue, which only the user moves, and the list it is
+//! picked from.
 
 use gpui::{App, Context};
 
@@ -9,8 +9,7 @@ use crate::model::trackers::{self, AssigneeFilter, Standing};
 impl IssuePicker {
     /// Once the Machine that listed the picker's clone has dropped out,
     /// lists a connected copy, so long as a Machine is picked and nothing is
-    /// being made. The destination stays, and so do the issue picked and a
-    /// failure shown.
+    /// being made. The destination stays.
     pub(super) fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
         let Some(machine) = self.machine.filter(|_| self.making.is_none()) else {
             return;
@@ -20,53 +19,46 @@ impl IssuePicker {
             .project
             .and_then(|project| app.listing_after_drop(project, machine))
         {
-            let failed = self.failed.take();
-            let selected = self.selected.take();
             self.retarget(listing, cx);
-            self.failed = failed;
-            self.selected = selected;
-            self.held = true;
-            self.keep_selection(cx);
         }
     }
 
-    /// Selects the first visible row in `cx` when the selection is empty or
-    /// not among the visible rows, so Enter in the search always has a target.
-    /// After the list moved by itself the issue picked stays picked. Does
-    /// nothing while a Workspace is being made.
+    /// Takes the first visible issue in `cx` while none is picked, and says a
+    /// failure that has no row. An issue picked stays picked, listed or not.
+    /// Does nothing while a Workspace is being made.
     pub(super) fn keep_selection(&mut self, cx: &mut App) {
         if self.making.is_some() {
             return;
         }
         self.forget_missing_person(cx);
-        let rows = self.rows(cx);
-        if (!self.held || self.selected.is_none())
-            && trackers::visible_selection(&rows, self.selected.as_ref()).is_none()
-        {
-            self.selected = rows.first().map(|issue| issue.key.clone());
+        if self.selected.is_none() {
+            self.selected = self.rows(cx).first().map(|issue| issue.key.clone());
         }
-        if self.held {
-            self.say_lost_failure(cx);
-        }
+        self.say_lost_failure(cx);
     }
 
-    /// Says the failure shown in a toast, and drops it, once the Backlog of
-    /// the shown repository in `cx` holds no row for it. A list that moved by
-    /// itself says nothing until it has been read, and a search or a filter
-    /// that hides the row is no reason.
-    pub(super) fn say_lost_failure(&mut self, cx: &mut App) {
+    /// Follows the user changing the search, a filter or the repository in
+    /// `cx`: the issue picked stays while it is listed, else the first is
+    /// taken.
+    pub(super) fn narrowed(&mut self, cx: &mut Context<'_, Self>) {
+        self.forget_missing_person(cx);
+        let rows = self.rows(cx);
+        if trackers::visible_selection(&rows, self.selected.as_ref()).is_none() {
+            self.selected = None;
+        }
+        self.keep_selection(cx);
+        cx.notify();
+    }
+
+    /// Says the failure in a toast, and drops it, once the Backlog of the
+    /// shown repository in `cx` has been read and no visible row holds it.
+    fn say_lost_failure(&mut self, cx: &mut App) {
         let (Some((key, _)), Some(project)) = (&self.failed, self.project) else {
             return;
         };
-        let app = self.app.read(cx);
-        if self.held && app.backlog_standing(project) != Standing::Ready {
-            return;
-        }
-        let issues = app.backlog_issues_for(project);
-        let listed = trackers::picker(issues, project, "", &AssigneeFilter::Anyone)
-            .into_iter()
-            .any(|index| issues.get(index).is_some_and(|issue| issue.key == *key));
-        if listed {
+        if self.app.read(cx).backlog_standing(project) != Standing::Ready
+            || self.rows(cx).iter().any(|issue| issue.key == *key)
+        {
             return;
         }
         if let Some((_, why)) = self.failed.take() {
