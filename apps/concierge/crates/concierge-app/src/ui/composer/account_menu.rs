@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use concierge_core::AccountChoice;
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use gpui::assets::IconName as Lucide;
 use gpui::{App, Entity, IntoElement, Styled as _, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -67,9 +67,9 @@ pub(crate) fn account_picker(
             // A long address stops short of the model picker; the tooltip and
             // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))
-            .dropdown_caret(true)
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
+            .menu_caret(task.is_sending())
             .tip(tooltip)
             .dropdown_menu(move |menu, window, cx| {
                 account_menu(menu, current, &accounts, &choose, window, cx)

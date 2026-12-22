@@ -11,8 +11,8 @@ use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use ensemblr_ui::labels;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::nested::{self, Inner};
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, px,
@@ -177,8 +177,8 @@ impl AutomationView {
             .icon(Lucide::Box)
             .max_w_full()
             .label(label)
-            .dropdown_caret(true)
             .disabled(!editable)
+            .menu_caret(!editable)
             .dropdown_menu(move |menu, window, cx| {
                 let none = model.clone();
                 let rows = Menu::new().row(
@@ -284,8 +284,8 @@ impl AutomationView {
             .dense()
             .outline()
             .label(labels::access_level(current))
-            .dropdown_caret(true)
             .disabled(!editable)
+            .menu_caret(!editable)
             .dropdown_menu(move |menu, window, cx| {
                 // The draft's Grants, so a lower level says which it drops.
                 let items = access_items(current, &model.read(cx).draft().grants);

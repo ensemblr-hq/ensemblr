@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::FolderPlace;
 use concierge_core::FolderMode;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use gpui::{
     Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
 };
@@ -171,8 +171,8 @@ impl ProjectView {
             .dense()
             .outline()
             .label(mode.label())
-            .dropdown_caret(true)
             .disabled(!connected)
+            .menu_caret(!connected)
             .dropdown_menu(move |menu, window, cx| {
                 let (app, folder) = (app.clone(), folder.clone());
                 mode_menu(

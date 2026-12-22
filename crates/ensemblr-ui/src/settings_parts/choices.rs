@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::menu::Menu;
-use crate::parts::{Dense as _, SmallText as _};
+use crate::parts::{Dense as _, MenuCaret as _, SmallText as _};
 use crate::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -447,8 +447,8 @@ pub fn picker_marked(
         .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
-        .dropdown_caret(true)
         .disabled(disabled || empty)
+        .menu_caret(disabled || empty)
         // Pickers sit at a row's right end: the menu opens leftwards from
         // there, so it stays over its card and off the window's edge.
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
@@ -492,8 +492,8 @@ pub fn grouped_picker(
         .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
-        .dropdown_caret(true)
         .disabled(disabled || nothing)
+        .menu_caret(disabled || nothing)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
         })
