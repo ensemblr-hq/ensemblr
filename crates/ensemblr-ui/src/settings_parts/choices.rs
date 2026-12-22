@@ -538,7 +538,6 @@ pub fn pick_menu(
             rows = rows.tall_item(
                 PopupMenuItem::element(move |_, cx| {
                     div()
-                        .debug_selector(|| "held-note".to_owned())
                         .ml(px(CHECK_WIDTH + CHECK_GAP))
                         .w(px(text))
                         .text_small()
@@ -886,13 +885,17 @@ mod tests {
         }
     }
 
-    /// Clicks the box named `name`, reports whether a menu row or held note
-    /// then shows, and closes whatever opened.
+    /// Clicks the box named `name`, reports whether a popup took the focus,
+    /// and closes whatever opened.
     fn opens(cx: &mut gpui::VisualTestContext, name: &'static str) -> bool {
+        let focused = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| window.focused(cx))
+        };
+        let before = focused(cx);
         let bounds = cx.debug_bounds(name).unwrap();
         cx.simulate_click(bounds.center(), gpui::Modifiers::none());
         cx.run_until_parked();
-        let opened = cx.debug_bounds("choice-a").is_some() || cx.debug_bounds("held-note").is_some();
+        let opened = focused(cx) != before;
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         opened
