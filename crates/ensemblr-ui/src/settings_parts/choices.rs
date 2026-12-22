@@ -410,7 +410,8 @@ pub struct Pick {
 /// A button showing `shown` that drops down `picks`, each with its line
 /// and the current one checked, as the composer's Model picker does.
 /// `choose` runs with the index of the item picked, the checked one too:
-/// it may stand in for a saved choice that is gone.
+/// it may stand in for a saved choice that is gone. It draws disabled when
+/// `disabled` is set or `picks` is empty: nothing to pick, nothing to open.
 pub fn picker(
     id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
@@ -422,7 +423,8 @@ pub fn picker(
 }
 
 /// [`picker`], in the theme's warning colour when `warning`: for the one
-/// choice that deserves a second look, such as Never ask.
+/// choice that deserves a second look, such as Never ask. Disabled when
+/// `disabled` is set or `picks` is empty.
 pub fn picker_marked(
     id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
@@ -432,6 +434,7 @@ pub fn picker_marked(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
+    let empty = picks.is_empty();
     let group = PickGroup {
         picks,
         ..PickGroup::default()
@@ -445,7 +448,7 @@ pub fn picker_marked(
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
-        .disabled(disabled)
+        .disabled(disabled || empty)
         // Pickers sit at a row's right end: the menu opens leftwards from
         // there, so it stays over its card and off the window's edge.
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
@@ -467,7 +470,8 @@ pub struct PickGroup {
 
 /// [`picker`] with its items in `groups`, each after a separator and its
 /// heading: a model picker by provider. `choose` counts items across the
-/// groups.
+/// groups. Disabled when `disabled` is set or no group has an item or a
+/// `held` note to read.
 pub fn grouped_picker(
     id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
@@ -476,6 +480,9 @@ pub fn grouped_picker(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
+    let nothing = groups
+        .iter()
+        .all(|group| group.picks.is_empty() && group.held.is_none());
     let id = id.into();
     let probe = id.to_string();
     Button::new(id)
@@ -486,7 +493,7 @@ pub fn grouped_picker(
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
-        .disabled(disabled)
+        .disabled(disabled || nothing)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
         })
@@ -531,6 +538,7 @@ pub fn pick_menu(
             rows = rows.tall_item(
                 PopupMenuItem::element(move |_, cx| {
                     div()
+                        .debug_selector(|| "held-note".to_owned())
                         .ml(px(CHECK_WIDTH + CHECK_GAP))
                         .w(px(text))
                         .text_small()
@@ -776,8 +784,8 @@ mod tests {
     use gpui_component::Root;
 
     use super::{
-        CHECK_GAP, CHECK_WIDTH, Lead, RadioKey, choice_with_lead, next_choice, picker, radio_key,
-        ring,
+        CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, RadioKey, choice_with_lead,
+        grouped_picker, next_choice, picker, radio_key, ring,
     };
 
     /// Two pickers, one with a short choice and one with a long one, each
@@ -823,6 +831,85 @@ mod tests {
         let long = cx.debug_bounds("long").unwrap();
         assert_eq!(short.size.width, px(super::super::CONTROL_WIDTH));
         assert_eq!(short.origin.x, long.origin.x);
+    }
+
+    /// One pick, unchecked, named `label`.
+    fn pick(label: &'static str) -> Pick {
+        Pick {
+            label: label.into(),
+            detail: "".into(),
+            checked: false,
+        }
+    }
+
+    /// An empty picker, a one-pick picker, an all-empty grouped picker and a
+    /// grouped picker whose only group holds a note, each in a box of its own.
+    struct Drops;
+
+    impl Render for Drops {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let held = PickGroup {
+                held: Some("why".into()),
+                ..PickGroup::default()
+            };
+            let boxed = |name: &'static str, button: gpui::AnyElement| {
+                div()
+                    .flex_none()
+                    .debug_selector(|| name.to_owned())
+                    .child(button)
+            };
+            gpui_component::v_flex()
+                .child(boxed(
+                    "empty",
+                    picker("empty", "None", false, Vec::new(), |_, _, _| {}).into_any_element(),
+                ))
+                .child(boxed(
+                    "one",
+                    picker("one", "One", false, vec![pick("a")], |_, _, _| {}).into_any_element(),
+                ))
+                .child(boxed(
+                    "none-grouped",
+                    grouped_picker(
+                        "none-grouped",
+                        "None",
+                        false,
+                        vec![PickGroup::default()],
+                        |_, _, _| {},
+                    )
+                    .into_any_element(),
+                ))
+                .child(boxed(
+                    "held-grouped",
+                    grouped_picker("held-grouped", "Held", false, vec![held], |_, _, _| {})
+                        .into_any_element(),
+                ))
+        }
+    }
+
+    /// Clicks the box named `name`, reports whether a menu row or held note
+    /// then shows, and closes whatever opened.
+    fn opens(cx: &mut gpui::VisualTestContext, name: &'static str) -> bool {
+        let bounds = cx.debug_bounds(name).unwrap();
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        let opened = cx.debug_bounds("choice-a").is_some() || cx.debug_bounds("held-note").is_some();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        opened
+    }
+
+    #[gpui::test]
+    fn a_picker_with_nothing_to_pick_does_not_open(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Drops);
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        assert!(opens(cx, "one"));
+        assert!(!opens(cx, "empty"));
+        assert!(!opens(cx, "none-grouped"));
+        assert!(opens(cx, "held-grouped"));
     }
 
     fn key(text: &'static str) -> Option<RadioKey> {
