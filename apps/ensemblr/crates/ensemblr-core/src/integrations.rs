@@ -349,6 +349,7 @@ pub struct TrackerIssue {
     /// The tracker's id of the user the account that listed it is signed in
     /// as, on the daemon that listed it; `None` where no account did
     /// (GitHub, GitLab).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer: Option<String>,
     /// Its owner, encoded as the legacy Linear organization name.
     #[serde(rename = "organization_name", serialize_with = "wire::owner")]
