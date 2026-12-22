@@ -101,11 +101,6 @@ impl IssueProject {
     }
 }
 
-/// The name `issue`'s project goes by.
-fn project_name(issue: &TrackerIssue) -> Option<&str> {
-    issue.project_name.as_deref()
-}
-
 /// The name `issue`'s organization goes by: its owner's, else its id.
 fn organization_name(issue: &TrackerIssue, organization: &IssueOrganization) -> String {
     issue
@@ -161,9 +156,10 @@ pub(crate) fn projects<'a>(
     organization: Option<&IssueOrganization>,
     qualified: bool,
 ) -> Vec<(IssueProject, String)> {
-    let mut found: BTreeMap<IssueProject, String> = BTreeMap::new();
+    let mut found: BTreeMap<IssueProject, (String, Option<String>)> = BTreeMap::new();
     for issue in issues {
-        let (Some(project), Some(name)) = (IssueProject::of(issue), project_name(issue)) else {
+        let (Some(project), Some(name)) = (IssueProject::of(issue), issue.project_name.as_deref())
+        else {
             continue;
         };
         if organization.is_some_and(|chosen| *chosen != project.organization) {
@@ -173,11 +169,49 @@ pub(crate) fn projects<'a>(
             (Some(owner), true) => format!("{} · {name}", owner.name),
             _ => name.to_owned(),
         };
-        found.entry(project).or_insert(label);
+        let key = issue
+            .container
+            .as_ref()
+            .map(|container| container.key.clone());
+        found.entry(project).or_insert((label, key));
     }
-    let mut choices: Vec<_> = found.into_iter().collect();
+    let mut choices = told_apart(&found);
     choices.sort_by(|(_, one), (_, other)| one.cmp(other));
     choices
+}
+
+/// Each project of `found` with its label, given `(label, key)`. Projects of
+/// one service that would read alike also carry their key, or their id where
+/// the keys are equal too.
+fn told_apart(
+    found: &BTreeMap<IssueProject, (String, Option<String>)>,
+) -> Vec<(IssueProject, String)> {
+    let alike = |project: &IssueProject, label: &str, key: Option<&Option<String>>| {
+        found
+            .iter()
+            .filter(|(other, (other_label, other_key))| {
+                other.organization.service == project.organization.service
+                    && other_label == label
+                    && key.is_none_or(|key| other_key == key)
+            })
+            .count()
+            > 1
+    };
+    found
+        .iter()
+        .map(|(project, (label, key))| {
+            let suffix = if !alike(project, label, None) {
+                None
+            } else if alike(project, label, Some(key)) {
+                Some(project.id.as_str())
+            } else {
+                key.as_deref()
+            };
+            let label =
+                suffix.map_or_else(|| label.clone(), |suffix| format!("{label} · {suffix}"));
+            (project.clone(), label)
+        })
+        .collect()
 }
 
 /// Whether `issue` stays under the chosen `organization` and `project`.
@@ -309,6 +343,9 @@ mod tests {
         ];
         let choices = projects(&issues, None, true);
         assert_eq!(choices.len(), 3, "equal names don't merge across ids");
+        let labels: std::collections::BTreeSet<_> =
+            choices.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(labels.len(), 3, "and each can be told apart: {labels:?}");
         assert!(choices.iter().any(|(project, label)| *project
             == IssueProject::linear("lin-a", "Helix")
             && label == "Acme · Helix"));
