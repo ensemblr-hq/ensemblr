@@ -59,6 +59,7 @@ pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
     let button = Button::new(id)
+        .disabled(choices.is_empty())
         .when_some(shown, |button, (icon, tracker)| {
             button.icon(Icon::default().path(icon)).tip(tracker.get())
         })
