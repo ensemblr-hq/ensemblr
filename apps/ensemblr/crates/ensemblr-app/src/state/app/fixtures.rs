@@ -126,7 +126,7 @@ impl AppState {
     }
 
     /// Folds `feed` into `slot`'s connection: what its pump does.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn fold_into(&mut self, slot: Slot, feed: Feed) {
         self.fold_slot(slot, feed);
     }

@@ -230,6 +230,7 @@ mod tests {
         }
     }
 
+    /// A Linear issue of `organization`, owned by `owner`, in `project` when given.
     fn linear(organization: &str, owner: &str, project: Option<&str>) -> TrackerIssue {
         issue(
             TrackerKey::Linear {
@@ -241,6 +242,7 @@ mod tests {
         )
     }
 
+    /// A Kaneo issue of `organization`, owned by `owner`, in `project` as `(id, name)`.
     fn kaneo(organization: &str, owner: &str, project: Option<(&str, &str)>) -> TrackerIssue {
         issue(
             TrackerKey::Kaneo {
@@ -252,6 +254,7 @@ mod tests {
         )
     }
 
+    /// A GitHub issue, which has no organization.
     fn github() -> TrackerIssue {
         issue(
             TrackerKey::Github {

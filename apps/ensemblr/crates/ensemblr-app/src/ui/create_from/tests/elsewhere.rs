@@ -205,9 +205,11 @@ fn a_destination_not_following_its_daemon_is_unavailable_until_it_does() {
 
 #[gpui::test]
 fn mixed_linear_and_kaneo_give_marked_organizations_and_kaneo_projects(cx: &mut TestAppContext) {
+    use crate::model::create_from::Service::{Kaneo, Linear};
+
     let (window, _, dialog) = dialog_over(cx, two_machines(), there());
     let beta = IssueOrganization {
-        service: crate::model::create_from::Service::Kaneo,
+        service: Kaneo,
         id: "kan-beta".to_owned(),
     };
     dialog.read_with(window, |dialog, cx| {
@@ -216,7 +218,6 @@ fn mixed_linear_and_kaneo_give_marked_organizations_and_kaneo_projects(cx: &mut 
             .into_iter()
             .map(|(organization, label)| (organization.service, label))
             .collect();
-        use crate::model::create_from::Service::{Kaneo, Linear};
         assert_eq!(
             labels,
             [

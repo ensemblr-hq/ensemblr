@@ -264,7 +264,13 @@ pub(crate) fn project_avatar(
     size: Pixels,
     cx: &mut App,
 ) -> AnyElement {
-    let (name, subject, forge) = app.read(cx).store().project(id).map_or_else(
+    let state = app.read(cx);
+    let held = state.store().project(id).or_else(|| {
+        state
+            .store_for(state.project_key(id).env)
+            .and_then(|store| store.project(id))
+    });
+    let (name, subject, forge) = held.map_or_else(
         || (String::new(), None, None),
         |project| {
             let forged = project.forge.as_ref();

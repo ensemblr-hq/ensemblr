@@ -86,6 +86,7 @@ fn all() -> Vec<surface::Surface> {
         .into_iter()
         .map(surface::Surface::from)
         .chain(kaneo::surfaces())
+        .chain(sidebar::menu_surfaces())
         .chain(fleet_scenes::surfaces())
         .chain(fleet_share::surfaces())
         .chain(surfaces::scenes())

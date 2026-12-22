@@ -3,9 +3,10 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _};
+use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div};
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::h_flex;
 
@@ -51,7 +52,7 @@ impl CreateFrom {
             toolbar = toolbar.child(self.organization_menu(organizations, cx));
         }
         toolbar
-            .child(self.project_menu(projects, project, cx))
+            .child(Self::project_menu(projects, project, cx))
             .child(self.refresh_issues(cx))
             .into_any_element()
     }
@@ -122,7 +123,7 @@ impl CreateFrom {
                 )
                 .collect();
         let picker = cx.entity().downgrade();
-        pickers::marked_picker(
+        let menu = pickers::marked_picker(
             "create-from-organization",
             &label,
             mark_of(chosen.as_ref()),
@@ -134,14 +135,13 @@ impl CreateFrom {
                     picker.filter(IssueFilter::Organization(choice), cx);
                 });
             },
-        )
-        .into_any_element()
+        );
+        div().probe("create-from-organization").child(menu).into_any_element()
     }
 
     /// The project menu over `projects`, `chosen` ticked, each row leading
     /// with its service's mark, "All" first.
     fn project_menu(
-        &self,
         projects: Vec<(IssueProject, String)>,
         chosen: Option<IssueProject>,
         cx: &Context<'_, Self>,
@@ -163,7 +163,7 @@ impl CreateFrom {
                 )
                 .collect();
         let picker = cx.entity().downgrade();
-        pickers::marked_picker(
+        let menu = pickers::marked_picker(
             "create-from-project-filter",
             &label,
             shown,
@@ -175,8 +175,8 @@ impl CreateFrom {
                     picker.filter(IssueFilter::Project(choice), cx);
                 });
             },
-        )
-        .into_any_element()
+        );
+        div().probe("create-from-project-filter").child(menu).into_any_element()
     }
 
 /// Builds the Issues Refresh button using the Backlog's state in `cx`.

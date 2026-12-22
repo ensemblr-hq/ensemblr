@@ -29,7 +29,7 @@ use gpui_component::{
 
 use crate::model::View;
 use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
-use crate::model::trackers::Standing;
+use crate::model::trackers::{Backlog, Standing};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
@@ -609,6 +609,10 @@ impl CreateFrom {
         let name = app
             .store()
             .project(self.project)
+            .or_else(|| {
+                app.store_for(app.project_key(self.project).env)
+                    .and_then(|store| store.project(self.project))
+            })
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
         let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
@@ -707,7 +711,7 @@ fn revisions(app: &Entity<AppState>, project: ProjectId, cx: &App) -> Revisions 
     });
     (
         app.store().revision(),
-        app.backlog_for(project).map_or(0, |backlog| backlog.revision()),
+        app.backlog_for(project).map_or(0, Backlog::revision),
         multiple,
         organization.cloned(),
     )

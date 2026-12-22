@@ -154,7 +154,7 @@ pub(crate) fn linear_issue(
             organization: LinearOrganizationId::new(organization),
             issue: LinearIssueId::new(format!("{organization}-issue-{number}")),
         },
-        identifier: format!("{}-{number}", &owner[..2].to_uppercase()),
+        identifier: format!("{}-{number}", owner[..2].to_uppercase()),
         title: format!("{owner} issue {number}"),
         url: format!("https://linear.app/{organization}/issue/{number}"),
         container: Some(
