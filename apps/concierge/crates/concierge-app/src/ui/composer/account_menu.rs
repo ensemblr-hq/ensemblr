@@ -36,6 +36,12 @@ pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
 /// The Account `task` goes to with its first message, and the menu that
 /// changes it. Only while the Task has had no message, can be written to,
 /// and the Machine has two Accounts.
+///
+/// A long address stops short of the model picker; the tooltip and the menu
+/// name it in full.
+///
+/// `task` is the Task, `state` the composer's, and `cx` reads both; `None`
+/// when there is no choice to make.
 pub(crate) fn account_picker(
     task: &Entity<TaskModel>,
     state: &Entity<ComposerState>,
@@ -64,8 +70,6 @@ pub(crate) fn account_picker(
             .ghost()
             .icon(account_icon(current))
             .label(short_name(&accounts.name(current)))
-            // A long address stops short of the model picker; the tooltip and
-            // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))
             .loading(task.is_changing_account())
             .disabled(task.is_sending())

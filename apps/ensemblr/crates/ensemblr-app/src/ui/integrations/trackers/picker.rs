@@ -481,35 +481,6 @@ impl IssuePicker {
         ))
     }
 
-    /// The footer's status: the clone being waited for, or why the selected
-    /// issue's Workspace couldn't be made. `cx` supplies the Machine's name
-    /// and the theme.
-    fn status_line(&self, cx: &App) -> gpui::Div {
-        let line = h_flex().flex_1().min_w_0().gap_2().text_small();
-        if let Some(env) = self.cloning {
-            let machine = self.app.read(cx).machine_name(env);
-            return line
-                .debug_selector(|| "issue-cloning".to_owned())
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    div()
-                        .min_w_0()
-                        .child(crate::strings::picker::cloning(&machine)),
-                );
-        }
-        match self
-            .failed
-            .as_ref()
-            .filter(|(key, _)| Some(key) == self.selected.as_ref())
-        {
-            Some((_, why)) => line
-                .debug_selector(|| "issue-failed".to_owned())
-                .text_color(cx.theme().danger)
-                .child(div().min_w_0().child(SharedString::from(why.clone()))),
-            None => line,
-        }
-    }
-
     /// Builds the repository menu for `projects` with `label` and `avatar` on
     /// its button.
     /// The checked item is `current`, it is off while `making`, and `cx`
@@ -710,6 +681,35 @@ impl Render for IssuePicker {
 }
 
 impl IssuePicker {
+    /// The footer's status: the clone being waited for, or why the selected
+    /// issue's Workspace couldn't be made. `cx` supplies the Machine's name
+    /// and the theme.
+    fn status_line(&self, cx: &App) -> gpui::Div {
+        let line = h_flex().flex_1().min_w_0().gap_2().text_small();
+        if let Some(env) = self.cloning {
+            let machine = self.app.read(cx).machine_name(env);
+            return line
+                .debug_selector(|| "issue-cloning".to_owned())
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(crate::strings::picker::cloning(&machine)),
+                );
+        }
+        match self
+            .failed
+            .as_ref()
+            .filter(|(key, _)| Some(key) == self.selected.as_ref())
+        {
+            Some((_, why)) => line
+                .debug_selector(|| "issue-failed".to_owned())
+                .text_color(cx.theme().danger)
+                .child(div().min_w_0().child(SharedString::from(why.clone()))),
+            None => line,
+        }
+    }
+
     /// The foot: the status line, Cancel and Create, which takes the press
     /// only while `can_create`. `cx` wires both buttons.
     fn footer(&self, can_create: bool, cx: &mut Context<'_, Self>) -> gpui::Div {

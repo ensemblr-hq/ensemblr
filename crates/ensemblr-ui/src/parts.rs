@@ -48,6 +48,7 @@ pub trait MenuCaret {
 }
 
 impl MenuCaret for gpui_component::button::Button {
+    /// Draws the caret of the trigger, its own glyph when `off`.
     fn menu_caret(self, off: bool) -> Self {
         if off {
             self.child(Icon::new(IconName::ChevronDown).small())

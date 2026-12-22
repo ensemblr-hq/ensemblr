@@ -152,6 +152,8 @@ impl AutomationView {
         )
     }
 
+    /// The menu of the Project `draft` runs in, or none, wired through `cx`
+    /// and off unless `editable`.
     fn project_picker(
         &self,
         draft: &AutomationDraft,
@@ -278,6 +280,9 @@ impl AutomationView {
         )
     }
 
+    /// The menu of Access levels with `current` ticked, off unless
+    /// `editable`. Its items read the draft's Grants, so a lower level says
+    /// which of them it drops.
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
         Button::new("automation-access")
@@ -287,7 +292,6 @@ impl AutomationView {
             .disabled(!editable)
             .menu_caret(!editable)
             .dropdown_menu(move |menu, window, cx| {
-                // The draft's Grants, so a lower level says which it drops.
                 let items = access_items(current, &model.read(cx).draft().grants);
                 let model = model.clone();
                 access_menu(
