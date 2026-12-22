@@ -104,7 +104,6 @@ integrations-trackers-choose-repository = ¿A qué repositorio corresponde la in
 # The Issues dialog's title.
 integrations-trackers-picker-title = Nuevo espacio de trabajo desde una incidencia
 # Its repository picker's label.
-integrations-trackers-picker-repository = Repositorio
 # Its button.
 integrations-trackers-picker-create = Crear espacio de trabajo
 # Its cancel button.

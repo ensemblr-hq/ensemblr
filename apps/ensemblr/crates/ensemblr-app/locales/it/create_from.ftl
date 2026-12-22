@@ -47,9 +47,8 @@ create_from-issues-failed = Impossibile caricare i ticket di { $machine }.
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Apri Issue
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Computer che crea il Workspace
 # The destination Project button's tooltip.
-create_from-workspace-destination = Destinazione dello spazio di lavoro
+create_from-repository-tip = Repository
 # The button that cuts a new branch.
 create_from-create = Crea
 # The button that takes a branch over, its pull request with it.

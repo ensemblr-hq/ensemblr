@@ -47,9 +47,8 @@ create_from-issues-failed = 無法從「{ $machine }」載入議題。
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 開啟議題
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = 建立 Workspace 的電腦
 # The destination Project button's tooltip.
-create_from-workspace-destination = 工作區建立位置
+create_from-repository-tip = 儲存庫
 # The button that cuts a new branch.
 create_from-create = 建立
 # The button that takes a branch over, its pull request with it.

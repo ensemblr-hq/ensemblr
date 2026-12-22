@@ -6,9 +6,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ensemblr_client::across::{self, AcrossError};
-use ensemblr_client::{Client, ClientError, ProjectInfo, WorkspacesEvent};
+use ensemblr_client::{
+    Client, ClientError, Failure, GhCommand, GlabCommand, ProjectInfo, SourceRequest,
+    WorkspacesEvent,
+};
+use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::{EnvironmentId, ProjectId};
-use gpui::{Context, Task};
+use gpui::{AppContext as _, Context, Task};
 use tokio::sync::Mutex;
 
 use super::{AppState, Feed};
@@ -55,6 +59,24 @@ impl Place {
     }
 }
 
+/// Whether `error` is a clone that failed in git or the forge's CLI.
+const fn unreachable_repository(error: &AcrossError) -> bool {
+    matches!(
+        error,
+        AcrossError::Client(ClientError::Daemon(
+            Failure::GitFailed { .. }
+                | Failure::GhFailed {
+                    command: GhCommand::RepoClone,
+                    ..
+                }
+                | Failure::GlabFailed {
+                    command: GlabCommand::RepoClone,
+                    ..
+                }
+        ))
+    )
+}
+
 /// What an [`AcrossError`] met on the way to `machine` says to the user.
 pub(super) fn why(error: &AcrossError, machine: &str) -> String {
     match error {
@@ -71,10 +93,45 @@ impl AppState {
         environment_name(&self.environments, env)
     }
 
+    /// What `to` makes a Workspace from for `issue`
+    /// ([`across::issue_source`]), asked before anything is cloned there.
+    ///
+    /// # Errors
+    ///
+    /// The task's: the words of why `to` gives none, among them that it isn't
+    /// signed in to the issue's account.
+    pub(crate) fn issue_source_on(
+        &self,
+        to: EnvironmentId,
+        issue: &TrackerIssue,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<SourceRequest, String>> {
+        let machine = self.machine_name(to);
+        let lost = || AcrossError::Client(ClientError::Disconnected);
+        let (Some(client), Some(io)) = (self.client_for(to).cloned(), self.io.clone()) else {
+            return Task::ready(Err(why(&lost(), &machine)));
+        };
+        let issue = issue.clone();
+        let asked = io.run(async move { across::issue_source(&client, &issue).await });
+        cx.background_spawn(async move {
+            asked
+                .await
+                .unwrap_or(Err(ClientError::Disconnected))
+                .map_err(AcrossError::Client)
+                .and_then(|source| source.ok_or(AcrossError::NotSignedIn))
+                .map_err(|error| why(&error, &machine))
+        })
+    }
+
     /// Why the repository couldn't be cloned to `env`, for a New Workspace
-    /// dialog to say in place.
+    /// dialog to say in place. A clone git or a forge CLI gave up on says to
+    /// check `env` can reach the repository; its own output is in no log the
+    /// user sees.
     pub(crate) fn clone_failed(&self, env: EnvironmentId, error: &AcrossError) -> String {
         let machine = self.machine_name(env);
+        if unreachable_repository(error) {
+            return words::clone_unreachable(&machine);
+        }
         ensemblr_lang::join_sentences(&[words::CLONE_FAILED.get(), &why(error, &machine)])
     }
 
@@ -204,5 +261,28 @@ impl AppState {
             }
             Ok(id)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{ClientError, Failure, GitCommand};
+
+    use super::AcrossError;
+    use crate::state::app::AppState;
+
+    #[test]
+    fn a_clone_git_gave_up_on_says_what_to_check_on_the_machine() {
+        let app = AppState::two_environments();
+        let env = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+        let error = AcrossError::Client(ClientError::Daemon(Failure::GitFailed {
+            command: GitCommand::Fetch,
+            status: Some(128),
+        }));
+
+        assert_eq!(
+            app.clone_failed(env, &error),
+            crate::strings::picker::clone_unreachable("Studio")
+        );
     }
 }

@@ -57,7 +57,7 @@ pub(crate) fn open(
 ) -> Entity<BasePicker> {
     open_search(
         ensemblr_ui::dialog::Size::Medium,
-        |view: &BasePicker| view.search.clone(),
+        |view: &BasePicker| (view.search.clone(), crate::ui::create_from::Own::default()),
         window,
         cx,
         |window, cx| BasePicker::new(app.clone(), workspace, window, cx),

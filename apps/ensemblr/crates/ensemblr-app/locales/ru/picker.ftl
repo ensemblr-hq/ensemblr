@@ -20,6 +20,7 @@ picker-state-duplicate = Дубликат
 picker-mark-tip = Работает на { $name }
 # The composer's Environment button's tip.
 picker-environment-tip = Где работает это рабочее пространство
+picker-environment-tip-named = Где работает это рабочее пространство: { $machine }
 # The tip while attachments hold the button.
 picker-environment-held = Удалите вложения, чтобы сменить окружение
 # What the menu says about the choice's effect, under its first entry.
@@ -44,5 +45,6 @@ picker-no-remote = У этого проекта нет удалённого ре
 picker-cancel-finishing = Отменённый перенос ещё завершается. Попробуйте снова, когда он закончится.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Не удалось клонировать проект.
+picker-clone-unreachable = Не удалось клонировать на { $machine }. Проверьте, что с этого компьютера доступен репозиторий, и создайте снова.
 # The line before a failure's own words.
 picker-failed = Не удалось перенести рабочее пространство в { $machine }.

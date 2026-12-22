@@ -47,9 +47,8 @@ create_from-issues-failed = No se pudieron cargar las incidencias de { $machine 
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Abrir Incidencias
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Ordenador que crea el Workspace
 # The destination Project button's tooltip.
-create_from-workspace-destination = Destino del espacio de trabajo
+create_from-repository-tip = Repositorio
 # The button that cuts a new branch.
 create_from-create = Crear
 # The button that takes a branch over, its pull request with it.

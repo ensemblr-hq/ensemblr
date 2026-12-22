@@ -76,7 +76,6 @@ integrations-trackers-choose-repository = どのリポジトリ用ですか？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 課題から新規ワークスペース
 # Its repository picker's label.
-integrations-trackers-picker-repository = リポジトリ
 # Its button.
 integrations-trackers-picker-create = ワークスペースを作成
 # Its cancel button.

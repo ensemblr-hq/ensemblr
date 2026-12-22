@@ -115,6 +115,11 @@ impl Spot {
         spot
     }
 
+    /// The spot [`Self::new`] made last.
+    pub(super) fn newest() -> Self {
+        Self(NEXT.get().saturating_sub(1))
+    }
+
     /// Runs `build` with this spot as the one a footer marks.
     pub(super) fn building<T>(self, build: impl FnOnce() -> T) -> T {
         let outer = BUILDING.replace(Some(self));

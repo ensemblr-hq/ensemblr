@@ -180,6 +180,19 @@ pub(crate) fn wait_until(
     }
 }
 
+/// Waits until `window` has no dialog open, answers included.
+#[cfg(test)]
+pub(crate) fn wait_closed(window: &mut gpui::VisualTestContext) {
+    use gpui::AppContext as _;
+    use gpui_component::WindowExt as _;
+
+    let handle = window.update(|window, _| window.window_handle());
+    wait_until(window, |cx| {
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("the window stays")
+    });
+}
+
 /// The outcome of a request that did what it asked.
 pub(crate) fn done() -> Value {
     json!({"ok": {"type": "done"}})

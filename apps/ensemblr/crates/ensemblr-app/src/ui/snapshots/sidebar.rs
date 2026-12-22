@@ -3,8 +3,11 @@
 //! a Project header's menu and its Create from… on pull requests, on
 //! branches and on a Backlog long enough to scroll, its search focused.
 
+use ensemblr_client::across::AcrossError;
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_client::{BranchInfo, ForgeInfo, PullRequestInfo, WorkspacesEvent};
+use ensemblr_client::{
+    BranchInfo, ClientError, Failure, ForgeInfo, GitCommand, PullRequestInfo, WorkspacesEvent,
+};
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -71,12 +74,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("new-workspace-issues-machines", machines_picker),
         scene("new-workspace-issues-cloning", picker_cloning),
         scene("create-from-cloning", |chrome, window, cx| {
-            bare_machine(None, chrome, window, cx)
+            bare_machine(false, chrome, window, cx)
         }),
         scene("create-from-clone-failed", |chrome, window, cx| {
-            let why = "fatal: Could not read from remote repository.";
-            bare_machine(Some(why), chrome, window, cx)
+            bare_machine(true, chrome, window, cx)
         }),
+        scene("new-workspace-issues-clone-failed", picker_clone_failed),
         scene("create-from-creating", |chrome, window, cx| {
             made(None, chrome, window, cx)
         }),
@@ -245,15 +248,20 @@ fn machine_menu(n: u128, chrome: Chrome, window: &mut Window, cx: &mut App) -> A
     main.into()
 }
 
+/// Why the clone to the Machine with no clone failed, as the app says when
+/// git can't reach the repository.
+fn clone_failure(app: &Entity<AppState>, cx: &App) -> String {
+    let error = AcrossError::Client(ClientError::Daemon(Failure::GitFailed {
+        command: GitCommand::Fetch,
+        status: Some(128),
+    }));
+    app.read(cx).clone_failed(environment(3), &error)
+}
+
 /// Create from… on the first Project's branches for the Machine with no
 /// clone: the chosen row waiting for it, or, with `failed`, why the clone
 /// failed.
-fn bare_machine(
-    failed: Option<&'static str>,
-    chrome: Chrome,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyView {
+fn bare_machine(failed: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| fleet());
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
@@ -262,9 +270,7 @@ fn bare_machine(
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.receive(Tab::Branches, sources(&held, None), 1, window, cx);
-            let why = failed.map(|why| {
-                ensemblr_lang::join_sentences(&[crate::strings::picker::CLONE_FAILED.get(), why])
-            });
+            let why = failed.then(|| clone_failure(&app, cx));
             dialog.show_clone(environment(3), why.as_deref(), cx);
         });
     });
@@ -280,6 +286,20 @@ fn picker_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     window.defer(cx, move |window, cx| {
         crate::ui::integrations::trackers::choose_cloning(&app, environment(3), window, cx);
+    });
+    main.into()
+}
+
+/// The Issues view's picker after the clone to the Machine that has none
+/// failed.
+fn picker_clone_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let issues = crate::ui::create_from::testing::mixed_backlog(project_id(1), (1, 2));
+    let app = cx.new(|_| fleet().with_backlog_in(environment(1), issues));
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let why = clone_failure(&app, cx);
+        crate::ui::integrations::trackers::choose_failed(&app, environment(3), why, window, cx);
     });
     main.into()
 }

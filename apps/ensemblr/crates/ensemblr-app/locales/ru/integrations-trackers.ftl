@@ -109,7 +109,6 @@ integrations-trackers-choose-repository = Для какого репозитор
 # The Issues dialog's title.
 integrations-trackers-picker-title = Новое рабочее пространство из задачи
 # Its repository picker's label.
-integrations-trackers-picker-repository = Репозиторий
 # Its button.
 integrations-trackers-picker-create = Создать рабочее пространство
 # Its cancel button.

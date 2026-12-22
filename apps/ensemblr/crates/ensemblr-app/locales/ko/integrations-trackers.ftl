@@ -76,7 +76,6 @@ integrations-trackers-choose-repository = 어느 저장소의 이슈인가요?
 # The Issues dialog's title.
 integrations-trackers-picker-title = 이슈에서 새 워크스페이스 만들기
 # Its repository picker's label.
-integrations-trackers-picker-repository = 저장소
 # Its button.
 integrations-trackers-picker-create = 워크스페이스 만들기
 # Its cancel button.

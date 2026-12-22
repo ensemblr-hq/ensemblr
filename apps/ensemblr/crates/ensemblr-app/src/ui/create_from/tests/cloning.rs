@@ -34,10 +34,14 @@ fn branch(name: &str, remote: bool) -> BranchInfo {
 
 /// Puts the dialog on the Branches tab with a branch the remote has, which
 /// this Mac's Workspace holds, and a local one, the first selected.
-fn on_branches(dialog: &Entity<CreateFrom>, cx: &mut VisualTestContext) {
+pub(super) fn on_branches(dialog: &Entity<CreateFrom>, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
-            let branches = vec![branch("you/mine", true), branch("wip", false)];
+            let remote = BranchInfo {
+                local: false,
+                ..branch("theirs", true)
+            };
+            let branches = vec![branch("you/mine", true), branch("wip", false), remote];
             dialog.receive(Tab::Branches, (branches, Vec::new()), 0, window, cx);
         });
     });
@@ -56,7 +60,7 @@ fn titles(dialog: &Entity<CreateFrom>, cx: &VisualTestContext) -> Vec<String> {
 }
 
 /// Picks the Machine numbered `machine` and presses Enter.
-fn create_on(dialog: &Entity<CreateFrom>, machine: u128, cx: &mut VisualTestContext) {
+pub(super) fn create_on(dialog: &Entity<CreateFrom>, machine: u128, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.choose_machine(env(machine), cx);
@@ -67,18 +71,13 @@ fn create_on(dialog: &Entity<CreateFrom>, machine: u128, cx: &mut VisualTestCont
     });
 }
 
-/// Whether the dialog is still open.
-fn open(cx: &mut VisualTestContext) -> bool {
-    cx.update(WindowExt::has_active_dialog)
-}
-
 #[gpui::test]
 fn a_machine_without_a_clone_lists_only_remote_branches_and_holds_none(cx: &mut TestAppContext) {
     let fake = big_tasty(Clones::default());
     let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
-    assert_eq!(titles(&dialog, window), ["you/mine", "wip"]);
+    assert_eq!(titles(&dialog, window), ["you/mine", "wip", "theirs"]);
     let held = |dialog: &Entity<CreateFrom>, window: &VisualTestContext| {
         dialog.read_with(window, |dialog, _| {
             matches!(
@@ -93,9 +92,13 @@ fn a_machine_without_a_clone_lists_only_remote_branches_and_holds_none(cx: &mut 
         dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx));
     });
 
-    assert_eq!(titles(&dialog, window), ["you/mine"]);
+    assert_eq!(titles(&dialog, window), ["you/mine", "theirs"]);
     dialog.read_with(window, |dialog, _| {
         assert_eq!(dialog.project, here(), "the lists stay on the clone shown");
+        assert!(
+            dialog.rows.iter().all(|row| row.tag.is_none()),
+            "every row is remote there, so none says so"
+        );
     });
     assert!(!held(&dialog, window));
 }
@@ -133,8 +136,7 @@ fn creating_clones_on_a_machine_without_the_project_then_creates_there(cx: &mut 
     let asked = fake.requests("create_workspace");
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["project"], json!(project_id(301)));
-    wait_until(window, |_| true);
-    assert!(!open(window), "the dialog closes on the new Workspace");
+    crate::state::fake_daemon::wait_closed(window);
 }
 
 #[gpui::test]
@@ -193,6 +195,34 @@ fn a_failed_clone_says_so_on_the_row_and_try_again_works(cx: &mut TestAppContext
         !fake.requests("create_workspace").is_empty()
     });
     assert_eq!(fake.requests("clone_project").len(), 2);
+}
+
+#[gpui::test]
+fn a_named_default_branch_listed_on_another_machine_is_cut_by_name(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones::default());
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, _, dialog) = dialog_over(cx, state, here());
+    let release = BranchInfo {
+        default: true,
+        ..branch("release", true)
+    };
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Branches, (vec![release], Vec::new()), 0, window, cx);
+        });
+    });
+    window.run_until_parked();
+
+    create_on(&dialog, 3, window);
+
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        !fake.requests("create_workspace").is_empty()
+    });
+    assert_eq!(
+        fake.requests("create_workspace")[0]["source"],
+        json!({"kind": "branch", "name": "release", "duplicate": true})
+    );
 }
 
 #[gpui::test]

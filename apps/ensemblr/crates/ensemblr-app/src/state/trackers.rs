@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::across;
 use ensemblr_client::integrations::{IssueSeed, TrackersEvent};
-use ensemblr_client::{Client, ClientError, NewWorkspace, WorkspacesEvent};
+use ensemblr_client::{Client, ClientError, NewWorkspace, SourceRequest, WorkspacesEvent};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Entity, Task};
@@ -22,6 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::model::Connection;
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
+use crate::model::environment::ProjectAt;
 use crate::model::environment_picker::environment_name;
 use crate::model::trackers::{Backlog, Standing, seed_message};
 use crate::runtime::Io;
@@ -545,7 +546,8 @@ pub(crate) fn create(
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) {
-    let made = create_issue(app, issue, (project, None), window, cx);
+    let at = app.read(cx).project_key(project);
+    let made = create_issue(app, issue, (at, None, None), window, cx);
     cx.spawn(async move |cx| {
         if let Err(why) = made.await {
             cx.update(|cx| {
@@ -591,8 +593,9 @@ impl From<ClientError> for NotMade {
 /// from… on its chosen row. A seed that can't be read is said in a toast
 /// of `window`; the Workspace stays.
 ///
-/// The Project's own Environment makes the Workspace, through the account it
-/// holds for the issue ([`across::issue_source`]).
+/// The clone's own Environment, which `at` names, makes the Workspace,
+/// through the account it holds for the issue ([`across::issue_source`]),
+/// which `resolved` already carries when the caller asked.
 ///
 /// # Errors
 /// Returns connection, scoped-link resolution or Workspace creation
@@ -600,14 +603,14 @@ impl From<ClientError> for NotMade {
 pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
-    (project, picked): (ProjectId, Option<WorkspaceId>),
+    (at, picked, resolved): (ProjectAt, Option<WorkspaceId>, Option<SourceRequest>),
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) -> Task<Result<WorkspaceId, NotMade>> {
-    let (client, io, env) = {
+    let (project, env) = (at.id, at.env);
+    let (client, io) = {
         let state = app.read(cx);
-        let env = state.project_key(project).env;
-        (state.client_for(env).cloned(), state.io().cloned(), env)
+        (state.client_for(env).cloned(), state.io().cloned())
     };
     let (Some(client), Some(io)) = (client, io) else {
         return Task::ready(Err(ClientError::Disconnected.into()));
@@ -622,8 +625,12 @@ pub(crate) fn create_issue(
         cx.notify();
     });
     let asked = io.run(async move {
-        let Some(source) = across::issue_source(&client, &issue).await? else {
-            return Ok(None);
+        let source = match resolved {
+            Some(source) => source,
+            None => match across::issue_source(&client, &issue).await? {
+                Some(source) => source,
+                None => return Ok(None),
+            },
         };
         let new = NewWorkspace {
             id: picked,
@@ -833,8 +840,10 @@ mod tests {
             })
             .detach();
         });
-        let made =
-            cx.update(|cx| super::create_issue(&app, &mine, (project_id(101), None), None, cx));
+        let made = cx.update(|cx| {
+            let at = ProjectAt::new(env(2), project_id(101));
+            super::create_issue(&app, &mine, (at, None, None), None, cx)
+        });
         let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
         let kept = std::rc::Rc::clone(&answer);
         cx.spawn(async move |_| {

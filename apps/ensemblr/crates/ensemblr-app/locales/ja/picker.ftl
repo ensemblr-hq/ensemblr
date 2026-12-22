@@ -20,6 +20,7 @@ picker-state-duplicate = 重複
 picker-mark-tip = { $name } で実行
 # The composer's Environment button's tip.
 picker-environment-tip = このワークスペースの実行場所
+picker-environment-tip-named = このワークスペースの実行場所: { $machine }
 # The tip while attachments hold the button.
 picker-environment-held = 環境を切り替えるには添付ファイルを削除してください
 # What the menu says about the choice's effect, under its first entry.
@@ -44,5 +45,6 @@ picker-no-remote = このプロジェクトにはリモートがないため、�
 picker-cancel-finishing = キャンセルした移動がまだ終わっていません。終わってからもう一度お試しください。
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = プロジェクトをクローンできませんでした。
+picker-clone-unreachable = { $machine } にクローンできませんでした。そのコンピュータからリポジトリにアクセスできることを確認して、もう一度作成してください。
 # The line before a failure's own words.
 picker-failed = ワークスペースを { $machine } に移動できませんでした。

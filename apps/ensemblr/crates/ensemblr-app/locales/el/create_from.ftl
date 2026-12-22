@@ -48,9 +48,8 @@ create_from-issues-failed = Δεν ήταν δυνατή η φόρτωση ζη�
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Άνοιγμα Ζητημάτων
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Υπολογιστής που δημιουργεί το Workspace
 # The destination Project button's tooltip.
-create_from-workspace-destination = Προορισμός χώρου εργασίας
+create_from-repository-tip = Αποθετήριο
 # The button that cuts a new branch.
 create_from-create = Δημιουργία
 # The button that takes a branch over, its pull request with it.

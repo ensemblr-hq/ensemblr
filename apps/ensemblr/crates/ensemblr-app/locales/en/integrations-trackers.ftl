@@ -100,7 +100,6 @@ integrations-trackers-choose-repository = Which repository is this for?
 # The Issues dialog's title.
 integrations-trackers-picker-title = New Workspace from issue
 # Its repository picker's label.
-integrations-trackers-picker-repository = Repository
 # Its button.
 integrations-trackers-picker-create = Create Workspace
 # Its cancel button.

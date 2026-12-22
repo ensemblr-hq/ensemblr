@@ -249,8 +249,6 @@ pub(crate) const CHOOSE_REPOSITORY: Msg = msg("integrations-trackers-choose-repo
 
 /// The Issues dialog's title.
 pub(crate) const PICKER_TITLE: Msg = msg("integrations-trackers-picker-title");
-/// Its repository picker's label.
-pub(crate) const PICKER_REPOSITORY: Msg = msg("integrations-trackers-picker-repository");
 /// Its button.
 pub(crate) const PICKER_CREATE: Msg = msg("integrations-trackers-picker-create");
 /// Its cancel button.

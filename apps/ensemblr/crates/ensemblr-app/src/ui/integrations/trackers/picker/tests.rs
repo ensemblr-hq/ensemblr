@@ -480,7 +480,7 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(window.update(WindowExt::has_active_dialog));
     assert!(window.debug_bounds("issue-cloning").is_some());
-    picker.read_with(window, |picker, _| assert!(picker.making));
+    picker.read_with(window, |picker, _| assert!(picker.making.is_some()));
 
     release.send(()).expect("the clone waits");
     wait_until(window, |cx| {
@@ -500,6 +500,141 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
         *remembered.borrow(),
         [ProjectAt::new(big_tasty_env(), project_id(301))]
     );
-    wait_until(window, |_| true);
-    assert!(!window.update(WindowExt::has_active_dialog));
+    crate::state::fake_daemon::wait_closed(window);
+}
+
+/// The picker over two issues of this Machine, asked to make one on
+/// `BigTasty` through `fake`, whose clone answers as it says.
+fn creating_on_big_tasty<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    &'a mut VisualTestContext,
+    Entity<IssuePicker>,
+    tokio::runtime::Runtime,
+) {
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::cloning::{big_tasty_env, with_big_tasty};
+    use crate::ui::create_from::testing::linear_issue;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let issues = [40, 41]
+        .map(|number| linear_issue(number, ("org-acme", "Acme"), None, (project_id(1), 7)))
+        .to_vec();
+    let state = AppState::two_environments().with_backlog_in(own, issues);
+    let (state, runtime) = with_big_tasty(state, fake, cx);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = gpui::AppContext::new(cx, |_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let picker = window.update(|window, cx| {
+        let app = gpui::AppContext::new(cx, |_| state);
+        let picker = super::show(&app, None, window, cx);
+        picker.update(cx, |picker, cx| {
+            picker.choose_machine(big_tasty_env(), cx);
+        });
+        picker
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        picker.update(cx, |picker, cx| picker.create(window, cx));
+    });
+    (window, picker, runtime)
+}
+
+/// Draws the window's next frame.
+fn draw(window: &mut VisualTestContext) {
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// Cancel during the clone never creates, while the dialog is still fading.
+#[gpui::test]
+fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppContext) {
+    use crate::state::fake_daemon::cloning::{big_tasty, held_clone};
+    use crate::state::fake_daemon::wait_until;
+
+    let (release, clones) = held_clone();
+    let fake = big_tasty(clones);
+    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+    window.update(|_, cx| cx.set_reduce_motion(false));
+    draw(window);
+    let cancel = window.debug_bounds("issue-cancel").expect("Cancel");
+
+    window.simulate_click(cancel.center(), gpui::Modifiers::none());
+    drop(picker);
+    release.send(()).expect("the clone waits");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    draw(window);
+
+    assert_eq!(
+        fake.requests("create_workspace"),
+        Vec::<serde_json::Value>::new()
+    );
+}
+
+/// While the Workspace is being made, the search and the selection hold.
+#[gpui::test]
+fn the_issue_picker_holds_still_while_it_creates(cx: &mut TestAppContext) {
+    use crate::state::fake_daemon::cloning::{big_tasty, held_clone};
+
+    let (release, clones) = held_clone();
+    let fake = big_tasty(clones);
+    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    let shown = |window: &VisualTestContext| {
+        picker.read_with(window, |picker, cx| {
+            let rows: Vec<String> = picker.rows(cx).into_iter().map(|i| i.identifier).collect();
+            (rows, format!("{:?}", picker.selected))
+        })
+    };
+    let before = shown(window);
+
+    window.simulate_input("AC-41");
+    window.run_until_parked();
+
+    assert_eq!(shown(window), before);
+    drop(release);
+}
+
+/// A failure shows only beside the issue it belongs to.
+#[gpui::test]
+fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
+    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::wait_until;
+
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..Clones::default()
+    });
+    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        picker.read_with(cx, |picker, _| picker.making.is_none())
+    });
+    draw(window);
+    assert!(window.debug_bounds("issue-failed").is_some());
+    let mine = picker.read_with(window, |picker, _| picker.selected.clone());
+
+    window.simulate_input("AC-40");
+    draw(window);
+    assert!(
+        window.debug_bounds("issue-failed").is_none(),
+        "another issue"
+    );
+
+    window.update(|_, cx| {
+        picker.update(cx, |picker, cx| {
+            picker.text.clear();
+            picker.selected = mine;
+            cx.notify();
+        });
+    });
+    draw(window);
+    assert!(window.debug_bounds("issue-failed").is_some());
 }

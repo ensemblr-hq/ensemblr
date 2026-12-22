@@ -26,8 +26,8 @@ impl CreateFrom {
     /// Returns rows for the current tab and filters from the sources in `cx`.
     ///
     /// A Workspace made in another clone than the one listed can only start
-    /// from a branch the remote has, and only that clone's Workspaces hold
-    /// one.
+    /// from a branch the remote has, which then needs no Remote tag, and only
+    /// that clone's Workspaces hold one.
     pub(super) fn lines(&self, cx: &App) -> Vec<Line> {
         let app = self.app.read(cx);
         let (store, project) = (app.store(), self.project);
@@ -66,8 +66,12 @@ impl CreateFrom {
                             glyph: Icon::default().path("icons/git-branch.svg"),
                             lead: None,
                             title: branch.name.clone().into(),
-                            tag: (!branch.local).then(|| words::REMOTE.into()),
-                            act: Act::Source(create_from::branch_pick(store, holder, branch)),
+                            tag: (!branch.local && !elsewhere).then(|| words::REMOTE.into()),
+                            act: Act::Source(create_from::branch_pick(
+                                store,
+                                (holder, elsewhere),
+                                branch,
+                            )),
                         })
                         .collect()
                 })
@@ -300,7 +304,7 @@ fn row(
             let _gone = pick.update(cx, |this, cx| {
                 if event.click_count() >= 2 && this.selected_key() == Some(&key) {
                     this.act(&key, false, window, cx);
-                } else if this.rows.iter().any(|row| row.key == key) {
+                } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
                     this.selected = Selection::Key(key.clone());
                     cx.notify();
                 }

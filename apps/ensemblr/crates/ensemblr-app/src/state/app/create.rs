@@ -10,7 +10,7 @@ use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Task};
 
 use super::{AppState, changed};
-use crate::model::environment::At;
+use crate::model::environment::{At, ProjectAt};
 use crate::strings::failures;
 
 /// The least time between two new Workspaces of one Project.
@@ -43,7 +43,7 @@ impl AppState {
         if self.client_for(self.project_key(project).env).is_none() || self.io.is_none() {
             return Task::ready(false);
         }
-        let made = self.create(project, (None, source), true, window, cx);
+        let made = self.create(self.project_key(project), (None, source), true, window, cx);
         cx.spawn(async move |_, cx| match made.await {
             Ok(made) => made.is_some(),
             Err(error) => {
@@ -66,39 +66,49 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, String>> {
         let source = (None, SourceRequest::DefaultBranch);
-        let made = self.create(project, source, false, window, cx);
+        let made = self.create(self.project_key(project), source, false, window, cx);
         cx.background_spawn(async move { made.await.map_err(|error| failures::of(&error)) })
     }
 
-    /// Creates a Workspace in `project` from `source` under the id `id`
-    /// the caller picked, and selects it once made, as
+    /// Creates a Workspace in the clone `at`, on the Environment it names,
+    /// from `source` under the id `id` the caller picked, and selects it once
+    /// made, as
     /// [`Self::create_from`]; why it failed goes back to the caller, which
     /// says it in place (Create from…'s chosen row).
     pub(crate) fn create_picked(
         &mut self,
-        project: ProjectId,
+        at: ProjectAt,
         (id, source): (WorkspaceId, SourceRequest),
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, ClientError>> {
-        if self.client_for(self.project_key(project).env).is_none() || self.io.is_none() {
+        if self.client_for(at.env).is_none() || self.io.is_none() {
             return Task::ready(Err(ClientError::Disconnected));
         }
-        self.create(project, (Some(id), source), true, window, cx)
+        self.create(at, (Some(id), source), true, window, cx)
     }
 
-    /// Makes the Workspace, one at a time per Project, under the id the
-    /// caller picked or one the daemon does, and selects it when `open`.
+    /// Makes the Workspace in the clone `at`, one at a time per clone, under
+    /// the id the caller picked or one the daemon does, and selects it when
+    /// `open`.
+    ///
+    /// # Remarks
+    ///
+    /// The answer can land before the feed brings the Workspace, which would
+    /// unfold its Project, so the Project is unfolded here too. After an
+    /// answer the Project takes another create only once the spacing is over,
+    /// or at once after a refusal, which made nothing, so Try again goes
+    /// through.
     fn create(
         &mut self,
-        project: ProjectId,
+        at: ProjectAt,
         (id, source): (Option<WorkspaceId>, SourceRequest),
         open: bool,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, ClientError>> {
-        let project_key = self.project_key(project);
-        if !self.creating.insert(project_key) {
+        let project = at.id;
+        if !self.creating.insert(at) {
             return Task::ready(Ok(None));
         }
         cx.notify();
@@ -113,7 +123,7 @@ impl AppState {
         };
         let remembered = new.clone();
         let created = self.answer_in(
-            project_key.env,
+            at.env,
             move |client| async move { client.create_workspace(new).await.map(changed) },
             window,
             cx,
@@ -122,27 +132,22 @@ impl AppState {
             let made = created.await;
             if let Ok(Some(id)) = made {
                 let _gone = this.update(cx, |app, cx| {
-                    app.remember_made(id, (project_key.env, remembered), None, cx);
+                    app.remember_made(id, (at.env, remembered), None, cx);
                 });
             }
             if open && let Ok(Some(id)) = made {
-                // The answer can land before the feed brings the Workspace,
-                // which unfolds its Project (`arrival`): unfold it here too.
                 let _gone = this.update(cx, |app, cx| {
                     cx.emit(super::Ask::Reveal(project));
                     app.select(id, cx);
                 });
             }
-            // The answer goes back now; the Project takes another after the
-            // spacing, or at once after a refusal, which made nothing, so
-            // Try again goes through.
             let refused = made.is_err();
             cx.spawn(async move |cx| {
                 if !refused {
                     spacing.await;
                 }
                 let _gone = this.update(cx, |app, cx| {
-                    app.creating.remove(&project_key);
+                    app.creating.remove(&at);
                     cx.notify();
                 });
             })

@@ -104,7 +104,6 @@ integrations-trackers-choose-repository = 要使用哪个仓库？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 从事项新建工作区
 # Its repository picker's label.
-integrations-trackers-picker-repository = 仓库
 # Its button.
 integrations-trackers-picker-create = 创建工作区
 # Its cancel button.

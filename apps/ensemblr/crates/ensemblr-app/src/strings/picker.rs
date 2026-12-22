@@ -88,6 +88,20 @@ pub(crate) fn unavailable(why: &Unavailable) -> String {
 /// A choice that clones the Project first.
 pub(crate) const CLONES_FIRST: Msg = msg("picker-clones-first");
 
+/// The tip on a New Workspace dialog's Machine picker, naming `machine` in
+/// full.
+pub(crate) fn runs_on(machine: &str) -> String {
+    tr_with(
+        "picker-environment-tip-named",
+        &[("machine", machine.into())],
+    )
+}
+
+/// A clone that couldn't reach the repository from `machine`.
+pub(crate) fn clone_unreachable(machine: &str) -> String {
+    tr_with("picker-clone-unreachable", &[("machine", machine.into())])
+}
+
 /// The composer's line while it clones.
 pub(crate) fn cloning(machine: &str) -> String {
     tr_with("picker-cloning", &[("machine", machine.into())])

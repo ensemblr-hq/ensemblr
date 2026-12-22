@@ -47,9 +47,8 @@ create_from-issues-failed = Не удалось загрузить задачи 
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Открыть задачи
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Компьютер, на котором создаётся Workspace
 # The destination Project button's tooltip.
-create_from-workspace-destination = Куда создать рабочую область
+create_from-repository-tip = Репозиторий
 # The button that cuts a new branch.
 create_from-create = Создать
 # The button that takes a branch over, its pull request with it.

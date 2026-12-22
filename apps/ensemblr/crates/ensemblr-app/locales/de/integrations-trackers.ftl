@@ -105,7 +105,6 @@ integrations-trackers-choose-repository = Für welches Repository?
 integrations-trackers-picker-title = Neuer Workspace aus Issue
 # Its repository picker's label.
 # Same as English.
-integrations-trackers-picker-repository = Repository
 # Its button.
 integrations-trackers-picker-create = Workspace erstellen
 # Its cancel button.

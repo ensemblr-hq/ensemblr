@@ -166,7 +166,6 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         .iter()
         .map(|item| super::popup_label(item).to_string())
         .collect();
-    // Open issues before open pull requests.
     assert_eq!(
         labels,
         [

@@ -106,7 +106,6 @@ integrations-trackers-choose-repository = Pour quel dépôt ?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Nouvel espace de travail depuis un ticket
 # Its repository picker's label.
-integrations-trackers-picker-repository = Dépôt
 # Its button.
 integrations-trackers-picker-create = Créer l'espace de travail
 # Its cancel button.

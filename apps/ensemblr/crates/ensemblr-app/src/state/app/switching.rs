@@ -42,16 +42,17 @@ struct Remake {
 }
 
 impl Remake {
-    /// Clones the Project if it isn't there, then makes the Workspace on the
-    /// target and removes the first: the new Workspace, `None` when it was
-    /// cancelled before that began, or why not.
+    /// Finds the target's account for the issue, clones the Project if it
+    /// isn't there, then makes the Workspace on the target and removes the
+    /// first: the new Workspace, `None` when it was cancelled before that
+    /// began, or why not.
     async fn run(mut self) -> Result<Option<WorkspaceSummary>, AcrossError> {
-        let (project, _) = self.place.project().await?;
         if let Some(issue) = &self.issue {
             self.new.source = across::issue_source(&self.to, issue)
                 .await?
                 .ok_or(AcrossError::NotSignedIn)?;
         }
+        let (project, _) = self.place.project().await?;
         if self.cancelled.load(Ordering::Acquire) {
             return Ok(None);
         }
@@ -156,7 +157,8 @@ impl AppState {
     /// Moves `workspace` to Environment `to`: the Workspace is made there
     /// from the same request, the Project cloned first when it isn't there,
     /// and the empty one removed. The draft stays with the new Workspace.
-    /// A failure leaves the first as it was and says why in the composer.
+    /// A failure leaves the first as it was and says why in the composer, as
+    /// does asking again while a cancelled switch's work still holds it.
     pub(crate) fn switch_environment(
         &mut self,
         workspace: WorkspaceId,
@@ -173,7 +175,6 @@ impl AppState {
         {
             return;
         }
-        // A cancelled switch whose work hasn't ended yet still holds it.
         if self.switch_tasks.contains_key(&workspace) {
             let machine = environment_name(&self.environments, to);
             self.fail(workspace, &machine, words::CANCEL_FINISHING.get(), cx);
@@ -255,7 +256,8 @@ impl AppState {
     }
 
     /// The work ended: the Workspace is on `to`, or it stays and the composer
-    /// says why. A cancelled switch that made nothing ends quietly.
+    /// says why. A cancelled switch that made nothing ends quietly. The
+    /// draft, its text and its model, move to the new Workspace's tabs.
     pub(crate) fn switched(
         &mut self,
         workspace: WorkspaceId,
@@ -293,8 +295,6 @@ impl AppState {
         }
         self.successors.insert(workspace, new);
         self.switching.remove(&workspace);
-        // The draft, its text and its model, stay: they move to the new
-        // Workspace's tabs.
         if let Some(tabs) = self.chat.workspaces.remove(&workspace) {
             self.chat.workspaces.insert(new, tabs);
         }
@@ -645,6 +645,55 @@ mod tests {
         assert_eq!(
             asked["source"]["account"],
             "00000000-0000-0000-0000-000000000009"
+        );
+    }
+
+    /// A target that isn't signed in to the issue's account is found before
+    /// anything is cloned to it.
+    #[gpui::test]
+    fn a_switch_to_a_machine_not_signed_in_clones_nothing(cx: &mut gpui::TestAppContext) {
+        use crate::state::fake_daemon::cloning::{Clones, big_tasty, with_big_tasty};
+        use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+        use crate::ui::create_from::testing::linear_issue;
+        use ensemblr_client::{Client, NewWorkspace};
+        use ensemblr_core::integrations::LinearAccountId;
+
+        let fake = big_tasty(Clones::default());
+        let own = FakeDaemon::start(|_| done());
+        let (state, runtime) = with_big_tasty(AppState::two_environments(), &fake, cx);
+        let client = runtime
+            .block_on(Client::connect(own.socket(), "switch tests"))
+            .expect("the fake answers");
+        let state = state.with_environment_client(env(1), client);
+        let app = gpui::AppContext::new(cx, |_| state);
+        let issue = linear_issue(40, ("org-other", "Other"), None, (project_id(1), 5));
+        app.update(cx, |app, cx| {
+            let new = NewWorkspace {
+                id: None,
+                project: project_id(1),
+                source: SourceRequest::LinearIssue {
+                    account: LinearAccountId::from_uuid(uuid::Uuid::from_u128(5)),
+                    issue: ensemblr_core::integrations::LinearIssueId::new("other-issue-40"),
+                },
+                base: None,
+                name: None,
+                prompt: None,
+            };
+            app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
+            app.switch_environment(workspace_id(1), env(3), None, cx);
+        });
+
+        wait_until(cx, |cx| {
+            cx.run_until_parked();
+            app.read_with(cx, |app, _| {
+                app.switching
+                    .get(&workspace_id(1))
+                    .is_some_and(|switching| switching.error.is_some())
+            })
+        });
+        assert_eq!(
+            fake.requests("clone_project"),
+            Vec::<serde_json::Value>::new()
         );
     }
 }

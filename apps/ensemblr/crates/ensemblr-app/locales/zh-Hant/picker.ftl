@@ -20,6 +20,7 @@ picker-state-duplicate = 重複
 picker-mark-tip = 在 { $name } 上執行
 # The composer's Environment button's tip.
 picker-environment-tip = 此工作區的執行位置
+picker-environment-tip-named = 此工作區的執行位置：{ $machine }
 # The tip while attachments hold the button.
 picker-environment-held = 移除附件後才能切換環境
 # What the menu says about the choice's effect, under its first entry.
@@ -44,5 +45,6 @@ picker-no-remote = 此專案沒有遠端儲存庫，無法複製到其他環境�
 picker-cancel-finishing = 正在完成取消移動的作業。請等候作業完成後再試。
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = 無法複製專案。
+picker-clone-unreachable = 無法複製到 { $machine }。請確認該電腦可以存取儲存庫，然後重新建立。
 # The line before a failure's own words.
 picker-failed = 無法將工作區移動到 { $machine }。
