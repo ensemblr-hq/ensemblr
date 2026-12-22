@@ -40,11 +40,13 @@ create_from-not-on-forge = 此项目没有 GitHub 或 GitLab 远程仓库，因�
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = 所有项目
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = 无法连接到“{ $machine }”，因此无法加载其议题。
+create_from-issues-offline = 无法连接到“{ $machine }”，因此无法加载其议题。重新连接后会自动加载。
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = 无法从“{ $machine }”加载议题。
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 打开事项
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = 创建 Workspace 的电脑
 # The destination Project button's tooltip.
 create_from-workspace-destination = 工作区创建位置
 # The button that cuts a new branch.

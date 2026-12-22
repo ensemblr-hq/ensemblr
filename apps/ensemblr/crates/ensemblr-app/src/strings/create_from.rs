@@ -67,6 +67,8 @@ pub(crate) fn issues_failed(machine: &str) -> String {
 /// The button from an empty Issues list to the Issues view.
 pub(crate) const OPEN_ISSUES: Msg = msg("create_from-open-issues");
 
+/// The destination Machine picker's tooltip; the picker shows the Machine's name.
+pub(crate) const MACHINE_TIP: Msg = msg("create_from-machine-tip");
 /// The destination Project button's tooltip.
 pub(crate) const WORKSPACE_DESTINATION: Msg = msg("create_from-workspace-destination");
 

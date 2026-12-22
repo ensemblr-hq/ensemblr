@@ -41,11 +41,13 @@ create_from-not-on-forge = Ce projet n'a pas de dépôt distant GitHub ou GitLab
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Tous les projets
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = Impossible de joindre { $machine } : ses tickets ne peuvent pas être chargés.
+create_from-issues-offline = Impossible de joindre { $machine } : ses tickets ne peuvent pas être chargés. Ils se chargeront à la reconnexion.
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = Impossible de charger les tickets de { $machine }.
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Ouvrir les tickets
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = Ordinateur qui crée le Workspace
 # The destination Project button's tooltip.
 create_from-workspace-destination = Destination de l’espace de travail
 # The button that cuts a new branch.

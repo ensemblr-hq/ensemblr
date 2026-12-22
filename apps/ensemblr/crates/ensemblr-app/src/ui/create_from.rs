@@ -10,7 +10,7 @@ use std::rc::Rc;
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -60,7 +60,7 @@ const LIST: &str = "create-from-list";
 const SEARCH: &str = "create-from-search";
 
 /// The avatar in the Project's picker.
-const AVATAR: f32 = 18.;
+pub(crate) const AVATAR: f32 = 18.;
 
 /// What a row does when picked.
 #[derive(Debug, Clone)]
@@ -108,6 +108,9 @@ struct Line {
 pub(crate) struct CreateFrom {
     app: Entity<AppState>,
     project: ProjectId,
+    /// The Environment of the clone the dialog opened on, preferred when
+    /// another repository is chosen.
+    opened_on: EnvironmentId,
     tab: Tab,
     search: Entity<InputState>,
     text: String,
@@ -239,9 +242,11 @@ impl CreateFrom {
                 this.refilter(false, cx);
             }
         });
+        let opened_on = app.read(cx).project_key(project).env;
         let mut dialog = Self {
             app,
             project,
+            opened_on,
             tab,
             search,
             text: String::new(),
@@ -431,19 +436,28 @@ impl CreateFrom {
         self.refilter(true, cx);
     }
 
-    /// Shows `project`'s sources in `cx`, preferring a clone on the current
-    /// Environment. Its Backlog is followed, and followed again if it had
-    /// failed; nothing is forced.
+    /// Shows the repository of `project` in `cx`, on the clone of the
+    /// Machine the dialog opened on when it holds one, else on the first.
+    /// The repository already shown keeps its Machine.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        let here = app.project_key(self.project).env;
-        let project = crate::model::project::merge(app.project_stores())
+        let held = crate::model::project::merge(app.project_stores())
             .into_iter()
-            .find(|held| held.holds(project))
-            .map_or(project, |held| {
-                held.clone_in(here)
-                    .map_or_else(|| held.rep(), |clone| clone.id)
-            });
+            .find(|held| held.holds(project));
+        if held.as_ref().is_some_and(|held| held.holds(self.project)) {
+            return;
+        }
+        let project = held.map_or(project, |held| {
+            held.clone_in(self.opened_on)
+                .map_or_else(|| held.rep(), |clone| clone.id)
+        });
+        self.retarget(project, cx);
+    }
+
+    /// Shows the sources of the clone `project` in `cx`. Its Backlog is
+    /// followed, and followed again if it had failed; nothing is forced.
+    /// Does nothing while a Workspace is being made.
+    fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         if self.project != project && self.creating.is_none() {
             self.failed = None;
             self.project = project;
@@ -577,6 +591,15 @@ impl CreateFrom {
     }
 }
 
+/// The repositories of `app` as the destination menu lists them: each once,
+/// whichever Machines hold a clone.
+fn repository_choices(app: &AppState) -> Vec<(ProjectId, SharedString)> {
+    crate::model::project::merge(app.project_stores())
+        .into_iter()
+        .map(|project| (project.rep(), project.name.as_str().to_owned().into()))
+        .collect()
+}
+
 /// What the dialog draws: its bar, its list and its status line.
 impl CreateFrom {
     /// Builds the source tabs and destination Project picker in `cx`.
@@ -596,18 +619,29 @@ impl CreateFrom {
             .children(tabs)
             .child(div().flex_1())
             .child(self.project_picker(cx))
+            .children(self.machine_picker(cx))
             .into_any_element()
+    }
+
+    /// Builds the picker of the Machine that makes the Workspace in `cx`,
+    /// `None` unless several hold the repository.
+    fn machine_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let picker = cx.entity().downgrade();
+        crate::ui::environments::picker::of_clones(
+            "create-from-machine",
+            self.app.read(cx),
+            self.project,
+            move |clone, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.retarget(clone, cx));
+            },
+        )
     }
 
     /// Builds the destination button and menu in `cx`, listing each Project
     /// once even when several Environments hold a clone.
     fn project_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
-        let projects: Vec<(ProjectId, SharedString)> =
-            crate::model::project::merge(app.project_stores())
-                .into_iter()
-                .map(|project| (project.rep(), project.name.as_str().to_owned().into()))
-                .collect();
+        let projects = repository_choices(app);
         let chosen = crate::model::project::merge(app.project_stores())
             .into_iter()
             .find(|project| project.holds(self.project))
@@ -621,7 +655,6 @@ impl CreateFrom {
             })
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
-        let machine = app.project_environment_mark(self.project);
         let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
         Button::new("create-from-project")
@@ -633,10 +666,6 @@ impl CreateFrom {
                     .gap_2()
                     .child(avatar)
                     .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                    .when_some(machine, |row, machine| {
-                        let id = "create-from-machine".into();
-                        row.child(crate::ui::sidebar::environments::chip(id, &machine, cx))
-                    })
                     .child(Icon::new(IconName::ChevronsUpDown).small()),
             )
             .dropdown_menu(move |menu, window, cx| {

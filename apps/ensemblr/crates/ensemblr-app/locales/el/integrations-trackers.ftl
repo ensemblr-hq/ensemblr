@@ -102,8 +102,6 @@ integrations-trackers-creating = Δημιουργία χώρου εργασία�
 integrations-trackers-choose-repository = Για ποιο αποθετήριο προορίζεται;
 # The Issues dialog's title.
 integrations-trackers-picker-title = Νέος χώρος εργασίας από ζήτημα
-# Its search field's placeholder.
-integrations-trackers-picker-search = Αναζήτηση ζητημάτων
 # Its repository picker's label.
 integrations-trackers-picker-repository = Αποθετήριο
 # Its button.

@@ -22,7 +22,8 @@ fn composer(cx: &mut TestAppContext) -> Entity<ComposerState> {
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
-    let app = cx.new(|_| app);
+    let own = app.environments.own_key();
+    let app = cx.new(|_| app.with_backlog_in(own, Vec::new()));
     cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx))
 }
 
@@ -578,4 +579,51 @@ fn an_open_hash_popup_takes_a_late_snapshot_and_a_delta(cx: &mut TestAppContext)
         "the delta's issue joins: {identifiers:?}"
     );
     assert_eq!(selected.as_deref(), Some("#12"));
+}
+
+/// `#` with no rows says why the destination's Backlog holds none before it
+/// says that nothing matches or no tracker is connected.
+#[gpui::test]
+fn an_empty_hash_popup_says_why_the_destinations_backlog_is_empty(cx: &mut TestAppContext) {
+    use crate::state::trackers::Fed;
+    use crate::strings::create_from as lists;
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let app = cx.new(|_| AppState::two_environments());
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(101), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    let items = |cx: &mut TestAppContext| {
+        composer.update(cx, |state, cx| {
+            state.edited(&content, 0, cx);
+            state.edited(&content, 5, cx);
+        });
+        composer.read_with(cx, |state, _| {
+            state.popup().expect("the popup opens on #").items.clone()
+        })
+    };
+    assert_eq!(items(cx), [PopupItem::Note(lists::LOADING)]);
+
+    app.update(cx, |app, _| {
+        *app = std::mem::take(app).with_backlog_in(studio, Vec::new());
+        app.trackers.fold_elsewhere(studio, Fed::Failed);
+    });
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_failed("Studio"))]
+    );
+
+    let app = cx.new(|_| {
+        let mut app = AppState::two_environments();
+        app.set_own_connection(crate::model::Connection::Unreachable);
+        app
+    });
+    let own = cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx));
+    own.update(cx, |state, cx| state.edited(&content, 5, cx));
+    own.read_with(cx, |state, _| {
+        assert!(matches!(
+            state.popup().expect("the popup opens on #").items.as_slice(),
+            [PopupItem::HeldBack(note)] if note.ends_with("when it reconnects.")
+        ));
+    });
 }

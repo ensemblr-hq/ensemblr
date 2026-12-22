@@ -5,6 +5,8 @@
 
 use std::rc::Rc;
 
+use ensemblr_core::ProjectId;
+
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -13,8 +15,41 @@ use gpui_component::Icon;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 
+use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
+use crate::strings::create_from as lists;
 use crate::strings::environments as words;
+
+/// The picker of the Machine whose clone of `project`'s repository a dialog
+/// works in: `pick` gets the clone of the Machine clicked, when it is another.
+///
+/// Returns `None` unless two or more connected Environments of `app` hold a
+/// clone, `project`'s among them or not.
+pub(crate) fn of_clones(
+    id: &'static str,
+    app: &AppState,
+    project: ProjectId,
+    pick: impl Fn(ProjectId, &mut App) + 'static,
+) -> Option<AnyElement> {
+    let (held, choices) = app.holders(project)?;
+    if choices.len() < 2 {
+        return None;
+    }
+    let env = app.project_key(project).env;
+    let shown = choices.iter().find(|choice| choice.id == env)?.clone();
+    Some(picker(
+        id,
+        lists::MACHINE_TIP.get(),
+        choices,
+        &shown,
+        Anchor::TopRight,
+        move |entry: &Choice, cx: &mut App| {
+            if let Some(clone) = held.clone_in(entry.id).filter(|_| entry.id != env) {
+                pick(clone.id, cx);
+            }
+        },
+    ))
+}
 
 /// The picker for `choices` with `shown` on its face, its menu dropping
 /// from its `anchor` corner; `tip` says what the choice is for. `id` is

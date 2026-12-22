@@ -103,8 +103,6 @@ integrations-trackers-creating = 正在建立工作區…
 integrations-trackers-choose-repository = 這個議題屬於哪個儲存庫？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 從議題建立工作區
-# Its search field's placeholder.
-integrations-trackers-picker-search = 搜尋議題
 # Its repository picker's label.
 integrations-trackers-picker-repository = 儲存庫
 # Its button.

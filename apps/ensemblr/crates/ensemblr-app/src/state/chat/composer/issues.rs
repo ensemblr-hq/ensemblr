@@ -19,8 +19,10 @@ use gpui::{App, Context};
 
 use super::{ComposerState, PopupItem};
 use crate::model::chat::composer::{self, Found, Own, Sigil};
-use crate::model::trackers::Backlog;
+use crate::model::trackers::{Backlog, Standing};
+use crate::state::app::AppState;
 use crate::strings::chat::composer as words;
+use crate::strings::create_from as lists;
 
 /// How long `#` waits for the typing to stop before it searches. Longer
 /// than `@`'s 80 ms: each search goes to Linear and to `gh`, and GitHub
@@ -147,7 +149,9 @@ impl ComposerState {
     }
 
     /// The rows matching `query`, or one note that says why there are none:
-    /// still asking, none match, or no tracker to ask.
+    /// still asking, the Backlog of the Project's Machine not read, none
+    /// match, or no tracker to ask. This Machine's Linear accounts count
+    /// only for its own Projects.
     fn issues(&self, query: &str, cx: &App) -> Vec<PopupItem> {
         let app = self.app.read(cx);
         let project = self.project(cx);
@@ -162,17 +166,23 @@ impl ComposerState {
         if !rows.is_empty() {
             return rows.into_iter().map(PopupItem::Reference).collect();
         }
-        let linear = app
-            .issues()
-            .info
-            .as_ref()
-            .is_some_and(|info| !info.linear.is_empty());
+        if self.lookup.listing || self.lookup.searching {
+            return vec![PopupItem::Note(words::LISTING_ISSUES)];
+        }
+        if let Some(held) = project.and_then(|project| backlog_note(app, project)) {
+            return vec![held];
+        }
+        let own = app.environments.own_key();
+        let linear = project.is_some_and(|project| app.project_key(project).env == own)
+            && app
+                .issues()
+                .info
+                .as_ref()
+                .is_some_and(|info| !info.linear.is_empty());
         let connected = linear
             || backlog.is_some_and(|backlog| !backlog.freshness().is_empty())
             || self.lookup.answered;
-        let note = if self.lookup.listing || self.lookup.searching {
-            words::LISTING_ISSUES
-        } else if connected {
+        let note = if connected {
             words::NO_ISSUES
         } else {
             words::NO_TRACKER
@@ -265,6 +275,18 @@ impl ComposerState {
             }
         }
         cx.notify();
+    }
+}
+
+/// Why the Backlog of `project`'s Machine in `app` holds nothing when that
+/// isn't for want of issues; `None` when it was read.
+fn backlog_note(app: &AppState, project: ProjectId) -> Option<PopupItem> {
+    let machine = || app.project_environment_name(project);
+    match app.backlog_standing(project) {
+        Standing::Ready => None,
+        Standing::Loading => Some(PopupItem::Note(lists::LOADING)),
+        Standing::Offline => Some(PopupItem::HeldBack(lists::issues_offline(&machine()))),
+        Standing::Failed => Some(PopupItem::HeldBack(lists::issues_failed(&machine()))),
     }
 }
 

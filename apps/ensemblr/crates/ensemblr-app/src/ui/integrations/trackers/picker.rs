@@ -25,12 +25,16 @@ use gpui_component::{
     v_flex,
 };
 
+use crate::model::create_from::Tab;
 use crate::model::project;
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
+use crate::strings::create_from as lists;
 use crate::strings::integrations::trackers as words;
+use crate::ui::avatar::project_avatar;
 use crate::ui::create_from::{
-    Columns, Note, columns, empty_view, held_back, issue_glyph, issue_tag, nothing_waiting, widest,
+    AVATAR, Columns, Note, columns, empty_view, held_back, issue_glyph, issue_tag, nothing_waiting,
+    widest,
 };
 
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -57,7 +61,8 @@ impl IssuePicker {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder_following(window, cx, || words::PICKER_SEARCH)
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || lists::search(Tab::Issues))
         });
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -251,12 +256,48 @@ impl IssuePicker {
         rows.iter().find(|(id, _)| held.holds(*id))
     }
 
-    /// Builds the repository menu for `projects` with `label` on its button,
-    /// and `machine`, the Machine that will hold the Workspace, beside it.
+    /// Shows the repository of `project` in `cx`; the one already shown
+    /// keeps its Machine.
+    fn choose_repository(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        let held = self.project.is_some_and(|shown| {
+            project::merge(self.app.read(cx).project_stores())
+                .iter()
+                .any(|held| held.holds(shown) && held.holds(project))
+        });
+        if !held {
+            self.retarget(project, cx);
+        }
+    }
+
+    /// Shows the clone `project` in `cx`, following its Backlog, and again
+    /// if that had failed.
+    fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        self.project = Some(project);
+        crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
+        self.keep_selection(cx);
+        cx.notify();
+    }
+
+    /// Builds the picker of the Machine that makes the Workspace in `cx`,
+    /// `None` unless several hold the repository.
+    fn machine_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let picker = cx.entity().downgrade();
+        crate::ui::environments::picker::of_clones(
+            "issue-machine",
+            self.app.read(cx),
+            self.project?,
+            move |clone, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.retarget(clone, cx));
+            },
+        )
+    }
+
+    /// Builds the repository menu for `projects` with `label` and `avatar` on
+    /// its button.
     /// The checked item is `current` and `cx` routes selection to the picker.
     fn project_button(
         projects: Vec<(ProjectId, SharedString)>,
-        (label, machine): (SharedString, Option<String>),
+        (label, avatar): (SharedString, Option<AnyElement>),
         current: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -264,15 +305,7 @@ impl IssuePicker {
         Button::new("issue-project")
             .outline()
             .dense()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(label)
-                    .when_some(machine, |row, machine| {
-                        let id = "issue-machine".into();
-                        row.child(crate::ui::sidebar::environments::chip(id, &machine, cx))
-                    }),
-            )
+            .child(h_flex().gap_2().children(avatar).child(label))
             .disabled(projects.is_empty())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, window, cx| {
@@ -283,14 +316,7 @@ impl IssuePicker {
                         let row = Row::new(name.clone()).checked(current == Some(id));
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
-                                picker.project = Some(id);
-                                crate::state::trackers::retry_backlog_of(
-                                    &picker.app.clone(),
-                                    id,
-                                    cx,
-                                );
-                                picker.keep_selection(cx);
-                                cx.notify();
+                                picker.choose_repository(id, cx);
                             });
                         }))
                     })
@@ -397,11 +423,12 @@ impl Render for IssuePicker {
         let note = self.note(cx);
         let can_create = trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
         let list = self.issue_list(rows, note, cx);
-        let machine = self
-            .project
-            .and_then(|project| self.app.read(cx).project_environment_mark(project));
+        let machine_picker = self.machine_picker(cx);
         let chosen = chosen.map(|(id, _)| id);
-        let project_button = Self::project_button(projects, (project_name, machine), chosen, cx);
+        let avatar = self
+            .project
+            .map(|project| project_avatar(&self.app.clone(), project, px(AVATAR), cx));
+        let project_button = Self::project_button(projects, (project_name, avatar), chosen, cx);
         let assignee_button =
             Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
         v_flex()
@@ -418,6 +445,13 @@ impl Render for IssuePicker {
                             .child(words::PICKER_REPOSITORY),
                     )
                     .child(project_button)
+                    .children(machine_picker)
+                    .child(
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(words::ASSIGNEE.get()),
+                    )
                     .child(assignee_button)
                     .child(div().flex_1())
                     .child(
@@ -602,6 +636,45 @@ mod tests {
         let tag = |multiple| crate::ui::create_from::issue_tag(&issue, multiple);
         assert_eq!(tag(true).as_deref(), Some("Acme · Helix"));
         assert_eq!(tag(false).as_deref(), Some("Helix"));
+    }
+
+    /// Picking the other Machine lists the Backlog of its clone, and picking
+    /// the shown repository again keeps that Machine.
+    #[gpui::test]
+    fn a_picker_lists_the_backlog_of_the_machine_picked(cx: &mut TestAppContext) {
+        use gpui::AppContext as _;
+
+        use crate::state::app::AppState;
+        use crate::ui::create_from::testing::long_backlog;
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ensemblr_ui::theme::init(cx);
+        });
+        let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+        let app = cx.new(|_| {
+            let app = AppState::two_environments();
+            let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+            app.with_backlog_in(own, long_backlog())
+                .with_backlog_in(studio, Vec::new())
+        });
+        let (picker, cx) =
+            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("issue-machine").is_some());
+        cx.update(|_, cx| {
+            picker.update(cx, |picker, cx| {
+                assert!(!picker.rows(cx).is_empty());
+                picker.retarget(project_id(101), cx);
+                picker.choose_repository(project_id(1), cx);
+                assert_eq!(picker.project, Some(project_id(101)));
+                assert!(picker.rows(cx).is_empty());
+                picker.choose_repository(project_id(102), cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("issue-machine").is_none());
     }
 
     /// A picker opened on 101 while Project 1's computer is away keeps its

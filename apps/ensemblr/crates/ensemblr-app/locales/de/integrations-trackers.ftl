@@ -103,8 +103,6 @@ integrations-trackers-creating = Workspace wird erstellt…
 integrations-trackers-choose-repository = Für welches Repository?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Neuer Workspace aus Issue
-# Its search field's placeholder.
-integrations-trackers-picker-search = Issues suchen
 # Its repository picker's label.
 # Same as English.
 integrations-trackers-picker-repository = Repository

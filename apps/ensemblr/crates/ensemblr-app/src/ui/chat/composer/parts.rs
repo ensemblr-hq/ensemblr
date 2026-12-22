@@ -672,6 +672,9 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                     .child(reference_tag(reference)),
             ),
         PopupItem::Note(note) => row.text_color(cx.theme().muted_foreground).child(*note),
+        PopupItem::HeldBack(note) => row
+            .text_color(cx.theme().muted_foreground)
+            .child(div().min_w_0().truncate().child(note.clone())),
     }
 }
 

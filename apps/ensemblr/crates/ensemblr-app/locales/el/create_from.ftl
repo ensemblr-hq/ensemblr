@@ -41,11 +41,13 @@ create_from-not-on-forge = Αυτό το έργο δεν έχει απομακρ
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Όλα τα έργα
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = Δεν είναι δυνατή η σύνδεση με «{ $machine }», οπότε τα ζητήματά του δεν μπορούν να φορτωθούν.
+create_from-issues-offline = Δεν είναι δυνατή η σύνδεση με «{ $machine }», οπότε τα ζητήματά του δεν μπορούν να φορτωθούν. Θα φορτωθούν όταν συνδεθεί ξανά.
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = Δεν ήταν δυνατή η φόρτωση ζητημάτων από «{ $machine }».
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Άνοιγμα Ζητημάτων
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = Υπολογιστής που δημιουργεί το Workspace
 # The destination Project button's tooltip.
 create_from-workspace-destination = Προορισμός χώρου εργασίας
 # The button that cuts a new branch.

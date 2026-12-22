@@ -325,7 +325,11 @@ fn creating_from_another_machines_issue_goes_to_its_daemon_with_its_own_account(
     let state = two_machines()
         .with_io(&io)
         .with_environment_client(env(2), client);
-    let (window, _, dialog) = dialog_over(cx, state, there());
+    let (window, _, dialog) = dialog_over(cx, state, here());
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.retarget(there(), cx));
+    });
+    window.run_until_parked();
     let key = RowKey::Issue(dialog.read_with(window, |dialog, _| {
         dialog
             .rows
@@ -536,6 +540,169 @@ fn an_empty_list_is_loading_or_unavailable_until_a_source_of_the_repository_answ
         Standing::Ready,
         "another repository's source doesn't count"
     );
+}
+
+#[gpui::test]
+fn an_explicit_retry_follows_this_machines_failed_feed_again(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = refusing_once(serde_json::to_value(mixed_backlog(here(), (7, 8))).unwrap());
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), "own retry tests"))
+        .expect("the fake answers");
+    let app = cx.new(|_| {
+        AppState::two_environments()
+            .with_io(&io)
+            .with_environment_client(env(1), client)
+    });
+    app.update(cx, |app, cx| crate::state::trackers::follow(app, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.trackers.backlog.failed && !app.trackers.following()
+        })
+    });
+    cx.update(|cx| crate::state::trackers::retry_backlog_of(&app, here(), cx));
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.backlog_standing(here()), Standing::Loading);
+    });
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.trackers.backlog.issues().len() == 8)
+    });
+}
+
+#[test]
+fn an_empty_list_of_this_machines_is_unavailable_while_its_daemon_is_unreachable() {
+    use crate::model::Connection;
+
+    for connection in [Connection::Unreachable, Connection::Incompatible] {
+        let mut state = AppState::two_environments().with_backlog_in(env(1), Vec::new());
+        assert_eq!(state.backlog_standing(here()), Standing::Ready);
+        state.set_own_connection(connection);
+        assert_eq!(state.backlog_standing(here()), Standing::Offline);
+    }
+}
+
+#[test]
+fn a_failed_source_being_retried_is_loading_until_it_answers() {
+    let linear = TrackerSource::Linear {
+        account: ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(7)),
+    };
+    let mut state = AppState::two_environments().with_backlog_in(env(2), Vec::new());
+    let mut said = |freshness: SourceFreshness| {
+        state.trackers.fold_elsewhere(
+            env(2),
+            crate::state::trackers::Fed::Event(TrackersEvent::Resubscribed {
+                issues: Vec::new(),
+                freshness: vec![freshness],
+            }),
+        );
+        state.backlog_standing(there())
+    };
+    let failed = || source(linear.clone(), Some(1), Some(SourceProblem::GhFailed));
+    let retrying = || SourceFreshness {
+        refreshing: true,
+        ..failed()
+    };
+    assert_eq!(said(failed()), Standing::Failed);
+    assert_eq!(said(retrying()), Standing::Loading);
+    assert_eq!(said(source(linear.clone(), Some(2), None)), Standing::Ready);
+    assert_eq!(said(retrying()), Standing::Loading);
+    assert_eq!(said(failed()), Standing::Failed);
+}
+
+#[gpui::test]
+fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = studio();
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), "offline refresh tests"))
+        .expect("the fake answers");
+    let state = two_machines()
+        .with_io(&io)
+        .with_environment_client(env(2), client);
+    let (window, app, _) = dialog_over(cx, state, there());
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
+        });
+    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let refresh = window
+        .debug_bounds("create-from-refresh")
+        .expect("Refresh stays in its row");
+    window.simulate_click(refresh.center(), gpui::Modifiers::none());
+    window.update(|window, cx| {
+        crate::state::trackers::refresh_in(&app, env(2), Some(window.window_handle()), cx);
+    });
+    app.read_with(window, |app, _| {
+        assert!(
+            app.backlog_for(there())
+                .is_none_or(|backlog| !backlog.refreshing),
+            "nothing was asked of a Machine that can't be reached"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_repository_menu_lists_each_once_and_the_machine_picker_needs_two_holders(
+    cx: &mut TestAppContext,
+) {
+    let (window, app, dialog) = dialog_over(cx, two_machines(), here());
+    app.read_with(window, |app, _| {
+        let listed: Vec<_> = super::super::repository_choices(app)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(listed, [here(), project_id(102)]);
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.debug_bounds("create-from-machine").is_some());
+
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.choose_project(project_id(102), cx));
+    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.debug_bounds("create-from-machine").is_none());
+}
+
+#[gpui::test]
+fn choosing_a_machine_lists_its_backlog_until_another_repository_is_chosen(
+    cx: &mut TestAppContext,
+) {
+    let (window, _, dialog) = dialog_over(cx, two_machines(), here());
+    let own = identifiers(&dialog, window);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.retarget(there(), cx));
+    });
+    window.run_until_parked();
+    assert_ne!(identifiers(&dialog, window), own);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.choose_project(here(), cx));
+    });
+    dialog.read_with(window, |dialog, _| {
+        assert_eq!(
+            dialog.project,
+            there(),
+            "the shown repository keeps its Machine"
+        );
+    });
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose_project(project_id(102), cx);
+            dialog.choose_project(here(), cx);
+        });
+    });
+    window.run_until_parked();
+    assert_eq!(identifiers(&dialog, window), own);
 }
 
 #[gpui::test]

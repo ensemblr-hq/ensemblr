@@ -119,7 +119,8 @@ impl Backlog {
     /// What the sources that fill `project`'s list say about an empty one:
     /// the trackers, which every repository reads, and its own forge.
     /// Ready once one of them answered, or when none is asked; loading while
-    /// one has yet to answer; failed when each of them did.
+    /// one has yet to answer or is being read again after a failure; failed
+    /// when each of them did.
     pub(crate) fn sources_standing(&self, project: ProjectId) -> Standing {
         let mut pending = false;
         let mut asked = false;
@@ -136,7 +137,7 @@ impl Backlog {
             match (&held.failure, held.fetched_at) {
                 (None, Some(_)) => return Standing::Ready,
                 (None, None) => pending = true,
-                (Some(_), _) => {}
+                (Some(_), _) => pending |= held.refreshing,
             }
         }
         if pending {

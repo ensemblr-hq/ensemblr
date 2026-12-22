@@ -40,11 +40,13 @@ create_from-not-on-forge = У этого проекта нет удалённо�
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = Все проекты
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = Не удаётся подключиться к «{ $machine }», поэтому задачи не загружаются.
+create_from-issues-offline = Не удаётся подключиться к «{ $machine }», поэтому задачи не загружаются. Они загрузятся после восстановления связи.
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = Не удалось загрузить задачи с «{ $machine }».
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = Открыть задачи
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = Компьютер, на котором создаётся Workspace
 # The destination Project button's tooltip.
 create_from-workspace-destination = Куда создать рабочую область
 # The button that cuts a new branch.

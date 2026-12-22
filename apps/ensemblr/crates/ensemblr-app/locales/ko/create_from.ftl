@@ -38,11 +38,13 @@ create_from-nothing-issues-2 = 이 저장소에 시작 전 이슈가 없습니�
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = 모든 프로젝트
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = { $machine }에 연결할 수 없어 이슈를 불러올 수 없습니다.
+create_from-issues-offline = { $machine }에 연결할 수 없어 이슈를 불러올 수 없습니다. 다시 연결되면 불러옵니다.
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = { $machine }에서 이슈를 불러오지 못했습니다.
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 이슈 열기
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = Workspace를 만드는 컴퓨터
 # The destination Project button's tooltip.
 create_from-workspace-destination = 작업 공간을 만들 위치
 # The button that cuts a new branch.

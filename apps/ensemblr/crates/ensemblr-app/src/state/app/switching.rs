@@ -4,6 +4,8 @@
 //! empty one is removed; if the Project isn't there yet it is cloned first,
 //! the composer saying so with a spinner.
 
+use crate::model::project::AppProject;
+use crate::state::environments::list::Choice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -89,6 +91,20 @@ impl AppState {
     pub(crate) fn project_environment_mark(&self, project: ProjectId) -> Option<String> {
         self.has_several_environments()
             .then(|| self.project_environment_name(project))
+    }
+
+    /// `project`'s repository and the connected Environments that hold a
+    /// clone of it, This Machine first; `None` when no connected one does.
+    pub(crate) fn holders(&self, project: ProjectId) -> Option<(AppProject, Vec<Choice>)> {
+        let held = project::merge(self.project_stores())
+            .into_iter()
+            .find(|held| held.holds(project))?;
+        let choices = self
+            .environment_choices()
+            .into_iter()
+            .filter(|choice| held.clone_in(choice.id).is_some())
+            .collect();
+        Some((held, choices))
     }
 
     /// Every Environment, This Machine first, for the footer's popover;

@@ -38,11 +38,13 @@ create_from-nothing-issues-2 = このリポジトリには未着手の課題が�
 # The default choice in the Issues tab's Linear project filter.
 create_from-all-projects = すべてのプロジェクト
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
-create_from-issues-offline = 「{ $machine }」に接続できないため、課題を読み込めません。
+create_from-issues-offline = 「{ $machine }」に接続できないため、課題を読み込めません。再接続すると読み込まれます。
 # The Issues list with nothing in it because $machine's issues couldn't be read.
 create_from-issues-failed = 「{ $machine }」の課題を読み込めませんでした。
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 課題を開く
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
+create_from-machine-tip = Workspace を作成するコンピュータ
 # The destination Project button's tooltip.
 create_from-workspace-destination = ワークスペースの作成先
 # The button that cuts a new branch.

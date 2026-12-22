@@ -75,8 +75,6 @@ integrations-trackers-creating = 워크스페이스를 만드는 중…
 integrations-trackers-choose-repository = 어느 저장소의 이슈인가요?
 # The Issues dialog's title.
 integrations-trackers-picker-title = 이슈에서 새 워크스페이스 만들기
-# Its search field's placeholder.
-integrations-trackers-picker-search = 이슈 검색
 # Its repository picker's label.
 integrations-trackers-picker-repository = 저장소
 # Its button.

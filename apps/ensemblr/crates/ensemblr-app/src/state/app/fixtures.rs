@@ -76,6 +76,12 @@ impl AppState {
         self
     }
 
+    /// Puts this Machine's own connection at `connection`.
+    #[cfg(test)]
+    pub(crate) fn set_own_connection(&mut self, connection: Connection) {
+        self.environments.own.connection = connection;
+    }
+
     /// A saved Environment `id`, called `name`, connected and holding
     /// `everything`.
     pub(crate) fn with_ready_environment(

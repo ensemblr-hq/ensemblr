@@ -6,11 +6,13 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div,
 };
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::h_flex;
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use super::CreateFrom;
 use crate::model::create_from::{self, IssueOrganization, IssueProject};
@@ -49,7 +51,15 @@ impl CreateFrom {
         let organizations = self.organization_choices(cx);
         let projects = self.project_choices(cx);
         let project = self.issue_project(cx);
-        let mut toolbar = h_flex().w_full().justify_end().gap_1();
+        let mut toolbar = h_flex().w_full().gap_1().child(
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(crate::strings::integrations::trackers::picker_count(
+                    self.rows.len(),
+                )),
+        );
+        toolbar = toolbar.child(div().flex_1());
         if self.made_at.2 {
             toolbar = toolbar.child(self.organization_menu(organizations, cx));
         }
@@ -202,16 +212,21 @@ impl CreateFrom {
             .read(cx)
             .backlog_in(env)
             .is_some_and(|backlog| backlog.refreshing);
-        Refresh::new("create-from-refresh", refreshing)
+        let offline = app.read(cx).backlog_offline(env);
+        let button = Refresh::new("create-from-refresh", refreshing)
             .map(|button| {
                 button
                     .ghost()
                     .dense()
+                    .disabled(offline)
                     .tip(crate::strings::integrations::trackers::REFRESH)
             })
             .on_click(move |_, window, cx| {
                 crate::state::trackers::refresh_in(&app, env, Some(window.window_handle()), cx);
-            })
+            });
+        div()
+            .debug_selector(|| "create-from-refresh".to_owned())
+            .child(button)
             .into_any_element()
     }
 

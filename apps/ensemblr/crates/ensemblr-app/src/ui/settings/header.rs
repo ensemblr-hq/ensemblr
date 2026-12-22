@@ -17,7 +17,6 @@ use gpui_component::{IconName, h_flex};
 
 use super::nav;
 use crate::command::environments::CopySettings;
-use crate::model::project;
 use crate::model::settings::Route;
 use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
@@ -124,14 +123,7 @@ pub(super) fn copies(
     cx: &App,
 ) -> Option<AnyElement> {
     let state = app.read(cx);
-    let held = project::merge(state.project_stores())
-        .into_iter()
-        .find(|held| held.holds(project))?;
-    let choices: Vec<Choice> = state
-        .environment_choices()
-        .into_iter()
-        .filter(|choice| held.clone_in(choice.id).is_some())
-        .collect();
+    let (held, choices) = state.holders(project)?;
     let stands_in = route
         .project
         .is_some_and(|picked| picked != project && state.connected_copy(picked) == Some(project));

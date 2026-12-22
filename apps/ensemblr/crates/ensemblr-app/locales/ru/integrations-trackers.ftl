@@ -108,8 +108,6 @@ integrations-trackers-creating = Создаётся рабочее простр�
 integrations-trackers-choose-repository = Для какого репозитория?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Новое рабочее пространство из задачи
-# Its search field's placeholder.
-integrations-trackers-picker-search = Поиск задач
 # Its repository picker's label.
 integrations-trackers-picker-repository = Репозиторий
 # Its button.

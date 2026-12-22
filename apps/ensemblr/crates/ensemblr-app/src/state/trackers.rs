@@ -65,6 +65,12 @@ pub(crate) enum Fed {
 }
 
 impl Trackers {
+    /// Whether this Machine's feed is being followed, for the tests.
+    #[cfg(test)]
+    pub(crate) const fn following(&self) -> bool {
+        self.follow.is_some()
+    }
+
     /// Folds `fed` into the Backlog of Environment `env`, and nothing when
     /// none is followed. Dropping an entry drops its pump, so what arrives
     /// is always the current connection's.
@@ -102,6 +108,21 @@ impl AppState {
         self.backlog_for(project).map_or(&[][..], Backlog::issues)
     }
 
+    /// Whether the Backlog of Environment `env` can't be read now: this
+    /// Machine's while its daemon is unreachable or incompatible, another's
+    /// unless it follows its daemon.
+    pub(crate) fn backlog_offline(&self, env: EnvironmentId) -> bool {
+        let connection = self.environments.get(env).map(|conn| conn.connection);
+        if env == self.environments.own_key() {
+            matches!(
+                connection,
+                Some(Connection::Unreachable | Connection::Incompatible)
+            )
+        } else {
+            connection != Some(Connection::Ready)
+        }
+    }
+
     /// Why `project`'s Backlog gives an empty list, or [`Standing::Ready`]
     /// when the list is what there is. A refresh under way reads as loading,
     /// then a failed feed as failed, and a loaded Backlog by what its
@@ -110,20 +131,11 @@ impl AppState {
     /// while it follows its daemon.
     pub(crate) fn backlog_standing(&self, project: ProjectId) -> Standing {
         let env = self.project_key(project).env;
-        let connection = self.environments.get(env).map(|conn| conn.connection);
-        let offline = if env == self.environments.own_key() {
-            matches!(
-                connection,
-                Some(Connection::Unreachable | Connection::Incompatible)
-            )
-        } else {
-            connection != Some(Connection::Ready)
-        };
+        let offline = self.backlog_offline(env);
         match self.backlog_in(env) {
             Some(backlog) if backlog.refreshing && !offline => Standing::Loading,
             Some(backlog) if backlog.failed && !offline => Standing::Failed,
             Some(backlog) if backlog.loaded && !offline => backlog.sources_standing(project),
-            Some(backlog) if backlog.loaded => Standing::Ready,
             _ if offline => Standing::Offline,
             _ => Standing::Loading,
         }
@@ -243,12 +255,27 @@ pub(crate) fn follow_backlog_of(app: &Entity<AppState>, project: ProjectId, cx: 
 }
 
 /// [`follow_backlog_of`] for an explicit ask, a list opened or a repository
-/// picked: a feed that couldn't be followed starts over too.
+/// picked: a feed that couldn't be followed starts over too, this
+/// Machine's included.
 pub(crate) fn retry_backlog_of(app: &Entity<AppState>, project: ProjectId, cx: &mut App) {
     app.update(cx, |app, cx| {
         let env = app.project_key(project).env;
-        follow_environment(app, env, cx);
+        if env == app.environments.own_key() {
+            retry_own(app, cx);
+        } else {
+            follow_environment(app, env, cx);
+        }
     });
+}
+
+/// Follows this Machine's Backlog again when its feed failed and ended.
+fn retry_own(app: &mut AppState, cx: &mut Context<'_, AppState>) {
+    let ended = app.trackers.follow.is_none() && app.trackers.backlog.failed;
+    follow(app, cx);
+    if ended && app.trackers.follow.is_some() {
+        app.trackers.backlog.restarted();
+        cx.notify();
+    }
 }
 
 /// Drops the followers of Environments that no longer follow their daemons,
@@ -379,7 +406,8 @@ pub(crate) fn refresh(app: &Entity<AppState>, window: Option<AnyWindowHandle>, c
 
 /// [`refresh`] for the Backlog of Environment `env`: asks its daemon, and
 /// follows its feed again first, so a feed that couldn't be followed starts
-/// over. A disconnected Environment has nothing to ask.
+/// over. A disconnected Environment has nothing to ask, whatever client it
+/// still holds.
 pub(crate) fn refresh_in(
     app: &Entity<AppState>,
     env: EnvironmentId,
@@ -389,6 +417,9 @@ pub(crate) fn refresh_in(
     let Some((client, io)) = connected_in(app, env, cx) else {
         return;
     };
+    if app.read(cx).backlog_offline(env) {
+        return;
+    }
     if app
         .read(cx)
         .backlog_in(env)
