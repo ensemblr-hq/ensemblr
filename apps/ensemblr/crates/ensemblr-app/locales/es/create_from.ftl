@@ -37,8 +37,8 @@ create_from-nothing-issues = No hay incidencias pendientes de iniciar en este re
 create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Este proyecto no tiene un remoto de GitHub ni de GitLab, así que aquí no aparecen pull requests ni solicitudes de fusión.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-projects = Todos los proyectos
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Todos los proyectos de Linear y Kaneo
 create_from-issues-loading = Cargando las incidencias de { $machine }…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = No se puede conectar con { $machine }, así que no se pueden cargar sus incidencias. Se cargarán cuando vuelva a conectarse.

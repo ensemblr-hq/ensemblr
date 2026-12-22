@@ -37,8 +37,8 @@ create_from-nothing-issues = No matching issues are waiting to start for this re
 create_from-nothing-issues-2 = No issues are waiting to start for this repository.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = This Project has no GitHub or GitLab remote, so it has no pull or merge requests here.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-projects = All projects
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = All Linear and Kaneo projects
 create_from-issues-loading = Loading issues from { $machine }…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = Can't reach { $machine }, so its issues can't be loaded. They'll load when it reconnects.

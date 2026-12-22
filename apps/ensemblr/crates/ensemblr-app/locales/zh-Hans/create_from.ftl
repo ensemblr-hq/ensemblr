@@ -37,8 +37,8 @@ create_from-nothing-issues = 此仓库中没有符合条件的待开始议题。
 create_from-nothing-issues-2 = 此仓库中没有待开始的议题。
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = 此项目没有 GitHub 或 GitLab 远程仓库，因此这里没有拉取请求或合并请求。
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-projects = 所有项目
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = 所有 Linear 和 Kaneo 项目
 create_from-issues-loading = 正在从“{ $machine }”加载议题…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = 无法连接到“{ $machine }”，因此无法加载其议题。重新连接后会自动加载。

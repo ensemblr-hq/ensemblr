@@ -38,8 +38,8 @@ create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearb
 create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-projects = Alle Projekte
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Alle Linear- und Kaneo-Projekte
 create_from-issues-loading = Vorgänge von { $machine } werden geladen…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = { $machine } ist nicht erreichbar, deshalb lassen sich die Vorgänge nicht laden. Sie werden geladen, sobald die Verbindung wieder steht.

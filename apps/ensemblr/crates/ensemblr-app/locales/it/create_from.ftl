@@ -37,8 +37,8 @@ create_from-nothing-issues = Nessun ticket da avviare in questo repository corri
 create_from-nothing-issues-2 = Non ci sono ticket da avviare in questo repository.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Il progetto non ha un remoto GitHub o GitLab, quindi qui non ci sono pull request né richieste di merge.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-projects = Tutti i progetti
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Tutti i progetti Linear e Kaneo
 create_from-issues-loading = Caricamento dei ticket di { $machine }…
 # The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
 create_from-issues-offline = Impossibile raggiungere { $machine }, quindi i suoi ticket non si possono caricare. Si caricheranno quando si riconnetterà.
