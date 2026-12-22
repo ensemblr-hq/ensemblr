@@ -19,6 +19,7 @@ use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::Feed;
 use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
 use crate::state::fake_daemon::wait_until;
+use crate::strings::environments::THIS_MACHINE;
 
 /// A branch called `name`, on the remote when `remote`.
 fn branch(name: &str, remote: bool) -> BranchInfo {
@@ -303,7 +304,7 @@ fn the_machine_picker_lists_every_machine_with_its_reason() {
     assert_eq!(
         listed(here()),
         [
-            row("This Mac", None, false),
+            row(THIS_MACHINE.get(), None, false),
             row("Studio", None, false),
             row("BigTasty", None, true),
             row("Mini", down(EnvState::Unreachable), true),
@@ -313,7 +314,7 @@ fn the_machine_picker_lists_every_machine_with_its_reason() {
     let only_studio = listed(project_id(102));
     assert_eq!(
         only_studio[0],
-        row("This Mac", Some(Unavailable::NoRemote), true)
+        row(THIS_MACHINE.get(), Some(Unavailable::NoRemote), true)
     );
     assert_eq!(only_studio[1], row("Studio", None, false));
 }
