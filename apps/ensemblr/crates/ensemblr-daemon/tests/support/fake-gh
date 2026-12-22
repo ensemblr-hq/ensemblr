@@ -3,7 +3,8 @@
 # the `gh` folder beside the one it is in: `log` gets each call's arguments
 # and `env` the last call's environment; `repo clone <owner/repo> <dest>`
 # clones `remotes/<repo>.git`, `pr view <n>` and `issue view <n>` print
-# `pr-<n>.json` and `issue-<n>.json`, and `api user` prints `login`.
+# `pr-<n>.json` and `issue-<n>.json` (or `issue-<o>-<n>-<n>.json` for one
+# repository, `.fail` printed as its error), and `api user` prints `login`.
 # Phase 14: `issue list --repo <o/n>` prints `issues-<o>-<n>.json` (`[]`
 # without one) and refuses a search without `no:assignee`; a repository
 # named in `disabled` has its Issues off, with gh's own words; and
@@ -97,6 +98,7 @@ case "$1 $2" in
         previous="$argument"
     done
     name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -f "$state/issue-$name-$3.fail" ]; then cat "$state/issue-$name-$3.fail" >&2; exit 1; fi
     if [ -n "$name" ] && [ -f "$state/issue-$name-$3.json" ]; then
         exec cat "$state/issue-$name-$3.json"
     fi

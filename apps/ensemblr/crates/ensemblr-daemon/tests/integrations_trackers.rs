@@ -234,6 +234,7 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
     issues(&fixture, "octocat/upstream", &[(7, "Fix upstream")]);
     fixture.issue_in("octocat/fork", 7, "Wrong fork issue", "wrong body");
     fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
+    fixture.issue_in("octocat/other", 7, "Somebody else's issue", "other body");
     let settings = fixture.root.join(".ensemblr/settings.toml");
     let mut text = fs::read_to_string(&settings).unwrap_or_default();
     text.push_str("\n[git]\nshow_upstream_issues = true\n");
@@ -259,7 +260,7 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         .create_workspace(new_workspace(
             project,
             SourceRequest::Issue {
-                repo: Some("octocat/fork".to_owned()),
+                repo: Some("octocat/other".to_owned()),
                 number: 7,
             },
         ))
@@ -290,13 +291,24 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         attachment.path.to_string_lossy(),
         "https://github.com/octocat/upstream/issues/7"
     );
-    let calls = fs::read_to_string(fixture.gh.join("log")).unwrap();
-    assert!(
-        calls
-            .lines()
-            .filter(|call| call.starts_with("issue view 7"))
-            .all(|call| call.contains("--repo octocat/upstream")),
-        "{calls}"
+    let own = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/fork".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    let seed = client.issue_seed(own.summary.id).await.unwrap();
+    let [attachment] = seed.attachments.as_slice() else {
+        panic!("{:?}", seed.attachments);
+    };
+    assert_eq!(
+        attachment.path.to_string_lossy(),
+        "https://github.com/octocat/fork/issues/7",
+        "the fork's own issue of the same number keeps its repository"
     );
     drop(client);
     daemon.shutdown().await;
@@ -434,24 +446,24 @@ async fn a_linear_issue_whose_organization_has_no_account_here_is_refused() {
     daemon.shutdown().await;
 }
 
-/// A clone whose cache is behind asks its forge once before refusing an issue.
+/// The list holds only the newest hundred issues and may be minutes old, so
+/// the issue itself says whether a Workspace may be made from it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_github_issue_the_cache_misses_is_refreshed_then_taken() {
+async fn an_open_unassigned_issue_outside_the_list_is_taken() {
     let fixture = Fixture::new();
     on_github(&fixture, &fixture.root, "origin", "octocat/demo");
-    issues(&fixture, "octocat/demo", &[]);
-    fixture.issue(3, "Just opened");
+    issues(&fixture, "octocat/demo", &[(1, "First")]);
+    fixture.issue(101, "The hundred and first");
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
     client.refresh_trackers(true).await.unwrap();
-    issues(&fixture, "octocat/demo", &[(3, "Just opened")]);
 
     client
         .create_workspace(new_workspace(
             project,
             SourceRequest::Issue {
                 repo: Some("octocat/demo".to_owned()),
-                number: 3,
+                number: 101,
             },
         ))
         .await
@@ -460,37 +472,58 @@ async fn a_github_issue_the_cache_misses_is_refreshed_then_taken() {
     daemon.shutdown().await;
 }
 
-/// One refresh that doesn't bring the issue still refuses it: the cache holds
-/// only unassigned open issues of this repository.
+/// An issue assigned or closed since the list was read is refused, though the
+/// cache still holds it.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_issue_a_refresh_doesnt_bring_is_still_refused() {
+async fn a_cached_issue_assigned_or_closed_since_is_refused() {
     let fixture = Fixture::new();
     on_github(&fixture, &fixture.root, "origin", "octocat/demo");
-    issues(&fixture, "octocat/demo", &[(1, "First")]);
+    issues(&fixture, "octocat/demo", &[(1, "Assigned"), (2, "Closed")]);
+    viewed(
+        &fixture,
+        1,
+        &serde_json::json!({"state": "OPEN", "assignees": [{"login": "octocat"}]}),
+    );
+    viewed(&fixture, 2, &serde_json::json!({"state": "CLOSED"}));
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
     client.refresh_trackers(true).await.unwrap();
-    let asked = lists(&fixture);
 
-    let refused = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 9,
-            },
-        ))
-        .await;
-    assert!(
-        matches!(
-            refused,
-            Err(ClientError::Daemon(Failure::IssueNotOpen { number: 9 }))
-        ),
-        "{refused:?}"
-    );
-    assert_eq!(lists(&fixture), asked + 1, "the forge is asked once more");
+    for number in [1, 2] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some("octocat/demo".to_owned()),
+                    number,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::IssueNotOpen { number: of })) if of == number
+            ),
+            "{refused:?}"
+        );
+    }
     drop(client);
     daemon.shutdown().await;
+}
+
+/// Writes the fake `gh`'s view of `octocat/demo`'s issue `number`, with what
+/// `standing` says of its state and assignees.
+fn viewed(fixture: &Fixture, number: u64, standing: &serde_json::Value) {
+    let mut json = serde_json::json!({
+        "number": number,
+        "title": "Seen",
+        "url": format!("https://github.com/octocat/demo/issues/{number}"),
+    });
+    json.as_object_mut()
+        .unwrap()
+        .extend(standing.as_object().unwrap().clone());
+    let file = fixture.gh.join(format!("issue-octocat-demo-{number}.json"));
+    fs::write(file, json.to_string()).unwrap();
 }
 
 /// A fork's fresh clone has neither the personal setting nor the remote that
@@ -525,14 +558,14 @@ async fn a_fork_takes_an_upstream_issue_on_a_fresh_clone() {
     daemon.shutdown().await;
 }
 
-/// A refresh that fails says what the forge's CLI did, not that the request
+/// A lookup that fails says what the forge's CLI did, not that the request
 /// was wrong.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_refresh_that_fails_says_why() {
+async fn a_lookup_that_fails_says_why() {
     let fixture = Fixture::new();
     on_github(&fixture, &fixture.root, "origin", "octocat/demo");
     fs::write(
-        fixture.gh.join("issues-octocat-demo.fail"),
+        fixture.gh.join("issue-octocat-demo-3.fail"),
         "To get started with GitHub CLI, please run: gh auth login",
     )
     .unwrap();

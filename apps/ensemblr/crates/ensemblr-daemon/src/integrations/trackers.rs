@@ -45,26 +45,6 @@ use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// Whether the Project's cache supplied this exact GitHub issue.
-pub(crate) fn has_github_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    store::has_github_issue(shared, project, repo, number)
-}
-
-/// Returns whether `project`'s cache authorized the GitLab issue at `repo` and `number`.
-pub(crate) fn has_gitlab_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    store::has_gitlab_issue(shared, project, repo, number)
-}
-
 /// How old a source may be, in ms, before a subscription asks it again.
 const STALE_MS: i64 = 5 * 60 * 1000;
 
@@ -212,47 +192,34 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
-/// Asks `project`'s GitHub or GitLab for its Backlog from the checkout at
-/// `root` and waits for it, joining a fetch already running.
-pub(crate) async fn refresh_project(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    root: &std::path::Path,
-) {
-    github::refresh(Arc::clone(shared), project, root.to_path_buf()).await;
-}
-
-/// Why `project`'s forge didn't answer its last ask, as the failure a create
-/// says, so the user repairs that and not the app.
-pub(crate) fn source_failure(shared: &Shared, project: ProjectId) -> Option<Failure> {
-    store::failure_of(shared, project).map(refusal)
-}
-
-/// The repository `project`'s Backlog asked last.
-pub(crate) fn source_repo(shared: &Shared, project: ProjectId) -> Option<String> {
-    github::known_repo(shared, project)
-}
-
-/// The numbers of `asked`'s open, unassigned issues, asked of the forge of
-/// `project` when `asked` is the parent of the fork the checkout at `root`
-/// is, whatever any setting says; `None` when it isn't.
+/// Whether a Workspace of `project`, in the checkout at `root`, takes issues
+/// of the repository `asked`: the one its remote names, the one its Backlog
+/// asks, or the one its fork came from, whatever any setting says.
 ///
 /// # Errors
 ///
 /// What the forge's CLI did instead of answering.
-pub(crate) async fn parent_issues(
+pub(crate) async fn takes_issues_of(
     shared: &Arc<Shared>,
     project: ProjectId,
     root: &std::path::Path,
     asked: &str,
-) -> Result<Option<Vec<u64>>, Failure> {
-    let forge = crate::forge::resolve(shared, project)
+) -> Result<bool, Failure> {
+    let gitlab = crate::forge::resolve(shared, project)
         .filter(|forge| forge.forge == ensemblr_core::forge::Forge::Gitlab);
-    let numbers = match forge {
-        Some(fork) => gitlab::parent_issues(shared, &fork, asked).await,
-        None => github::parent_issues(shared, project, root, asked).await,
+    let takes = match gitlab {
+        Some(own) => gitlab::takes(shared, &own, asked).await,
+        None => github::takes(shared, project, root, asked).await,
     };
-    numbers.map_err(refusal)
+    takes.map_err(refusal)
+}
+
+/// The failure `gh`'s error output `said` means when the user can repair it, a
+/// sign-in or a rate limit.
+pub(crate) fn gh_repair(said: &str) -> Option<Failure> {
+    github::failure(said)
+        .filter(|problem| *problem != SourceProblem::GhFailed)
+        .map(refusal)
 }
 
 /// `problem` as the failure a create answers with.

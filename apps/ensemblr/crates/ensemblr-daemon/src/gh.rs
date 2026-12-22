@@ -145,6 +145,12 @@ pub(crate) struct Issue {
     pub(crate) title: String,
     /// Its link.
     pub(crate) url: String,
+    /// `OPEN` or `CLOSED`.
+    #[serde(default)]
+    pub(crate) state: String,
+    /// Who it is assigned to; only whether anyone is matters.
+    #[serde(default)]
+    pub(crate) assignees: Vec<serde_json::Value>,
 }
 
 /// Runs `gh` with `args` in `dir`, with a deadline.
@@ -562,7 +568,7 @@ const PR_VIEW: View = View {
 /// `gh issue view`.
 const ISSUE_VIEW: View = View {
     noun: "issue",
-    fields: "number,title,url",
+    fields: "number,title,url,state,assignees",
     command: GhCommand::IssueView,
 };
 
@@ -583,6 +589,12 @@ async fn view<T: for<'de> Deserialize<'de>>(
     let ran = run(config, Some(dir), args).await?;
     if ran.status != Some(0) && NOT_FOUND.iter().any(|said| ran.stderr.contains(said)) {
         return Err(missing);
+    }
+    if ran.status != Some(0)
+        && view.command == GhCommand::IssueView
+        && let Some(failure) = crate::integrations::trackers::gh_repair(&ran.stderr)
+    {
+        return Err(failure);
     }
     parse(&succeeded(ran, view.command)?, view.command)
 }

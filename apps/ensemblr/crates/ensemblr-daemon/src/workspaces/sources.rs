@@ -236,6 +236,9 @@ pub(super) struct GitlabRow {
     #[serde(default)]
     pub updated_at: String,
     pub author: Option<GitlabAuthor>,
+    /// Who an issue is assigned to; only whether anyone is matters.
+    #[serde(default)]
+    pub assignees: Vec<serde::de::IgnoredAny>,
 }
 
 /// The author of a REST merge request.

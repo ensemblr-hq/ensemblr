@@ -104,29 +104,28 @@ async fn open_issues(
         .collect())
 }
 
-/// The numbers of `asked`'s open, unassigned issues, `None` unless GitLab
-/// names it the parent of the fork `target`.
+/// Whether `asked` is the repository `target`, or the parent GitLab names for
+/// it as a fork.
 ///
 /// # Errors
 ///
-/// How `glab` failed.
-pub(super) async fn parent_issues(
+/// How `glab` failed to name the parent.
+pub(super) async fn takes(
     shared: &Shared,
     target: &ForgeRepo,
     asked: &str,
-) -> Result<Option<Vec<u64>>, SourceProblem> {
+) -> Result<bool, SourceProblem> {
+    if format!("{}/{}", target.host, target.path).eq_ignore_ascii_case(asked) {
+        return Ok(true);
+    }
     let encoded = url::form_urlencoded::byte_serialize(target.path.as_bytes()).collect::<String>();
     let fork: Project = get(shared, &target.host, &format!("projects/{encoded}")).await?;
     let Some(parent) = fork.upstream else {
-        return Ok(None);
+        return Ok(false);
     };
     let parent: Project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
     let named = format!("{}/{}", target.host, parent.path_with_namespace);
-    if !named.eq_ignore_ascii_case(asked) {
-        return Ok(None);
-    }
-    let issues = open_issues(shared, &target.host, &parent).await?;
-    Ok(Some(issues.iter().map(|issue| issue.number).collect()))
+    Ok(named.eq_ignore_ascii_case(asked))
 }
 
 /// Reads typed JSON from `host` and `path`, returning bounded source failures.

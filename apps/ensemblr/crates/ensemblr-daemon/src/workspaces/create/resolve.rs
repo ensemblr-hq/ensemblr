@@ -107,8 +107,16 @@ pub(super) async fn resolve(
 /// Resolves issue `number` of `repo`, or of `repository` at `root`, on
 /// `project`'s forge through `shared`.
 ///
+/// # Remarks
+///
+/// An explicit `repo` is a Backlog's row, which another Machine may have
+/// listed: the issue's own state and assignees say whether a Workspace may
+/// still be made from it, never a list, which holds the newest hundred and
+/// may be minutes old.
+///
 /// # Errors
-/// Returns an unclaimed repository or a forge read failure.
+/// Returns a repository `project` takes no issues of, `IssueNotOpen` for an
+/// issue of `repo` that is closed or assigned, or a forge read failure.
 async fn resolve_issue(
     shared: &Arc<Shared>,
     (root, repository): (&Path, Option<&str>),
@@ -122,16 +130,14 @@ async fn resolve_issue(
         return resolve_gitlab_issue(shared, (project, root), forge, repo.as_deref(), number).await;
     }
 
-    let selected = match repo.as_deref() {
-        Some(asked) => {
-            let held =
-                || crate::integrations::trackers::has_github_issue(shared, project, asked, number);
-            listed(shared, (project, root), (asked, number), held).await?;
-            Some(asked)
-        }
-        None => repository,
-    };
+    if let Some(asked) = repo.as_deref() {
+        take_issues_of(shared, project, root, asked).await?;
+    }
+    let selected = repo.as_deref().or(repository);
     let issue = gh::issue_view(&shared.config, root, selected, number).await?;
+    if repo.is_some() && (issue.state == "CLOSED" || !issue.assignees.is_empty()) {
+        return Err(Failure::IssueNotOpen { number });
+    }
     Ok(Resolved {
         prompt: Some(issue.title.clone()),
         ..unresolved_source(Source::Issue {
@@ -144,51 +150,24 @@ async fn resolve_issue(
     })
 }
 
-/// Lets issue `number` of the repository `asked` make a Workspace of
-/// `project` when the cached Backlog holds it, as `held` says, fetching once
-/// from the checkout at `root` when it doesn't.
-///
-/// # Remarks
-///
-/// A clone just made, or one last asked a while ago, may not list an issue
-/// another Machine does, and a fresh clone of a fork has none of the settings
-/// or remotes that made that Machine list the parent's: the forge's word on
-/// the parent takes it, from the same open, unassigned query.
+/// Refuses the repository `asked` unless a Workspace of `project`, in the
+/// checkout at `root`, takes its issues.
 ///
 /// # Errors
 ///
-/// How the forge failed, `IssueNotOpen` for an issue of its repository or of
-/// the parent that isn't open and unassigned, and `InvalidRequest` for any
-/// other repository.
-async fn listed(
+/// How the forge failed to say, or `InvalidRequest` for any other repository.
+async fn take_issues_of(
     shared: &Arc<Shared>,
-    (project, root): (ProjectId, &Path),
-    (asked, number): (&str, u64),
-    held: impl Fn() -> bool,
+    project: ProjectId,
+    root: &Path,
+    asked: &str,
 ) -> Result<(), Failure> {
-    use crate::integrations::trackers;
-
-    if held() {
+    if crate::integrations::trackers::takes_issues_of(shared, project, root, asked).await? {
         return Ok(());
     }
-    trackers::refresh_project(shared, project, root).await;
-    if held() {
-        return Ok(());
-    }
-    if let Some(failure) = trackers::source_failure(shared, project) {
-        return Err(failure);
-    }
-    let not_open = Failure::IssueNotOpen { number };
-    if trackers::source_repo(shared, project).is_some_and(|repo| repo.eq_ignore_ascii_case(asked)) {
-        return Err(not_open);
-    }
-    match trackers::parent_issues(shared, project, root, asked).await? {
-        Some(numbers) if numbers.contains(&number) => Ok(()),
-        Some(_) => Err(not_open),
-        None => Err(Failure::InvalidRequest {
-            field: "source.repo".to_owned(),
-        }),
-    }
+    Err(Failure::InvalidRequest {
+        field: "source.repo".to_owned(),
+    })
 }
 
 /// Reads pull request `number` for `project` through `shared`'s forge CLI,
@@ -232,9 +211,9 @@ async fn source_pull_request(
     )
 }
 
-/// Resolves `number` on `forge` for `project` at `root`, authorizing
-/// `asked_repo` against `shared`'s Backlog cache. Returns its linked issue or a
-/// typed refusal.
+/// Resolves `number` on `forge` for `project` at `root`, of `asked_repo` when
+/// `project` takes its issues and the issue is open and unassigned, through
+/// `shared`. Returns its linked issue or a typed refusal.
 async fn resolve_gitlab_issue(
     shared: &Arc<Shared>,
     (project, root): (ProjectId, &Path),
@@ -244,9 +223,7 @@ async fn resolve_gitlab_issue(
 ) -> Result<Resolved, Failure> {
     let forge = match asked_repo {
         Some(asked) => {
-            let held =
-                || crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number);
-            listed(shared, (project, root), (asked, number), held).await?;
+            take_issues_of(shared, project, root, asked).await?;
             let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
                 field: "source.repo".into(),
             })?;
@@ -259,6 +236,9 @@ async fn resolve_gitlab_issue(
         .into_iter()
         .find(|row| row.iid == number)
         .ok_or(Failure::IssueNotFound { number })?;
+    if asked_repo.is_some() && (row.state == "closed" || !row.assignees.is_empty()) {
+        return Err(Failure::IssueNotOpen { number });
+    }
     Ok(Resolved {
         prompt: Some(row.title.clone()),
         source: Source::Issue {

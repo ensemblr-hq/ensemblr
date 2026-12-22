@@ -204,7 +204,7 @@ async fn gitlab_username_is_cached_across_repository_settings_reads() {
     daemon.close();
 }
 
-/// A cached upstream Backlog issue can create a Workspace, while an uncached repository is refused.
+/// An upstream Backlog issue can create a Workspace, while an unrelated repository is refused.
 #[tokio::test]
 async fn cached_upstream_issue_selection_is_accepted_and_unknown_repository_is_refused() {
     use ensemblr_protocol::IntegrationsRequest;
@@ -316,6 +316,41 @@ async fn a_fork_takes_an_upstream_issue_without_the_setting() {
     daemon.close();
 }
 
+/// A fork's own issue, listed by a Machine without the setting, is still
+/// taken where the setting lists the parent's.
+#[tokio::test]
+async fn a_fork_takes_its_own_issue_on_a_machine_listing_upstream() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/group/fork.git",
+        ],
+    );
+    write_project_settings(&fixture, "[git]\nshow_upstream_issues = true\n").unwrap();
+    fixture.gitlab_get("projects/group%2Ffork/issues", r#"[{"iid":3,"title":"Fix the fork","web_url":"https://gitlab.com/group/fork/-/issues/3","state":"opened","assignees":[]}]"#);
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    create(
+        &daemon,
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: Some("gitlab.com/group/fork".into()),
+                number: 3,
+            },
+        ),
+    )
+    .await
+    .unwrap();
+    daemon.close();
+}
+
 /// A forced self-managed GitLab host uses glab, while forge none suppresses that lookup.
 #[tokio::test]
 async fn repository_forge_setting_controls_username_lookup() {
@@ -369,10 +404,10 @@ fn write_project_settings(fixture: &Fixture, settings: &str) -> std::io::Result<
     std::fs::write(directory.join("settings.toml"), settings)
 }
 
-/// A clone whose cache is behind asks GitLab once before refusing an issue.
+/// The list holds only the newest hundred issues and may be minutes old, so
+/// the issue itself says whether a Workspace may be made from it.
 #[tokio::test]
-async fn a_gitlab_issue_the_cache_misses_is_refreshed_then_taken() {
-    use ensemblr_protocol::IntegrationsRequest;
+async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
     let fixture = Fixture::new();
     git(
         &fixture.root,
@@ -383,35 +418,39 @@ async fn a_gitlab_issue_the_cache_misses_is_refreshed_then_taken() {
             "https://gitlab.com/group/repo.git",
         ],
     );
-    fixture.gitlab_get(
-        "projects/group%2Frepo",
-        r#"{"id":7,"path_with_namespace":"group/repo"}"#,
-    );
-    fixture.gitlab_get("projects/7/issues", "[]");
-    let row = r#"[{"iid":3,"title":"Just opened","web_url":"https://gitlab.com/group/repo/-/issues/3","labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#;
-    fixture.gitlab_get("projects/group%2Frepo/issues", row);
     fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
-    daemon
-        .request(Request::Integrations(
-            IntegrationsRequest::RefreshTrackers { force: true },
-        ))
-        .await
-        .unwrap();
-    fixture.gitlab_get("projects/7/issues", row);
-
-    create(
-        &daemon,
+    let ask = || {
         new_workspace(
             project.id,
             SourceRequest::Issue {
                 repo: Some("gitlab.com/group/repo".into()),
                 number: 3,
             },
-        ),
-    )
-    .await
-    .unwrap();
+        )
+    };
+    let row = |standing: &str| {
+        format!(
+            r#"[{{"iid":3,"title":"Just opened","web_url":"https://gitlab.com/group/repo/-/issues/3",{standing}}}]"#
+        )
+    };
+
+    for standing in [
+        r#""state":"closed","assignees":[]"#,
+        r#""state":"opened","assignees":[{"id":4}]"#,
+    ] {
+        fixture.gitlab_get("projects/group%2Frepo/issues", &row(standing));
+        let refused = create(&daemon, ask()).await;
+        assert!(
+            matches!(refused, Err(Failure::IssueNotOpen { number: 3 })),
+            "{standing}: {refused:?}"
+        );
+    }
+    fixture.gitlab_get(
+        "projects/group%2Frepo/issues",
+        &row(r#""state":"opened","assignees":[]"#),
+    );
+    create(&daemon, ask()).await.unwrap();
     daemon.close();
 }

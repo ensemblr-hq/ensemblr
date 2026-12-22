@@ -100,47 +100,6 @@ pub(super) fn github_rows(connection: &Connection) -> Result<Vec<GithubRow>, Sto
         .collect())
 }
 
-/// Whether this exact cached issue belongs to `project`.
-pub(super) fn has_github_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    has_issue(shared, project, repo, number, "github")
-}
-
-/// Returns whether the cached GitLab issue `number` at `repo` belongs to `project`.
-pub(super) fn has_gitlab_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    has_issue(shared, project, repo, number, "gitlab")
-}
-
-/// Validates `project`, `repo` and `number` against the cache's explicit `forge` discriminator.
-fn has_issue(shared: &Shared, project: ProjectId, repo: &str, number: u64, forge: &str) -> bool {
-    let number = i64::try_from(number).unwrap_or(i64::MAX);
-    shared
-        .state
-        .store()
-        .read(|sql| {
-            sql.query_row(
-                "SELECT EXISTS(SELECT 1 FROM github_issues \
-                 WHERE project = ?1 AND repo = ?2 AND number = ?3 AND forge = ?4)",
-                params![project.to_string(), repo, number, forge],
-                |row| row.get(0),
-            )
-            .map_err(StoreError::from)
-        })
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, %project, repo, number, "couldn't validate a cached forge issue");
-            false
-        })
-}
-
 /// Each Project's GitHub source row.
 pub(super) fn sources(
     connection: &Connection,
@@ -202,18 +161,6 @@ pub(super) fn fetched_at(shared: &Shared) -> HashMap<ProjectId, Option<i64>> {
                 .map(|(project, row)| (project, row.fetched_at))
                 .collect()
         },
-    )
-}
-
-/// How `project`'s source failed its last ask, if it did; nothing, logged,
-/// when the store fails.
-pub(super) fn failure_of(shared: &Shared, project: ProjectId) -> Option<SourceProblem> {
-    shared.state.store().read(sources).map_or_else(
-        |error| {
-            tracing::warn!(%error, "couldn't read the trackers' sources");
-            None
-        },
-        |mut rows| rows.remove(&project).and_then(|row| row.failure),
     )
 }
 

@@ -245,51 +245,49 @@ struct Owner {
     login: String,
 }
 
-/// The numbers of `asked`'s open, unassigned issues, `None` unless GitHub
-/// names it the parent of the repository `project`'s remote points at in the
-/// checkout at `root`.
+/// Whether `asked` is the repository `project`'s remote points at in the
+/// checkout at `root`, the one its Backlog asks, or the parent GitHub names
+/// for the remote's.
 ///
 /// # Errors
 ///
-/// How `gh` failed.
-pub(super) async fn parent_issues(
+/// How `gh` failed to name the parent.
+pub(super) async fn takes(
     shared: &Shared,
     project: ProjectId,
     root: &Path,
     asked: &str,
-) -> Result<Option<Vec<u64>>, SourceProblem> {
+) -> Result<bool, SourceProblem> {
     let Ok(data) = settings::layer_data(shared, project, settings::read(root).settings) else {
-        return Ok(None);
+        return Ok(false);
     };
     let remote = layers::remote(&data.layers());
-    let Some(fork) = remote_github_repository(&shared.config, root, &remote).await else {
-        return Ok(None);
+    let Some(own) = remote_github_repository(&shared.config, root, &remote).await else {
+        return Ok(false);
     };
-    let args = ["repo", "view", &fork, "--json", "parent"];
+    let is_asked = |repo: &str| repo.eq_ignore_ascii_case(asked);
+    if is_asked(&own)
+        || repository(shared, project, root)
+            .await
+            .is_some_and(|listed| is_asked(&listed))
+    {
+        return Ok(true);
+    }
+    let args = ["repo", "view", &own, "--json", "parent"];
     let permit = shared.review.forge.gh_permit().await;
     let output = gh_ran(&shared.config, Some(root), args).await;
     drop(permit);
     let output = output.map_err(|_| SourceProblem::GhMissing)?;
     if !output.succeeded() {
-        return match classify_and_log_failure(&fork, output.status, &output.stderr) {
-            None => Ok(None),
+        return match classify_and_log_failure(&own, output.status, &output.stderr) {
+            None => Ok(false),
             Some(problem) => Err(problem),
         };
     }
     let fork: Fork = serde_json::from_slice(&output.stdout).map_err(|_| SourceProblem::GhFailed)?;
-    let is_parent = fork.parent.is_some_and(|parent| {
-        format!("{}/{}", parent.owner.login, parent.name).eq_ignore_ascii_case(asked)
-    });
-    if !is_parent {
-        return Ok(None);
-    }
-    match list(shared, root, asked.to_owned()).await {
-        Fetched::Issues { issues, .. } => {
-            Ok(Some(issues.iter().map(|issue| issue.number).collect()))
-        }
-        Fetched::Failed { problem, .. } => Err(problem),
-        Fetched::NoSource => Ok(None),
-    }
+    Ok(fork
+        .parent
+        .is_some_and(|parent| is_asked(&format!("{}/{}", parent.owner.login, parent.name))))
 }
 
 /// What `gh`'s error output `said` means: `None` for a repository whose
