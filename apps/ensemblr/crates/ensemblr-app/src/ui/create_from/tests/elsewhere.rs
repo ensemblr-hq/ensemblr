@@ -537,3 +537,27 @@ fn an_empty_list_is_loading_or_unavailable_until_a_source_of_the_repository_answ
         "another repository's source doesn't count"
     );
 }
+
+#[gpui::test]
+fn open_issues_leaves_the_empty_dialog_for_the_issues_view(cx: &mut TestAppContext) {
+    use gpui_component::WindowExt as _;
+
+    let state = AppState::two_environments().with_backlog_in(env(2), Vec::new());
+    let (window, app, _) = dialog_over(cx, state, there());
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_issues_fixture(super::super::testing::two_organizations(), cx);
+        });
+    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let open = window
+        .debug_bounds("issues-open")
+        .expect("the empty state offers Open Issues");
+    window.simulate_click(open.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+    app.read_with(window, |app, _| {
+        assert_eq!(app.view(), crate::model::View::Issues);
+    });
+    window.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+}
