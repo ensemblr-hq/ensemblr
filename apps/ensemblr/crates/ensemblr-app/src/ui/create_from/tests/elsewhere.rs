@@ -178,14 +178,6 @@ fn a_destination_still_loading_says_loading_not_empty(cx: &mut TestAppContext) {
     });
 }
 
-#[test]
-fn a_destination_not_following_its_daemon_is_unavailable_until_it_does() {
-    let mut state = AppState::two_environments();
-    assert_eq!(state.backlog_standing(there()), Standing::Loading);
-    state.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
-    assert_eq!(state.backlog_standing(there()), Standing::Offline);
-}
-
 #[gpui::test]
 fn mixed_linear_and_kaneo_give_marked_organizations_and_kaneo_projects(cx: &mut TestAppContext) {
     use crate::model::create_from::Service::{Kaneo, Linear};
@@ -556,7 +548,7 @@ fn an_explicit_retry_follows_this_machines_failed_feed_again(cx: &mut TestAppCon
             .with_io(&io)
             .with_environment_client(env(1), client)
     });
-    app.update(cx, |app, cx| crate::state::trackers::follow(app, cx));
+    app.update(cx, crate::state::trackers::follow);
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
             app.trackers.backlog.failed && !app.trackers.following()
@@ -572,9 +564,13 @@ fn an_explicit_retry_follows_this_machines_failed_feed_again(cx: &mut TestAppCon
 }
 
 #[test]
-fn an_empty_list_of_this_machines_is_unavailable_while_its_daemon_is_unreachable() {
+fn a_list_is_unavailable_only_while_its_machine_cant_be_reached() {
     use crate::model::Connection;
 
+    let mut state = AppState::two_environments();
+    assert_eq!(state.backlog_standing(there()), Standing::Loading);
+    state.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+    assert_eq!(state.backlog_standing(there()), Standing::Offline);
     for connection in [Connection::Unreachable, Connection::Incompatible] {
         let mut state = AppState::two_environments().with_backlog_in(env(1), Vec::new());
         assert_eq!(state.backlog_standing(here()), Standing::Ready);

@@ -664,11 +664,11 @@ mod tests {
         assert!(cx.debug_bounds("issue-machine").is_some());
         cx.update(|_, cx| {
             picker.update(cx, |picker, cx| {
-                assert!(!picker.rows(cx).is_empty());
+                assert_ne!(picker.rows(cx), Vec::new());
                 picker.retarget(project_id(101), cx);
                 picker.choose_repository(project_id(1), cx);
                 assert_eq!(picker.project, Some(project_id(101)));
-                assert!(picker.rows(cx).is_empty());
+                assert_eq!(picker.rows(cx), Vec::new());
                 picker.choose_repository(project_id(102), cx);
             });
         });

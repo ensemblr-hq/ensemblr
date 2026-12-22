@@ -7,6 +7,7 @@ use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div,
@@ -46,19 +47,20 @@ fn mark_of(organization: Option<&IssueOrganization>) -> TrackerMark {
 
 impl CreateFrom {
     /// Builds both filter menus for the Issues toolbar from the organizations
-    /// and projects of the rows available in `cx`, followed by Refresh.
+    /// and projects of the rows available in `cx`, followed by Refresh, after the count of the rows listed.
     pub(super) fn issue_toolbar(&self, cx: &Context<'_, Self>) -> AnyElement {
         let organizations = self.organization_choices(cx);
         let projects = self.project_choices(cx);
         let project = self.issue_project(cx);
-        let mut toolbar = h_flex().w_full().gap_1().child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(crate::strings::integrations::trackers::picker_count(
-                    self.rows.len(),
-                )),
-        );
+        let count = self.rows.len();
+        let mut toolbar = h_flex().w_full().gap_1().when(count > 0, |toolbar| {
+            toolbar.child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::strings::integrations::trackers::picker_count(count)),
+            )
+        });
         toolbar = toolbar.child(div().flex_1());
         if self.made_at.2 {
             toolbar = toolbar.child(self.organization_menu(organizations, cx));
