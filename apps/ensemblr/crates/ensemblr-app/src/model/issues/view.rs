@@ -358,3 +358,66 @@ impl IssuesModel {
         (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::integrations::{
+        IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+    };
+
+    use super::{AssigneeFilter, IssuesModel};
+
+    #[test]
+    fn me_is_the_assignees_own_listing_of_an_issue_two_accounts_list() {
+        let listed = |viewer: &str, account: &str| TrackerIssue {
+            assignee: Some(ensemblr_core::integrations::Person {
+                id: "b".to_owned(),
+                name: "B".to_owned(),
+            }),
+            viewer: Some(viewer.to_owned()),
+            account: Some(account.parse().unwrap()),
+            ..issue()
+        };
+        let a = listed("a", "00000000-0000-0000-0000-000000000001");
+        let b = listed("b", "00000000-0000-0000-0000-000000000002");
+        for order in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+            let mut model = IssuesModel {
+                assignee: AssigneeFilter::Me,
+                ..IssuesModel::default()
+            };
+            model.set_list(order, Vec::new());
+            let merged = model.merged_rows();
+            let shown = model.filtered_rows(&merged);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].account, b.account);
+
+            model.filter.account = a.account;
+            let merged = model.merged_rows();
+            assert_eq!(merged[0].account, a.account, "within the account picked");
+        }
+    }
+
+    /// ENG-1 as one account lists it.
+    fn issue() -> TrackerIssue {
+        TrackerIssue {
+            key: TrackerKey::Linear {
+                organization: LinearOrganizationId::new("org"),
+                issue: LinearIssueId::new("ENG-1"),
+            },
+            identifier: "ENG-1".to_owned(),
+            title: "Title".to_owned(),
+            url: "https://linear.app/acme/issue/ENG-1".to_owned(),
+            container: None,
+            project_name: None,
+            priority: 2,
+            state: IssueState::Started,
+            state_name: String::new(),
+            assignee: None,
+            viewer: None,
+            owner: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: "2026-03-01T00:00:00Z".to_owned(),
+        }
+    }
+}
