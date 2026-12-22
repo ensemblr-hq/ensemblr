@@ -23,6 +23,8 @@ pub(crate) struct Backlog {
     revision: u64,
     /// The feed answered at least once.
     pub(crate) loaded: bool,
+    /// The feed couldn't be followed, and hasn't answered since.
+    pub(crate) failed: bool,
     /// The Tracker issue selected on the Board.
     pub(crate) selected: Option<TrackerKey>,
     /// A Refresh from the toolbar waits for every source.
@@ -68,6 +70,7 @@ impl Backlog {
         self.issues = issues;
         self.freshness = freshness;
         self.loaded = true;
+        self.failed = false;
         self.forget_the_gone();
         self.revision += 1;
     }
@@ -91,8 +94,59 @@ impl Backlog {
         if let Some(freshness) = freshness {
             self.freshness = freshness;
         }
+        self.failed = false;
         self.forget_the_gone();
         self.revision += 1;
+    }
+
+    /// The feed couldn't be followed: what was loaded stays, and the
+    /// Backlog says why it isn't there.
+    pub(crate) fn feed_failed(&mut self) {
+        self.failed = true;
+        self.refreshing = false;
+        self.pending = None;
+        self.revision += 1;
+    }
+
+    /// A failed feed is being followed again: what was loaded stays on
+    /// screen, and the new feed hasn't answered yet.
+    pub(crate) fn restarted(&mut self) {
+        self.loaded = false;
+        self.failed = false;
+        self.revision += 1;
+    }
+
+    /// What the sources that fill `project`'s list say about an empty one:
+    /// the trackers, which every repository reads, and its own forge.
+    /// Ready once one of them answered, or when none is asked; loading while
+    /// one has yet to answer or is being read again after a failure; failed
+    /// when each of them did.
+    pub(crate) fn sources_standing(&self, project: ProjectId) -> Standing {
+        let mut pending = false;
+        let mut asked = false;
+        for held in &self.freshness {
+            let counts = match held.source {
+                TrackerSource::Linear { .. } | TrackerSource::Kaneo { .. } => true,
+                TrackerSource::Github { project: of, .. }
+                | TrackerSource::Gitlab { project: of, .. } => of == project,
+            };
+            if !counts {
+                continue;
+            }
+            asked = true;
+            match (&held.failure, held.fetched_at) {
+                (None, Some(_)) => return Standing::Ready,
+                (None, None) => pending = true,
+                (Some(_), _) => pending |= held.refreshing,
+            }
+        }
+        if pending {
+            Standing::Loading
+        } else if asked {
+            Standing::Failed
+        } else {
+            Standing::Ready
+        }
     }
 
     /// The connection dropped: what was loaded stays, as the cache does.
@@ -113,6 +167,19 @@ impl Backlog {
             self.pending = None;
         }
     }
+}
+
+/// Why a destination's Backlog gives an empty list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Its rows are in, so an empty list means there are none.
+    Ready,
+    /// The feed or every source has yet to answer, or a refresh is under way.
+    Loading,
+    /// Its Environment can't be reached.
+    Offline,
+    /// It can be reached, but its feed or every source failed.
+    Failed,
 }
 
 /// Which trackers the Board shows.

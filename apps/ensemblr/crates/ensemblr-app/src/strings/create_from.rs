@@ -46,16 +46,34 @@ pub(crate) fn nothing(tab: Tab, typed: bool, forge: Option<Forge>) -> String {
     }
 }
 
-/// The Issues list with nothing in it while an organization or Linear
-/// project filter is set and the search is empty.
-pub(crate) const NOTHING_FILTERED: Msg = msg("create_from-nothing-issues-filtered");
-
 /// The Pull requests tab of a Project with no GitHub or GitLab remote.
 pub(crate) const NOT_ON_FORGE: Msg = msg("create_from-not-on-forge");
 
-/// The default choice in the Issues tab's Linear project filter.
-pub(crate) const ALL_LINEAR_PROJECTS: Msg = msg("create_from-all-linear-projects");
+/// The default choice in the Issues tab's project filter.
+pub(crate) const ALL_PROJECTS: Msg = msg("create_from-all-projects");
 
+/// Why an Issues list is still empty, naming the Machine `machine` it is
+/// read from.
+pub(crate) fn issues_loading(machine: &str) -> String {
+    tr_with("create_from-issues-loading", &[("machine", machine.into())])
+}
+/// The Issues list with nothing in it because `machine`, which holds the
+/// repository, can't be reached.
+pub(crate) fn issues_offline(machine: &str) -> String {
+    tr_with("create_from-issues-offline", &[("machine", machine.into())])
+}
+
+/// The Issues list with nothing in it because `machine`'s issues couldn't be
+/// read.
+pub(crate) fn issues_failed(machine: &str) -> String {
+    tr_with("create_from-issues-failed", &[("machine", machine.into())])
+}
+
+/// The button from an empty Issues list to the Issues view.
+pub(crate) const OPEN_ISSUES: Msg = msg("create_from-open-issues");
+
+/// The destination Machine picker's tooltip; the picker shows the Machine's name.
+pub(crate) const MACHINE_TIP: Msg = msg("create_from-machine-tip");
 /// The destination Project button's tooltip.
 pub(crate) const WORKSPACE_DESTINATION: Msg = msg("create_from-workspace-destination");
 

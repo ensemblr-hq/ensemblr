@@ -7,10 +7,10 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
+use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -28,16 +28,20 @@ use gpui_component::{
 };
 
 use crate::model::View;
-use crate::model::create_from::{Pick, Tab};
+use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
+use crate::model::trackers::Backlog;
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
 use crate::ui::projects::Loaded;
 
+mod empty;
 mod filters;
 mod rows;
 
-pub(crate) use filters::organizations;
+pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
+pub(crate) use filters::{issue_tag, taken};
+pub(crate) use rows::{Columns, columns, issue_glyph, widest};
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -56,7 +60,7 @@ const LIST: &str = "create-from-list";
 const SEARCH: &str = "create-from-search";
 
 /// The avatar in the Project's picker.
-const AVATAR: f32 = 18.;
+pub(crate) const AVATAR: f32 = 18.;
 
 /// What a row does when picked.
 #[derive(Debug, Clone)]
@@ -82,7 +86,7 @@ enum Selection {
 }
 
 /// The cache inputs for the displayed rows: store, Backlog and organization scope.
-type Revisions = (u64, u64, bool, Option<LinearOrganizationId>);
+type Revisions = (u64, u64, bool, Option<IssueOrganization>);
 
 /// One row, as it shows.
 #[derive(Clone)]
@@ -104,6 +108,9 @@ struct Line {
 pub(crate) struct CreateFrom {
     app: Entity<AppState>,
     project: ProjectId,
+    /// The Environment of the clone the dialog opened on, preferred when
+    /// another repository is chosen.
+    opened_on: EnvironmentId,
     tab: Tab,
     search: Entity<InputState>,
     text: String,
@@ -142,7 +149,8 @@ pub(crate) fn open(
     );
     let app = app.clone();
     window.defer(cx, move |window, cx| {
-        crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
+        let env = app.read(cx).project_key(project).env;
+        crate::state::trackers::refresh_in(&app, env, Some(window.window_handle()), cx);
     });
     view
 }
@@ -227,15 +235,18 @@ impl CreateFrom {
             });
         });
         let followed = cx.observe(&app, |this, _, cx| {
-            if revisions(&this.app, cx) == this.made_at {
+            this.follow_backlog(cx);
+            if revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
             } else {
                 this.refilter(false, cx);
             }
         });
+        let opened_on = app.read(cx).project_key(project).env;
         let mut dialog = Self {
             app,
             project,
+            opened_on,
             tab,
             search,
             text: String::new(),
@@ -251,6 +262,13 @@ impl CreateFrom {
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Follows the Backlog of the Environment that holds the dialog's clone
+    /// when nothing has yet, so a destination on another Machine lists that
+    /// Machine's issues, and again after that Environment reconnects.
+    fn follow_backlog(&self, cx: &mut Context<'_, Self>) {
+        crate::state::trackers::follow_backlog_of(&self.app.clone(), self.project, cx);
     }
 
     /// Asks the daemon for the Project's branches and pull requests.
@@ -322,8 +340,8 @@ impl CreateFrom {
     /// Issues, a selection that is not among the rows moves to the first row,
     /// so typing an ID and pressing Enter acts on the match.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
-        self.made_at = revisions(&self.app, cx);
-        self.forget_missing_linear_project(cx);
+        self.made_at = revisions(&self.app, self.project, cx);
+        self.forget_missing_project(cx);
         let rows = self.lines(cx);
         if reset {
             self.selected = Selection::First;
@@ -418,21 +436,33 @@ impl CreateFrom {
         self.refilter(true, cx);
     }
 
-    /// Shows `project`'s sources in `cx`, preferring a clone on the current Environment.
+    /// Shows the repository of `project` in `cx`, on the clone of the
+    /// Machine the dialog opened on when it holds one, else on the first.
+    /// The repository already shown keeps its Machine.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        let here = app.project_key(self.project).env;
-        let project = crate::model::project::merge(app.project_stores())
+        let held = crate::model::project::merge(app.project_stores())
             .into_iter()
-            .find(|held| held.holds(project))
-            .map_or(project, |held| {
-                held.clone_in(here)
-                    .map_or_else(|| held.rep(), |clone| clone.id)
-            });
+            .find(|held| held.holds(project));
+        if held.as_ref().is_some_and(|held| held.holds(self.project)) {
+            return;
+        }
+        let project = held.map_or(project, |held| {
+            held.clone_in(self.opened_on)
+                .map_or_else(|| held.rep(), |clone| clone.id)
+        });
+        self.retarget(project, cx);
+    }
+
+    /// Shows the sources of the clone `project` in `cx`. Its Backlog is
+    /// followed, and followed again if it had failed; nothing is forced.
+    /// Does nothing while a Workspace is being made.
+    fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         if self.project != project && self.creating.is_none() {
             self.failed = None;
             self.project = project;
             self.load(cx);
+            crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
         }
     }
 
@@ -484,7 +514,7 @@ impl CreateFrom {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if revisions(&self.app, cx) != self.made_at {
+        if revisions(&self.app, self.project, cx) != self.made_at {
             self.refilter(false, cx);
         }
         let Some(line) = self.rows.iter().find(|line| line.key == *key).cloned() else {
@@ -496,7 +526,7 @@ impl CreateFrom {
         let (app, project) = (self.app.clone(), self.project);
         let handle = window.window_handle();
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
-        let made = match line.act {
+        let source: Result<SourceRequest, Box<TrackerIssue>> = match line.act {
             Act::Source(Pick::Fork) => return,
             Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
                 app.update(cx, |app, cx| {
@@ -511,16 +541,18 @@ impl CreateFrom {
                     duplicate: source, ..
                 }
                 | Pick::New { source },
-            ) => app.update(cx, |app, cx| {
-                app.create_picked(project, (id, source), Some(handle), cx)
-            }),
-            Act::Source(Pick::Free { adopt, fresh }) => {
-                let source = if duplicate { fresh } else { adopt };
-                app.update(cx, |app, cx| {
+            ) => Ok(source),
+            Act::Source(Pick::Free { adopt, fresh }) => Ok(if duplicate { fresh } else { adopt }),
+            Act::Issue(issue) => Err(issue),
+        };
+        let made = match source {
+            Ok(source) => {
+                let made = app.update(cx, |app, cx| {
                     app.create_picked(project, (id, source), Some(handle), cx)
-                })
+                });
+                cx.spawn(async move |_, _| made.await.map_err(|error| failures::of(&error)))
             }
-            Act::Issue(issue) => {
+            Err(issue) => {
                 let made = crate::state::trackers::create_issue(
                     &app,
                     &issue,
@@ -528,7 +560,7 @@ impl CreateFrom {
                     Some(handle),
                     cx,
                 );
-                cx.spawn(async move |_, _| made.await.map(Some))
+                cx.spawn(async move |_, _| made.await.map(Some).map_err(|why| why.words()))
             }
         };
         self.creating = Some((line.key.clone(), id));
@@ -541,7 +573,7 @@ impl CreateFrom {
                 match &made {
                     Ok(Some(_)) => {}
                     Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_string())),
-                    Err(error) => this.failed = Some((line.key, failures::of(error))),
+                    Err(why) => this.failed = Some((line.key, why.clone())),
                 }
                 cx.notify();
             });
@@ -549,14 +581,23 @@ impl CreateFrom {
                 (Ok(()), Ok(Some(_))) => {
                     let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
                 }
-                (Err(_), Err(error)) => cx.update(|cx| {
-                    crate::state::toast::error(handle, failures::of(&error), cx);
+                (Err(_), Err(why)) => cx.update(|cx| {
+                    crate::state::toast::error(handle, why, cx);
                 }),
                 _ => {}
             }
         })
         .detach();
     }
+}
+
+/// The repositories of `app` as the destination menu lists them: each once,
+/// whichever Machines hold a clone.
+fn repository_choices(app: &AppState) -> Vec<(ProjectId, SharedString)> {
+    crate::model::project::merge(app.project_stores())
+        .into_iter()
+        .map(|project| (project.rep(), project.name.as_str().to_owned().into()))
+        .collect()
 }
 
 /// What the dialog draws: its bar, its list and its status line.
@@ -578,28 +619,39 @@ impl CreateFrom {
             .children(tabs)
             .child(div().flex_1())
             .child(self.project_picker(cx))
+            .children(self.machine_picker(cx))
             .into_any_element()
+    }
+
+    /// Builds the picker of the Machine that makes the Workspace in `cx`,
+    /// `None` unless several hold the repository.
+    fn machine_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let picker = cx.entity().downgrade();
+        crate::ui::environments::picker::of_clones(
+            "create-from-machine",
+            self.app.read(cx),
+            self.project,
+            move |clone, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.retarget(clone, cx));
+            },
+        )
     }
 
     /// Builds the destination button and menu in `cx`, listing each Project
     /// once even when several Environments hold a clone.
     fn project_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
-        let projects: Vec<(ProjectId, SharedString)> =
-            crate::model::project::merge(app.project_stores())
-                .into_iter()
-                .map(|project| (project.rep(), project.name.as_str().to_owned().into()))
-                .collect();
+        let projects = repository_choices(app);
         let chosen = crate::model::project::merge(app.project_stores())
             .into_iter()
             .find(|project| project.holds(self.project))
             .map_or(self.project, |project| project.rep());
         let name = app
-            .store()
-            .project(self.project)
+            .retained_project(self.project)
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
-        let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
+        let tinted = app.connected_copy(chosen).unwrap_or(chosen);
+        let avatar = project_avatar(&self.app.clone(), tinted, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
         Button::new("create-from-project")
             .ghost()
@@ -629,27 +681,28 @@ impl CreateFrom {
             .into_any_element()
     }
 
-    /// Returns why the list is empty using the source state in `cx`.
-    /// An initial Backlog read or an active refresh is still loading.
-    fn status(&self, cx: &App) -> String {
+    /// Returns why the list is empty, and the way out, using the source
+    /// state in `cx`. Only a search narrows a list to nothing: a filter is
+    /// offered and kept only while an issue is under it.
+    fn status(&self, cx: &App) -> Note {
+        let narrowed = !self.text.is_empty();
+        let forge = forge_of(&self.app, self.project, cx);
+        let nothing = || words::nothing(self.tab, narrowed, forge);
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
             Tab::Issues => {
                 let app = self.app.read(cx);
-                let backlog = &app.trackers.backlog;
-                (app.client().is_some() && (!backlog.loaded || backlog.refreshing))
-                    .then(|| words::LOADING.to_string())
+                return held_back(app, self.project).unwrap_or_else(|| {
+                    if narrowed {
+                        Note::plain(nothing())
+                    } else {
+                        nothing_waiting(app, nothing())
+                    }
+                });
             }
         };
-        let filtered = self.tab == Tab::Issues
-            && (self.made_at.3.is_some() || self.linear_project(cx).is_some());
-        if filtered && self.text.is_empty() {
-            return waiting.unwrap_or_else(|| words::NOTHING_FILTERED.to_string());
-        }
-        let narrowed = !self.text.is_empty() || filtered;
-        let forge = forge_of(&self.app, self.project, cx);
-        waiting.unwrap_or_else(|| words::nothing(self.tab, narrowed, forge))
+        Note::plain(waiting.unwrap_or_else(nothing))
     }
 }
 
@@ -681,17 +734,22 @@ impl Render for CreateFrom {
     }
 }
 
-/// The inputs the rows follow, including a remembered organization if
-/// at least two organizations are connected and it is among them.
-fn revisions(app: &Entity<AppState>, cx: &App) -> Revisions {
+/// The inputs the rows follow: the Store's and the destination Backlog's
+/// revisions, whether the repository's issues are of two organizations or
+/// more, and the remembered organization when it is among them.
+fn revisions(app: &Entity<AppState>, project: ProjectId, cx: &App) -> Revisions {
     let app = app.read(cx);
-    let multiple = organizations(app).count() >= 2;
+    let organizations = organizations(taken(app, project));
+    let multiple = organizations.len() >= 2;
     let organization = app.create_from.organization.as_ref().filter(|selected| {
-        multiple && organizations(app).any(|account| account.organization == **selected)
+        multiple
+            && organizations
+                .iter()
+                .any(|(organization, _)| organization == *selected)
     });
     (
         app.store().revision(),
-        app.trackers.backlog.revision(),
+        app.backlog_for(project).map_or(0, Backlog::revision),
         multiple,
         organization.cloned(),
     )

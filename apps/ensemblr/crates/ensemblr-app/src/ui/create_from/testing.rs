@@ -1,6 +1,7 @@
 //! A long Backlog for Create from's Issues tab: more issues than the list
 //! shows at once, so it scrolls. The scenes and the layout tests share it.
 
+use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
     TrackerKey,
@@ -136,4 +137,128 @@ pub(crate) fn multi_org_backlog() -> Vec<TrackerIssue> {
         ..issues[1].clone()
     });
     issues
+}
+
+/// A Linear issue of `organization`, as `(id, name)`, in `project` when it
+/// has one, that `taker` takes, through the account numbered `account`.
+pub(crate) fn linear_issue(
+    number: u32,
+    (organization, owner): (&str, &str),
+    project: Option<&str>,
+    (taker, account): (ProjectId, u128),
+) -> TrackerIssue {
+    use ensemblr_core::integrations::{LinearAccountId, TrackerAccountRef};
+
+    TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: LinearOrganizationId::new(organization),
+            issue: LinearIssueId::new(format!("{organization}-issue-{number}")),
+        },
+        identifier: format!("{}-{number}", owner[..2].to_uppercase()),
+        title: format!("{owner} issue {number}"),
+        url: format!("https://linear.app/{organization}/issue/{number}"),
+        container: Some(
+            TeamRef {
+                id: LinearTeamId::new("team"),
+                key: owner[..2].to_uppercase(),
+            }
+            .into(),
+        ),
+        project_name: project.map(str::to_owned),
+        priority: 2,
+        state: IssueState::Unstarted,
+        state_name: String::new(),
+        assignee: None,
+        owner: Some(owner.to_owned().into()),
+        account: Some(TrackerAccountRef::Linear(LinearAccountId::from_uuid(
+            uuid::Uuid::from_u128(account),
+        ))),
+        takers: vec![taker],
+        updated_at: format!("2026-10-{:02}T11:00:00Z", 1 + number % 28),
+    }
+}
+
+/// A Kaneo issue of `organization`, as `(id, name)`, in the project
+/// `(id, name)`, that `taker` takes, through the account numbered `account`.
+pub(crate) fn kaneo_issue(
+    number: u32,
+    (organization, owner): (&str, &str),
+    (project, project_name): (&str, &str),
+    (taker, account): (ProjectId, u128),
+) -> TrackerIssue {
+    use ensemblr_core::integrations::{
+        IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, TrackerAccountRef,
+    };
+
+    TrackerIssue {
+        key: TrackerKey::Kaneo {
+            organization: KaneoOrganizationId::new(organization),
+            key: format!("KAN-{number}"),
+        },
+        identifier: format!("KAN-{number}"),
+        title: format!("{owner} task {number}"),
+        url: format!("https://kaneo.example/{organization}/task/KAN-{number}"),
+        container: Some(IssueContainer {
+            id: project.to_owned(),
+            key: "KAN".to_owned(),
+            name: project_name.to_owned(),
+        }),
+        project_name: Some(project_name.to_owned()),
+        priority: 3,
+        state: IssueState::Unstarted,
+        state_name: "To do".to_owned(),
+        assignee: None,
+        owner: Some(IssueOwner {
+            id: organization.to_owned(),
+            name: owner.to_owned(),
+        }),
+        account: Some(TrackerAccountRef::Kaneo(KaneoAccountId::from_uuid(
+            uuid::Uuid::from_u128(account),
+        ))),
+        takers: vec![taker],
+        updated_at: format!("2026-10-{:02}T09:00:00Z", 1 + number % 28),
+    }
+}
+
+/// A GitHub issue `taker`'s repository takes.
+pub(crate) fn github_issue(number: u64, taker: ProjectId) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Github {
+            repo: "o/r".to_owned(),
+            number,
+        },
+        identifier: format!("#{number}"),
+        title: "Slow search on large repositories".to_owned(),
+        url: format!("https://github.com/o/r/issues/{number}"),
+        container: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Open,
+        state_name: String::new(),
+        assignee: None,
+        owner: None,
+        account: None,
+        takers: vec![taker],
+        updated_at: "2026-10-20T08:00:00Z".to_owned(),
+    }
+}
+
+/// What one Machine's Backlog holds for `taker`'s repository, with Linear's
+/// and Kaneo's issues of several organizations and projects, a Linear issue
+/// outside any project and a GitHub issue; `accounts` are this Machine's
+/// Linear and Kaneo account numbers.
+pub(crate) fn mixed_backlog(taker: ProjectId, accounts: (u128, u128)) -> Vec<TrackerIssue> {
+    let (linear, kaneo) = (accounts.0, accounts.1);
+    let (acme, orbit) = (("org-acme", "Acme"), ("org-orbit", "Orbit"));
+    let (beta, gamma) = (("kan-beta", "Beta"), ("kan-gamma", "Gamma"));
+    vec![
+        linear_issue(1, acme, Some("Helix"), (taker, linear)),
+        linear_issue(2, acme, Some("CVRD"), (taker, linear)),
+        linear_issue(3, orbit, Some("Helix"), (taker, linear)),
+        linear_issue(9, acme, None, (taker, linear)),
+        kaneo_issue(4, beta, ("p-board", "Board"), (taker, kaneo)),
+        kaneo_issue(5, beta, ("p-docs", "Docs"), (taker, kaneo)),
+        kaneo_issue(6, gamma, ("p-board-2", "Board"), (taker, kaneo)),
+        github_issue(12, taker),
+    ]
 }

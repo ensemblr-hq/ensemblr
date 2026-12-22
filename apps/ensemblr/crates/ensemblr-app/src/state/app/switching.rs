@@ -4,6 +4,8 @@
 //! empty one is removed; if the Project isn't there yet it is cloned first,
 //! the composer saying so with a spinner.
 
+use crate::model::project::AppProject;
+use crate::state::environments::list::Choice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +14,7 @@ use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::queue::JobOwner;
-use ensemblr_core::{EnvironmentId, Ownership, WorkspaceId};
+use ensemblr_core::{EnvironmentId, Ownership, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, Context};
 
 use super::{AppState, Ask, Feed};
@@ -27,7 +29,7 @@ struct Remake {
     to: ensemblr_client::Client,
     workspace: WorkspaceId,
     /// The Project's clone on the target, when it has one.
-    present: Option<ensemblr_core::ProjectId>,
+    present: Option<ProjectId>,
     /// The Project's `origin` and the URL to clone it from.
     origin: Option<(String, String)>,
     new: NewWorkspace,
@@ -75,10 +77,34 @@ impl AppState {
     pub(crate) fn owner_environment_mark(&self, owner: &JobOwner) -> Option<String> {
         match owner {
             JobOwner::Workspace { workspace } => self.environment_mark(*workspace),
-            JobOwner::Automation { project, .. } => self
-                .has_several_environments()
-                .then(|| environment_name(&self.environments, self.project_key(*project).env)),
+            JobOwner::Automation { project, .. } => self.project_environment_mark(*project),
         }
+    }
+
+    /// The Machine that holds `project`'s clone, as a sentence names it.
+    pub(crate) fn project_environment_name(&self, project: ProjectId) -> String {
+        environment_name(&self.environments, self.project_key(project).env)
+    }
+
+    /// [`Self::project_environment_name`] while the app has more than one
+    /// Environment, for a mark beside the repository.
+    pub(crate) fn project_environment_mark(&self, project: ProjectId) -> Option<String> {
+        self.has_several_environments()
+            .then(|| self.project_environment_name(project))
+    }
+
+    /// `project`'s repository and the connected Environments that hold a
+    /// clone of it, This Machine first; `None` when no connected one does.
+    pub(crate) fn holders(&self, project: ProjectId) -> Option<(AppProject, Vec<Choice>)> {
+        let held = project::merge(self.project_stores())
+            .into_iter()
+            .find(|held| held.holds(project))?;
+        let choices = self
+            .environment_choices()
+            .into_iter()
+            .filter(|choice| held.clone_in(choice.id).is_some())
+            .collect();
+        Some((held, choices))
     }
 
     /// Every Environment, This Machine first, for the footer's popover;

@@ -11,10 +11,15 @@
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{LinearOrganizationId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 use crate::model::workspaces::Store;
+
+mod issues;
+
+#[cfg(test)]
+pub(crate) use issues::Service;
+pub(crate) use issues::{IssueOrganization, IssueProject, keeps, organizations, projects};
 
 /// The dialog's tabs, in their order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,34 +43,10 @@ impl Tab {
 pub(crate) struct Preferences {
     /// The last tab the user selected.
     pub(crate) tab: Tab,
-    /// The selected Linear organization, if narrowed.
-    pub(crate) organization: Option<LinearOrganizationId>,
-    /// The selected Linear project, if narrowed.
-    pub(crate) linear_project: Option<LinearProject>,
-}
-
-/// A Linear project by its organization and its name, so two organizations'
-/// projects of one name stay two.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct LinearProject {
-    /// Its organization.
-    pub(crate) organization: LinearOrganizationId,
-    /// Its name.
-    pub(crate) name: String,
-}
-
-impl LinearProject {
-    /// The Linear project `issue` belongs to: none for a GitHub issue or an
-    /// issue outside any project.
-    pub(crate) fn of(issue: &TrackerIssue) -> Option<Self> {
-        let TrackerKey::Linear { organization, .. } = &issue.key else {
-            return None;
-        };
-        Some(Self {
-            organization: organization.clone(),
-            name: issue.project_name.clone()?,
-        })
-    }
+    /// The selected Linear or Kaneo organization, if narrowed.
+    pub(crate) organization: Option<IssueOrganization>,
+    /// The selected Linear or Kaneo project, if narrowed.
+    pub(crate) project: Option<IssueProject>,
 }
 
 /// What picking a branch or a pull request does.

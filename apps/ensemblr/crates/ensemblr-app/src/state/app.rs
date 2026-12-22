@@ -18,8 +18,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use ensemblr_client::{
-    Client, ClientError, DaemonStatus, Dial, Notice, WorkspaceSummary, WorkspacesEvent,
-    connect_or_start_for_desktop, daemon_program,
+    Client, ClientError, DaemonStatus, Dial, Notice, ProjectInfo, WorkspaceSummary,
+    WorkspacesEvent, connect_or_start_for_desktop, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::JobOwner;
@@ -397,6 +397,15 @@ impl AppState {
     /// The Store of the Environment `env`, while the app knows it.
     pub(crate) fn store_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Store> {
         self.environments.get(env).map(|conn| &conn.store)
+    }
+
+    /// `project` as the shown Stores hold it, else as its own Environment's
+    /// Store does, which keeps it while that Environment is away.
+    pub(crate) fn retained_project(&self, project: ProjectId) -> Option<&ProjectInfo> {
+        self.store().project(project).or_else(|| {
+            self.store_for(self.project_key(project).env)?
+                .project(project)
+        })
     }
 
     /// The client of the Environment `env`, while it is connected.

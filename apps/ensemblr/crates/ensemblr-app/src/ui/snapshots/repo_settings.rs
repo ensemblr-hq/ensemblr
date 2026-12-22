@@ -188,28 +188,19 @@ fn security(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The Scripts pane with no Workspace to run them in.
 fn scripts_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let mut app = AppState::offline();
-    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
-        projects: vec![project(PROJECT, "concierge")],
-        workspaces: Vec::new(),
-        sessions: Vec::new(),
-        harnesses: Vec::new(),
-    }));
-    framed(
-        Pane::RepoScripts,
-        app,
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    no_workspace(Pane::RepoScripts, chrome, window, cx)
 }
 
 /// The Settings file pane with no Workspace to publish to: its "Publish to"
 /// menu draws disabled.
 fn settings_file_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    no_workspace(Pane::RepoSettingsFile, chrome, window, cx)
+}
+
+/// `pane` for a Project with no Workspace, drawn with `chrome` in `window`.
+fn no_workspace(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: vec![project(PROJECT, "concierge")],
@@ -217,15 +208,7 @@ fn settings_file_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App)
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
-    framed(
-        Pane::RepoSettingsFile,
-        app,
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    framed(pane, app, checkout(), Merge::Idle, chrome, window, cx)
 }
 
 /// The Main window on Settings at `pane` for the concierge Project, its

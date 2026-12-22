@@ -19,12 +19,19 @@ use gpui::{App, Context};
 
 use super::{ComposerState, PopupItem};
 use crate::model::chat::composer::{self, Found, Own, Sigil};
+use crate::model::trackers::{Backlog, Standing};
+use crate::state::app::AppState;
 use crate::strings::chat::composer as words;
+use crate::strings::create_from as lists;
 
 /// How long `#` waits for the typing to stop before it searches. Longer
 /// than `@`'s 80 ms: each search goes to Linear and to `gh`, and GitHub
 /// limits searches a minute.
 const SEARCH_DELAY: Duration = Duration::from_millis(300);
+
+/// The Project whose Backlog the `#` rows read, the Backlog's revision, and
+/// why it lists nothing: a change of any of them rebuilds the rows.
+type BacklogRead = (Option<ProjectId>, Option<u64>, Option<Standing>);
 
 /// What `ComposerState` keeps for `#`.
 #[derive(Debug, Default)]
@@ -37,11 +44,14 @@ pub(super) struct IssueLookup {
     listing: bool,
     /// The search for what was typed is on its way.
     searching: bool,
+    /// The Backlog the rows were last read from.
+    backlog: BacklogRead,
 }
 
 impl ComposerState {
-    /// The `#` rows for `query`: `opening` starts again from the Backlog
-    /// and asks for the lists; a query typed since searches for it.
+    /// The `#` rows for `query`: `opening` starts again from the Backlog,
+    /// following it again if it had failed, and asks for the lists; a query
+    /// typed since searches for it.
     pub(super) fn issue_rows(
         &mut self,
         opening: bool,
@@ -51,12 +61,50 @@ impl ComposerState {
         if opening {
             self.lookup.found = Found::default();
             self.lookup.searching = false;
+            if let Some(project) = self.project(cx) {
+                crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
+            }
+            self.lookup.backlog = self.backlog_read(cx);
             self.list_issues(cx);
         }
         if !query.trim().is_empty() {
             self.search_issues(query.to_owned(), cx);
         }
         self.issues(query, cx)
+    }
+
+    /// Returns what the `#` rows of the composer's Workspace read from the
+    /// Backlog in `cx`.
+    fn backlog_read(&self, cx: &App) -> BacklogRead {
+        let project = self.project(cx);
+        let app = self.app.read(cx);
+        let revision = project
+            .and_then(|project| app.backlog_for(project))
+            .map(Backlog::revision);
+        let standing = project.map(|project| app.backlog_standing(project));
+        (project, revision, standing)
+    }
+
+    /// Rebuilds an open `#` popup in `cx` when the Backlog it reads changed:
+    /// a first snapshot or a delta that arrived after it opened, or its
+    /// Environment going away or coming back. Follows the Backlog again once
+    /// that Environment has reconnected.
+    pub(super) fn backlog_changed(&mut self, cx: &mut Context<'_, Self>) {
+        let open = self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.trigger.sigil == Sigil::Issues);
+        if !open {
+            return;
+        }
+        if let Some(project) = self.project(cx) {
+            crate::state::trackers::follow_backlog_of(&self.app.clone(), project, cx);
+        }
+        let read = self.backlog_read(cx);
+        if read != self.lookup.backlog {
+            self.lookup.backlog = read;
+            self.found_issues(None, cx);
+        }
     }
 
     /// The Project of the composer's Workspace.
@@ -107,29 +155,40 @@ impl ComposerState {
     }
 
     /// The rows matching `query`, or one note that says why there are none:
-    /// still asking, none match, or no tracker to ask.
+    /// still asking, the Backlog of the Project's Machine not read, none
+    /// match, or no tracker to ask. This Machine's Linear accounts count
+    /// only for its own Projects.
     fn issues(&self, query: &str, cx: &App) -> Vec<PopupItem> {
         let app = self.app.read(cx);
-        let backlog = &app.trackers.backlog;
+        let project = self.project(cx);
+        let backlog = project.and_then(|project| app.backlog_for(project));
         let rows = composer::references(
             &self.own(cx),
-            backlog.issues(),
+            backlog.map_or(&[][..], Backlog::issues),
             &self.lookup.found,
-            self.project(cx),
+            project,
             query,
         );
         if !rows.is_empty() {
             return rows.into_iter().map(PopupItem::Reference).collect();
         }
-        let linear = app
-            .issues()
-            .info
-            .as_ref()
-            .is_some_and(|info| !info.linear.is_empty());
-        let connected = linear || !backlog.freshness().is_empty() || self.lookup.answered;
-        let note = if self.lookup.listing || self.lookup.searching {
-            words::LISTING_ISSUES
-        } else if connected {
+        if self.lookup.listing || self.lookup.searching {
+            return vec![PopupItem::Note(words::LISTING_ISSUES)];
+        }
+        if let Some(held) = project.and_then(|project| backlog_note(app, project)) {
+            return vec![held];
+        }
+        let own = app.environments.own_key();
+        let linear = project.is_some_and(|project| app.project_key(project).env == own)
+            && app
+                .issues()
+                .info
+                .as_ref()
+                .is_some_and(|info| !info.linear.is_empty());
+        let connected = linear
+            || backlog.is_some_and(|backlog| !backlog.freshness().is_empty())
+            || self.lookup.answered;
+        let note = if connected {
             words::NO_ISSUES
         } else {
             words::NO_TRACKER
@@ -222,6 +281,18 @@ impl ComposerState {
             }
         }
         cx.notify();
+    }
+}
+
+/// Why the Backlog of `project`'s Machine in `app` holds nothing when that
+/// isn't for want of issues; `None` when it was read.
+fn backlog_note(app: &AppState, project: ProjectId) -> Option<PopupItem> {
+    let machine = || app.project_environment_name(project);
+    match app.backlog_standing(project) {
+        Standing::Ready => None,
+        Standing::Loading => Some(PopupItem::HeldBack(lists::issues_loading(&machine()))),
+        Standing::Offline => Some(PopupItem::HeldBack(lists::issues_offline(&machine()))),
+        Standing::Failed => Some(PopupItem::HeldBack(lists::issues_failed(&machine()))),
     }
 }
 

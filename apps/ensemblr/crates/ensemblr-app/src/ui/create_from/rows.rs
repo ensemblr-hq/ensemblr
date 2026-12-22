@@ -3,22 +3,22 @@
 use std::rc::Rc;
 
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueSource, TrackerKey};
+use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, uniform_list,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::filters::issue_tag;
-use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, ready};
-use crate::model::create_from::{self, LinearProject, Pick, Tab};
+use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, empty_view, ready};
+use crate::model::create_from::{self, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::strings::create_from as words;
 
@@ -65,27 +65,18 @@ impl CreateFrom {
                 })
                 .unwrap_or_default(),
             Tab::Issues => {
-                let issues = app.trackers.backlog.issues();
+                let issues = app.backlog_issues_for(project);
                 let (_, _, multiple, organization) = &self.made_at;
-                let linear_project = self.linear_project(cx);
+                let chosen = self.issue_project(cx);
                 trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone, &[])
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .filter(|issue| {
-                        organization.as_ref().is_none_or(|selected| {
-                            matches!(&issue.key, TrackerKey::Linear { organization, .. } if organization == selected)
-                        }) && linear_project
-                            .as_ref()
-                            .is_none_or(|selected| LinearProject::of(issue).as_ref() == Some(selected))
+                        create_from::keeps(issue, organization.as_ref(), chosen.as_ref())
                     })
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),
-                        glyph: match issue.key.source() {
-                            IssueSource::Github => crate::ui::forge_mark::forge_icon(Some(Forge::Github)),
-                            IssueSource::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab)),
-                            IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
-                            IssueSource::Linear => Icon::default().path("icons/linear.svg"),
-                        },
+                        glyph: issue_glyph(issue),
                         lead: Some(issue.identifier.clone().into()),
                         title: issue.title.clone().into(),
                         tag: issue_tag(issue, *multiple),
@@ -101,11 +92,15 @@ impl CreateFrom {
         let rows = Rc::clone(&self.rows);
         let count = rows.len();
         if count == 0 {
-            return status(self.status(cx), cx);
+            let note = self.status(cx);
+            return empty_view(note, ROW * 2., &self.app, Some(self.project), cx);
         }
         let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
         let selected = self.selected_key().cloned();
         let this = cx.entity().downgrade();
+        let widest = (self.tab == Tab::Issues)
+            .then(|| widest(rows.iter().filter_map(|line| line.lead.as_ref())))
+            .flatten();
         let (creating, failed) = (
             self.creating.as_ref().map(|(key, _)| key.clone()),
             self.failed.clone(),
@@ -115,6 +110,7 @@ impl CreateFrom {
                 .filter_map(|at| Some((at, rows.get(at)?)))
                 .map(|(at, line)| {
                     let shown = Shown {
+                        widest: widest.clone(),
                         selected: selected.as_ref() == Some(&line.key),
                         creating: creating.as_ref().map(|key| *key == line.key),
                         failed: failed
@@ -136,20 +132,107 @@ impl CreateFrom {
     }
 }
 
-/// Centers the empty-list message `text` in the rows area using the theme in `cx`.
-fn status(text: String, cx: &App) -> AnyElement {
+/// The glyph of the service `issue` is read from.
+pub(crate) fn issue_glyph(issue: &TrackerIssue) -> Icon {
+    match issue.key.source() {
+        IssueSource::Github => crate::ui::forge_mark::forge_icon(Some(Forge::Github)),
+        IssueSource::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab)),
+        IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
+        IssueSource::Linear => Icon::default().path("icons/linear.svg"),
+    }
+}
+
+/// The longest of `leads`, which the lead column of a list is as wide as.
+pub(crate) fn widest<'a>(
+    leads: impl IntoIterator<Item = &'a SharedString>,
+) -> Option<SharedString> {
+    leads
+        .into_iter()
+        .max_by_key(|lead| lead.chars().count())
+        .cloned()
+}
+
+/// What a row's columns say, in Create from… and the Issues view's picker.
+pub(crate) struct Columns {
+    /// Its mark.
+    pub(crate) glyph: Icon,
+    /// Its number or identifier, in the code face.
+    pub(crate) lead: Option<SharedString>,
+    /// The longest lead of the list, when titles are to start at one place.
+    pub(crate) widest: Option<SharedString>,
+    /// Its title or name.
+    pub(crate) title: SharedString,
+    /// The pill after the title.
+    pub(crate) tag: Option<SharedString>,
+}
+
+/// The row `id` showing `columns`, `selected` or not, with `below` under its
+/// title; the caller adds what it does and what ends it. `cx` supplies the
+/// theme.
+pub(crate) fn columns(
+    id: SharedString,
+    columns: Columns,
+    selected: bool,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> Stateful<Div> {
+    let muted = cx.theme().muted_foreground;
     h_flex()
-        .h(px(ROW * 2.))
-        .justify_center()
+        .id(id)
+        .w_full()
+        .h(px(ROW))
+        .gap_3()
         .px_3()
-        .text_body()
-        .text_color(cx.theme().muted_foreground)
-        .child(div().w_full().text_center().child(text))
-        .into_any_element()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
+        })
+        .child(columns.glyph.size(px(16.)).text_color(muted))
+        .when_some(columns.lead, |row, lead| {
+            row.child(
+                v_flex()
+                    .flex_none()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_small()
+                    .text_color(muted)
+                    .when_some(columns.widest, |column, widest| {
+                        column.child(div().h_0().invisible().child(widest))
+                    })
+                    .child(lead),
+            )
+        })
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().text_body().child(columns.title))
+                .children(below),
+        )
+        .when_some(columns.tag, |row, tag| {
+            row.child(
+                div()
+                    .flex_none()
+                    .max_w(px(160.))
+                    .truncate()
+                    .px_2()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .text_small()
+                    .text_color(muted)
+                    .tip(tag.clone())
+                    .child(tag),
+            )
+        })
 }
 
 /// How a row shows besides its line.
 struct Shown<'a> {
+    /// The longest lead of the list, on a list whose titles line up.
+    widest: Option<SharedString>,
     /// The keyboard's row.
     selected: bool,
     /// While a Workspace is made: whether it is this row's.
@@ -170,22 +253,27 @@ fn row(
     cx: &App,
 ) -> AnyElement {
     let selected = shown.selected;
-    let muted = cx.theme().muted_foreground;
     let pick = this.clone();
     let key = line.key.clone();
-    h_flex()
-        .id(SharedString::from(format!("create-from-{key:?}")))
+    let why = shown.failed.map(|why| {
+        div()
+            .debug_selector(move || format!("create-from-failed-{at}"))
+            .truncate()
+            .text_small()
+            .text_color(cx.theme().danger)
+            .child(SharedString::from(why.to_owned()))
+            .into_any_element()
+    });
+    let contents = Columns {
+        glyph: line.glyph.clone(),
+        lead: line.lead.clone(),
+        widest: shown.widest.clone(),
+        title: line.title.clone(),
+        tag: line.tag.clone(),
+    };
+    let id = SharedString::from(format!("create-from-{key:?}"));
+    columns(id, contents, selected, why, cx)
         .debug_selector(move || format!("create-from-row-{at}"))
-        .w_full()
-        .h(px(ROW))
-        .gap_3()
-        .px_3()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        .when(!selected, |row| {
-            row.hover(|row| row.bg(Fill::Hover.color(cx)))
-        })
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
                 if event.click_count() >= 2 && this.selected_key() == Some(&key) {
@@ -195,50 +283,6 @@ fn row(
                     cx.notify();
                 }
             });
-        })
-        .child(line.glyph.clone().size(px(16.)).text_color(muted))
-        .when_some(line.lead.clone(), |row, lead| {
-            row.child(
-                div()
-                    .flex_none()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_small()
-                    .text_color(muted)
-                    .child(lead),
-            )
-        })
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().text_body().child(line.title.clone()))
-                .when_some(shown.failed, |title, why| {
-                    title.child(
-                        div()
-                            .debug_selector(move || format!("create-from-failed-{at}"))
-                            .truncate()
-                            .text_small()
-                            .text_color(cx.theme().danger)
-                            .child(SharedString::from(why.to_owned())),
-                    )
-                }),
-        )
-        .when_some(line.tag.clone(), |row, tag| {
-            row.child(
-                div()
-                    .flex_none()
-                    .max_w(px(160.))
-                    .truncate()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .text_small()
-                    .text_color(muted)
-                    .tip(tag.clone())
-                    .child(tag),
-            )
         })
         .map(|row| match shown.creating {
             Some(true) => row.child(creating()),

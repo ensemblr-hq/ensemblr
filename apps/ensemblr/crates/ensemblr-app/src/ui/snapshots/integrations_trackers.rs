@@ -355,6 +355,7 @@ fn picker_at(
     };
     let (app, main) = window_holding(held, chrome, window_handle, cx);
     app.update(cx, |app, cx| {
+        app.set_issues_fixture(crate::ui::create_from::testing::two_organizations(), cx);
         app.trackers.backlog.board_project = Some(project_id(2));
         cx.notify();
     });

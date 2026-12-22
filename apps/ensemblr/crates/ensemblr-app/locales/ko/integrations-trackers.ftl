@@ -75,8 +75,6 @@ integrations-trackers-creating = 워크스페이스를 만드는 중…
 integrations-trackers-choose-repository = 어느 저장소의 이슈인가요?
 # The Issues dialog's title.
 integrations-trackers-picker-title = 이슈에서 새 워크스페이스 만들기
-# Its search field's placeholder.
-integrations-trackers-picker-search = 이슈 검색
 # Its repository picker's label.
 integrations-trackers-picker-repository = 저장소
 # Its button.
@@ -84,11 +82,13 @@ integrations-trackers-picker-create = 워크스페이스 만들기
 # Its cancel button.
 integrations-trackers-picker-cancel = 취소
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 이 저장소에 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
+integrations-trackers-picker-empty = 이 저장소에 시작 대기 중인 이슈가 없습니다.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 이 저장소에 조건에 맞는 시작 대기 중인 이슈가 없습니다. 이미 시작한 이슈는 이슈 보기에서 여세요.
+integrations-trackers-picker-no-match = 이 저장소에 조건에 맞는 시작 대기 중인 이슈가 없습니다.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 먼저 프로젝트를 여세요.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = { $machine }의 시작 전 이슈에 이 이슈가 없어 Workspace를 만들지 않았습니다. 이슈를 아직 불러오는 중이라면 다시 시도하세요.
 # How many issues the picker lists.
 integrations-trackers-picker-count = 이슈 { $count }개
 

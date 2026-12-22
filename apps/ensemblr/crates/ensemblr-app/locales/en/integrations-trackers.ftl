@@ -99,8 +99,6 @@ integrations-trackers-creating = Creating Workspace…
 integrations-trackers-choose-repository = Which repository is this for?
 # The Issues dialog's title.
 integrations-trackers-picker-title = New Workspace from issue
-# Its search field's placeholder.
-integrations-trackers-picker-search = Search issues
 # Its repository picker's label.
 integrations-trackers-picker-repository = Repository
 # Its button.
@@ -108,11 +106,13 @@ integrations-trackers-picker-create = Create Workspace
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancel
 # Its list with nothing in it.
-integrations-trackers-picker-empty = No issues are waiting to start for this repository. Open started issues in the Issues view.
+integrations-trackers-picker-empty = No issues are waiting to start for this repository.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No matching issues are waiting to start for this repository. Open started issues in the Issues view.
+integrations-trackers-picker-no-match = No matching issues are waiting to start for this repository.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Open a Project first.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-listed = { $machine } doesn't list this issue among those waiting to start, so no Workspace was made there. If its issues are still loading, try again.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } issue

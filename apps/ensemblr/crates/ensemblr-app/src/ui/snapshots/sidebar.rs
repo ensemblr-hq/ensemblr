@@ -18,7 +18,8 @@ use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
-/// Every sidebar scene.
+/// Every sidebar scene. `create-from-issues-refreshing` is the dialog as it
+/// opens, the cached issues showing while Refresh turns.
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
@@ -51,10 +52,23 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("create-from-issues", |chrome, window, cx| {
             create_from(Tab::Issues, 0, false, chrome, window, cx)
         }),
-        // Opening it reads the issues again: the cached ones show, Refresh turns.
         scene("create-from-issues-refreshing", |chrome, window, cx| {
             create_from(Tab::Issues, 0, true, chrome, window, cx)
         }),
+        scene("create-from-issues-elsewhere", |chrome, window, cx| {
+            elsewhere(Backlog::Linear, chrome, window, cx)
+        }),
+        scene("create-from-issues-mixed", mixed),
+        scene("create-from-issues-unavailable", |chrome, window, cx| {
+            elsewhere(Backlog::Away, chrome, window, cx)
+        }),
+        scene("create-from-issues-failed", |chrome, window, cx| {
+            elsewhere(Backlog::Failed, chrome, window, cx)
+        }),
+        scene("create-from-issues-empty", |chrome, window, cx| {
+            elsewhere(Backlog::Empty, chrome, window, cx)
+        }),
+        scene("new-workspace-issues-machines", machines_picker),
         scene("create-from-creating", |chrome, window, cx| {
             made(None, chrome, window, cx)
         }),
@@ -63,6 +77,153 @@ pub(super) fn scenes() -> Vec<Scene> {
             made(Some(why), chrome, window, cx)
         }),
     ]
+}
+
+/// The scenes that open one of the Issues toolbar's menus, with what a
+/// person does to open each.
+pub(super) fn menu_surfaces() -> Vec<super::surface::Surface> {
+    let open = |name, probe: fn(&mut super::surface::Driver<'_>)| {
+        let scene = Scene {
+            name,
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: |chrome, window, cx| elsewhere(Backlog::Mixed, chrome, window, cx),
+        };
+        let mut surface = super::surface::Surface::from(scene);
+        surface.act = Some(probe);
+        surface
+    };
+    vec![
+        open("create-from-issues-organizations", |driver| {
+            driver.click("create-from-organization");
+        }),
+        open("create-from-issues-projects", |driver| {
+            driver.click("create-from-project-filter");
+        }),
+    ]
+}
+
+/// What Studio's Backlog holds in an "elsewhere" scene.
+#[derive(Clone, Copy)]
+enum Backlog {
+    /// One Linear organization's issues.
+    Linear,
+    /// Linear's and Kaneo's, of several organizations and projects.
+    Mixed,
+    /// Nothing: Studio isn't connected.
+    Away,
+    /// Nothing: Studio's issues couldn't be followed.
+    Failed,
+    /// Nothing: no issue is waiting to start.
+    Empty,
+}
+
+/// The crowded app with Studio beside this Machine: Studio clones the first
+/// Project too, as Project 101, and its Backlog holds what `backlog` says.
+fn with_studio(backlog: Backlog) -> AppState {
+    use crate::state::environments::Slot;
+    use crate::ui::create_from::testing::{long_backlog, mixed_backlog};
+
+    let env = |n| ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+    let mut state = crowded();
+    let Some(mut first) = state.store().project(project_id(1)).cloned() else {
+        return state;
+    };
+    first.origin = Some("github.com/you/ensemblr".to_owned());
+    state.fold(Feed::Event(WorkspacesEvent::ProjectChanged(first.clone())));
+    let mut clone = first;
+    clone.id = project_id(101);
+    let remote = crate::model::workspaces::Everything {
+        projects: vec![clone],
+        ..crate::model::workspaces::Everything::default()
+    };
+    let mut state =
+        state
+            .with_own_environment(env(1))
+            .with_ready_environment(env(2), "Studio", remote);
+    match backlog {
+        Backlog::Linear => {
+            let issues = long_backlog()
+                .into_iter()
+                .map(|issue| ensemblr_core::integrations::TrackerIssue {
+                    takers: vec![project_id(101)],
+                    ..issue
+                })
+                .collect();
+            state.with_backlog_in(env(2), issues)
+        }
+        Backlog::Mixed => state.with_backlog_in(env(2), mixed_backlog(project_id(101), (7, 8))),
+        Backlog::Away => {
+            state.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+            state
+        }
+        Backlog::Failed => {
+            let mut state = state.with_backlog_in(env(2), Vec::new());
+            state
+                .trackers
+                .fold_elsewhere(env(2), crate::state::trackers::Fed::Failed);
+            state
+        }
+        Backlog::Empty => state.with_backlog_in(env(2), Vec::new()),
+    }
+}
+
+/// The Issues view's picker with two Machines, which says beside the
+/// repository which of them the Workspace lands on.
+fn machines_picker(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let env = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let issues = crate::ui::create_from::testing::mixed_backlog(project_id(1), (1, 2));
+    let app = cx.new(|_| with_studio(Backlog::Empty).with_backlog_in(env, issues));
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        crate::ui::integrations::trackers::choose(&app, None, window, cx);
+    });
+    main.into()
+}
+
+/// Create from… on Studio's clone of the first Project, on Issues, over
+/// what Studio's Backlog holds.
+fn elsewhere(backlog: Backlog, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| with_studio(backlog));
+    if matches!(backlog, Backlog::Empty) {
+        app.update(cx, |app, cx| {
+            app.set_issues_fixture(crate::ui::create_from::testing::two_organizations(), cx);
+        });
+    }
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(101), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Issues, (Vec::new(), Vec::new()), 0, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// Create from… on this Machine's clone, on Issues, over a Backlog of
+/// Linear's and Kaneo's issues from several organizations.
+fn mixed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded());
+    app.update(cx, |app, _| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::mixed_backlog(project_id(1), (1, 2)),
+                freshness: Vec::new(),
+            },
+        );
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Issues, (Vec::new(), Vec::new()), 0, window, cx);
+        });
+    });
+    main.into()
 }
 
 /// Bars kept shown, as while the list scrolls: the Projects list's bar at

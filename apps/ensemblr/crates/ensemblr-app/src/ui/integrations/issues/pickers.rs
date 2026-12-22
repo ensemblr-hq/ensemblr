@@ -22,13 +22,13 @@ use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
 
 /// A choice: what it sets, and its words.
-pub(super) type Choice<T> = (T, String);
+pub(crate) type Choice<T> = (T, String);
 
 /// The widest a marked picker's name draws before it is cut with an ellipsis.
 const MARKED_NAME: f32 = 180.;
 
 /// A tracker's mark: its icon's path and its name.
-pub(super) type TrackerMark = Option<(&'static str, ensemblr_lang::Msg)>;
+pub(crate) type TrackerMark = Option<(&'static str, ensemblr_lang::Msg)>;
 
 /// A button reading `label` that opens a menu of `choices`, `current`
 /// ticked; picking another runs `pick` with it.
@@ -49,7 +49,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
 ///
 /// The button's tooltip names the tracker, since a menu row has no tooltip of
 /// its own.
-pub(super) fn marked_picker<T: Clone + PartialEq + 'static>(
+pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     id: &'static str,
     label: &str,
     shown: TrackerMark,
