@@ -32,8 +32,8 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::ProjectId;
 use ensemblr_protocol::{
-    Failure, IntegrationsRequest, IntegrationsResponse, RequestId, Response, SourceFreshness,
-    TrackerSource,
+    Failure, GhCommand, GlabCommand, IntegrationsRequest, IntegrationsResponse, RequestId,
+    Response, ReviewFailure, SourceFreshness, SourceProblem, TrackerSource,
 };
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinSet;
@@ -220,6 +220,66 @@ pub(crate) async fn refresh_project(
     root: &std::path::Path,
 ) {
     github::refresh(Arc::clone(shared), project, root.to_path_buf()).await;
+}
+
+/// Why `project`'s forge didn't answer its last ask, as the failure a create
+/// says, so the user repairs that and not the app.
+pub(crate) fn source_failure(shared: &Shared, project: ProjectId) -> Option<Failure> {
+    store::failure_of(shared, project).map(refusal)
+}
+
+/// The repository `project`'s Backlog asked last.
+pub(crate) fn source_repo(shared: &Shared, project: ProjectId) -> Option<String> {
+    github::known_repo(shared, project)
+}
+
+/// The numbers of `asked`'s open, unassigned issues, asked of the forge of
+/// `project` when `asked` is the parent of the fork the checkout at `root`
+/// is, whatever any setting says; `None` when it isn't.
+///
+/// # Errors
+///
+/// What the forge's CLI did instead of answering.
+pub(crate) async fn parent_issues(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    root: &std::path::Path,
+    asked: &str,
+) -> Result<Option<Vec<u64>>, Failure> {
+    let forge = crate::forge::resolve(shared, project)
+        .filter(|forge| forge.forge == ensemblr_core::forge::Forge::Gitlab);
+    let numbers = match forge {
+        Some(fork) => gitlab::parent_issues(shared, &fork, asked).await,
+        None => github::parent_issues(shared, project, root, asked).await,
+    };
+    numbers.map_err(refusal)
+}
+
+/// `problem` as the failure a create answers with.
+fn refusal(problem: SourceProblem) -> Failure {
+    match problem {
+        SourceProblem::GhMissing => Failure::GhUnavailable,
+        SourceProblem::GhNotAuthenticated => Failure::Review(ReviewFailure::GhNotAuthenticated),
+        SourceProblem::GhRateLimited => Failure::Review(ReviewFailure::GhRateLimited {
+            retry_after_s: None,
+        }),
+        SourceProblem::GhFailed => Failure::GhFailed {
+            command: GhCommand::IssueList,
+            status: None,
+        },
+        SourceProblem::GlabMissing => Failure::GlabUnavailable,
+        SourceProblem::GlabNotAuthenticated { host } => {
+            Failure::Review(ReviewFailure::GlabNotAuthenticated { host })
+        }
+        SourceProblem::GlabRateLimited => Failure::Review(ReviewFailure::GlabRateLimited {
+            retry_after_s: None,
+        }),
+        SourceProblem::GlabFailed => Failure::GlabFailed {
+            command: GlabCommand::IssueList,
+            status: None,
+        },
+        SourceProblem::Kaneo { .. } | SourceProblem::Linear { .. } => Failure::Internal,
+    }
 }
 
 /// Refreshes the sources: every one with `force`, else the stale ones,

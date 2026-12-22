@@ -105,6 +105,7 @@ failures-base-branch-missing = Το έργο δεν έχει βασικό κλά
 failures-pull-request-not-found = Δεν υπάρχει pull request ή αίτημα συγχώνευσης #{ $number }.
 failures-pull-request-from-fork = Το pull request ή αίτημα συγχώνευσης #{ $number } προέρχεται από fork, το οποίο ένας χώρος εργασίας δεν μπορεί να υιοθετήσει.
 failures-issue-not-found = Δεν υπάρχει ζήτημα #{ $number }.
+failures-issue-not-open = Το ζήτημα #{ $number } δεν είναι πλέον ανοιχτό και χωρίς υπεύθυνο σε αυτό το αποθετήριο.
 failures-not-nameable = Δώσατε εσείς το όνομα σε αυτόν τον χώρο εργασίας, γι' αυτό οι πράκτορες δεν το αλλάζουν.
 
 # Toast: why a name was refused.

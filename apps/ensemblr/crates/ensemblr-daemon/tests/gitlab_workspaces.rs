@@ -272,6 +272,50 @@ async fn cached_upstream_issue_selection_is_accepted_and_unknown_repository_is_r
     daemon.close();
 }
 
+/// A fork's fresh clone, listing the fork's own issues, still takes the
+/// issue of the parent GitLab names.
+#[tokio::test]
+async fn a_fork_takes_an_upstream_issue_without_the_setting() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/group/fork.git",
+        ],
+    );
+    fixture.gitlab_get(
+        "projects/group%2Ffork",
+        r#"{"id":7,"path_with_namespace":"group/fork","forked_from_project":{"id":8}}"#,
+    );
+    fixture.gitlab_get(
+        "projects/8",
+        r#"{"id":8,"path_with_namespace":"upstream/repo","issues_enabled":true}"#,
+    );
+    fixture.gitlab_get("projects/7/issues", "[]");
+    fixture.gitlab_get("projects/8/issues", r#"[{"iid":3,"title":"Fix upstream","web_url":"https://gitlab.com/upstream/repo/-/issues/3","labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#);
+    fixture.gitlab_get("projects/upstream%2Frepo/issues", r#"[{"iid":3,"title":"Fix upstream","web_url":"https://gitlab.com/upstream/repo/-/issues/3"}]"#);
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    create(
+        &daemon,
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: Some("gitlab.com/upstream/repo".into()),
+                number: 3,
+            },
+        ),
+    )
+    .await
+    .unwrap();
+    daemon.close();
+}
+
 /// A forced self-managed GitLab host uses glab, while forge none suppresses that lookup.
 #[tokio::test]
 async fn repository_forge_setting_controls_username_lookup() {

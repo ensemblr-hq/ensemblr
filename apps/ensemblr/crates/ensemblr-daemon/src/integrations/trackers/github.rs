@@ -182,6 +182,12 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
     let Some(repo) = repository(shared, project, root).await else {
         return Fetched::NoSource;
     };
+    list(shared, root, repo).await
+}
+
+/// Asks `gh` through `shared`, at `root`, for `repo`'s open, unassigned
+/// issues.
+async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
     let args = [
         "issue", "list", "--repo", &repo, "--state", "open", "--search", SEARCH, "--limit", LIMIT,
         "--json", FIELDS,
@@ -217,6 +223,72 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
                 problem: SourceProblem::GhFailed,
             }
         }
+    }
+}
+
+/// `repo view --json parent`, of a fork.
+#[derive(Deserialize)]
+struct Fork {
+    parent: Option<Parent>,
+}
+
+/// The repository a fork came from, as `gh` names it.
+#[derive(Deserialize)]
+struct Parent {
+    name: String,
+    owner: Owner,
+}
+
+/// Who owns a [`Parent`].
+#[derive(Deserialize)]
+struct Owner {
+    login: String,
+}
+
+/// The numbers of `asked`'s open, unassigned issues, `None` unless GitHub
+/// names it the parent of the repository `project`'s remote points at in the
+/// checkout at `root`.
+///
+/// # Errors
+///
+/// How `gh` failed.
+pub(super) async fn parent_issues(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    asked: &str,
+) -> Result<Option<Vec<u64>>, SourceProblem> {
+    let Ok(data) = settings::layer_data(shared, project, settings::read(root).settings) else {
+        return Ok(None);
+    };
+    let remote = layers::remote(&data.layers());
+    let Some(fork) = remote_github_repository(&shared.config, root, &remote).await else {
+        return Ok(None);
+    };
+    let args = ["repo", "view", &fork, "--json", "parent"];
+    let permit = shared.review.forge.gh_permit().await;
+    let output = gh_ran(&shared.config, Some(root), args).await;
+    drop(permit);
+    let output = output.map_err(|_| SourceProblem::GhMissing)?;
+    if !output.succeeded() {
+        return match classify_and_log_failure(&fork, output.status, &output.stderr) {
+            None => Ok(None),
+            Some(problem) => Err(problem),
+        };
+    }
+    let fork: Fork = serde_json::from_slice(&output.stdout).map_err(|_| SourceProblem::GhFailed)?;
+    let is_parent = fork.parent.is_some_and(|parent| {
+        format!("{}/{}", parent.owner.login, parent.name).eq_ignore_ascii_case(asked)
+    });
+    if !is_parent {
+        return Ok(None);
+    }
+    match list(shared, root, asked.to_owned()).await {
+        Fetched::Issues { issues, .. } => {
+            Ok(Some(issues.iter().map(|issue| issue.number).collect()))
+        }
+        Fetched::Failed { problem, .. } => Err(problem),
+        Fetched::NoSource => Ok(None),
     }
 }
 

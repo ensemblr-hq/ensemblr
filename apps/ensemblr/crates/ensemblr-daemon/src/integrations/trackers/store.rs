@@ -205,6 +205,18 @@ pub(super) fn fetched_at(shared: &Shared) -> HashMap<ProjectId, Option<i64>> {
     )
 }
 
+/// How `project`'s source failed its last ask, if it did; nothing, logged,
+/// when the store fails.
+pub(super) fn failure_of(shared: &Shared, project: ProjectId) -> Option<SourceProblem> {
+    shared.state.store().read(sources).map_or_else(
+        |error| {
+            tracing::warn!(%error, "couldn't read the trackers' sources");
+            None
+        },
+        |mut rows| rows.remove(&project).and_then(|row| row.failure),
+    )
+}
+
 /// `project`'s repository answered `issues`: they replace its rows.
 pub(super) fn put_issues(
     shared: &Shared,

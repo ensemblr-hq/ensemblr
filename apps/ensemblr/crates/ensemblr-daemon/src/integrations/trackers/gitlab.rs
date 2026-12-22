@@ -73,28 +73,60 @@ async fn issues(
         project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
     }
     let repo = format!("{}/{}", target.host, project.path_with_namespace);
+    Ok((repo, open_issues(shared, &target.host, &project).await?))
+}
+
+/// Reads `project`'s open, unassigned issues on `host`; none when its Issues
+/// are off.
+async fn open_issues(
+    shared: &Shared,
+    host: &str,
+    project: &Project,
+) -> Result<Vec<GhIssue>, SourceProblem> {
     if project.issues_enabled == Some(false) {
-        return Ok((repo, Vec::new()));
+        return Ok(Vec::new());
     }
     let path = format!(
         "projects/{}/issues?state=opened&assignee_id=None&order_by=updated_at&sort=desc&per_page=100",
         project.id
     );
-    let issues: Vec<Issue> = get(shared, &target.host, &path).await?;
-    Ok((
-        repo,
-        issues
-            .into_iter()
-            .map(|issue| GhIssue {
-                number: issue.iid,
-                title: issue.title,
-                url: issue.web_url,
-                labels: issue.labels,
-                updated_at: issue.updated_at,
-                author: issue.author.map(|author| author.username),
-            })
-            .collect(),
-    ))
+    let issues: Vec<Issue> = get(shared, host, &path).await?;
+    Ok(issues
+        .into_iter()
+        .map(|issue| GhIssue {
+            number: issue.iid,
+            title: issue.title,
+            url: issue.web_url,
+            labels: issue.labels,
+            updated_at: issue.updated_at,
+            author: issue.author.map(|author| author.username),
+        })
+        .collect())
+}
+
+/// The numbers of `asked`'s open, unassigned issues, `None` unless GitLab
+/// names it the parent of the fork `target`.
+///
+/// # Errors
+///
+/// How `glab` failed.
+pub(super) async fn parent_issues(
+    shared: &Shared,
+    target: &ForgeRepo,
+    asked: &str,
+) -> Result<Option<Vec<u64>>, SourceProblem> {
+    let encoded = url::form_urlencoded::byte_serialize(target.path.as_bytes()).collect::<String>();
+    let fork: Project = get(shared, &target.host, &format!("projects/{encoded}")).await?;
+    let Some(parent) = fork.upstream else {
+        return Ok(None);
+    };
+    let parent: Project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
+    let named = format!("{}/{}", target.host, parent.path_with_namespace);
+    if !named.eq_ignore_ascii_case(asked) {
+        return Ok(None);
+    }
+    let issues = open_issues(shared, &target.host, &parent).await?;
+    Ok(Some(issues.iter().map(|issue| issue.number).collect()))
 }
 
 /// Reads typed JSON from `host` and `path`, returning bounded source failures.

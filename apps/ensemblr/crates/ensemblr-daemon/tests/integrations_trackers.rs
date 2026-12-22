@@ -30,7 +30,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, TrackerKey};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{Failure, SourceRequest};
+use ensemblr_protocol::{Failure, ReviewFailure, SourceRequest};
 use support::{Fixture, git, new_workspace, path};
 use tokio::time::timeout;
 
@@ -481,12 +481,83 @@ async fn an_issue_a_refresh_doesnt_bring_is_still_refused() {
             },
         ))
         .await;
-    assert!(matches!(
-        refused,
-        Err(ClientError::Daemon(Failure::InvalidRequest { field }))
-            if field == "source.repo"
-    ));
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::IssueNotOpen { number: 9 }))
+        ),
+        "{refused:?}"
+    );
     assert_eq!(lists(&fixture), asked + 1, "the forge is asked once more");
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A fork's fresh clone has neither the personal setting nor the remote that
+/// made another Machine list the upstream's issue; the forge's word on the
+/// fork's parent is what takes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_takes_an_upstream_issue_on_a_fresh_clone() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/fork");
+    issues(&fixture, "octocat/fork", &[]);
+    issues(&fixture, "octocat/upstream", &[(7, "Fix upstream")]);
+    fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
+    fs::write(
+        fixture.gh.join("parent-octocat-fork.json"),
+        r#"{"parent":{"name":"upstream","owner":{"login":"octocat"}}}"#,
+    )
+    .unwrap();
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/upstream".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A refresh that fails says what the forge's CLI did, not that the request
+/// was wrong.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_fails_says_why() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    fs::write(
+        fixture.gh.join("issues-octocat-demo.fail"),
+        "To get started with GitHub CLI, please run: gh auth login",
+    )
+    .unwrap();
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    let refused = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 3,
+            },
+        ))
+        .await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::Review(
+                ReviewFailure::GhNotAuthenticated
+            )))
+        ),
+        "{refused:?}"
+    );
     drop(client);
     daemon.shutdown().await;
 }

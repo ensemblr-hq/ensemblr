@@ -267,8 +267,10 @@ impl IssuesModel {
     }
 
     /// The list's rows, Linear's hits and the open detail's issue as one
-    /// set by issue key, each key's copy the one updated last (the list's
-    /// on a tie), in the list's order.
+    /// set by issue key, each key's copy the one updated last, in the list's
+    /// order. On a tie the copy of the account picked wins, then the
+    /// assignee's own listing, which two accounts of one organization give
+    /// in any order, then the list's.
     pub(super) fn merged_rows(&self) -> Vec<&TrackerIssue> {
         let mut at: HashMap<&TrackerKey, usize> = HashMap::new();
         let mut rows: Vec<&TrackerIssue> = Vec::new();
@@ -280,7 +282,8 @@ impl IssuesModel {
         {
             if let Some(&index) = at.get(&issue.key) {
                 if let Some(held) = rows.get_mut(index)
-                    && issue.updated_at > held.updated_at
+                    && (&issue.updated_at, self.preference(issue))
+                        > (&held.updated_at, self.preference(held))
                 {
                     *held = issue;
                 }
@@ -291,6 +294,16 @@ impl IssuesModel {
         }
         rows.sort_by(|left, right| order(left, right));
         rows
+    }
+
+    /// How much [`Self::merged_rows`] wants `issue`'s copy over another
+    /// one as new: of the account picked, then the assignee's own.
+    fn preference(&self, issue: &TrackerIssue) -> (bool, bool) {
+        let picked = self
+            .filter
+            .account
+            .is_none_or(|account| issue.account == Some(account));
+        (picked, issue.is_mine())
     }
 
     /// Whether the list the latest jump asked for has answered.

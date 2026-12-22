@@ -126,11 +126,7 @@ async fn resolve_issue(
         Some(asked) => {
             let held =
                 || crate::integrations::trackers::has_github_issue(shared, project, asked, number);
-            if !listed(shared, project, root, held).await {
-                return Err(Failure::InvalidRequest {
-                    field: "source.repo".to_owned(),
-                });
-            }
+            listed(shared, (project, root), (asked, number), held).await?;
             Some(asked)
         }
         None => repository,
@@ -148,25 +144,51 @@ async fn resolve_issue(
     })
 }
 
-/// Returns whether `project`'s cached Backlog holds the issue `held` asks
-/// for, fetching it once from the checkout at `root` when it doesn't.
+/// Lets issue `number` of the repository `asked` make a Workspace of
+/// `project` when the cached Backlog holds it, as `held` says, fetching once
+/// from the checkout at `root` when it doesn't.
 ///
 /// # Remarks
 ///
 /// A clone just made, or one last asked a while ago, may not list an issue
-/// another Machine does. The fetch is the same open, unassigned query, so
-/// any other issue stays refused.
+/// another Machine does, and a fresh clone of a fork has none of the settings
+/// or remotes that made that Machine list the parent's: the forge's word on
+/// the parent takes it, from the same open, unassigned query.
+///
+/// # Errors
+///
+/// How the forge failed, `IssueNotOpen` for an issue of its repository or of
+/// the parent that isn't open and unassigned, and `InvalidRequest` for any
+/// other repository.
 async fn listed(
     shared: &Arc<Shared>,
-    project: ProjectId,
-    root: &Path,
+    (project, root): (ProjectId, &Path),
+    (asked, number): (&str, u64),
     held: impl Fn() -> bool,
-) -> bool {
+) -> Result<(), Failure> {
+    use crate::integrations::trackers;
+
     if held() {
-        return true;
+        return Ok(());
     }
-    crate::integrations::trackers::refresh_project(shared, project, root).await;
-    held()
+    trackers::refresh_project(shared, project, root).await;
+    if held() {
+        return Ok(());
+    }
+    if let Some(failure) = trackers::source_failure(shared, project) {
+        return Err(failure);
+    }
+    let not_open = Failure::IssueNotOpen { number };
+    if trackers::source_repo(shared, project).is_some_and(|repo| repo.eq_ignore_ascii_case(asked)) {
+        return Err(not_open);
+    }
+    match trackers::parent_issues(shared, project, root, asked).await? {
+        Some(numbers) if numbers.contains(&number) => Ok(()),
+        Some(_) => Err(not_open),
+        None => Err(Failure::InvalidRequest {
+            field: "source.repo".to_owned(),
+        }),
+    }
 }
 
 /// Reads pull request `number` for `project` through `shared`'s forge CLI,
@@ -224,11 +246,7 @@ async fn resolve_gitlab_issue(
         Some(asked) => {
             let held =
                 || crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number);
-            if !listed(shared, project, root, held).await {
-                return Err(Failure::InvalidRequest {
-                    field: "source.repo".into(),
-                });
-            }
+            listed(shared, (project, root), (asked, number), held).await?;
             let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
                 field: "source.repo".into(),
             })?;

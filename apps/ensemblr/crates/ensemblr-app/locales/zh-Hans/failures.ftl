@@ -102,6 +102,7 @@ failures-base-branch-missing = 此项目没有可作为起点的基准分支。
 failures-pull-request-not-found = 拉取请求或合并请求 #{ $number } 不存在。
 failures-pull-request-from-fork = 拉取请求或合并请求 #{ $number } 来自派生仓库，工作区无法直接使用其分支。
 failures-issue-not-found = 事项 #{ $number } 不存在。
+failures-issue-not-open = 事项 #{ $number } 在此仓库中已不再是开放且无人认领的状态。
 failures-not-nameable = 该工作区由你命名，智能体会保留其名称。
 
 # Toast: why a name was refused.

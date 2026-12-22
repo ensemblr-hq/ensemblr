@@ -987,3 +987,33 @@ fn two_instances_of_one_name_add_the_host() {
         ["Team · one.example.test", "Team · two.example.test"]
     );
 }
+
+#[test]
+fn me_is_the_assignees_own_listing_of_an_issue_two_accounts_list() {
+    use super::AssigneeFilter;
+
+    let listed = |viewer: &str, account: &str| TrackerIssue {
+        assignee: Some(ensemblr_core::integrations::Person {
+            id: "b".to_owned(),
+            name: "B".to_owned(),
+        }),
+        viewer: Some(viewer.to_owned()),
+        account: Some(account.parse().unwrap()),
+        ..issue("ENG-1", "2026-03-01T00:00:00Z")
+    };
+    let a = listed("a", "00000000-0000-0000-0000-000000000001");
+    let b = listed("b", "00000000-0000-0000-0000-000000000002");
+    for order in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+        let mut model = IssuesModel::default();
+        model.assignee = AssigneeFilter::Me;
+        model.set_list(order, Vec::new());
+        let merged = model.merged_rows();
+        let shown = model.filtered_rows(&merged);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].account, b.account);
+
+        model.filter.account = a.account;
+        let merged = model.merged_rows();
+        assert_eq!(merged[0].account, a.account, "within the account picked");
+    }
+}

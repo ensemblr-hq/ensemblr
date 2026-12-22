@@ -107,6 +107,7 @@ failures-base-branch-missing = У проекта нет базовой ветк�
 failures-pull-request-not-found = Нет pull request или запроса на слияние №{ $number }.
 failures-pull-request-from-fork = Pull request или запрос на слияние №{ $number } из fork, а рабочее пространство не может его принять.
 failures-issue-not-found = Нет задачи №{ $number }.
+failures-issue-not-open = Задача №{ $number } в этом репозитории уже не открыта или у неё есть исполнитель.
 failures-not-nameable = Вы сами назвали это рабочее пространство, поэтому агенты не меняют его название.
 
 # Toast: why a name was refused.

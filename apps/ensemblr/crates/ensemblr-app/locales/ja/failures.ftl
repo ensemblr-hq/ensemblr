@@ -93,6 +93,7 @@ failures-base-branch-missing = このプロジェクトには、開始元にす�
 failures-pull-request-not-found = プルリクエストまたはマージリクエスト #{ $number } はありません。
 failures-pull-request-from-fork = プルリクエストまたはマージリクエスト #{ $number } はフォークからのもので、ワークスペースは引き継げません。
 failures-issue-not-found = 課題 #{ $number } はありません。
+failures-issue-not-open = このリポジトリでは、課題 #{ $number } はすでにオープンかつ未割り当てではありません。
 failures-not-nameable = そのワークスペースには自分で名前を付けたため、エージェントは名前を変更しません。
 
 # Toast: why a name was refused.
