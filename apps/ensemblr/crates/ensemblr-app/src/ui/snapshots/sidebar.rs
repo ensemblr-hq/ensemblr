@@ -126,9 +126,10 @@ fn with_studio(backlog: Backlog) -> AppState {
         projects: vec![clone],
         ..crate::model::workspaces::Everything::default()
     };
-    let mut state = state
-        .with_own_environment(env(1))
-        .with_ready_environment(env(2), "Studio", remote);
+    let mut state =
+        state
+            .with_own_environment(env(1))
+            .with_ready_environment(env(2), "Studio", remote);
     match backlog {
         Backlog::Linear => {
             let issues = long_backlog()
@@ -150,12 +151,7 @@ fn with_studio(backlog: Backlog) -> AppState {
 
 /// Create from… on Studio's clone of the first Project, on Issues, over
 /// what Studio's Backlog holds.
-fn elsewhere(
-    backlog: Backlog,
-    chrome: Chrome,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyView {
+fn elsewhere(backlog: Backlog, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| with_studio(backlog));
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));

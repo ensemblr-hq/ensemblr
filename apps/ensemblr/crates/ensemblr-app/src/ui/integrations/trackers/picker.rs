@@ -236,7 +236,11 @@ impl IssuePicker {
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.project = Some(id);
-                                crate::state::trackers::follow_backlog_of(&picker.app.clone(), id, cx);
+                                crate::state::trackers::follow_backlog_of(
+                                    &picker.app.clone(),
+                                    id,
+                                    cx,
+                                );
                                 picker.keep_selection(cx);
                                 cx.notify();
                             });
@@ -328,10 +332,9 @@ impl Render for IssuePicker {
         let project_name = chosen
             .as_ref()
             .map_or_else(|| words::PICKER_NO_PROJECT.into(), |(_, name)| name.clone());
-        let assignees = trackers::assignees(
-            self.project
-                .map_or(&[][..], |project| self.app.read(cx).backlog_issues_for(project)),
-        );
+        let assignees = trackers::assignees(self.project.map_or(&[][..], |project| {
+            self.app.read(cx).backlog_issues_for(project)
+        }));
         let assignee_name: SharedString = match &self.assignee {
             AssigneeFilter::Anyone => words::ANYONE.into(),
             AssigneeFilter::Me => words::ME.into(),

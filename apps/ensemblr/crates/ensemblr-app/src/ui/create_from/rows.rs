@@ -77,8 +77,12 @@ impl CreateFrom {
                     .map(|issue| Line {
                         key: RowKey::Issue(issue.key.clone()),
                         glyph: match issue.key.source() {
-                            IssueSource::Github => crate::ui::forge_mark::forge_icon(Some(Forge::Github)),
-                            IssueSource::Gitlab => crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab)),
+                            IssueSource::Github => {
+                                crate::ui::forge_mark::forge_icon(Some(Forge::Github))
+                            }
+                            IssueSource::Gitlab => {
+                                crate::ui::forge_mark::forge_icon(Some(Forge::Gitlab))
+                            }
                             IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
                             IssueSource::Linear => Icon::default().path("icons/linear.svg"),
                         },

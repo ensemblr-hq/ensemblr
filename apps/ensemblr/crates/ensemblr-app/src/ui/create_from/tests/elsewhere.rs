@@ -48,11 +48,7 @@ fn dialog_over(
     cx: &mut TestAppContext,
     state: AppState,
     destination: ProjectId,
-) -> (
-    &mut VisualTestContext,
-    Entity<AppState>,
-    Entity<CreateFrom>,
-) {
+) -> (&mut VisualTestContext, Entity<AppState>, Entity<CreateFrom>) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ensemblr_ui::theme::init(cx);
@@ -119,12 +115,7 @@ fn a_late_reply_of_the_other_environment_never_replaces_the_rows_shown(cx: &mut 
     let own = identifiers(&dialog, window);
     assert_eq!(own.len(), 14);
 
-    let late = vec![linear_issue(
-        40,
-        ("org-late", "Late"),
-        None,
-        (there(), 7),
-    )];
+    let late = vec![linear_issue(40, ("org-late", "Late"), None, (there(), 7))];
     window.update(|_, cx| {
         app.update(cx, |app, cx| {
             let held = app.trackers.fold_elsewhere(
@@ -174,7 +165,11 @@ fn a_destination_that_disconnects_says_it_is_unavailable_not_empty(cx: &mut Test
     let (window, app, dialog) = dialog_over(cx, two_machines(), there());
     window.update(|_, cx| {
         app.update(cx, |app, cx| {
-            app.receive_from(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected), cx);
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
         });
     });
     window.run_until_parked();
@@ -344,19 +339,17 @@ fn creating_from_another_machines_issue_goes_to_its_daemon_with_its_own_account(
         .with_io(&io)
         .with_environment_client(env(2), client);
     let (window, _, dialog) = dialog_over(cx, state, there());
-    let key = RowKey::Issue(
-        dialog.read_with(window, |dialog, _| {
-            dialog
-                .rows
-                .iter()
-                .find(|row| row.lead.as_deref() == Some("AC-1"))
-                .map(|row| match &row.act {
-                    super::super::Act::Issue(issue) => issue.key.clone(),
-                    super::super::Act::Source(_) => unreachable!("an issue row"),
-                })
-                .expect("Acme's first issue is listed")
-        }),
-    );
+    let key = RowKey::Issue(dialog.read_with(window, |dialog, _| {
+        dialog
+            .rows
+            .iter()
+            .find(|row| row.lead.as_deref() == Some("AC-1"))
+            .map(|row| match &row.act {
+                super::super::Act::Issue(issue) => issue.key.clone(),
+                super::super::Act::Source(_) => unreachable!("an issue row"),
+            })
+            .expect("Acme's first issue is listed")
+    }));
     window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| dialog.act(&key, false, window, cx));
     });
@@ -413,10 +406,17 @@ fn the_remote_backlog_is_followed_through_its_client_once_and_dropped_when_it_le
         "asking twice follows once"
     );
     app.update(cx, |app, cx| {
-        app.receive_from(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected), cx);
+        app.receive_from(
+            Slot::Other(0),
+            Feed::Event(WorkspacesEvent::Disconnected),
+            cx,
+        );
     });
     app.read_with(cx, |app, _| {
-        assert!(app.backlog_for(there()).is_none(), "dropped with the connection");
+        assert!(
+            app.backlog_for(there()).is_none(),
+            "dropped with the connection"
+        );
     });
 }
 

@@ -139,7 +139,10 @@ impl AppState {
     pub(crate) fn backlog_unfollowed(&self, env: EnvironmentId) -> bool {
         env != self.environments.own_key()
             && !self.trackers.elsewhere.contains_key(&env)
-            && self.environments.get(env).is_some_and(EnvironmentConn::is_ready)
+            && self
+                .environments
+                .get(env)
+                .is_some_and(EnvironmentConn::is_ready)
     }
 
     /// The state with `issues` as Environment `env`'s Backlog, read as its
@@ -202,7 +205,10 @@ pub(crate) fn follow_environment(
     if env == app.environments.own_key() {
         return;
     }
-    let ready = app.environments.get(env).is_some_and(EnvironmentConn::is_ready);
+    let ready = app
+        .environments
+        .get(env)
+        .is_some_and(EnvironmentConn::is_ready);
     let (true, Some(client), Some(io)) = (ready, app.client_for(env).cloned(), app.io().cloned())
     else {
         return;
@@ -248,7 +254,10 @@ pub(crate) fn settle(app: &mut AppState, reconnected: Option<EnvironmentId>) -> 
     let environments = &app.environments;
     let before = app.trackers.elsewhere.len();
     app.trackers.elsewhere.retain(|env, _| {
-        Some(*env) != reconnected && environments.get(*env).is_some_and(EnvironmentConn::is_ready)
+        Some(*env) != reconnected
+            && environments
+                .get(*env)
+                .is_some_and(EnvironmentConn::is_ready)
     });
     app.trackers.elsewhere.len() != before
 }

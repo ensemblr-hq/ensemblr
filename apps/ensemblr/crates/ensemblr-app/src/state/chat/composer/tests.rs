@@ -511,4 +511,3 @@ fn hash_in_a_workspace_on_another_machine_lists_that_machines_issues(cx: &mut Te
         popup.items
     );
 }
-

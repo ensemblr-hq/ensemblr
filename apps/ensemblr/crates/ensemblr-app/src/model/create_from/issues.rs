@@ -309,12 +309,9 @@ mod tests {
         ];
         let choices = projects(&issues, None, true);
         assert_eq!(choices.len(), 3, "equal names don't merge across ids");
-        assert!(
-            choices
-                .iter()
-                .any(|(project, label)| *project == IssueProject::linear("lin-a", "Helix")
-                    && label == "Acme · Helix")
-        );
+        assert!(choices.iter().any(|(project, label)| *project
+            == IssueProject::linear("lin-a", "Helix")
+            && label == "Acme · Helix"));
         let chosen = IssueOrganization::linear("lin-a");
         let within = projects(&issues, Some(&chosen), true);
         assert_eq!(

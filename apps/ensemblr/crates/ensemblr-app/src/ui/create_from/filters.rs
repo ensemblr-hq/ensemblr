@@ -6,7 +6,9 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div};
+use gpui::{
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+};
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::h_flex;
 
@@ -93,7 +95,9 @@ impl CreateFrom {
     /// app.
     pub(super) fn forget_missing_project(&self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        let missing = app.backlog_for(self.project).is_some_and(|backlog| backlog.loaded)
+        let missing = app
+            .backlog_for(self.project)
+            .is_some_and(|backlog| backlog.loaded)
             && app.create_from.project.is_some()
             && self.issue_project(cx).is_none();
         if missing {
@@ -136,7 +140,10 @@ impl CreateFrom {
                 });
             },
         );
-        div().probe("create-from-organization").child(menu).into_any_element()
+        div()
+            .probe("create-from-organization")
+            .child(menu)
+            .into_any_element()
     }
 
     /// The project menu over `projects`, `chosen` ticked, each row leading
@@ -149,7 +156,10 @@ impl CreateFrom {
         let label = projects
             .iter()
             .find(|(project, _)| Some(project) == chosen.as_ref())
-            .map_or_else(|| words::ALL_PROJECTS.to_string(), |(_, label)| label.clone());
+            .map_or_else(
+                || words::ALL_PROJECTS.to_string(),
+                |(_, label)| label.clone(),
+            );
         let mark = |project: &Option<IssueProject>| {
             mark_of(project.as_ref().map(|project| &project.organization))
         };
@@ -176,10 +186,13 @@ impl CreateFrom {
                 });
             },
         );
-        div().probe("create-from-project-filter").child(menu).into_any_element()
+        div()
+            .probe("create-from-project-filter")
+            .child(menu)
+            .into_any_element()
     }
 
-/// Builds the Issues Refresh button using the Backlog's state in `cx`.
+    /// Builds the Issues Refresh button using the Backlog's state in `cx`.
     fn refresh_issues(&self, cx: &App) -> AnyElement {
         let app = self.app.clone();
         let env = app.read(cx).project_key(self.project).env;
