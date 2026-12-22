@@ -638,3 +638,139 @@ fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
     draw(window);
     assert!(window.debug_bounds("issue-failed").is_some());
 }
+
+/// A listing Machine that drops after another was picked leaves the list on a
+/// connected copy, the destination as picked.
+#[gpui::test]
+fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut TestAppContext) {
+    use crate::state::app::{AppState, Feed};
+    use crate::state::environments::Slot;
+    use crate::state::fake_daemon::cloning::{Clones, big_tasty, big_tasty_env, with_big_tasty};
+    use ensemblr_client::WorkspacesEvent;
+    use gpui::AppContext as _;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+    });
+    let fake = big_tasty(Clones::default());
+    let (state, _runtime) = with_big_tasty(AppState::two_environments(), &fake, cx);
+    let app = cx.new(|_| state);
+    let (picker, cx) =
+        cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
+    cx.update(|_, cx| {
+        picker.update(cx, |picker, cx| {
+            picker.retarget(project_id(101), cx);
+            picker.choose_machine(big_tasty_env(), cx);
+        });
+    });
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+
+    picker.read_with(cx, |picker, _| {
+        assert_eq!(picker.project, Some(project_id(1)));
+        assert_eq!(picker.machine, Some(big_tasty_env()));
+    });
+}
+
+/// A refused create whose issue left the list meanwhile says so once, in a
+/// toast.
+#[gpui::test]
+fn a_failure_whose_issue_left_the_picker_is_said_in_a_toast(cx: &mut TestAppContext) {
+    use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone};
+    use crate::state::fake_daemon::wait_until;
+    use crate::ui::create_from::testing::{linear_issue, relist};
+    use gpui_component::WindowExt as _;
+
+    let (release, clones) = held_clone();
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..clones
+    });
+    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+    let app = picker.read_with(window, |picker, _| picker.app.clone());
+
+    let asked = picker.read_with(window, |picker, _| picker.selected.clone());
+    let left = [40, 41]
+        .map(|number| linear_issue(number, ("org-acme", "Acme"), None, (project_id(1), 7)))
+        .into_iter()
+        .find(|issue| Some(&issue.key) != asked.as_ref())
+        .expect("one of the two isn't selected");
+    relist(&app, vec![left], window);
+    release.send(()).expect("the clone waits");
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        picker.read_with(cx, |picker, _| picker.making.is_none())
+    });
+    draw(window);
+
+    picker.read_with(window, |picker, _| assert_eq!(picker.failed, None));
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1
+    );
+}
+
+/// The Person picked keeps their name while the Workspace is made, though
+/// their issue left the Backlog.
+#[gpui::test]
+fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppContext) {
+    use crate::model::trackers::AssigneeFilter;
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::cloning::{
+        big_tasty, big_tasty_env, held_clone, with_big_tasty,
+    };
+    use crate::ui::create_from::testing::{linear_issue, relist};
+    use ensemblr_core::integrations::Person;
+    use gpui::AppContext as _;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+    });
+    let (release, clones) = held_clone();
+    let fake = big_tasty(clones);
+    let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let mine = TrackerIssue {
+        assignee: Some(Person {
+            id: "ada".to_owned(),
+            name: "Ada".to_owned(),
+        }),
+        ..linear_issue(40, ("org-acme", "Acme"), None, (project_id(1), 7))
+    };
+    let state = AppState::two_environments().with_backlog_in(own, vec![mine]);
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let (app, picker) = cx.update(|window, cx| {
+        let app = cx.new(|_| state);
+        let picker = super::show(&app, None, window, cx);
+        (app, picker)
+    });
+    cx.update(|window, cx| {
+        picker.update(cx, |picker, cx| {
+            picker.assignee = AssigneeFilter::Person("ada".to_owned());
+            picker.choose_machine(big_tasty_env(), cx);
+            picker.create(window, cx);
+        });
+    });
+
+    relist(&app, Vec::new(), cx);
+
+    picker.read_with(cx, |picker, cx| {
+        assert!(picker.people(cx).iter().any(|person| person.id == "ada"));
+    });
+    drop(release);
+}

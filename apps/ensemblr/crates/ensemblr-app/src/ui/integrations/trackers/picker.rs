@@ -6,8 +6,8 @@ use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
@@ -35,8 +35,8 @@ use crate::strings::create_from as lists;
 use crate::strings::integrations::trackers as words;
 use crate::ui::avatar::project_avatar;
 use crate::ui::create_from::{
-    AVATAR, Columns, Note, Own, clone_then_make, close_on_made, columns, empty_view, held_back,
-    issue_glyph, issue_tag, make, nothing_waiting, widest,
+    AVATAR, Columns, Note, Own, clone_then_make, close_on_made, columns, creating, empty_view,
+    held_back, issue_glyph, issue_tag, make, nothing_waiting, widest,
 };
 
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -96,6 +96,7 @@ impl IssuePicker {
         }
         let opened_on = project.map(|project| app.read(cx).project_key(project).env);
         let app_changed = cx.observe(&app, |this, _, cx| {
+            this.follow_listing(cx);
             if let Some(project) = this.project {
                 crate::state::trackers::follow_backlog_of(&this.app.clone(), project, cx);
             }
@@ -203,6 +204,37 @@ impl IssuePicker {
             .collect()
     }
 
+    /// Who the Assignee menu offers: the people of the shown repository's
+    /// Backlog in `cx`, or, while a Workspace is made, of the rows held, so
+    /// the filter keeps the name it had.
+    fn people(&self, cx: &App) -> Vec<ensemblr_core::integrations::Person> {
+        let listed = match &self.making {
+            Some(held) => held.as_slice(),
+            None => self.project.map_or(&[][..], |project| {
+                self.app.read(cx).backlog_issues_for(project)
+            }),
+        };
+        trackers::assignees(listed)
+    }
+
+    /// Once the Machine that listed the picker's clone has dropped out,
+    /// lists a connected copy, so long as a Machine is picked and nothing is
+    /// being made. The destination stays, and so does a failure shown.
+    fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(machine) = self.machine.filter(|_| self.making.is_none()) else {
+            return;
+        };
+        let app = self.app.read(cx);
+        if let Some(listing) = self
+            .project
+            .and_then(|project| app.listing_after_drop(project, machine))
+        {
+            let failed = self.failed.take();
+            self.retarget(listing, cx);
+            self.failed = failed;
+        }
+    }
+
     /// Makes a Workspace from the selected visible row on the destination
     /// Machine, cloning the repository there first when it has none. The
     /// picker in `window` stays open until it is made, and says in place why
@@ -242,11 +274,16 @@ impl IssuePicker {
         close_on_made(
             made,
             (handle, own),
-            |this: &mut Self, why, cx| {
+            move |this: &mut Self, why, cx| {
                 this.making = None;
                 this.cloning = None;
-                this.failed = Some((key, why));
+                this.follow_listing(cx);
                 this.keep_selection(cx);
+                if this.rows(cx).iter().any(|issue| issue.key == key) {
+                    this.failed = Some((key, why));
+                } else {
+                    crate::state::toast::error(handle, why, cx);
+                }
             },
             cx,
         );
@@ -490,7 +527,7 @@ impl IssuePicker {
             .child(h_flex().gap_2().children(avatar).child(label))
             .disabled(projects.is_empty() || making)
             .tip(crate::strings::create_from::REPOSITORY_TIP)
-            .dropdown_caret(true)
+            .menu_caret(projects.is_empty() || making)
             .dropdown_menu(move |menu, window, cx| {
                 projects
                     .iter()
@@ -522,7 +559,7 @@ impl IssuePicker {
             .dense()
             .label(label)
             .disabled(making)
-            .dropdown_caret(true)
+            .menu_caret(making)
             .dropdown_menu(move |menu, window, cx| {
                 let item = |label: SharedString, filter: AssigneeFilter| {
                     let picker = picker.clone();
@@ -599,9 +636,7 @@ impl Render for IssuePicker {
         let projects = super::repositories(self.app.read(cx), None);
         let chosen = self.chosen(&projects, self.app.read(cx)).cloned();
         let project_name = self.project_label(chosen.as_ref(), self.app.read(cx));
-        let assignees = trackers::assignees(self.project.map_or(&[][..], |project| {
-            self.app.read(cx).backlog_issues_for(project)
-        }));
+        let assignees = self.people(cx);
         let assignee_name: SharedString = match &self.assignee {
             AssigneeFilter::Anyone => words::ANYONE.into(),
             AssigneeFilter::Me => words::ME.into(),
@@ -692,24 +727,18 @@ impl IssuePicker {
                         window.close_dialog(cx);
                     })),
             )
-            .child(
+            .child(if self.making.is_some() {
+                creating("issue-create")
+            } else {
                 Button::new("issue-create")
                     .primary_action(can_create, cx)
                     .dense()
-                    .label(if self.making.is_some() {
-                        lists::CREATING
-                    } else {
-                        words::PICKER_CREATE
-                    })
-                    .when(self.making.is_some(), |button| {
-                        button
-                            .icon(Icon::default().path("icons/loader-circle.svg"))
-                            .loading(true)
-                    })
+                    .label(words::PICKER_CREATE)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.create(window, cx);
-                    })),
-            )
+                    }))
+                    .into_any_element()
+            })
     }
 }
 

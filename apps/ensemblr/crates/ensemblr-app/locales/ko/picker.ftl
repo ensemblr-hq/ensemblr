@@ -46,6 +46,6 @@ picker-no-remote = 이 프로젝트에 원격 저장소가 없어 다른 환경�
 picker-cancel-finishing = 이동 취소를 처리하는 중이에요. 처리가 끝나면 다시 시도하세요.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = 프로젝트를 복제할 수 없어요.
-picker-clone-unreachable = { $machine }에 복제할 수 없어요. 해당 컴퓨터에서 저장소에 접근할 수 있는지 확인한 뒤 다시 만들어 주세요.
+picker-clone-unreachable = { $machine }에 복제할 수 없어요. 해당 컴퓨터에서 저장소에 접근할 수 있는지 확인해 주세요.
 # The line before a failure's own words.
 picker-failed = 워크스페이스를 { $machine }(으)로 이동할 수 없어요.

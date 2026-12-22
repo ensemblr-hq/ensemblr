@@ -15,7 +15,7 @@ use gpui::{
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
-use super::CreateFrom;
+use super::{Act, CreateFrom};
 use crate::model::create_from::{self, IssueOrganization, IssueProject};
 use crate::state::app::AppState;
 use crate::strings::create_from as words;
@@ -76,10 +76,26 @@ impl CreateFrom {
             .into_any_element()
     }
 
+    /// The issues the toolbar's menus are built from: those the repository
+    /// takes, or, while a Workspace is made, those of the rows held, so each
+    /// filter keeps the choice it had.
+    fn offered<'a>(&'a self, cx: &'a App) -> Vec<&'a TrackerIssue> {
+        if self.creating.is_none() {
+            return taken(self.app.read(cx), self.project).collect();
+        }
+        self.rows
+            .iter()
+            .filter_map(|line| match &line.act {
+                Act::Issue(issue) => Some(issue.as_ref()),
+                Act::Source(_) => None,
+            })
+            .collect()
+    }
+
     /// The organizations the Issues toolbar offers, each with its name: those
     /// of the issues this repository takes.
     pub(super) fn organization_choices(&self, cx: &App) -> Vec<(IssueOrganization, String)> {
-        create_from::organizations(taken(self.app.read(cx), self.project))
+        create_from::organizations(self.offered(cx))
     }
 
     /// The projects the Issues toolbar offers, each with its label: those of
@@ -89,11 +105,7 @@ impl CreateFrom {
     /// organization.
     pub(super) fn project_choices(&self, cx: &App) -> Vec<(IssueProject, String)> {
         let (_, _, multiple, organization) = &self.made_at;
-        create_from::projects(
-            taken(self.app.read(cx), self.project),
-            organization.as_ref(),
-            *multiple,
-        )
+        create_from::projects(self.offered(cx), organization.as_ref(), *multiple)
     }
 
     /// The remembered project filter, or none when it is not among the

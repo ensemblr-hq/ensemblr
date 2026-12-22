@@ -11,10 +11,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px, uniform_list,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, TextLayout,
+    canvas, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, WindowExt as _, h_flex, v_flex};
 
 use super::filters::issue_tag;
 use super::{Act, CreateFrom, Line, ROW, RowKey, Selection, VISIBLE, empty_view, ready};
@@ -120,6 +121,7 @@ impl CreateFrom {
         let cloning = self
             .cloning
             .map(|env| crate::strings::picker::cloning(&self.app.read(cx).machine_name(env)));
+        let cut = self.cut;
         let list = uniform_list("create-from-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
@@ -133,6 +135,7 @@ impl CreateFrom {
                             .as_ref()
                             .filter(|(key, _)| *key == line.key)
                             .map(|(_, why)| why.as_str()),
+                        cut,
                     };
                     row(at, line, &shown, &this, cx)
                 })
@@ -145,6 +148,24 @@ impl CreateFrom {
             .child(list)
             .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
             .into_any_element()
+    }
+}
+
+impl CreateFrom {
+    /// Why the selected row's Workspace couldn't be made, in full under the
+    /// list, when its row cut it.
+    pub(super) fn cut_failure(&self, cx: &App) -> Option<Div> {
+        let (_, why) = self
+            .failed
+            .as_ref()
+            .filter(|(key, _)| self.cut && Some(key) == self.selected_key())?;
+        Some(
+            div()
+                .debug_selector(|| "create-from-failed-below".to_owned())
+                .text_small()
+                .text_color(cx.theme().danger)
+                .child(SharedString::from(why.clone())),
+        )
     }
 }
 
@@ -257,6 +278,9 @@ struct Shown<'a> {
     cloning: Option<&'a str>,
     /// Why this row's Workspace couldn't be made.
     failed: Option<&'a str>,
+    /// The failure didn't fit its row, so the selected row leaves it to the
+    /// line under the list.
+    cut: bool,
 }
 
 /// Row `at`: its glyph, number, title and tag, and, selected, its buttons;
@@ -277,17 +301,26 @@ fn row(
     let cloning = shown.cloning.filter(|_| shown.creating == Some(true));
     let below = cloning
         .map(|line| ("cloning", line, cx.theme().muted_foreground))
-        .or_else(|| shown.failed.map(|why| ("failed", why, cx.theme().danger)))
+        .or_else(|| {
+            shown
+                .failed
+                .filter(|_| !(selected && shown.cut))
+                .map(|why| ("failed", why, cx.theme().danger))
+        })
         .map(|(state, words, color)| {
             let words = SharedString::from(words.to_owned());
+            let text = StyledText::new(words.clone());
+            let watch = (state == "failed" && selected)
+                .then(|| watch_cut(text.layout().clone(), words.clone(), this.clone()));
             div()
                 .id(SharedString::from(format!("create-from-{state}-{at}")))
                 .debug_selector(move || format!("create-from-{state}-{at}"))
                 .truncate()
                 .text_small()
                 .text_color(color)
-                .tip(words.clone())
-                .child(words)
+                .tip(words)
+                .child(text)
+                .children(watch)
                 .into_any_element()
         });
     let contents = Columns {
@@ -311,7 +344,9 @@ fn row(
             });
         })
         .map(|row| match shown.creating {
-            Some(true) => row.child(creating()),
+            Some(true) => row
+                .children(cloning.map(|_| cancel(this)))
+                .child(creating("create-from-creating")),
             Some(false) if selected => row.child(buttons(line, (true, false), this, cx)),
             _ if selected => {
                 let failed = shown.failed.is_some();
@@ -322,10 +357,56 @@ fn row(
         .into_any_element()
 }
 
-/// The chosen row's button while its Workspace is made: a spinner and
-/// "Creating…". Loading keeps the button's colors while preventing presses.
-fn creating() -> AnyElement {
-    Button::new("create-from-creating")
+/// Tells `dialog` that the failure `words`, laid out by `layout`, didn't fit
+/// its row's one line.
+///
+/// # Remarks
+///
+/// The text is measured before anything paints, and a truncating line's
+/// layout then holds what it kept, so this compares the two.
+fn watch_cut(
+    layout: TextLayout,
+    words: SharedString,
+    dialog: gpui::WeakEntity<CreateFrom>,
+) -> impl IntoElement {
+    canvas(
+        move |_, _, cx| {
+            if layout.text() == words.as_ref() {
+                return;
+            }
+            cx.defer(move |cx| {
+                let _gone = dialog.update(cx, |dialog, cx| {
+                    dialog.cut = true;
+                    cx.notify();
+                });
+            });
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+}
+
+/// Cancel beside "Creating…" while the repository is cloned: it dismisses
+/// `dialog` as Escape does, so no Workspace is made.
+fn cancel(dialog: &gpui::WeakEntity<CreateFrom>) -> Button {
+    let dialog = dialog.clone();
+    Button::new("create-from-cancel")
+        .debug_selector(|| "create-from-cancel".to_owned())
+        .ghost()
+        .dense()
+        .label(crate::strings::integrations::trackers::PICKER_CANCEL)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let _gone = dialog.update(cx, |dialog, _| dialog.own.dismiss());
+            window.close_dialog(cx);
+        })
+}
+
+/// The button of a New Workspace dialog, `id`, while its Workspace is made:
+/// a spinner and "Creating…". Loading keeps the button's colors while
+/// preventing presses.
+pub(crate) fn creating(id: &'static str) -> AnyElement {
+    Button::new(id)
         .primary()
         .dense()
         .icon(Icon::default().path("icons/loader-circle.svg"))

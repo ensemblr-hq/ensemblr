@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -39,8 +39,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
     current: Option<T>,
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
-    let disabled = choices.is_empty();
-    let button = Button::new(id).label(label.into()).disabled(disabled);
+    let button = Button::new(id).label(label.into());
     menu_of(button, choices, None, |_| None, current, pick)
 }
 
@@ -59,7 +58,6 @@ pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
     let button = Button::new(id)
-        .disabled(choices.is_empty())
         .when_some(shown, |button, (icon, tracker)| {
             button.icon(Icon::default().path(icon)).tip(tracker.get())
         })
@@ -118,7 +116,8 @@ fn menu_of<T: Clone + PartialEq + 'static>(
     button
         .ghost()
         .dense()
-        .dropdown_caret(true)
+        .disabled(choices.is_empty())
+        .menu_caret(choices.is_empty())
         .dropdown_menu(move |menu, window, cx| {
             choices
                 .iter()

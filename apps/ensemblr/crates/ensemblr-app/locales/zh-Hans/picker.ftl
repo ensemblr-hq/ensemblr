@@ -45,6 +45,6 @@ picker-no-remote = 此项目没有远程仓库，无法克隆到其他环境。
 picker-cancel-finishing = 正在结束已取消的移动。完成后请重试。
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = 无法克隆项目。
-picker-clone-unreachable = 无法克隆到 { $machine }。请确认该电脑可以访问仓库，然后重新创建。
+picker-clone-unreachable = 无法克隆到 { $machine }。请确认该电脑可以访问仓库。
 # The line before a failure's own words.
 picker-failed = 无法将工作区移动到 { $machine }。

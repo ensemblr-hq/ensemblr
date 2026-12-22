@@ -12,7 +12,7 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -45,7 +45,7 @@ mod rows;
 pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
 pub(crate) use filters::{issue_tag, taken};
 pub(crate) use making::{Own, clone_then_make, close_on_made, make};
-pub(crate) use rows::{Columns, columns, issue_glyph, widest};
+pub(crate) use rows::{Columns, columns, creating, issue_glyph, widest};
 
 /// The dialog's padding, which the rule under the tabs crosses: the
 /// shell's.
@@ -137,6 +137,8 @@ pub(crate) struct CreateFrom {
     /// The row whose Workspace couldn't be made, and why: said on the row,
     /// whose button tries again.
     failed: Option<(RowKey, String)>,
+    /// The failure didn't fit its row, so it is said under the list.
+    cut: bool,
     /// The dialog this view is in.
     own: Own,
     _subscriptions: [Subscription; 3],
@@ -255,6 +257,7 @@ impl CreateFrom {
             });
         });
         let followed = cx.observe(&app, |this, _, cx| {
+            this.follow_listing(cx);
             this.follow_backlog(cx);
             if revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
@@ -280,11 +283,27 @@ impl CreateFrom {
             machine: None,
             cloning: None,
             failed: None,
+            cut: false,
             own: Own::default(),
             _subscriptions: [typed, followed, language],
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Once the Machine that listed the dialog's clone has dropped out,
+    /// lists a connected copy, so long as a Machine is picked and nothing is
+    /// being made. The destination stays, and so does a failure shown.
+    fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(machine) = self.machine.filter(|_| self.creating.is_none()) else {
+            return;
+        };
+        let app = self.app.read(cx);
+        if let Some(listing) = app.listing_after_drop(self.project, machine) {
+            let failed = self.failed.take();
+            self.retarget(listing, cx);
+            self.failed = failed;
+        }
     }
 
     /// Follows the Backlog of the Environment that holds the dialog's clone
@@ -444,7 +463,10 @@ impl CreateFrom {
                 let id = WorkspaceId::from_uuid(uuid::Uuid::from_u128(0x99));
                 self.creating = Some((key, id));
             }
-            Some(why) => self.failed = Some((key, why.to_owned())),
+            Some(why) => {
+                self.failed = Some((key, why.to_owned()));
+                self.cut = false;
+            }
         }
         cx.notify();
     }
@@ -640,11 +662,19 @@ impl CreateFrom {
         close_on_made(
             made,
             (handle, own),
-            |this: &mut Self, why, cx| {
+            move |this: &mut Self, why, cx| {
                 this.creating = None;
                 this.cloning = None;
-                this.failed = Some((line.key, why));
+                this.follow_listing(cx);
                 this.refilter(false, cx);
+                let gone = matches!(line.key, RowKey::Issue(_))
+                    && this.rows.iter().all(|row| row.key != line.key);
+                if gone {
+                    crate::state::toast::error(handle, why, cx);
+                } else {
+                    this.failed = Some((line.key, why));
+                    this.cut = false;
+                }
             },
             cx,
         );
@@ -715,18 +745,19 @@ impl CreateFrom {
         let tinted = app.connected_copy(chosen).unwrap_or(chosen);
         let avatar = project_avatar(&self.app.clone(), tinted, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
+        let held = self.creating.is_some();
         Button::new("create-from-project")
             .ghost()
             .dense()
-            .disabled(self.creating.is_some())
+            .disabled(held)
             .tip(words::REPOSITORY_TIP)
             .child(
                 h_flex()
                     .gap_2()
                     .child(avatar)
-                    .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                    .child(Icon::new(IconName::ChevronsUpDown).small()),
+                    .child(div().font_weight(FontWeight::MEDIUM).child(name)),
             )
+            .menu_caret(held)
             .dropdown_menu(move |menu, window, cx| {
                 projects
                     .iter()
@@ -774,6 +805,7 @@ impl Render for CreateFrom {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let bar = self.bar(cx);
         let list = self.list(cx);
+        let cut_failure = self.cut_failure(cx);
         v_flex()
             .w_full()
             .gap_2()
@@ -796,6 +828,7 @@ impl Render for CreateFrom {
                     .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
                     .child(ensemblr_ui::dialog::list(list).debug_selector(|| LIST.to_owned())),
             )
+            .children(cut_failure)
     }
 }
 

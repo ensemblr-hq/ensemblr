@@ -12,9 +12,10 @@ use gpui_component::WindowExt;
 use serde_json::Value;
 
 use super::super::filters::IssueFilter;
+use super::super::testing::{linear_issue, relist};
 use super::cloning::{create_on, on_branches};
 use super::elsewhere::{dialog_over, env, here, there, two_machines};
-use crate::model::create_from::{IssueOrganization, Tab};
+use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
 use crate::model::workspaces::testing::project_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
@@ -209,12 +210,7 @@ fn a_listing_machine_that_drops_out_lists_a_connected_copy(cx: &mut TestAppConte
 #[gpui::test]
 fn an_issue_the_destination_is_not_signed_in_for_clones_nothing(cx: &mut TestAppContext) {
     let fake = big_tasty(Clones::default());
-    let issue = crate::ui::create_from::testing::linear_issue(
-        7,
-        ("org-other", "Other"),
-        None,
-        (project_id(1), 7),
-    );
+    let issue = linear_issue(7, ("org-other", "Other"), None, (project_id(1), 7));
     let state = AppState::two_environments().with_backlog_in(env(1), vec![issue]);
     let (state, _runtime) = with_big_tasty(state, &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
@@ -228,4 +224,190 @@ fn an_issue_the_destination_is_not_signed_in_for_clones_nothing(cx: &mut TestApp
     assert_eq!(fake.requests("clone_project"), Vec::<Value>::new());
     assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
     assert!(window.update(WindowExt::has_active_dialog));
+}
+
+/// Takes Studio off the network in `app`, through `window`.
+fn disconnect_studio(app: &Entity<AppState>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
+        });
+    });
+    window.run_until_parked();
+}
+
+#[gpui::test]
+fn a_listing_machine_that_drops_after_the_pick_lists_a_connected_copy(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones::default());
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx));
+    });
+
+    disconnect_studio(&app, window);
+
+    dialog.read_with(window, |dialog, _| {
+        assert_eq!(dialog.project, here(), "this Mac's clone lists");
+        assert_eq!(dialog.machine, Some(env(3)), "the destination stays");
+    });
+}
+
+#[gpui::test]
+fn a_failure_stays_when_the_listing_machine_drops(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..Clones::default()
+    });
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    on_branches(&dialog, window);
+    create_on(&dialog, 3, window);
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        dialog.read_with(cx, |dialog, _| dialog.failed.is_some())
+    });
+
+    disconnect_studio(&app, window);
+
+    dialog.read_with(window, |dialog, _| {
+        assert_eq!(dialog.project, here());
+        assert_eq!(dialog.machine, Some(env(3)));
+        assert!(dialog.failed.is_some(), "why it wasn't made stays");
+    });
+}
+
+#[gpui::test]
+fn a_failure_whose_issue_left_the_list_is_said_in_a_toast(cx: &mut TestAppContext) {
+    let (release, clones) = held_clone();
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..clones
+    });
+    let issues =
+        [40, 41].map(|number| linear_issue(number, ("org-acme", "Acme"), None, (project_id(1), 7)));
+    let state = AppState::two_environments().with_backlog_in(env(1), issues.to_vec());
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    create_on(&dialog, 3, window);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+
+    relist(&app, vec![issues[0].clone()], window);
+    release.send(()).expect("the clone waits");
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        dialog.read_with(cx, |dialog, _| dialog.creating.is_none())
+    });
+    settle(window);
+
+    dialog.read_with(window, |dialog, _| {
+        assert_eq!(dialog.failed, None, "no row is left to say it beside");
+    });
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        1
+    );
+}
+
+#[gpui::test]
+fn the_filters_keep_their_choice_while_a_workspace_is_being_made(cx: &mut TestAppContext) {
+    let (release, clones) = held_clone();
+    let fake = big_tasty(clones);
+    let acme = linear_issue(40, ("org-acme", "Acme"), Some("Helix"), (project_id(1), 7));
+    let other = linear_issue(41, ("org-other", "Other"), None, (project_id(1), 7));
+    let state = AppState::two_environments().with_backlog_in(env(1), vec![acme, other.clone()]);
+    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    let organization = IssueOrganization::linear("org-acme");
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.filter(IssueFilter::Organization(Some(organization.clone())), cx);
+            let project = IssueProject::linear("org-acme", "Helix");
+            dialog.filter(IssueFilter::Project(Some(project)), cx);
+        });
+    });
+    create_on(&dialog, 3, window);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+
+    relist(&app, vec![other], window);
+
+    dialog.read_with(window, |dialog, cx| {
+        assert!(
+            dialog
+                .organization_choices(cx)
+                .iter()
+                .any(|(listed, _)| *listed == organization)
+        );
+        assert!(dialog.issue_project(cx).is_some());
+    });
+    drop(release);
+}
+
+#[gpui::test]
+fn a_picked_machine_that_is_removed_keeps_the_picker(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones::default());
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    window.update(|_, cx| app.update(cx, |app, cx| app.remove_environment(0, cx)));
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx));
+    });
+
+    window.update(|_, cx| app.update(cx, |app, cx| app.remove_environment(0, cx)));
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    assert!(window.debug_bounds("create-from-machine").is_some());
+}
+
+#[gpui::test]
+fn a_failure_too_long_for_its_row_is_said_under_the_list(cx: &mut TestAppContext) {
+    let (window, _, dialog) = dialog_over(cx, two_machines(), here());
+    on_branches(&dialog, window);
+    let show = |why: &str, window: &mut VisualTestContext| {
+        window.update(|_, cx| {
+            dialog.update(cx, |dialog, cx| dialog.show_made(Some(why), cx));
+        });
+        for _ in 0..3 {
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    };
+
+    show("Refused.", window);
+    assert!(window.debug_bounds("create-from-failed-0").is_some());
+    assert!(window.debug_bounds("create-from-failed-below").is_none());
+
+    show(
+        &"Couldn't clone to a Machine with a long name. ".repeat(8),
+        window,
+    );
+    assert!(window.debug_bounds("create-from-failed-below").is_some());
+    assert!(window.debug_bounds("create-from-failed-0").is_none());
+}
+
+#[gpui::test]
+fn cancel_during_the_clone_never_creates(cx: &mut TestAppContext) {
+    let (release, clones) = held_clone();
+    let fake = big_tasty(clones);
+    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, here());
+    on_branches(&dialog, window);
+    create_on(&dialog, 3, window);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+    with_motion(window);
+    let cancel = window.debug_bounds("create-from-cancel").expect("Cancel");
+
+    window.simulate_click(cancel.center(), gpui::Modifiers::none());
+    drop(dialog);
+    release.send(()).expect("the clone waits");
+    wait_for_clone(&app, window);
+    settle(window);
+
+    assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
+    assert!(!window.update(WindowExt::has_active_dialog));
 }

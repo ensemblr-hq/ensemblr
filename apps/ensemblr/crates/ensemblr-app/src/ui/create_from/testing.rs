@@ -266,3 +266,26 @@ pub(crate) fn mixed_backlog(taker: ProjectId, accounts: (u128, u128)) -> Vec<Tra
         github_issue(12, taker),
     ]
 }
+
+/// Makes `issues` all this Machine's Backlog in `app` holds, as a refresh
+/// would, through `cx`.
+#[cfg(test)]
+pub(crate) fn relist(
+    app: &gpui::Entity<crate::state::app::AppState>,
+    issues: Vec<TrackerIssue>,
+    cx: &mut gpui::VisualTestContext,
+) {
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            crate::state::trackers::receive(
+                &mut app.trackers.backlog,
+                ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                    issues,
+                    freshness: Vec::new(),
+                },
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}

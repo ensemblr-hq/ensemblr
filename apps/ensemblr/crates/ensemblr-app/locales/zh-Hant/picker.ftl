@@ -45,6 +45,6 @@ picker-no-remote = 此專案沒有遠端儲存庫，無法複製到其他環境�
 picker-cancel-finishing = 正在完成取消移動的作業。請等候作業完成後再試。
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = 無法複製專案。
-picker-clone-unreachable = 無法複製到 { $machine }。請確認該電腦可以存取儲存庫，然後重新建立。
+picker-clone-unreachable = 無法複製到 { $machine }。請確認該電腦可以存取儲存庫。
 # The line before a failure's own words.
 picker-failed = 無法將工作區移動到 { $machine }。

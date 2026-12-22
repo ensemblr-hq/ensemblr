@@ -45,6 +45,6 @@ picker-no-remote = Ce projet n'a pas de dépôt distant : il ne peut pas être 
 picker-cancel-finishing = Le déplacement annulé se termine encore. Réessayez une fois qu'il sera fini.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Impossible de cloner le projet.
-picker-clone-unreachable = Impossible de cloner vers { $machine }. Vérifiez que cet ordinateur peut accéder au dépôt, puis relancez la création.
+picker-clone-unreachable = Impossible de cloner vers { $machine }. Vérifiez que cet ordinateur peut accéder au dépôt.
 # The line before a failure's own words.
 picker-failed = Impossible de déplacer l'espace de travail vers { $machine }.

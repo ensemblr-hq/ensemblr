@@ -34,6 +34,28 @@ pub trait Dense: gpui_component::Sizable + Styled + Sized {
 }
 
 impl Dense for gpui_component::button::Button {}
+
+/// A menu's trigger and its caret.
+pub trait MenuCaret {
+    /// The caret of a dense menu trigger, greyed with its label while `off`.
+    /// Call it after the trigger's other children.
+    ///
+    /// gpui-component's own caret keeps the enabled ink on a button that is
+    /// off, so an off trigger draws the same glyph as its own last child,
+    /// which takes the button's ink.
+    #[must_use]
+    fn menu_caret(self, off: bool) -> Self;
+}
+
+impl MenuCaret for gpui_component::button::Button {
+    fn menu_caret(self, off: bool) -> Self {
+        if off {
+            self.child(Icon::new(IconName::ChevronDown).small())
+        } else {
+            self.dropdown_caret(true)
+        }
+    }
+}
 impl Dense for gpui_component::input::Input {}
 
 /// A primary action that can be off, as Send is with nothing to send.

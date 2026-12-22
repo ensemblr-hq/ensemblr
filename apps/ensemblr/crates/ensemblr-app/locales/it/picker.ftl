@@ -46,6 +46,6 @@ picker-no-remote = Il progetto non ha un repository remoto da clonare in un altr
 picker-cancel-finishing = Lo spostamento annullato non è ancora terminato. Riprova quando avrà finito.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Impossibile clonare il progetto.
-picker-clone-unreachable = Impossibile clonare su { $machine }. Controlla che il computer possa raggiungere il repository, poi crea di nuovo.
+picker-clone-unreachable = Impossibile clonare su { $machine }. Controlla che il computer possa raggiungere il repository.
 # The line before a failure's own words.
 picker-failed = Impossibile spostare lo spazio di lavoro su { $machine }.

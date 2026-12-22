@@ -46,6 +46,6 @@ picker-no-remote = Dieses Projekt hat kein Remote und lässt sich nicht in eine 
 picker-cancel-finishing = Das abgebrochene Verschieben wird noch beendet. Versuchen Sie es danach erneut.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Das Projekt konnte nicht geklont werden.
-picker-clone-unreachable = Klonen auf { $machine } fehlgeschlagen. Prüfen Sie, ob das Repository von dort aus erreichbar ist, und erstellen Sie erneut.
+picker-clone-unreachable = Klonen auf { $machine } fehlgeschlagen. Prüfen Sie, ob das Repository von dort aus erreichbar ist.
 # The line before a failure's own words.
 picker-failed = Der Workspace konnte nicht nach { $machine } verschoben werden.

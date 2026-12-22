@@ -45,6 +45,6 @@ picker-no-remote = Αυτό το έργο δεν έχει απομακρυσμέ
 picker-cancel-finishing = Η ακυρωμένη μετακίνηση ολοκληρώνεται ακόμη. Δοκιμάστε ξανά όταν τελειώσει.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Δεν ήταν δυνατή η κλωνοποίηση του έργου.
-picker-clone-unreachable = Η κλωνοποίηση στο { $machine } απέτυχε. Ελέγξτε ότι ο υπολογιστής έχει πρόσβαση στο αποθετήριο και δημιουργήστε ξανά.
+picker-clone-unreachable = Η κλωνοποίηση στο { $machine } απέτυχε. Ελέγξτε ότι ο υπολογιστής έχει πρόσβαση στο αποθετήριο.
 # The line before a failure's own words.
 picker-failed = Δεν ήταν δυνατή η μετακίνηση του χώρου εργασίας στο { $machine }.

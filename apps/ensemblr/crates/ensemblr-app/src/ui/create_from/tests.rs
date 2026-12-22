@@ -257,7 +257,7 @@ fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext) {
+fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     let fake = creating_daemon(true);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
     window.update(|window, cx| {
@@ -273,8 +273,11 @@ fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext)
     crate::ui::chat::view::tests::settle(window, |cx| {
         cx.update(|_, cx| dialog.read(cx).failed.is_some())
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(window.debug_bounds("create-from-failed-0").is_some());
+    for _ in 0..2 {
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert!(window.debug_bounds("create-from-failed-below").is_some());
     let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
     assert!(failed, "the row takes a press again");
     window.update(|window, cx| {

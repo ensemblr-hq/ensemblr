@@ -8,7 +8,7 @@ use std::rc::Rc;
 use ensemblr_core::EnvironmentId;
 
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -29,7 +29,7 @@ use crate::strings::picker as words_of;
 /// (ADR 0263), with the composer's picker's states and words: `facts` lists
 /// them, `pick` gets the Environment of the entry clicked, and `id` is its
 /// element id and its debug selector. While one is made, `held` turns it off
-/// and takes its caret; `style` gives it the look of the buttons beside it.
+/// and greys its caret; `style` gives it the look of the buttons beside it.
 pub(crate) fn for_new(
     id: &'static str,
     facts: PickerFacts,
@@ -47,8 +47,8 @@ pub(crate) fn for_new(
                 .child(name),
         )
         .dense()
-        .dropdown_caret(!held)
         .disabled(held)
+        .menu_caret(held)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             choices
                 .iter()
@@ -77,13 +77,12 @@ pub(crate) fn for_new(
 /// The widest a dialog's bar shows a Machine's name before cutting it.
 const NAME_WIDTH: f32 = 180.;
 
-/// The button both pickers are: a caret and `tip`, with `id` as its element
-/// id, probe and debug selector. The caller adds the server icon, the chosen
-/// Machine's name and the variant.
+/// The button both pickers are: `tip`, with `id` as its element id, probe and
+/// debug selector. The caller adds the server icon, the chosen Machine's
+/// name, the variant and the caret.
 fn face(id: &'static str, tip: SharedString) -> Button {
     Button::new(id)
         .debug_selector(move || id.to_owned())
-        .dropdown_caret(true)
         .tip(tip)
         .probe(id)
 }
@@ -104,6 +103,7 @@ pub(crate) fn picker(
         .ghost()
         .icon(Icon::default().path("icons/server.svg"))
         .label(shown.name.clone())
+        .dropdown_caret(true)
         .dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
             choices
                 .iter()

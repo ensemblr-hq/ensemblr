@@ -45,6 +45,6 @@ picker-no-remote = このプロジェクトにはリモートがないため、�
 picker-cancel-finishing = キャンセルした移動がまだ終わっていません。終わってからもう一度お試しください。
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = プロジェクトをクローンできませんでした。
-picker-clone-unreachable = { $machine } にクローンできませんでした。そのコンピュータからリポジトリにアクセスできることを確認して、もう一度作成してください。
+picker-clone-unreachable = { $machine } にクローンできませんでした。そのコンピュータからリポジトリにアクセスできることを確認してください。
 # The line before a failure's own words.
 picker-failed = ワークスペースを { $machine } に移動できませんでした。

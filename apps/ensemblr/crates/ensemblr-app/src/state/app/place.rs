@@ -149,6 +149,21 @@ impl AppState {
             .map(|clone| clone.id)
     }
 
+    /// The clone a New Workspace dialog that lists `project` and makes on
+    /// `machine` moves to once the Machine that listed it has dropped out:
+    /// `machine`'s own, else a connected copy. `None` while `project` is
+    /// listed, and when no copy is connected.
+    pub(crate) fn listing_after_drop(
+        &self,
+        project: ProjectId,
+        machine: EnvironmentId,
+    ) -> Option<ProjectId> {
+        let copy = self
+            .connected_copy(project)
+            .filter(|copy| *copy != project)?;
+        Some(self.clone_on(copy, machine).unwrap_or(copy))
+    }
+
     /// The `origin` of `project`'s repository and the URL to clone it from,
     /// `None` when it has no remote.
     fn origin_of(&self, project: ProjectId) -> Option<(String, String)> {

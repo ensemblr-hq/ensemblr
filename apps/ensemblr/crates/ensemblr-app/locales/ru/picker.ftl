@@ -45,6 +45,6 @@ picker-no-remote = У этого проекта нет удалённого ре
 picker-cancel-finishing = Отменённый перенос ещё завершается. Попробуйте снова, когда он закончится.
 # The line before why a New Workspace dialog's clone failed.
 picker-clone-failed = Не удалось клонировать проект.
-picker-clone-unreachable = Не удалось клонировать на { $machine }. Проверьте, что с этого компьютера доступен репозиторий, и создайте снова.
+picker-clone-unreachable = Не удалось клонировать на { $machine }. Проверьте, что с этого компьютера доступен репозиторий.
 # The line before a failure's own words.
 picker-failed = Не удалось перенести рабочее пространство в { $machine }.
