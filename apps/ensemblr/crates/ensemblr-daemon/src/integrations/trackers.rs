@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::forge::Forge;
 use ensemblr_protocol::{
     Failure, GhCommand, GlabCommand, IntegrationsRequest, IntegrationsResponse, RequestId,
     Response, ReviewFailure, SourceFreshness, SourceProblem, TrackerSource,
@@ -40,6 +41,7 @@ use tokio::task::JoinSet;
 
 pub(crate) use seed::{kaneo_source, linear_source};
 
+use crate::forge::api::ApiAnswer;
 use crate::hub::FRAME;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
@@ -63,7 +65,7 @@ pub(crate) struct Trackers {
     /// when it has none.
     repos: Mutex<HashMap<ProjectId, Option<String>>>,
     /// The forge of the selected remote, keyed by Project.
-    forges: Mutex<HashMap<ProjectId, ensemblr_core::forge::Forge>>,
+    forges: Mutex<HashMap<ProjectId, Forge>>,
     /// The ambiguous team keys already said this run, per Project.
     said: Mutex<HashSet<(ProjectId, String)>>,
 }
@@ -192,9 +194,11 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
-/// Whether a Workspace of `project`, in the checkout at `root`, takes issues
-/// of the repository `asked`: the one its remote names, the one its Backlog
-/// asks, or the one its fork came from, whatever any setting says.
+/// The forge a Workspace of `project`, in the checkout at `root`, takes the
+/// issues of the repository `asked` from, read as its Backlog reads it:
+/// GitLab when the configured remote is on GitLab, else GitHub. `None` when it
+/// takes none of `asked`'s: it is neither the remote's, the one the Backlog
+/// asks, nor the one the fork came from.
 ///
 /// # Errors
 ///
@@ -204,14 +208,18 @@ pub(crate) async fn takes_issues_of(
     project: ProjectId,
     root: &std::path::Path,
     asked: &str,
-) -> Result<bool, Failure> {
-    let gitlab = crate::forge::resolve(shared, project)
-        .filter(|forge| forge.forge == ensemblr_core::forge::Forge::Gitlab);
-    let takes = match gitlab {
-        Some(own) => gitlab::takes(shared, &own, asked).await,
-        None => github::takes(shared, project, root, asked).await,
+) -> Result<Option<Forge>, Failure> {
+    let gitlab = github::remote_forge(shared, project, root)
+        .await
+        .filter(|own| own.forge == Forge::Gitlab);
+    let (forge, takes) = match gitlab {
+        Some(own) => (Forge::Gitlab, gitlab::takes(shared, &own, asked).await),
+        None => (
+            Forge::Github,
+            github::takes(shared, project, root, asked).await,
+        ),
     };
-    takes.map_err(refusal)
+    Ok(takes.map_err(refusal)?.then_some(forge))
 }
 
 /// The failure `gh`'s error output `said` means when the user can repair it, a
@@ -219,6 +227,14 @@ pub(crate) async fn takes_issues_of(
 pub(crate) fn gh_repair(said: &str) -> Option<Failure> {
     github::failure(said)
         .filter(|problem| *problem != SourceProblem::GhFailed)
+        .map(refusal)
+}
+
+/// The failure `host`'s GitLab `answer` means when the user can repair it, a
+/// sign-in or a rate limit.
+pub(crate) fn glab_repair(answer: &ApiAnswer, host: &str) -> Option<Failure> {
+    gitlab::problem(answer, host)
+        .filter(|problem| *problem != SourceProblem::GlabFailed)
         .map(refusal)
 }
 

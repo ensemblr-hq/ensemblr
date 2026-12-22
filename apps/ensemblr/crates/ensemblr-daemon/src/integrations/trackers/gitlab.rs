@@ -1,6 +1,7 @@
 //! GitLab's unassigned open Backlog issues, including fork upstreams.
 
 use super::github::{Fetched, GhIssue};
+use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
 use ensemblr_core::{ProjectId, forge::ForgeRepo};
 use ensemblr_protocol::SourceProblem;
@@ -143,17 +144,25 @@ async fn get<T: serde::de::DeserializeOwned>(
                 SourceProblem::GlabFailed
             }
         })?;
-    if answer.rate_limited() {
-        return Err(SourceProblem::GlabRateLimited);
-    }
-    if !answer.ok() {
-        return Err(match answer.status {
-            401 => SourceProblem::GlabNotAuthenticated {
-                host: host.to_owned(),
-            },
-            429 => SourceProblem::GlabRateLimited,
-            _ => SourceProblem::GlabFailed,
-        });
+    if let Some(problem) = problem(&answer, host) {
+        return Err(problem);
     }
     serde_json::from_slice(&answer.body).map_err(|_| SourceProblem::GlabFailed)
+}
+
+/// What `host`'s `answer` says went wrong: a rate limit, a missing sign-in or
+/// another refusal. `None` when it answered.
+pub(super) fn problem(answer: &ApiAnswer, host: &str) -> Option<SourceProblem> {
+    if answer.rate_limited() {
+        return Some(SourceProblem::GlabRateLimited);
+    }
+    if answer.ok() {
+        return None;
+    }
+    Some(match answer.status {
+        401 => SourceProblem::GlabNotAuthenticated {
+            host: host.to_owned(),
+        },
+        _ => SourceProblem::GlabFailed,
+    })
 }

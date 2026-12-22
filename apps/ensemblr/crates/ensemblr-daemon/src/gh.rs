@@ -146,11 +146,9 @@ pub(crate) struct Issue {
     /// Its link.
     pub(crate) url: String,
     /// `OPEN` or `CLOSED`.
-    #[serde(default)]
-    pub(crate) state: String,
+    pub(crate) state: Option<String>,
     /// Who it is assigned to; only whether anyone is matters.
-    #[serde(default)]
-    pub(crate) assignees: Vec<serde_json::Value>,
+    pub(crate) assignees: Option<Vec<serde_json::Value>>,
 }
 
 /// Runs `gh` with `args` in `dir`, with a deadline.

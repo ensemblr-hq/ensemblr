@@ -197,6 +197,9 @@ pub(super) async fn gitlab_rows(
     for page in 1..=pages {
         let path = format!("projects/{encoded}/{resource}?{query}&page={page}");
         let answer = crate::glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
+        if let Some(failure) = crate::integrations::trackers::glab_repair(&answer, &repo.host) {
+            return Err(failure);
+        }
         if !answer.ok() {
             return Err(Failure::GlabFailed {
                 command: ensemblr_protocol::GlabCommand::Api,
@@ -237,8 +240,7 @@ pub(super) struct GitlabRow {
     pub updated_at: String,
     pub author: Option<GitlabAuthor>,
     /// Who an issue is assigned to; only whether anyone is matters.
-    #[serde(default)]
-    pub assignees: Vec<serde::de::IgnoredAny>,
+    pub assignees: Option<Vec<serde::de::IgnoredAny>>,
 }
 
 /// The author of a REST merge request.

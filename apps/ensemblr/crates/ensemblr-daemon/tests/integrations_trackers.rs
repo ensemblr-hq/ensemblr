@@ -30,7 +30,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, TrackerKey};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{Failure, ReviewFailure, SourceRequest};
+use ensemblr_protocol::{Failure, GhCommand, ReviewFailure, SourceRequest};
 use support::{Fixture, git, new_workspace, path};
 use tokio::time::timeout;
 
@@ -472,6 +472,77 @@ async fn an_open_unassigned_issue_outside_the_list_is_taken() {
     daemon.shutdown().await;
 }
 
+/// `origin` as an SSH host alias isn't a github.com address, so the Backlog
+/// asks `upstream`, and the issue it lists can be created from.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upstream_issue_is_taken_when_origin_is_an_ssh_alias() {
+    let fixture = Fixture::new();
+    let alias = "git@github-work:me/fork.git";
+    git(&fixture.root, &["remote", "set-url", "origin", alias]);
+    let key = format!("url.{}.insteadOf", path(&fixture.origin));
+    git(&fixture.root, &["config", "--add", &key, alias]);
+    on_github(&fixture, &fixture.root, "upstream", "octocat/demo");
+    let settings = fixture.root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nshow_upstream_issues = true\n");
+    fs::write(settings, text).unwrap();
+    issues(&fixture, "octocat/demo", &[(7, "Fix upstream")]);
+    fixture.issue_in("octocat/demo", 7, "Fix upstream", "body");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    assert_eq!(keys(&backlog(&client).await.0), [github("octocat/demo", 7)]);
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A reply with no state or no assignees says nothing of whether the issue
+/// is open and unassigned, so it is a failed read.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_read_with_no_state_or_assignees_is_a_failed_read() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    viewed(&fixture, 1, &serde_json::json!({"state": "OPEN"}));
+    viewed(&fixture, 2, &serde_json::json!({"assignees": []}));
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    for number in [1, 2] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some("octocat/demo".to_owned()),
+                    number,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::GhFailed {
+                    command: GhCommand::IssueView,
+                    ..
+                }))
+            ),
+            "{refused:?}"
+        );
+    }
+    drop(client);
+    daemon.shutdown().await;
+}
+
 /// An issue assigned or closed since the list was read is refused, though the
 /// cache still holds it.
 #[tokio::test(flavor = "multi_thread")]
@@ -484,7 +555,11 @@ async fn a_cached_issue_assigned_or_closed_since_is_refused() {
         1,
         &serde_json::json!({"state": "OPEN", "assignees": [{"login": "octocat"}]}),
     );
-    viewed(&fixture, 2, &serde_json::json!({"state": "CLOSED"}));
+    viewed(
+        &fixture,
+        2,
+        &serde_json::json!({"state": "CLOSED", "assignees": []}),
+    );
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
     client.refresh_trackers(true).await.unwrap();
