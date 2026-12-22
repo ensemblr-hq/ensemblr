@@ -419,6 +419,7 @@ mod tests {
         ProjectId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
+    /// Returns a Linear issue `id` of `organization`, in `team`'s id and key.
     fn linear(organization: &str, id: &str, team: (&str, &str)) -> TrackerIssue {
         TrackerIssue {
             key: TrackerKey::Linear {
