@@ -9,12 +9,16 @@ use ensemblr_core::EnvironmentId;
 
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
-use gpui::{Anchor, AnyElement, App, InteractiveElement as _, IntoElement as _, SharedString, px};
+use gpui::{
+    Anchor, AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, div, px,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{Disableable as _, Icon};
+use gpui_component::{Disableable as _, Icon, h_flex};
 
 use crate::model::environment_picker::PickerFacts;
 use crate::state::environments::list::Choice;
@@ -34,7 +38,14 @@ pub(crate) fn for_new(
     pick: impl Fn(EnvironmentId, &mut App) + 'static,
 ) -> AnyElement {
     let (pick, choices) = (Rc::new(pick), facts.choices);
-    face(id, facts.current, lists::MACHINE_TIP.get())
+    let name = div().max_w(px(NAME_WIDTH)).truncate().child(facts.current);
+    face(id, lists::MACHINE_TIP.get())
+        .child(
+            h_flex()
+                .gap_2()
+                .child(Icon::default().path("icons/server.svg"))
+                .child(name),
+        )
         .dense()
         .disabled(held)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
@@ -62,17 +73,19 @@ pub(crate) fn for_new(
         .into_any_element()
 }
 
-/// The ghost button both pickers show: the server icon, the chosen Machine's
-/// `name`, a caret and `tip`, with `id` as its element id and debug
-/// selector.
-fn face(id: &'static str, name: impl Into<SharedString>, tip: &'static str) -> Button {
+/// The widest a dialog's bar shows a Machine's name before cutting it.
+const NAME_WIDTH: f32 = 180.;
+
+/// The ghost button both pickers are: a caret and `tip`, with `id` as its
+/// element id, probe and debug selector. The caller adds the server icon and
+/// the chosen Machine's name.
+fn face(id: &'static str, tip: &'static str) -> Button {
     Button::new(id)
         .debug_selector(move || id.to_owned())
         .ghost()
-        .icon(Icon::default().path("icons/server.svg"))
-        .label(name.into())
         .dropdown_caret(true)
         .tip(tip)
+        .probe(id)
 }
 
 /// The picker for `choices` with `shown` on its face, its menu dropping
@@ -87,7 +100,9 @@ pub(crate) fn picker(
     pick: impl Fn(&Choice, &mut App) + 'static,
 ) -> AnyElement {
     let (pick, current) = (Rc::new(pick), shown.id);
-    face(id, shown.name.clone(), tip)
+    face(id, tip)
+        .icon(Icon::default().path("icons/server.svg"))
+        .label(shown.name.clone())
         .dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
             choices
                 .iter()

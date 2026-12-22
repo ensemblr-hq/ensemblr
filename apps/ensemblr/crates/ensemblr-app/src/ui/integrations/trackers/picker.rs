@@ -148,6 +148,16 @@ impl IssuePicker {
         }
     }
 
+    /// Shows a Workspace of the selected issue waiting for the clone to
+    /// `machine`, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(super) fn show_cloning(&mut self, machine: EnvironmentId, cx: &mut Context<'_, Self>) {
+        self.choose_machine(machine, cx);
+        self.making = true;
+        self.cloning = Some(machine);
+        cx.notify();
+    }
+
     /// Creates from the selected visible row when the search field handles Enter.
     fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();

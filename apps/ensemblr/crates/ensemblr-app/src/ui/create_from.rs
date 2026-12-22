@@ -430,6 +430,21 @@ impl CreateFrom {
         cx.notify();
     }
 
+    /// Shows the selected row's Workspace on `machine`, which has no clone:
+    /// waiting for the clone, or, with `failed`, why it wasn't made, for the
+    /// scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_clone(
+        &mut self,
+        machine: EnvironmentId,
+        failed: Option<&str>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.choose_machine(machine, cx);
+        self.show_made(failed, cx);
+        self.cloning = failed.is_none().then_some(machine);
+    }
+
     /// Switches to `tab`, remembers it in the app, and refocuses the existing
     /// search in `window` through `cx`.
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<'_, Self>) {

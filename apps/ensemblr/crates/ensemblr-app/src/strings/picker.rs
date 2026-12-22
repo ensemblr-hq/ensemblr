@@ -108,10 +108,9 @@ pub(crate) const NO_REMOTE: Msg = msg("picker-no-remote");
 /// Why a switch can't start yet: a cancelled one's work is still ending.
 pub(crate) const CANCEL_FINISHING: Msg = msg("picker-cancel-finishing");
 
-/// The line before why a New Workspace dialog's clone failed.
-pub(crate) fn clone_failed(machine: &str) -> String {
-    tr_with("picker-clone-failed", &[("machine", machine.into())])
-}
+/// The line before why a New Workspace dialog's clone failed. The dialog's
+/// Machine picker names the Machine, so this leaves the room to the reason.
+pub(crate) const CLONE_FAILED: Msg = msg("picker-clone-failed");
 
 /// The line before a failure's own words.
 pub(crate) fn failed(machine: &str) -> String {

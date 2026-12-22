@@ -43,6 +43,6 @@ picker-no-remote = 此项目没有远程仓库，无法克隆到其他环境。
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = 正在结束已取消的移动。完成后请重试。
 # The line before why a New Workspace dialog's clone failed.
-picker-clone-failed = 无法将项目克隆到 { $machine }。
+picker-clone-failed = 无法克隆项目。
 # The line before a failure's own words.
 picker-failed = 无法将工作区移动到 { $machine }。

@@ -75,7 +75,7 @@ impl AppState {
     /// dialog to say in place.
     pub(crate) fn clone_failed(&self, env: EnvironmentId, error: &AcrossError) -> String {
         let machine = self.machine_name(env);
-        ensemblr_lang::join_sentences(&[&words::clone_failed(&machine), &why(error, &machine)])
+        ensemblr_lang::join_sentences(&[words::CLONE_FAILED.get(), &why(error, &machine)])
     }
 
     /// The clone of `project`'s repository on the Environment `env`:

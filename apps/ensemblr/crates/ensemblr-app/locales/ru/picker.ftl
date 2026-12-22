@@ -43,6 +43,6 @@ picker-no-remote = У этого проекта нет удалённого ре
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = Отменённый перенос ещё завершается. Попробуйте снова, когда он закончится.
 # The line before why a New Workspace dialog's clone failed.
-picker-clone-failed = Не удалось клонировать проект в { $machine }.
+picker-clone-failed = Не удалось клонировать проект.
 # The line before a failure's own words.
 picker-failed = Не удалось перенести рабочее пространство в { $machine }.

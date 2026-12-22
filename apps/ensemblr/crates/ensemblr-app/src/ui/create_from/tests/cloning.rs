@@ -179,7 +179,10 @@ fn a_failed_clone_says_so_on_the_row_and_try_again_works(cx: &mut TestAppContext
     });
     dialog.read_with(window, |dialog, _| {
         let why = dialog.failed.as_ref().map(|(_, why)| why.as_str());
-        assert!(why.is_some_and(|why| why.contains("BigTasty")), "{why:?}");
+        assert!(
+            why.is_some_and(|why| why.starts_with(crate::strings::picker::CLONE_FAILED.get())),
+            "{why:?}"
+        );
         assert!(dialog.creating.is_none(), "Create works again");
     });
     assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());

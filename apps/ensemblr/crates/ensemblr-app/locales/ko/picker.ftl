@@ -44,6 +44,6 @@ picker-no-remote = 이 프로젝트에 원격 저장소가 없어 다른 환경�
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = 이동 취소를 처리하는 중이에요. 처리가 끝나면 다시 시도하세요.
 # The line before why a New Workspace dialog's clone failed.
-picker-clone-failed = { $machine }에 프로젝트를 복제할 수 없어요.
+picker-clone-failed = 프로젝트를 복제할 수 없어요.
 # The line before a failure's own words.
 picker-failed = 워크스페이스를 { $machine }(으)로 이동할 수 없어요.
