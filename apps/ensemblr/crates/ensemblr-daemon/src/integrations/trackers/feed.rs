@@ -156,6 +156,7 @@ mod tests {
     use crate::integrations::trackers::backlog::Delta;
     use crate::outbox::ConnectionId;
 
+    /// Returns a GitHub issue `number` of `o/r` titled `title`.
     fn issue(number: u64, title: &str) -> TrackerIssue {
         TrackerIssue {
             key: TrackerKey::Github {
@@ -171,6 +172,7 @@ mod tests {
             state: IssueState::Open,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: None,
             account: None,
             takers: Vec::new(),

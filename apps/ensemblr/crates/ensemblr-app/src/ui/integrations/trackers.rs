@@ -124,6 +124,35 @@ pub(crate) fn choose(
     }
 }
 
+/// The Issues view's New Workspace picker in `window`, the clone to
+/// `machine` failed with `why`, for the scenes.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn choose_failed(
+    app: &Entity<AppState>,
+    machine: ensemblr_core::EnvironmentId,
+    why: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    picker::show(app, None, window, cx).update(cx, |picker, cx| {
+        picker.show_failed(machine, why, cx);
+    });
+}
+
+/// The Issues view's New Workspace picker in `window`, waiting for the clone
+/// to `machine`, for the scenes.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn choose_cloning(
+    app: &Entity<AppState>,
+    machine: ensemblr_core::EnvironmentId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    picker::show(app, None, window, cx).update(cx, |picker, cx| {
+        picker.show_cloning(machine, cx);
+    });
+}
+
 /// Asks in `window`, with the repository chooser, which of `projects` the
 /// Linear issue `(account, identifier)` is for, then opens its Workspace in
 /// the one chosen. Returns `false` and shows nothing when none of `projects`

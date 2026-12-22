@@ -30,6 +30,9 @@ struct WireIssue {
     pub state_name: String,
     /// Who has it.
     pub assignee: Option<Person>,
+    /// Who the account that listed it is signed in as.
+    #[serde(default)]
+    pub viewer: Option<String>,
     /// Its Linear organization's name, the tag merged lists carry.
     #[serde(rename = "organization_name", default, deserialize_with = "read_owner")]
     pub owner: Option<IssueOwner>,
@@ -68,6 +71,7 @@ impl<'de> Deserialize<'de> for TrackerIssue {
             state: wire.state,
             state_name: wire.state_name,
             assignee: wire.assignee,
+            viewer: wire.viewer,
             account: wire.account,
             takers: wire.takers,
             updated_at: wire.updated_at,

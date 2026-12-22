@@ -348,6 +348,13 @@ pub enum Failure {
         /// Its number.
         number: u64,
     },
+    /// The repository's open, unassigned issues don't hold this one any
+    /// more: it was closed or assigned since another Machine listed it.
+    #[error("issue #{number} isn't open and unassigned")]
+    IssueNotOpen {
+        /// Its number.
+        number: u64,
+    },
     /// The worktree's destination exists, and was left alone.
     #[error("{} already exists", path.display())]
     DestinationExists {

@@ -3,8 +3,11 @@
 //! a Project header's menu and its Create from… on pull requests, on
 //! branches and on a Backlog long enough to scroll, its search focused.
 
+use ensemblr_client::across::AcrossError;
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_client::{BranchInfo, ForgeInfo, PullRequestInfo, WorkspacesEvent};
+use ensemblr_client::{
+    BranchInfo, ClientError, Failure, ForgeInfo, GitCommand, PullRequestInfo, WorkspacesEvent,
+};
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -69,6 +72,14 @@ pub(super) fn scenes() -> Vec<Scene> {
             elsewhere(Backlog::Empty, chrome, window, cx)
         }),
         scene("new-workspace-issues-machines", machines_picker),
+        scene("new-workspace-issues-cloning", picker_cloning),
+        scene("create-from-cloning", |chrome, window, cx| {
+            bare_machine(false, chrome, window, cx)
+        }),
+        scene("create-from-clone-failed", |chrome, window, cx| {
+            bare_machine(true, chrome, window, cx)
+        }),
+        scene("new-workspace-issues-clone-failed", picker_clone_failed),
         scene("create-from-creating", |chrome, window, cx| {
             made(None, chrome, window, cx)
         }),
@@ -93,7 +104,24 @@ pub(super) fn menu_surfaces() -> Vec<super::surface::Surface> {
         surface.act = Some(probe);
         surface
     };
+    let machines = |name, build| {
+        let scene = Scene {
+            name,
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build,
+        };
+        let mut surface = super::surface::Surface::from(scene);
+        surface.act = Some(|driver| driver.click("create-from-machine"));
+        surface
+    };
     vec![
+        machines("create-from-machines", |chrome, window, cx| {
+            machine_menu(1, chrome, window, cx)
+        }),
+        machines("create-from-no-remote", |chrome, window, cx| {
+            machine_menu(2, chrome, window, cx)
+        }),
         open("create-from-issues-organizations", |driver| {
             driver.click("create-from-organization");
         }),
@@ -130,6 +158,7 @@ fn with_studio(backlog: Backlog) -> AppState {
         return state;
     };
     first.origin = Some("github.com/you/ensemblr".to_owned());
+    first.origin_url = Some("git@github.com:you/ensemblr.git".to_owned());
     state.fold(Feed::Event(WorkspacesEvent::ProjectChanged(first.clone())));
     let mut clone = first;
     clone.id = project_id(101);
@@ -166,6 +195,113 @@ fn with_studio(backlog: Backlog) -> AppState {
         }
         Backlog::Empty => state.with_backlog_in(env(2), Vec::new()),
     }
+}
+
+/// The long name of the Machine with no clone.
+const BARE: &str = "Mac Studio in the upstairs recording room";
+
+/// The Environment numbered `n` of [`fleet`].
+fn environment(n: u128) -> ensemblr_core::EnvironmentId {
+    ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
+}
+
+/// [`with_studio`] with a Machine that has no clone, under a long name, one
+/// that can't be reached and one that needs an update.
+fn fleet() -> AppState {
+    use crate::model::Connection;
+
+    with_studio(Backlog::Empty)
+        .with_ready_environment(
+            environment(3),
+            BARE,
+            crate::model::workspaces::Everything::default(),
+        )
+        .with_environment_down(
+            environment(4),
+            "Living room Mac mini",
+            Connection::Unreachable,
+            None,
+            Vec::new(),
+        )
+        .with_environment_down(
+            environment(5),
+            "BigTasty",
+            Connection::Incompatible,
+            None,
+            Vec::new(),
+        )
+}
+
+/// Create from… on Project `n`'s branches over the [`fleet`], for its
+/// Machine menu: the first Project has a remote, the second none.
+fn machine_menu(n: u128, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| fleet());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(n), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Branches, sources(&held, None), 1, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// Why the clone to the Machine with no clone failed, as the app says when
+/// git can't reach the repository.
+fn clone_failure(app: &Entity<AppState>, cx: &App) -> String {
+    let error = AcrossError::Client(ClientError::Daemon(Failure::GitFailed {
+        command: GitCommand::Fetch,
+        status: Some(128),
+    }));
+    app.read(cx).clone_failed(environment(3), &error)
+}
+
+/// Create from… on the first Project's branches for the Machine with no
+/// clone: the chosen row waiting for it, or, with `failed`, why the clone
+/// failed.
+fn bare_machine(failed: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| fleet());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Branches, sources(&held, None), 1, window, cx);
+            let why = failed.then(|| clone_failure(&app, cx));
+            dialog.show_clone(environment(3), why.as_deref(), cx);
+        });
+    });
+    main.into()
+}
+
+/// The Issues view's picker waiting for the clone to the Machine that has
+/// none.
+fn picker_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let issues = crate::ui::create_from::testing::mixed_backlog(project_id(1), (1, 2));
+    let app = cx.new(|_| fleet().with_backlog_in(environment(1), issues));
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        crate::ui::integrations::trackers::choose_cloning(&app, environment(3), window, cx);
+    });
+    main.into()
+}
+
+/// The Issues view's picker after the clone to the Machine that has none
+/// failed.
+fn picker_clone_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let issues = crate::ui::create_from::testing::mixed_backlog(project_id(1), (1, 2));
+    let app = cx.new(|_| fleet().with_backlog_in(environment(1), issues));
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let why = clone_failure(&app, cx);
+        crate::ui::integrations::trackers::choose_failed(&app, environment(3), why, window, cx);
+    });
+    main.into()
 }
 
 /// The Issues view's picker with two Machines, which says beside the

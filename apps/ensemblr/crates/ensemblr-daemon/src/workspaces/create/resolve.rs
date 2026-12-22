@@ -4,8 +4,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::{BranchName, ProjectId, Source, Tracker};
-use ensemblr_protocol::{Failure, SourceRequest};
+use ensemblr_protocol::{Failure, GhCommand, GlabCommand, SourceRequest};
 
 use crate::gh;
 use crate::settings;
@@ -104,11 +105,19 @@ pub(super) async fn resolve(
     })
 }
 
-/// Resolves issue `number` of `repo`, or of `repository` at `root`, on
-/// `project`'s forge through `shared`.
+/// Resolves issue `number` of `repo` through `shared`, else of `repository` at
+/// `root` on `project`'s forge.
+///
+/// # Remarks
+///
+/// An explicit `repo` is a Backlog's row, which another Machine may have
+/// listed. It is read where its name says, and the issue's own state and
+/// assignees say whether a Workspace may still be made from it, never a list,
+/// which holds the newest hundred and may be minutes old.
 ///
 /// # Errors
-/// Returns an unclaimed repository or a forge read failure.
+/// Returns `InvalidRequest` for a `repo` no forge writes, `IssueNotOpen` for an
+/// issue of `repo` that is closed or assigned, or a forge read failure.
 async fn resolve_issue(
     shared: &Arc<Shared>,
     (root, repository): (&Path, Option<&str>),
@@ -116,26 +125,28 @@ async fn resolve_issue(
     repo: Option<String>,
     number: u64,
 ) -> Result<Resolved, Failure> {
-    if let Some(forge) = crate::forge::resolve(shared, project)
-        && forge.forge == ensemblr_core::forge::Forge::Gitlab
-    {
-        return resolve_gitlab_issue(shared, project, forge, repo.as_deref(), number).await;
+    let gitlab = match repo.as_deref() {
+        Some(asked) => named_gitlab(asked)?,
+        None => crate::forge::resolve(shared, project).filter(|own| own.forge == Forge::Gitlab),
+    };
+    if let Some(forge) = gitlab {
+        return resolve_gitlab_issue(shared, &forge, repo.is_some(), number).await;
     }
 
-    let selected = match repo.as_deref() {
-        Some(asked)
-            if crate::integrations::trackers::has_github_issue(shared, project, asked, number) =>
-        {
-            Some(asked)
-        }
-        Some(_) => {
-            return Err(Failure::InvalidRequest {
-                field: "source.repo".to_owned(),
-            });
-        }
-        None => repository,
-    };
+    let selected = repo.as_deref().or(repository);
     let issue = gh::issue_view(&shared.config, root, selected, number).await?;
+    if repo.is_some() {
+        let unread = Failure::GhFailed {
+            command: GhCommand::IssueView,
+            status: Some(0),
+        };
+        require_untaken(
+            (issue.state.as_deref(), issue.assignees.as_deref()),
+            "OPEN",
+            number,
+            unread,
+        )?;
+    }
     Ok(Resolved {
         prompt: Some(issue.title.clone()),
         ..unresolved_source(Source::Issue {
@@ -146,6 +157,50 @@ async fn resolve_issue(
             },
         })
     })
+}
+
+/// The GitLab repository an explicit `source.repo` names, `None` when it names
+/// a GitHub one.
+///
+/// # Remarks
+///
+/// The name itself says the forge, as the Backlog writes its rows: GitHub's is
+/// `owner/name`, GitLab's `host/path/name`.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a name of neither shape.
+fn named_gitlab(asked: &str) -> Result<Option<ForgeRepo>, Failure> {
+    let (first, rest) = asked
+        .split_once('/')
+        .filter(|_| asked.split('/').all(|part| !part.is_empty()))
+        .ok_or_else(|| Failure::InvalidRequest {
+            field: "source.repo".to_owned(),
+        })?;
+    Ok(rest
+        .contains('/')
+        .then(|| ForgeRepo::new(Forge::Gitlab, first, rest)))
+}
+
+/// Refuses an explicit issue unless its forge says it is `open`, its own word
+/// for that, and assigned to nobody. `standing` is the state and the assignees
+/// of the reply.
+///
+/// # Errors
+///
+/// `IssueNotOpen` for another state or an assignee, and `unread` for a reply
+/// that leaves either out, which says nothing of the issue.
+fn require_untaken<T>(
+    standing: (Option<&str>, Option<&[T]>),
+    open: &str,
+    number: u64,
+    unread: Failure,
+) -> Result<(), Failure> {
+    match standing {
+        (Some(state), Some([])) if state == open => Ok(()),
+        (Some(_), Some(_)) => Err(Failure::IssueNotOpen { number }),
+        _ => Err(unread),
+    }
 }
 
 /// Reads pull request `number` for `project` through `shared`'s forge CLI,
@@ -160,7 +215,7 @@ async fn source_pull_request(
 ) -> Result<gh::PullRequest, Failure> {
     Ok(
         if let Some(repo) = crate::forge::resolve(shared, project)
-            && repo.forge == ensemblr_core::forge::Forge::Gitlab
+            && repo.forge == Forge::Gitlab
         {
             let row = super::super::sources::gitlab_rows(
                 shared,
@@ -189,36 +244,30 @@ async fn source_pull_request(
     )
 }
 
-/// Resolves `number` on `forge` for `project`, authorizing `asked_repo` against
-/// `shared`'s Backlog cache. Returns its linked issue or a typed refusal.
+/// Resolves issue `number` of `forge` through `shared`. An `explicit` one,
+/// named with its repository, must be open and unassigned.
+///
+/// # Errors
+/// Returns a missing issue, `IssueNotOpen` or a forge read failure.
 async fn resolve_gitlab_issue(
     shared: &Arc<Shared>,
-    project: ProjectId,
-    forge: ensemblr_core::forge::ForgeRepo,
-    asked_repo: Option<&str>,
+    forge: &ForgeRepo,
+    explicit: bool,
     number: u64,
 ) -> Result<Resolved, Failure> {
-    let forge = match asked_repo {
-        Some(asked)
-            if crate::integrations::trackers::has_gitlab_issue(shared, project, asked, number) =>
-        {
-            let (host, path) = asked.split_once('/').ok_or(Failure::InvalidRequest {
-                field: "source.repo".into(),
-            })?;
-            ensemblr_core::forge::ForgeRepo::new(ensemblr_core::forge::Forge::Gitlab, host, path)
-        }
-        Some(_) => {
-            return Err(Failure::InvalidRequest {
-                field: "source.repo".into(),
-            });
-        }
-        None => forge,
-    };
-    let row = super::super::sources::gitlab_rows(shared, &forge, "issues", Some(number), true, "")
+    let row = super::super::sources::gitlab_rows(shared, forge, "issues", Some(number), true, "")
         .await?
         .into_iter()
         .find(|row| row.iid == number)
         .ok_or(Failure::IssueNotFound { number })?;
+    if explicit {
+        let state = Some(row.state.as_str()).filter(|state| !state.is_empty());
+        let unread = Failure::GlabFailed {
+            command: GlabCommand::Api,
+            status: None,
+        };
+        require_untaken((state, row.assignees.as_deref()), "opened", number, unread)?;
+    }
     Ok(Resolved {
         prompt: Some(row.title.clone()),
         source: Source::Issue {

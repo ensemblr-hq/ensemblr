@@ -254,6 +254,7 @@ mod tests {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: Some(IssueOwner {
                 id: String::new(),
                 name: owner.to_owned(),

@@ -103,7 +103,6 @@ integrations-trackers-choose-repository = Για ποιο αποθετήριο �
 # The Issues dialog's title.
 integrations-trackers-picker-title = Νέος χώρος εργασίας από ζήτημα
 # Its repository picker's label.
-integrations-trackers-picker-repository = Αποθετήριο
 # Its button.
 integrations-trackers-picker-create = Δημιουργία χώρου εργασίας
 # Its cancel button.
@@ -115,7 +114,7 @@ integrations-trackers-picker-no-match = Δεν βρέθηκαν ζητήματα
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ανοίξτε πρώτα ένα έργο.
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = Το «{ $machine }» δεν εμφανίζει αυτό το ζήτημα σε όσα εκκρεμούν, οπότε δεν δημιουργήθηκε Workspace εκεί. Αν τα ζητήματα φορτώνονται ακόμη, δοκίμασε ξανά.
+integrations-trackers-issue-not-signed-in = Το «{ $machine }» δεν είναι συνδεδεμένο στον λογαριασμό αυτού του ζητήματος, οπότε δεν δημιουργήθηκε Workspace εκεί. Συνδέσου εκεί και δοκίμασε ξανά.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } ζήτημα

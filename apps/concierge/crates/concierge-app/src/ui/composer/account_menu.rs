@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use concierge_core::AccountChoice;
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use gpui::assets::IconName as Lucide;
 use gpui::{App, Entity, IntoElement, Styled as _, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -36,6 +36,12 @@ pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
 /// The Account `task` goes to with its first message, and the menu that
 /// changes it. Only while the Task has had no message, can be written to,
 /// and the Machine has two Accounts.
+///
+/// A long address stops short of the model picker; the tooltip and the menu
+/// name it in full.
+///
+/// `task` is the Task, `state` the composer's, and `cx` reads both; `None`
+/// when there is no choice to make.
 pub(crate) fn account_picker(
     task: &Entity<TaskModel>,
     state: &Entity<ComposerState>,
@@ -64,12 +70,10 @@ pub(crate) fn account_picker(
             .ghost()
             .icon(account_icon(current))
             .label(short_name(&accounts.name(current)))
-            // A long address stops short of the model picker; the tooltip and
-            // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))
-            .dropdown_caret(true)
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
+            .menu_caret(task.is_sending())
             .tip(tooltip)
             .dropdown_menu(move |menu, window, cx| {
                 account_menu(menu, current, &accounts, &choose, window, cx)

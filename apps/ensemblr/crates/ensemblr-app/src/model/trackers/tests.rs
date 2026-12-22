@@ -35,6 +35,7 @@ pub(crate) fn linear(n: u32, priority: u8, updated: &str) -> TrackerIssue {
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: Some("Acme".to_owned().into()),
         account: None,
         takers: vec![project_id(1)],
@@ -58,6 +59,7 @@ pub(crate) fn github(n: u64, updated: &str) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![project_id(2)],
@@ -93,7 +95,7 @@ fn issues() -> Vec<TrackerIssue> {
 #[test]
 fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_priority_last() {
     let issues = issues();
-    let all = shown(&issues, &Filters::default(), None, "", &[]);
+    let all = shown(&issues, &Filters::default(), None, "");
     assert_eq!(
         identifiers(&issues, &all),
         ["ENG-3", "ENG-2", "#7", "ENG-1"]
@@ -103,7 +105,7 @@ fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_prio
         ..Filters::default()
     };
     assert_eq!(
-        identifiers(&issues, &shown(&issues, &linear_only, None, "", &[])),
+        identifiers(&issues, &shown(&issues, &linear_only, None, "")),
         ["ENG-3", "ENG-2", "ENG-1"]
     );
     let github_by_update = Filters {
@@ -112,7 +114,7 @@ fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_prio
         ..Filters::default()
     };
     assert_eq!(
-        identifiers(&issues, &shown(&issues, &github_by_update, None, "", &[])),
+        identifiers(&issues, &shown(&issues, &github_by_update, None, "")),
         ["#7"]
     );
     let by_update = Filters {
@@ -120,7 +122,7 @@ fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_prio
         ..Filters::default()
     };
     assert_eq!(
-        identifiers(&issues, &shown(&issues, &by_update, None, "", &[])),
+        identifiers(&issues, &shown(&issues, &by_update, None, "")),
         ["#7", "ENG-1", "ENG-2", "ENG-3"]
     );
 }
@@ -151,11 +153,11 @@ fn the_team_facet_keeps_one_teams_linear_issues_and_drops_githubs() {
     issues.push(of(linear(9, 2, "2026-10-20"), "t-ops", "OPS", "Acme"));
     let ops_only = Filters::default().with_team(Some(ops()));
     assert_eq!(
-        identifiers(&issues, &shown(&issues, &ops_only, None, "", &[])),
+        identifiers(&issues, &shown(&issues, &ops_only, None, "")),
         ["ENG-9"]
     );
     let every = ops_only.with_team(None);
-    assert_eq!(shown(&issues, &every, None, "", &[]).len(), issues.len());
+    assert_eq!(shown(&issues, &every, None, "").len(), issues.len());
 }
 
 #[test]
@@ -200,9 +202,34 @@ fn the_team_facet_shows_with_two_teams_or_one_chosen_and_hides_with_one() {
     ));
 }
 
+/// A user id means one account: the same id on another instance isn't Me.
+#[test]
+fn me_is_the_assignee_who_is_that_rows_viewer_and_no_one_elses() {
+    let held = |n: u32, assignee: &str, viewer: &str| TrackerIssue {
+        assignee: Some(Person {
+            id: assignee.to_owned(),
+            name: assignee.to_owned(),
+        }),
+        viewer: Some(viewer.to_owned()),
+        ..linear(n, 0, "2026-10-20")
+    };
+    let issues = [held(1, "u-9", "u-7"), held(2, "u-9", "u-9")];
+    let mine = Filters {
+        assignee: AssigneeFilter::Me,
+        ..Filters::default()
+    };
+    assert_eq!(
+        identifiers(&issues, &shown(&issues, &mine, None, "")),
+        ["ENG-2"]
+    );
+}
+
 #[test]
 fn the_assignee_filter_keeps_mine_nobodys_or_one_persons() {
-    let issues = issues();
+    let mut issues = issues();
+    for issue in &mut issues {
+        issue.viewer = Some("u-ada".to_owned());
+    }
     let only = |assignee| Filters {
         assignee,
         ..Filters::default()
@@ -210,16 +237,12 @@ fn the_assignee_filter_keeps_mine_nobodys_or_one_persons() {
     assert_eq!(
         identifiers(
             &issues,
-            &shown(&issues, &only(AssigneeFilter::Me), None, "", &[ada()])
+            &shown(&issues, &only(AssigneeFilter::Me), None, "")
         ),
         ["ENG-3"]
     );
     assert_eq!(
-        shown(&issues, &only(AssigneeFilter::Me), None, "", &[]),
-        Vec::<usize>::new()
-    );
-    assert_eq!(
-        shown(&issues, &only(AssigneeFilter::Unassigned), None, "", &[]).len(),
+        shown(&issues, &only(AssigneeFilter::Unassigned), None, "").len(),
         3
     );
     assert_eq!(
@@ -229,8 +252,7 @@ fn the_assignee_filter_keeps_mine_nobodys_or_one_persons() {
                 &issues,
                 &only(AssigneeFilter::Person("u-ada".to_owned())),
                 None,
-                "",
-                &[]
+                ""
             )
         ),
         ["ENG-3"]
@@ -241,29 +263,23 @@ fn the_assignee_filter_keeps_mine_nobodys_or_one_persons() {
 #[test]
 fn a_project_facet_keeps_the_issues_its_repository_takes_and_the_text_filters() {
     let issues = issues();
-    let facet = shown(&issues, &Filters::default(), Some(project_id(2)), "", &[]);
+    let facet = shown(&issues, &Filters::default(), Some(project_id(2)), "");
     assert_eq!(identifiers(&issues, &facet), ["#7"]);
-    let typed = shown(&issues, &Filters::default(), None, "eng-2", &[]);
+    let typed = shown(&issues, &Filters::default(), None, "eng-2");
     assert_eq!(identifiers(&issues, &typed), ["ENG-2"]);
-    let titled = shown(&issues, &Filters::default(), None, "github", &[]);
+    let titled = shown(&issues, &Filters::default(), None, "github");
     assert_eq!(identifiers(&issues, &titled), ["#7"]);
 }
 
 #[test]
 fn the_picker_lists_the_picked_repositorys_issues_by_priority_then_update() {
     let issues = issues();
-    let rows = picker(&issues, project_id(1), "", &AssigneeFilter::Anyone, &[]);
+    let rows = picker(&issues, project_id(1), "", &AssigneeFilter::Anyone);
     assert_eq!(identifiers(&issues, &rows), ["ENG-3", "ENG-2", "ENG-1"]);
-    let searched = picker(
-        &issues,
-        project_id(1),
-        "issue 1",
-        &AssigneeFilter::Anyone,
-        &[],
-    );
+    let searched = picker(&issues, project_id(1), "issue 1", &AssigneeFilter::Anyone);
     assert_eq!(identifiers(&issues, &searched), ["ENG-1"]);
     assert_eq!(
-        picker(&issues, project_id(3), "", &AssigneeFilter::Anyone, &[]),
+        picker(&issues, project_id(3), "", &AssigneeFilter::Anyone),
         Vec::<usize>::new()
     );
     let mut both = linear(9, 2, "2026-10-01");
@@ -425,7 +441,7 @@ fn an_issue_hidden_by_search_or_assignee_cannot_be_created() {
         ("ENG-2", AssigneeFilter::Anyone, false),
         ("", AssigneeFilter::Person(ada().id), false),
     ] {
-        let indexes = picker(&issues, project_id(1), search, &filter, &[]);
+        let indexes = picker(&issues, project_id(1), search, &filter);
         let rows: Vec<_> = indexes
             .into_iter()
             .map(|index| issues[index].clone())

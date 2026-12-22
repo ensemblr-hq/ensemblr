@@ -7,12 +7,15 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::copy::copyable;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::Source;
-use ensemblr_core::integrations::InfisicalAccountId;
+use ensemblr_core::integrations::{
+    InfisicalAccountId, KaneoAccountId, KaneoOrganizationId, LinearAccountId, LinearOrganizationId,
+    TrackerIssue, TrackerKey,
+};
 use ensemblr_core::workspace::Lifecycle;
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{
-    LinearAccountInfo, LinearRelay, NewWorkspace, ProjectInfo, SignInExport, SignInRef, WorkState,
-    WorkspaceSummary,
+    IntegrationsInfo, KaneoAccountState, LinearAccountInfo, LinearRelay, NewWorkspace, ProjectInfo,
+    SignInExport, SignInRef, SourceRequest, TrackerAccountState, WorkState, WorkspaceSummary,
 };
 
 use crate::client::Client;
@@ -31,6 +34,10 @@ pub enum AcrossError {
     /// Environment.
     #[error("the Project has no remote")]
     NoRemote,
+    /// The target isn't signed in to the account of the issue the Workspace
+    /// is made from.
+    #[error("not signed in to the issue's account")]
+    NotSignedIn,
 }
 
 /// What [`copy_settings`] wrote.
@@ -45,6 +52,12 @@ pub struct SettingsCopied {
 /// Returns the Project with `origin` on `to`. If unregistered, asks `to` to
 /// adopt or clone `origin_url`, passing clone progress to `log`.
 ///
+/// # Remarks
+///
+/// A clone can fail because another one of the same repository got there
+/// first and took its folder, so a failed clone lists again and reuses a
+/// Project with the same `origin`, and no other.
+///
 /// # Errors
 ///
 /// [`AcrossError::NoRemote`] when `origin_url` is empty;
@@ -55,19 +68,118 @@ pub async fn ensure_project(
     origin_url: &str,
     log: impl FnMut(CloneLine) + Send,
 ) -> Result<ProjectInfo, AcrossError> {
-    let projects = to.list_projects().await?;
-    if let Some(found) = projects
-        .into_iter()
-        .find(|project| project.origin.as_deref() == Some(origin))
-    {
+    if let Some(found) = project_at(to, origin).await? {
         return Ok(found);
     }
     if origin_url.is_empty() {
         return Err(AcrossError::NoRemote);
     }
-    Ok(to
+    match to
         .clone_project_logged(origin_url.to_owned(), None, log)
-        .await?)
+        .await
+    {
+        Ok(cloned) => Ok(cloned),
+        Err(error) => match project_at(to, origin).await {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) | Err(_) => Err(error.into()),
+        },
+    }
+}
+
+/// Returns the Project `to` lists with `origin`, if any.
+///
+/// # Errors
+///
+/// As every request.
+async fn project_at(to: &Client, origin: &str) -> Result<Option<ProjectInfo>, ClientError> {
+    Ok(to
+        .list_projects()
+        .await?
+        .into_iter()
+        .find(|project| project.origin.as_deref() == Some(origin)))
+}
+
+/// Returns the source `to` makes a Workspace from for `issue`, through the
+/// account `to` itself holds for it, or `None` when it isn't signed in to that
+/// account. A GitHub or GitLab issue needs no account.
+///
+/// # Remarks
+///
+/// An account id means something to one daemon alone, so the one that listed
+/// `issue` is never passed on. A Linear account is its organization's; a
+/// Kaneo one is an organization's, preferring the user who listed it.
+///
+/// # Errors
+///
+/// As every request, and when a Kaneo instance can't resolve the issue's page.
+pub async fn issue_source(
+    to: &Client,
+    issue: &TrackerIssue,
+) -> Result<Option<SourceRequest>, ClientError> {
+    Ok(match &issue.key {
+        TrackerKey::Github { repo, number } | TrackerKey::Gitlab { repo, iid: number } => {
+            Some(SourceRequest::Issue {
+                repo: Some(repo.clone()),
+                number: *number,
+            })
+        }
+        TrackerKey::Linear {
+            organization,
+            issue: id,
+        } => linear_account(&to.integrations_info().await?, organization).map(|account| {
+            SourceRequest::LinearIssue {
+                account,
+                issue: id.clone(),
+            }
+        }),
+        TrackerKey::Kaneo { organization, .. } => {
+            let info = to.integrations_info().await?;
+            let Some(account) = kaneo_account(&info, organization, issue.viewer.as_deref()) else {
+                return Ok(None);
+            };
+            Some(SourceRequest::KaneoIssue {
+                account,
+                issue: to.resolve_kaneo_link(account, issue.url.clone()).await?,
+            })
+        }
+    })
+}
+
+/// Returns the account of `info` that reads `organization`'s Linear issues and
+/// hasn't been refused, if any.
+fn linear_account(
+    info: &IntegrationsInfo,
+    organization: &LinearOrganizationId,
+) -> Option<LinearAccountId> {
+    info.linear
+        .iter()
+        .find(|account| {
+            account.organization == *organization
+                && account.state != TrackerAccountState::ReconnectRequired
+        })
+        .map(|account| account.id)
+}
+
+/// Returns the account of `info` that reads `organization`'s Kaneo issues and
+/// hasn't been refused: the one signed in as `viewer` when there is one.
+fn kaneo_account(
+    info: &IntegrationsInfo,
+    organization: &KaneoOrganizationId,
+    viewer: Option<&str>,
+) -> Option<KaneoAccountId> {
+    let usable = || {
+        info.kaneo.iter().filter(|account| {
+            account.state != KaneoAccountState::ReconnectRequired
+                && account
+                    .organizations
+                    .iter()
+                    .any(|held| held.id == organization.as_str())
+        })
+    };
+    usable()
+        .find(|account| viewer == Some(account.user.id.as_str()))
+        .or_else(|| usable().next())
+        .map(|account| account.id)
 }
 
 /// The picker: creates `new` on `to`, then deletes `workspace` on `from` if
@@ -244,4 +356,66 @@ pub async fn linear_sign_in_for(
         let _ = own.cancel_linear_callback(callback).await;
     }
     Ok(relayed?)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::integrations::{KaneoAccountId, KaneoOrganizationId, LinearOrganizationId};
+    use ensemblr_protocol::IntegrationsInfo;
+    use serde_json::{Value, json};
+
+    use super::{kaneo_account, linear_account};
+
+    /// Returns the integrations of a daemon holding `linear` and `kaneo`.
+    fn info(linear: &Value, kaneo: &Value) -> IntegrationsInfo {
+        serde_json::from_value(json!({
+            "keyring": {"keyring": "memory"}, "linear_client_id": true,
+            "linear": linear, "kaneo": kaneo, "infisical": [],
+        }))
+        .unwrap()
+    }
+
+    /// Returns a Kaneo account numbered `n`, signed in as `user` to
+    /// organization `org`, in `state`.
+    fn kaneo(n: u8, user: &str, state: &str) -> Value {
+        json!({"id": format!("00000000-0000-0000-0000-0000000000{n:02}"),
+            "user": {"id": user, "name": user}, "state": {"state": state},
+            "organizations": [{"id": "org"}]})
+    }
+
+    /// Returns the id of the Kaneo account numbered `n`.
+    fn id(n: u8) -> KaneoAccountId {
+        format!("00000000-0000-0000-0000-0000000000{n:02}")
+            .parse()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_kaneo_issue_takes_the_viewers_account_and_else_any_account_of_the_organization() {
+        let held = info(
+            &json!([]),
+            &json!([kaneo(1, "u-1", "connected"), kaneo(2, "u-2", "connected")]),
+        );
+        let org = KaneoOrganizationId::new("org");
+        assert_eq!(kaneo_account(&held, &org, Some("u-2")), Some(id(2)));
+        assert_eq!(kaneo_account(&held, &org, Some("u-9")), Some(id(1)));
+        assert_eq!(kaneo_account(&held, &org, None), Some(id(1)));
+        assert_eq!(
+            kaneo_account(&held, &KaneoOrganizationId::new("other"), Some("u-2")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_refused_account_reads_no_issue() {
+        let held = info(&json!([]), &json!([kaneo(1, "u-1", "reconnect_required")]));
+        assert_eq!(
+            kaneo_account(&held, &KaneoOrganizationId::new("org"), Some("u-1")),
+            None
+        );
+        assert_eq!(
+            linear_account(&held, &LinearOrganizationId::new("org")),
+            None
+        );
+    }
 }

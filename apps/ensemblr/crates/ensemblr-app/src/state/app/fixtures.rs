@@ -34,6 +34,8 @@ impl AppState {
         let (mut mine, mut theirs) = (project(1, "r"), project(101, "r"));
         mine.origin.clone_from(&origin);
         theirs.origin = origin;
+        mine.origin_url = Some("git@github.com:o/r.git".to_owned());
+        theirs.origin_url.clone_from(&mine.origin_url);
         let mut app = Self::offline();
         app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
             projects: vec![mine],
@@ -58,6 +60,13 @@ impl AppState {
     pub(crate) fn with_io(mut self, io: &crate::runtime::Io) -> Self {
         self.io = Some(io.clone());
         self
+    }
+
+    /// Whether the app would make `workspace` again from the request that
+    /// made it.
+    #[cfg(test)]
+    pub(crate) fn remembers_source(&self, workspace: ensemblr_core::WorkspaceId) -> bool {
+        self.sources.contains_key(&workspace)
     }
 
     /// Environment `env`, connected through `client`, as its pump would

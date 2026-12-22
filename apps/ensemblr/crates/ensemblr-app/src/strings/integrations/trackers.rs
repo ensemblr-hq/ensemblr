@@ -249,8 +249,6 @@ pub(crate) const CHOOSE_REPOSITORY: Msg = msg("integrations-trackers-choose-repo
 
 /// The Issues dialog's title.
 pub(crate) const PICKER_TITLE: Msg = msg("integrations-trackers-picker-title");
-/// Its repository picker's label.
-pub(crate) const PICKER_REPOSITORY: Msg = msg("integrations-trackers-picker-repository");
 /// Its button.
 pub(crate) const PICKER_CREATE: Msg = msg("integrations-trackers-picker-create");
 /// Its cancel button.
@@ -262,10 +260,11 @@ pub(crate) const PICKER_NO_MATCH: Msg = msg("integrations-trackers-picker-no-mat
 /// Its list with no Project yet.
 pub(crate) const PICKER_NO_PROJECT: Msg = msg("integrations-trackers-picker-no-project");
 
-/// Why no Workspace was made on `machine`: it lists no such issue.
-pub(crate) fn issue_not_listed(machine: &str) -> String {
+/// Why no Workspace was made on `machine`: it isn't signed in to the issue's
+/// account.
+pub(crate) fn issue_not_signed_in(machine: &str) -> String {
     tr_with(
-        "integrations-trackers-issue-not-listed",
+        "integrations-trackers-issue-not-signed-in",
         &[("machine", machine.into())],
     )
 }

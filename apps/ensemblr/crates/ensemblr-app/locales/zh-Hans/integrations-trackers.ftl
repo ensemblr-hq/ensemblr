@@ -104,7 +104,6 @@ integrations-trackers-choose-repository = 要使用哪个仓库？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 从事项新建工作区
 # Its repository picker's label.
-integrations-trackers-picker-repository = 仓库
 # Its button.
 integrations-trackers-picker-create = 创建工作区
 # Its cancel button.
@@ -116,7 +115,7 @@ integrations-trackers-picker-no-match = 此仓库没有符合条件的待开始�
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 请先打开一个项目。
 # Why no Workspace was made on another Machine. $machine is its name.
-integrations-trackers-issue-not-listed = “{ $machine }”的待开始议题中没有此议题，因此未在那里创建 Workspace。如果议题仍在加载，请重试。
+integrations-trackers-issue-not-signed-in = “{ $machine }”未登录此议题所属的账户，因此未在那里创建 Workspace。请在那里登录后重试。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count } 个事项
 

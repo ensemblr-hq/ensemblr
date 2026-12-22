@@ -8,6 +8,7 @@
 //! protocol crate, so the frames here are written by hand.
 
 pub(crate) mod activity;
+pub(crate) mod cloning;
 
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -179,9 +180,48 @@ pub(crate) fn wait_until(
     }
 }
 
+/// Waits until `window` has no dialog open, answers included.
+#[cfg(test)]
+pub(crate) fn wait_closed(window: &mut gpui::VisualTestContext) {
+    use gpui::AppContext as _;
+    use gpui_component::WindowExt as _;
+
+    let handle = window.update(|window, _| window.window_handle());
+    wait_until(window, |cx| {
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("the window stays")
+    });
+}
+
 /// The outcome of a request that did what it asked.
 pub(crate) fn done() -> Value {
     json!({"ok": {"type": "done"}})
+}
+
+/// The outcome of an integrations overview holding one connected Linear
+/// account per `linear` and Kaneo account per `kaneo`, each an account number
+/// and its organization's id.
+pub(crate) fn overview(linear: &[(u128, &str)], kaneo: &[(u128, &str)]) -> Value {
+    let id = |number: u128| uuid::Uuid::from_u128(number).to_string();
+    let linear: Vec<Value> = linear
+        .iter()
+        .map(|(number, organization)| {
+            json!({"id": id(*number), "organization": organization,
+                "organization_name": organization, "url_key": organization,
+                "viewer_name": "Ada", "state": "connected"})
+        })
+        .collect();
+    let kaneo: Vec<Value> = kaneo
+        .iter()
+        .map(|(number, organization)| {
+            json!({"id": id(*number), "state": {"state": "connected"},
+                "organizations": [{"id": organization}]})
+        })
+        .collect();
+    json!({"ok": {"type": "integrations", "integrations": "info", "info": {
+        "keyring": {"keyring": "memory"}, "linear_client_id": true,
+        "linear": linear, "kaneo": kaneo, "infisical": [],
+    }}})
 }
 
 /// The outcome of a summaries subscription that starts from `workspaces`.
@@ -196,7 +236,7 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
 }
 
 /// Welcomes the client on `stream` using `pending` and answers through `respond`.
-/// Records request frames in `requests` and serializes response writes with
+/// Records each request frame in `requests` before it is answered, and serializes response writes with
 /// the push side through the `streams` lock so frames never interleave.
 fn serve(
     mut stream: UnixStream,
@@ -219,12 +259,12 @@ fn serve(
         return;
     }
     while let Some(frame) = read_frame(&mut stream) {
-        let outcome = respond(&frame["request"]);
-        let response = json!({"frame": "response", "id": frame["id"], "outcome": outcome});
         requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(frame);
+            .push(frame.clone());
+        let outcome = respond(&frame["request"]);
+        let response = json!({"frame": "response", "id": frame["id"], "outcome": outcome});
         let _held = streams.lock().unwrap_or_else(PoisonError::into_inner);
         if write_frame(&mut writer, &response).is_err() {
             return;

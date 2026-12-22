@@ -30,8 +30,8 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, TrackerKey};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{Failure, SourceRequest};
-use support::{Fixture, git, new_workspace, path};
+use ensemblr_protocol::{Failure, GhCommand, ReviewFailure, SourceRequest};
+use support::{Fixture, git, git_out, new_workspace, path};
 use tokio::time::timeout;
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
@@ -255,21 +255,6 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         "the upstream card comes from the persisted cache after restart"
     );
 
-    let spoofed = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/fork".to_owned()),
-                number: 7,
-            },
-        ))
-        .await;
-    assert!(matches!(
-        spoofed,
-        Err(ClientError::Daemon(Failure::InvalidRequest { field }))
-            if field == "source.repo"
-    ));
-
     let created = client
         .create_workspace(new_workspace(
             project,
@@ -290,13 +275,24 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         attachment.path.to_string_lossy(),
         "https://github.com/octocat/upstream/issues/7"
     );
-    let calls = fs::read_to_string(fixture.gh.join("log")).unwrap();
-    assert!(
-        calls
-            .lines()
-            .filter(|call| call.starts_with("issue view 7"))
-            .all(|call| call.contains("--repo octocat/upstream")),
-        "{calls}"
+    let own = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/fork".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    let seed = client.issue_seed(own.summary.id).await.unwrap();
+    let [attachment] = seed.attachments.as_slice() else {
+        panic!("{:?}", seed.attachments);
+    };
+    assert_eq!(
+        attachment.path.to_string_lossy(),
+        "https://github.com/octocat/fork/issues/7",
+        "the fork's own issue of the same number keeps its repository"
     );
     drop(client);
     daemon.shutdown().await;
@@ -426,6 +422,305 @@ async fn a_linear_issue_whose_organization_has_no_account_here_is_refused() {
             refused,
             Err(ClientError::Daemon(Failure::Integrations(
                 IntegrationsFailure::LinearNotConnected
+            )))
+        ),
+        "{refused:?}"
+    );
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// The list holds only the newest hundred issues and may be minutes old, so
+/// the issue itself says whether a Workspace may be made from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_unassigned_issue_outside_the_list_is_taken() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    issues(&fixture, "octocat/demo", &[(1, "First")]);
+    fixture.issue(101, "The hundred and first");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 101,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// `origin` as an SSH host alias isn't a github.com address, so the Backlog
+/// asks `upstream`, and the issue it lists can be created from.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upstream_issue_is_taken_when_origin_is_an_ssh_alias() {
+    let fixture = Fixture::new();
+    let alias = "git@github-work:me/fork.git";
+    git(&fixture.root, &["remote", "set-url", "origin", alias]);
+    let key = format!("url.{}.insteadOf", path(&fixture.origin));
+    git(&fixture.root, &["config", "--add", &key, alias]);
+    on_github(&fixture, &fixture.root, "upstream", "octocat/demo");
+    let settings = fixture.root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nshow_upstream_issues = true\n");
+    fs::write(settings, text).unwrap();
+    issues(&fixture, "octocat/demo", &[(7, "Fix upstream")]);
+    fixture.issue_in("octocat/demo", 7, "Fix upstream", "body");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    assert_eq!(keys(&backlog(&client).await.0), [github("octocat/demo", 7)]);
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A reply with no state or no assignees says nothing of whether the issue
+/// is open and unassigned, so it is a failed read.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_read_with_no_state_or_assignees_is_a_failed_read() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    viewed(&fixture, 1, &serde_json::json!({"state": "OPEN"}));
+    viewed(&fixture, 2, &serde_json::json!({"assignees": []}));
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    for number in [1, 2] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some("octocat/demo".to_owned()),
+                    number,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::GhFailed {
+                    command: GhCommand::IssueView,
+                    ..
+                }))
+            ),
+            "{refused:?}"
+        );
+    }
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// An issue assigned or closed since the list was read is refused, though the
+/// cache still holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_issue_assigned_or_closed_since_is_refused() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    issues(&fixture, "octocat/demo", &[(1, "Assigned"), (2, "Closed")]);
+    viewed(
+        &fixture,
+        1,
+        &serde_json::json!({"state": "OPEN", "assignees": [{"login": "octocat"}]}),
+    );
+    viewed(
+        &fixture,
+        2,
+        &serde_json::json!({"state": "CLOSED", "assignees": []}),
+    );
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+
+    for number in [1, 2] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some("octocat/demo".to_owned()),
+                    number,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::IssueNotOpen { number: of })) if of == number
+            ),
+            "{refused:?}"
+        );
+    }
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// Writes the fake `gh`'s view of `octocat/demo`'s issue `number`, with what
+/// `standing` says of its state and assignees.
+fn viewed(fixture: &Fixture, number: u64, standing: &serde_json::Value) {
+    let mut json = serde_json::json!({
+        "number": number,
+        "title": "Seen",
+        "url": format!("https://github.com/octocat/demo/issues/{number}"),
+    });
+    json.as_object_mut()
+        .unwrap()
+        .extend(standing.as_object().unwrap().clone());
+    let file = fixture.gh.join(format!("issue-octocat-demo-{number}.json"));
+    fs::write(file, json.to_string()).unwrap();
+}
+
+/// A fresh clone holds `origin` alone, so a committed `remote_origin` names a
+/// remote it lacks. The issue another Machine listed is still read where its
+/// row says it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_clone_takes_an_issue_though_its_configured_remote_is_missing() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/fork");
+    let settings = fixture.root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
+    fs::write(settings, text).unwrap();
+    fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/upstream".to_owned()),
+                number: 7,
+            },
+        ))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// With no `main` or `master` to fall back to, a missing configured remote
+/// still leaves the default branch to `origin`, which is also what gets
+/// fetched: the cut holds a commit only `origin` has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_clone_finds_its_base_through_origin() {
+    let fixture = Fixture::new();
+    let root = &fixture.root;
+    git(root, &["branch", "--quiet", "-m", "main", "develop"]);
+    git(root, &["push", "--quiet", "origin", "develop"]);
+    git(root, &["remote", "set-head", "origin", "develop"]);
+    git(
+        &fixture.seed,
+        &["commit", "--quiet", "--allow-empty", "-m", "newer"],
+    );
+    git(
+        &fixture.seed,
+        &["push", "--quiet", "origin", "main:develop"],
+    );
+    let newest = git_out(&fixture.seed, &["rev-parse", "HEAD"]);
+    let settings = root.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
+    fs::write(settings, text).unwrap();
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(root.clone()).await.unwrap().id;
+
+    let summary = client
+        .create_workspace(new_workspace(project, SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        summary
+            .summary
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        Some("develop")
+    );
+    assert_eq!(
+        git_out(&fixture.worktree(&summary.summary), &["rev-parse", "HEAD"]),
+        newest
+    );
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A name that is neither `owner/name` nor `host/path/name` is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_name_no_forge_writes_is_refused() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    for repo in ["demo", "octocat/", "/demo", "gitlab.com//demo"] {
+        let refused = client
+            .create_workspace(new_workspace(
+                project,
+                SourceRequest::Issue {
+                    repo: Some(repo.to_owned()),
+                    number: 3,
+                },
+            ))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(ClientError::Daemon(Failure::InvalidRequest { ref field }))
+                    if field == "source.repo"
+            ),
+            "{repo}: {refused:?}"
+        );
+    }
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// A lookup that fails says what the forge's CLI did, not that the request
+/// was wrong.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_that_fails_says_why() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    fs::write(
+        fixture.gh.join("issue-octocat-demo-3.fail"),
+        "To get started with GitHub CLI, please run: gh auth login",
+    )
+    .unwrap();
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+
+    let refused = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 3,
+            },
+        ))
+        .await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::Review(
+                ReviewFailure::GhNotAuthenticated
             )))
         ),
         "{refused:?}"

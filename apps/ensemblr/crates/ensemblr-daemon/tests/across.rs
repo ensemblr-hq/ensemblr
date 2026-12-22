@@ -22,9 +22,13 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_daemon::{Config, Daemon};
+use ensemblr_core::integrations::{
+    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+};
+use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
 use ensemblr_fake_harness::FakeConfig;
 use ensemblr_infisical::fake::FakeInfisical;
+use ensemblr_linear::fake::{FakeLinear, Organization};
 use ensemblr_protocol::{NewWorkspace, SecretValue, SourceRequest};
 use serde_json::json;
 use support::Fixture;
@@ -496,4 +500,115 @@ async fn a_session_arriving_between_the_picker_check_and_delete_is_kept() {
     assert_eq!(live(&second.client).await, Vec::new());
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
+}
+
+/// Returns a destination daemon signed in to the fake Linear's organization
+/// `org-a`, a client of it and that account.
+async fn linear_destination() -> (FakeLinear, Fixture, Daemon, Client, LinearAccountId) {
+    let fake = FakeLinear::start().await.unwrap();
+    fake.seed(Organization {
+        id: "org-a".to_owned(),
+        name: "Acme".to_owned(),
+        url_key: "acme".to_owned(),
+        viewer: ("org-a-viewer".to_owned(), "Ada".to_owned()),
+        teams: Vec::new(),
+        issues: Vec::new(),
+    });
+    let fixture = Fixture::new();
+    let daemon = Daemon::start(Config {
+        integrations: IntegrationsConfig {
+            kaneo: ensemblr_kaneo::Endpoints::cloud(),
+            linear: Some(fake.endpoints()),
+            secret_store: StoreChoice::Memory,
+        },
+        ..fixture.config()
+    })
+    .await
+    .unwrap();
+    let client = Client::connect(daemon.socket(), "issue source test")
+        .await
+        .unwrap();
+    fake.sign_in_to("org-a");
+    let started = client.linear_sign_in().await.unwrap();
+    let (signed, _) = tokio::join!(
+        client.await_linear_sign_in(started.attempt),
+        fake.browse(&started.url)
+    );
+    let account = signed.unwrap().id;
+    (fake, fixture, daemon, client, account)
+}
+
+/// Returns an issue of `key` as another Machine listed it, through an account
+/// id that means nothing here.
+fn listed_elsewhere(key: TrackerKey) -> TrackerIssue {
+    let foreign: LinearAccountId = "00000000-0000-0000-0000-0000000000ff".parse().unwrap();
+    TrackerIssue {
+        key,
+        identifier: "ENG-1".to_owned(),
+        title: "Fix it".to_owned(),
+        url: "https://linear.app/acme/issue/ENG-1".to_owned(),
+        container: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Unstarted,
+        state_name: String::new(),
+        assignee: None,
+        viewer: None,
+        owner: None,
+        account: Some(foreign.into()),
+        takers: Vec::new(),
+        updated_at: "2026-10-20T00:00:00Z".to_owned(),
+    }
+}
+
+/// Returns a Linear issue's key in `organization`.
+fn linear_key(organization: &str) -> TrackerKey {
+    TrackerKey::Linear {
+        organization: LinearOrganizationId::new(organization),
+        issue: LinearIssueId::new("a-1"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn issue_source_names_the_destinations_account() {
+    let (_fake, _fixture, daemon, client, account) = linear_destination().await;
+
+    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-a")))
+        .await
+        .unwrap();
+    assert_eq!(
+        source,
+        Some(SourceRequest::LinearIssue {
+            account,
+            issue: LinearIssueId::new("a-1"),
+        })
+    );
+    let github = across::issue_source(
+        &client,
+        &listed_elsewhere(TrackerKey::Github {
+            repo: "octocat/demo".to_owned(),
+            number: 7,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        github,
+        Some(SourceRequest::Issue {
+            repo: Some("octocat/demo".to_owned()),
+            number: 7,
+        })
+    );
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn issue_source_refuses_when_not_signed_in() {
+    let (_fake, _fixture, daemon, client, _) = linear_destination().await;
+
+    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-b")))
+        .await
+        .unwrap();
+    assert_eq!(source, None);
+    daemon.shutdown().await;
 }

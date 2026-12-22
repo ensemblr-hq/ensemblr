@@ -45,9 +45,8 @@ create_from-issues-failed = 「{ $machine }」の課題を読み込めません�
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 課題を開く
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Workspace を作成するコンピュータ
 # The destination Project button's tooltip.
-create_from-workspace-destination = ワークスペースの作成先
+create_from-repository-tip = リポジトリ
 # The button that cuts a new branch.
 create_from-create = 作成
 # The button that takes a branch over, its pull request with it.

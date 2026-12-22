@@ -25,6 +25,7 @@ fn detail(title: &str, description: &str) -> IssueDetail {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: None,
             account: None,
             takers: Vec::new(),

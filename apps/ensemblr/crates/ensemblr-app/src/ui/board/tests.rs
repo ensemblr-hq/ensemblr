@@ -250,3 +250,67 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
         "the filter hides the selected issue"
     );
 }
+
+/// "Me" is each row's own viewer, so the Board never waits for this Machine's
+/// accounts.
+#[gpui::test]
+fn the_board_shows_mine_before_any_account_has_arrived(cx: &mut TestAppContext) {
+    use ensemblr_core::integrations::{Person, TrackerIssue};
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    let mut rows = crate::ui::create_from::testing::long_backlog();
+    rows.truncate(2);
+    let ada = Person {
+        id: "u-ada".to_owned(),
+        name: "Ada".to_owned(),
+    };
+    let rows: Vec<TrackerIssue> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(n, row)| TrackerIssue {
+            assignee: (n == 0).then(|| ada.clone()),
+            viewer: Some(ada.id.clone()),
+            ..row
+        })
+        .collect();
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                issues: rows,
+                freshness: Vec::new(),
+            },
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    board.update(cx, |board, cx| {
+        board.set_issue_filters(
+            Filters {
+                assignee: crate::model::trackers::AssigneeFilter::Me,
+                ..Filters::default()
+            },
+            cx,
+        );
+    });
+    let cards = board.read_with(cx, |board, _| {
+        board
+            .columns
+            .iter()
+            .flat_map(|column| &column.cards)
+            .count()
+    });
+    assert_eq!(cards, 1);
+}

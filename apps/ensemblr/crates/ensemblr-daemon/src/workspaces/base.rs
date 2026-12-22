@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_core::branch::WorktreeEntry;
+use ensemblr_core::layers::DEFAULT_REMOTE;
 use ensemblr_protocol::{Failure, GitCommand, Notice, RefreshSkip};
 
 use crate::config::Config;
@@ -41,6 +42,25 @@ fn read_failed(error: &gix::Error) -> Failure {
 fn commit(root: &Path, name: &str) -> Result<Option<gix::ObjectId>, Failure> {
     let repo = read::open(root).map_err(|error| read_failed(&error))?;
     Ok(read::resolve(&repo, name).ok())
+}
+
+/// The remote a base is found through and fetched from: `configured`, or
+/// [`DEFAULT_REMOTE`] when the checkout at `root` has no such remote. A
+/// committed `remote_origin` can name one that a fresh clone lacks, and
+/// creating a Workspace mustn't differ by Machine.
+///
+/// # Errors
+///
+/// When git can't read the checkout's config.
+pub(super) async fn remote(
+    config: &Config,
+    root: &Path,
+    configured: String,
+) -> Result<String, Failure> {
+    Ok(match cli::remote_url(config, root, &configured).await? {
+        Some(_) => configured,
+        None => DEFAULT_REMOTE.to_owned(),
+    })
 }
 
 /// The Project's default branch: the one `<remote>/HEAD` names, else

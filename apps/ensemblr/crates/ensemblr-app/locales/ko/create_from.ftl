@@ -45,9 +45,8 @@ create_from-issues-failed = { $machine }에서 이슈를 불러오지 못했습�
 # The button from an empty Issues list to the Issues view.
 create_from-open-issues = 이슈 열기
 # The destination Machine picker's tooltip; the picker shows the Machine's name.
-create_from-machine-tip = Workspace를 만드는 컴퓨터
 # The destination Project button's tooltip.
-create_from-workspace-destination = 작업 공간을 만들 위치
+create_from-repository-tip = 저장소
 # The button that cuts a new branch.
 create_from-create = 생성
 # The button that takes a branch over, its pull request with it.

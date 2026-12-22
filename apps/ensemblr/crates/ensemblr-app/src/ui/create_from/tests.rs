@@ -133,6 +133,9 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
             "name": "feature/x", "local": true, "remote": false, "default": false,
             "checked_out": false, "updated": 0,
         }]}}),
+        Some("integrations") if request["integrations"] == "overview" => {
+            crate::state::fake_daemon::overview(&[], &[(30, "org-acme")])
+        }
         Some("integrations") if request["integrations"] == "resolve_kaneo_link" => {
             json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
         }
@@ -254,7 +257,7 @@ fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext) {
+fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     let fake = creating_daemon(true);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
     window.update(|window, cx| {
@@ -270,8 +273,11 @@ fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext)
     crate::ui::chat::view::tests::settle(window, |cx| {
         cx.update(|_, cx| dialog.read(cx).failed.is_some())
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(window.debug_bounds("create-from-failed-0").is_some());
+    for _ in 0..2 {
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert!(window.debug_bounds("create-from-failed-below").is_some());
     let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
     assert!(failed, "the row takes a press again");
     window.update(|window, cx| {
@@ -351,8 +357,8 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
             dialog.refilter(false, cx);
             assert_eq!(
                 dialog.selected_key(),
-                Some(&super::RowKey::Issue(second.key.clone())),
-                "the vanished row's selection moves to the first row"
+                Some(&key),
+                "no other row is picked in the vanished one's place"
             );
         });
     });
@@ -681,4 +687,6 @@ fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut Te
     );
 }
 
+mod cloning;
 mod elsewhere;
+mod waiting;

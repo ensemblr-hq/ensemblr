@@ -302,6 +302,8 @@ impl Fixture {
             "title": title,
             "url": format!("https://github.com/{repo}/issues/{number}"),
             "body": body,
+            "state": "OPEN",
+            "assignees": [],
         });
         fs::write(
             self.gh

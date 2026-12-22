@@ -267,8 +267,10 @@ impl IssuesModel {
     }
 
     /// The list's rows, Linear's hits and the open detail's issue as one
-    /// set by issue key, each key's copy the one updated last (the list's
-    /// on a tie), in the list's order.
+    /// set by issue key, each key's copy the one updated last, in the list's
+    /// order. On a tie the copy of the account picked wins, then the
+    /// assignee's own listing, which two accounts of one organization give
+    /// in any order, then the list's.
     pub(super) fn merged_rows(&self) -> Vec<&TrackerIssue> {
         let mut at: HashMap<&TrackerKey, usize> = HashMap::new();
         let mut rows: Vec<&TrackerIssue> = Vec::new();
@@ -280,7 +282,8 @@ impl IssuesModel {
         {
             if let Some(&index) = at.get(&issue.key) {
                 if let Some(held) = rows.get_mut(index)
-                    && issue.updated_at > held.updated_at
+                    && (&issue.updated_at, self.preference(issue))
+                        > (&held.updated_at, self.preference(held))
                 {
                     *held = issue;
                 }
@@ -291,6 +294,16 @@ impl IssuesModel {
         }
         rows.sort_by(|left, right| order(left, right));
         rows
+    }
+
+    /// How much [`Self::merged_rows`] wants `issue`'s copy over another
+    /// one as new: of the account picked, then the assignee's own.
+    fn preference(&self, issue: &TrackerIssue) -> (bool, bool) {
+        let picked = self
+            .filter
+            .account
+            .is_none_or(|account| issue.account == Some(account));
+        (picked, issue.is_mine())
     }
 
     /// Whether the list the latest jump asked for has answered.
@@ -329,20 +342,7 @@ impl IssuesModel {
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match assignee {
                 AssigneeFilter::All => true,
-                AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
-                    issue.account.is_some_and(|id| {
-                        self.info.as_ref().is_some_and(|info| {
-                            info.linear.iter().any(|account| {
-                                account.id == id
-                                    && !account.viewer_id.is_empty()
-                                    && account.viewer_id == person.id
-                            }) || info.kaneo.iter().any(|account| {
-                                IssueAccountId::from(account.id) == id
-                                    && account.user.id == person.id
-                            })
-                        })
-                    })
-                }),
+                AssigneeFilter::Me => issue.is_mine(),
                 AssigneeFilter::Unassigned => issue.assignee.is_none(),
             })
             .collect()
@@ -356,5 +356,68 @@ impl IssuesModel {
     /// A merged read's omitted organizations, if any.
     pub(crate) fn narrowed_message(&self) -> Option<String> {
         (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::integrations::{
+        IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+    };
+
+    use super::{AssigneeFilter, IssuesModel};
+
+    #[test]
+    fn me_is_the_assignees_own_listing_of_an_issue_two_accounts_list() {
+        let listed = |viewer: &str, account: &str| TrackerIssue {
+            assignee: Some(ensemblr_core::integrations::Person {
+                id: "b".to_owned(),
+                name: "B".to_owned(),
+            }),
+            viewer: Some(viewer.to_owned()),
+            account: Some(account.parse().unwrap()),
+            ..issue()
+        };
+        let a = listed("a", "00000000-0000-0000-0000-000000000001");
+        let b = listed("b", "00000000-0000-0000-0000-000000000002");
+        for order in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+            let mut model = IssuesModel {
+                assignee: AssigneeFilter::Me,
+                ..IssuesModel::default()
+            };
+            model.set_list(order, Vec::new());
+            let merged = model.merged_rows();
+            let shown = model.filtered_rows(&merged);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].account, b.account);
+
+            model.filter.account = a.account;
+            let merged = model.merged_rows();
+            assert_eq!(merged[0].account, a.account, "within the account picked");
+        }
+    }
+
+    /// ENG-1 as one account lists it.
+    fn issue() -> TrackerIssue {
+        TrackerIssue {
+            key: TrackerKey::Linear {
+                organization: LinearOrganizationId::new("org"),
+                issue: LinearIssueId::new("ENG-1"),
+            },
+            identifier: "ENG-1".to_owned(),
+            title: "Title".to_owned(),
+            url: "https://linear.app/acme/issue/ENG-1".to_owned(),
+            container: None,
+            project_name: None,
+            priority: 2,
+            state: IssueState::Started,
+            state_name: String::new(),
+            assignee: None,
+            viewer: None,
+            owner: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: "2026-03-01T00:00:00Z".to_owned(),
+        }
     }
 }

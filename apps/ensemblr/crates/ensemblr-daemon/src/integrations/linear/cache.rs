@@ -222,6 +222,11 @@ pub(super) fn rows(
     found
 }
 
+/// Returns the cached `row` of `account`'s query as a list lists it.
+///
+/// # Errors
+///
+/// The column that couldn't be read.
 fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<TrackerIssue> {
     let state: String = row.get(5)?;
     let assignee = match (
@@ -254,6 +259,7 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
         state: super::mapping::of_linear(&state).unwrap_or(IssueState::Backlog),
         state_name: row.get(12)?,
         assignee,
+        viewer: Some(account.viewer_id.clone()),
         owner: Some(ensemblr_core::integrations::IssueOwner {
             id: account.organization.to_string(),
             name: account.organization_name.clone(),

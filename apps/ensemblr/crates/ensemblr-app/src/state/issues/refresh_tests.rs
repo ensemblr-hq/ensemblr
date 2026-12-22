@@ -40,6 +40,7 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: Some(account()),
         takers: Vec::new(),

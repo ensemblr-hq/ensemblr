@@ -72,6 +72,7 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: Some("Acme".to_owned().into()),
             account: None,
             takers: vec![project_id(1)],
@@ -169,6 +170,7 @@ pub(crate) fn linear_issue(
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: Some(owner.to_owned().into()),
         account: Some(TrackerAccountRef::Linear(LinearAccountId::from_uuid(
             uuid::Uuid::from_u128(account),
@@ -208,6 +210,7 @@ pub(crate) fn kaneo_issue(
         state: IssueState::Unstarted,
         state_name: "To do".to_owned(),
         assignee: None,
+        viewer: None,
         owner: Some(IssueOwner {
             id: organization.to_owned(),
             name: owner.to_owned(),
@@ -236,6 +239,7 @@ pub(crate) fn github_issue(number: u64, taker: ProjectId) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![taker],
@@ -261,4 +265,60 @@ pub(crate) fn mixed_backlog(taker: ProjectId, accounts: (u128, u128)) -> Vec<Tra
         kaneo_issue(6, gamma, ("p-board-2", "Board"), (taker, kaneo)),
         github_issue(12, taker),
     ]
+}
+
+/// Makes `issues` all this Machine's Backlog in `app` holds, as a refresh
+/// would, through `cx`.
+#[cfg(test)]
+pub(crate) fn relist(
+    app: &gpui::Entity<crate::state::app::AppState>,
+    issues: Vec<TrackerIssue>,
+    cx: &mut gpui::VisualTestContext,
+) {
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            crate::state::trackers::receive(
+                &mut app.trackers.backlog,
+                ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                    issues,
+                    freshness: Vec::new(),
+                },
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// Brings Studio back in `app` with its clone of the shared repository and a
+/// Backlog of `issues`, through `cx`.
+#[cfg(test)]
+pub(crate) fn reconnect_studio(
+    app: &gpui::Entity<crate::state::app::AppState>,
+    issues: Vec<TrackerIssue>,
+    cx: &mut gpui::VisualTestContext,
+) {
+    use crate::model::workspaces::testing::{project, workspace};
+    use crate::state::app::{AppState, Feed};
+    use crate::state::environments::Slot;
+    use ensemblr_core::EnvironmentId;
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut theirs = project(101, "r");
+            theirs.origin = Some("github.com/o/r".to_owned());
+            theirs.origin_url = Some("git@github.com:o/r.git".to_owned());
+            let feed = Feed::Event(ensemblr_client::WorkspacesEvent::Resubscribed {
+                projects: vec![theirs],
+                workspaces: vec![workspace(101, 101, "theirs")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            });
+            app.receive_from(Slot::Other(0), feed, cx);
+            let studio = EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+            *app = std::mem::replace(app, AppState::offline()).with_backlog_in(studio, issues);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
 }

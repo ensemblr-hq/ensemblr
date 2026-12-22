@@ -94,11 +94,22 @@ fn duplicate(name: &str) -> SourceRequest {
     }
 }
 
-/// What picking `branch` of `project` does.
-pub(crate) fn branch_pick(store: &Store, project: ProjectId, branch: &BranchInfo) -> Pick {
+/// What picking `branch` does when the Workspace is made in the clone
+/// `project`; with `None` the clone doesn't exist yet, so no Workspace holds
+/// the branch. `elsewhere` says the list is another clone's: the default it
+/// names may not be the destination's, so it is cut from by name.
+pub(crate) fn branch_pick(
+    store: &Store,
+    (project, elsewhere): (Option<ProjectId>, bool),
+    branch: &BranchInfo,
+) -> Pick {
     if branch.default {
         return Pick::New {
-            source: SourceRequest::DefaultBranch,
+            source: if elsewhere {
+                duplicate(&branch.name)
+            } else {
+                SourceRequest::DefaultBranch
+            },
         };
     }
     held_or(store, project, &branch.name, || SourceRequest::Branch {
@@ -107,8 +118,9 @@ pub(crate) fn branch_pick(store: &Store, project: ProjectId, branch: &BranchInfo
     })
 }
 
-/// What picking pull request `pull` of `project` does.
-pub(crate) fn pull_pick(store: &Store, project: ProjectId, pull: &PullRequestInfo) -> Pick {
+/// What picking pull request `pull` does when the Workspace is made in the
+/// clone `project`, as [`branch_pick`].
+pub(crate) fn pull_pick(store: &Store, project: Option<ProjectId>, pull: &PullRequestInfo) -> Pick {
     if pull.cross_repository {
         return Pick::Fork;
     }
@@ -121,11 +133,11 @@ pub(crate) fn pull_pick(store: &Store, project: ProjectId, pull: &PullRequestInf
 /// with `adopt`, which takes it over, and New branch.
 fn held_or(
     store: &Store,
-    project: ProjectId,
+    project: Option<ProjectId>,
     branch: &str,
     adopt: impl FnOnce() -> SourceRequest,
 ) -> Pick {
-    match holder(store, project, branch) {
+    match project.and_then(|project| holder(store, project, branch)) {
         Some(workspace) => Pick::Held {
             workspace,
             duplicate: duplicate(branch),
@@ -253,19 +265,35 @@ mod tests {
         let store = store_holding("feature/held", "feature/gone");
         let project = project_id(1);
         assert_eq!(
-            branch_pick(&store, project, &branch("feature/free", false)),
+            branch_pick(
+                &store,
+                (Some(project), false),
+                &branch("feature/free", false)
+            ),
             free("feature/free")
         );
         assert_eq!(
-            branch_pick(&store, project, &branch("master", true)),
+            branch_pick(&store, (Some(project), false), &branch("master", true)),
             Pick::New {
                 source: SourceRequest::DefaultBranch,
             }
         );
-        // An archived Workspace's branch is free again.
         assert_eq!(
-            branch_pick(&store, project, &branch("feature/gone", false)),
+            branch_pick(
+                &store,
+                (Some(project), false),
+                &branch("feature/gone", false)
+            ),
             free("feature/gone")
+        );
+    }
+
+    #[test]
+    fn a_clone_that_doesnt_exist_yet_holds_no_branch() {
+        let store = store_holding("feature/held", "feature/gone");
+        assert_eq!(
+            branch_pick(&store, (None, false), &branch("feature/held", false)),
+            free("feature/held")
         );
     }
 
@@ -280,20 +308,27 @@ mod tests {
             },
         };
         assert_eq!(
-            branch_pick(&store, project_id(1), &branch("feature/held", false)),
+            branch_pick(
+                &store,
+                (Some(project_id(1)), false),
+                &branch("feature/held", false)
+            ),
             held
         );
         assert_eq!(
             pull_pick(
                 &store,
-                project_id(1),
+                Some(project_id(1)),
                 &pull(7, "Held", "ann", "feature/held")
             ),
             held
         );
-        // Another Project's Workspace holds nothing here.
         assert_eq!(
-            branch_pick(&store, project_id(2), &branch("feature/held", false)),
+            branch_pick(
+                &store,
+                (Some(project_id(2)), false),
+                &branch("feature/held", false)
+            ),
             free("feature/held")
         );
     }
@@ -302,7 +337,11 @@ mod tests {
     fn a_pull_request_offers_continue_on_its_head_or_a_new_branch_unless_from_a_fork() {
         let store = Store::default();
         assert_eq!(
-            pull_pick(&store, project_id(1), &pull(12, "Fix it", "ann", "fix-it")),
+            pull_pick(
+                &store,
+                Some(project_id(1)),
+                &pull(12, "Fix it", "ann", "fix-it")
+            ),
             Pick::Free {
                 adopt: SourceRequest::PullRequest { number: 12 },
                 fresh: SourceRequest::Branch {
@@ -315,19 +354,20 @@ mod tests {
             cross_repository: true,
             ..pull(13, "From a fork", "bob", "patch-1")
         };
-        assert_eq!(pull_pick(&store, project_id(1), &fork), Pick::Fork);
+        assert_eq!(pull_pick(&store, Some(project_id(1)), &fork), Pick::Fork);
     }
 
     #[test]
     fn a_branch_another_worktree_has_still_offers_continue() {
-        // The daemon's refusal says which worktree has it; picking a new
-        // branch instead stays the user's call.
         let store = Store::default();
         let root = BranchInfo {
             checked_out: true,
             ..branch("work", false)
         };
-        assert_eq!(branch_pick(&store, project_id(1), &root), free("work"));
+        assert_eq!(
+            branch_pick(&store, (Some(project_id(1)), false), &root),
+            free("work")
+        );
     }
 
     #[test]

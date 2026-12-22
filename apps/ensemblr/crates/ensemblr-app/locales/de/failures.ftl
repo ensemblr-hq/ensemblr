@@ -95,6 +95,7 @@ failures-base-branch-missing = Das Projekt hat keinen Basis-Branch zum Starten.
 failures-pull-request-not-found = Es gibt keinen Pull- oder Merge-Request #{ $number }.
 failures-pull-request-from-fork = Der Pull- oder Merge-Request #{ $number } stammt aus einem Fork, den ein Workspace nicht übernehmen kann.
 failures-issue-not-found = Es gibt kein Issue #{ $number }.
+failures-issue-not-open = Issue #{ $number } ist in diesem Repository nicht mehr offen und unzugewiesen.
 failures-not-nameable = Agenten behalten den Namen bei, den Sie diesem Workspace gegeben haben.
 # Toast: why a name was refused.
 failures-name-empty = Ein Name darf nicht leer sein.

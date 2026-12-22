@@ -44,8 +44,10 @@ use crate::tooltip::Tipped as _;
 use crate::words::msg;
 use ensemblr_lang::Msg;
 
+mod close;
 mod place;
 
+pub use close::{Opened, newest};
 pub use place::EDGE;
 
 /// Where `window`'s open dialog was last laid out, for the window frame
@@ -204,7 +206,9 @@ pub fn open_with(
 ) {
     let spot = place::Spot::new(PADDING);
     place::clear_shown(window);
+    close::opened(spot, window);
     window.open_dialog(cx, move |dialog, window, cx| {
+        close::built(spot, window, cx);
         let wide = width(size, window);
         let dialog = dialog
             .width(wide)
@@ -226,7 +230,8 @@ pub fn open_with(
 }
 
 /// Opens a confirmation `size` wide: its title, what follows, Cancel and
-/// its button on the right, and no ×.
+/// its button on the right, and no ×. An alert takes no top of its own: its
+/// box moves from the tenth down gpui-component puts it at.
 pub fn open_alert(
     size: Size,
     window: &mut Window,
@@ -235,14 +240,14 @@ pub fn open_alert(
 ) {
     let spot = place::Spot::new(place::UNMARKED_FOOT);
     place::clear_shown(window);
+    close::opened(spot, window);
     window.open_alert_dialog(cx, move |alert, window, cx| {
+        close::built(spot, window, cx);
         let wide = width(size, window);
         let alert = alert
             .ok_text(OK.get())
             .cancel_text(CANCEL.get())
             .width(wide)
-            // An alert takes no top of its own; its box moves from the
-            // tenth down gpui-component puts it at.
             .mt(spot.top(wide, window) - spot.default_top(window))
             .entrance(DialogEntrance::Fade)
             .p(px(PADDING))

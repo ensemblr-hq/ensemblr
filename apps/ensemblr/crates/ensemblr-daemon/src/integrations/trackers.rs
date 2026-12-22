@@ -31,39 +31,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::forge::Forge;
 use ensemblr_protocol::{
-    Failure, IntegrationsRequest, IntegrationsResponse, RequestId, Response, SourceFreshness,
-    TrackerSource,
+    Failure, GhCommand, GlabCommand, IntegrationsRequest, IntegrationsResponse, RequestId,
+    Response, ReviewFailure, SourceFreshness, SourceProblem, TrackerSource,
 };
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinSet;
 
 pub(crate) use seed::{kaneo_source, linear_source};
 
+use crate::forge::api::ApiAnswer;
 use crate::hub::FRAME;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
-
-/// Whether the Project's cache supplied this exact GitHub issue.
-pub(crate) fn has_github_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    store::has_github_issue(shared, project, repo, number)
-}
-
-/// Returns whether `project`'s cache authorized the GitLab issue at `repo` and `number`.
-pub(crate) fn has_gitlab_issue(
-    shared: &Shared,
-    project: ProjectId,
-    repo: &str,
-    number: u64,
-) -> bool {
-    store::has_gitlab_issue(shared, project, repo, number)
-}
 
 /// How old a source may be, in ms, before a subscription asks it again.
 const STALE_MS: i64 = 5 * 60 * 1000;
@@ -83,7 +65,7 @@ pub(crate) struct Trackers {
     /// when it has none.
     repos: Mutex<HashMap<ProjectId, Option<String>>>,
     /// The forge of the selected remote, keyed by Project.
-    forges: Mutex<HashMap<ProjectId, ensemblr_core::forge::Forge>>,
+    forges: Mutex<HashMap<ProjectId, Forge>>,
     /// The ambiguous team keys already said this run, per Project.
     said: Mutex<HashSet<(ProjectId, String)>>,
 }
@@ -210,6 +192,49 @@ fn plan_flush(shared: &Arc<Shared>) {
             plan_flush(&shared);
         }
     });
+}
+
+/// The failure `gh`'s error output `said` means when the user can repair it, a
+/// sign-in or a rate limit.
+pub(crate) fn gh_repair(said: &str) -> Option<Failure> {
+    github::failure(said)
+        .filter(|problem| *problem != SourceProblem::GhFailed)
+        .map(refusal)
+}
+
+/// The failure `host`'s GitLab `answer` means when the user can repair it, a
+/// sign-in or a rate limit.
+pub(crate) fn glab_repair(answer: &ApiAnswer, host: &str) -> Option<Failure> {
+    gitlab::problem(answer, host)
+        .filter(|problem| *problem != SourceProblem::GlabFailed)
+        .map(refusal)
+}
+
+/// `problem` as the failure a create answers with.
+fn refusal(problem: SourceProblem) -> Failure {
+    match problem {
+        SourceProblem::GhMissing => Failure::GhUnavailable,
+        SourceProblem::GhNotAuthenticated => Failure::Review(ReviewFailure::GhNotAuthenticated),
+        SourceProblem::GhRateLimited => Failure::Review(ReviewFailure::GhRateLimited {
+            retry_after_s: None,
+        }),
+        SourceProblem::GhFailed => Failure::GhFailed {
+            command: GhCommand::IssueList,
+            status: None,
+        },
+        SourceProblem::GlabMissing => Failure::GlabUnavailable,
+        SourceProblem::GlabNotAuthenticated { host } => {
+            Failure::Review(ReviewFailure::GlabNotAuthenticated { host })
+        }
+        SourceProblem::GlabRateLimited => Failure::Review(ReviewFailure::GlabRateLimited {
+            retry_after_s: None,
+        }),
+        SourceProblem::GlabFailed => Failure::GlabFailed {
+            command: GlabCommand::IssueList,
+            status: None,
+        },
+        SourceProblem::Kaneo { .. } | SourceProblem::Linear { .. } => Failure::Internal,
+    }
 }
 
 /// Refreshes the sources: every one with `force`, else the stale ones,

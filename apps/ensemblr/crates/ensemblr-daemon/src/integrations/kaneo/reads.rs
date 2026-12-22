@@ -107,6 +107,7 @@ pub(super) fn row(
         ),
         state_name: column.map_or_else(|| task.status.clone(), |c| c.name.clone()),
         assignee: user,
+        viewer: (!account.user.id.is_empty()).then(|| account.user.id.clone()),
         owner: Some(IssueOwner {
             id: owner.id.clone(),
             name: owner.name.clone(),

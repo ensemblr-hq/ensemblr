@@ -192,9 +192,19 @@ pub(crate) struct AppState {
     /// The Environment switches under way or just failed, by Workspace
     /// (`app/switching`).
     switching: BTreeMap<WorkspaceId, crate::model::environment_picker::Switching>,
-    /// What the Workspaces made here were made from, for a switch to ask
-    /// the other Environment for the same.
-    sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
+    /// What the Workspaces made here were made from, and the Tracker issue
+    /// of those made from one, for a switch to ask the other Environment
+    /// for the same.
+    sources: BTreeMap<
+        WorkspaceId,
+        (
+            ensemblr_client::NewWorkspace,
+            Option<Box<ensemblr_core::integrations::TrackerIssue>>,
+        ),
+    >,
+    /// The lock of each repository being cloned to an Environment
+    /// (`app/place`).
+    clone_locks: place::CloneLocks,
     /// The work of each switch, and whether the user cancelled it: the
     /// work runs on until it ends, so its result still lands.
     switch_tasks: BTreeMap<WorkspaceId, (Task<()>, Arc<std::sync::atomic::AtomicBool>)>,
@@ -831,6 +841,7 @@ mod dock;
 mod fixtures;
 mod fold;
 mod notifications;
+mod place;
 mod request;
 mod switching;
 #[cfg(test)]

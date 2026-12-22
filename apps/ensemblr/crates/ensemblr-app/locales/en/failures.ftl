@@ -108,6 +108,7 @@ failures-base-branch-missing = The Project has no base branch to start from.
 failures-pull-request-not-found = There's no pull or merge request #{ $number }.
 failures-pull-request-from-fork = Pull or merge request #{ $number } comes from a fork, which a Workspace can't adopt.
 failures-issue-not-found = There's no issue #{ $number }.
+failures-issue-not-open = Issue #{ $number } is no longer open and unassigned in this repository.
 failures-not-nameable = You named that Workspace, so agents leave its name alone.
 
 # Toast: why a name was refused.

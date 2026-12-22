@@ -58,13 +58,12 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         state: IssueState::Started,
         state_name: "In Progress".to_owned(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: Vec::new(),
         updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
     };
-    // The jump's issue answers first, on a cold start: pinned alone in
-    // the list, whose own request (1) hasn't answered yet.
     let jumped = |issues: Vec<TrackerIssue>, listed: u64| IssuesModel {
         issues,
         open: Some(OpenIssue {
@@ -100,7 +99,6 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         assert_eq!(view.revealed, 0, "the jump waits for its list");
     });
 
-    // Then the list answers with the issue sixty rows down.
     app.update(cx, |app, cx| {
         app.set_issues_fixture(jumped((0..60).map(row).collect(), 1), cx);
     });
@@ -110,7 +108,6 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         let scroll = view.list_scroll.0.borrow();
         let top = -scroll.base_handle.offset().y;
         let row = gpui::px(super::ROW_HEIGHT);
-        // Centred, ENG-50 sits mid-list: at least 30 rows went past.
         assert!(top > row * 30., "the list scrolled toward ENG-50: {top:?}");
     });
 }
@@ -304,6 +301,7 @@ fn a_blank_description_is_no_description() {
             state: IssueState::Canceled,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: None,
             account: None,
             takers: Vec::new(),

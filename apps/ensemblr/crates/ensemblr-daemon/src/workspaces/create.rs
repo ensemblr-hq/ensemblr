@@ -264,7 +264,8 @@ async fn plan(
         .transpose()
         .map_err(|problem| Failure::InvalidName { problem })?;
     let layers = settings::layer_data(shared, new.project, settings::read(root).settings)?;
-    let remote = layers::remote(&layers.layers());
+    let configured = layers::remote(&layers.layers());
+    let remote = base::remote(&shared.config, root, configured).await?;
     let teams = layers.committed.linear_teams.clone();
     let resolved = resolve(shared, (root, repository), (new.project, teams), new.source).await?;
     let default = base::default_branch(&shared.config, root, &remote).await?;

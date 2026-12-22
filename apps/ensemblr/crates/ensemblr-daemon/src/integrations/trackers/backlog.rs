@@ -152,14 +152,26 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
 }
 
 /// Adds `issue`; one two Projects' repositories both have takes both.
+///
+/// # Remarks
+///
+/// Two accounts of one organization list the same issue, in an order each
+/// Machine sets for itself, so the assignee's own listing wins: its viewer
+/// and account stay together and "Me" reads the same everywhere.
 fn merge(issues: &mut HashMap<TrackerKey, TrackerIssue>, issue: TrackerIssue) {
     match issues.get_mut(&issue.key) {
         Some(held) => {
-            for taker in issue.takers {
-                if !held.takers.contains(&taker) {
-                    held.takers.push(taker);
-                }
+            let mut takers = held.takers.clone();
+            takers.extend(
+                issue
+                    .takers
+                    .iter()
+                    .filter(|taker| !held.takers.contains(taker)),
+            );
+            if issue.is_mine() && !held.is_mine() {
+                *held = issue;
             }
+            held.takers = takers;
         }
         None => {
             issues.insert(issue.key.clone(), issue);
@@ -196,6 +208,7 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![project],
@@ -418,6 +431,7 @@ mod tests {
         ProjectId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
+    /// Returns a Linear issue `id` of `organization`, in `team`'s id and key.
     fn linear(organization: &str, id: &str, team: (&str, &str)) -> TrackerIssue {
         TrackerIssue {
             key: TrackerKey::Linear {
@@ -439,11 +453,64 @@ mod tests {
             state: IssueState::Unstarted,
             state_name: String::new(),
             assignee: None,
+            viewer: None,
             owner: Some(organization.to_owned().into()),
             account: None,
             takers: Vec::new(),
             updated_at: "2026-10-20T10:00:00Z".to_owned(),
         }
+    }
+
+    #[test]
+    fn the_assignees_own_listing_wins_whichever_comes_first() {
+        use ensemblr_core::integrations::{LinearAccountId, Person, TrackerAccountRef};
+
+        let listed = |viewer: &str, account: u128, taker: u128| TrackerIssue {
+            assignee: Some(Person {
+                id: "b".to_owned(),
+                name: "B".to_owned(),
+            }),
+            viewer: Some(viewer.to_owned()),
+            account: Some(TrackerAccountRef::Linear(LinearAccountId::from_uuid(
+                uuid::Uuid::from_u128(account),
+            ))),
+            takers: vec![project(taker)],
+            ..linear("org", "a", ("t-eng", "ENG"))
+        };
+        let (a, b) = (listed("a", 1, 1), listed("b", 2, 2));
+        for order in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
+            let mut issues = HashMap::new();
+            for issue in order {
+                merge(&mut issues, issue);
+            }
+            let held = &issues[&b.key];
+            assert_eq!(held.viewer, b.viewer);
+            assert_eq!(held.account, b.account);
+            assert!(held.is_mine());
+            let mut takers = held.takers.clone();
+            takers.sort_unstable();
+            assert_eq!(takers, [project(1), project(2)]);
+        }
+    }
+
+    #[test]
+    fn a_viewer_change_alone_is_a_change() {
+        let held = TrackerIssue {
+            viewer: Some("old".to_owned()),
+            ..linear("org", "a", ("t-eng", "ENG"))
+        };
+        let replaced = TrackerIssue {
+            viewer: Some("new".to_owned()),
+            ..held.clone()
+        };
+        let snapshot = |issue: &TrackerIssue| Snapshot {
+            issues: HashMap::from([(issue.key.clone(), issue.clone())]),
+            freshness: Vec::new(),
+        };
+        assert_eq!(
+            diff(&snapshot(&held), &snapshot(&replaced)).upserts,
+            [replaced]
+        );
     }
 
     #[test]

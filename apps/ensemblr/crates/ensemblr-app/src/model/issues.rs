@@ -11,7 +11,7 @@ use ensemblr_client::integrations::{
     TrackerAccountState, TrackerFilter, TrackerProblem,
 };
 use ensemblr_core::integrations::{
-    ContainerId, IssueAccountId, IssueCapabilities, IssueState, Person, TrackerIssue, TrackerKey,
+    ContainerId, IssueAccountId, IssueCapabilities, IssueState, TrackerIssue, TrackerKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -467,26 +467,6 @@ impl IssuesModel {
         if gone || kaneo(next).iter().any(|id| !before.contains(id)) {
             self.kaneo_notice = None;
         }
-    }
-
-    /// Returns the signed-in people across Tracker accounts for "assigned to me".
-    /// GitHub's login isn't known on this side, so its issues never match.
-    pub(crate) fn me(&self) -> Vec<Person> {
-        self.info
-            .iter()
-            .flat_map(|info| info.linear.iter())
-            .filter(|account| !account.viewer_id.is_empty())
-            .map(|account| Person {
-                id: account.viewer_id.clone(),
-                name: account.viewer_name.clone(),
-            })
-            .chain(
-                self.info
-                    .iter()
-                    .flat_map(|info| info.kaneo.iter())
-                    .map(|account| account.user.clone()),
-            )
-            .collect()
     }
 
     /// Whether this build can start OAuth.

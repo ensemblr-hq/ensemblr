@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::menu::Menu;
-use crate::parts::{Dense as _, SmallText as _};
+use crate::parts::{Dense as _, MenuCaret as _, SmallText as _};
 use crate::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -425,6 +425,11 @@ pub fn picker(
 /// [`picker`], in the theme's warning colour when `warning`: for the one
 /// choice that deserves a second look, such as Never ask. Disabled when
 /// `disabled` is set or `picks` is empty.
+///
+/// `id` names the button, `shown` is what it reads, and `choose` gets the
+/// index of the item clicked. Pickers sit at a row's right end, so the menu
+/// opens leftwards from there and stays over its card and off the window's
+/// edge.
 pub fn picker_marked(
     id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
@@ -447,12 +452,17 @@ pub fn picker_marked(
         .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
-        .dropdown_caret(true)
         .disabled(disabled || empty)
-        // Pickers sit at a row's right end: the menu opens leftwards from
-        // there, so it stays over its card and off the window's edge.
+        .menu_caret(disabled || empty)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-            pick_menu(menu, MENU_WIDTH, std::slice::from_ref(&group), &choose, window, cx)
+            pick_menu(
+                menu,
+                MENU_WIDTH,
+                std::slice::from_ref(&group),
+                &choose,
+                window,
+                cx,
+            )
         })
 }
 
@@ -492,8 +502,8 @@ pub fn grouped_picker(
         .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
-        .dropdown_caret(true)
         .disabled(disabled || nothing)
+        .menu_caret(disabled || nothing)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
         })

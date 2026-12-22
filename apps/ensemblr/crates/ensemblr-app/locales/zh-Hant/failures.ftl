@@ -102,6 +102,7 @@ failures-base-branch-missing = 此專案沒有可作為起點的基底分支。
 failures-pull-request-not-found = 拉取請求或合併請求 #{ $number } 不存在。
 failures-pull-request-from-fork = 拉取請求或合併請求 #{ $number } 來自 fork，工作區無法直接使用其分支。
 failures-issue-not-found = 找不到議題 #{ $number }。
+failures-issue-not-open = 議題 #{ $number } 在此儲存庫中已不再是開放且無人認領的狀態。
 failures-not-nameable = 你已為該工作區命名，代理程式會保留此名稱。
 
 # Toast: why a name was refused.
