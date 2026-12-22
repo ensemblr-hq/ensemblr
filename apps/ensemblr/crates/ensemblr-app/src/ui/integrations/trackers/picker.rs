@@ -13,9 +13,9 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
@@ -29,7 +29,7 @@ use gpui_component::{
 use crate::model::create_from::Tab;
 use crate::model::environment::At;
 use crate::model::project;
-use crate::model::trackers::{self, AssigneeFilter};
+use crate::model::trackers::{self, AssigneeFilter, Standing};
 use crate::state::app::AppState;
 use crate::strings::create_from as lists;
 use crate::strings::integrations::trackers as words;
@@ -65,6 +65,11 @@ pub(crate) struct IssuePicker {
     cloning: Option<EnvironmentId>,
     /// The issue whose Workspace couldn't be made, and why.
     failed: Option<(TrackerKey, String)>,
+    /// The list moved to another copy by itself, so the issue picked stays the
+    /// one Enter acts on until the user picks or narrows again.
+    held: bool,
+    /// The window the picker is in, for a failure no row is left to hold.
+    window: AnyWindowHandle,
     /// The dialog the picker is in.
     own: Own,
     _changed: Subscription,
@@ -86,6 +91,7 @@ impl IssuePicker {
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
+                this.held = false;
                 this.keep_selection(cx);
                 cx.notify();
             }
@@ -115,6 +121,8 @@ impl IssuePicker {
             making: None,
             cloning: None,
             failed: None,
+            held: false,
+            window: window.window_handle(),
             own: Own::default(),
             _changed: changed,
             _app_changed: app_changed,
@@ -125,15 +133,45 @@ impl IssuePicker {
 
     /// Selects the first visible row in `cx` when the selection is empty or
     /// not among the visible rows, so Enter in the search always has a target.
-    /// Does nothing while a Workspace is being made.
-    fn keep_selection(&mut self, cx: &App) {
+    /// After the list moved by itself the issue picked stays picked. Does
+    /// nothing while a Workspace is being made.
+    fn keep_selection(&mut self, cx: &mut App) {
         if self.making.is_some() {
             return;
         }
         self.forget_missing_person(cx);
         let rows = self.rows(cx);
-        if trackers::visible_selection(&rows, self.selected.as_ref()).is_none() {
+        if (!self.held || self.selected.is_none())
+            && trackers::visible_selection(&rows, self.selected.as_ref()).is_none()
+        {
             self.selected = rows.first().map(|issue| issue.key.clone());
+        }
+        if self.held {
+            self.say_lost_failure(cx);
+        }
+    }
+
+    /// Says the failure shown in a toast, and drops it, once the Backlog of
+    /// the shown repository in `cx` holds no row for it. A list that moved by
+    /// itself says nothing until it has been read, and a search or a filter
+    /// that hides the row is no reason.
+    fn say_lost_failure(&mut self, cx: &mut App) {
+        let (Some((key, _)), Some(project)) = (&self.failed, self.project) else {
+            return;
+        };
+        let app = self.app.read(cx);
+        if self.held && app.backlog_standing(project) != Standing::Ready {
+            return;
+        }
+        let issues = app.backlog_issues_for(project);
+        let listed = trackers::picker(issues, project, "", &AssigneeFilter::Anyone)
+            .into_iter()
+            .any(|index| issues.get(index).is_some_and(|issue| issue.key == *key));
+        if listed {
+            return;
+        }
+        if let Some((_, why)) = self.failed.take() {
+            crate::state::toast::error(self.window, why, cx);
         }
     }
 
@@ -219,7 +257,8 @@ impl IssuePicker {
 
     /// Once the Machine that listed the picker's clone has dropped out,
     /// lists a connected copy, so long as a Machine is picked and nothing is
-    /// being made. The destination stays, and so does a failure shown.
+    /// being made. The destination stays, and so do the issue picked and a
+    /// failure shown.
     fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
         let Some(machine) = self.machine.filter(|_| self.making.is_none()) else {
             return;
@@ -230,8 +269,12 @@ impl IssuePicker {
             .and_then(|project| app.listing_after_drop(project, machine))
         {
             let failed = self.failed.take();
+            let selected = self.selected.take();
             self.retarget(listing, cx);
             self.failed = failed;
+            self.selected = selected;
+            self.held = true;
+            self.keep_selection(cx);
         }
     }
 
@@ -277,13 +320,10 @@ impl IssuePicker {
             move |this: &mut Self, why, cx| {
                 this.making = None;
                 this.cloning = None;
+                this.failed = Some((key, why));
                 this.follow_listing(cx);
                 this.keep_selection(cx);
-                if this.rows(cx).iter().any(|issue| issue.key == key) {
-                    this.failed = Some((key, why));
-                } else {
-                    crate::state::toast::error(handle, why, cx);
-                }
+                this.say_lost_failure(cx);
             },
             cx,
         );
@@ -338,6 +378,7 @@ impl IssuePicker {
                             if this.making.is_some() {
                                 return;
                             }
+                            this.held = false;
                             this.selected = Some(key);
                             cx.notify();
                             if super::confirms(event) {
@@ -350,6 +391,7 @@ impl IssuePicker {
                             if picker.making.is_some() {
                                 return;
                             }
+                            picker.held = false;
                             picker.selected = Some(confirmed_key.clone());
                             picker.create(window, cx);
                         });
@@ -444,6 +486,7 @@ impl IssuePicker {
         }
         self.machine = Some(env);
         self.failed = None;
+        self.held = false;
         let listed = self.project;
         let app = self.app.read(cx);
         let listing = listed.and_then(|project| {
@@ -461,6 +504,7 @@ impl IssuePicker {
     fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         self.project = Some(project);
         self.failed = None;
+        self.held = false;
         crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
         self.keep_selection(cx);
         cx.notify();
@@ -540,6 +584,7 @@ impl IssuePicker {
                             let filter = filter.clone();
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.assignee = filter;
+                                picker.held = false;
                                 picker.keep_selection(cx);
                                 cx.notify();
                             });

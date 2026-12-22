@@ -16,7 +16,8 @@ use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight,
+    InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString, Styled as _,
     Subscription, UniformListScrollHandle, Window, div, px,
 };
@@ -31,7 +32,7 @@ use gpui_component::{
 use crate::model::View;
 use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
 use crate::model::environment::At;
-use crate::model::trackers::Backlog;
+use crate::model::trackers::{Backlog, Standing};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
@@ -139,6 +140,11 @@ pub(crate) struct CreateFrom {
     failed: Option<(RowKey, String)>,
     /// The failure didn't fit its row, so it is said under the list.
     cut: bool,
+    /// The list moved to another copy by itself, so the row picked stays the
+    /// one Enter acts on until the user picks or narrows again.
+    held: bool,
+    /// The window the dialog is in, for a failure no row is left to hold.
+    window: AnyWindowHandle,
     /// The dialog this view is in.
     own: Own,
     _subscriptions: [Subscription; 3],
@@ -247,6 +253,7 @@ impl CreateFrom {
         let typed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
+                this.held = false;
                 this.refilter(this.tab != Tab::Issues, cx);
             }
         });
@@ -259,7 +266,7 @@ impl CreateFrom {
         let followed = cx.observe(&app, |this, _, cx| {
             this.follow_listing(cx);
             this.follow_backlog(cx);
-            if revisions(&this.app, this.project, cx) == this.made_at {
+            if !this.held && revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
             } else {
                 this.refilter(false, cx);
@@ -284,6 +291,8 @@ impl CreateFrom {
             cloning: None,
             failed: None,
             cut: false,
+            held: false,
+            window: window.window_handle(),
             own: Own::default(),
             _subscriptions: [typed, followed, language],
         };
@@ -293,7 +302,8 @@ impl CreateFrom {
 
     /// Once the Machine that listed the dialog's clone has dropped out,
     /// lists a connected copy, so long as a Machine is picked and nothing is
-    /// being made. The destination stays, and so does a failure shown.
+    /// being made. The destination stays, and so do the row picked and a
+    /// failure shown.
     fn follow_listing(&mut self, cx: &mut Context<'_, Self>) {
         let Some(machine) = self.machine.filter(|_| self.creating.is_none()) else {
             return;
@@ -301,8 +311,12 @@ impl CreateFrom {
         let app = self.app.read(cx);
         if let Some(listing) = app.listing_after_drop(self.project, machine) {
             let failed = self.failed.take();
+            let selected = std::mem::replace(&mut self.selected, Selection::First);
             self.retarget(listing, cx);
             self.failed = failed;
+            self.selected = selected;
+            self.held = true;
+            self.refilter(false, cx);
         }
     }
 
@@ -380,8 +394,9 @@ impl CreateFrom {
     /// Rebuilds the rows, preserving the selected key if it is still visible.
     /// A new source or destination (`reset`) starts at the first row. On
     /// Issues, a selection that is not among the rows moves to the first row,
-    /// so typing an ID and pressing Enter acts on the match. While a
-    /// Workspace is made the rows hold still, the one asked for among them.
+    /// so typing an ID and pressing Enter acts on the match, unless the list
+    /// moved by itself. While a Workspace is made the rows hold still, the one
+    /// asked for among them.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
         if self.creating.is_some() {
             cx.notify();
@@ -389,37 +404,61 @@ impl CreateFrom {
         }
         self.made_at = revisions(&self.app, self.project, cx);
         self.forget_missing_project(cx);
-        let rows = self.lines(cx);
+        let rows = self.lines(&self.text, cx);
         if reset {
+            self.held = false;
             self.selected = Selection::First;
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
-        match &self.selected {
-            Selection::First => {
-                if let Some(first) = rows.first() {
-                    self.selected = Selection::Key(first.key.clone());
-                }
-            }
-            Selection::Key(key) => {
-                if let Some(index) = rows.iter().position(|row| row.key == *key) {
+        if let Selection::Key(key) = &self.selected {
+            match rows.iter().position(|row| row.key == *key) {
+                Some(index) => {
                     if self.rows.get(index).is_none_or(|row| row.key != *key) {
                         self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
                     }
-                } else {
-                    self.selected = Selection::None;
                 }
+                None if self.held => {}
+                None if self.tab == Tab::Issues => self.selected = Selection::First,
+                None => self.selected = Selection::None,
             }
-            Selection::None => {}
         }
-        if self.tab == Tab::Issues
-            && matches!(self.selected, Selection::None)
+        if matches!(self.selected, Selection::First)
             && let Some(first) = rows.first()
         {
             self.selected = Selection::Key(first.key.clone());
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         self.rows = Rc::from(rows);
+        if self.held {
+            self.say_lost_failure(cx);
+        }
         cx.notify();
+    }
+
+    /// Says the failure shown in a toast, and drops it, once the list holds no
+    /// row for it. A list that moved by itself says nothing until it has been
+    /// read, and a search that hides the row is no reason.
+    fn say_lost_failure(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((key, _)) = &self.failed else {
+            return;
+        };
+        let unread = self.held && !self.rows_read(cx);
+        if unread || self.lines("", cx).iter().any(|line| line.key == *key) {
+            return;
+        }
+        if let Some((_, why)) = self.failed.take() {
+            crate::state::toast::error(self.window, why, cx);
+        }
+    }
+
+    /// Whether the rows of the tab shown have been read, so a row they lack is
+    /// gone.
+    fn rows_read(&self, cx: &App) -> bool {
+        match self.tab {
+            Tab::PullRequests => matches!(self.pulls, Loaded::Ready(_)),
+            Tab::Branches => matches!(self.branches, Loaded::Ready(_)),
+            Tab::Issues => self.app.read(cx).backlog_standing(self.project) == Standing::Ready,
+        }
     }
 
     /// The currently selected row's key, if Enter has a target.
@@ -522,6 +561,7 @@ impl CreateFrom {
         }
         self.machine = Some(env);
         self.failed = None;
+        self.held = false;
         let app = self.app.read(cx);
         let listing = app
             .clone_on(self.project, env)
@@ -593,6 +633,7 @@ impl CreateFrom {
         let mut next = current.unwrap_or(if by < 0 { 0 } else { count - 1 });
         step_through(&mut next, by, count, &self.scroll);
         if let Some(row) = self.rows.get(next) {
+            self.held = false;
             self.selected = Selection::Key(row.key.clone());
             cx.notify();
         }
@@ -665,16 +706,11 @@ impl CreateFrom {
             move |this: &mut Self, why, cx| {
                 this.creating = None;
                 this.cloning = None;
+                this.failed = Some((line.key, why));
+                this.cut = false;
                 this.follow_listing(cx);
                 this.refilter(false, cx);
-                let gone = matches!(line.key, RowKey::Issue(_))
-                    && this.rows.iter().all(|row| row.key != line.key);
-                if gone {
-                    crate::state::toast::error(handle, why, cx);
-                } else {
-                    this.failed = Some((line.key, why));
-                    this.cut = false;
-                }
+                this.say_lost_failure(cx);
             },
             cx,
         );

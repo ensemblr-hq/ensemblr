@@ -24,12 +24,13 @@ use crate::model::trackers::{self, AssigneeFilter};
 use crate::strings::create_from as words;
 
 impl CreateFrom {
-    /// Returns rows for the current tab and filters from the sources in `cx`.
+    /// Returns rows for the current tab, the search `text` and the filters
+    /// from the sources in `cx`.
     ///
     /// A Workspace made in another clone than the one listed can only start
     /// from a branch the remote has, which then needs no Remote tag, and only
     /// that clone's Workspaces hold one.
-    pub(super) fn lines(&self, cx: &App) -> Vec<Line> {
+    pub(super) fn lines(&self, text: &str, cx: &App) -> Vec<Line> {
         let app = self.app.read(cx);
         let (store, project) = (app.store(), self.project);
         let destination = self.destination(app);
@@ -38,7 +39,7 @@ impl CreateFrom {
         match self.tab {
             Tab::PullRequests => ready(&self.pulls)
                 .map(|pulls| {
-                    create_from::pulls(pulls, &self.text)
+                    create_from::pulls(pulls, text)
                         .into_iter()
                         .filter_map(|at| pulls.get(at))
                         .map(|pull| Line {
@@ -58,7 +59,7 @@ impl CreateFrom {
                 .unwrap_or_default(),
             Tab::Branches => ready(&self.branches)
                 .map(|branches| {
-                    create_from::branches(branches, &self.text)
+                    create_from::branches(branches, text)
                         .into_iter()
                         .filter_map(|at| branches.get(at))
                         .filter(|branch| !elsewhere || branch.remote)
@@ -81,7 +82,7 @@ impl CreateFrom {
                 let issues = app.backlog_issues_for(project);
                 let (_, _, multiple, organization) = &self.made_at;
                 let chosen = self.issue_project(cx);
-                trackers::picker(issues, project, &self.text, &AssigneeFilter::Anyone)
+                trackers::picker(issues, project, text, &AssigneeFilter::Anyone)
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .filter(|issue| {
@@ -338,6 +339,7 @@ fn row(
                 if event.click_count() >= 2 && this.selected_key() == Some(&key) {
                     this.act(&key, false, window, cx);
                 } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
+                    this.held = false;
                     this.selected = Selection::Key(key.clone());
                     cx.notify();
                 }

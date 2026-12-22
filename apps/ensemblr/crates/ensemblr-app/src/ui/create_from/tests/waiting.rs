@@ -5,6 +5,8 @@
 use std::time::Duration;
 
 use ensemblr_client::{Client, WorkspacesEvent};
+use ensemblr_core::ProjectId;
+use ensemblr_core::integrations::TrackerIssue;
 use gpui::{
     Entity, InteractiveElement as _, ParentElement as _, TestAppContext, VisualTestContext,
 };
@@ -13,6 +15,7 @@ use serde_json::Value;
 
 use super::super::filters::IssueFilter;
 use super::super::testing::{linear_issue, relist};
+use super::super::{CreateFrom, RowKey};
 use super::cloning::{create_on, on_branches};
 use super::elsewhere::{dialog_over, env, here, there, two_machines};
 use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
@@ -410,4 +413,114 @@ fn cancel_during_the_clone_never_creates(cx: &mut TestAppContext) {
 
     assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
     assert!(!window.update(WindowExt::has_active_dialog));
+}
+
+/// The dialog on Studio's clone listing issues 40 and 41, on Issues, with the
+/// second row picked, and its app and window. The create it starts on
+/// `BigTasty`, which `fake` answers, is refused or held as `fake` says.
+fn creating_the_second_studio_issue<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    &'a mut VisualTestContext,
+    Entity<AppState>,
+    Entity<CreateFrom>,
+    RowKey,
+    tokio::runtime::Runtime,
+) {
+    let state = AppState::two_environments().with_backlog_in(env(2), issues_taken_by(there()));
+    let (state, runtime) = with_big_tasty(state, fake, cx);
+    let (window, app, dialog) = dialog_over(cx, state, there());
+    window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
+    let key = dialog
+        .read_with(window, |dialog, _| dialog.rows[1].key.clone());
+    create_on(&dialog, 3, window);
+    (window, app, dialog, key, runtime)
+}
+
+/// Linear issues 40 and 41, taken by the clone `taker`.
+fn issues_taken_by(taker: ProjectId) -> Vec<TrackerIssue> {
+    [40, 41]
+        .map(|number| linear_issue(number, ("org-acme", "Acme"), None, (taker, 7)))
+        .to_vec()
+}
+
+/// Waits until the refused create of `dialog` is over.
+fn wait_for_refusal(dialog: &Entity<CreateFrom>, window: &mut VisualTestContext) {
+    wait_until(window, |cx| {
+        cx.run_until_parked();
+        dialog.read_with(cx, |dialog, _| dialog.creating.is_none())
+    });
+    settle(window);
+}
+
+/// The picked row, the titles of the rows and the failure shown.
+fn picked(
+    dialog: &Entity<CreateFrom>,
+    window: &VisualTestContext,
+) -> (Option<RowKey>, usize, bool) {
+    dialog.read_with(window, |dialog, _| {
+        (
+            dialog.selected_key().cloned(),
+            dialog.rows.len(),
+            dialog.failed.is_some(),
+        )
+    })
+}
+
+#[gpui::test]
+fn the_picked_row_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..Clones::default()
+    });
+    let (window, app, dialog, key, _runtime) = creating_the_second_studio_issue(&fake, cx);
+    wait_for_refusal(&dialog, window);
+
+    disconnect_studio(&app, window);
+
+    assert_eq!(picked(&dialog, window), (Some(key.clone()), 0, true));
+    relist(&app, issues_taken_by(here()), window);
+    assert_eq!(picked(&dialog, window), (Some(key), 2, true));
+}
+
+#[gpui::test]
+fn the_picked_row_outlives_a_drop_during_the_create(cx: &mut TestAppContext) {
+    let (release, clones) = held_clone();
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..clones
+    });
+    let (window, app, dialog, key, _runtime) = creating_the_second_studio_issue(&fake, cx);
+    wait_until(window, |_| !fake.requests("clone_project").is_empty());
+
+    disconnect_studio(&app, window);
+    release.send(()).expect("the clone waits");
+    wait_for_refusal(&dialog, window);
+
+    assert_eq!(window.update(|window, cx| window.notifications(cx).len()), 0);
+    relist(&app, issues_taken_by(here()), window);
+    assert_eq!(picked(&dialog, window), (Some(key), 2, true));
+}
+
+#[gpui::test]
+fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut TestAppContext) {
+    let fake = big_tasty(Clones {
+        refused: 1,
+        ..Clones::default()
+    });
+    let (window, app, dialog, key, _runtime) = creating_the_second_studio_issue(&fake, cx);
+    wait_for_refusal(&dialog, window);
+    disconnect_studio(&app, window);
+    let mut kept = issues_taken_by(here());
+    kept.retain(|issue| key != RowKey::Issue(issue.key.clone()));
+
+    relist(&app, kept.clone(), window);
+    relist(&app, kept, window);
+    window.simulate_keystrokes("enter");
+    settle(window);
+
+    assert_eq!(window.update(|window, cx| window.notifications(cx).len()), 1);
+    assert_eq!(picked(&dialog, window), (Some(key), 1, false));
+    assert_eq!(fake.requests("clone_project").len(), 1);
 }
