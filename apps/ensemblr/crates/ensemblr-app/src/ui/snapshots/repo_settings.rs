@@ -58,7 +58,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("repo-security", security),
         scene("repo-scripts-no-workspace", scripts_no_workspace),
         scene("repo-settings-file-conflict", settings_file_conflict),
-        scene("repo-settings-file-no-workspace", settings_file_no_workspace),
+        scene(
+            "repo-settings-file-no-workspace",
+            settings_file_no_workspace,
+        ),
     ]
 }
 

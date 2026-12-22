@@ -783,8 +783,8 @@ mod tests {
     use gpui_component::Root;
 
     use super::{
-        CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, RadioKey, choice_with_lead,
-        grouped_picker, next_choice, picker, radio_key, ring,
+        CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, RadioKey, choice_with_lead, grouped_picker,
+        next_choice, picker, radio_key, ring,
     };
 
     /// Two pickers, one with a short choice and one with a long one, each
@@ -888,9 +888,7 @@ mod tests {
     /// Clicks the box named `name`, reports whether a popup took the focus,
     /// and closes whatever opened.
     fn opens(cx: &mut gpui::VisualTestContext, name: &'static str) -> bool {
-        let focused = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|window, cx| window.focused(cx))
-        };
+        let focused = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| window.focused(cx));
         let before = focused(cx);
         let bounds = cx.debug_bounds(name).unwrap();
         cx.simulate_click(bounds.center(), gpui::Modifiers::none());
