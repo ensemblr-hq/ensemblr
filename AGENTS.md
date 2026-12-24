@@ -490,7 +490,7 @@ base branch `master`, maintenance runner `local`.
 | --- | --- |
 | `.ensemblr-factory/config.toml` | gates, forge, trackers, runner, visual matrix |
 | `.ensemblr-factory/verify.md` | the verify checklist a change passes before it is done |
-| `.ensemblr-factory/engine/` | the vendored engine `factory-dispatch` runs, and its third-party licenses (ADR 0263) |
+| `.ensemblr-factory/engine/` | the vendored engine `factory-dispatch` runs, and its third-party licenses (ADR 0264) |
 | `.ensemblr/settings.toml` | setup and run scripts, the `factory-dispatch` automation |
 | `.env.example` | every variable a developer, a test or a release sets, without values |
 | `.out-of-scope/<slug>.md` | one rejected idea per file; read them before proposing one |
