@@ -33,17 +33,23 @@ create_from-nothing-branches = Κανένας κλάδος δεν ταιριάζ
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Δεν υπάρχουν κλάδοι.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Ζητημάτων.
+create_from-nothing-issues = Δεν ταιριάζουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο. Άνοιξε τα ζητήματα που έχουν ήδη ξεκινήσει στην προβολή Ζητημάτων.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Κανένα ζήτημα δεν ταιριάζει με τα φίλτρα.
+create_from-nothing-issues-2 = Δεν υπάρχουν ζητήματα που εκκρεμούν σε αυτό το αποθετήριο.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Αυτό το έργο δεν έχει απομακρυσμένο αποθετήριο στο GitHub ή στο GitLab, επομένως δεν έχει εδώ pull requests ή αιτήματα συγχώνευσης.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Όλα τα έργα Linear
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Όλα τα έργα Linear και Kaneo
+create_from-issues-loading = Φόρτωση ζητημάτων από «{ $machine }»…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Δεν είναι δυνατή η σύνδεση με «{ $machine }», οπότε τα ζητήματά του δεν μπορούν να φορτωθούν. Θα φορτωθούν όταν συνδεθεί ξανά.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Δεν ήταν δυνατή η φόρτωση ζητημάτων από «{ $machine }».
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Άνοιγμα Ζητημάτων
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Προορισμός χώρου εργασίας
+create_from-repository-tip = Αποθετήριο
 # The button that cuts a new branch.
 create_from-create = Δημιουργία
 # The button that takes a branch over, its pull request with it.

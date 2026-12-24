@@ -88,6 +88,20 @@ pub(crate) fn unavailable(why: &Unavailable) -> String {
 /// A choice that clones the Project first.
 pub(crate) const CLONES_FIRST: Msg = msg("picker-clones-first");
 
+/// The tip on a New Workspace dialog's Machine picker, naming `machine` in
+/// full.
+pub(crate) fn runs_on(machine: &str) -> String {
+    tr_with(
+        "picker-environment-tip-named",
+        &[("machine", machine.into())],
+    )
+}
+
+/// A clone that couldn't reach the repository from `machine`.
+pub(crate) fn clone_unreachable(machine: &str) -> String {
+    tr_with("picker-clone-unreachable", &[("machine", machine.into())])
+}
+
 /// The composer's line while it clones.
 pub(crate) fn cloning(machine: &str) -> String {
     tr_with("picker-cloning", &[("machine", machine.into())])
@@ -107,6 +121,10 @@ pub(crate) const NO_REMOTE: Msg = msg("picker-no-remote");
 
 /// Why a switch can't start yet: a cancelled one's work is still ending.
 pub(crate) const CANCEL_FINISHING: Msg = msg("picker-cancel-finishing");
+
+/// The line before why a New Workspace dialog's clone failed. The dialog's
+/// Machine picker names the Machine, so this leaves the room to the reason.
+pub(crate) const CLONE_FAILED: Msg = msg("picker-clone-failed");
 
 /// The line before a failure's own words.
 pub(crate) fn failed(machine: &str) -> String {

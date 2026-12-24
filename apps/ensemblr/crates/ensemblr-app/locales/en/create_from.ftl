@@ -32,17 +32,23 @@ create_from-nothing-branches = No branches match your search.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No branches.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No matching issues are waiting to start for this repository. Open started issues in the Issues view.
+create_from-nothing-issues = No matching issues are waiting to start for this repository.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No issues are waiting to start for this repository. Open started issues in the Issues view.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = No issues match the filters.
+create_from-nothing-issues-2 = No issues are waiting to start for this repository.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = This Project has no GitHub or GitLab remote, so it has no pull or merge requests here.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = All Linear projects
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = All Linear and Kaneo projects
+create_from-issues-loading = Loading issues from { $machine }…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Can't reach { $machine }, so its issues can't be loaded. They'll load when it reconnects.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Couldn't load issues from { $machine }.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Open Issues
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Workspace destination
+create_from-repository-tip = Repository
 # The button that cuts a new branch.
 create_from-create = Create
 # The button that takes a branch over, its pull request with it.

@@ -48,6 +48,8 @@ pub(crate) enum PopupItem {
     Reference(Reference),
     /// A sentence in place of rows, which nothing picks.
     Note(Msg),
+    /// A [`PopupItem::Note`] that names a Machine.
+    HeldBack(String),
 }
 
 impl Popup {
@@ -55,7 +57,7 @@ impl Popup {
     pub(crate) fn has_items(&self) -> bool {
         self.items
             .iter()
-            .any(|item| !matches!(item, PopupItem::Note(_)))
+            .any(|item| !matches!(item, PopupItem::Note(_) | PopupItem::HeldBack(_)))
     }
 }
 
@@ -169,7 +171,7 @@ impl ComposerState {
             Some(PopupItem::Reference(reference)) => {
                 self.attach_ready(reference.attachment(), range, cx);
             }
-            Some(PopupItem::Note(_)) | None => {
+            Some(PopupItem::Note(_) | PopupItem::HeldBack(_)) | None => {
                 self.popup = Some(popup);
                 return false;
             }
@@ -402,7 +404,7 @@ fn with_chats(chats: Vec<PopupItem>, files: Vec<PopupItem>) -> Vec<PopupItem> {
     }
     let files = files
         .into_iter()
-        .filter(|item| !matches!(item, PopupItem::Note(_)));
+        .filter(|item| !matches!(item, PopupItem::Note(_) | PopupItem::HeldBack(_)));
     chats.into_iter().chain(files).collect()
 }
 
@@ -416,6 +418,7 @@ pub(crate) fn label(item: &PopupItem) -> SharedString {
             format!("{} {}", reference.identifier, reference.title).into()
         }
         PopupItem::Note(note) => (*note).into(),
+        PopupItem::HeldBack(note) => note.clone().into(),
     }
 }
 

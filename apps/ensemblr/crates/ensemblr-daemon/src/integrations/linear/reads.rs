@@ -218,6 +218,7 @@ pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
             id: user.id.clone(),
             name: user.name.clone(),
         }),
+        viewer: Some(row.viewer_id.clone()),
         owner: Some(ensemblr_core::integrations::IssueOwner {
             id: row.organization.to_string(),
             name: row.organization_name.clone(),

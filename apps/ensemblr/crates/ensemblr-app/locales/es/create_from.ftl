@@ -32,17 +32,23 @@ create_from-nothing-branches = No hay ramas que coincidan con tu búsqueda.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = No hay ramas.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan. Abre las ya iniciadas en la vista de Incidencias.
+create_from-nothing-issues = No hay incidencias pendientes de iniciar en este repositorio que coincidan.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Ninguna incidencia coincide con los filtros.
+create_from-nothing-issues-2 = No hay incidencias pendientes de iniciar en este repositorio.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Este proyecto no tiene un remoto de GitHub ni de GitLab, así que aquí no aparecen pull requests ni solicitudes de fusión.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Todos los proyectos de Linear
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Todos los proyectos de Linear y Kaneo
+create_from-issues-loading = Cargando las incidencias de { $machine }…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = No se puede conectar con { $machine }, así que no se pueden cargar sus incidencias. Se cargarán cuando vuelva a conectarse.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = No se pudieron cargar las incidencias de { $machine }.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Abrir Incidencias
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Destino del espacio de trabajo
+create_from-repository-tip = Repositorio
 # The button that cuts a new branch.
 create_from-create = Crear
 # The button that takes a branch over, its pull request with it.

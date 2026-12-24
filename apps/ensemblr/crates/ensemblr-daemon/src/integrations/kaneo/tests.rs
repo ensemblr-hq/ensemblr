@@ -358,6 +358,17 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
     assert_eq!(Implementation.freshness(shared)[0].failure, None);
     assert!(Implementation.freshness(shared)[0].fetched_at.is_some());
 }
+/// Verifies a cached row names the user its account signed in as.
+#[tokio::test]
+async fn a_kaneo_row_names_its_accounts_viewer() {
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let viewers: Vec<_> = backlog(shared).into_iter().map(|row| row.viewer).collect();
+    assert_eq!(viewers, [Some("user".to_owned())]);
+}
 /// Verifies a locally expired session is refused without any HTTP request.
 #[tokio::test]
 async fn expired_session_never_reaches_the_instance() {

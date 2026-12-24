@@ -33,17 +33,23 @@ create_from-nothing-branches = Aucune branche ne correspond à votre recherche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Aucune branche.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Aucun ticket en attente dans ce dépôt ne correspond. Ouvrez les tickets déjà commencés dans la vue Tickets.
+create_from-nothing-issues = Aucun ticket en attente dans ce dépôt ne correspond.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt. Ouvrez les tickets déjà commencés dans la vue Tickets.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Aucun ticket ne correspond aux filtres.
+create_from-nothing-issues-2 = Aucun ticket n’est en attente dans ce dépôt.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Ce projet n'a pas de dépôt distant GitHub ou GitLab, donc aucune pull request ni demande de fusion ici.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Tous les projets Linear
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Tous les projets Linear et Kaneo
+create_from-issues-loading = Chargement des tickets de { $machine }…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Impossible de joindre { $machine } : ses tickets ne peuvent pas être chargés. Ils se chargeront à la reconnexion.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Impossible de charger les tickets de { $machine }.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Ouvrir les tickets
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Destination de l’espace de travail
+create_from-repository-tip = Dépôt
 # The button that cuts a new branch.
 create_from-create = Créer
 # The button that takes a branch over, its pull request with it.

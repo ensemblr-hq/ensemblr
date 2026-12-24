@@ -18,8 +18,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use ensemblr_client::{
-    Client, ClientError, DaemonStatus, Dial, Notice, WorkspaceSummary, WorkspacesEvent,
-    connect_or_start_for_desktop, daemon_program,
+    Client, ClientError, DaemonStatus, Dial, Notice, ProjectInfo, WorkspaceSummary,
+    WorkspacesEvent, connect_or_start_for_desktop, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::JobOwner;
@@ -192,9 +192,19 @@ pub(crate) struct AppState {
     /// The Environment switches under way or just failed, by Workspace
     /// (`app/switching`).
     switching: BTreeMap<WorkspaceId, crate::model::environment_picker::Switching>,
-    /// What the Workspaces made here were made from, for a switch to ask
-    /// the other Environment for the same.
-    sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
+    /// What the Workspaces made here were made from, and the Tracker issue
+    /// of those made from one, for a switch to ask the other Environment
+    /// for the same.
+    sources: BTreeMap<
+        WorkspaceId,
+        (
+            ensemblr_client::NewWorkspace,
+            Option<Box<ensemblr_core::integrations::TrackerIssue>>,
+        ),
+    >,
+    /// The lock of each repository being cloned to an Environment
+    /// (`app/place`).
+    clone_locks: place::CloneLocks,
     /// The work of each switch, and whether the user cancelled it: the
     /// work runs on until it ends, so its result still lands.
     switch_tasks: BTreeMap<WorkspaceId, (Task<()>, Arc<std::sync::atomic::AtomicBool>)>,
@@ -397,6 +407,15 @@ impl AppState {
     /// The Store of the Environment `env`, while the app knows it.
     pub(crate) fn store_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Store> {
         self.environments.get(env).map(|conn| &conn.store)
+    }
+
+    /// `project` as the shown Stores hold it, else as its own Environment's
+    /// Store does, which keeps it while that Environment is away.
+    pub(crate) fn retained_project(&self, project: ProjectId) -> Option<&ProjectInfo> {
+        self.store().project(project).or_else(|| {
+            self.store_for(self.project_key(project).env)?
+                .project(project)
+        })
     }
 
     /// The client of the Environment `env`, while it is connected.
@@ -822,6 +841,7 @@ mod dock;
 mod fixtures;
 mod fold;
 mod notifications;
+mod place;
 mod request;
 mod switching;
 #[cfg(test)]

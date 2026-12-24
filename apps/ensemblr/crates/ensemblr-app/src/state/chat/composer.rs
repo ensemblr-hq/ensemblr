@@ -175,7 +175,9 @@ impl ComposerState {
         self.app.read(cx).update_restart_pending(cx)
     }
 
-    /// The composer of `workspace`'s tab `tab`, with its draft from `app`.
+    /// The composer of `workspace`'s tab `tab`, with its draft from `app`; a
+    /// message refused while the tab had no composer waits in it. It watches
+    /// `app` for the Backlog its `#` popup reads.
     pub(crate) fn new(
         app: Entity<AppState>,
         workspace: WorkspaceId,
@@ -183,7 +185,6 @@ impl ComposerState {
         timeline: Option<Entity<SessionTimeline>>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        // A message refused while the tab had no composer waits for this one.
         let (given, problem) = app.update(cx, |app, _| {
             let chat = app.chat_mut();
             let given = chat.given_back.remove(&tab);
@@ -200,6 +201,8 @@ impl ComposerState {
             (draft, problem)
         });
         let draft = given;
+        cx.observe(&app, |this, _, cx| this.backlog_changed(cx))
+            .detach();
         let mut this = Self {
             app,
             workspace,

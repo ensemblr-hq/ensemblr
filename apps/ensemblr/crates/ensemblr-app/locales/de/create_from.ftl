@@ -33,17 +33,24 @@ create_from-nothing-branches = Keine Branches gefunden.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Keine Branches.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearbeitung warten, passen zur Auswahl. Bereits begonnene Vorgänge findest du in der Issues-Ansicht.
+create_from-nothing-issues = Keine Vorgänge, die in diesem Repository auf Bearbeitung warten, passen zur Auswahl.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung. Bereits begonnene Vorgänge findest du in der Issues-Ansicht.
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Keine Vorgänge passen zu den Filtern.
+create_from-nothing-issues-2 = In diesem Repository warten keine Vorgänge auf Bearbeitung.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = Dieses Projekt hat kein GitHub- oder GitLab-Remote, daher gibt es hier keine Pull- oder Merge-Requests.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Alle Linear-Projekte
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Alle Linear- und Kaneo-Projekte
+create_from-issues-loading = Vorgänge von { $machine } werden geladen…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = { $machine } ist nicht erreichbar, deshalb lassen sich die Vorgänge nicht laden. Sie werden geladen, sobald die Verbindung wieder steht.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = { $machine }: Die Vorgänge konnten nicht geladen werden.
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Issues öffnen
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Ziel für den Workspace
+# Same as English.
+create_from-repository-tip = Repository
 # The button that cuts a new branch.
 create_from-create = Erstellen
 # The button that takes a branch over, its pull request with it.

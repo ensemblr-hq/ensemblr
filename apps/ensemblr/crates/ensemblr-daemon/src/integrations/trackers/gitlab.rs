@@ -1,6 +1,7 @@
 //! GitLab's unassigned open Backlog issues, including fork upstreams.
 
 use super::github::{Fetched, GhIssue};
+use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
 use ensemblr_core::{ProjectId, forge::ForgeRepo};
 use ensemblr_protocol::SourceProblem;
@@ -73,28 +74,35 @@ async fn issues(
         project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
     }
     let repo = format!("{}/{}", target.host, project.path_with_namespace);
+    Ok((repo, open_issues(shared, &target.host, &project).await?))
+}
+
+/// Reads `project`'s open, unassigned issues on `host`; none when its Issues
+/// are off.
+async fn open_issues(
+    shared: &Shared,
+    host: &str,
+    project: &Project,
+) -> Result<Vec<GhIssue>, SourceProblem> {
     if project.issues_enabled == Some(false) {
-        return Ok((repo, Vec::new()));
+        return Ok(Vec::new());
     }
     let path = format!(
         "projects/{}/issues?state=opened&assignee_id=None&order_by=updated_at&sort=desc&per_page=100",
         project.id
     );
-    let issues: Vec<Issue> = get(shared, &target.host, &path).await?;
-    Ok((
-        repo,
-        issues
-            .into_iter()
-            .map(|issue| GhIssue {
-                number: issue.iid,
-                title: issue.title,
-                url: issue.web_url,
-                labels: issue.labels,
-                updated_at: issue.updated_at,
-                author: issue.author.map(|author| author.username),
-            })
-            .collect(),
-    ))
+    let issues: Vec<Issue> = get(shared, host, &path).await?;
+    Ok(issues
+        .into_iter()
+        .map(|issue| GhIssue {
+            number: issue.iid,
+            title: issue.title,
+            url: issue.web_url,
+            labels: issue.labels,
+            updated_at: issue.updated_at,
+            author: issue.author.map(|author| author.username),
+        })
+        .collect())
 }
 
 /// Reads typed JSON from `host` and `path`, returning bounded source failures.
@@ -112,17 +120,25 @@ async fn get<T: serde::de::DeserializeOwned>(
                 SourceProblem::GlabFailed
             }
         })?;
-    if answer.rate_limited() {
-        return Err(SourceProblem::GlabRateLimited);
-    }
-    if !answer.ok() {
-        return Err(match answer.status {
-            401 => SourceProblem::GlabNotAuthenticated {
-                host: host.to_owned(),
-            },
-            429 => SourceProblem::GlabRateLimited,
-            _ => SourceProblem::GlabFailed,
-        });
+    if let Some(problem) = problem(&answer, host) {
+        return Err(problem);
     }
     serde_json::from_slice(&answer.body).map_err(|_| SourceProblem::GlabFailed)
+}
+
+/// What `host`'s `answer` says went wrong: a rate limit, a missing sign-in or
+/// another refusal. `None` when it answered.
+pub(super) fn problem(answer: &ApiAnswer, host: &str) -> Option<SourceProblem> {
+    if answer.rate_limited() {
+        return Some(SourceProblem::GlabRateLimited);
+    }
+    if answer.ok() {
+        return None;
+    }
+    Some(match answer.status {
+        401 => SourceProblem::GlabNotAuthenticated {
+            host: host.to_owned(),
+        },
+        _ => SourceProblem::GlabFailed,
+    })
 }

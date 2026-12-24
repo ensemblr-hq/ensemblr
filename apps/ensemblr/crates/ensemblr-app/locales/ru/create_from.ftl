@@ -32,17 +32,23 @@ create_from-nothing-branches = Нет веток, подходящих под з
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = Веток нет.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы. Уже начатые задачи можно открыть в разделе «Задачи».
+create_from-nothing-issues = Для этого репозитория нет подходящих задач, ожидающих начала работы.
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы. Уже начатые задачи можно открыть в разделе «Задачи».
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = Нет задач, подходящих под фильтры.
+create_from-nothing-issues-2 = Для этого репозитория нет задач, ожидающих начала работы.
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = У этого проекта нет удалённого репозитория на GitHub или GitLab, поэтому pull request и запросов на слияние здесь нет.
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = Все проекты Linear
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = Все проекты Linear и Kaneo
+create_from-issues-loading = Загрузка задач с «{ $machine }»…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = Не удаётся подключиться к «{ $machine }», поэтому задачи не загружаются. Они загрузятся после восстановления связи.
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = Не удалось загрузить задачи с «{ $machine }».
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = Открыть задачи
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = Куда создать рабочую область
+create_from-repository-tip = Репозиторий
 # The button that cuts a new branch.
 create_from-create = Создать
 # The button that takes a branch over, its pull request with it.

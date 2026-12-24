@@ -20,6 +20,7 @@ picker-state-duplicate = Doublon
 picker-mark-tip = S'exécute sur { $name }
 # The composer's Environment button's tip.
 picker-environment-tip = Où cet espace de travail s'exécute
+picker-environment-tip-named = Où cet espace de travail s'exécute : { $machine }
 # The tip while attachments hold the button.
 picker-environment-held = Retirez les pièces jointes pour changer d'environnement
 # What the menu says about the choice's effect, under its first entry.
@@ -42,5 +43,8 @@ picker-touched = Cet espace de travail a changé pendant son déplacement : il 
 picker-no-remote = Ce projet n'a pas de dépôt distant : il ne peut pas être cloné vers un autre environnement.
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = Le déplacement annulé se termine encore. Réessayez une fois qu'il sera fini.
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = Impossible de cloner le projet.
+picker-clone-unreachable = Impossible de cloner vers { $machine }. Vérifiez que cet ordinateur peut accéder au dépôt.
 # The line before a failure's own words.
 picker-failed = Impossible de déplacer l'espace de travail vers { $machine }.

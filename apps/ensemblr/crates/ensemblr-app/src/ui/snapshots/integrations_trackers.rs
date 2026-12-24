@@ -87,6 +87,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
             id: "sam".to_owned(),
             name: "Sam Rivera".to_owned(),
         }),
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![project_id(1)],
@@ -116,6 +117,7 @@ fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
         state: IssueState::Unstarted,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: Some("Acme".to_owned().into()),
         account: None,
         takers: vec![project_id(1)],
@@ -355,6 +357,7 @@ fn picker_at(
     };
     let (app, main) = window_holding(held, chrome, window_handle, cx);
     app.update(cx, |app, cx| {
+        app.set_issues_fixture(crate::ui::create_from::testing::two_organizations(), cx);
         app.trackers.backlog.board_project = Some(project_id(2));
         cx.notify();
     });

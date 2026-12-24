@@ -260,7 +260,8 @@ pub(crate) struct PickerFacts {
 }
 
 /// The picker for a Workspace on `current` of `project`, or `None` when the
-/// app has only one Environment.
+/// app has only one Environment and that is `current`: a picked Machine since
+/// removed stays named until another is picked.
 pub(crate) fn picker(
     envs: &Environments,
     project: &AppProject,
@@ -269,7 +270,7 @@ pub(crate) fn picker(
     held: bool,
     switching: Option<&Switching>,
 ) -> Option<PickerFacts> {
-    if envs.others.is_empty() {
+    if envs.others.is_empty() && envs.get(current).is_some() {
         return None;
     }
     let choices = envs

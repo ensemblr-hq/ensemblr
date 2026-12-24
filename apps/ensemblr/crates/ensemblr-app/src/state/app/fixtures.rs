@@ -34,6 +34,8 @@ impl AppState {
         let (mut mine, mut theirs) = (project(1, "r"), project(101, "r"));
         mine.origin.clone_from(&origin);
         theirs.origin = origin;
+        mine.origin_url = Some("git@github.com:o/r.git".to_owned());
+        theirs.origin_url.clone_from(&mine.origin_url);
         let mut app = Self::offline();
         app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
             projects: vec![mine],
@@ -50,6 +52,43 @@ impl AppState {
                 ..Everything::default()
             },
         )
+    }
+
+    /// The state running on `io`, so its requests have a runtime to go
+    /// through.
+    #[cfg(test)]
+    pub(crate) fn with_io(mut self, io: &crate::runtime::Io) -> Self {
+        self.io = Some(io.clone());
+        self
+    }
+
+    /// Whether the app would make `workspace` again from the request that
+    /// made it.
+    #[cfg(test)]
+    pub(crate) fn remembers_source(&self, workspace: ensemblr_core::WorkspaceId) -> bool {
+        self.sources.contains_key(&workspace)
+    }
+
+    /// Environment `env`, connected through `client`, as its pump would
+    /// say once the daemon answers.
+    #[cfg(test)]
+    pub(crate) fn with_environment_client(
+        mut self,
+        env: EnvironmentId,
+        client: ensemblr_client::Client,
+    ) -> Self {
+        if let Some(slot) = self.environments.slot_of(env)
+            && let Some(conn) = self.environments.slot_mut(slot)
+        {
+            conn.client = Some(client);
+        }
+        self
+    }
+
+    /// Puts this Machine's own connection at `connection`.
+    #[cfg(test)]
+    pub(crate) fn set_own_connection(&mut self, connection: Connection) {
+        self.environments.own.connection = connection;
     }
 
     /// A saved Environment `id`, called `name`, connected and holding
@@ -102,16 +141,26 @@ impl AppState {
     }
 
     /// Folds `feed` into `slot`'s connection: what its pump does.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn fold_into(&mut self, slot: Slot, feed: Feed) {
         self.fold_slot(slot, feed);
     }
 
+    /// Adds the saved Environment `id`, named `name`, reached over ssh as a
+    /// Machine of that name, and returns its slot.
     fn push_environment(&mut self, id: EnvironmentId, name: &str) -> Slot {
         self.environments.others.push(EnvironmentConn::saved(
             id,
             name.to_owned(),
-            Reach::default(),
+            Reach::Ssh(
+                ensemblr_client::SshTarget {
+                    host: name.to_lowercase(),
+                    user: None,
+                    port: None,
+                    identity: None,
+                },
+                None,
+            ),
         ));
         Slot::Other(self.environments.others.len() - 1)
     }

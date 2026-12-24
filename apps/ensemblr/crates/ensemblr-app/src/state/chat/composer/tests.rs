@@ -14,6 +14,8 @@ use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::strings::chat::composer as words;
 
+/// Builds in `cx` the composer of Workspace 1 on this Machine, whose Backlog
+/// is loaded and empty.
 fn composer(cx: &mut TestAppContext) -> Entity<ComposerState> {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
@@ -22,7 +24,8 @@ fn composer(cx: &mut TestAppContext) -> Entity<ComposerState> {
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
-    let app = cx.new(|_| app);
+    let own = app.environments.own_key();
+    let app = cx.new(|_| app.with_backlog_in(own, Vec::new()));
     cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx))
 }
 
@@ -105,6 +108,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers: vec![crate::model::workspaces::testing::project_id(1)],
@@ -162,7 +166,6 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         .iter()
         .map(|item| super::popup_label(item).to_string())
         .collect();
-    // Open issues before open pull requests.
     assert_eq!(
         labels,
         [
@@ -478,4 +481,185 @@ fn a_failure_rows_continue_waits_for_the_send_on_its_way(cx: &mut TestAppContext
 
     // Offline, a send that went would say it isn't connected.
     composer.read_with(cx, |state, _| assert_eq!(state.problem(), None));
+}
+
+/// A Workspace on another Machine lists the issues that Machine's Backlog
+/// holds for its clone, which this Machine's names no taker of.
+#[gpui::test]
+fn hash_in_a_workspace_on_another_machine_lists_that_machines_issues(cx: &mut TestAppContext) {
+    use crate::ui::create_from::testing::{github_issue, long_backlog};
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let mine = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let remote = crate::model::workspaces::testing::project_id(101);
+    let app = cx.new(|_| {
+        AppState::two_environments()
+            .with_backlog_in(mine, long_backlog())
+            .with_backlog_in(studio, vec![github_issue(12, remote)])
+    });
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(101), TabKey::Draft(1), None, cx));
+    let text = "see #";
+    let content = InputContent::new(text.to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, text.len(), cx));
+    let popup = composer
+        .read_with(cx, |state, _| state.popup().cloned())
+        .expect("the popup opens on #");
+    assert!(
+        popup.items.iter().any(|item| matches!(
+            item,
+            PopupItem::Reference(reference) if reference.identifier == "#12"
+        )),
+        "Studio's issue is listed: {:?}",
+        popup.items
+    );
+}
+
+/// `#` opened before another Machine's Backlog answered fills in when it
+/// does, and takes what changes after, keeping the highlighted row.
+#[gpui::test]
+fn an_open_hash_popup_takes_a_late_snapshot_and_a_delta(cx: &mut TestAppContext) {
+    use crate::state::trackers::Fed;
+    use crate::ui::create_from::testing::github_issue;
+    use ensemblr_client::integrations::TrackersEvent;
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let remote = crate::model::workspaces::testing::project_id(101);
+    let app = cx.new(|_| AppState::two_environments().with_backlog_in(studio, Vec::new()));
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(101), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, 5, cx));
+    let said = |event: TrackersEvent, cx: &mut TestAppContext| {
+        app.update(cx, |app, cx| {
+            app.trackers.fold_elsewhere(studio, Fed::Event(event));
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let listed = |cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            let popup = state.popup().expect("the popup stays open");
+            let identifiers: Vec<_> = popup
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    PopupItem::Reference(reference) => Some(reference.identifier.clone()),
+                    _ => None,
+                })
+                .collect();
+            let selected = match popup.items.get(popup.selected) {
+                Some(PopupItem::Reference(reference)) => Some(reference.identifier.clone()),
+                _ => None,
+            };
+            (identifiers, selected)
+        })
+    };
+    assert_eq!(listed(cx).0, Vec::<String>::new());
+
+    said(
+        TrackersEvent::Resubscribed {
+            issues: vec![github_issue(12, remote)],
+            freshness: Vec::new(),
+        },
+        cx,
+    );
+    assert_eq!(listed(cx).0, ["#12"]);
+
+    said(
+        TrackersEvent::Changed {
+            upserts: vec![github_issue(13, remote)],
+            removed: Vec::new(),
+            freshness: None,
+        },
+        cx,
+    );
+    let (identifiers, selected) = listed(cx);
+    assert_eq!(
+        identifiers.len(),
+        2,
+        "the delta's issue joins: {identifiers:?}"
+    );
+    assert_eq!(selected.as_deref(), Some("#12"));
+}
+
+/// `#` with no rows says why the destination's Backlog holds none before it
+/// says that nothing matches or no tracker is connected.
+#[gpui::test]
+fn an_empty_hash_popup_says_why_the_destinations_backlog_is_empty(cx: &mut TestAppContext) {
+    use crate::state::trackers::Fed;
+    use crate::strings::create_from as lists;
+
+    let studio = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+    let app = cx.new(|_| AppState::two_environments());
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(101), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    let items = |cx: &mut TestAppContext| {
+        composer.update(cx, |state, cx| {
+            state.edited(&content, 0, cx);
+            state.edited(&content, 5, cx);
+        });
+        composer.read_with(cx, |state, _| {
+            state.popup().expect("the popup opens on #").items.clone()
+        })
+    };
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_loading("Studio"))]
+    );
+
+    app.update(cx, |app, _| {
+        *app = std::mem::take(app).with_backlog_in(studio, Vec::new());
+        app.trackers.fold_elsewhere(studio, Fed::Failed);
+    });
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_failed("Studio"))]
+    );
+
+    let app = cx.new(|_| {
+        let mut app = AppState::two_environments();
+        app.set_own_connection(crate::model::Connection::Unreachable);
+        app
+    });
+    let own = cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx));
+    own.update(cx, |state, cx| state.edited(&content, 5, cx));
+    own.read_with(cx, |state, _| {
+        assert!(matches!(
+            state.popup().expect("the popup opens on #").items.as_slice(),
+            [PopupItem::HeldBack(note)] if note.ends_with("when it reconnects.")
+        ));
+    });
+}
+
+#[gpui::test]
+fn an_open_hash_popup_says_its_machine_went_offline(cx: &mut TestAppContext) {
+    use crate::strings::create_from as lists;
+
+    let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
+    let app = cx.new(|_| AppState::two_environments().with_backlog_in(own, Vec::new()));
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+    let content = InputContent::new("see #".to_owned());
+    composer.update(cx, |state, cx| state.edited(&content, 5, cx));
+    let items = |cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            state.popup().expect("the popup stays open").items.clone()
+        })
+    };
+    assert!(matches!(items(cx).as_slice(), [PopupItem::Note(_)]));
+
+    app.update(cx, |app, cx| {
+        app.set_own_connection(crate::model::Connection::Unreachable);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let machine = app.read_with(cx, |app, _| {
+        app.project_environment_name(crate::model::workspaces::testing::project_id(1))
+    });
+    assert_eq!(
+        items(cx),
+        [PopupItem::HeldBack(lists::issues_offline(&machine))]
+    );
 }

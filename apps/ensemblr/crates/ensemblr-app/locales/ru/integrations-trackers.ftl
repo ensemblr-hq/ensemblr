@@ -108,20 +108,19 @@ integrations-trackers-creating = Создаётся рабочее простр�
 integrations-trackers-choose-repository = Для какого репозитория?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Новое рабочее пространство из задачи
-# Its search field's placeholder.
-integrations-trackers-picker-search = Поиск задач
 # Its repository picker's label.
-integrations-trackers-picker-repository = Репозиторий
 # Its button.
 integrations-trackers-picker-create = Создать рабочее пространство
 # Its cancel button.
 integrations-trackers-picker-cancel = Отмена
 # Its list with nothing in it.
-integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
+integrations-trackers-picker-empty = В этом репозитории нет задач, ожидающих начала работы.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы. Начатые задачи можно открыть в разделе «Задачи».
+integrations-trackers-picker-no-match = В этом репозитории нет подходящих задач, ожидающих начала работы.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Сначала откройте проект.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-signed-in = На «{ $machine }» не выполнен вход в учётную запись этой задачи, поэтому Workspace там не создан. Войдите там и повторите попытку.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } задача

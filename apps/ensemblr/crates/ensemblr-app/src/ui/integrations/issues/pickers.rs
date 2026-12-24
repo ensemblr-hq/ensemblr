@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -22,13 +22,13 @@ use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
 
 /// A choice: what it sets, and its words.
-pub(super) type Choice<T> = (T, String);
+pub(crate) type Choice<T> = (T, String);
 
 /// The widest a marked picker's name draws before it is cut with an ellipsis.
 const MARKED_NAME: f32 = 180.;
 
 /// A tracker's mark: its icon's path and its name.
-pub(super) type TrackerMark = Option<(&'static str, ensemblr_lang::Msg)>;
+pub(crate) type TrackerMark = Option<(&'static str, ensemblr_lang::Msg)>;
 
 /// A button reading `label` that opens a menu of `choices`, `current`
 /// ticked; picking another runs `pick` with it.
@@ -39,8 +39,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
     current: Option<T>,
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
-    let disabled = choices.is_empty();
-    let button = Button::new(id).label(label.into()).disabled(disabled);
+    let button = Button::new(id).label(label.into());
     menu_of(button, choices, None, |_| None, current, pick)
 }
 
@@ -49,7 +48,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
 ///
 /// The button's tooltip names the tracker, since a menu row has no tooltip of
 /// its own.
-pub(super) fn marked_picker<T: Clone + PartialEq + 'static>(
+pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     id: &'static str,
     label: &str,
     shown: TrackerMark,
@@ -117,7 +116,8 @@ fn menu_of<T: Clone + PartialEq + 'static>(
     button
         .ghost()
         .dense()
-        .dropdown_caret(true)
+        .disabled(choices.is_empty())
+        .menu_caret(choices.is_empty())
         .dropdown_menu(move |menu, window, cx| {
             choices
                 .iter()

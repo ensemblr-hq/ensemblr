@@ -20,7 +20,8 @@ use crate::{gh, settings};
 pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let (root, _, _) = create::project_place(shared, project)?;
     let layers = settings::layer_data(shared, project, settings::read(&root).settings)?;
-    let remote = layers::remote(&layers.layers());
+    let configured = layers::remote(&layers.layers());
+    let remote = base::remote(&shared.config, &root, configured).await?;
     let default = base::default_branch(&shared.config, &root, &remote).await?;
     // What `SourceRequest::DefaultBranch` cuts from, as `create` decides it.
     let cuts_from = layers::branch_from(&layers.layers()).or(default);
@@ -197,6 +198,9 @@ pub(super) async fn gitlab_rows(
     for page in 1..=pages {
         let path = format!("projects/{encoded}/{resource}?{query}&page={page}");
         let answer = crate::glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
+        if let Some(failure) = crate::integrations::trackers::glab_repair(&answer, &repo.host) {
+            return Err(failure);
+        }
         if !answer.ok() {
             return Err(Failure::GlabFailed {
                 command: ensemblr_protocol::GlabCommand::Api,
@@ -236,6 +240,8 @@ pub(super) struct GitlabRow {
     #[serde(default)]
     pub updated_at: String,
     pub author: Option<GitlabAuthor>,
+    /// Who an issue is assigned to; only whether anyone is matters.
+    pub assignees: Option<Vec<serde::de::IgnoredAny>>,
 }
 
 /// The author of a REST merge request.

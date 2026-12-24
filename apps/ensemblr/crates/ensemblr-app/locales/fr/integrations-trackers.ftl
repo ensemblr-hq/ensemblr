@@ -105,20 +105,19 @@ integrations-trackers-creating = Création de l'espace de travail…
 integrations-trackers-choose-repository = Pour quel dépôt ?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Nouvel espace de travail depuis un ticket
-# Its search field's placeholder.
-integrations-trackers-picker-search = Rechercher des tickets
 # Its repository picker's label.
-integrations-trackers-picker-repository = Dépôt
 # Its button.
 integrations-trackers-picker-create = Créer l'espace de travail
 # Its cancel button.
 integrations-trackers-picker-cancel = Annuler
 # Its list with nothing in it.
-integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
+integrations-trackers-picker-empty = Aucun ticket de ce dépôt n’attend d’être commencé.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé. Ouvrez les tickets déjà commencés dans la vue Tickets.
+integrations-trackers-picker-no-match = Aucun ticket correspondant de ce dépôt n’attend d’être commencé.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Ouvrez d'abord un projet.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-signed-in = { $machine } n’est pas connecté au compte de ce ticket, aucun Workspace n’y a donc été créé. Connectez-vous là-bas et réessayez.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } ticket

@@ -4,9 +4,13 @@
 use super::*;
 
 impl AppState {
+    /// Rebuilds the merged Store after the list of Environments or their
+    /// connections changed, forgets what is gone, and drops the Backlogs of
+    /// Environments that no longer follow their daemons.
     pub(in crate::state) fn environments_changed(&mut self) {
         self.sync_merged(None);
         self.forget_the_gone();
+        crate::state::trackers::settle(self, None);
         self.changed = Some(Changed::Structure);
     }
 
@@ -76,6 +80,12 @@ impl AppState {
             self.refresh_web_host(slot, cx);
             self.finish_pending_moves(cx);
         }
+        let reconnected = self
+            .environments
+            .slot(slot)
+            .and_then(|conn| conn.id)
+            .filter(|_| connected);
+        crate::state::trackers::settle(self, reconnected);
         cx.notify();
     }
 

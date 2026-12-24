@@ -103,20 +103,19 @@ integrations-trackers-creating = 正在建立工作區…
 integrations-trackers-choose-repository = 這個議題屬於哪個儲存庫？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 從議題建立工作區
-# Its search field's placeholder.
-integrations-trackers-picker-search = 搜尋議題
 # Its repository picker's label.
-integrations-trackers-picker-repository = 儲存庫
 # Its button.
 integrations-trackers-picker-create = 建立工作區
 # Its cancel button.
 integrations-trackers-picker-cancel = 取消
 # Its list with nothing in it.
-integrations-trackers-picker-empty = 此儲存庫沒有待開始的事項。請在議題檢視中開啟已開始的事項。
+integrations-trackers-picker-empty = 此儲存庫沒有待開始的事項。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = 此儲存庫沒有符合條件的待開始事項。請在議題檢視中開啟已開始的事項。
+integrations-trackers-picker-no-match = 此儲存庫沒有符合條件的待開始事項。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 請先開啟專案。
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-signed-in = 「{ $machine }」未登入此議題所屬的帳號，因此未在那裡建立 Workspace。請在那裡登入後再試一次。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count } 個議題
 

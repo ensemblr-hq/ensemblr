@@ -21,6 +21,7 @@ picker-state-duplicate = Doppelt
 picker-mark-tip = Läuft auf { $name }
 # The composer's Environment button's tip.
 picker-environment-tip = Wo dieser Workspace läuft
+picker-environment-tip-named = Wo dieser Workspace läuft: { $machine }
 # The tip while attachments hold the button.
 picker-environment-held = Anhänge entfernen, um die Umgebung zu wechseln
 # What the menu says about the choice's effect, under its first entry.
@@ -43,5 +44,8 @@ picker-touched = Dieser Workspace hat sich beim Verschieben geändert und bleibt
 picker-no-remote = Dieses Projekt hat kein Remote und lässt sich nicht in eine andere Umgebung klonen.
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = Das abgebrochene Verschieben wird noch beendet. Versuchen Sie es danach erneut.
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = Das Projekt konnte nicht geklont werden.
+picker-clone-unreachable = Klonen auf { $machine } fehlgeschlagen. Prüfen Sie, ob das Repository von dort aus erreichbar ist.
 # The line before a failure's own words.
 picker-failed = Der Workspace konnte nicht nach { $machine } verschoben werden.

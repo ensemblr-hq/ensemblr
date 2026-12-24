@@ -19,6 +19,7 @@ fn github(number: u64, title: &str, takers: Vec<ProjectId>) -> TrackerIssue {
         state: IssueState::Open,
         state_name: String::new(),
         assignee: None,
+        viewer: None,
         owner: None,
         account: None,
         takers,

@@ -102,6 +102,7 @@ failures-base-branch-missing = El proyecto no tiene una rama base desde la que e
 failures-pull-request-not-found = La pull request o solicitud de fusión n.º { $number } no existe.
 failures-pull-request-from-fork = La pull request o solicitud de fusión n.º { $number } proviene de un fork y un espacio de trabajo no puede adoptarla.
 failures-issue-not-found = La incidencia n.º { $number } no existe.
+failures-issue-not-open = La incidencia n.º { $number } ya no está abierta y sin asignar en este repositorio.
 failures-not-nameable = Como le pusiste nombre a ese espacio de trabajo, los agentes no lo cambian.
 
 # Toast: why a name was refused.

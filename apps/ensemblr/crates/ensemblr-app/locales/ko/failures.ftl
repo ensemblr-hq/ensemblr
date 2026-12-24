@@ -91,6 +91,7 @@ failures-base-branch-missing = 이 프로젝트에는 시작할 기준 브랜치
 failures-pull-request-not-found = #{ $number } 풀 리퀘스트 또는 병합 요청을 찾을 수 없어요.
 failures-pull-request-from-fork = #{ $number } 풀 리퀘스트 또는 병합 요청은 포크에서 만들어져 워크스페이스에서 가져올 수 없어요.
 failures-issue-not-found = #{ $number } 이슈를 찾을 수 없어요.
+failures-issue-not-open = 이 저장소에서 #{ $number } 이슈는 더 이상 담당자 없이 열려 있지 않아요.
 failures-not-nameable = 사용자가 지정한 워크스페이스 이름은 에이전트가 변경하지 않아요.
 
 # Toast: why a name was refused.

@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    EnvNameProblem, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId, SecretScope,
-    TeamRef, TrackerKey, takers, team_claims, valid_env_name,
+    EnvNameProblem, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    Person, SecretScope, TeamRef, TrackerIssue, TrackerKey, takers, team_claims, valid_env_name,
 };
 use crate::{ProjectId, Tracker};
 
@@ -17,6 +17,58 @@ fn eng() -> TeamRef {
         id: LinearTeamId::new("team-uuid"),
         key: "ENG".to_owned(),
     }
+}
+
+/// Returns a GitHub row assigned to the user `assignee`, listed by an account
+/// signed in as `viewer`.
+fn listed(assignee: Option<&str>, viewer: Option<&str>) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Github {
+            repo: "o/n".to_owned(),
+            number: 4,
+        },
+        identifier: "#4".to_owned(),
+        title: "Fix it".to_owned(),
+        url: "https://github.com/o/n/issues/4".to_owned(),
+        container: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Open,
+        state_name: String::new(),
+        assignee: assignee.map(|id| Person {
+            id: id.to_owned(),
+            name: id.to_owned(),
+        }),
+        viewer: viewer.map(str::to_owned),
+        owner: None,
+        account: None,
+        takers: Vec::new(),
+        updated_at: "2026-01-01T00:00:00Z".to_owned(),
+    }
+}
+
+#[test]
+fn an_issue_is_mine_by_the_account_that_listed_it() {
+    assert!(listed(Some("u1"), Some("u1")).is_mine());
+    assert!(!listed(Some("u2"), Some("u1")).is_mine());
+    assert!(!listed(None, Some("u1")).is_mine());
+    assert!(!listed(Some("u1"), None).is_mine());
+    assert!(!listed(None, None).is_mine());
+}
+
+#[test]
+fn a_rows_viewer_travels_and_a_row_without_one_still_decodes() {
+    let row = listed(Some("u1"), Some("u1"));
+    let mut wire = serde_json::to_value(&row).unwrap();
+    assert_eq!(
+        serde_json::from_value::<TrackerIssue>(wire.clone()).unwrap(),
+        row
+    );
+    wire.as_object_mut().unwrap().remove("viewer");
+    assert_eq!(
+        serde_json::from_value::<TrackerIssue>(wire).unwrap().viewer,
+        None
+    );
 }
 
 #[test]

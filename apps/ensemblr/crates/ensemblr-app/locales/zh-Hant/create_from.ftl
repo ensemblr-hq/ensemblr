@@ -32,17 +32,23 @@ create_from-nothing-branches = 沒有符合搜尋條件的分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
 create_from-nothing-branches-2 = 沒有分支。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues = 此儲存庫中沒有符合條件的待開始議題。已開始的議題可在議題檢視中開啟。
+create_from-nothing-issues = 此儲存庫中沒有符合條件的待開始議題。
 # The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
-create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。已開始的議題可在議題檢視中開啟。
-# The Issues list with nothing in it while an organization or Linear project filter is set and the search is empty.
-create_from-nothing-issues-filtered = 沒有符合篩選條件的議題。
+create_from-nothing-issues-2 = 此儲存庫中沒有待開始的議題。
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = 此專案沒有 GitHub 或 GitLab 遠端儲存庫，因此這裡沒有拉取請求或合併請求。
-# The default choice in the Issues tab's Linear project filter.
-create_from-all-linear-projects = 所有 Linear 專案
+# The default choice in the Issues tab's Linear and Kaneo project filter.
+create_from-all-projects = 所有 Linear 和 Kaneo 專案
+create_from-issues-loading = 正在從「{ $machine }」載入議題…
+# The Issues list with nothing in it because the repository's Machine can't be reached. $machine is its name.
+create_from-issues-offline = 無法連線到「{ $machine }」，因此無法載入其議題。重新連線後會自動載入。
+# The Issues list with nothing in it because $machine's issues couldn't be read.
+create_from-issues-failed = 無法從「{ $machine }」載入議題。
+# The button from an empty Issues list to the Issues view.
+create_from-open-issues = 開啟議題
+# The destination Machine picker's tooltip; the picker shows the Machine's name.
 # The destination Project button's tooltip.
-create_from-workspace-destination = 工作區建立位置
+create_from-repository-tip = 儲存庫
 # The button that cuts a new branch.
 create_from-create = 建立
 # The button that takes a branch over, its pull request with it.

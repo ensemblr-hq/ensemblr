@@ -110,6 +110,7 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::PullRequestNotFound { .. }
         | Failure::PullRequestFromFork { .. }
         | Failure::IssueNotFound { .. }
+        | Failure::IssueNotOpen { .. }
         | Failure::NotNameable => git(failure),
         Failure::UnknownSession { .. }
         | Failure::SessionClosed { .. }
@@ -413,6 +414,10 @@ fn reference(failure: &Failure) -> Option<String> {
         )),
         Failure::IssueNotFound { number } => Some(tr_with(
             "failures-issue-not-found",
+            &[("number", number.to_string().into())],
+        )),
+        Failure::IssueNotOpen { number } => Some(tr_with(
+            "failures-issue-not-open",
             &[("number", number.to_string().into())],
         )),
         Failure::NotNameable => Some(tr("failures-not-nameable").to_owned()),

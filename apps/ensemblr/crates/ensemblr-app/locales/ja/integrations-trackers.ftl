@@ -75,20 +75,19 @@ integrations-trackers-creating = ワークスペースを作成中…
 integrations-trackers-choose-repository = どのリポジトリ用ですか？
 # The Issues dialog's title.
 integrations-trackers-picker-title = 課題から新規ワークスペース
-# Its search field's placeholder.
-integrations-trackers-picker-search = 課題を検索
 # Its repository picker's label.
-integrations-trackers-picker-repository = リポジトリ
 # Its button.
 integrations-trackers-picker-create = ワークスペースを作成
 # Its cancel button.
 integrations-trackers-picker-cancel = キャンセル
 # Its list with nothing in it.
-integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
+integrations-trackers-picker-empty = このリポジトリに未着手の課題はありません。
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。着手済みの課題は 課題ビューで開けます。
+integrations-trackers-picker-no-match = このリポジトリに条件に一致する未着手の課題はありません。
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-signed-in = 「{ $machine }」はこの課題のアカウントにサインインしていないため、Workspaceは作成されませんでした。そちらでサインインしてから、もう一度お試しください。
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
        *[other] { $count }件の課題

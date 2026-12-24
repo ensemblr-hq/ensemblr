@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::layers::{self, Layers};
 use ensemblr_protocol::SourceProblem;
 use serde::{Deserialize, Serialize};
@@ -152,6 +153,26 @@ pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathB
 
 /// Asks `gh` through `shared` for `project`'s issues at `root`, returning fetched rows or a failure.
 async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
+    let target = remote_forge(shared, project, root).await;
+    if let Some(target) = &target {
+        lock(&shared.integrations.trackers.forges).insert(project, target.forge);
+    }
+    if let Some(target) = target
+        && target.forge == Forge::Gitlab
+    {
+        return super::gitlab::fetch(shared, project, target).await;
+    }
+    let Some(repo) = repository(shared, project, root).await else {
+        return Fetched::NoSource;
+    };
+    list(shared, root, repo).await
+}
+
+/// The forge repository the configured remote of the checkout at `root` is
+/// on, `origin` unless a layer names another. It is what `project`'s Backlog
+/// reads first: GitLab's issues come from it, and everything else is asked of
+/// GitHub. `None` for a remote no forge holds.
+async fn remote_forge(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
     let data = settings::layer_data(shared, project, settings::read(root).settings).ok();
     let remote = data.as_ref().map_or_else(
         || "origin".to_owned(),
@@ -161,27 +182,18 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
         .args(["remote", "get-url", "--", &remote])
         .output()
         .await
-        .ok();
-    let target = output
-        .filter(|output| output.status.success())
-        .and_then(|output| {
-            crate::forge::classify_url(
-                shared,
-                String::from_utf8_lossy(&output.stdout).trim(),
-                crate::forge::setting_of(shared, project),
-            )
-        });
-    if let Some(target) = &target {
-        lock(&shared.integrations.trackers.forges).insert(project, target.forge);
-    }
-    if let Some(target) = target
-        && target.forge == ensemblr_core::forge::Forge::Gitlab
-    {
-        return super::gitlab::fetch(shared, project, target).await;
-    }
-    let Some(repo) = repository(shared, project, root).await else {
-        return Fetched::NoSource;
-    };
+        .ok()
+        .filter(|output| output.status.success())?;
+    crate::forge::classify_url(
+        shared,
+        String::from_utf8_lossy(&output.stdout).trim(),
+        crate::forge::setting_of(shared, project),
+    )
+}
+
+/// Asks `gh` through `shared`, at `root`, for `repo`'s open, unassigned
+/// issues.
+async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
     let args = [
         "issue", "list", "--repo", &repo, "--state", "open", "--search", SEARCH, "--limit", LIMIT,
         "--json", FIELDS,

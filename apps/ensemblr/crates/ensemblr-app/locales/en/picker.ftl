@@ -20,6 +20,7 @@ picker-state-duplicate = Duplicate
 picker-mark-tip = Runs on { $name }
 # The composer's Environment button's tip.
 picker-environment-tip = Where this Workspace runs
+picker-environment-tip-named = Where this Workspace runs: { $machine }
 # The tip while attachments hold the button.
 picker-environment-held = Remove attachments to switch Environment
 # What the menu says about the choice's effect, under its first entry.
@@ -42,5 +43,8 @@ picker-touched = This Workspace changed while it was being moved, so it stays wh
 picker-no-remote = This Project has no remote, so it can't be cloned to another Environment.
 # Why a switch can't start yet: a cancelled one's work is still ending.
 picker-cancel-finishing = The cancelled move is still finishing. Try again once it has.
+# The line before why a New Workspace dialog's clone failed.
+picker-clone-failed = Couldn't clone the Project.
+picker-clone-unreachable = Couldn't clone to { $machine }. Check that it can reach the repository.
 # The line before a failure's own words.
 picker-failed = Couldn't move the Workspace to { $machine }.

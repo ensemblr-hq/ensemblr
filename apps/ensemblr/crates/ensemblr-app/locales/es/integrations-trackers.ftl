@@ -103,20 +103,19 @@ integrations-trackers-creating = Creando espacio de trabajo…
 integrations-trackers-choose-repository = ¿A qué repositorio corresponde la incidencia?
 # The Issues dialog's title.
 integrations-trackers-picker-title = Nuevo espacio de trabajo desde una incidencia
-# Its search field's placeholder.
-integrations-trackers-picker-search = Buscar incidencias
 # Its repository picker's label.
-integrations-trackers-picker-repository = Repositorio
 # Its button.
 integrations-trackers-picker-create = Crear espacio de trabajo
 # Its cancel button.
 integrations-trackers-picker-cancel = Cancelar
 # Its list with nothing in it.
-integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
+integrations-trackers-picker-empty = No hay incidencias pendientes de iniciar en este repositorio.
 # Its list when the search matches nothing.
-integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio. Abre las ya iniciadas en la vista de Incidencias.
+integrations-trackers-picker-no-match = No hay incidencias pendientes de iniciar que coincidan en este repositorio.
 # Its list with no Project yet.
 integrations-trackers-picker-no-project = Primero abre un proyecto.
+# Why no Workspace was made on another Machine. $machine is its name.
+integrations-trackers-issue-not-signed-in = { $machine } no tiene la sesión iniciada en la cuenta de esta incidencia, así que no se creó ningún Workspace allí. Inicia sesión allí y vuelve a intentarlo.
 # How many issues the picker lists.
 integrations-trackers-picker-count = { $count ->
         [one] { $count } incidencia

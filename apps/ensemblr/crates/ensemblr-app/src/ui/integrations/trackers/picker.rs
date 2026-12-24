@@ -1,19 +1,19 @@
 //! New Workspace's Issues tab: repository first, then an independently
 //! filtered list of Tracker issues that repository takes.
 
-use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::state::Fill;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px,
 };
@@ -22,13 +22,22 @@ use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
 };
 
+use crate::model::create_from::Tab;
+use crate::model::environment::At;
 use crate::model::project;
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
+use crate::strings::create_from as lists;
 use crate::strings::integrations::trackers as words;
+use crate::ui::avatar::project_avatar;
+use crate::ui::create_from::{
+    AVATAR, Columns, Note, Own, clone_then_make, close_on_made, columns, creating, empty_view,
+    enter_mark, held_back, issue_glyph, issue_tag, make, nothing_waiting, widest,
+};
 
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 const LIST_MAX_HEIGHT: f32 = ROW * 8.;
@@ -40,7 +49,28 @@ pub(crate) struct IssuePicker {
     text: String,
     project: Option<ProjectId>,
     assignee: AssigneeFilter,
+    /// The issue picked, which only the user moves: Enter acts on it, so
+    /// does nothing while no row holds it. `None` takes the first one listed.
     selected: Option<TrackerKey>,
+    /// The Machine the user picked for the Workspace; `None` while the
+    /// picker's own clone decides.
+    machine: Option<EnvironmentId>,
+    /// The Environment of the clone the picker opened on, preferred when
+    /// another repository is chosen; `None` when it opened on none.
+    opened_on: Option<EnvironmentId>,
+    /// The rows as they were when Create was pressed, while the Workspace is
+    /// on its way: nothing else is made or filtered until it shows, and then
+    /// the picker closes.
+    making: Option<Vec<TrackerIssue>>,
+    /// The Machine the repository is being cloned to before the Workspace
+    /// is made.
+    cloning: Option<EnvironmentId>,
+    /// The issue whose Workspace couldn't be made, and why.
+    failed: Option<(TrackerKey, String)>,
+    /// The window the picker is in, for a failure no row is left to hold.
+    window: AnyWindowHandle,
+    /// The dialog the picker is in.
+    own: Own,
     _changed: Subscription,
     _app_changed: Subscription,
 }
@@ -54,17 +84,26 @@ impl IssuePicker {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder_following(window, cx, || words::PICKER_SEARCH)
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || lists::search(Tab::Issues))
         });
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
-                this.keep_selection(cx);
+                this.narrowed(cx);
                 cx.notify();
             }
         });
         let project = super::default_repository(app.read(cx), selected.as_ref());
+        if let Some(project) = project {
+            crate::state::trackers::retry_backlog_of(&app, project, cx);
+        }
+        let opened_on = project.map(|project| app.read(cx).project_key(project).env);
         let app_changed = cx.observe(&app, |this, _, cx| {
+            this.follow_listing(cx);
+            if let Some(project) = this.project {
+                crate::state::trackers::follow_backlog_of(&this.app.clone(), project, cx);
+            }
             this.keep_selection(cx);
             cx.notify();
         });
@@ -75,6 +114,13 @@ impl IssuePicker {
             project,
             assignee: AssigneeFilter::Anyone,
             selected,
+            machine: None,
+            opened_on,
+            making: None,
+            cloning: None,
+            failed: None,
+            window: window.window_handle(),
+            own: Own::default(),
             _changed: changed,
             _app_changed: app_changed,
         };
@@ -82,13 +128,28 @@ impl IssuePicker {
         picker
     }
 
-    /// Selects the first visible row in `cx` when the selection is empty or
-    /// not among the visible rows, so Enter in the search always has a target.
-    fn keep_selection(&mut self, cx: &App) {
-        let rows = self.rows(cx);
-        if trackers::visible_selection(&rows, self.selected.as_ref()).is_none() {
-            self.selected = rows.first().map(|issue| issue.key.clone());
-        }
+    /// Shows the selected issue's Workspace on `machine` failed with `why`,
+    /// for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(super) fn show_failed(
+        &mut self,
+        machine: EnvironmentId,
+        why: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.choose_machine(machine, cx);
+        self.failed = self.selected.clone().map(|key| (key, why));
+        cx.notify();
+    }
+
+    /// Shows a Workspace of the selected issue waiting for the clone to
+    /// `machine`, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(super) fn show_cloning(&mut self, machine: EnvironmentId, cx: &mut Context<'_, Self>) {
+        self.choose_machine(machine, cx);
+        self.making = Some(self.rows(cx));
+        self.cloning = Some(machine);
+        cx.notify();
     }
 
     /// Creates from the selected visible row when the search field handles Enter.
@@ -97,58 +158,117 @@ impl IssuePicker {
         self.create(window, cx);
     }
 
-    /// Returns the issues visible under the current repository, search, and assignee filters.
+    /// Returns the issues visible under the current repository, search, and
+    /// assignee filters, or those held while a Workspace is being made.
     fn rows(&self, cx: &App) -> Vec<TrackerIssue> {
+        if let Some(held) = &self.making {
+            return held.clone();
+        }
         let Some(project) = self.project else {
             return Vec::new();
         };
-        let backlog = &self.app.read(cx).trackers.backlog;
-        trackers::picker(
-            backlog.issues(),
-            project,
-            &self.text,
-            &self.assignee,
-            &self.app.read(cx).issues().me(),
-        )
-        .into_iter()
-        .filter_map(|index| backlog.issues().get(index).cloned())
-        .collect()
+        let issues = self.app.read(cx).backlog_issues_for(project);
+        trackers::picker(issues, project, &self.text, &self.assignee)
+            .into_iter()
+            .filter_map(|index| issues.get(index).cloned())
+            .collect()
     }
 
-    /// Creates from the selected visible row and closes the picker in `window`.
-    fn create(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Who the Assignee menu offers: the people of the shown repository's
+    /// Backlog in `cx`, or, while a Workspace is made, of the rows held, so
+    /// the filter keeps the name it had.
+    fn people(&self, cx: &App) -> Vec<ensemblr_core::integrations::Person> {
+        let listed = match &self.making {
+            Some(held) => held.as_slice(),
+            None => self.project.map_or(&[][..], |project| {
+                self.app.read(cx).backlog_issues_for(project)
+            }),
+        };
+        trackers::assignees(listed)
+    }
+
+    /// Makes a Workspace from the selected visible row on the destination
+    /// Machine, cloning the repository there first when it has none. The
+    /// picker in `window` stays open until it is made, and says in place why
+    /// it wasn't. Does nothing while one is on its way.
+    fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let rows = self.rows(cx);
-        let (Some(project), Some(issue)) = (
+        let (false, Some(project), Some(issue)) = (
+            self.making.is_some(),
             self.project,
             trackers::visible_selection(&rows, self.selected.as_ref()),
         ) else {
             return;
         };
-        crate::state::trackers::create(&self.app, issue, project, Some(window.window_handle()), cx);
-        window.close_dialog(cx);
+        let (issue, key) = (issue.clone(), issue.key.clone());
+        let destination = self.destination(project, self.app.read(cx));
+        let handle = window.window_handle();
+        let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let source = Err(Box::new(issue));
+        let own = self.own.clone();
+        let made = if let Some(there) = self.app.read(cx).clone_on(project, destination) {
+            let at = At::new(destination, there);
+            make(&self.app, (source, None), (at, id), handle, cx)
+        } else {
+            self.cloning = Some(destination);
+            clone_then_make(
+                &self.app,
+                source,
+                (project, destination, id),
+                (handle, own.clone()),
+                |this: &mut Self| this.cloning = None,
+                cx,
+            )
+        };
+        self.making = Some(rows);
+        self.failed = None;
+        cx.notify();
+        close_on_made(
+            made,
+            (handle, own),
+            move |this: &mut Self, why, cx| {
+                this.making = None;
+                this.cloning = None;
+                this.failed = Some((key, why));
+                this.follow_listing(cx);
+                this.keep_selection(cx);
+            },
+            cx,
+        );
     }
 
-    /// Renders the filtered `rows`, or the `empty` message when there are none.
+    /// The Environment that makes a Workspace of `project`: the one picked,
+    /// else the one that holds the clone, as `app` says.
+    fn destination(&self, project: ProjectId, app: &AppState) -> EnvironmentId {
+        self.machine.unwrap_or_else(|| app.project_key(project).env)
+    }
+
+    /// Renders the filtered `rows`, or what `note` says when there are none.
     /// `cx` routes the dialog's Confirm action to the focused issue row.
     fn issue_list(
         &self,
         rows: Vec<TrackerIssue>,
-        empty: &'static str,
+        note: Note,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         if rows.is_empty() {
-            return v_flex()
-                .min_h(px(ROW * 2.))
-                .justify_center()
-                .px_2()
-                .text_center()
-                .text_body()
-                .text_color(cx.theme().muted_foreground)
-                .child(empty)
-                .into_any_element();
+            return empty_view(note, ROW * 2., &self.app, self.project, cx);
         }
         let selected = self.selected.clone();
-        let multiple = crate::ui::create_from::organizations(self.app.read(cx)).count() >= 2;
+        let busy = self.making.is_some();
+        let multiple = self.project.is_some_and(|project| {
+            crate::model::create_from::organizations(crate::ui::create_from::taken(
+                self.app.read(cx),
+                project,
+            ))
+            .len()
+                >= 2
+        });
+        let identifiers: Vec<SharedString> = rows
+            .iter()
+            .map(|issue| issue.identifier.clone().into())
+            .collect();
+        let widest = widest(&identifiers);
         let this = cx.entity().downgrade();
         v_flex()
             .max_h(px(LIST_MAX_HEIGHT))
@@ -159,10 +279,14 @@ impl IssuePicker {
                 let this = this.clone();
                 let confirm = this.clone();
                 let confirmed_key = key.clone();
-                issue_row(&issue, (selected.as_ref() == Some(&key), multiple), cx)
+                let shown = (selected.as_ref() == Some(&key), multiple, busy);
+                issue_row(&issue, widest.clone(), shown, cx)
                     .on_click(move |event, window, cx| {
                         let key = key.clone();
                         let _gone = this.update(cx, |this, cx| {
+                            if this.making.is_some() {
+                                return;
+                            }
                             this.selected = Some(key);
                             cx.notify();
                             if super::confirms(event) {
@@ -172,6 +296,9 @@ impl IssuePicker {
                     })
                     .on_action(move |_: &Confirm, window, cx| {
                         let _gone = confirm.update(cx, |picker, cx| {
+                            if picker.making.is_some() {
+                                return;
+                            }
                             picker.selected = Some(confirmed_key.clone());
                             picker.create(window, cx);
                         });
@@ -180,6 +307,21 @@ impl IssuePicker {
                     .taking_focus()
             }))
             .into_any_element()
+    }
+
+    /// What the list says in `cx` while it has no rows, and the way out.
+    fn note(&self, cx: &App) -> Note {
+        let Some(project) = self.project else {
+            return Note::plain(words::PICKER_NO_PROJECT.to_string());
+        };
+        let app = self.app.read(cx);
+        held_back(app, project).unwrap_or_else(|| {
+            if self.text.is_empty() && self.assignee == AssigneeFilter::Anyone {
+                nothing_waiting(app, words::PICKER_EMPTY.to_string())
+            } else {
+                Note::plain(words::PICKER_NO_MATCH.to_string())
+            }
+        })
     }
 
     /// The row of `rows` for the repository the picker shows, found in `app`.
@@ -200,20 +342,113 @@ impl IssuePicker {
         rows.iter().find(|(id, _)| held.holds(*id))
     }
 
-    /// Builds the repository menu for `projects` with `label` on its button.
-    /// The checked item is `current` and `cx` routes selection to the picker.
+    /// Returns the repository button's words: the `chosen` row's name, else,
+    /// while the picker's Machine is away, the name its Store in `app` still
+    /// holds.
+    fn project_label(
+        &self,
+        chosen: Option<&(ProjectId, SharedString)>,
+        app: &AppState,
+    ) -> SharedString {
+        chosen.map_or_else(
+            || {
+                self.project
+                    .and_then(|project| app.retained_project(project))
+                    .map_or_else(
+                        || words::PICKER_NO_PROJECT.into(),
+                        |project| project.name.as_str().to_owned().into(),
+                    )
+            },
+            |(_, name)| name.clone(),
+        )
+    }
+
+    /// Shows the repository of `project` in `cx`; the one already shown
+    /// keeps its clone. The Machine picked stays while it can take it.
+    fn choose_repository(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let shown = self.project.is_some_and(|shown| {
+            project::merge(app.project_stores())
+                .iter()
+                .any(|held| held.holds(shown) && held.holds(project))
+        });
+        if shown || self.making.is_some() {
+            return;
+        }
+        let default = self
+            .opened_on
+            .unwrap_or_else(|| app.project_key(project).env);
+        let (listing, machine) = app.listing_for(project, self.machine, default);
+        self.machine = machine;
+        self.failed = None;
+        self.retarget(listing, cx);
+        self.narrowed(cx);
+    }
+
+    /// Makes the Workspace on `env`, from `cx`. With a clone there the list
+    /// follows it; without one it stays as it is, unless the Machine that
+    /// listed it has dropped out, and Create clones first. Does nothing while
+    /// a Workspace is being made.
+    fn choose_machine(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if self.making.is_some() {
+            return;
+        }
+        self.machine = Some(env);
+        self.failed = None;
+        let listed = self.project;
+        let app = self.app.read(cx);
+        let listing = listed.and_then(|project| {
+            app.clone_on(project, env)
+                .or_else(|| app.connected_copy(project))
+        });
+        match listing {
+            Some(clone) if Some(clone) != listed => self.retarget(clone, cx),
+            _ => cx.notify(),
+        }
+    }
+
+    /// Shows the clone `project` in `cx`, following its Backlog, and again
+    /// if that had failed.
+    fn retarget(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        self.project = Some(project);
+        crate::state::trackers::retry_backlog_of(&self.app.clone(), project, cx);
+        self.keep_selection(cx);
+        cx.notify();
+    }
+
+    /// Builds the picker of the Machine that makes the Workspace in `cx`,
+    /// `None` while the app has only one. It is off while one is made.
+    fn machine_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let picker = cx.entity().downgrade();
+        let (app, project) = (self.app.read(cx), self.project?);
+        Some(crate::ui::environments::picker::for_new(
+            "issue-machine",
+            app.machines(project, self.destination(project, app))?,
+            (self.making.is_some(), |button| button.outline()),
+            move |env, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.choose_machine(env, cx));
+            },
+        ))
+    }
+
+    /// Builds the repository menu for `projects` with `label` and `avatar` on
+    /// its button.
+    /// The checked item is `current`, it is off while `making`, and `cx`
+    /// routes selection to the picker.
     fn project_button(
         projects: Vec<(ProjectId, SharedString)>,
-        label: SharedString,
-        current: Option<ProjectId>,
+        (label, avatar): (SharedString, Option<AnyElement>),
+        (current, making): (Option<ProjectId>, bool),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
         Button::new("issue-project")
             .outline()
             .dense()
-            .label(label)
-            .dropdown_caret(true)
+            .child(h_flex().gap_2().children(avatar).child(label))
+            .disabled(projects.is_empty() || making)
+            .tip(crate::strings::create_from::REPOSITORY_TIP)
+            .menu_caret(projects.is_empty() || making)
             .dropdown_menu(move |menu, window, cx| {
                 projects
                     .iter()
@@ -222,9 +457,7 @@ impl IssuePicker {
                         let row = Row::new(name.clone()).checked(current == Some(id));
                         rows.row(row.on_click(move |_, _, cx| {
                             let _gone = picker.update(cx, |picker, cx| {
-                                picker.project = Some(id);
-                                picker.keep_selection(cx);
-                                cx.notify();
+                                picker.choose_repository(id, cx);
                             });
                         }))
                     })
@@ -238,7 +471,7 @@ impl IssuePicker {
     fn assignee_button(
         assignees: Vec<ensemblr_core::integrations::Person>,
         label: SharedString,
-        current: AssigneeFilter,
+        (current, making): (AssigneeFilter, bool),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
@@ -246,7 +479,8 @@ impl IssuePicker {
             .outline()
             .dense()
             .label(label)
-            .dropdown_caret(true)
+            .disabled(making)
+            .menu_caret(making)
             .dropdown_menu(move |menu, window, cx| {
                 let item = |label: SharedString, filter: AssigneeFilter| {
                     let picker = picker.clone();
@@ -256,7 +490,7 @@ impl IssuePicker {
                             let filter = filter.clone();
                             let _gone = picker.update(cx, |picker, cx| {
                                 picker.assignee = filter;
-                                picker.keep_selection(cx);
+                                picker.narrowed(cx);
                                 cx.notify();
                             });
                         })
@@ -292,13 +526,24 @@ pub(super) fn show(
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
     let search = view.read(cx).search.clone();
     let shown = view.clone();
+    let own = view.read(cx).own.clone();
+    let closing = own.clone();
     ensemblr_ui::dialog::open(
         ensemblr_ui::dialog::Kind::Confirm,
         ensemblr_ui::dialog::Size::Large,
         window,
         cx,
-        move |dialog, _, _| (words::PICKER_TITLE.into(), dialog.child(shown.clone())),
+        move |dialog, _, _| {
+            let closing = closing.clone();
+            (
+                words::PICKER_TITLE.into(),
+                dialog
+                    .child(shown.clone())
+                    .on_close(move |_, _, _| closing.dismiss()),
+            )
+        },
     );
+    own.hold_newest();
     window.defer(cx, move |window, cx| {
         search.update(cx, |search, cx| search.focus(window, cx));
     });
@@ -311,10 +556,8 @@ impl Render for IssuePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let projects = super::repositories(self.app.read(cx), None);
         let chosen = self.chosen(&projects, self.app.read(cx)).cloned();
-        let project_name = chosen
-            .as_ref()
-            .map_or_else(|| words::PICKER_NO_PROJECT.into(), |(_, name)| name.clone());
-        let assignees = trackers::assignees(self.app.read(cx).trackers.backlog.issues());
+        let project_name = self.project_label(chosen.as_ref(), self.app.read(cx));
+        let assignees = self.people(cx);
         let assignee_name: SharedString = match &self.assignee {
             AssigneeFilter::Anyone => words::ANYONE.into(),
             AssigneeFilter::Me => words::ME.into(),
@@ -326,19 +569,30 @@ impl Render for IssuePicker {
         };
         let rows = self.rows(cx);
         let count = rows.len();
-        let empty = if self.project.is_none() {
-            words::PICKER_NO_PROJECT
-        } else if self.text.is_empty() && self.assignee == AssigneeFilter::Anyone {
-            words::PICKER_EMPTY
-        } else {
-            words::PICKER_NO_MATCH
-        };
-        let can_create = trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
-        let list = self.issue_list(rows, empty.get(), cx);
-        let project_button =
-            Self::project_button(projects, project_name, chosen.map(|(id, _)| id), cx);
-        let assignee_button =
-            Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
+        let note = self.note(cx);
+        let can_create = self.making.is_none()
+            && trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
+        let list = self.issue_list(rows, note, cx);
+        let machine_picker = self.machine_picker(cx);
+        let chosen = chosen.map(|(id, _)| id);
+        let tinted = chosen.or(self.project).map(|project| {
+            let copy = self.app.read(cx).connected_copy(project);
+            copy.unwrap_or(project)
+        });
+        let avatar =
+            tinted.map(|project| project_avatar(&self.app.clone(), project, px(AVATAR), cx));
+        let project_button = Self::project_button(
+            projects,
+            (project_name, avatar),
+            (chosen, self.making.is_some()),
+            cx,
+        );
+        let assignee_button = Self::assignee_button(
+            assignees,
+            assignee_name,
+            (self.assignee.clone(), self.making.is_some()),
+            cx,
+        );
         v_flex()
             .w_full()
             .gap_3()
@@ -346,292 +600,132 @@ impl Render for IssuePicker {
             .child(
                 h_flex()
                     .gap_2()
+                    .child(project_button)
+                    .children(machine_picker)
                     .child(
                         div()
                             .text_small()
                             .text_color(cx.theme().muted_foreground)
-                            .child(words::PICKER_REPOSITORY),
+                            .child(words::ASSIGNEE.get()),
                     )
-                    .child(project_button)
                     .child(assignee_button)
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_small()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(words::picker_count(count)),
-                    ),
+                    .when(count > 0, |bar| {
+                        bar.child(
+                            div()
+                                .debug_selector(|| "issue-count".to_owned())
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(words::picker_count(count)),
+                        )
+                    }),
             )
-            .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
-            .child(list)
             .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("issue-cancel")
-                            .ghost()
-                            .dense()
-                            .label(words::PICKER_CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("issue-create")
-                            .primary_action(can_create, cx)
-                            .dense()
-                            .label(words::PICKER_CREATE)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.create(window, cx);
-                            })),
-                    ),
+                Input::new(&self.search)
+                    .disabled(self.making.is_some())
+                    .prefix(Icon::new(IconName::Search).small()),
             )
+            .child(list)
+            .child(self.footer(can_create, cx))
     }
 }
 
-/// Renders an issue with its selection state and available assignee,
-/// organization and project. `(selected, multiple)` says whether the row is
-/// selected and whether several Linear organizations are connected, which
-/// is when the organization shows.
-fn issue_row(
-    issue: &TrackerIssue,
-    (selected, multiple): (bool, bool),
-    cx: &App,
-) -> gpui::Stateful<gpui::Div> {
-    let detail = detail_line(issue, multiple);
-    h_flex()
-        .id(SharedString::from(format!("pick-{:?}", issue.key)))
-        .h(px(ROW))
-        .gap_3()
-        .px_2()
-        .rounded_md()
-        .cursor_pointer()
-        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        .when(!selected, |row| {
-            row.hover(|style| style.bg(Fill::Hover.color(cx)))
-        })
-        .child(
-            div()
-                .flex_none()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().link)
-                .child(issue.identifier.clone()),
-        )
-        .child(
-            v_flex()
-                .min_w_0()
-                .flex_1()
-                .gap_1()
+impl IssuePicker {
+    /// The footer's status: the clone being waited for, or why the selected
+    /// issue's Workspace couldn't be made. `cx` supplies the Machine's name
+    /// and the theme.
+    fn status_line(&self, cx: &App) -> gpui::Div {
+        let line = h_flex().flex_1().min_w_0().gap_2().text_small();
+        if let Some(env) = self.cloning {
+            let machine = self.app.read(cx).machine_name(env);
+            return line
+                .debug_selector(|| "issue-cloning".to_owned())
+                .text_color(cx.theme().muted_foreground)
                 .child(
                     div()
-                        .truncate()
-                        .text_body()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(issue.title.clone()),
-                )
-                .when(!detail.is_empty(), |row| {
-                    row.child(
-                        div()
-                            .truncate()
-                            .text_small()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(detail),
-                    )
-                }),
-        )
-}
-
-/// The row's second line: the issue's assignee, its organization while
-/// `multiple` Linear organizations are connected, and its project, as far as
-/// each is known, joined by a middle dot.
-fn detail_line(issue: &TrackerIssue, multiple: bool) -> String {
-    [
-        issue.assignee.as_ref().map(|person| person.name.as_str()),
-        issue
-            .owner
-            .as_ref()
-            .map(|owner| owner.name.as_str())
-            .filter(|_| multiple),
-        issue.project_name.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|text| !text.is_empty())
-    .collect::<Vec<_>>()
-    .join(" · ")
-}
-
-#[cfg(test)]
-mod tests {
-    use ensemblr_client::integrations::TrackersEvent;
-    use ensemblr_core::integrations::{LinearAccountId, Person, TrackerIssue};
-    use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
-    use serde_json::json;
-
-    use super::IssuePicker;
-    use crate::model::workspaces::testing::{project, project_id};
-    use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
-
-    /// A daemon with Project 1 that refuses every Workspace it is asked for.
-    fn refusing_daemon() -> FakeDaemon {
-        FakeDaemon::start(|request| match request["type"].as_str() {
-            Some("subscribe_workspaces") => {
-                subscribed(&json!([project(1, "concierge")]), &json!([]))
-            }
-            Some("create_workspace") => json!({"err": {"code": "unsupported"}}),
-            _ => done(),
-        })
-    }
-
-    /// Opens the picker on the long Backlog, each issue read through
-    /// `account`, with nothing preselected. Returns the picker, the window
-    /// after two frames, and the client's runtime.
-    fn opened<'a>(
-        fake: &FakeDaemon,
-        account: LinearAccountId,
-        cx: &'a mut TestAppContext,
-    ) -> (
-        Entity<IssuePicker>,
-        &'a mut VisualTestContext,
-        tokio::runtime::Runtime,
-    ) {
-        let (app, runtime, window) = super::super::connected(fake, cx);
-        let picker = window.update(|window, cx| {
-            let issues = crate::ui::create_from::testing::long_backlog()
-                .into_iter()
-                .map(|issue| TrackerIssue {
-                    account: Some(account.into()),
-                    ..issue
-                })
-                .collect();
-            app.update(cx, |app, cx| {
-                crate::state::trackers::receive(
-                    &mut app.trackers.backlog,
-                    TrackersEvent::Resubscribed {
-                        issues,
-                        freshness: Vec::new(),
-                    },
+                        .min_w_0()
+                        .child(crate::strings::picker::cloning(&machine)),
                 );
-                cx.notify();
-            });
-            super::show(&app, None, window, cx)
-        });
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        (picker, window, runtime)
+        }
+        match self
+            .failed
+            .as_ref()
+            .filter(|(key, _)| Some(key) == self.selected.as_ref())
+        {
+            Some((_, why)) => line
+                .debug_selector(|| "issue-failed".to_owned())
+                .text_color(cx.theme().danger)
+                .child(div().min_w_0().child(SharedString::from(why.clone()))),
+            None => line,
+        }
     }
 
-    /// Checks that the picker opens with the search field focused and the
-    /// first visible row selected.
-    #[gpui::test]
-    fn the_picker_opens_with_the_search_focused_and_the_first_row_selected(
-        cx: &mut TestAppContext,
-    ) {
-        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
-        let fake = refusing_daemon();
-        let (picker, window, _runtime) = opened(&fake, account, cx);
-        window.update(|window, cx| {
-            let picker = picker.read(cx);
-            assert!(picker.search.read(cx).focus_handle(cx).is_focused(window));
-            let rows = picker.rows(cx);
-            assert!(rows.len() > 1);
-            assert_eq!(picker.selected.as_ref(), rows.first().map(|row| &row.key));
-        });
-    }
-
-    /// Checks that typing an issue's ID moves the selection to its row, and
-    /// Enter in the search creates from it.
-    #[gpui::test]
-    fn typing_an_id_selects_its_row_and_enter_creates_from_it(cx: &mut TestAppContext) {
-        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
-        let fake = refusing_daemon();
-        let (picker, window, _runtime) = opened(&fake, account, cx);
-        window.simulate_input("AA-205");
-        window.run_until_parked();
-        window.update(|_, cx| {
-            let picker = picker.read(cx);
-            let rows = picker.rows(cx);
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].identifier, "AA-205");
-            assert_eq!(picker.selected.as_ref(), Some(&rows[0].key));
-        });
-
-        window.simulate_keystrokes("enter");
-        crate::ui::chat::view::tests::settle(window, |_| {
-            !fake.requests("create_workspace").is_empty()
-        });
-        let asked = fake.requests("create_workspace");
-        assert_eq!(asked.len(), 1);
-        assert_eq!(asked[0]["project"], json!(project_id(1)));
-        assert_eq!(
-            asked[0]["source"],
-            json!({"kind": "linear_issue", "account": account, "issue": "issue-205"})
-        );
-    }
-
-    /// Checks that a row's second line names the organization only while
-    /// several are connected.
-    #[test]
-    fn the_second_line_names_the_organization_only_with_several_connected() {
-        let issue = TrackerIssue {
-            assignee: Some(Person {
-                id: "sam".to_owned(),
-                name: "Sam Rivera".to_owned(),
-            }),
-            ..crate::ui::create_from::testing::long_backlog().remove(1)
-        };
-        assert_eq!(
-            super::detail_line(&issue, true),
-            "Sam Rivera · Acme · Helix"
-        );
-        assert_eq!(super::detail_line(&issue, false), "Sam Rivera · Helix");
-    }
-
-    /// A picker opened on 101 while Project 1's computer is away keeps its
-    /// name and its check once that computer connects.
-    #[gpui::test]
-    fn a_picker_keeps_its_repository_when_an_earlier_clone_connects(cx: &mut TestAppContext) {
-        use ensemblr_client::WorkspacesEvent;
-        use gpui::AppContext as _;
-
-        use crate::state::app::{AppState, Feed};
-
-        cx.update(|cx| {
-            gpui_component::init(cx);
-            ensemblr_ui::theme::init(cx);
-        });
-        let app = cx.new(|_| AppState::two_environments());
-        app.update(cx, |app, _| {
-            app.fold(Feed::Event(WorkspacesEvent::Disconnected));
-        });
-        let (picker, cx) =
-            cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
-        assert_eq!(
-            picker.read_with(cx, |picker, _| picker.project),
-            Some(project_id(101))
-        );
-
-        let mut mine = project(1, "r");
-        mine.origin = Some("github.com/o/r".to_owned());
-        app.update(cx, |app, _| {
-            app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![mine],
-                workspaces: Vec::new(),
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }));
-        });
-
-        picker.read_with(cx, |picker, cx| {
-            let app = picker.app.read(cx);
-            let rows = super::super::repositories(app, None);
-            let chosen = picker.chosen(&rows, app).map(|(id, _)| *id);
-            assert_eq!(
-                chosen,
-                Some(project_id(1)),
-                "the row of the shown repository"
-            );
-        });
+    /// The foot: the status line, Cancel and Create, which takes the press
+    /// only while `can_create`. `cx` wires both buttons.
+    fn footer(&self, can_create: bool, cx: &mut Context<'_, Self>) -> gpui::Div {
+        h_flex()
+            .gap_2()
+            .child(self.status_line(cx))
+            .child(
+                Button::new("issue-cancel")
+                    .debug_selector(|| "issue-cancel".to_owned())
+                    .ghost()
+                    .dense()
+                    .label(words::PICKER_CANCEL)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.own.dismiss();
+                        window.close_dialog(cx);
+                    })),
+            )
+            .child(if self.making.is_some() {
+                creating("issue-create")
+            } else {
+                Button::new("issue-create")
+                    .primary_action(can_create, cx)
+                    .dense()
+                    .label(lists::CREATE)
+                    .when(can_create, |button| button.child(enter_mark()))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.create(window, cx);
+                    }))
+                    .into_any_element()
+            })
     }
 }
+
+/// The row of `issue` as Create from… draws it, ending in its assignee's
+/// name. `widest` is the list's longest identifier, and `(selected,
+/// multiple, busy)` says whether the row is selected, whether several
+/// organizations are in play, which is when the organization shows, and
+/// whether a Workspace is being made.
+fn issue_row(
+    issue: &TrackerIssue,
+    widest: Option<SharedString>,
+    (selected, multiple, busy): (bool, bool, bool),
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let contents = Columns {
+        glyph: issue_glyph(issue),
+        lead: Some(issue.identifier.clone().into()),
+        widest,
+        title: issue.title.clone().into(),
+        tag: issue_tag(issue, multiple),
+    };
+    let id = SharedString::from(format!("pick-{:?}", issue.key));
+    let assignee = issue.assignee.as_ref().map(|person| person.name.clone());
+    columns(id, contents, (selected, busy), None, cx).when_some(assignee, |row, name| {
+        row.child(
+            div()
+                .flex_none()
+                .max_w(px(140.))
+                .truncate()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(name),
+        )
+    })
+}
+
+mod listing;
+#[cfg(test)]
+mod tests;
