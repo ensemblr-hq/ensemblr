@@ -147,7 +147,7 @@ fn changed_approvals(
         .into_iter()
         .filter(|(name, approved)| {
             declared.get(name).is_some_and(|automation| {
-                !approved.invalidated && automation.fingerprint() != approved.fingerprint
+                !approved.invalidated && !approved.approves(automation.fingerprint())
             })
         })
         .map(|(name, _)| name)

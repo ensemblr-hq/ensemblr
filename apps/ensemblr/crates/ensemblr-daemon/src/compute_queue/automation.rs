@@ -291,9 +291,7 @@ fn still_approved(shared: &Shared, run: &AutomationRun) -> bool {
     crate::automation::store::enabled(&shared.state.store(), run.project)
         .ok()
         .and_then(|mut enabled| enabled.remove(&run.automation))
-        .is_some_and(|approved| {
-            !approved.invalidated && approved.fingerprint == command_fingerprint(&run.command)
-        })
+        .is_some_and(|approved| approved.approves(command_fingerprint(&run.command)))
 }
 
 /// Resolves once the job is cancelled, or the queue no longer holds it.

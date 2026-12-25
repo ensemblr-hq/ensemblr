@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
+use ensemblr_core::automation::state::Approval;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
@@ -158,12 +159,9 @@ fn admitted(
         if let Some((running, _)) = store::active(&store, project).map_err(logged)? {
             return Err(Refused::Busy { running });
         }
-        let enabled = approval(&store, project, automation)?;
-        store::last_fired(&store, project)
-            .map_err(logged)?
-            .get(&automation)
-            .copied()
-            .unwrap_or(enabled.enabled_at)
+        let approved = approval(&store, project, automation)?;
+        let fired = store::last_fired(&store, project).map_err(logged)?;
+        approved.since(fired.get(&automation).copied())
     };
     let known = shared.automations.cached(shared, project).declared;
     if matches!(mode, Mode::Interval { .. })
@@ -203,14 +201,14 @@ fn verified(
     since: i64,
     now: i64,
 ) -> Result<(Automation, Cause), Refused> {
-    let enabled = approval(&shared.state.store(), project, automation)?;
+    let approved = approval(&shared.state.store(), project, automation)?;
     let declared = shared
         .automations
         .cached(shared, project)
         .declared
         .and_then(|declared| declared.get(&automation).cloned())
         .ok_or(Refused::Unknown)?;
-    if enabled.invalidated || declared.fingerprint() != enabled.fingerprint {
+    if !approved.approves(declared.fingerprint()) {
         return Err(Refused::Changed);
     }
     let cause = match mode {
@@ -300,7 +298,7 @@ fn approval(
     store: &crate::store::Store,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<store::Enabled, Refused> {
+) -> Result<Approval, Refused> {
     store::enabled(store, project)
         .map_err(logged)?
         .remove(&automation)
