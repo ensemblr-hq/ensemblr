@@ -15,7 +15,8 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::subscription::Live;
+use ensemblr_socket::Step;
 
 /// A Workspace's first message from its issue: the app puts it in the
 /// draft.
@@ -37,7 +38,7 @@ impl Client {
         let (live, (issues, freshness)) = open_trackers(self).await?;
         Ok(TrackersFeed {
             client: self.clone(),
-            live: Some(live),
+            live,
             issues,
             freshness,
         })
@@ -130,15 +131,16 @@ pub enum TrackersEvent {
 /// Follows the Backlog. Dropping it ends the subscription.
 pub struct TrackersFeed {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     issues: Vec<TrackerIssue>,
     freshness: Vec<SourceFreshness>,
 }
 
 impl fmt::Debug for TrackersFeed {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TrackersFeed")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .field("issues", &self.issues.len())
             .finish_non_exhaustive()
     }
@@ -165,27 +167,33 @@ impl TrackersFeed {
     /// A [`ClientError`] that waiting won't fix, such as another protocol
     /// version.
     pub async fn next(&mut self) -> Result<TrackersEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                if let Update::Integrations(IntegrationsUpdate::Trackers {
+        let client = &self.client;
+        loop {
+            let update = match self
+                .live
+                .next(|| open_trackers(client), ClientError::is_transient)
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(TrackersEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    let (issues, freshness) = state;
+                    return Ok(TrackersEvent::Resubscribed { issues, freshness });
+                }
+            };
+            if let Update::Integrations(IntegrationsUpdate::Trackers {
+                upserts,
+                removed,
+                freshness,
+            }) = update
+            {
+                return Ok(TrackersEvent::Changed {
                     upserts,
                     removed,
                     freshness,
-                }) = update
-                {
-                    return Ok(TrackersEvent::Changed {
-                        upserts,
-                        removed,
-                        freshness,
-                    });
-                }
+                });
             }
-            self.live = None;
-            return Ok(TrackersEvent::Disconnected);
         }
-        let (live, (issues, freshness)) = reopen(|| open_trackers(&self.client)).await?;
-        self.live = Some(live);
-        Ok(TrackersEvent::Resubscribed { issues, freshness })
     }
 }
 

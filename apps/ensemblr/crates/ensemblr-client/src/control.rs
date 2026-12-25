@@ -14,11 +14,11 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::subscription::Live;
+use ensemblr_socket::Step;
 
-/// The opened subscription and its initial confirmations, Linear result and unread messages.
+/// The initial confirmations, Linear result and unread messages.
 type ControlSnapshot = (
-    Live,
     Vec<PendingConfirmation>,
     Option<WorkOnIssue>,
     Vec<ConciergeNotification>,
@@ -76,10 +76,10 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_control(&self) -> Result<ControlFeed, ClientError> {
-        let (live, pending, work_on_issue, notifications) = open_control(self).await?;
+        let (live, (pending, work_on_issue, notifications)) = open_control(self).await?;
         Ok(ControlFeed {
             client: self.clone(),
-            live: Some(live),
+            live,
             pending,
             work_on_issue,
             replay_notifications: !notifications.is_empty(),
@@ -114,7 +114,7 @@ pub enum ControlEvent {
 /// Follows the control layer. Dropping it ends the subscription.
 pub struct ControlFeed {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     pending: Vec<PendingConfirmation>,
     work_on_issue: Option<WorkOnIssue>,
     notifications: Vec<ConciergeNotification>,
@@ -122,9 +122,10 @@ pub struct ControlFeed {
 }
 
 impl fmt::Debug for ControlFeed {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ControlFeed")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .field("pending", &self.pending.len())
             .finish_non_exhaustive()
     }
@@ -157,54 +158,57 @@ impl ControlFeed {
         if let Some(update) = self.work_on_issue.take() {
             return Ok(ControlEvent::WorkOnIssue(update));
         }
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                let Update::Control(update) = update else {
-                    continue;
-                };
-                match update {
-                    ControlUpdate::Notifications { notifications } => {
-                        self.notifications.clone_from(&notifications);
-                        return Ok(ControlEvent::Notifications(notifications));
-                    }
-                    ControlUpdate::ConfirmationPending { confirmation } => {
-                        self.pending.retain(|held| held.id != confirmation.id);
-                        self.pending.push(confirmation);
-                    }
-                    ControlUpdate::ConfirmationResolved { confirmation } => {
-                        let before = self.pending.len();
-                        self.pending.retain(|held| held.id != confirmation);
-                        if self.pending.len() == before {
-                            continue;
-                        }
-                    }
-                    ControlUpdate::Focus { workspace, target } => {
-                        return Ok(ControlEvent::Focus { workspace, target });
-                    }
-                    ControlUpdate::WorkOnIssue { update } => {
-                        return Ok(ControlEvent::WorkOnIssue(update));
+        loop {
+            let update = match self
+                .live
+                .next(|| open_control(&self.client), ClientError::is_transient)
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(ControlEvent::Disconnected),
+                Step::Resubscribed((pending, work_on_issue, notifications)) => {
+                    self.pending.clone_from(&pending);
+                    self.work_on_issue = work_on_issue;
+                    self.notifications = notifications;
+                    self.replay_notifications = true;
+                    return Ok(ControlEvent::Resubscribed(pending));
+                }
+            };
+            let Update::Control(update) = update else {
+                continue;
+            };
+            match update {
+                ControlUpdate::Notifications { notifications } => {
+                    self.notifications.clone_from(&notifications);
+                    return Ok(ControlEvent::Notifications(notifications));
+                }
+                ControlUpdate::ConfirmationPending { confirmation } => {
+                    self.pending.retain(|held| held.id != confirmation.id);
+                    self.pending.push(confirmation);
+                }
+                ControlUpdate::ConfirmationResolved { confirmation } => {
+                    let before = self.pending.len();
+                    self.pending.retain(|held| held.id != confirmation);
+                    if self.pending.len() == before {
+                        continue;
                     }
                 }
-                return Ok(ControlEvent::Confirmations(self.pending.clone()));
+                ControlUpdate::Focus { workspace, target } => {
+                    return Ok(ControlEvent::Focus { workspace, target });
+                }
+                ControlUpdate::WorkOnIssue { update } => {
+                    return Ok(ControlEvent::WorkOnIssue(update));
+                }
             }
-            self.live = None;
-            return Ok(ControlEvent::Disconnected);
+            return Ok(ControlEvent::Confirmations(self.pending.clone()));
         }
-        let (live, pending, work_on_issue, notifications) =
-            reopen(|| open_control(&self.client)).await?;
-        self.live = Some(live);
-        self.pending.clone_from(&pending);
-        self.work_on_issue = work_on_issue;
-        self.notifications = notifications;
-        self.replay_notifications = true;
-        Ok(ControlEvent::Resubscribed(pending))
     }
 }
 
 /// Subscribes through `client` and returns the live feed, waiting confirmations,
 /// any held Linear update and unread notifications, or a connection/daemon error.
-async fn open_control(client: &Client) -> Result<ControlSnapshot, ClientError> {
-    let (live, (pending, work_on_issue, notifications)) = client
+async fn open_control(client: &Client) -> Result<(Live, ControlSnapshot), ClientError> {
+    client
         .open_subscription(
             Request::Control(ControlRequest::Subscribe),
             |response| match response {
@@ -216,6 +220,5 @@ async fn open_control(client: &Client) -> Result<ControlSnapshot, ClientError> {
                 _ => None,
             },
         )
-        .await?;
-    Ok((live, pending, work_on_issue, notifications))
+        .await
 }
