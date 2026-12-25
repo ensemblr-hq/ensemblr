@@ -1,4 +1,5 @@
-use super::{BriefContext, CO_AUTHOR_TRAILER, PromptAction, compose};
+use super::{BriefContext, CO_AUTHOR_TRAILER, Carried, PromptAction, compose, compose_for_forge};
+use crate::forge::Forge;
 use crate::review::pr::{Check, CheckState, PrRef};
 use crate::settings::Prompts;
 use crate::{BaseBranch, BranchName, RepoPath};
@@ -27,6 +28,7 @@ fn context<'a>(
         remote: "origin",
         repository: None,
         pr: None,
+        carried: None,
     }
 }
 
@@ -142,6 +144,44 @@ fn the_repositorys_prompts_steer_their_actions() {
     assert!(resolve.contains("onto `origin/main`"), "{resolve}");
     assert!(resolve.contains("\n- `Cargo.lock`"), "{resolve}");
     assert!(resolve.contains("--force-with-lease"), "{resolve}");
+}
+
+#[test]
+fn a_branch_carrying_another_repositorys_commits_is_merged_into_never_rewritten() {
+    let (prompts, branch, base) = (Prompts::default(), branch(), base());
+    let carried = Carried {
+        number: 4,
+        url: "https://github.com/me/kaneo/pull/4".to_owned(),
+        repository: Some("usekaneo/kaneo".to_owned()),
+    };
+    let context = BriefContext {
+        carried: Some(&carried),
+        ..context(&prompts, &branch, &base, false)
+    };
+    let resolve = compose(
+        &PromptAction::ResolveConflicts { files: Vec::new() },
+        &context,
+    );
+    assert!(resolve.contains("merge `origin/main` into"), "{resolve}");
+    assert!(resolve.contains("`usekaneo/kaneo`"), "{resolve}");
+    assert!(!resolve.contains("--force"), "{resolve}");
+    assert!(!resolve.contains("rebase `"), "{resolve}");
+
+    let create = PromptAction::CreatePr {
+        draft: false,
+        title: String::new(),
+        body: String::new(),
+    };
+    for (forge, named) in [(Forge::Github, "#4"), (Forge::Gitlab, "!4")] {
+        let prompt = compose_for_forge(&create, &context, forge);
+        assert!(
+            prompt.contains(&format!("takes the place of {named} ({})", carried.url))
+                && prompt.contains("merge commit")
+                && !prompt.contains("--force")
+                && !prompt.contains("rebase"),
+            "{prompt}"
+        );
+    }
 }
 
 #[test]
@@ -323,14 +363,14 @@ fn gitlab_actions_use_merge_request_commands_and_keep_steering() {
         repository: Some("https://git.example.test/a/b/c"),
         ..context(&prompts, &branch, &base, false)
     };
-    let create = super::compose_for_forge(
+    let create = compose_for_forge(
         &PromptAction::CreatePr {
             draft: true,
             title: "Exact title".to_owned(),
             body: String::new(),
         },
         &context,
-        crate::forge::Forge::Gitlab,
+        Forge::Gitlab,
     );
     assert!(
         create.contains("glab mr create --source-branch 'me/fix-login' --target-branch 'main'")
@@ -338,7 +378,7 @@ fn gitlab_actions_use_merge_request_commands_and_keep_steering() {
     assert!(create.contains("--yes --draft -R 'https://git.example.test/a/b/c'"));
     assert!(create.contains("Exact title"));
     assert!(create.ends_with("Link the issue."));
-    let update = super::compose_for_forge(
+    let update = compose_for_forge(
         &PromptAction::UpdatePr {
             title: String::new(),
             body: String::new(),
@@ -347,17 +387,17 @@ fn gitlab_actions_use_merge_request_commands_and_keep_steering() {
             force_with_lease: true,
         },
         &context,
-        crate::forge::Forge::Gitlab,
+        Forge::Gitlab,
     );
     assert!(update.contains("glab mr list --source-branch"));
     assert!(update.contains("glab mr update MR_IID"));
     assert!(update.contains("--force-with-lease"));
-    let fix = super::compose_for_forge(
+    let fix = compose_for_forge(
         &PromptAction::FixErrors {
             failing: Vec::new(),
         },
         &context,
-        crate::forge::Forge::Gitlab,
+        Forge::Gitlab,
     );
     assert!(fix.contains("glab ci get --merge-request MR_IID"));
     assert!(fix.contains("glab ci trace JOB_ID"));
@@ -378,23 +418,23 @@ fn gitlab_commands_quote_branch_arguments_and_use_the_known_iid() {
         pr: Some(&pr),
         ..context(&prompts, &branch, &base, false)
     };
-    let prompt = super::compose_for_forge(
+    let prompt = compose_for_forge(
         &PromptAction::FixErrors {
             failing: Vec::new(),
         },
         &context,
-        crate::forge::Forge::Gitlab,
+        Forge::Gitlab,
     );
     assert!(prompt.contains("glab ci get --merge-request 42"));
     assert!(!prompt.contains("MR_IID"));
-    let create = super::compose_for_forge(
+    let create = compose_for_forge(
         &PromptAction::CreatePr {
             draft: false,
             title: String::new(),
             body: String::new(),
         },
         &context,
-        crate::forge::Forge::Gitlab,
+        Forge::Gitlab,
     );
     assert!(create.contains(r"--source-branch 'topic/it'\''s-safe'"));
     assert!(create.contains("--target-branch 'main'"));

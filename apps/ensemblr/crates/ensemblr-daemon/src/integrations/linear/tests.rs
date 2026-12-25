@@ -771,6 +771,7 @@ pub(crate) fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
         restored: None,
         worktree: WorktreeBrief::default(),
         forge: None,
+        fork: ensemblr_policy::brief::ForkBrief::default(),
         continued: None,
         mismatch: None,
     }

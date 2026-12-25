@@ -21,16 +21,18 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
+use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_change};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::queue::QueueSettings;
+use ensemblr_core::review::prompts::Carried;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::brief::{
-    BriefFacts, Mechanism, WorktreeBrief, afk_block, delivery_block, linked_block, plan_block,
-    refinement_block, switched_block,
+    BriefFacts, ForkBrief, Mechanism, Upstream, WorktreeBrief, afk_block, delivery_block,
+    fork_block, linked_block, plan_block, refinement_block, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
@@ -41,7 +43,7 @@ use super::actor::Command;
 use crate::integrations::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::workspaces;
+use crate::workspaces::{self, carried::carried};
 
 /// The gate's snapshot of every running Session's moment.
 #[derive(Debug, Default)]
@@ -189,21 +191,77 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     })
 }
 
-/// The forge `session`'s Workspace reviews on, if it has one: the one its
-/// review remote's address names under the Workspace's `git.forge` setting,
-/// as review reads it (ADR 0239), not the Project's `origin`. `None` for a
-/// remote that is missing or whose host has no forge.
-fn forge_of(shared: &Shared, session: SessionId) -> Option<ensemblr_core::forge::Forge> {
-    let (workspace, root) = {
+/// What a brief says of a Session's repositories and commits.
+#[derive(Default)]
+struct Repositories {
+    /// The one its review remote is on.
+    own: Option<ForgeRepo>,
+    /// The one its `upstream` remote is on.
+    upstream: Option<ForgeRepo>,
+    /// The other repository's request whose commits its branch carries.
+    carried: Option<Carried>,
+}
+
+impl Repositories {
+    /// The forge the Workspace reviews on, if it has one.
+    fn forge(&self) -> Option<Forge> {
+        self.own.as_ref().map(|own| own.forge)
+    }
+
+    /// The fork's part of the brief.
+    fn fork(&self) -> ForkBrief<'_> {
+        let upstream = self
+            .own
+            .as_ref()
+            .zip(self.upstream.as_ref())
+            .filter(|(own, parent)| !own.path.eq_ignore_ascii_case(&parent.path))
+            .map(|(own, parent)| Upstream {
+                own: &own.path,
+                parent: &parent.path,
+            });
+        ForkBrief {
+            upstream,
+            carried: self.carried.as_ref(),
+        }
+    }
+}
+
+/// The repositories of `session`'s Workspace, read from its checkout with no
+/// network. The forge is the one the review remote's address names under the
+/// Workspace's `git.forge` setting, as review reads it (ADR 0239), not the
+/// Project's `origin`. A part that can't be read is left out.
+fn repositories(shared: &Shared, session: SessionId) -> Repositories {
+    let found = {
         let records = shared.state.records();
-        let (entry, _) = records.session(session)?;
-        let project = records.projects.get(&entry.workspace.project)?;
-        (entry.workspace.id, project.place.path.clone())
+        records.session(session).and_then(|(entry, _)| {
+            let project = records.projects.get(&entry.workspace.project)?;
+            Some((
+                entry.workspace.clone(),
+                entry.place.path.clone(),
+                project.place.path.clone(),
+            ))
+        })
     };
-    let layers = crate::settings::workspace_layers(shared, workspace).ok()?;
-    let url = remote_url(&root, &ensemblr_core::layers::remote(&layers.layers()))?;
+    let Some((workspace, worktree, root)) = found else {
+        return Repositories::default();
+    };
+    let Ok(layers) = crate::settings::workspace_layers(shared, workspace.id) else {
+        return Repositories::default();
+    };
+    let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    crate::forge::classify_url(shared, &url, setting).map(|repo| repo.forge)
+    let repository = |name: &str| {
+        remote_url(&root, name).and_then(|url| crate::forge::classify_url(shared, &url, setting))
+    };
+    Repositories {
+        own: repository(&remote),
+        upstream: repository("upstream"),
+        carried: carried(
+            &worktree,
+            (&remote, workspace.base.as_ref()),
+            &workspace.source,
+        ),
+    }
 }
 
 /// The fetch address of `remote` in the checkout at `root`; `None` when it
@@ -235,6 +293,7 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
     let plan = crate::plans::reached(shared, session);
+    let repositories = repositories(shared, session);
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -245,18 +304,19 @@ pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
         linked: &facts.linked,
         restored: None,
         worktree: WorktreeBrief::default(),
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: None,
         mismatch: None,
     };
-    let joined = |blocks: [Option<String>; 2]| {
-        let said: Vec<String> = blocks.into_iter().flatten().collect();
+    let joined = |blocks: &[Option<String>]| {
+        let said: Vec<String> = blocks.iter().flatten().cloned().collect();
         (!said.is_empty()).then(|| said.join("\n\n"))
     };
     Some(Brief {
-        upkeep: joined([plan_block(&brief), linked_block(&brief)]),
+        upkeep: joined(&[plan_block(&brief), linked_block(&brief), fork_block(&brief)]),
         refinement: refinement_block(&brief),
-        afk: joined([afk_block(&brief), delivery_block(&brief)]),
+        afk: joined(&[afk_block(&brief), delivery_block(&brief)]),
     })
 }
 
@@ -364,6 +424,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     let Some(facts) = read_facts(shared, session) else {
         return;
     };
+    let repositories = repositories(shared, session);
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -374,7 +435,8 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: None,
         mismatch: None,
     };
@@ -462,6 +524,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
     let worktree = gathered.brief(&merged);
     let branch_notes =
         crate::continued::notes(shared, session, facts.role, worktree.child.is_none());
+    let repositories = repositories(shared, session);
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -472,7 +535,8 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
         worktree,
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: branch_notes.continued(),
         mismatch: branch_notes.mismatch(),
     };
