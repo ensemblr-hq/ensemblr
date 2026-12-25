@@ -49,6 +49,8 @@ pub(crate) struct SkillsPane {
 }
 
 impl SkillsPane {
+    /// Builds the editor for `model` in `window`, registering its save and
+    /// field subscriptions with `cx`; returns the retained pane.
     pub(crate) fn new(
         model: Entity<SkillsModel>,
         window: &mut Window,
@@ -74,7 +76,7 @@ impl SkillsPane {
         ];
         let id = model.entity_id();
         let app = model.read(cx).app().clone();
-        let (saving, typed, settled) = (model.downgrade(), editor.downgrade(), app.clone());
+        let (saving, typed, settled) = (model.downgrade(), editor.downgrade(), app.downgrade());
         app.update(cx, |app, cx| {
             app.editing(
                 id,
@@ -85,7 +87,7 @@ impl SkillsPane {
                     let sent = text
                         .and_then(|text| saving.update(cx, |model, cx| model.save(text, cx)).ok());
                     if sent.is_none() {
-                        settled.update(cx, |app, cx| app.save_finished(id, false, cx));
+                        let _gone = settled.update(cx, |app, cx| app.save_finished(id, false, cx));
                     }
                 },
                 cx,
@@ -279,3 +281,38 @@ impl Render for SkillsPane {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod lifetime_tests {
+    use super::*;
+    use crate::state::app::AppState;
+    use gpui::TestAppContext;
+
+    struct Blank;
+
+    impl Render for Blank {
+        /// Draws an empty host in the supplied window and context.
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn registering_a_skill_editor_does_not_keep_its_app_alive(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let runtime = crate::runtime::start().expect("runtime");
+        let app = cx.new(|_| AppState::new(crate::runtime::Io::new(runtime.handle().clone())));
+        let weak = app.downgrade();
+        let model = cx.new(|cx| SkillsModel::new(app.clone(), cx));
+        let (_, window) = cx.add_window_view(|_, _| Blank);
+        window.update(|window, cx| {
+            let pane = cx.new(|cx| SkillsPane::new(model.clone(), window, cx));
+            drop(pane);
+        });
+        drop(model);
+        drop(app);
+        window.update(|_, _| {});
+        window.run_until_parked();
+        assert!(weak.upgrade().is_none());
+    }
+}

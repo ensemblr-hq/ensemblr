@@ -21,6 +21,7 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
 };
+use gpui_component::input::Enter;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
@@ -140,8 +141,21 @@ pub enum Staged {
     Type(&'static str),
 }
 
-/// Binds Tab and Shift+Tab inside the card. Each app calls it once at start.
+/// Binds navigation and fresh field Enter routing in `cx`; each app calls once at start.
 pub fn bind_keys(cx: &mut App) {
+    use gpui::{Action as _, Unbind};
+    let secondary = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    cx.bind_keys(["enter", secondary].map(|key| {
+        KeyBinding::new(
+            key,
+            Unbind(Enter::name_for_type().into()),
+            Some("QuestionCard > Input"),
+        )
+    }));
     cx.bind_keys([
         KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrevious, Some(CONTEXT)),
@@ -504,13 +518,12 @@ impl QuestionCard {
         }
     }
 
-    /// The canvas that fills the card and reports its width.
+    /// Returns a canvas that reports width changes to `cx`'s card.
+    /// Reading before updating avoids invalidating retained readers on settled draws.
     fn measure(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
-                // Read before writing: gpui-fast draws every view that read
-                // the card again after it is updated, changed or not.
                 if let Some(view) = view.upgrade()
                     && view.read(cx).width != bounds.size.width
                 {
@@ -553,6 +566,8 @@ impl Focusable for QuestionCard {
 }
 
 impl Render for QuestionCard {
+    /// Draws the current question or review in `window` with `cx`; question
+    /// steps retain the tallest body height, while the review sizes itself.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let Some(form) = self.form.as_ref() else {
             return gpui::Empty.into_any_element();
@@ -562,8 +577,7 @@ impl Render for QuestionCard {
             Step::Question(_) => choices::question(self, form, look, cx),
             Step::Review => frame::review(form, cx),
         };
-        // Only a Question keeps the tallest one's height, so stepping between
-        // them doesn't jump; the review takes its own.
+
         let least = match form.step() {
             Step::Question(_) => choices::body_height(form, look.side_by_side),
             Step::Review => px(0.),
@@ -578,13 +592,11 @@ impl Render for QuestionCard {
             Place::Window => {
                 let most = window.viewport_size().height - px(WINDOW_ROOM);
                 (
-                    // Its edge in the accent: the agent needs the user here.
                     attention_card(cx).border_color(theme::accent(cx).opacity(NEEDS_YOU_EDGE)),
                     Some(most.max(px(LEAST_HEIGHT))),
                 )
             }
-            // The panel is the card's surface already: a frame of its own would
-            // nest one box in another.
+
             Place::Panel => (v_flex().gap_3().pt_1(), None),
         };
         let measure = Self::measure(cx);
@@ -593,6 +605,21 @@ impl Render for QuestionCard {
             .track_focus(&self.focus)
             .role(gpui::Role::Dialog)
             .aria_label(title)
+            .capture_key_down(cx.listener(|card, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key != "enter" {
+                    return;
+                }
+                if event.is_held {
+                    cx.stop_propagation();
+                } else if card.typing(window, cx) {
+                    let enter = Enter {
+                        secondary: event.keystroke.modifiers.secondary(cx),
+                        shift: event.keystroke.modifiers.shift,
+                    };
+                    card.on_field_enter(&enter, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|card, _: &FocusNext, window, cx| card.on_tab(1, window, cx)))
             .on_action(cx.listener(|card, _: &FocusPrevious, window, cx| {

@@ -360,6 +360,10 @@ fn a_repository_with_a_locked_workspace_offers_no_delete(cx: &mut TestAppContext
         } else {
             window.simulate_keystrokes("enter");
             window.run_until_parked();
+            assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+            assert_eq!(fake.requests("remove_project").len(), 0);
+            window.simulate_keystrokes("escape");
+            window.run_until_parked();
         }
         click(window, format!("history-lock-{}", workspace_id(1)));
         wait_until(window, |_| fake.requests("set_locked").len() == 1);

@@ -16,12 +16,10 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
-use tokio::sync::oneshot;
 
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
-use crate::state::ask::said;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
 use crate::ui::field_fault;
@@ -492,26 +490,10 @@ impl Dialog for AddIdentity {
         if self.refused.is_some() {
             return Task::ready(Ok(false));
         }
-        let (done, answered) = oneshot::channel();
-        let asked = self.accounts.update(cx, |accounts, cx| {
-            accounts.add(
-                label,
-                site,
-                client_id,
-                secret,
-                move |outcome, _| {
-                    let _gone = done.send(outcome);
-                },
-                cx,
-            )
+        let added = self.accounts.update(cx, |accounts, cx| {
+            accounts.add(label, site, client_id, secret, cx)
         });
-        if !asked {
-            return Task::ready(Err(said(&ensemblr_client::ClientError::Disconnected)));
-        }
-        cx.spawn(async move |_, _| match answered.await {
-            Ok(outcome) => outcome.map(|()| true),
-            Err(_) => Ok(false),
-        })
+        cx.spawn(async move |_, _| added.await.map(|()| true))
     }
 }
 

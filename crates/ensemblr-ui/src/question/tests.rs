@@ -135,6 +135,7 @@ fn card(
     )
 }
 
+/// Wraps `questions` as a request from Claude.
 fn asked(questions: Vec<Question>) -> Asked {
     Asked {
         agent: "Claude".into(),
@@ -142,6 +143,7 @@ fn asked(questions: Vec<Question>) -> Asked {
     }
 }
 
+/// Builds a question with `header`, selection mode and `labels`.
 fn question(header: &str, multi_select: bool, labels: &[&str]) -> Question {
     Question {
         header: header.to_owned(),
@@ -158,14 +160,17 @@ fn question(header: &str, multi_select: bool, labels: &[&str]) -> Question {
     }
 }
 
+/// Returns the three-choice format question, including free text.
 fn format() -> Question {
     question("Format", false, &["Summary", "Full report"])
 }
 
+/// Returns the tone question used as the second step.
 fn tone() -> Question {
     question("Tone", false, &["Plain", "Warm"])
 }
 
+/// Returns a reply choosing `label`.
 fn picked(label: &str) -> Reply {
     Reply {
         picked: vec![label.to_owned()],
@@ -173,6 +178,7 @@ fn picked(label: &str) -> Reply {
     }
 }
 
+/// Returns a reply with free `text`.
 fn other(text: &str) -> Reply {
     Reply {
         other: Some(text.to_owned()),
@@ -180,10 +186,12 @@ fn other(text: &str) -> Reply {
     }
 }
 
+/// Wraps `replies` as an answer.
 fn replies(replies: &[Reply]) -> Answer {
     Answer::Replies(replies.to_vec())
 }
 
+/// Drains effects and draws the card in `cx`.
 fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, cx| {
@@ -191,6 +199,7 @@ fn draw(cx: &mut VisualTestContext) {
     });
 }
 
+/// Sends held `key` into `cx` without releasing it.
 fn held(key: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_event(KeyDownEvent {
         keystroke: Keystroke::parse(key).expect("a keystroke"),
@@ -199,16 +208,19 @@ fn held(key: &'static str, cx: &mut VisualTestContext) {
     });
 }
 
+/// Returns the step shown by `shown` in `cx`.
 fn step(shown: &Shown, cx: &VisualTestContext) -> Option<Step> {
     shown
         .card
         .read_with(cx, |card, _| card.form.as_ref().map(super::Form::step))
 }
 
+/// Returns whether `shown` has armed decline in `cx`.
 fn armed(shown: &Shown, cx: &VisualTestContext) -> bool {
     shown.card.read_with(cx, |card, _| card.armed.is_some())
 }
 
+/// Returns whether the card itself has the keyboard in `cx`.
 fn on_card(shown: &Shown, cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| shown.card.read(cx).focus.is_focused(window))
 }
@@ -328,6 +340,11 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("3");
     cx.simulate_input("mine");
+    held("enter", cx);
+    held(SEND, cx);
+    assert_eq!(step(&shown, cx), Some(Step::Question(0)));
+    assert!(!on_card(&shown, cx), "repeat keeps the field focused");
+    assert_eq!(shown.outbox.sent(), []);
     cx.simulate_keystrokes("enter");
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
     assert!(on_card(&shown, cx), "Enter left the field");
@@ -339,6 +356,21 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
     assert!(!armed(&shown, cx));
     assert_eq!(shown.outbox.sent(), []);
+    cx.simulate_keystrokes("n");
+    cx.simulate_input("a note");
+    held("enter", cx);
+    held(SEND, cx);
+    assert_eq!(step(&shown, cx), Some(Step::Question(1)));
+    assert!(!on_card(&shown, cx));
+    assert_eq!(
+        shown
+            .card
+            .read_with(cx, |card, cx| card.notes.read(cx).value()),
+        "a note"
+    );
+    assert_eq!(shown.outbox.sent(), []);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(step(&shown, cx), Some(Step::Review));
 }
 
 #[gpui::test]
@@ -502,4 +534,36 @@ fn a_recommended_label_is_sent_as_written(cx: &mut TestAppContext) {
         shown.outbox.sent(),
         [replies(&[picked("Summary (Recommended)")])]
     );
+}
+
+/// Sends a mouse click with `count` to the current Next button in `cx`.
+#[cfg(feature = "test-support")]
+fn click_next(count: usize, cx: &mut VisualTestContext) {
+    let position = crate::probe::bounds("question-next")
+        .expect("Next is drawn")
+        .center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        modifiers: gpui::Modifiers::none(),
+        button: gpui::MouseButton::Left,
+        click_count: count,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position,
+        modifiers: gpui::Modifiers::none(),
+        button: gpui::MouseButton::Left,
+        click_count: count,
+    });
+    draw(cx);
+}
+
+#[cfg(feature = "test-support")]
+#[gpui::test]
+fn a_double_click_on_next_leaves_the_next_question_unanswered(cx: &mut TestAppContext) {
+    let (shown, cx) = card(Place::Window, vec![format(), tone()], cx);
+    click_next(1, cx);
+    click_next(2, cx);
+    assert_eq!(step(&shown, cx), Some(Step::Question(1)));
+    assert_eq!(shown.outbox.sent(), []);
 }

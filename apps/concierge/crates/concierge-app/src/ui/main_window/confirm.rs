@@ -28,7 +28,7 @@ const LIST_HEIGHT: f32 = 220.;
 
 /// Asks the user whether to delete what `title` names, saying in
 /// `description` what goes with it, and calls `delete` when they say yes.
-/// Cancel, Escape or clicking away deletes nothing.
+/// Cancel or Escape deletes nothing; the guarded sheet ignores backdrop clicks.
 pub(crate) fn confirm_delete(
     title: SharedString,
     description: SharedString,

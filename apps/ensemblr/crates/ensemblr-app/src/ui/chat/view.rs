@@ -23,7 +23,10 @@
 //! goes, so a preview tab behind holds no rows.
 
 mod recovery;
+mod timeline;
+
 pub(crate) use recovery::send as send_recover;
+use timeline::{ShownTimeline, shown_timeline};
 mod run;
 
 use std::collections::VecDeque;
@@ -36,7 +39,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, WeakEntity, Window, div, px,
+    Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 
@@ -50,7 +53,6 @@ use crate::state::chat::tabs::{TabsEvent, TabsModel};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
 use crate::state::review::{KeepPreview, Preview, ReviewState, ToChat};
-use crate::ui::chat::approval::ApprovalCard;
 use crate::ui::chat::composer::{ABOVE, BOTTOM, ComposerHeight, ComposerView, SIDE};
 use crate::ui::chat::tabs::{STRIP_HEIGHT, TabStrip};
 use crate::ui::chat::timeline::TimelineView;
@@ -76,15 +78,6 @@ pub(crate) struct ChatTabsView {
     /// Where review's Add to chat and agent actions go (phase 10).
     review: Option<Entity<ReviewState>>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// The open tab's timeline, its view and the two cards that can take its
-/// composer's place.
-struct ShownTimeline {
-    timeline: Entity<SessionTimeline>,
-    view: Entity<TimelineView>,
-    approval: Entity<ApprovalCard>,
-    questions: Entity<QuestionCard>,
 }
 
 /// The views of the shown Workspace's tabs.
@@ -601,29 +594,6 @@ impl ChatTabsView {
             .child(div().relative().flex_1().min_h_0().overflow_hidden().child(inside))
             .children(block)
             .into_any_element()
-    }
-}
-
-/// The views of `timeline`: its rows, which belong to `chat`, and the cards
-/// for what it waits on, answering through `app`'s client.
-fn shown_timeline(
-    app: &Entity<AppState>,
-    chat: WeakEntity<ChatTabsView>,
-    timeline: Entity<SessionTimeline>,
-    window: &mut Window,
-    cx: &mut Context<'_, ChatTabsView>,
-) -> ShownTimeline {
-    let view = cx.new(|cx| TimelineView::new(timeline.clone(), cx).in_chat(chat));
-    let approval = {
-        let (app, timeline) = (app.clone(), timeline.clone());
-        cx.new(|cx| ApprovalCard::new(app, timeline, cx))
-    };
-    let questions = crate::ui::chat::questions::card(app, &timeline, window, cx);
-    ShownTimeline {
-        timeline,
-        view,
-        approval,
-        questions,
     }
 }
 

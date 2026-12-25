@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{InfisicalAccountId, SecretScope};
 use ensemblr_core::settings::Infisical;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
-use gpui::{Context, Entity, SharedString};
+use gpui::{Context, Entity, SharedString, Task};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
@@ -106,54 +106,42 @@ impl SecretsAccounts {
         );
     }
 
-    /// Adds a Machine Identity, which the daemon keeps only once it logged
-    /// in. How that went goes to `done`, not to the panel: the Add form
-    /// says a failure itself and stays open with what was typed. False when
-    /// there is no daemon to ask, and `done` is never called.
+    /// Adds a Machine Identity with `label`, `site_url` and credentials on
+    /// the I/O runtime. Returns the daemon refusal or a disconnected error;
+    /// `cx` refreshes successful accounts and resets busy for every answer.
     pub(crate) fn add(
         &mut self,
         label: Option<String>,
         site_url: String,
         client_id: String,
         client_secret: String,
-        done: impl FnOnce(Result<(), SharedString>, &mut gpui::App) + 'static,
         cx: &mut Context<'_, Self>,
-    ) -> bool {
-        let state = cx.entity().downgrade();
+    ) -> Task<Result<(), SharedString>> {
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io()) else {
+            return Task::ready(Err(said(&ensemblr_client::ClientError::Disconnected)));
+        };
+        let asked = io.run(async move {
+            client
+                .add_infisical_account(label, site_url, client_id, SecretValue::new(client_secret))
+                .await
+        });
         self.busy = true;
-        let asked = ask(
-            &self.app,
-            move |client| async move {
-                client
-                    .add_infisical_account(
-                        label,
-                        site_url,
-                        client_id,
-                        SecretValue::new(client_secret),
-                    )
-                    .await
-            },
-            cx,
-            move |answer, cx| {
-                let (info, outcome) = match answer {
-                    Ok(info) => (Some(info), Ok(())),
-                    Err(error) => (None, Err(said(&error))),
-                };
-                let _gone = state.update(cx, |state, cx| {
-                    state.busy = false;
-                    if let Some(info) = info {
-                        state.receive(info);
-                    }
-                    cx.notify();
-                });
-                done(outcome, cx);
-            },
-        );
-        if !asked {
-            self.busy = false;
-        }
         cx.notify();
-        asked
+        cx.spawn(async move |state, cx| {
+            let answer = asked
+                .await
+                .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
+            let outcome = answer.as_ref().map(|_| ()).map_err(said);
+            let _gone = state.update(cx, |state, cx| {
+                state.busy = false;
+                if let Ok(info) = answer {
+                    state.receive(info);
+                }
+                cx.notify();
+            });
+            outcome
+        })
     }
 
     /// Removes `account`, once the user said yes.

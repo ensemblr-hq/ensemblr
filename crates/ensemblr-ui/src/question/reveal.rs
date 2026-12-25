@@ -9,7 +9,8 @@ use super::form::Step;
 
 impl QuestionCard {
     /// Brings the row of `choice` on `step`, drawn at `row`, into view if
-    /// the keyboard moved to it since the last time.
+    /// the keyboard moved to it since the last time. Row bounds are adjusted
+    /// from their drawn offset to the new offset before clamping.
     fn reveal(
         &mut self,
         step: Step,
@@ -18,14 +19,10 @@ impl QuestionCard {
         cx: &mut Context<'_, Self>,
     ) {
         let view = self.scroll.bounds();
-        if self.revealed == Some((step, choice)) || view.size.height <= px(0.) {
-            return;
-        }
         let new_step = self.revealed.is_none_or(|(was, _)| was != step);
         self.revealed = Some((step, choice));
         let was = self.scroll.offset();
         let mut offset = if new_step { point(was.x, px(0.)) } else { was };
-        // Where the row is at `offset`, not at the offset it was drawn at.
         let top = row.top() + (offset.y - was.y);
         let bottom = top + row.size.height;
         if bottom > view.bottom() {
@@ -50,7 +47,15 @@ pub(super) fn marker(
 ) -> impl IntoElement {
     canvas(
         move |bounds, _, cx| {
-            let _gone = card.update(cx, |card, cx| card.reveal(step, choice, bounds, cx));
+            let Some(card) = card.upgrade() else {
+                return;
+            };
+            let state = card.read(cx);
+            if state.revealed == Some((step, choice)) || state.scroll.bounds().size.height <= px(0.)
+            {
+                return;
+            }
+            card.update(cx, |card, cx| card.reveal(step, choice, bounds, cx));
         },
         |_, (), _, _| {},
     )

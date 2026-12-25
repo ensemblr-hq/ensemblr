@@ -5,10 +5,9 @@ use ensemblr_client::integrations::{KaneoAccountInfo, SecretValue};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
-use gpui::base::actions::Confirm;
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window,
 };
 use gpui_component::{
     Disableable as _,
@@ -17,7 +16,6 @@ use gpui_component::{
     input::{Input, InputState},
     v_flex,
 };
-use tokio::sync::oneshot;
 
 /// Opens a connect form for `app`, optionally prefilled from `account`, in `window` and `cx`.
 pub(crate) fn open(
@@ -48,8 +46,6 @@ pub(super) struct Connect {
     /// The next press signs in through the browser.
     browser: bool,
     attempt: Option<ensemblr_core::integrations::SignInId>,
-    /// Takes the answer of the press under way.
-    answered: Option<oneshot::Sender<Result<bool, SharedString>>>,
 }
 
 impl Connect {
@@ -77,7 +73,6 @@ impl Connect {
             refused: None,
             browser: false,
             attempt: None,
-            answered: None,
         }
     }
 
@@ -137,56 +132,6 @@ impl Connect {
             );
         }
     }
-
-    /// Applies `answer` from the daemon, and answers the press under way once
-    /// the account is in or refused.
-    fn answer(
-        &mut self,
-        answer: Result<Outcome, ensemblr_client::ClientError>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let done = match answer {
-            Ok(Outcome::Account(account)) => {
-                self.app
-                    .update(cx, |app, cx| app.kaneo_connected(account, cx));
-                self.attempt = None;
-                Ok(true)
-            }
-            Ok(Outcome::Browser(start)) => {
-                self.attempt = Some(start.attempt);
-                cx.open_url(&start.url);
-                let this = cx.weak_entity();
-                crate::state::ask::ask(
-                    &self.app,
-                    move |client| async move {
-                        client
-                            .await_kaneo_sign_in(start.attempt)
-                            .await
-                            .map(Outcome::Account)
-                    },
-                    cx,
-                    move |answer, cx| {
-                        let _ = this.update(cx, |form, cx| form.answer(answer, cx));
-                    },
-                );
-                return;
-            }
-            Err(error) => {
-                self.attempt = None;
-                Err(crate::state::ask::said(&error))
-            }
-        };
-        if let Some(answered) = self.answered.take() {
-            let _gone = answered.send(done);
-        }
-        cx.notify();
-    }
-}
-
-/// An account result or browser handoff; neither is logged.
-enum Outcome {
-    Account(KaneoAccountInfo),
-    Browser(ensemblr_client::integrations::SignIn),
 }
 
 impl Render for Connect {
@@ -228,10 +173,7 @@ impl Render for Connect {
                     .dense()
                     .label(words::BROWSER)
                     .disabled(working)
-                    .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx)))
-                    .on_action(cx.listener(|form, _: &Confirm, window, cx| {
-                        form.sign_in(window, cx);
-                    })),
+                    .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx))),
             ),
         )
     }
@@ -256,6 +198,8 @@ impl Dialog for Connect {
 
     /// Submits the fields through the daemon: with the key, or through the
     /// browser when its button asked. Refused fields keep the dialog.
+    /// A browser wait canceled by leaving is expected: the daemon reports
+    /// that cancellation as `PermissionDenied`, while a live refusal stays an error.
     fn submit(
         &mut self,
         window: &mut Window,
@@ -285,34 +229,74 @@ impl Dialog for Connect {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.app.update(cx, AppState::forget_kaneo_notice);
         let api = (!api.is_empty()).then_some(api);
-        let (answered, answer) = oneshot::channel();
-        self.answered = Some(answered);
-        let this = cx.weak_entity();
-        let started = crate::state::ask::ask(
-            &self.app,
-            move |client| async move {
-                if browser {
-                    client
-                        .kaneo_sign_in(address, api)
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            return Task::ready(Err(words::UNREACHABLE.into()));
+        };
+        let (app, view) = (self.app.clone(), cx.entity_id());
+        cx.spawn(async move |this, cx| {
+            let answer = if browser {
+                let request = client.clone();
+                let started = io
+                    .run(async move { request.kaneo_sign_in(address, api).await })
+                    .await
+                    .unwrap_or(Err(ensemblr_client::ClientError::Disconnected))
+                    .map_err(|error| crate::state::ask::said(&error))?;
+                let accepted = this
+                    .update(cx, |form, cx| {
+                        if !dialog::working(view) {
+                            return false;
+                        }
+                        form.attempt = Some(started.attempt);
+                        cx.open_url(&started.url);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !accepted {
+                    let canceled = io
+                        .run(async move { client.cancel_kaneo_sign_in(started.attempt).await })
                         .await
-                        .map(Outcome::Browser)
-                } else {
+                        .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
+                    return match canceled {
+                        Ok(()) | Err(ensemblr_client::ClientError::Daemon(
+                            ensemblr_client::Failure::Integrations(
+                                ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. },
+                            ),
+                        )) => Ok(false),
+                        Err(error) => Err(crate::state::ask::said(&error)),
+                    };
+                }
+                io.run(async move { client.await_kaneo_sign_in(started.attempt).await })
+                    .await
+            } else {
+                io.run(async move {
                     client
                         .kaneo_connect(address, api, SecretValue::new(key))
                         .await
-                        .map(Outcome::Account)
+                })
+                .await
+            };
+            let answer = answer.unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
+            let _gone = this.update(cx, |form, cx| {
+                form.attempt = None;
+                cx.notify();
+            });
+            match answer {
+                Ok(account) => {
+                    app.update(cx, |app, cx| app.kaneo_connected(account, cx));
+                    Ok(true)
                 }
-            },
-            cx,
-            move |answer, cx| {
-                let _ = this.update(cx, |form, cx| form.answer(answer, cx));
-            },
-        );
-        cx.notify();
-        if !started {
-            return Task::ready(Err(words::UNREACHABLE.into()));
-        }
-        cx.spawn(async move |_, _| answer.await.unwrap_or(Ok(false)))
+                Err(ensemblr_client::ClientError::Daemon(
+                    ensemblr_client::Failure::Integrations(
+                        ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. }
+                        | ensemblr_client::integrations::IntegrationsFailure::Tracker {
+                            tracker: ensemblr_client::integrations::TrackerProblem::PermissionDenied,
+                        },
+                    ),
+                )) if browser && !dialog::working(view) => Ok(false),
+                Err(error) => Err(crate::state::ask::said(&error)),
+            }
+        })
     }
 }
 
