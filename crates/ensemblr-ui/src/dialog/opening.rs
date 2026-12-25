@@ -409,20 +409,25 @@ impl<V: Dialog> Opening<V> {
             .on_action(move |_: &Enter, window, cx| default.enter(window, cx))
             .on_key_down(move |event, window, cx| {
                 if event.keystroke.key == "enter" && !event.is_held {
-                    let initial = bubbled.view.read(cx).first(cx);
-                    if bubbled.shell.is_focused(window)
-                        || initial.is_some_and(|first| first.is_focused(window))
-                    {
-                        bubbled.enter(window, cx);
-                    }
+                    bubbled.enter(window, cx);
                 }
             })
     }
 
     /// Defaults a passed Enter to this opening's idle, ready Primary button
-    /// or titleless search result; deferred work rechecks the opening identity.
+    /// or titleless search result in `window` with `cx`. Focus must remain on
+    /// its shell, a field or its exact initial control; deferred work rechecks
+    /// the opening identity.
     fn enter(&self, window: &mut Window, cx: &mut App) {
         if is_top(&self.life, window)
+            && self.shell.contains_focused(window, cx)
+            && (self.shell.is_focused(window)
+                || window.has_focused_input(cx)
+                || self
+                    .view
+                    .read(cx)
+                    .first(cx)
+                    .is_some_and(|first| first.is_focused(window)))
             && (self.button.is_some() || self.search)
             && self.variant(cx) == ButtonVariant::Primary
         {

@@ -101,13 +101,17 @@ Both apps open and close dialogs only through `ensemblr_ui::dialog` (ADR
   multiline editing and Link, Reply and attachment actions. Only a passed
   action defaults to submission in the body bubble.
 - Default Enter belongs to dialog focus or the exact initial list focus,
-  or a field that passes its action on. Only an idle ready Primary or a
+  or a field that passes its action on. The bubble checks the current focus
+  still belongs to that body, including actions dispatched through an old
+  field handle after focus moved elsewhere. Only an idle ready Primary or a
   titleless search result submits. A body button or row owns its keyboard
   click; a radio chooses on key-down. Cancel leaves, and a focused submit
   button can activate any ready variant on release. Held presses are consumed
   over both body and footer, including when a fresh press opened another dialog.
   Covered openings consume Enter, and native/footer callbacks defer against
   their own opening identity rather than looking up whichever dialog is newest.
+  An open pick menu handles Confirm before body key-down; its choice consumes
+  the press, so releasing Enter cannot activate the dialog's submit button.
 
 ## Rounded corners
 

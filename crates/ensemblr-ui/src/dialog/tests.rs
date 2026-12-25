@@ -10,7 +10,6 @@ use gpui::{
 use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_component::menu::DropdownMenu as _;
 use tokio::sync::oneshot;
 
 use super::{Dialog, Size, clamped, dismiss, open as show, working};
@@ -77,19 +76,19 @@ impl Render for Probe {
                 ))
             })
             .when(name == "menu", |body| {
-                body.child(
-                    gpui_component::button::Button::new("menu")
-                        .track_focus(self.radio.handle())
-                        .label("Menu")
-                        .dropdown_menu(move |popup, window, cx| {
-                            let menu = menu.clone();
-                            crate::menu::Menu::new()
-                                .row(crate::menu::Row::new("Choose").on_click(move |_, _, cx| {
-                                    let _gone = menu.update(cx, |probe, _| probe.choices += 1);
-                                }))
-                                .build(popup, window, cx)
-                        }),
-                )
+                body.child(crate::settings_parts::choices::picker(
+                    "menu",
+                    "Choose",
+                    false,
+                    vec![crate::settings_parts::choices::Pick {
+                        label: "Choice".into(),
+                        detail: "".into(),
+                        checked: false,
+                    }],
+                    move |_, _, cx| {
+                        let _gone = menu.update(cx, |probe, _| probe.choices += 1);
+                    },
+                ))
             })
             .child(
                 gpui_component::button::Button::new("child")
@@ -577,12 +576,10 @@ fn multiline_editing_and_radio_choice_never_submit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_menu_owns_enter_before_the_dialog(cx: &mut TestAppContext) {
+fn an_open_picker_owns_enter_before_the_dialog(cx: &mut TestAppContext) {
     let (_, window) = window(cx);
     let menu = probe(window, "menu", |_| {});
-    let focus = menu.read_with(window, |probe, _| probe.radio.handle().clone());
-    window.update(|window, cx| focus.focus(window, cx));
-    enter(window);
+    click(window, "menu");
     keys(window, "down");
     enter(window);
     assert_eq!(menu.read_with(window, |probe, _| probe.choices), 1);
@@ -618,4 +615,25 @@ fn a_covered_footer_cannot_submit_its_neighbour(cx: &mut TestAppContext) {
     enter(window);
     assert_eq!(presses(window, &upper), 0);
     assert_eq!(presses(window, &lower), 0);
+}
+
+#[gpui::test]
+fn a_field_action_after_focus_left_has_no_default(cx: &mut TestAppContext) {
+    let (behind, window) = window(cx);
+    let shown = probe(window, "primary", |_| {});
+    let field = shown.read_with(window, |probe, cx| probe.field.focus_handle(cx));
+    let outside = behind.read_with(window, |behind, _| behind.handle.clone());
+    window.update(|window, cx| {
+        outside.focus(window, cx);
+        field.dispatch_action(
+            &gpui_component::input::Enter {
+                secondary: false,
+                shift: false,
+            },
+            window,
+            cx,
+        );
+    });
+    settle(window);
+    assert_eq!(presses(window, &shown), 0);
 }
