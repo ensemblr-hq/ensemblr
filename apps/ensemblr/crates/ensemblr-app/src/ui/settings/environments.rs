@@ -28,9 +28,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::fleet::FleetSection;
 use super::pane::PaneContext;

@@ -333,7 +333,10 @@ impl<C: UpdateEndpoint> RestartQuestion<C> {
         cx: &mut App,
     ) {
         let question = cx.new(|cx| {
-            let follows = cx.observe_in(controls, window, Self::follow);
+            let follows =
+                cx.observe_in(controls, window, |this: &mut Self, controls, window, cx| {
+                    this.follow(&controls, window, cx);
+                });
             Self {
                 controls: controls.downgrade(),
                 version,
@@ -348,14 +351,11 @@ impl<C: UpdateEndpoint> RestartQuestion<C> {
     /// Takes in what `controls` now say of the question, in `window`.
     fn follow(
         &mut self,
-        controls: Entity<Updates<C>>,
+        controls: &Entity<Updates<C>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let asked = controls
-            .read(cx)
-            .model()
-            .question(self.approval.question());
+        let asked = controls.read(cx).model().question(self.approval.question());
         let next = match asked {
             Some((shown, true)) if shown.id() != self.approval.id() => Some(shown),
             Some(_) => {
@@ -368,7 +368,7 @@ impl<C: UpdateEndpoint> RestartQuestion<C> {
         dialog::finish(cx.entity_id(), window, cx);
         if let Some(approval) = next {
             Self::ask(
-                &controls,
+                controls,
                 self.version.clone(),
                 approval,
                 self.work,
@@ -396,7 +396,13 @@ impl<C: UpdateEndpoint> Render for RestartQuestion<C> {
 
 impl<C: UpdateEndpoint> Dialog for RestartQuestion<C> {
     fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
-        Some(tr_with("ui-updates-confirm", &[("version", self.version.as_str().into())]).into())
+        Some(
+            tr_with(
+                "ui-updates-confirm",
+                &[("version", self.version.as_str().into())],
+            )
+            .into(),
+        )
     }
 
     fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {

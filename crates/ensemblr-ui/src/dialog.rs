@@ -47,7 +47,6 @@ mod tests;
 
 pub(crate) use opening::finish;
 
-
 /// Where `window`'s open dialog was last laid out, for the frame's tests.
 #[cfg(test)]
 pub(crate) fn shown(window: &Window) -> Option<gpui::Bounds<Pixels>> {
@@ -251,10 +250,13 @@ pub fn working(view: EntityId) -> bool {
     opening::working(view)
 }
 
+/// What a [`confirm`] does once its button is pressed.
+type Act = Box<dyn FnOnce(&mut App)>;
+
 /// The view of a [`confirm`] question: the alert itself draws its words.
 struct Asked {
     question: Question,
-    act: Option<Box<dyn FnOnce(&mut App)>>,
+    act: Option<Act>,
 }
 
 impl Render for Asked {

@@ -215,7 +215,7 @@ fn picker(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             let picker =
                 cx.new(|cx| Picker::shown(app.clone(), workspace_id(SELECTED), None, rows, cx));
             // The dialog lives in the window's root, which exists once this returns.
-            window.defer(cx, move |window, cx| show_picker(picker, window, cx));
+            window.defer(cx, move |window, cx| show_picker(&picker, window, cx));
         },
     )
 }
@@ -257,7 +257,7 @@ fn restore_dialog(
                 restore.branch = can_branch;
                 restore
             });
-            window.defer(cx, move |window, cx| show_restore(restore, window, cx));
+            window.defer(cx, move |window, cx| show_restore(&restore, window, cx));
         },
     )
 }

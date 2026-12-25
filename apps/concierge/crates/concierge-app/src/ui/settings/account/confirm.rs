@@ -16,14 +16,14 @@ use crate::words::{tr, tr_with};
 
 /// Asks before signing the Machine `name` out of the Account.
 pub(super) fn sign_out_machine(
-    name: String,
+    name: &str,
     account: AccountId,
     machine: MachineId,
     model: Entity<AccountModel>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let named = [("name", name.as_str().into())];
+    let named = [("name", name.into())];
     ask(
         tr_with("account-confirm-sign-out-title", &named).into(),
         tr_with("account-confirm-sign-out-description", &named).into(),

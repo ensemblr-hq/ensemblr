@@ -233,7 +233,12 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
 fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
     let fake = creating_daemon(false);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    press(&dialog, RowKey::Source("branch-feature/x".into()), true, window);
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        true,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 1);
     assert_eq!(
         fake.requests("create_workspace")[0]["source"],
@@ -245,7 +250,12 @@ fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
 fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     let fake = creating_daemon(true);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    press(&dialog, RowKey::Source("branch-feature/x".into()), false, window);
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        false,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |cx| {
         cx.update(|_, cx| dialog.read(cx).failed.is_some())
     });
@@ -256,7 +266,12 @@ fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     assert!(window.debug_bounds("create-from-failed-below").is_some());
     let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
     assert!(failed, "the row takes a press again");
-    press(&dialog, RowKey::Source("branch-feature/x".into()), false, window);
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        false,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 2);
 }
 
@@ -333,8 +348,6 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
 fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
     cx: &mut TestAppContext,
 ) {
-    
-
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
         let organization = IssueOrganization::linear("org-acme");
@@ -612,7 +625,7 @@ fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext
 #[gpui::test]
 fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut TestAppContext) {
     use crate::model::trackers::{Filters, SourceFacet};
-    
+
     let fake = creating_daemon(false);
     let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
     let mut issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();

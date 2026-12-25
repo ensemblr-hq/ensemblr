@@ -9,8 +9,8 @@ use ensemblr_ui::settings_parts::{card, note};
 use ensemblr_ui::space;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div, px,
+    App, AppContext as _, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
@@ -210,7 +210,8 @@ impl Dialog for Remove {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
         let key = self.key;
-        self.app.update(cx, |app, cx| app.remove_from_fleet(key, cx));
+        self.app
+            .update(cx, |app, cx| app.remove_from_fleet(key, cx));
         Task::ready(Ok(true))
     }
 }

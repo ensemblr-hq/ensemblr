@@ -410,7 +410,6 @@ impl AddIdentity {
             refused: None,
         }
     }
-
 }
 
 impl Render for AddIdentity {

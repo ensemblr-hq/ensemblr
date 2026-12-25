@@ -339,7 +339,6 @@ impl OpenProjectDialog {
             cx.notify();
         }
     }
-
 }
 
 /// What `listing` has listed so far: nothing while it loads or after it failed.
@@ -431,9 +430,7 @@ impl Render for OpenProjectDialog {
             .capture_action(cx.listener(Self::on_down))
             .child(field(
                 open_words::OPEN_ADDRESS.get(),
-                Input::new(&self.filter)
-                    .h(px(CONTROL))
-                    .disabled(working),
+                Input::new(&self.filter).h(px(CONTROL)).disabled(working),
             ))
             .child(field(open_words::OPEN_RECENT.get(), list))
             .child(field(

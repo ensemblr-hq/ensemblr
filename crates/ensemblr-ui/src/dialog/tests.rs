@@ -314,10 +314,14 @@ fn an_answer_after_leaving_closes_nothing(cx: &mut TestAppContext) {
     assert_eq!(said, 1);
 }
 
+/// A way out of a dialog: its name, whether its probe has a button, and the
+/// gesture.
+type Way = (&'static str, bool, fn(&mut VisualTestContext));
+
 #[gpui::test]
 fn every_way_out_says_so_once(cx: &mut TestAppContext) {
     let (_, window) = window(cx);
-    let ways: [(&str, bool, fn(&mut VisualTestContext)); 5] = [
+    let ways: [Way; 5] = [
         ("cancel", true, |window| click(window, "dialog-cancel")),
         ("close", false, |window| click(window, "dialog-close")),
         ("escape", true, |window| keys(window, "escape")),

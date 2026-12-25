@@ -47,8 +47,7 @@ pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut 
                 cx,
             ),
             Err(problem) => {
-                window
-                    .push_notification(Notification::error(SharedString::from(problem)), cx);
+                window.push_notification(Notification::error(SharedString::from(problem)), cx);
             }
         });
     })

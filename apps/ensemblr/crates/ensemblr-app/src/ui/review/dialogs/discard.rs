@@ -8,8 +8,8 @@ use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Task, Window, div,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::notification::Notification;
@@ -43,18 +43,18 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    show_discard(view, title, window, cx);
+    show_discard(&view, title, window, cx);
 }
 
 /// Opens `view` as the discard dialog, titled `title`.
 pub(crate) fn show_discard(
-    view: Entity<DiscardDialog>,
+    view: &Entity<DiscardDialog>,
     title: String,
     window: &mut Window,
     cx: &mut App,
 ) {
     view.update(cx, |view, _| view.title = title.into());
-    dialog_kit::open(Size::Small, &view, window, cx);
+    dialog_kit::open(Size::Small, view, window, cx);
 }
 
 impl DiscardDialog {

@@ -81,6 +81,9 @@ pub(crate) fn confirm_delete_task(
     dialog::open(Size::Medium, &picks, window, cx);
 }
 
+/// Deletes the Task with the files picked from what it made.
+type Delete = Box<dyn FnOnce(Vec<PathBuf>, &mut App)>;
+
 /// The question before a Task with files made outside its Scratch is deleted:
 /// what goes with it, then each file with its checkbox.
 struct DeletePicks {
@@ -90,7 +93,7 @@ struct DeletePicks {
     picked: Picked,
     /// The user's home, to show paths under it from `~`.
     home: Option<PathBuf>,
-    delete: Option<Box<dyn FnOnce(Vec<PathBuf>, &mut App)>>,
+    delete: Option<Delete>,
 }
 
 impl DeletePicks {

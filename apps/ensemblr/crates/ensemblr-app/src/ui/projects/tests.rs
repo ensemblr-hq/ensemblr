@@ -236,7 +236,9 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
         "nothing is made before the owners are in"
     );
     cx.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| dialog.receive(&super::testing_owners(), cx));
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(&super::testing_owners(), cx);
+        });
         ensemblr_ui::dialog::submit(window, cx);
     });
 

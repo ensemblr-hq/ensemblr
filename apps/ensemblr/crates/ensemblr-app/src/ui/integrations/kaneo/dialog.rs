@@ -218,14 +218,9 @@ impl Render for Connect {
         );
         let key = field(words::KEY, "kaneo-api-key", &self.key, Field::Key)
             .child(note(words::KEY_HELP, cx));
-        v_flex()
-            .gap_4()
-            .child(address)
-            .child(api)
-            .child(key)
-            .child(
-                h_flex().w_full().justify_end().child(
-                    Button::new("kaneo-browser-submit")
+        v_flex().gap_4().child(address).child(api).child(key).child(
+            h_flex().w_full().justify_end().child(
+                Button::new("kaneo-browser-submit")
                         .outline()
                         .dense()
                         .label(words::BROWSER)
@@ -236,8 +231,8 @@ impl Render for Connect {
                         .on_action(cx.listener(|form, _: &Confirm, window, cx| {
                             form.sign_in(window, cx);
                         })),
-                ),
-            )
+            ),
+        )
     }
 }
 

@@ -28,7 +28,7 @@ use gpui_component::{
 
 use super::place::{self, Spot};
 use super::{BODY_FOOT, BODY_TOP, Dialog, RING_ROOM, Size, surface, width};
-use crate::parts::{Dense as _, PrimaryAction as _};
+use crate::parts::{Dense, PrimaryAction as _};
 use crate::probe::Probe as _;
 use crate::settings_parts::alert;
 use crate::space;
@@ -460,7 +460,7 @@ impl<V: Dialog> Opening<V> {
             .track_focus(&self.ok)
             .label(label.unwrap_or_default())
             .loading(self.spinning.get())
-            .when(!question, |button| button.dense())
+            .when(!question, Dense::dense)
             .map(|button| {
                 if variant == ButtonVariant::Primary {
                     button.primary_action(ready, cx)
@@ -510,7 +510,8 @@ impl<V: Dialog> Stacked for Opening<V> {
         let mut work = self.view.update(cx, |view, cx| view.submit(window, cx));
         // Work already done closes the dialog now, before anything its view
         // deferred runs.
-        if let Poll::Ready(answer) = Pin::new(&mut work).poll(&mut Polling::from_waker(Waker::noop()))
+        if let Poll::Ready(answer) =
+            Pin::new(&mut work).poll(&mut Polling::from_waker(Waker::noop()))
         {
             self.settle(answer, window, cx);
             return;
@@ -520,7 +521,7 @@ impl<V: Dialog> Stacked for Opening<V> {
         cx.spawn(async move |cx| {
             let answer = work.await;
             let _window_gone = handle.update(cx, |_, window, cx| {
-                answered(opening.upgrade(), answer, window, cx);
+                answered(opening.upgrade().as_deref(), answer, window, cx);
             });
         })
         .detach();
@@ -531,8 +532,7 @@ impl<V: Dialog> Stacked for Opening<V> {
         if !is_top(&self.life, window) || !matches!(state, State::Idle | State::Working) {
             return;
         }
-        self.view
-            .update(cx, |view, cx| view.dismissed(window, cx));
+        self.view.update(cx, |view, cx| view.dismissed(window, cx));
         self.life.state.set(State::Left);
         cx.notify(self.life.view);
         close(&*self, window, cx);
@@ -562,15 +562,12 @@ impl<V: Dialog> Stacked for Opening<V> {
 /// `opening` is gone once its dialog has faded out; a refusal the user can no
 /// longer read in the dialog is a notification.
 fn answered<V: Dialog>(
-    opening: Option<Rc<Opening<V>>>,
+    opening: Option<&Opening<V>>,
     answer: Answer,
     window: &mut Window,
     cx: &mut App,
 ) {
-    match opening
-        .as_deref()
-        .map(|opening| (opening, opening.life.state.get()))
-    {
+    match opening.map(|opening| (opening, opening.life.state.get())) {
         Some((opening, State::Working)) => opening.settle(answer, window, cx),
         Some((_, State::Idle | State::Done)) => {}
         Some((_, State::Left)) | None => {

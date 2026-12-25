@@ -51,16 +51,8 @@ pub(crate) fn open(
         .filter(|(_, name)| !name.is_empty())
         .collect();
     let title = words::title(&name).into();
-    let view = cx.new(|cx| {
-        MoveView::new(
-            app.clone(),
-            workspace,
-            title,
-            (from, targets),
-            sessions,
-            cx,
-        )
-    });
+    let view =
+        cx.new(|cx| MoveView::new(app.clone(), workspace, title, (from, targets), sessions, cx));
     dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
@@ -197,7 +189,6 @@ impl MoveView {
     fn can_move(&self) -> bool {
         matches!(&self.stage, Stage::Checked(said) if said.can_move())
     }
-
 }
 
 impl Render for MoveView {

@@ -55,13 +55,13 @@ pub(crate) struct FileSearch {
 /// Opens Go to File over the window.
 pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
-    show(view, window, cx);
+    show(&view, window, cx);
 }
 
 /// Shows `view` as Go to File: the palette's dialog, centred over the
 /// window's scrim, the field taking the keyboard.
-pub(crate) fn show(view: Entity<FileSearch>, window: &mut Window, cx: &mut App) {
-    dialog::open(Size::Medium, &view, window, cx);
+pub(crate) fn show(view: &Entity<FileSearch>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, view, window, cx);
 }
 
 impl FileSearch {

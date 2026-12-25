@@ -9,10 +9,10 @@ use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError};
 use ensemblr_core::WorkspaceId;
-use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::state::Fill;
 use ensemblr_ui::dialog::{self, Dialog, Size};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::space;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -269,12 +269,7 @@ impl Render for BasePicker {
             .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
             .child(
                 gpui_component::v_flex()
-                    .child(
-                        div()
-                            .h(px(1.))
-                            .mx(px(-space::DIALOG))
-                            .bg(cx.theme().border),
-                    )
+                    .child(div().h(px(1.)).mx(px(-space::DIALOG)).bg(cx.theme().border))
                     .child(ensemblr_ui::result_list::list(list)),
             )
     }

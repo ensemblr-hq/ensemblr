@@ -125,7 +125,7 @@ pub(crate) fn open(app: &Entity<AppState>, incoming: Incoming, window: &mut Wind
 
 /// Opens the dialog for the question in `waiting`.
 fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Window, cx: &mut App) {
-    let Some((kind, prompt, label, env)) = waiting.borrow().0.as_ref().map(|incoming| {
+    let Some(asked) = waiting.borrow().0.as_ref().map(|incoming| {
         (
             incoming.kind.clone(),
             incoming.prompt.clone(),
@@ -135,8 +135,7 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
     }) else {
         return;
     };
-    let view =
-        cx.new(|cx| PromptView::new(app.clone(), waiting, kind, label, prompt, env, window, cx));
+    let view = cx.new(|cx| PromptView::new(app.clone(), waiting, asked, window, cx));
     dialog::open(Size::Small, &view, window, cx);
 }
 
@@ -156,10 +155,12 @@ impl PromptView {
     fn new(
         app: Entity<AppState>,
         waiting: Rc<RefCell<Waiting>>,
-        kind: PromptKind,
-        label: String,
-        prompt: String,
-        env: Option<ensemblr_core::EnvironmentId>,
+        (kind, prompt, label, env): (
+            PromptKind,
+            String,
+            String,
+            Option<ensemblr_core::EnvironmentId>,
+        ),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {

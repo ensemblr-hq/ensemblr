@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 use ensemblr_client::{AttachmentSource, CheckpointInfo, CheckpointPreview, Client, ClientError};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::dialog;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Context, Entity, FocusHandle, Global, PathPromptOptions,
     ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
-use ensemblr_ui::dialog;
 use gpui_component::WindowExt as _;
 use gpui_component::menu::PopupMenu;
 use gpui_component::notification::Notification;

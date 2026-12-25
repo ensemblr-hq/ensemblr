@@ -47,12 +47,12 @@ pub(super) fn open_picker(
     cx: &mut App,
 ) {
     let picker = cx.new(|cx| Picker::new(app, workspace, branchable, cx));
-    show_picker(picker, window, cx);
+    show_picker(&picker, window, cx);
 }
 
 /// Opens `picker` as a dialog.
-pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    dialog::open(Size::Medium, &picker, window, cx);
+pub(crate) fn show_picker(picker: &Entity<Picker>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, picker, window, cx);
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -65,12 +65,12 @@ pub(super) fn open_restore(
     cx: &mut App,
 ) {
     let restore = cx.new(|cx| Restore::new(app, point, prompt, can_branch, cx));
-    show_restore(restore, window, cx);
+    show_restore(&restore, window, cx);
 }
 
 /// Opens `restore` as a dialog.
-pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    dialog::open(Size::Medium, &restore, window, cx);
+pub(crate) fn show_restore(restore: &Entity<Restore>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, restore, window, cx);
 }
 
 /// A line of secondary text.

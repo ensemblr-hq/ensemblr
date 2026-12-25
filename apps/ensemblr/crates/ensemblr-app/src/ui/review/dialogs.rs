@@ -66,12 +66,12 @@ pub(crate) struct MergeDialog {
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     review.update(cx, |review, cx| review.set_merge_failure(None, cx));
     let view = cx.new(|cx| MergeDialog::new(review, cx));
-    show_merge(view, window, cx);
+    show_merge(&view, window, cx);
 }
 
 /// Opens `view` as the merge dialog.
-pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
-    dialog_kit::open(Size::Medium, &view, window, cx);
+pub(crate) fn show_merge(view: &Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
+    dialog_kit::open(Size::Medium, view, window, cx);
 }
 
 impl MergeDialog {
@@ -457,7 +457,11 @@ impl MergeDialog {
 
     /// The checkbox that merges past what stands in the way, when the summary
     /// offers it.
-    fn override_box(&self, preview: &MergePreview, cx: &mut Context<'_, Self>) -> Option<gpui::Div> {
+    fn override_box(
+        &self,
+        preview: &MergePreview,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<gpui::Div> {
         matches!(confirm(preview, self.ticked), Confirm::Override { .. }).then(|| {
             div().pt_3().child(
                 Checkbox::new("merge-override")

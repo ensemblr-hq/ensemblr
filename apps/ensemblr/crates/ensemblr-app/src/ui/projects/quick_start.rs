@@ -30,9 +30,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 mod parts;
 
@@ -626,7 +624,8 @@ impl QuickStartDialog {
     /// Makes the Project on `env` instead: its `gh` and `glab` name the
     /// owners, and the Parent folder is one there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if !crate::ui::folder_browser::move_to(&mut self.env, env, dialog::working(cx.entity_id())) {
+        if !crate::ui::folder_browser::move_to(&mut self.env, env, dialog::working(cx.entity_id()))
+        {
             return;
         }
         self.parent = None;
@@ -819,9 +818,7 @@ impl Render for QuickStartDialog {
             )
             .child(field(
                 words::NAME.get(),
-                Input::new(&self.name)
-                    .h(px(CONTROL))
-                    .disabled(working),
+                Input::new(&self.name).h(px(CONTROL)).disabled(working),
             ))
             .children(self.owner_part(online, cx))
             .child(field(

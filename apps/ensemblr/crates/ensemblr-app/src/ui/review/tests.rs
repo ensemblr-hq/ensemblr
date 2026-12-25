@@ -185,7 +185,7 @@ fn the_merge_dialog_takes_two_steps_and_the_override_first(cx: &mut TestAppConte
     });
     let dialog = window.update(|window, cx| {
         let dialog = cx.new(|_| MergeDialog::showing(review, blocked));
-        show_merge(dialog.clone(), window, cx);
+        show_merge(&dialog, window, cx);
         dialog
     });
     window.run_until_parked();
