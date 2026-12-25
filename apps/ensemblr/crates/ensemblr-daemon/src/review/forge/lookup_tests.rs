@@ -129,10 +129,10 @@ async fn a_declined_forge_is_not_reported_as_unidentified() {
     assert!(told(&world, session).await.contains("cannot identify"));
 }
 
-/// A daemon that can't reach `gh` asks once, keeps the stored pull request,
+/// A `gh` that knows no GitHub host in the checkout is asked once, keeps the stored pull request,
 /// stays on its timer and recovers on an explicit refresh.
 #[tokio::test]
-async fn an_alias_gh_cannot_answer_for_keeps_the_stored_pull_request() {
+async fn an_alias_gh_names_no_host_for_keeps_the_stored_pull_request() {
     let world = World::new().await;
     refresh(&world.shared, world.workspace, false)
         .await
@@ -151,10 +151,9 @@ async fn an_alias_gh_cannot_answer_for_keeps_the_stored_pull_request() {
             .unwrap();
         super::view::checks_view(&world.shared, world.workspace).await;
     }
-    assert!(
-        refresh(&world.shared, world.workspace, false)
-            .await
-            .is_err()
+    assert_eq!(
+        refresh(&world.shared, world.workspace, false).await,
+        Err(Failure::Review(ReviewFailure::NotGithub))
     );
     assert_eq!(lookups(&world), 1);
     assert_eq!(store::load(&world.shared, world.workspace).snapshot, stored);
@@ -220,13 +219,49 @@ async fn another_repository_s_answer_is_asked_again_and_a_matching_one_is_kept()
     assert_eq!(lookups(&world), 4);
 }
 
+/// Two aliases of one checkout keep an answer each, and asking again about one
+/// leaves the other's verified answer to stand while `gh` can't be reached.
+#[tokio::test]
+async fn each_remote_of_a_checkout_keeps_its_own_answer() {
+    let world = World::new().await;
+    let origin = facts::live(&world.shared, world.workspace).unwrap();
+    set_origin(&world, "git@github-work:fork/demo.git");
+    git(
+        &origin.root,
+        &[
+            "remote",
+            "add",
+            "review",
+            "git@github-work:octocat/demo.git",
+        ],
+    );
+    let mut review = origin.clone();
+    review.remote = "review".to_owned();
+
+    for _ in 0..3 {
+        let other = super::refresh::forge_of(&world.shared, &origin).await;
+        assert_eq!(other, Ok(None));
+        let own = super::refresh::forge_of(&world.shared, &review).await;
+        assert!(own.unwrap().is_some());
+    }
+    assert_eq!(lookups(&world), 2);
+
+    world.write("repo.fail", "error connecting to api.github.com");
+    world.shared.review.hosts.lookups.retry(&origin.root);
+    let other = super::refresh::forge_of(&world.shared, &origin).await;
+    assert!(other.is_err());
+    let own = super::refresh::forge_of(&world.shared, &review).await;
+    assert!(own.unwrap().is_some());
+    assert_eq!(lookups(&world), 3);
+}
+
 /// Starts looking up the repository of the checkout at `root` under an alias
 /// of `world`'s own.
 fn look(world: &World, root: &Path) -> JoinHandle<Result<Option<ForgeRepo>, Failure>> {
     let (shared, root) = (world.shared.clone(), root.to_path_buf());
     let urls = vec!["git@github-work:octocat/demo.git".to_owned()];
     tokio::spawn(async move {
-        crate::forge::own_repository(&shared, &root, &urls, ForgeSetting::Auto).await
+        crate::forge::own_repository(&shared, &root, ("origin", &urls), ForgeSetting::Auto).await
     })
 }
 

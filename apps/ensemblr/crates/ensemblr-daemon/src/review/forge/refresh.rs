@@ -148,7 +148,7 @@ pub(in crate::review) async fn forge_of(
     facts: &Facts,
 ) -> Result<Option<ForgeRepo>, Failure> {
     let urls = crate::forge::remote_urls(&facts.root, &facts.remote).await?;
-    crate::forge::own_repository(shared, &facts.root, &urls, setting(facts)).await
+    crate::forge::own_repository(shared, &facts.root, (&facts.remote, &urls), setting(facts)).await
 }
 
 /// `facts`' `git.forge` setting.
@@ -401,8 +401,9 @@ fn restat(shared: &Shared, workspace: WorkspaceId) {
 }
 
 /// Applies `fetched` to `facts` in `shared` and returns the fetched pull request.
-/// When the request's commits moved, the change stats are worked out again,
-/// since a merged branch's base comes from them.
+/// Another request, or none, drops what was kept of the previous one, its
+/// threads too. When the request's commits moved, the change stats are worked
+/// out again, since a merged branch's base comes from them.
 async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<PrSnapshot> {
     let workspace = facts.workspace;
     let now = facts::now();
@@ -415,23 +416,20 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
     let commits = snapshot.as_ref().map(RequestCommits::from);
     let (stored, threads_changed, moved) = shared.review.forge.inner.with(workspace, |watched| {
         let moved = watched.stored.snapshot.as_ref().map(RequestCommits::from) != commits;
+        let mut threads_changed = false;
         if watched.stored.snapshot.as_ref().map(|old| &old.pr.url)
             != snapshot.as_ref().map(|new| &new.pr.url)
         {
             watched.stored.checks_seen_at = None;
             watched.awaiting = None;
+            watched.carried = None;
+            watched.deployment = None;
+            threads_changed = !std::mem::take(&mut watched.stored.threads).is_empty();
+            watched.stored.threads_at = None;
+            watched.threads_failure = None;
         }
         if let Some(snapshot) = &mut snapshot {
             let seen = snapshot.mergeable;
-            if watched
-                .stored
-                .snapshot
-                .as_ref()
-                .is_some_and(|old| old.pr.url != snapshot.pr.url)
-            {
-                watched.carried = None;
-                watched.deployment = None;
-            }
             snapshot.mergeable = pr::carry_mergeable(watched.carried.as_ref(), snapshot, now);
             if seen != Mergeable::Unknown {
                 watched.carried = Some(Carried {
@@ -451,18 +449,14 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
                 watched.awaiting = None;
             }
         }
-        if snapshot.is_none() {
-            watched.deployment = None;
-        }
         watched.stored.snapshot.clone_from(&snapshot);
         watched.stored.fetched_at = Some(now);
         watched.stored.failure = None;
         watched.failures = 0;
         watched.retry_after = None;
-        let mut threads_changed = false;
         match threads {
             Some(Ok(threads)) => {
-                threads_changed = watched.stored.threads != threads;
+                threads_changed |= watched.stored.threads != threads;
                 watched.stored.threads = threads;
                 watched.stored.threads_at = Some(now);
                 watched.threads_failure = None;
@@ -525,31 +519,33 @@ fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     }
 }
 
-/// The pill on the hub, the Checks tab to its followers, and the review to
-/// its own when the forge's threads changed.
+/// Publishes what `workspace` in `shared` may show ([`view::shown`]): the pill
+/// and the number on the hub, the Checks tab to its followers, and the review
+/// to its own when `threads_changed` or its pull request came into view or
+/// left it.
 pub(in crate::review) async fn put(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     threads_changed: bool,
 ) {
-    let (pill, number) = shared.review.forge.inner.with(workspace, |watched| {
+    let resolved = view::shown(shared, workspace).await;
+    let (pill, number, turned) = shared.review.forge.inner.with(workspace, |watched| {
         let now = facts::now();
-        (
-            pr::pill(
-                watched.stored.snapshot.as_ref(),
-                watched.checking(now),
-                watched.awaiting_head(now).is_some(),
-            ),
-            watched
-                .stored
-                .snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.pr.number),
-        )
+        let snapshot = resolved.snapshot(watched);
+        let pill = pr::pill(
+            snapshot,
+            watched.checking(now),
+            watched.awaiting_head(now).is_some(),
+        );
+        let number = snapshot.map(|snapshot| snapshot.pr.number);
+        let shown = snapshot.map(|snapshot| snapshot.pr.url.clone());
+        let turned = watched.shown != shown;
+        watched.shown = shown;
+        (pill, number, turned)
     });
     shared.live.hub.put_pr(workspace, pill, number);
     view::put_checks(shared, workspace).await;
-    if threads_changed {
+    if threads_changed || turned {
         crate::review::comments::put(shared, workspace).await;
     }
 }

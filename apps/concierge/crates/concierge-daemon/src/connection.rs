@@ -15,6 +15,7 @@ use concierge_protocol::{
     ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, Update,
 };
+use ensemblr_socket::tasks::Tasks;
 use ensemblr_update::{
     App,
     daemon::{DesktopConnection, DesktopProcess, Updates},
@@ -222,7 +223,7 @@ impl Client {
     /// Computer use gates requests an automated pointer could make (ADR 0022).
     /// Overlay acknowledgments and changes to Project Folders take effect
     /// before later requests. Update installs, automation changes, Project
-    /// deletion and changes to Project Folders run on a task of their own, so
+    /// deletion and changes to Project Folders run on a task of the daemon's, so
     /// a disconnect cannot leave them half done.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
         self.registry
@@ -238,22 +239,9 @@ impl Client {
                 peer::may_host(self.peer)?;
                 let registry = Arc::clone(&self.registry);
                 let desktop = self.desktop;
-                let running =
-                    registry.shared.tasks.clone().spawn(async move {
-                        crate::updates::answer(&registry, update, desktop).await
-                    });
-                Ok(Box::pin(async move {
-                    match running.await {
-                        Ok(Some(answered)) => answered,
-                        ended => {
-                            let error = ended.err();
-                            tracing::error!(?error, "the application update request failed");
-                            Err(Failure::new(
-                                FailureKind::Internal,
-                                "The update request couldn't finish.",
-                            ))
-                        }
-                    }
+                let tasks = registry.shared.tasks.clone();
+                Ok(finished_alone(&tasks, async move {
+                    crate::updates::answer(&registry, update, desktop).await
                 }))
             }
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
@@ -298,7 +286,8 @@ impl Client {
             change @ (Request::AttachProjectFolder { .. }
             | Request::DetachProjectFolder { .. }
             | Request::SetFolderMode { .. }) => {
-                let answered = finished_alone(Arc::clone(&self.registry), change).await;
+                let request = answer(Arc::clone(&self.registry), change);
+                let answered = finished_alone(&self.registry.shared.tasks, request).await;
                 Ok(Box::pin(ready(answered)))
             }
             whole @ (Request::RunAutomationNow { .. }
@@ -309,7 +298,8 @@ impl Client {
             | Request::DeleteAutomation { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::DeleteProject { .. }) => {
-                Ok(Box::pin(finished_alone(Arc::clone(&self.registry), whole)))
+                let request = answer(Arc::clone(&self.registry), whole);
+                Ok(finished_alone(&self.registry.shared.tasks, request))
             }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
@@ -447,23 +437,27 @@ impl Client {
     }
 }
 
-/// Runs `request` against `registry` on a task started at once, which
-/// dropping the returned answer leaves running. The answer is the request's
-/// own, or an internal failure when its task panics.
+/// Runs `request` at once as one of the daemon's `tasks`, which dropping the
+/// returned answer leaves running. The answer is the request's own, or an
+/// internal failure when its task panics or the stopping daemon drops it.
 fn finished_alone(
-    registry: Arc<Registry>,
-    request: Request,
-) -> impl Future<Output = Result<Response, Failure>> + Send {
-    let running = tokio::spawn(answer(registry, request));
-    async move {
-        running.await.unwrap_or_else(|error| {
-            tracing::error!(%error, "a request the daemon finishes alone failed");
-            Err(Failure::new(
-                FailureKind::Internal,
-                "The daemon couldn't finish this request.",
-            ))
-        })
-    }
+    tasks: &Tasks,
+    request: impl Future<Output = Result<Response, Failure>> + Send + 'static,
+) -> Answer {
+    let running = tasks.spawn(request);
+    Box::pin(async move {
+        match running.await {
+            Ok(Some(answered)) => answered,
+            ended => {
+                let error = ended.err();
+                tracing::error!(?error, "a request the daemon finishes alone failed");
+                Err(Failure::new(
+                    FailureKind::Internal,
+                    "The daemon couldn't finish this request.",
+                ))
+            }
+        }
+    })
 }
 
 impl ensemblr_socket::server::Requests for Client {

@@ -65,22 +65,15 @@ const THREAD_COMMENTS_QUERY: &str = "query($id: ID!, $endCursor: String) {
   }
 }";
 
-/// What `gh` says when the repository isn't on GitHub.
-const NOT_GITHUB: [&str; 3] = [
-    "none of the git remotes configured for this repository point to a known github host",
-    "no git remotes found",
-    "not a git repository",
-];
-
 /// What `gh` says when it isn't signed in.
 const NOT_SIGNED_IN: [&str; 3] = ["gh auth login", "not logged in", "bad credentials"];
 
-/// The failure `ran`, a `command` that failed, means.
+/// The failure `ran`, a `command` that failed, means. gh's "not GitHub" hint
+/// names `gh auth login` too, so it is looked for first.
 pub(in crate::review) fn failure(ran: &Ran, command: ReviewGh) -> Failure {
     let said = ran.stderr.to_lowercase();
     tracing::warn!(?command, status = ?ran.status, stderr = %ran.stderr.trim(), "gh failed");
-    // gh's "not GitHub" hint names `gh auth login` too, so it comes first.
-    let failure = if NOT_GITHUB.iter().any(|phrase| said.contains(phrase)) {
+    let failure = if crate::gh::says_not_github(&ran.stderr) {
         ReviewFailure::NotGithub
     } else if NOT_SIGNED_IN.iter().any(|phrase| said.contains(phrase)) {
         ReviewFailure::GhNotAuthenticated

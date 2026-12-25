@@ -32,6 +32,20 @@ use crate::spawn;
 /// request or issue: `gh` speaks only English.
 const NOT_FOUND: [&str; 2] = ["no pull requests found", "Could not resolve to"];
 
+/// What `gh` says when a checkout isn't on GitHub, lowercased.
+const NOT_GITHUB: [&str; 3] = [
+    "none of the git remotes configured for this repository point to a known github host",
+    "no git remotes found",
+    "not a git repository",
+];
+
+/// Whether `stderr`, what a failed `gh` printed, says the checkout names no
+/// GitHub repository.
+pub(crate) fn says_not_github(stderr: &str) -> bool {
+    let said = stderr.to_lowercase();
+    NOT_GITHUB.iter().any(|phrase| said.contains(phrase))
+}
+
 /// A pull request, as `gh pr view --json` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -366,9 +380,10 @@ pub(crate) async fn repo_parent(
         .map(|parent| format!("{}/{}", parent.owner.login, parent.name)))
 }
 
-/// The open pull requests of `repository`, asked from `dir`, in `gh`'s order; merged and closed ones too when
-/// `every_state`. A `search` that isn't blank lists only what GitHub's
-/// search finds for it, the most recently updated first.
+/// The open pull requests of `repository`, asked from `dir`; `every_state`
+/// adds the merged and closed ones. A blank `search` lists them all in `gh`'s
+/// order, any other only what GitHub's search finds for it, the most recently
+/// updated first.
 pub(crate) async fn pr_list(
     config: &Config,
     dir: &Path,
@@ -394,10 +409,9 @@ pub(crate) async fn pr_list(
     Ok(listed.into_iter().map(PullRequestInfo::from).collect())
 }
 
-/// The open issues, assigned or not, of `repository`, asked from `dir`, and
-/// the closed ones too when `every_state`,
-/// that GitHub's search finds for `search` (empty: every one), the most
-/// recently updated first.
+/// The open issues of `repository`, asked from `dir`, assigned or not, the most
+/// recently updated first; `every_state` adds the closed ones. A blank `search`
+/// lists them all, any other only what GitHub's search finds for it.
 pub(crate) async fn issue_list(
     config: &Config,
     dir: &Path,
@@ -526,12 +540,16 @@ pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failu
 }
 
 /// Reads gh's default repository at `root`, including the host it reports,
-/// giving up after [`READ_PATIENCE`].
-/// Returns the CLI failure or an unreadable repository answer.
+/// giving up after [`READ_PATIENCE`]; `None` when `gh` says the checkout is on
+/// no GitHub host it knows.
+///
+/// # Errors
+///
+/// Any other CLI failure, or an answer that names no repository.
 pub(crate) async fn repository_at(
     config: &Config,
     root: &Path,
-) -> Result<ensemblr_core::forge::ForgeRepo, Failure> {
+) -> Result<Option<ensemblr_core::forge::ForgeRepo>, Failure> {
     #[derive(Deserialize)]
     struct Identity {
         url: String,
@@ -541,17 +559,20 @@ pub(crate) async fn repository_at(
         config,
         gh_ran_within(config, Some(root), args, READ_PATIENCE).await,
     )?;
+    if ran.status != Some(0) && says_not_github(&ran.stderr) {
+        return Ok(None);
+    }
     let identity: Identity = parse(&succeeded(ran, GhCommand::RepoView)?, GhCommand::RepoView)?;
     let (host, path) =
         ensemblr_core::project_key::authority_and_path(&identity.url).ok_or(Failure::GhFailed {
             command: GhCommand::RepoView,
             status: Some(0),
         })?;
-    Ok(ensemblr_core::forge::ForgeRepo::new(
+    Ok(Some(ensemblr_core::forge::ForgeRepo::new(
         Forge::Github,
         &host,
         &path,
-    ))
+    )))
 }
 
 /// Reads the current login on `host` without the branch-naming cache.

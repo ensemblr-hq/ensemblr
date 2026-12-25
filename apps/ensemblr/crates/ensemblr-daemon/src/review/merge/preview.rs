@@ -54,6 +54,7 @@ pub(super) async fn preview(
     // As the Checks tab counts them: Ensemblr's comments and GitHub's threads.
     let unresolved_comments = unresolved_comments
         + forge::threads(shared, workspace)
+            .await
             .threads
             .iter()
             .filter(|thread| !thread.resolved)

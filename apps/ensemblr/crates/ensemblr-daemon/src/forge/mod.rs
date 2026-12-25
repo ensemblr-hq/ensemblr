@@ -170,10 +170,11 @@ pub(crate) async fn remote_urls(root: &Path, remote: &str) -> Result<Vec<String>
     })
 }
 
-/// Identifies the repository at `root` whose remote has the addresses `urls`
-/// under `setting`. A host that names no forge is asked of `gh`, which
+/// Identifies the repository at `root` whose `remote` has the addresses `urls`
+/// under `setting`: the one rule for whose repository a checkout is. A host that names no forge is asked of `gh`, which
 /// [`lookup::Lookups::repository`] does with the last of `urls`, the address
-/// git fetches from. `None` when `setting` or the answer rules every forge out.
+/// git fetches from. `None` when `setting` rules every forge out, or no address
+/// or answer names a repository of the remote's own path.
 ///
 /// # Errors
 ///
@@ -181,7 +182,7 @@ pub(crate) async fn remote_urls(root: &Path, remote: &str) -> Result<Vec<String>
 pub(crate) async fn own_repository(
     shared: &Shared,
     root: &Path,
-    urls: &[String],
+    (remote, urls): (&str, &[String]),
     setting: ForgeSetting,
 ) -> Result<Option<ForgeRepo>, Failure> {
     if setting == ForgeSetting::None {
@@ -197,6 +198,6 @@ pub(crate) async fn own_repository(
         .review
         .hosts
         .lookups
-        .repository(&shared.config, root, url)
+        .repository(&shared.config, root, (remote, url))
         .await
 }

@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::CommitId;
-use ensemblr_core::review::pr::{self, PrSnapshot, PrState};
+use ensemblr_core::review::pr::{PrSnapshot, PrState};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
@@ -250,9 +250,10 @@ fn live_workspaces(shared: &Shared) -> Vec<WorkspaceId> {
         .collect()
 }
 
-/// The daemon started: read the stored snapshots, put each live
-/// Workspace's pill on the hub, schedule each by its tier, and refresh each
-/// that has a tier, [`monitor::STARTUP_STAGGER`] apart.
+/// The daemon started: read the stored snapshots, publish each live
+/// Workspace's, schedule each by its tier, and refresh each that has a tier,
+/// [`monitor::STARTUP_STAGGER`] apart. Each is published on a task of its own,
+/// since `gh` may have to say whose repository it is.
 pub(crate) fn started(shared: &Arc<Shared>) {
     shared.review.forge.inner.start(shared);
     let live = live_workspaces(shared);
@@ -266,23 +267,13 @@ pub(crate) fn started(shared: &Arc<Shared>) {
             refresh::load(&shared, workspace);
             let tip = view::tracking_tip(&facts).await;
             refresh::note_scope(&shared, &facts, tip.is_some()).await;
-            let (pill, number) = shared.review.forge.inner.with(workspace, |watched| {
+            shared.review.forge.inner.with(workspace, |watched| {
                 watched.remote_ref = monitor::RemoteRef::Read(tip);
-                let now = facts::now();
-                (
-                    pr::pill(
-                        watched.stored.snapshot.as_ref(),
-                        watched.checking(now),
-                        watched.awaiting_head(now).is_some(),
-                    ),
-                    watched
-                        .stored
-                        .snapshot
-                        .as_ref()
-                        .map(|snapshot| snapshot.pr.number),
-                )
             });
-            shared.live.hub.put_pr(workspace, pill, number);
+            let publishing = Arc::clone(&shared);
+            shared.tasks.clone().spawn(async move {
+                refresh::put(&publishing, workspace, false).await;
+            });
             refresh::schedule_next(&shared, &facts, tip.is_some());
             if refresh::has_tier(&shared, &facts, tip.is_some()) {
                 stagger(&shared, workspace, staggered);
@@ -493,7 +484,7 @@ pub(crate) fn worktree_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let shared = Arc::clone(shared);
     shared.tasks.clone().spawn(async move {
         loop {
-            view::put_checks(&shared, workspace).await;
+            refresh::put(&shared, workspace, false).await;
             let again = shared.review.forge.inner.with(workspace, |watched| {
                 let again = std::mem::take(&mut watched.resend_again);
                 watched.resending = again;
@@ -585,14 +576,16 @@ pub(crate) async fn left_branch(shared: &Arc<Shared>, workspace: WorkspaceId) {
     refresh::put(shared, workspace, true).await;
 }
 
-/// `workspace`'s GitHub threads, as last read.
-pub(in crate::review) fn threads(shared: &Shared, workspace: WorkspaceId) -> GithubThreads {
+/// `workspace`'s threads on its forge, as last read; none while its pull
+/// request may not be shown.
+pub(in crate::review) async fn threads(shared: &Shared, workspace: WorkspaceId) -> GithubThreads {
     refresh::load(shared, workspace);
+    let resolved = view::shown(shared, workspace).await;
     shared
         .review
         .forge
         .inner
-        .with(workspace, |watched| watched.threads())
+        .with(workspace, |watched| resolved.threads(watched))
 }
 
 #[cfg(test)]
@@ -605,3 +598,5 @@ mod ownership_tests;
 mod probe_plan_tests;
 #[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod shown_tests;

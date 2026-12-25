@@ -299,3 +299,30 @@ async fn a_request_after_a_folder_change_waits_for_it() {
     };
     assert_eq!(projects[0].read_only, std::slice::from_ref(&fixture.photos));
 }
+
+/// A deletion outlives the connection that asked for it, and a stopping daemon
+/// drops it with what it holds, whatever it waits for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_deletion_outlives_its_connection_but_not_the_daemons_tasks() {
+    let fixture = Fixture::start().await;
+    let registry = fixture.registry();
+    let blocking = registry.shared.project_deletions.read().await;
+    let (mut lost, served, _stop) = fixture.connect().await;
+    let delete = ClientFrame {
+        id: RequestId(1),
+        request: Request::DeleteProject {
+            project: fixture.project.id,
+        },
+    };
+    frame::write_message(&mut lost, &delete).await.unwrap();
+    fixture.changing_projects().await;
+    drop(lost);
+    timeout(PATIENCE, served).await.unwrap().unwrap();
+    assert!(registry.projects.try_lock().is_err());
+
+    registry.shared.tasks.end();
+    let released = timeout(PATIENCE, registry.projects.lock()).await;
+    assert!(released.is_ok(), "the deletion still holds the registry");
+    drop(blocking);
+    assert_eq!(registry.projects().await.unwrap().len(), 1);
+}

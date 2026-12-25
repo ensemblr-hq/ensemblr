@@ -205,6 +205,8 @@ pub(super) struct Watched {
     pub(super) loaded: bool,
     /// Its pull request, as the last good refresh saw it.
     pub(super) stored: Stored,
+    /// The link of the pull request last published, if one was in view.
+    pub(super) shown: Option<String>,
     /// The settings and remote under which its last lookup found no forge.
     pub(super) negative: Option<Negative>,
     /// Its remote's raw address as last noted.

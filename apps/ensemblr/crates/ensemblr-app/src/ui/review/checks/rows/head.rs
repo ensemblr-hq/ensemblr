@@ -1,5 +1,5 @@
 //! The Checks tab's top, over its rows: a merge that couldn't be prepared
-//! and a refresh that failed, each a banner, and outside GitHub or before
+//! and a refresh that failed, each a banner, and with no forge or before
 //! it answered, one quiet line saying so. The pull request's band itself
 //! sits in the title band (`ui::review::pr_band`, ADR 0155). The Checks
 //! tab's strip tool is Refresh.
@@ -20,12 +20,15 @@ use crate::state::review::ReviewState;
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
 
-/// The tab's top for `review`, or nothing with nothing to say.
+/// The tab's top for `review`, or nothing with nothing to say. A refresh that
+/// failed may be why no forge is known, so its banner stands without that line.
 pub(crate) fn head(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone();
     let quiet: Option<SharedString> = match checks.as_deref() {
         None => Some(words::loading(None).into()),
-        Some(checks) if !on_forge(checks) => Some(words::NO_FORGE.get().into()),
+        Some(checks) if !on_forge(checks) && checks.failure.is_none() => {
+            Some(words::NO_FORGE.get().into())
+        }
         Some(_) => None,
     };
     let banners: Vec<AnyElement> = merge_failed(review, cx)
@@ -125,11 +128,11 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// The tab strip's tool while Checks shows: Refresh. The band's chip opens
-/// the pull request on GitHub.
+/// The tab strip's tool while Checks shows on a forge, or after a refresh that
+/// failed: Refresh. The band's chip opens the pull request on GitHub.
 pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone()?;
-    if !on_forge(&checks) {
+    if !on_forge(&checks) && checks.failure.is_none() {
         return None;
     }
     let refreshing = review.read(cx).refreshing();
