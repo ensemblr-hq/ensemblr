@@ -65,6 +65,7 @@ fn reach<'a>(places: &Places, fetches: &'a Fetches) -> Reach<'a> {
     Reach {
         session: session(),
         worktree: places.worktree.clone(),
+        shared_context: None,
         cache: places.cache.clone(),
         fetcher: FETCHER.reaching_local(),
         fetches,

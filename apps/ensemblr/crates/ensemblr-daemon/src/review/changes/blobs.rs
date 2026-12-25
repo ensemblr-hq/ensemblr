@@ -5,28 +5,31 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_core::review::ContentHash;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{BlobFailure, Failure, FileRef};
 
-use super::{blocking, files};
+use super::{blocking, blocking_at, files};
 use crate::git::read;
 use crate::shared::Shared;
 use crate::stats::side;
 
-/// The real path of `file` as `ReadText` resolves it: a file of the
-/// worktree, or one an agent cited anywhere.
+/// The real path of `file` as `ReadText` resolves it in `worktree`, a Child
+/// worktree of `workspace`, or in its root worktree for `None`: a file of
+/// that worktree, or one an agent cited anywhere.
 ///
 /// # Errors
 ///
-/// `review` `not_a_file` or `file_unreadable`.
+/// `review` `not_a_file` or `file_unreadable`, and `worktree_not_found`
+/// for a child that isn't live.
 pub(crate) async fn file_path(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     file: FileRef,
 ) -> Result<PathBuf, Failure> {
-    blocking(shared, workspace, move |repo, _, _| {
+    blocking_at(shared, workspace, worktree, move |repo, _, _| {
         files::resolve(repo, &file).map(|(_, real)| real)
     })
     .await

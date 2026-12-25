@@ -57,6 +57,9 @@ review-surface-loading = 여는 중…
 # Nothing changed in it.
 review-surface-no-diff = 이 파일에 변경 사항이 없어요.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = 이 이미지를 불러오지 못했습니다.
+
 # An empty file.
 review-surface-empty-file = 빈 파일이에요.
 

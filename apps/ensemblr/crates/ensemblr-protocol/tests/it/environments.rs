@@ -53,6 +53,7 @@ fn every_place_on_the_disk_reads_back_under_its_kind() {
         ),
         (
             BlobPlace::WorkspaceFile {
+                worktree: None,
                 workspace: workspace(),
                 file: FileRef::Workspace {
                     path: ensemblr_core::RepoPath::parse("docs/a.png").unwrap(),

@@ -57,6 +57,9 @@ review-surface-loading = Abriendo…
 # Nothing changed in it.
 review-surface-no-diff = Este archivo no tiene cambios.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = No se ha podido cargar esta imagen.
+
 # An empty file.
 review-surface-empty-file = Este archivo está vacío.
 

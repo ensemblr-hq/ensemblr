@@ -14,7 +14,7 @@ use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{AppContext as _, Context};
 
-use super::{CodeDoc, Content, SideDoc, slot_mut};
+use super::{CodeDoc, Content, Picture, SideDoc, slot_mut};
 use crate::model::review::diff_rows;
 use crate::model::review::language;
 use crate::model::review::markdown_doc;
@@ -120,7 +120,7 @@ impl CodeDoc {
         let picture = match &read {
             Read::Diff { picture, .. } | Read::File { picture, .. } => picture.clone(),
         };
-        if let Some(path) = &picture {
+        if let Picture::Drawn(path) = &picture {
             // GPUI keeps a path's first picture for good: drop it, so a
             // file the agent drew again shows as it is now.
             cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(path.as_path()));
@@ -322,12 +322,12 @@ enum Read {
         diff: Box<FileDiff>,
         conflict: Option<ConflictKind>,
         markers: Option<ContentHash>,
-        picture: Option<PathBuf>,
+        picture: Picture,
     },
     File {
         answer: Box<TextAnswer>,
         root: Option<PathBuf>,
-        picture: Option<PathBuf>,
+        picture: Picture,
     },
 }
 
@@ -351,7 +351,7 @@ async fn read(
                 markers: conflict.worktree,
                 conflict: Some(conflict.kind),
                 diff: Box::new(conflict.diff),
-                picture: None,
+                picture: Picture::None,
             })
         }
         Preview::File { file, .. } => read_file(&client, workspace, worktree, file, &blobs).await,
@@ -360,8 +360,7 @@ async fn read(
 
 /// A file's diff, with the picture to draw for a changed image.
 ///
-/// Only the worktree's side is a file to draw; a commit's is a blob. A child
-/// worktree's picture draws only when this app shares the daemon's disk.
+/// Only the worktree's side is a file to draw; a commit's is a blob.
 async fn read_diff(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
@@ -371,27 +370,19 @@ async fn read_diff(
     have: Vec<ContentHash>,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
-    let on_disk = (worktree.is_none() || client.socket().is_some())
-        && !matches!(source, DiffSource::Commit { .. });
+    let commit = matches!(source, DiffSource::Commit { .. });
     let diff = client
         .read_file_diff_in(workspace, worktree, source, path.clone(), have)
         .await?;
-    let picture = if on_disk && pictured(&path, &diff.new) {
+    let drawable = !commit && pictured(&path, &diff.new);
+    let picture = if drawable {
+        let file = FileRef::Workspace { path: path.clone() };
         match resolved(client, workspace, worktree, &path).await {
-            Some(own) => {
-                localised(
-                    blobs,
-                    client,
-                    workspace,
-                    FileRef::Workspace { path: path.clone() },
-                    own,
-                )
-                .await
-            }
-            None => None,
+            Some(own) => localised(blobs, client, workspace, worktree, file, own).await,
+            None => Picture::Unfetched,
         }
     } else {
-        None
+        Picture::None
     };
     Ok(Read::Diff {
         diff,
@@ -411,9 +402,8 @@ fn workspace_path_where(file: &FileRef, test: fn(&str) -> bool) -> Option<RepoPa
 
 /// A file's text in `worktree`, a Child worktree of `workspace`, or in its
 /// root worktree for `None`, with its picture and the folder its Markdown
-/// reads from. A child's file draws its picture only when this app shares the
-/// daemon's disk (a local socket); against a remote daemon it has neither
-/// picture nor mirrored images, as only the root's folder is resolved here.
+/// reads from: the worktree's own on the daemon's Machine, or a copy of the
+/// images it names on this one.
 ///
 /// A picture is drawn from where it is on this Machine: asked as a path the
 /// daemon resolves, it answers with that too. Its bytes come from the
@@ -426,9 +416,8 @@ async fn read_file(
     file: FileRef,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
-    let on_disk = worktree.is_none() || client.socket().is_some();
     let markdown = workspace_path_where(&file, language::is_markdown);
-    let image_path = workspace_path_where(&file, language::is_image).filter(|_| on_disk);
+    let image_path = workspace_path_where(&file, language::is_image);
     let file = match (&image_path, file) {
         (Some(path), _) => FileRef::External {
             path: PathBuf::from(path.as_str()),
@@ -446,15 +435,15 @@ async fn read_file(
     let answer = client
         .read_text_in(workspace, worktree, TextRef::File { file })
         .await?;
-    let picture = match answer.resolved.clone().filter(|_| image && on_disk) {
-        Some(own) => localised(blobs, client, workspace, pictured, own).await,
-        None => None,
+    let picture = match answer.resolved.clone().filter(|_| image) {
+        Some(own) => localised(blobs, client, workspace, worktree, pictured, own).await,
+        None if image => Picture::Unfetched,
+        None => Picture::None,
     };
     let root = match markdown {
-        Some(_) if client.socket().is_none() && !on_disk => None,
         Some(path) if client.socket().is_none() => {
             let body = answer.text.as_deref().unwrap_or_default();
-            mirrored(blobs, client, workspace, &path, body).await
+            Some(mirrored(blobs, client, workspace, worktree, &path, body).await)
         }
         Some(path) => root_of(client, workspace, worktree, &path).await,
         None => None,
@@ -472,35 +461,48 @@ fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
     language::is_image(path.as_str()) && new.binary && new.hash.is_some()
 }
 
-/// `file`, as the daemon reads it, as a file on this Machine: the daemon's
-/// own path `own` when it shares this disk, else the bytes read through
-/// `BlobPlace`.
+/// The picture `file` of `worktree`, as the daemon reads it, as a file on
+/// this Machine: the daemon's own path `own` when it shares this disk, else
+/// the bytes read through `BlobPlace`.
 async fn localised(
     blobs: &Blobs,
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     file: FileRef,
     own: PathBuf,
-) -> Option<PathBuf> {
-    let place = BlobPlace::WorkspaceFile { workspace, file };
-    blobs
-        .local(client, own, place)
-        .await
-        .inspect_err(|error| tracing::warn!(%error, "couldn't fetch a picture of the worktree"))
-        .ok()
+) -> Picture {
+    let place = BlobPlace::WorkspaceFile {
+        workspace,
+        worktree,
+        file,
+    };
+    match blobs.local(client, own, place).await {
+        Ok(path) => Picture::Drawn(path),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't fetch a picture of the worktree");
+            Picture::Unfetched
+        }
+    }
 }
 
-/// For a document of a Workspace on another Machine: fetches the images its
-/// `body` names and lays them out under a folder here as they are in the
-/// worktree, so the preview, which draws a path under a root, draws them.
+/// For a document of `worktree` on another Machine: fetches the images its
+/// `body` names and lays them out under a folder here, one per worktree, as
+/// they are there, so the preview, which draws a path under a root, draws
+/// them. Returns that folder.
 async fn mirrored(
     blobs: &Blobs,
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     document: &RepoPath,
     body: &str,
-) -> Option<PathBuf> {
-    let root = blobs.tree_root(&workspace.to_string());
+) -> PathBuf {
+    let tree = worktree.map_or_else(
+        || workspace.to_string(),
+        |child| format!("{workspace}-{child}"),
+    );
+    let root = blobs.tree_root(&tree);
     // shortcut: fetched one after another, at most `images_of`'s cap, before the text shows; fetch them concurrently, text first, when Fleet previews of image-heavy documents feel slow
     let mut fetched: u64 = 0;
     for image in markdown_doc::images_of(body, document) {
@@ -508,16 +510,11 @@ async fn mirrored(
         if fetched >= MOST_MIRRORED_BYTES {
             break;
         }
-        let Some(local) = localised(
-            blobs,
-            client,
-            workspace,
-            FileRef::Workspace {
-                path: image.clone(),
-            },
-            PathBuf::new(),
-        )
-        .await
+        let file = FileRef::Workspace {
+            path: image.clone(),
+        };
+        let Picture::Drawn(local) =
+            localised(blobs, client, workspace, worktree, file, PathBuf::new()).await
         else {
             // A deleted image keeps no link to its last copy.
             let _gone = std::fs::remove_file(root.join(image.as_str()));
@@ -528,7 +525,7 @@ async fn mirrored(
             tracing::warn!(%error, "couldn't lay out a Markdown image");
         }
     }
-    Some(root)
+    root
 }
 
 /// What one Fleet preview fetches of its images before it shows its text:
@@ -639,11 +636,77 @@ fn diff_content(
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::TextMeta;
-    use ensemblr_core::RepoPath;
-    use ensemblr_core::review::ContentHash;
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
 
-    use super::{moved, pictured, retries};
+    use ensemblr_client::{FileRef, TextAnswer, TextMeta};
+    use ensemblr_core::review::ContentHash;
+    use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
+    use serde_json::json;
+    use sha2::Digest as _;
+
+    use super::{moved, pictured, read_file, retries};
+    use crate::state::blobs::Blobs;
+    use crate::state::fake_daemon::FakeDaemon;
+
+    #[test]
+    fn a_childs_pictures_are_asked_of_a_remote_daemon_in_the_child() {
+        let child = WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+        let fake = FakeDaemon::start(|request| {
+            let response = match request["blob"].as_str() {
+                Some("stat") => json!({"type": "blob_stat",
+                    "hash": format!("{:x}", sha2::Sha256::digest(b"png")),
+                    "size": 3, "media_type": "image/png"}),
+                Some(_) => json!({"type": "blob_chunk", "offset": 0,
+                    "bytes": ensemblr_client::BlobChunk::new(0, b"png").bytes}),
+                None => json!({"type": "review", "review": "text", "text": TextAnswer {
+                    hash: ContentHash::from_bytes([1; 20]),
+                    text: Some("![a](inline.png)".to_owned()),
+                    bytes: 14,
+                    lines: 1,
+                    truncated: false,
+                    outside: false,
+                    resolved: Some("/far/away/file.png".into()),
+                }}),
+            };
+            json!({ "ok": response })
+        });
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(cache.path().to_owned());
+        runtime.block_on(async {
+            let dial = ensemblr_client::SocketDial {
+                socket: fake.socket().to_owned(),
+            };
+            let client = ensemblr_client::Client::dial(Arc::new(dial), "picture test")
+                .await
+                .unwrap();
+            for path in ["shot.png", "notes.md"] {
+                let file = FileRef::Workspace {
+                    path: RepoPath::parse(path).unwrap(),
+                };
+                let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+                read_file(&client, workspace, Some(child), file, &blobs)
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let asked: BTreeSet<_> = fake
+            .requests("blob")
+            .iter()
+            .map(|request| {
+                let place = &request["place"];
+                assert_eq!(place["worktree"], json!(child), "{place}");
+                place["file"]["path"].to_string()
+            })
+            .collect();
+        assert_eq!(
+            asked,
+            BTreeSet::from([r#""inline.png""#.to_owned(), r#""shot.png""#.to_owned()]),
+            "the picture and the Markdown file's image"
+        );
+    }
 
     #[test]
     fn a_failed_read_again_goes_again_only_after_the_daemon_next_spoke() {

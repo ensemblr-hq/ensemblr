@@ -98,6 +98,18 @@ fn file_content(text: Option<&str>) -> Content {
     }
 }
 
+#[test]
+fn only_an_empty_file_is_said_to_be_empty() {
+    use super::code_surface::no_rows;
+    use crate::strings::review::surface as words;
+
+    let said = |text, unfetched| no_rows(&file_content(text), unfetched).map(|msg| msg.get());
+
+    assert_eq!(said(Some(""), false), Some(words::EMPTY_FILE.get()));
+    assert_eq!(said(None, false), None, "the notice names a binary file");
+    assert_eq!(said(None, true), Some(words::PICTURE_UNFETCHED.get()));
+}
+
 #[gpui::test]
 fn a_picture_file_shows_its_picture_and_an_svg_its_text_with_source_on(cx: &mut TestAppContext) {
     let (_, review) = offline(cx);

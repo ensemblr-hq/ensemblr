@@ -52,6 +52,18 @@ pub(crate) struct SideDoc {
     pub(crate) lines: Option<Lines>,
 }
 
+/// The picture a document draws in place of its rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Picture {
+    /// It is no picture, or a commit's, which has no file to draw.
+    #[default]
+    None,
+    /// Its file on this Machine.
+    Drawn(PathBuf),
+    /// Its bytes couldn't be brought here.
+    Unfetched,
+}
+
 /// What a document shows.
 #[derive(Debug, Default)]
 pub(crate) enum Content {
@@ -163,8 +175,8 @@ pub(crate) struct CodeDoc {
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
     showing_markers: bool,
-    /// A picture file's place on this Machine, as the daemon resolved it.
-    picture: Option<PathBuf>,
+    /// A picture file's picture.
+    picture: Picture,
     /// The read on its way: a newer one drops it, so an older answer
     /// landing late never replaces a newer one.
     reading: Option<Task<()>>,
@@ -218,7 +230,7 @@ impl CodeDoc {
             read_only: false,
             markers: None,
             showing_markers: false,
-            picture: None,
+            picture: Picture::None,
             reading: None,
             colouring: [None, None],
             tasks: Vec::new(),
@@ -263,7 +275,7 @@ impl CodeDoc {
     /// picture without a daemon.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_picture(&mut self, path: PathBuf) {
-        self.picture = Some(path);
+        self.picture = Picture::Drawn(path);
     }
 
     /// Whether a comment on `side` can go on a line here.
@@ -326,7 +338,7 @@ impl CodeDoc {
     /// Whether it is a picture file with text too, an SVG: it shows the
     /// picture or, with Source on, the text.
     pub(crate) fn picture_has_source(&self) -> bool {
-        self.picture.is_some() && self.lines(Side::New).is_some()
+        matches!(self.picture, Picture::Drawn(_)) && self.lines(Side::New).is_some()
     }
 
     /// The picture the body draws in place of rows: a picture file's,
@@ -335,7 +347,15 @@ impl CodeDoc {
         if source && self.picture_has_source() {
             return None;
         }
-        self.picture.as_deref()
+        match &self.picture {
+            Picture::Drawn(path) => Some(path),
+            Picture::None | Picture::Unfetched => None,
+        }
+    }
+
+    /// Whether it has a picture that couldn't be brought to this Machine.
+    pub(crate) fn picture_unfetched(&self) -> bool {
+        self.picture == Picture::Unfetched
     }
 
     /// Whether the body draws a Markdown file rendered, its rows hidden,
@@ -531,7 +551,7 @@ impl CodeDoc {
             return;
         };
         let source = self.review.read(cx).prefs().source;
-        if self.picture.is_none()
+        if !matches!(self.picture, Picture::Drawn(_))
             && !self.renders_markdown(source)
             && let Some(row) = self.row_of_line(line)
         {

@@ -81,6 +81,8 @@ pub(crate) fn gap_all(lines: u32) -> String {
 pub(crate) const LOADING: Msg = msg("review-surface-loading");
 /// Nothing changed in it.
 pub(crate) const NO_DIFF: Msg = msg("review-surface-no-diff");
+/// A picture whose bytes couldn't be brought to this Machine.
+pub(crate) const PICTURE_UNFETCHED: Msg = msg("review-surface-picture-unfetched");
 /// An empty file.
 pub(crate) const EMPTY_FILE: Msg = msg("review-surface-empty-file");
 
