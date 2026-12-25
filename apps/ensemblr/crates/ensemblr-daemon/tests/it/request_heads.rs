@@ -224,7 +224,15 @@ async fn the_users_own_forks_request_asks_nothing() {
 async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     let (fixture, head) = kaneo();
     request_from(&fixture, Some("psoldunov"), &head);
-    git_ok(&fixture.root, &["remote", "set-url", "origin", "git@unknown-host:psoldunov/kaneo.git"]);
+    git_ok(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@unknown-host:psoldunov/kaneo.git",
+        ],
+    );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
 
@@ -404,11 +412,26 @@ async fn a_cached_login_cannot_authorize_the_former_accounts_fork() {
     let project = add_project(&daemon, &fixture.root).await;
     from_request(&daemon, project.id, None).await.unwrap();
     let before = recorded(&daemon).await;
+    let worktrees = git_out(&fixture.root, &["worktree", "list"]);
     fs::write(fixture.gh.join("login"), "bob\n").unwrap();
     assert!(matches!(
         from_request(&daemon, project.id, None).await,
         Err(Failure::ForkAsks { .. })
     ));
     assert_eq!(recorded(&daemon).await, before);
+    fs::remove_file(fixture.gh.join("login")).unwrap();
+    assert!(matches!(
+        from_request(&daemon, project.id, None).await,
+        Err(Failure::ForkAsks { .. })
+    ));
+    assert_eq!(git_out(&fixture.root, &["worktree", "list"]), worktrees);
+    let calls = fs::read_to_string(fixture.gh.join("log")).unwrap();
+    assert_eq!(
+        calls
+            .lines()
+            .filter(|line| *line == "api user --hostname github.com --jq .login")
+            .count(),
+        3
+    );
     daemon.close();
 }

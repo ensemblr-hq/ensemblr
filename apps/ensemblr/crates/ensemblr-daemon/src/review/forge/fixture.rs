@@ -57,6 +57,27 @@ pub(in crate::review) fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// Gives `root` a classified GitHub origin fetched through local `origin`.
+fn github_origin(root: &Path, origin: &Path) {
+    git(
+        root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/octocat/demo.git",
+        ],
+    );
+    git(
+        root,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", origin.display()),
+            "https://github.com/octocat/demo.git",
+        ],
+    );
+}
+
 /// One test's world.
 #[derive(Debug)]
 pub(in crate::review) struct World {
@@ -166,23 +187,7 @@ impl World {
                 root.to_str().unwrap(),
             ],
         );
-        git(
-            &root,
-            &[
-                "remote",
-                "set-url",
-                "origin",
-                "https://github.com/octocat/demo.git",
-            ],
-        );
-        git(
-            &root,
-            &[
-                "config",
-                &format!("url.{}.insteadOf", origin.display()),
-                "https://github.com/octocat/demo.git",
-            ],
-        );
+        github_origin(&root, &origin);
         git(&root, &["checkout", "--quiet", "-b", "work"]);
 
         let shared = Shared::open(config(&top, watch_files)).unwrap();

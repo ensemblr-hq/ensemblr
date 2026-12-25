@@ -231,7 +231,7 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
     use ensemblr_control::args::workspace::{Args, MergeMethod as Asked, MergePullRequest};
     use ensemblr_control::{Origin, OriginKind};
     use ensemblr_core::{BranchName, ForkHead, Source};
-    for carried in [false, true] {
+    for (carried, squash_only) in [(false, false), (true, false), (true, true)] {
         for method in [
             None,
             Some(Asked::Merge),
@@ -239,6 +239,14 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
             Some(Asked::Rebase),
         ] {
             let world = World::new().await;
+            if squash_only {
+                let file = world.gh.join("repo.json");
+                let metadata = std::fs::read_to_string(&file).unwrap().replace(
+                    "\"mergeCommitAllowed\":true",
+                    "\"mergeCommitAllowed\":false",
+                );
+                std::fs::write(file, metadata).unwrap();
+            }
             git(
                 &world.worktree,
                 &["commit", "--quiet", "--allow-empty", "-m", "carried"],
@@ -265,10 +273,32 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
                 };
             }
             let origin = Origin {
-                kind: OriginKind::Terminal {
-                    tree: "test".to_owned(),
+                kind: if squash_only {
+                    let project = world
+                        .shared
+                        .state
+                        .records()
+                        .workspaces
+                        .get(&world.workspace)
+                        .unwrap()
+                        .workspace
+                        .project;
+                    OriginKind::Concierge {
+                        task: "test".to_owned(),
+                        title: "Test".to_owned(),
+                        lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+                        projects: vec![project],
+                    }
+                } else {
+                    OriginKind::Terminal {
+                        tree: "test".to_owned(),
+                    }
                 },
-                workspace: Some(world.workspace),
+                workspace: if squash_only {
+                    None
+                } else {
+                    Some(world.workspace)
+                },
                 lineage: ensemblr_core::control::Lineage::ROOT,
                 has_chat_tab: false,
                 spelling: ensemblr_policy::Spelling::Bare,
@@ -278,12 +308,13 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
                 &origin,
                 Args::MergePullRequest(MergePullRequest {
                     method,
-                    workspace_id: None,
+                    workspace_id: squash_only.then(|| world.workspace.to_string()),
                 }),
             )
             .await
             .unwrap();
-            let refused = carried && matches!(method, Some(Asked::Squash | Asked::Rebase));
+            let refused =
+                carried && (squash_only || matches!(method, Some(Asked::Squash | Asked::Rebase)));
             assert_eq!(
                 outcome["outcome"],
                 if refused { "failed" } else { "merged" },

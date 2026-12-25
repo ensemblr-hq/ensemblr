@@ -156,8 +156,23 @@ impl Fixture {
             ],
         );
         let root = &fixture.root;
-        git(root, &["config", &format!("url.{}.insteadOf", fixture.origin.display()), "https://github.com/octocat/demo.git"]);
-        git(root, &["remote", "set-url", "origin", "https://github.com/octocat/demo.git"]);
+        git(
+            root,
+            &[
+                "config",
+                &format!("url.{}.insteadOf", fixture.origin.display()),
+                "https://github.com/octocat/demo.git",
+            ],
+        );
+        git(
+            root,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/octocat/demo.git",
+            ],
+        );
         git(root, &["checkout", "--quiet", "-b", "work"]);
         fs::write(root.join(".env.local"), "SECRET=root\n").unwrap();
         fs::write(root.join("secret.txt"), "secret\n").unwrap();

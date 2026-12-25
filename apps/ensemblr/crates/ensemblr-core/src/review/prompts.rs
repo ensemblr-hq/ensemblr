@@ -185,9 +185,8 @@ pub fn compose_for_forge(
         let mark = if forge == Forge::Gitlab { '!' } else { '#' };
         let _infallible = write!(
             prompt,
-            "\n\nIt takes the place of {mark}{} ({}). Say so in the description, and that it \
-             should be merged with a merge commit.",
-            number, url
+            "\n\nIt takes the place of {mark}{number} ({url}). Say so in the description, and that it \
+             should be merged with a merge commit."
         );
     }
     if let Some(steer) = steer.map(str::trim).filter(|steer| !steer.is_empty()) {

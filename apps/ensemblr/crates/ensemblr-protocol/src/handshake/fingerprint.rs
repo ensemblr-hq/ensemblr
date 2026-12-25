@@ -24,7 +24,7 @@ use super::PROTOCOL_VERSION;
 /// Version 86 adds the forge's own id to a Workspace's GitHub or GitLab issue.
 /// Version 87 adds the Child worktree to a Workspace file's blob place.
 /// Version 88 adds the question before someone else's pull request is run.
-const RECORDED: (u32, u64) = (89, 0x44d1341fc9fc6782);
+const RECORDED: (u32, u64) = (89, 0x44d1_341f_c9fc_6782);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";
