@@ -350,9 +350,7 @@ impl SignInView {
         }
     }
 
-    /// What the dialog says under the chosen sign-in: GitLab's has three
-    /// notes, the others one.
-    /// Returns explanatory lines for the sign-in `what`.
+    /// Returns the notes under sign-in `what`: three for GitLab, one for others.
     fn notes_of(what: &What) -> Vec<&'static str> {
         match what {
             What::Kaneo { .. } => vec![crate::strings::integrations::kaneo::COPY_NOTE.get()],
@@ -368,8 +366,8 @@ impl SignInView {
     }
 
     /// The sign-in the dialog would copy: the chosen row, with the host
-    /// typed in the field when it is GitLab's. `Err` carries what to tell
-    /// the user when the field holds no host.
+    /// typed in the field for GitLab; `None` until the choices are loaded.
+    ///
     /// # Errors
     /// Returns the localized validation message when a GitLab host is absent.
     fn chosen_what(&self, cx: &App) -> Result<Option<What>, &'static str> {

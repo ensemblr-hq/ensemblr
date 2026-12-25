@@ -48,17 +48,10 @@ pub(super) struct Automations {
     again: bool,
 }
 
-impl Automations {
-    /// Returns the Automations and the Runs read for them.
-    pub(super) const fn list(&self) -> &AutomationList {
-        &self.list
-    }
-}
-
 impl AppState {
     /// Returns the Automations and the Runs read for them.
     pub(crate) const fn automations(&self) -> &AutomationList {
-        self.automations.list()
+        &self.automations.list
     }
 
     /// Writes Automations' prompts into `directory` to open them in the

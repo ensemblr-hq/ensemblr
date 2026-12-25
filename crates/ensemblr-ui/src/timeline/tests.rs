@@ -414,3 +414,108 @@ fn a_long_prompt_is_cut_at_eight_lines_or_six_hundred_characters() {
     assert!(cut.chars().count() <= PROMPT_CHARS + 1);
     assert!(cut.ends_with("word…"), "{cut}");
 }
+
+/// The Concierge approval renderer with a replaceable request and its answers.
+struct ApprovalReplacement {
+    request: u8,
+    sent: std::rc::Rc<std::cell::RefCell<Vec<Id>>>,
+}
+
+impl gpui::Render for ApprovalReplacement {
+    /// Draws this fixture's current approval with `cx`; returns its answer card.
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<'_, Self>,
+    ) -> impl gpui::IntoElement {
+        let sent = std::rc::Rc::clone(&self.sent);
+        let column = Column::new(
+            Preset::concierge(),
+            Actions {
+                answer: Some(std::rc::Rc::new(move |id, _, _, _| {
+                    sent.borrow_mut().push(id.clone());
+                })),
+                ..Actions::default()
+            },
+        );
+        let request: gpui::SharedString = self.request.to_string().into();
+        approval_card(
+            &column,
+            &Id::new(request.clone(), 0),
+            &ApprovalCard {
+                request,
+                kind: ToolKind::Read,
+                title: "Approval".into(),
+                subtitle: None,
+                position: None,
+                why: None,
+                trigger: None,
+                reason: None,
+                held: None,
+                input: "{}".into(),
+                details_open: false,
+                choices: vec![Choice {
+                    id: "allow".into(),
+                    label: "Allow".into(),
+                    tooltip: None,
+                    style: ChoiceStyle::Primary,
+                    disabled: false,
+                    loading: false,
+                }],
+            },
+            cx,
+        )
+    }
+}
+
+/// Sends a mouse press and release of `count` to `selector` in `window`.
+fn approval_click(window: &mut gpui::VisualTestContext, selector: &'static str, count: usize) {
+    let position = window
+        .debug_bounds(selector)
+        .expect("answer button")
+        .center();
+    window.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::none(),
+        click_count: count,
+        ..Default::default()
+    });
+    window.simulate_event(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::none(),
+        click_count: count,
+    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn a_concierge_approval_replacement_does_not_take_the_second_click(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::theme::init(cx);
+    });
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let answers = std::rc::Rc::clone(&sent);
+    let probe = cx.new(|_| ApprovalReplacement {
+        request: 1,
+        sent: answers,
+    });
+    let shown = probe.clone();
+    let (_, window) = cx.add_window_view(|window, cx| gpui::base::Root::new(shown, window, cx));
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    approval_click(window, "allow-1", 1);
+    probe.update(window, |probe, cx| {
+        probe.request = 2;
+        cx.notify();
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    approval_click(window, "allow-2", 2);
+    assert_eq!(*sent.borrow(), [Id::new("1", 0)]);
+    approval_click(window, "allow-2", 1);
+    assert_eq!(*sent.borrow(), [Id::new("1", 0), Id::new("2", 0)]);
+}

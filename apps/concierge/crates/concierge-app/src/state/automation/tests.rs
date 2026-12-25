@@ -943,3 +943,15 @@ fn the_editor_offers_the_accounts_machines_and_a_switch_picks_one(cx: &mut TestA
         );
     });
 }
+
+#[gpui::test]
+fn registering_an_editor_does_not_keep_its_app_alive(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let weak = app.downgrade();
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    drop(editor);
+    drop(app);
+    cx.update(|_| {});
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
+}

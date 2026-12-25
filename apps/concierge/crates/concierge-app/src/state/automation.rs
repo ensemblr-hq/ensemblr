@@ -124,6 +124,8 @@ impl AutomationModel {
         Self::with_draft(app, None, draft, cx)
     }
 
+    /// Builds the editor from `app`, optional `id` and `draft`, registering
+    /// its weak save fallback and subscriptions in `cx`; returns the model.
     fn with_draft(
         app: Entity<AppState>,
         id: Option<AutomationId>,
@@ -138,13 +140,14 @@ impl AutomationModel {
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
         let (editor, saving) = (cx.entity_id(), cx.weak_entity());
-        let settled = app.clone();
+        let settled = app.downgrade();
         app.update(cx, |app, cx| {
             app.editing(
                 editor,
                 move |cx| {
                     if saving.update(cx, Self::save).is_err() {
-                        settled.update(cx, |app, cx| app.save_finished(editor, false, cx));
+                        let _gone =
+                            settled.update(cx, |app, cx| app.save_finished(editor, false, cx));
                     }
                 },
                 cx,
@@ -176,7 +179,6 @@ impl AutomationModel {
             prompt_file: None,
             prompt_failure: None,
             machines: Vec::new(),
-            // Set by the read below.
             roster: AccountChoice::ThisMachineOnly,
             account: None,
         };

@@ -10,7 +10,6 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
@@ -247,7 +246,7 @@ impl IssuePicker {
     }
 
     /// Renders the filtered `rows`, or what `note` says when there are none.
-    /// `cx` routes the dialog's Confirm action to the focused issue row.
+    /// `cx` routes the keyboard click to the focused issue row.
     fn issue_list(
         &self,
         rows: Vec<TrackerIssue>,
@@ -280,8 +279,6 @@ impl IssuePicker {
             .children(rows.into_iter().map(|issue| {
                 let key = issue.key.clone();
                 let this = this.clone();
-                let confirm = this.clone();
-                let confirmed_key = key.clone();
                 let shown = (selected.as_ref() == Some(&key), multiple, busy);
                 issue_row(&issue, widest.clone(), shown, cx)
                     .on_click(move |event, window, cx| {
@@ -295,15 +292,6 @@ impl IssuePicker {
                             if super::confirms(event) {
                                 dialog::submit(window, cx);
                             }
-                        });
-                    })
-                    .on_action(move |_: &Confirm, window, cx| {
-                        let _gone = confirm.update(cx, |picker, cx| {
-                            if picker.making.is_some() {
-                                return;
-                            }
-                            picker.selected = Some(confirmed_key.clone());
-                            dialog::submit(window, cx);
                         });
                     })
                     .reachable()

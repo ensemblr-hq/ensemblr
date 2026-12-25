@@ -72,8 +72,7 @@ impl ApprovalCard {
         let mut card = Self {
             app,
             timeline,
-            // A tab stop: Tab reaches the card itself, then its answers.
-            focus: cx.focus_handle().tab_stop(true),
+            focus: cx.focus_handle(),
             waiting: Vec::new(),
             answering: None,
             failed: false,
@@ -172,7 +171,9 @@ impl ApprovalCard {
         &self.sent
     }
 
-    /// The card for `request`, `index` of `of` waiting.
+    /// Draws `request`, `index` of `of` waiting, using `cx`. The card holds focus
+    /// without a Tab stop; answers wear the ring. Its accent frame stays
+    /// outside the scroller, and Ask first Connectors offer no Session grant.
     fn card(
         &self,
         request: &PendingApproval,
@@ -184,15 +185,12 @@ impl ApprovalCard {
         let title = words::wants_to_use(agent, &request.tool);
         let theme = cx.theme();
         let card_element = ensemblr_ui::parts::attention_card(cx)
-            // Its edge in the accent: the agent needs the user here.
             .border_color(ensemblr_ui::theme::accent(cx).opacity(NEEDS_YOU_EDGE))
             .id("approval")
             .relative()
             .probe("approval")
             .key_context("ApprovalCard")
-            // Holds the keyboard as it appears, but Tab goes on to the answers,
-            // which wear the ring themselves: one ring, on the one answer.
-            .track_focus(&self.focus.clone().tab_stop(false))
+            .track_focus(&self.focus)
             .role(gpui::Role::Dialog)
             .aria_label(SharedString::from(title.clone()))
             .w_full()
@@ -229,8 +227,6 @@ impl ApprovalCard {
                     .child(words::why(request.reason)),
             )
             .child(
-                // The frame stays put around the scroller: the scrollbar
-                // wrapper scrolls its element's own background with the text.
                 div().rounded_lg().bg(ensemblr_ui::parts::sunken(cx)).child(
                     div()
                         .id("approval-input")
@@ -256,25 +252,22 @@ impl ApprovalCard {
                     .flex_wrap()
                     .justify_end()
                     .gap_2()
-                    .child(self.button(request, ApprovalAnswer::Deny, answering, cx))
-                    // An Ask first Connector asks every call (ADR 0145): nothing
-                    // is kept for the Session.
+                    .child(Self::button(request, ApprovalAnswer::Deny, answering, cx))
                     .when(request.reason != AskReason::ConnectorAskFirst, |row| {
-                        row.child(self.button(
+                        row.child(Self::button(
                             request,
                             ApprovalAnswer::AllowForSession,
                             answering,
                             cx,
                         ))
                     })
-                    .child(self.button(request, ApprovalAnswer::Allow, answering, cx)),
+                    .child(Self::button(request, ApprovalAnswer::Allow, answering, cx)),
             );
         card_element.into_any_element()
     }
 
     /// One answer's button: Allow is the primary, the others outlined.
     fn button(
-        &self,
         request: &PendingApproval,
         answer: ApprovalAnswer,
         answering: bool,
@@ -288,18 +281,19 @@ impl ApprovalCard {
         let id = SharedString::from(format!("approval-{key}-{}", request.request));
         let button = Button::new(id.clone()).dense().label(label).probe(id);
         let button = if answer == ApprovalAnswer::Allow {
-            button
-                .primary()
-                .loading(answering && self.answering.is_some())
+            button.primary().loading(answering)
         } else {
             button.outline()
         };
         let request = request.request.clone();
-        button
-            .disabled(answering)
-            .on_click(cx.listener(move |card, _, _, cx| {
+        button.disabled(answering).on_click(cx.listener(
+            move |card, event: &gpui::ClickEvent, _, cx| {
+                if event.click_count() > 1 {
+                    return;
+                }
                 card.answer(request.clone(), answer, cx);
-            }))
+            },
+        ))
     }
 }
 

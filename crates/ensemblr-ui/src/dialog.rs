@@ -6,14 +6,16 @@
 //! controls. The module owns the rest (ADR 0266), and a source scan holds
 //! both apps to it:
 //!
-//! - Enter presses the button, or the control that has the focus; it never
-//!   presses a Danger button the focus isn't on. A press while the last one's
-//!   work runs does nothing.
+//! - A fresh Enter belongs to the focused control. Passed field actions and
+//!   dialog focus default only to an idle ready Primary or a search result.
+//!   A focused submit button alone activates other variants on release;
+//!   held presses never arm another control or submit a neighbouring dialog.
 //! - A dialog with a button has Cancel beside it, which reads Close while it
 //!   works; one without has a close × by its title; one with no title is a
 //!   search, which has neither and runs edge to edge under a fixed top.
-//! - Esc, the backdrop, Cancel and × leave it at once, also while it works;
-//!   work that must then stop asks [`working`].
+//! - Esc, Cancel and × leave at once, also while it works. The backdrop
+//!   leaves ordinary sheets; alerts and sheets opened with guarded buttons
+//!   ignore it through progress and retries. Work that must stop asks [`working`].
 //! - An answer closes only its own dialog, once nothing is over it. A
 //!   refusal is said above the buttons, or as a notification once the user
 //!   has left or where there are no buttons.
@@ -46,6 +48,34 @@ mod place;
 mod tests;
 
 pub(crate) use opening::finish;
+
+/// Binds field Enter to fresh key-down routing inside dialog bodies in `cx`.
+pub(crate) fn bind_keys(cx: &mut App) {
+    use gpui::{Action as _, KeyBinding, Unbind};
+    cx.bind_keys(
+        [
+            "enter",
+            "shift-enter",
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            if cfg!(target_os = "macos") {
+                "cmd-shift-enter"
+            } else {
+                "ctrl-shift-enter"
+            },
+        ]
+        .map(|key| {
+            KeyBinding::new(
+                key,
+                Unbind(gpui_component::input::Enter::name_for_type().into()),
+                Some("DialogBody > Input"),
+            )
+        }),
+    );
+}
 
 /// Where `window`'s open dialog was last laid out, for the frame's tests.
 #[cfg(test)]

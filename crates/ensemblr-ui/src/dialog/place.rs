@@ -40,8 +40,6 @@ struct Measure {
     body: Option<Pixels>,
     /// The bottom of its footer, when the footer is marked.
     footer: Option<Pixels>,
-    /// Its bottom inset under the lowest mark.
-    foot: Pixels,
     /// Its width and left edge, as it was given them last frame.
     across: Option<(Pixels, Pixels)>,
 }
@@ -87,19 +85,11 @@ fn claim(id: WindowId, spot: Spot, bounds: Bounds<Pixels>) -> bool {
 }
 
 impl Spot {
-    /// A new dialog's spot, its bottom inset `foot` under its lowest mark.
-    pub(super) fn new(foot: f32) -> Self {
+    /// A new dialog's spot with the fixed dialog inset below its lowest mark.
+    pub(super) fn new() -> Self {
         let spot = Self(NEXT.get());
         NEXT.set(spot.0 + 1);
-        MEASURES.with_borrow_mut(|all| {
-            all.insert(
-                spot,
-                Measure {
-                    foot: px(foot),
-                    ..Measure::default()
-                },
-            )
-        });
+        MEASURES.with_borrow_mut(|all| all.insert(spot, Measure::default()));
         spot
     }
 
@@ -128,11 +118,7 @@ impl Spot {
     }
 
     /// Where gpui-component puts a dialog given no top: a tenth down.
-    #[expect(
-        clippy::unused_self,
-        reason = "asked of the dialog's spot, as its top is"
-    )]
-    pub(super) fn default_top(self, window: &Window) -> Pixels {
+    pub(super) fn default_top(window: &Window) -> Pixels {
         room(window) / 10.
     }
 
@@ -241,12 +227,7 @@ pub(super) fn begin_frame(window: &mut Window) -> Option<Bounds<Pixels>> {
 /// mark, and its inset under that; with no marked footer, an alert's.
 fn height(measure: &Measure) -> Option<Pixels> {
     let top = measure.top?;
-    let lowest = match (measure.body, measure.footer) {
-        (_, Some(footer)) => measure.body.map_or(footer, |body| body.max(footer)) + measure.foot,
-        (Some(body), None) if measure.foot > px(0.) => body + measure.foot,
-        (Some(body), None) => body,
-        (None, None) => return None,
-    };
+    let lowest = measure.body.into_iter().chain(measure.footer).max()? + px(crate::space::DIALOG);
     Some((lowest - top).max(px(0.)))
 }
 
@@ -304,16 +285,14 @@ mod tests {
             top: Some(px(100.)),
             body: Some(px(260.)),
             footer: Some(px(300.)),
-            foot: px(20.),
             across: None,
         };
-        assert_eq!(height(&measure), Some(px(220.)));
+        assert_eq!(height(&measure), Some(px(200. + crate::space::DIALOG)));
         let alert = Measure {
             footer: None,
-            foot: px(70.),
             ..measure
         };
-        assert_eq!(height(&alert), Some(px(230.)));
+        assert_eq!(height(&alert), Some(px(160. + crate::space::DIALOG)));
         assert_eq!(height(&Measure::default()), None);
     }
 }

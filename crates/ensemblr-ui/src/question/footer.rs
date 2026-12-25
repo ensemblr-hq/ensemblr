@@ -15,6 +15,7 @@ use super::form::{Form, Step};
 use super::{Answer, Keyboard, Look, Place, QuestionCard};
 use crate::icon_size::Row as _;
 use crate::parts::{Dense as _, keycap};
+use crate::probe::Probe as _;
 use crate::state::{self, Fill};
 use crate::tooltip::{Tip, Tipped as _};
 use crate::type_ramp::TypeRamp as _;
@@ -138,11 +139,15 @@ pub(super) fn footer(
                 })
                 .child(
                     Button::new("question-next")
+                        .probe("question-next")
                         .primary()
                         .dense()
                         .label(next.label())
                         .loading(look.sending)
-                        .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
+                        .on_click(cx.listener(|card, event: &ClickEvent, window, cx| {
+                            if event.click_count() > 1 {
+                                return;
+                            }
                             window.focus(&card.focus, cx);
                             card.confirm(window, cx);
                         })),
