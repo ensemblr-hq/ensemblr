@@ -792,3 +792,52 @@ async fn a_lookup_that_fails_says_why() {
     drop(client);
     daemon.shutdown().await;
 }
+
+/// An ssh `origin` names no port while GitLab's pages do, and its issue
+/// pages read `/-/work_items/N`: a live Workspace's issue still leaves the
+/// Backlog.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@git.example.test:group/repo.git",
+        ],
+    );
+    fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
+    fs::write(
+        fixture.root.join(".ensemblr/settings.toml"),
+        "[git]\nforge = \"gitlab\"\n",
+    )
+    .unwrap();
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    fixture.gitlab_get(
+        "projects/group%2Frepo",
+        r#"{"id":7,"path_with_namespace":"group/repo","issues_enabled":true}"#,
+    );
+    let row = r#"[{"iid":3,"title":"Fix it","web_url":"https://git.example.test:8443/group/repo/-/work_items/3","state":"opened","assignees":[],"labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#;
+    fixture.gitlab_get("projects/7/issues", row);
+    fixture.gitlab_get("projects/group%2Frepo/issues", row);
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    assert_eq!(backlog(&client).await.0.len(), 1);
+
+    client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("git.example.test/group/repo".to_owned()),
+                number: 3,
+            },
+        ))
+        .await
+        .unwrap();
+    assert_eq!(backlog(&client).await.0, []);
+    drop(client);
+    daemon.shutdown().await;
+}

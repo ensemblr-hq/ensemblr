@@ -253,6 +253,9 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
 }
 
 /// Returns the issue keys a live Workspace in `shared` was created from.
+///
+/// A GitLab key takes its host from the Project's repository, as the cache
+/// does: an issue's page may name a port that an ssh `origin` doesn't.
 fn started(shared: &Shared) -> HashSet<TrackerKey> {
     let sources: Vec<(ProjectId, String, Tracker)> = shared
         .state
@@ -279,10 +282,12 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                 issue: issue.issue,
             }),
             Tracker::Gitlab { iid } => {
-                let url = url::Url::parse(&url).ok()?;
-                let path = url.path().split("/-/issues/").next()?;
+                let page = ensemblr_core::forge::parse_issue_url(&url)?;
+                let host = known_repo(shared, project)
+                    .and_then(|repo| Some(repo.split_once('/')?.0.to_owned()))
+                    .unwrap_or(page.host);
                 Some(TrackerKey::Gitlab {
-                    repo: format!("{}/{}", url.host_str()?, path.trim_start_matches('/')),
+                    repo: format!("{host}/{}", page.path),
                     iid,
                 })
             }
