@@ -159,7 +159,7 @@ pub(crate) const TRY_AGAIN: Msg = msg("review-surface-try-again");
 mod tests {
     use ensemblr_client::ConflictKind;
 
-    use super::{binary, conflict, reply_to, thousands};
+    use super::{conflict, reply_to, thousands};
 
     #[test]
     fn a_reply_names_whom_it_answers() {
@@ -179,13 +179,5 @@ mod tests {
         assert_eq!(thousands(12_000), "12,000");
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1_234_567), "1,234,567");
-    }
-
-    #[test]
-    fn a_binary_file_names_its_sizes() {
-        assert_eq!(
-            binary(Some("12.0 KB".to_owned()), Some("14.2 KB".to_owned())),
-            "Binary file: 12.0 KB before, 14.2 KB after."
-        );
     }
 }

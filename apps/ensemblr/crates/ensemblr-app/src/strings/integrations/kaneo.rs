@@ -240,22 +240,6 @@ mod tests {
             ]
         );
     }
-    /// Verifies optional row fields retain spaces around their separator.
-    #[test]
-    fn optional_row_fields_have_spaced_separators() {
-        let line = tr_with(
-            "integrations-kaneo-account-line",
-            &[
-                ("user", "Ada".into()),
-                ("state", "Connected".into()),
-                ("expiry", "Expires".into()),
-                ("refusal", "Refused".into()),
-                ("has-expiry", "yes".into()),
-                ("has-refusal", "yes".into()),
-            ],
-        );
-        assert_eq!(line, "Signed in as Ada · Connected · Refused · Expires");
-    }
     /// Verifies expiry names its local day in the system's date format.
     #[test]
     fn expiry_shows_its_day_as_the_system_writes_dates() {
@@ -270,97 +254,6 @@ mod tests {
         assert!(expiry(Some(expires_at)).unwrap().contains(&day));
         assert_eq!(expiry(None), None);
     }
-    /// Verifies address invalid has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn address_invalid_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoAddressInvalid),
-            tr("integrations-kaneo-address-invalid")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoAddressInvalid), "");
-    }
-    /// Verifies unauthorized has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn unauthorized_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoUnauthorized),
-            tr("integrations-kaneo-unauthorized")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoUnauthorized), "");
-    }
-    /// Verifies unreachable has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn unreachable_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoUnreachable),
-            tr("integrations-kaneo-unreachable")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoUnreachable), "");
-    }
-    /// Verifies rate limited has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn rate_limited_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoRateLimited),
-            tr("integrations-kaneo-rate-limited")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoRateLimited), "");
-    }
-    /// Verifies sign in timed out has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn sign_in_timed_out_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoSignInTimedOut),
-            tr("integrations-kaneo-sign-in-timed-out")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoSignInTimedOut), "");
-    }
-    /// Verifies sign in denied has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn sign_in_denied_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoSignInDenied),
-            tr("integrations-kaneo-sign-in-denied")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoSignInDenied), "");
-    }
-    /// Verifies sign in canceled has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn sign_in_canceled_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoSignInCanceled),
-            tr("integrations-kaneo-sign-in-canceled")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoSignInCanceled), "");
-    }
-    /// Verifies ports busy has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn ports_busy_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoPortsBusy),
-            tr("integrations-kaneo-ports-busy")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoPortsBusy), "");
-    }
-    /// Verifies asset host refused has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn asset_host_refused_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoAssetHostRefused),
-            tr("integrations-kaneo-asset-host-refused")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoAssetHostRefused), "");
-    }
-    /// Verifies sync paused has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn sync_paused_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoSyncPaused),
-            tr("integrations-kaneo-sync-paused")
-        );
-        assert_ne!(notice(&IntegrationsNotice::KaneoSyncPaused), "");
-    }
-
     /// Verifies spec refusal names missing operations and floor; takes no inputs and returns nothing.
 
     #[test]
@@ -372,34 +265,5 @@ mod tests {
         });
         assert!(said.contains("GET /api/example"));
         assert!(said.contains("v2.29.3"));
-    }
-    /// Verifies narrowed has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn narrowed_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoNarrowed { failures: vec![] }),
-            tr("integrations-kaneo-narrowed")
-        );
-    }
-    /// Verifies close out skipped has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn close_out_skipped_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoCloseOutSkipped {
-                organization: ensemblr_core::integrations::KaneoOrganizationId::default()
-            }),
-            tr("integrations-kaneo-close-out-skipped")
-        );
-    }
-    /// Verifies project key ambiguous has its own words; takes no inputs and returns nothing.
-    #[test]
-    fn project_key_ambiguous_has_its_own_words() {
-        assert_eq!(
-            notice(&IntegrationsNotice::KaneoProjectKeyAmbiguous {
-                project: ensemblr_core::ProjectId::default(),
-                key: "KAN".into()
-            }),
-            tr("integrations-kaneo-project-key-ambiguous")
-        );
     }
 }

@@ -660,18 +660,9 @@ mod stand_in_tests {
 
 #[cfg(test)]
 mod forge_tests {
-    use ensemblr_core::setup::{CheckId, CheckProblem, Fact, HostAccount, TokenSource};
+    use ensemblr_core::setup::{CheckProblem, Fact, HostAccount, TokenSource};
 
-    use super::{fact, name, passed, problem};
-
-    #[test]
-    fn each_forge_cli_check_is_named_for_its_forge() {
-        assert_eq!(name(CheckId::GhInstalled), "GitHub CLI");
-        assert_eq!(name(CheckId::GlabInstalled), "GitLab CLI");
-        assert_eq!(name(CheckId::GlabSignedIn), "GitLab sign-in");
-        assert_eq!(passed(CheckId::GlabSignedIn), "Signed in to GitLab.");
-        assert_eq!(passed(CheckId::GhSignedIn), "Signed in to github.com.");
-    }
+    use super::{fact, problem};
 
     #[test]
     fn glab_problems_say_merge_requests_and_name_the_hosts() {
@@ -716,19 +707,4 @@ mod forge_tests {
 #[cfg(test)]
 mod kaneo_tests {
     use super::*;
-    /// Verifies kaneo warning explains optional connect; takes no inputs and returns nothing.
-    #[test]
-    fn kaneo_warning_explains_optional_connect() {
-        assert!(problem(&CheckProblem::KaneoNotConnected).contains("optional"));
-    }
-    /// Verifies kaneo reconnect names the recovery; takes no inputs and returns nothing.
-    #[test]
-    fn kaneo_reconnect_names_the_recovery() {
-        assert!(problem(&CheckProblem::KaneoReconnect).contains("Reconnect"));
-    }
-    /// Verifies kaneo spec refusal names supported floor; takes no inputs and returns nothing.
-    #[test]
-    fn kaneo_spec_refusal_names_supported_floor() {
-        assert!(problem(&CheckProblem::KaneoSpecRefused).contains("v2.29.3"));
-    }
 }

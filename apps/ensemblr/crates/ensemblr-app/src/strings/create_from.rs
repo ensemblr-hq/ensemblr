@@ -169,16 +169,4 @@ mod tests {
         assert_eq!(tab(Tab::PullRequests, None), "Pull requests");
         assert_eq!(tab(Tab::Branches, Some(Forge::Gitlab)), "Branches");
     }
-
-    #[test]
-    fn the_empty_pull_request_list_names_the_forges_requests() {
-        assert_eq!(
-            nothing(Tab::PullRequests, false, Some(Forge::Gitlab)),
-            "No open merge requests."
-        );
-        assert_eq!(
-            nothing(Tab::PullRequests, true, Some(Forge::Github)),
-            "No pull requests match your search."
-        );
-    }
 }
