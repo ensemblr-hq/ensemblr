@@ -5,9 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId};
 
 use super::{
-    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, closable, dividers,
-    divides, fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step, tab_width,
-    tab_width_for,
+    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MIN, after_close, closable, dividers, divides,
+    fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step,
 };
 use crate::model::activity_marks::Marks;
 use crate::model::chat::sub_agent::Kind;

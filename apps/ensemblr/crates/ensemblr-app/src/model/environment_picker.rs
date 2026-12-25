@@ -313,7 +313,7 @@ mod tests {
     use crate::model::Connection;
     use crate::model::chat::tabs::Opening;
     use crate::model::environment::{At, Reach};
-    use crate::model::project::{self, AppProject, ProjectKey};
+    use crate::model::project::{AppProject, ProjectKey};
     use crate::model::workspaces::testing::{project as info, project_id, workspace};
 
     fn env(n: u128) -> EnvironmentId {

@@ -117,7 +117,7 @@ mod tests {
     use concierge_core::Schedule;
     use ensemblr_lang::Language;
 
-    use super::{clock_time, nine, schedule_words, weekday, without_minutes};
+    use super::{clock_time, schedule_words, weekday, without_minutes};
 
     /// `cron` in words.
     fn said(cron: &str) -> String {
