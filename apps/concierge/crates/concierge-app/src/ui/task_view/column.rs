@@ -20,7 +20,7 @@ use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::text::TextView;
 
 use crate::model::previews::PreviewKind;
-use crate::model::rows::Row;
+use crate::model::rows::{Fold, Row};
 use crate::model::timeline::Item;
 use crate::state::pictures;
 use crate::state::transcript::Shown;
@@ -46,7 +46,7 @@ pub(super) fn history(
         let view = view.clone();
         Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
             let _gone = view.update(cx, |view, cx| {
-                if let Some(row) = view.shown.get(id.source).cloned() {
+                if let Some(row) = view.history.rows().get(id.source).cloned() {
                     act(view, &row, id, window, cx);
                 }
             });
@@ -59,7 +59,7 @@ pub(super) fn history(
                 && let Some(Item::Tool(call)) = view.model.read(cx).timeline().items().get(*item)
             {
                 let call = call.call.clone();
-                view.toggle_read_details(&call, cx);
+                view.toggle(Fold::ReadDetails(call.into()), cx);
             }
         })),
         copy: Some(on(|view, row, _, _, cx| {
@@ -103,7 +103,7 @@ fn recovery_paused(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions
         }
         match choice {
             Some(RETRY | WITHOUT_UNMAPPED) => true,
-            None => match view.shown.get(id.source) {
+            None => match view.history.rows().get(id.source) {
                 Some(Row::Item { item, .. }) => matches!(
                     model.timeline().items().get(*item),
                     Some(Item::Notice {
@@ -127,17 +127,17 @@ fn toggle(
     cx: &mut gpui::Context<'_, TaskView>,
 ) {
     match row {
-        Row::Work { turn, .. } => view.toggle_turn(*turn, cx),
+        Row::Work { turn, .. } => view.toggle(Fold::Turn(*turn), cx),
         Row::Tool { item, .. } | Row::Subagent { item, .. } => {
             let call = match view.model.read(cx).timeline().items().get(*item) {
                 Some(Item::Tool(call)) => call.call.clone(),
                 _ => return,
             };
-            view.toggle_tool(&call, cx);
+            view.toggle(Fold::Call(call.into()), cx);
         }
         Row::Item { .. } | Row::Pending { .. } | Row::Held { .. } => {
             if let Ok(key) = id.key.parse() {
-                view.toggle_expanded(key, cx);
+                view.toggle(Fold::Message(key), cx);
             }
         }
         _ => {}
@@ -149,7 +149,8 @@ fn recover(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnChoi
     Rc::new(
         move |id: &Id, choice: &SharedString, _: &mut Window, cx: &mut App| {
             let _gone = view.update(cx, |view, cx| {
-                let Some(Row::Pending { id: pending, .. }) = view.shown.get(id.source).cloned()
+                let Some(Row::Pending { id: pending, .. }) =
+                    view.history.rows().get(id.source).cloned()
                 else {
                     return;
                 };
@@ -187,9 +188,9 @@ fn file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnFile {
                     };
                     view.update(cx, |view, cx| {
                         if action == FileAction::Lines {
-                            view.toggle_lines(turn, path, cx);
+                            view.toggle(Fold::Lines(turn, path.to_path_buf().into()), cx);
                         } else {
-                            view.toggle_source(turn, path, cx);
+                            view.toggle(Fold::Source(turn, path.to_path_buf().into()), cx);
                         }
                     });
                 }
@@ -203,7 +204,7 @@ fn files(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnFiles 
     Rc::new(
         move |id: &Id, press: FilesPress, _: &mut Window, cx: &mut App| {
             let _gone = view.update(cx, |view, cx| {
-                if let Some(Row::Outputs { turn, .. }) = view.shown.get(id.source) {
+                if let Some(Row::Outputs { turn, .. }) = view.history.rows().get(id.source) {
                     let turn = *turn;
                     view.toggle_all_files((turn, id.source), press == FilesPress::End, cx);
                 }
@@ -248,7 +249,7 @@ fn wrap_file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::Wrap
                 FilePlace::Attachment => {
                     // A message with text has the row's menu, which a file's
                     // takes over.
-                    let host = match this.shown.get(id.source) {
+                    let host = match this.history.rows().get(id.source) {
                         Some(Row::Item { item, .. })
                             if has_words(model.timeline().items().get(*item)) =>
                         {
@@ -389,9 +390,9 @@ impl TaskView {
         from_end: bool,
         cx: &mut gpui::Context<'_, Self>,
     ) {
-        let folding = self.lines.all.contains(&turn);
+        let folding = self.history.is_open(&Fold::AllFiles(turn));
         let above = self.rail.read(cx).probe().starts_above(row);
-        self.flip_and_lay_out(|view| &mut view.lines.all, turn, cx);
+        self.toggle(Fold::AllFiles(turn), cx);
         if folding && from_end && above {
             self.rows.update(cx, |rows, cx| {
                 rows.scroll_to_item(row, cx);

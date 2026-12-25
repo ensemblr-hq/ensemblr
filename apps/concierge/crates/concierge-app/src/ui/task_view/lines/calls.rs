@@ -11,7 +11,7 @@ use ensemblr_ui::timeline::{
 use gpui::{App, Entity};
 
 use crate::model::file_menu::tool_file;
-use crate::model::rows::{Activity, WorkSummary, activity, turn_began};
+use crate::model::rows::{Activity, Fold, WorkSummary, activity, turn_began};
 use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::{Item, ToolResult};
 use crate::model::tool_words::words;
@@ -86,7 +86,9 @@ fn read_image(view: &Entity<TaskView>, item: usize, open: bool, cx: &mut App) ->
         return None;
     }
     let finished = call.result.is_some();
-    let details_open = this.open_read_details.contains(&call.call);
+    let details_open = this
+        .history
+        .is_open(&Fold::ReadDetails(call.call.as_str().into()));
     let (pictures, id) = (this.read_pictures.clone(), call.call.clone());
     let shown = read_pictures::shown_when_open(&pictures, (&id, &file), open && finished, cx);
     Some(ReadImage {
