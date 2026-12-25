@@ -21,14 +21,16 @@ use crate::strings::fleet as words;
 /// after the edit, of the entries whose route or standing changed. An entry
 /// that must be dialed again has lost its pump.
 impl Environments {
-    /// Gives the entry of `saved`'s Environment its route, or appends one.
-    /// Keeps the Fleet member it had when `saved` names none (ADR 0225).
+    /// Gives the entry of `saved`'s Environment, not a twin of it where there
+    /// is another, its route, or appends one. Keeps the Fleet member it had
+    /// when `saved` names none (ADR 0225).
     pub(super) fn put(&mut self, saved: &SavedEnvironment) -> Vec<usize> {
         let held = self
             .others
             .iter()
             .enumerate()
-            .find(|(_, conn)| conn.id == Some(saved.id));
+            .filter(|(_, conn)| conn.id == Some(saved.id))
+            .min_by_key(|(_, conn)| conn.duplicate_of.is_some());
         let Some((at, member)) = held.map(|(at, conn)| (at, conn.reach.member().cloned())) else {
             let fresh = self.fresh(saved, self.others.len());
             self.others.push(fresh);
