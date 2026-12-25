@@ -206,3 +206,60 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
             .any(|request| request["integrations"] == "cancel_kaneo_sign_in")
     });
 }
+
+/// Delays the browser handoff until after Escape, optionally after its fade,
+/// and checks cancellation by attempt id, browser state and the newer dialog.
+fn late_browser_reply(after_fade: bool, cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let attempt = "00000000-0000-0000-0000-00000000001f";
+    let fake = FakeDaemon::start(move |request| match (request["type"].as_str(), request["integrations"].as_str()) {
+        (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+        (Some("integrations"), Some("subscribe")) => json!({"ok":{"type":"integrations","integrations":"info","info":info()}}),
+        (Some("integrations"), Some("kaneo_sign_in")) => {
+            held.lock().expect("handoff lock").recv().expect("release handoff");
+            json!({"ok":{"type":"integrations","integrations":"sign_in_started","attempt":attempt,"url":"https://cloud.kaneo.app/authorize"}})
+        }
+        _ => done(),
+    });
+    let runtime = runtime::start().expect("runtime");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.issues().info.is_some()));
+    let window = settings(&app, cx);
+    window.update(|window, cx| {
+        cx.set_reduce_motion(!after_fade);
+        let form = cx.new(|cx| Connect::new(app.clone(), None, window, cx));
+        form.update(cx, |form, _| form.browser = true);
+        dialog::open(Size::Medium, &form, window, cx);
+    });
+    draw(window);
+    window.update(dialog::submit);
+    wait_until(window, |_| fake.requests("integrations").iter().any(|r| r["integrations"] == "kaneo_sign_in"));
+    window.simulate_keystrokes("escape");
+    draw(window);
+    if after_fade {
+        window.executor().advance_clock(std::time::Duration::from_secs(2));
+        draw(window);
+    }
+    window.update(|window, cx| open(&app, None, window, cx));
+    draw(window);
+    release.send(()).expect("release start");
+    wait_until(window, |_| fake.requests("integrations").iter().any(|r| r["integrations"] == "cancel_kaneo_sign_in"));
+    assert!(window.opened_url().is_none());
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+    let cancellations: Vec<_> = fake.requests("integrations").into_iter().filter(|r| r["integrations"] == "cancel_kaneo_sign_in").collect();
+    assert_eq!(cancellations.len(), 1);
+    assert_eq!(cancellations[0]["attempt"], attempt);
+}
+
+#[gpui::test]
+fn a_browser_handoff_after_escape_is_canceled_during_the_fade(cx: &mut TestAppContext) {
+    late_browser_reply(false, cx);
+}
+
+#[gpui::test]
+fn a_browser_handoff_after_escape_is_canceled_after_the_fade(cx: &mut TestAppContext) {
+    late_browser_reply(true, cx);
+}
