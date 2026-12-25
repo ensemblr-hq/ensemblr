@@ -9,7 +9,7 @@ use ensemblr_protocol::{JobState, PastOutcome, PastRun};
 use rustix::process::Signal;
 use tokio::sync::watch;
 
-use super::{CANCEL_GRACE, Finished, Job, changed, history, prune, pump, runner};
+use super::{CANCEL_GRACE, Finished, Job, Launch, Progress, changed, history, prune, pump, runner};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -17,8 +17,9 @@ use crate::state::lock;
 /// It frees the slot after exit and the log wait, recording cancellation when `cancelling`
 /// turned before exit. Registering the group runs alongside the wait so a slow ledger write
 /// cannot delay a cancellation signal. A `timeout` that passes first cancels the job the
-/// same way and marks it timed out. An automation's token goes the moment its process is
-/// gone, however it went, before the group is registered or the log drained.
+/// same way and marks it timed out. The job is released before its group is first
+/// signalled and, however it went, the moment its process is gone, before the group is
+/// registered or the log drained.
 pub(super) fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
@@ -32,10 +33,9 @@ pub(super) fn watch_exit(
         let leader = child.id();
         let ended = async {
             let (code, cancelled, timed_out) = run_out(child, cancelling, timeout, || {
-                super::automation::revoke(&shared, job);
+                release(&shared, job);
             })
             .await;
-            super::automation::revoke(&shared, job);
             let ended_at = chrono::Utc::now().timestamp_millis();
             if let Some(shared) = shared.upgrade()
                 && let Some(known) = lock(&shared.agent.queue.inner)
@@ -43,12 +43,12 @@ pub(super) fn watch_exit(
                     .iter_mut()
                     .find(|known| known.view.id == job)
             {
+                known.release(&shared);
                 known.group = None;
-                known.timed_out = timed_out;
             }
-            (code, cancelled, ended_at)
+            (code, cancelled, timed_out, ended_at)
         };
-        let (registration, (code, cancelled, ended_at)) =
+        let (registration, (code, cancelled, timed_out, ended_at)) =
             tokio::join!(register(&shared, leader), ended);
         drop(registration);
         if let Some(copied) = copied {
@@ -62,18 +62,43 @@ pub(super) fn watch_exit(
         } else {
             PastOutcome::Exited { code }
         };
-        finish_running(&shared, job, outcome, ended_at).await;
+        finish_running(&shared, job, outcome, ended_at, timed_out, None).await;
     });
 }
 
-/// Ends a queued job that could not start or was cancelled, with its final state and time.
-pub(super) fn finish_unstarted(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
-    finish(job, outcome, ended_at);
-    job.ended.send_replace(Some(Finished::of(job)));
+/// Releases the job `job`, if `shared` still lives and nothing has yet. The
+/// queue's lock is held through it, so whoever finds it released knows it is
+/// done.
+fn release(shared: &Weak<Shared>, job: JobId) {
+    let Some(shared) = shared.upgrade() else {
+        return;
+    };
+    if let Some(known) = lock(&shared.agent.queue.inner)
+        .jobs
+        .iter_mut()
+        .find(|known| known.view.id == job)
+    {
+        known.release(&shared);
+    }
 }
 
-/// Sets `job`'s final state from `outcome` at `ended_at` and discards its process sampler.
-fn finish(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
+/// Ends a queued job that could not start or was cancelled, with its final state and time.
+pub(super) fn finish_unstarted(
+    shared: &Shared,
+    job: &mut Job,
+    outcome: PastOutcome,
+    ended_at: i64,
+) {
+    finish(shared, job, outcome, ended_at);
+    job.progress
+        .send_replace(Progress::Finished(Finished::of(job, false, None)));
+}
+
+/// Sets `job`'s final state from `outcome` at `ended_at`, releases it and discards its launch
+/// and process sampler.
+fn finish(shared: &Shared, job: &mut Job, outcome: PastOutcome, ended_at: i64) {
+    job.release(shared);
+    job.launch = Launch::Done;
     job.group = None;
     job.ended_at = Some(ended_at);
     job.view.state = match outcome {
@@ -82,13 +107,16 @@ fn finish(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
     };
 }
 
-/// Releases `job`'s slot in `shared` at `ended_at` and persists its `outcome` before waking waiters.
+/// Releases `job`'s slot in `shared` at `ended_at` and persists its `outcome` before waking waiters,
+/// who also learn whether it `timed_out` and, when it never got a process, the `failure`.
 /// Refreshes subscribers again after the write so other cards can see the new run.
 pub(super) async fn finish_running(
     shared: &Arc<Shared>,
     job: JobId,
     outcome: PastOutcome,
     ended_at: i64,
+    timed_out: bool,
+    failure: Option<String>,
 ) {
     let run = {
         let mut inner = lock(&shared.agent.queue.inner);
@@ -97,10 +125,7 @@ pub(super) async fn finish_running(
         }) else {
             return;
         };
-        if let Some(run) = &known.automation {
-            super::automation::release_token(shared, run.run);
-        }
-        finish(known, outcome, ended_at);
+        finish(shared, known, outcome, ended_at);
         known
             .started_at
             .zip(history::key(known))
@@ -125,7 +150,9 @@ pub(super) async fn finish_running(
         let mut inner = lock(&shared.agent.queue.inner);
         if let Some(known) = inner.jobs.iter_mut().find(|known| known.view.id == job) {
             known.history_row = row;
-            known.ended.send_replace(Some(Finished::of(known)));
+            known
+                .progress
+                .send_replace(Progress::Finished(Finished::of(known, timed_out, failure)));
         }
         prune(&mut inner);
     }

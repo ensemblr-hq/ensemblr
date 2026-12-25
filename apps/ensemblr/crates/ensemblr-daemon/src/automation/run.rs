@@ -7,7 +7,6 @@
 //! next tick.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
@@ -15,17 +14,14 @@ use ensemblr_core::automation::state::Approval;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
+use tokio::sync::watch::Receiver;
 
 use super::checkout::CheckoutError;
+use super::job::{self, AutomationSubmit};
 use super::store::{self, Ended};
 use super::{fetch, places, view};
-use crate::compute_queue::{
-    AutomationEnd, AutomationSubmit, report, submit_automation, wait_automation,
-};
+use crate::compute_queue::{Finished, Progress, finished};
 use crate::shared::Shared;
-
-/// How often a waiting run looks at whether its job holds a slot yet.
-const RUNNING_POLL: Duration = Duration::from_millis(100);
 
 /// What starts a run, and what it may assume.
 #[derive(Debug, Clone, Copy)]
@@ -122,7 +118,7 @@ pub(crate) async fn start(
         reason: None,
     };
     record(shared, project, &run, now)?;
-    queue(shared, project, &run, declared, now).await
+    queue(shared, project, &run, declared, now)
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -236,7 +232,7 @@ fn verified(
 /// # Errors
 ///
 /// [`Refused::Queue`] when the compute queue refused the job.
-async fn queue(
+fn queue(
     shared: &Arc<Shared>,
     project: ProjectId,
     run: &AutomationRunView,
@@ -247,7 +243,7 @@ async fn queue(
         .automations
         .cached(shared, project)
         .settings
-        .map_or_else(Default::default, |known| (*known).clone());
+        .unwrap_or_default();
     let submit = AutomationSubmit {
         project,
         automation: run.automation,
@@ -263,15 +259,15 @@ async fn queue(
     {
         tracing::warn!(%project, %error, "couldn't make the runs folder");
     }
-    match submit_automation(shared, submit).await {
-        Ok(job) => {
-            if let JobState::Running { started_at } = job.state
-                && let Err(error) =
-                    store::mark_running(&mut shared.state.store(), run.id, started_at)
-            {
-                tracing::warn!(%project, %error, "couldn't mark an automation run as running");
-            }
-            watch(shared, project, run.id, job.id);
+    match job::submit(shared, submit) {
+        Ok((job, progress)) => {
+            let marked = if let JobState::Running { started_at } = job.state {
+                mark_running(shared, project, run.id, started_at);
+                true
+            } else {
+                false
+            };
+            watch(shared, project, run.id, job.id, progress, marked);
             view::push(shared, project);
             Ok(run.clone())
         }
@@ -417,13 +413,27 @@ fn failed_to_queue(now: i64, reason: &str) -> Ended {
     }
 }
 
+/// Records that `run` holds a slot since `started_at`.
+fn mark_running(shared: &Shared, project: ProjectId, run: AutomationRunId, started_at: i64) {
+    if let Err(error) = store::mark_running(&mut shared.state.store(), run, started_at) {
+        tracing::warn!(%project, %error, "couldn't mark an automation run as running");
+    }
+}
+
 /// Watches `job` until it ends, then records how it ended and tells the
-/// subscribers.
-fn watch(shared: &Arc<Shared>, project: ProjectId, run: AutomationRunId, job: JobId) {
+/// subscribers. `marked` says the run is recorded as running already.
+fn watch(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    run: AutomationRunId,
+    job: JobId,
+    progress: Receiver<Progress>,
+    marked: bool,
+) {
     shared.automations.put_job(run, job);
     let shared_for_task = Arc::clone(shared);
     let task = tokio::spawn(async move {
-        let ended = await_end(&shared_for_task, project, run, job).await;
+        let ended = await_end(&shared_for_task, project, run, progress, marked).await;
         shared_for_task.automations.take_job(run);
         let now = shared_for_task.automations.now();
         end(&shared_for_task, project, run, &ended_of(ended, now));
@@ -431,50 +441,32 @@ fn watch(shared: &Arc<Shared>, project: ProjectId, run: AutomationRunId, job: Jo
     shared.automations.track(task);
 }
 
-/// Waits for `job` to end. Meanwhile the run is marked `running` and the
-/// subscribers are told the moment the job holds a slot, which the queue
-/// reports on [`RUNNING_POLL`]'s beat: it has no signal for a start.
+/// Waits for the job whose `progress` this is to end. Unless the run is
+/// `marked`, it is marked `running` and the subscribers are told the moment the
+/// job holds a slot.
+///
+/// # Returns
+///
+/// How it ended, or `None` when the queue dropped the job without saying.
 async fn await_end(
-    shared: &Arc<Shared>,
+    shared: &Shared,
     project: ProjectId,
     run: AutomationRunId,
-    job: JobId,
-) -> Option<AutomationEnd> {
-    let ended = wait_automation(shared, job);
-    tokio::pin!(ended);
-    let mut watching = true;
-    loop {
-        tokio::select! {
-            result = &mut ended => return result,
-            () = tokio::time::sleep(RUNNING_POLL), if watching => {
-                watching = mark_when_running(shared, project, run, job);
-            }
-        }
-    }
-}
-
-/// Marks `run` running when its `job` does; answers whether to keep looking
-/// (the job still waits for a slot).
-fn mark_when_running(
-    shared: &Arc<Shared>,
-    project: ProjectId,
-    run: AutomationRunId,
-    job: JobId,
-) -> bool {
-    let Some(report) = report(shared, job) else {
-        return false;
-    };
-    match report.view.state {
-        JobState::Queued { .. } => true,
-        JobState::Running { started_at } => {
-            if let Err(error) = store::mark_running(&mut shared.state.store(), run, started_at) {
-                tracing::warn!(%project, %error, "couldn't mark an automation run as running");
-            }
+    mut progress: Receiver<Progress>,
+    marked: bool,
+) -> Option<Finished> {
+    if !marked {
+        let seen = progress
+            .wait_for(|seen| !matches!(seen, Progress::Queued))
+            .await
+            .ok()?
+            .clone();
+        if let Progress::Running(started_at) = seen {
+            mark_running(shared, project, run, started_at);
             view::push(shared, project);
-            false
         }
-        JobState::Exited { .. } | JobState::Cancelled => false,
     }
+    finished(&mut progress).await
 }
 
 /// What a finished job says about its run.
@@ -483,7 +475,7 @@ fn mark_when_running(
 ///
 /// * `end` - how the job ended, or `None` when the queue no longer knows it.
 /// * `now` - the time, used when the queue gave no end time.
-pub(super) fn ended_of(end: Option<AutomationEnd>, now: i64) -> Ended {
+pub(super) fn ended_of(end: Option<Finished>, now: i64) -> Ended {
     let Some(end) = end else {
         return Ended {
             outcome: RunOutcome::Cancelled,
@@ -497,7 +489,6 @@ pub(super) fn ended_of(end: Option<AutomationEnd>, now: i64) -> Ended {
         JobState::Exited { code } => code,
         _ => None,
     };
-    let failure = end.failure.clone();
     let (outcome, reason) = if end.timed_out {
         (RunOutcome::TimedOut, Some("timeout".to_owned()))
     } else {
@@ -516,7 +507,7 @@ pub(super) fn ended_of(end: Option<AutomationEnd>, now: i64) -> Ended {
         started_at: end.started_at,
         finished_at: end.ended_at.unwrap_or(now),
         exit_code,
-        reason: reason.or(failure),
+        reason: reason.or(end.failure),
     }
 }
 
