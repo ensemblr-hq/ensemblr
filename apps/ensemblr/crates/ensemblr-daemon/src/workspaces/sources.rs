@@ -46,23 +46,13 @@ pub(crate) async fn pull_requests(
     every_state: bool,
     search: &str,
 ) -> Result<Response, Failure> {
-    if let Some(repo) = gitlab_of(shared, project) {
+    let (root, _) = create::project_place(shared, project)?;
+    let repo = own_repository(shared, &root, project).await?;
+    if repo.forge == Forge::Gitlab {
         return gitlab_list(shared, &repo, every_state, search, true).await;
     }
-    let (root, _) = create::project_place(shared, project)?;
-    let repository = own_repository(shared, project)
-        .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
-        .host_path();
-    let list = |every_state| {
-        gh::pr_list(
-            &shared.config,
-            &root,
-            Some(repository.as_str()),
-            every_state,
-            search,
-        )
-    };
+    let repository = repo.host_path();
+    let list = |every_state| gh::pr_list(&shared.config, &root, &repository, every_state, search);
     let listed = if every_state && search.trim().is_empty() {
         either(list(false), list(true)).await?
     } else {
@@ -81,23 +71,14 @@ pub(crate) async fn issues(
     project: ProjectId,
     search: &str,
 ) -> Result<Response, Failure> {
-    if let Some(repo) = gitlab_of(shared, project) {
+    let (root, _) = create::project_place(shared, project)?;
+    let repo = own_repository(shared, &root, project).await?;
+    if repo.forge == Forge::Gitlab {
         return gitlab_list(shared, &repo, true, search, false).await;
     }
-    let (root, _) = create::project_place(shared, project)?;
-    let repository = own_repository(shared, project)
-        .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
-        .host_path();
-    let list = |every_state| {
-        gh::issue_list(
-            &shared.config,
-            &root,
-            Some(repository.as_str()),
-            every_state,
-            search,
-        )
-    };
+    let repository = repo.host_path();
+    let list =
+        |every_state| gh::issue_list(&shared.config, &root, &repository, every_state, search);
     let listed = if search.trim().is_empty() {
         either(list(false), list(true)).await?
     } else {
@@ -108,27 +89,25 @@ pub(crate) async fn issues(
     })
 }
 
-/// The verified GitHub repository of `project`, always including its host.
-/// No answer leaves local work available but authorizes no forge command.
-pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
-    let (root, _) = create::project_place(shared, project).ok()?;
-    shared.review.hosts.lookups.retry(&root);
-    let urls = crate::forge::remote_urls(&root, "origin").await.ok()?;
-    crate::forge::own_repository(
-        shared,
-        &root,
-        &urls,
-        crate::forge::setting_of(shared, project),
-    )
-    .await
-    .ok()?
-    .filter(|own| own.forge == Forge::Github)
-}
-
-/// The GitLab repository `project`'s own forge is; `None` leaves the read to
-/// `gh` in its checkout, which also reaches GitHub Enterprise.
-pub(super) fn gitlab_of(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
-    crate::forge::resolve(shared, project).filter(|own| own.forge == Forge::Gitlab)
+/// The repository the `origin` of `project`'s checkout at `root` names, on
+/// GitHub or GitLab. The user asked for this read, so an earlier lookup that
+/// named nothing is made again.
+///
+/// # Errors
+///
+/// The git or `gh` read that failed, or `NotGithub` when no repository can be
+/// verified, which leaves local work available but authorizes no forge command.
+async fn own_repository(
+    shared: &Shared,
+    root: &Path,
+    project: ProjectId,
+) -> Result<ForgeRepo, Failure> {
+    shared.review.hosts.lookups.retry(root);
+    let urls = crate::forge::remote_urls(root, layers::DEFAULT_REMOTE).await?;
+    let setting = crate::forge::setting_of(shared, project);
+    crate::forge::own_repository(shared, root, &urls, setting)
+        .await?
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
 }
 
 /// What a Workspace keeps of an issue.
@@ -160,12 +139,12 @@ pub(super) async fn issue(
     named: Option<&str>,
     number: u64,
 ) -> Result<SourceIssue, Failure> {
-    let gitlab = match named {
+    let own = match named {
         Some(asked) => named_gitlab(asked)?,
-        None => gitlab_of(shared, project),
+        None => Some(own_repository(shared, root, project).await?),
     };
-    if let Some(forge) = gitlab {
-        let row = gitlab_row(shared, &forge, "issues", number)
+    if let Some(forge) = own.as_ref().filter(|own| own.forge == Forge::Gitlab) {
+        let row = gitlab_row(shared, forge, "issues", number)
             .await?
             .ok_or(Failure::IssueNotFound { number })?;
         if named.is_some() {
@@ -185,17 +164,11 @@ pub(super) async fn issue(
             },
         });
     }
-    let own = if named.is_none() {
-        own_repository(shared, project)
-            .await
-            .map(|repo| repo.host_path())
-    } else {
-        None
-    };
+    let own = own.map(|own| own.host_path());
     let repository = named
         .or(own.as_deref())
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
-    let issue = gh::issue_view(&shared.config, root, Some(repository), number).await?;
+    let issue = gh::issue_view(&shared.config, root, repository, number).await?;
     if named.is_some() {
         let unread = Failure::GhFailed {
             command: GhCommand::IssueView,
@@ -258,12 +231,9 @@ pub(super) async fn pull_request(
     project: ProjectId,
     number: u64,
 ) -> Result<Request, Failure> {
-    let Some(repo) = gitlab_of(shared, project) else {
-        let repo = own_repository(shared, project)
-            .await
-            .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
-        let own = repo.host_path();
-        let pull = gh::pr_view(&shared.config, root, Some(&own), number).await?;
+    let repo = own_repository(shared, root, project).await?;
+    if repo.forge == Forge::Github {
+        let pull = gh::pr_view(&shared.config, root, &repo.host_path(), number).await?;
         let fork = pull.is_cross_repository.then(|| Fork {
             repository: gh::repository_name(
                 pull.head_repository_owner.as_ref(),
@@ -281,7 +251,7 @@ pub(super) async fn pull_request(
             base: pull.base_ref_name,
             fork,
         });
-    };
+    }
     let row = gitlab_row(shared, &repo, "merge_requests", number)
         .await?
         .ok_or(Failure::PullRequestNotFound { number })?;

@@ -295,20 +295,25 @@ const ISSUE_VIEW: View = View {
     command: GhCommand::IssueView,
 };
 
-/// `view` of `number` in the repository checked out at `dir`, or in
-/// `repository`, read as `T`; `missing` when there is none.
+/// `view` of `number` in `repository`, asked from `dir`, read as `T`;
+/// `missing` when there is none.
 async fn view<T: for<'de> Deserialize<'de>>(
     config: &Config,
-    (dir, repository): (&Path, Option<&str>),
+    (dir, repository): (&Path, &str),
     view: &View,
     number: u64,
     missing: Failure,
 ) -> Result<T, Failure> {
     let number = number.to_string();
-    let mut args = vec![view.noun, "view", &number, "--json", view.fields];
-    if let Some(repository) = repository {
-        args.extend(["--repo", repository]);
-    }
+    let args = [
+        view.noun,
+        "view",
+        &number,
+        "--json",
+        view.fields,
+        "--repo",
+        repository,
+    ];
     let ran = run(config, Some(dir), args).await?;
     if ran.status != Some(0) && NOT_FOUND.iter().any(|said| ran.stderr.contains(said)) {
         return Err(missing);
@@ -322,12 +327,11 @@ async fn view<T: for<'de> Deserialize<'de>>(
     parse(&succeeded(ran, view.command)?, view.command)
 }
 
-/// Pull request `number` of the repository checked out at `dir`, or of
-/// `repository`.
+/// Pull request `number` of `repository`, asked from `dir`.
 pub(crate) async fn pr_view(
     config: &Config,
     dir: &Path,
-    repository: Option<&str>,
+    repository: &str,
     number: u64,
 ) -> Result<PullRequest, Failure> {
     let missing = Failure::PullRequestNotFound { number };
@@ -362,14 +366,13 @@ pub(crate) async fn repo_parent(
         .map(|parent| format!("{}/{}", parent.owner.login, parent.name)))
 }
 
-/// The open pull requests of the repository checked out at `dir`, or of
-/// `repository`, in `gh`'s order; merged and closed ones too when
+/// The open pull requests of `repository`, asked from `dir`, in `gh`'s order; merged and closed ones too when
 /// `every_state`. A `search` that isn't blank lists only what GitHub's
 /// search finds for it, the most recently updated first.
 pub(crate) async fn pr_list(
     config: &Config,
     dir: &Path,
-    repository: Option<&str>,
+    repository: &str,
     every_state: bool,
     search: &str,
 ) -> Result<Vec<PullRequestInfo>, Failure> {
@@ -385,28 +388,25 @@ pub(crate) async fn pr_list(
     if !search.trim().is_empty() {
         args.extend(["--search", &words]);
     }
-    args.extend(["--json", PR_LIST_FIELDS]);
-    if let Some(repository) = repository {
-        args.extend(["--repo", repository]);
-    }
+    args.extend(["--json", PR_LIST_FIELDS, "--repo", repository]);
     let ran = run(config, Some(dir), args).await?;
     let listed: Vec<Listed> = parse(&succeeded(ran, GhCommand::PrList)?, GhCommand::PrList)?;
     Ok(listed.into_iter().map(PullRequestInfo::from).collect())
 }
 
-/// The open issues, assigned or not, of the repository checked out at
-/// `dir`, or of `repository`, and the closed ones too when `every_state`,
+/// The open issues, assigned or not, of `repository`, asked from `dir`, and
+/// the closed ones too when `every_state`,
 /// that GitHub's search finds for `search` (empty: every one), the most
 /// recently updated first.
 pub(crate) async fn issue_list(
     config: &Config,
     dir: &Path,
-    repository: Option<&str>,
+    repository: &str,
     every_state: bool,
     search: &str,
 ) -> Result<Vec<IssueInfo>, Failure> {
     let search = search_words(search);
-    let mut args = vec![
+    let args = [
         "issue",
         "list",
         "--state",
@@ -417,10 +417,9 @@ pub(crate) async fn issue_list(
         &search,
         "--json",
         ISSUE_LIST_FIELDS,
+        "--repo",
+        repository,
     ];
-    if let Some(repository) = repository {
-        args.extend(["--repo", repository]);
-    }
     let ran = run(config, Some(dir), args).await?;
     let listed: Vec<ListedIssue> =
         parse(&succeeded(ran, GhCommand::IssueList)?, GhCommand::IssueList)?;
@@ -434,12 +433,11 @@ fn search_words(words: &str) -> String {
     format!("{words} sort:updated-desc").trim_start().to_owned()
 }
 
-/// Issue `number` of the repository checked out at `dir`, or of
-/// `repository`.
+/// Issue `number` of `repository`, asked from `dir`.
 pub(crate) async fn issue_view(
     config: &Config,
     dir: &Path,
-    repository: Option<&str>,
+    repository: &str,
     number: u64,
 ) -> Result<Issue, Failure> {
     let missing = Failure::IssueNotFound { number };

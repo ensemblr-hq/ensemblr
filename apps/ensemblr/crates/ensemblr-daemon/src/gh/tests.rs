@@ -242,7 +242,7 @@ fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
 async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first() {
     let (dir, config) = fake_gh(LISTING_GH);
 
-    let issues = issue_list(&config, dir.path(), Some("o/r"), true, "  slow search ")
+    let issues = issue_list(&config, dir.path(), "o/r", true, "  slow search ")
         .await
         .unwrap();
 
@@ -299,11 +299,11 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
     let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
                   headRepository,headRepositoryOwner,updatedAt";
 
-    let found = pr_list(&config, dir.path(), Some("o/r"), true, " 247 ")
+    let found = pr_list(&config, dir.path(), "o/r", true, " 247 ")
         .await
         .unwrap();
     let searched = args();
-    let _open = pr_list(&config, dir.path(), None, false, "  ")
+    let _open = pr_list(&config, dir.path(), "o/r", false, "  ")
         .await
         .unwrap();
 
@@ -328,7 +328,7 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
     assert_eq!(
         args().lines().collect::<Vec<_>>(),
         [
-            "pr", "list", "--state", "open", "--limit", "200", "--json", fields
+            "pr", "list", "--state", "open", "--limit", "200", "--json", fields, "--repo", "o/r"
         ]
     );
 }

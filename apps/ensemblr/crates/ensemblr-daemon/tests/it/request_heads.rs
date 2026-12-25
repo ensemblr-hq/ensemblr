@@ -241,7 +241,10 @@ async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     assert!(
         matches!(
             refused,
-            Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
+            Err(Failure::GhFailed {
+                command: ensemblr_protocol::GhCommand::RepoView,
+                ..
+            })
         ),
         "{refused:?}"
     );

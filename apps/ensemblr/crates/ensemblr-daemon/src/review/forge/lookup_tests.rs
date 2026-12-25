@@ -84,6 +84,15 @@ async fn a_rewritten_alias_names_the_forge_without_asking_gh() {
         .await
         .unwrap();
     assert!(brief.upkeep.unwrap().contains("may act on `org/app`"));
+    crate::workspaces::pull_requests(&world.shared, facts.project, false, "")
+        .await
+        .unwrap();
+    let log = world.log();
+    assert!(
+        log.lines()
+            .any(|line| line.starts_with("pr list ") && line.contains("--repo github.com/me/app")),
+        "{log}"
+    );
     assert_eq!(lookups(&world), 0);
 }
 
