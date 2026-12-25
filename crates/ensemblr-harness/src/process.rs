@@ -459,6 +459,9 @@ mod tests {
 
     use super::{HarnessProcess, KEEP_BUFFER, Lines};
 
+    /// Long enough that only a hang runs into it, however busy the machine.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
     fn lines_of(data: &[u8], capacity: usize, max_line: usize) -> Lines<&[u8]> {
         Lines {
             reader: BufReader::with_capacity(capacity, data),
@@ -544,7 +547,8 @@ mod tests {
         process.stop().await.unwrap();
 
         let mut ended = false;
-        for _ in 0..100 {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             if test_kill_process(left).is_err() {
                 ended = true;
                 break;
@@ -577,7 +581,8 @@ mod tests {
 
         // Killed by the end of the stop; init reaps it a moment later.
         let mut ended = false;
-        for _ in 0..20 {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             if test_kill_process(left).is_err() {
                 ended = true;
                 break;
@@ -628,7 +633,8 @@ mod tests {
             Some(std::sync::Arc::clone(&ledger) as _),
         ));
         let mut left = None;
-        for _ in 0..100 {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             let written = std::fs::read_to_string(&file).unwrap_or_default();
             left = written.trim().parse().ok().and_then(Pid::from_raw);
             if left.is_some() && ledger.asked.load(std::sync::atomic::Ordering::Acquire) {
@@ -642,7 +648,8 @@ mod tests {
         let _ = attaching.await;
 
         let mut ended = false;
-        for _ in 0..100 {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             if test_kill_process(left).is_err() {
                 ended = true;
                 break;

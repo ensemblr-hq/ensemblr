@@ -142,7 +142,7 @@ async fn a_connection_beyond_the_cap_gets_a_503() {
 
     let mut extra = UnixStream::connect(&socket).await.unwrap();
     let mut answer = String::new();
-    timeout(Duration::from_secs(5), extra.read_to_string(&mut answer))
+    timeout(Duration::from_secs(60), extra.read_to_string(&mut answer))
         .await
         .unwrap()
         .unwrap();

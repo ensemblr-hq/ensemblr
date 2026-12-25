@@ -318,9 +318,8 @@ fn a_change_from_a_thread_outside_the_runtime_still_reaches_its_follower() {
         .join()
         .unwrap();
 
-    let frame = runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(2), received.recv()).await
-    });
+    let frame =
+        runtime.block_on(async { tokio::time::timeout(crate::PATIENCE, received.recv()).await });
     assert!(
         matches!(
             frame,

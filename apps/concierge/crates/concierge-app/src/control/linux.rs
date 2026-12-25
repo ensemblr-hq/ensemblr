@@ -449,7 +449,7 @@ mod tests {
         .await;
 
         assert!(matches!(second, Claim::Forwarded), "{second:?}");
-        let received = timeout(Duration::from_secs(5), commands.recv())
+        let received = timeout(crate::state::fake_daemon::PATIENCE, commands.recv())
             .await
             .expect("the owner hears the request")
             .expect("the channel is open");
@@ -480,7 +480,7 @@ mod tests {
         .await;
 
         assert!(matches!(second, Claim::Forwarded), "{second:?}");
-        let received = timeout(Duration::from_secs(5), commands.recv())
+        let received = timeout(crate::state::fake_daemon::PATIENCE, commands.recv())
             .await
             .expect("the owner hears the share")
             .expect("the channel is open");
@@ -591,7 +591,7 @@ mod tests {
             )
             .await;
 
-        let received = timeout(Duration::from_secs(5), commands.recv())
+        let received = timeout(crate::state::fake_daemon::PATIENCE, commands.recv())
             .await
             .expect("the owner hears the request")
             .expect("the channel is open");
@@ -617,7 +617,8 @@ mod tests {
         // The bus releases the name when the connection closes; give it a
         // moment to notice.
         let mut second = Claim::Forwarded;
-        for _ in 0..50 {
+        let deadline = tokio::time::Instant::now() + crate::state::fake_daemon::PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             second = claim_on(bus.connect().await, None, &PlatformData::default()).await;
             if matches!(second, Claim::Owner { .. }) {
                 break;

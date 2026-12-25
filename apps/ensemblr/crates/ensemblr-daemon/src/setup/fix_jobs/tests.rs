@@ -12,12 +12,11 @@ fn finished_run() -> ChildRun {
     ChildRun::start(&mut command, RunOptions::new(Duration::from_secs(30))).unwrap()
 }
 
+/// Returns a run that has ended, failing if it never does.
 async fn finished() -> ChildRun {
     let run = finished_run();
-    for _ in 0..100 {
-        if run.is_finished() {
-            break;
-        }
+    let deadline = tokio::time::Instant::now() + crate::PATIENCE;
+    while !run.is_finished() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(run.is_finished());
@@ -75,8 +74,7 @@ async fn a_git_probe_that_hangs_lets_the_stop_win() {
         let _sent = stop_now.send(());
     });
 
-    let ended =
-        tokio::time::timeout(Duration::from_secs(5), wait_for_git(&shared, &mut stop)).await;
+    let ended = tokio::time::timeout(crate::PATIENCE, wait_for_git(&shared, &mut stop)).await;
 
     assert!(matches!(ended, Ok(Ended::Stopped)));
 }

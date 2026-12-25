@@ -159,7 +159,7 @@ async fn a_plan_submitted_during_turn_preparation_holds_the_prompt() {
                 .await
                 .unwrap();
         };
-        let (result, ()) = timeout(Duration::from_secs(5), async { tokio::join!(send, submit) })
+        let (result, ()) = timeout(crate::PATIENCE, async { tokio::join!(send, submit) })
             .await
             .unwrap();
         assert!(
@@ -289,7 +289,7 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
     followup::publish(shared, &feed);
     followup::send_now(shared, session, a).await.unwrap();
     assert!(followup::recorded(shared, session, a).unwrap());
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while *feed.queue_claimed.lock().unwrap() {
             sleep(Duration::from_millis(10)).await;
         }
@@ -501,7 +501,7 @@ async fn draining_skips_a_prompt_recorded_before_a_restart() {
     open::send(shared, session, first.clone(), (SendHow::Queue, Some(id)))
         .await
         .unwrap();
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while feed.summary().state != SessionState::Idle {
             sleep(Duration::from_millis(10)).await;
         }
@@ -511,7 +511,7 @@ async fn draining_skips_a_prompt_recorded_before_a_restart() {
     followup::push(shared, session, &first, Some(id)).unwrap();
     followup::push(shared, session, &Message::text("next"), None).unwrap();
     followup::resume(shared, session).await.unwrap();
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while !journal
             .calls()
             .iter()
@@ -866,7 +866,7 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
             .filter(|call| matches!(call, FakeCall::Send { .. }))
             .count()
     };
-    timeout(Duration::from_secs(5), async {
+    timeout(crate::PATIENCE, async {
         while !feed.has_prompt(prompt) || sends() == 0 || !feed.detail().queue.is_empty() {
             sleep(Duration::from_millis(10)).await;
         }

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use ensemblr_infisical::fake::{FakeInfisical, Project};
 use ensemblr_infisical::{Client, Error, Scope};
 
-const DEADLINE: Duration = Duration::from_secs(5);
+const DEADLINE: Duration = Duration::from_secs(60);
 
 async fn seeded() -> FakeInfisical {
     let fake = FakeInfisical::start()

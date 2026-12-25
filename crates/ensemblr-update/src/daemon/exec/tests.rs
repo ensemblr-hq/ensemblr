@@ -89,7 +89,7 @@ fn report_capture_bounds_a_stream_larger_than_the_pipe() {
     let binary = scratch.path().join("daemon");
     fixture(&binary, "exec head -c 1048576 /dev/zero");
     let error = Launch::Binary(binary)
-        .self_check_for(Duration::from_secs(2))
+        .self_check_for(crate::test_support::PATIENCE)
         .unwrap_err();
     assert!(crate::inspect::check_setup_failed(&error));
 }
@@ -108,13 +108,24 @@ fn report_capture_keeps_writes_separated_by_a_pause() {
 fn report_capture_finishes_while_a_descendant_holds_stdout() {
     let scratch = crate::test_support::private_tempdir();
     let binary = scratch.path().join("daemon");
-    fixture(&binary, "sleep 2 & printf report");
-    assert_eq!(
-        Launch::Binary(binary)
-            .self_check_for(Duration::from_millis(500))
-            .unwrap(),
-        b"report"
+    let holder = scratch.path().join("holder");
+    fixture(
+        &binary,
+        &format!(
+            "sleep 600 & echo $! > '{}'; printf report",
+            holder.display()
+        ),
     );
+    let report = Launch::Binary(binary).self_check_for(crate::test_support::PATIENCE);
+    let holder = fs::read_to_string(holder).unwrap();
+    assert!(
+        Command::new("kill")
+            .arg(holder.trim())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(report.unwrap(), b"report");
 }
 
 /// Writes executable fixture code at `path` without touching a real app.

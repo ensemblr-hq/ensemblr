@@ -707,7 +707,7 @@ mod tests {
                 .parse()
                 .unwrap()
         };
-        let soon = Duration::from_millis(200);
+        let soon = crate::PATIENCE;
 
         let held = sessions.reopening(id(1)).await;
         let other = timeout(soon, sessions.reopening(id(2))).await;

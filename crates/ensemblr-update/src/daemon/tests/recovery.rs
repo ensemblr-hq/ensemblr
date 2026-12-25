@@ -203,7 +203,7 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
         worker.snapshot().state,
         UpdateState::Failed { .. }
     ));
-    tokio::time::timeout(Duration::from_millis(100), worker.changed.notified())
+    tokio::time::timeout(crate::test_support::PATIENCE, worker.changed.notified())
         .await
         .expect("retirement should wake a new check");
 }

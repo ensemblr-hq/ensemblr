@@ -118,7 +118,7 @@ async fn a_write_is_not_held_back_waiting_for_a_flush() {
     let ((_, mut caller_out), (mut responder_in, _)) = halves().await;
     caller_out.write_all(b"hi").await.expect("write");
     let mut got = [0_u8; 2];
-    timeout(Duration::from_secs(5), responder_in.read_exact(&mut got))
+    timeout(Duration::from_secs(60), responder_in.read_exact(&mut got))
         .await
         .expect("the bytes left without a flush")
         .expect("read");

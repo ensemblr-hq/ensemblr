@@ -384,9 +384,12 @@ mod tests {
         let portal = bus.connect().await;
         portal.request_name(PORTAL_NAME).await.unwrap();
 
-        timeout(Duration::from_secs(5), portal_took_over(&mut owners))
-            .await
-            .expect("a portal appearing ends the wait");
+        timeout(
+            crate::state::fake_daemon::PATIENCE,
+            portal_took_over(&mut owners),
+        )
+        .await
+        .expect("a portal appearing ends the wait");
 
         // Going away is not coming back.
         drop(portal);

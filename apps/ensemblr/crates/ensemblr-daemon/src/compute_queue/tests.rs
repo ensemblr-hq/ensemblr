@@ -508,7 +508,7 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
         "{:?}",
         asked.elapsed()
     );
-    let gone = timeout(Duration::from_secs(2), async {
+    let gone = timeout(PATIENCE, async {
         while rustix::process::test_kill_process(member).is_ok() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

@@ -29,7 +29,7 @@ type Responder = dyn Fn(&Value) -> Value + Send + Sync;
 const POLL: Duration = Duration::from_millis(5);
 
 /// How long [`wait_until`] waits for the fake's answers to come back.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Gives every fake its own socket.
 static NEXT: AtomicU32 = AtomicU32::new(0);

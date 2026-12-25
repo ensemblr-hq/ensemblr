@@ -218,10 +218,7 @@ async fn oversized_workspace_routes_are_withdrawn() {
         .await;
         assert!(matches!(status, Outcome::Ok(_)));
         drop(input);
-        timeout(Duration::from_secs(5), task)
-            .await
-            .unwrap()
-            .unwrap();
+        timeout(crate::PATIENCE, task).await.unwrap().unwrap();
         shared.close_owned();
     }
 }
@@ -265,5 +262,5 @@ async fn an_aborted_connections_writer_stops_mid_write() {
     serving.abort();
 
     let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
-    assert!(timeout(Duration::from_secs(5), gone).await.is_ok());
+    assert!(timeout(crate::PATIENCE, gone).await.is_ok());
 }

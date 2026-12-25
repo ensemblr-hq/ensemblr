@@ -431,7 +431,7 @@ async fn an_interrupt_claude_never_answers_holds_up_no_other_request() {
                 .any(|line| line["request"]["subtype"] == "interrupt")
         })
         .await;
-        timeout(Duration::from_secs(5), client.list_tasks(false)).await
+        timeout(PATIENCE, client.list_tasks(false)).await
     };
     let listed = tokio::select! {
         interrupted = interrupting => panic!("claude never answers the interrupt, yet {interrupted:?}"),

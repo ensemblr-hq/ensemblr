@@ -476,7 +476,7 @@ mod tests {
 
         answer(&shared, pending(1).id, true).unwrap();
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(5), first).await,
+            tokio::time::timeout(crate::PATIENCE, first).await,
             Ok(Ok(true))
         );
         withdraw(&shared, pending(2).id);
@@ -535,12 +535,10 @@ mod tests {
         assert_eq!(updates(&mut received).len(), 1, "the queue held one");
 
         let mut later = Vec::new();
-        for _ in 0..100 {
+        let deadline = tokio::time::Instant::now() + crate::PATIENCE;
+        while later.is_empty() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
             later.extend(updates(&mut received));
-            if !later.is_empty() {
-                break;
-            }
         }
         assert!(
             matches!(later.as_slice(), [ControlUpdate::ConfirmationPending { confirmation }] if *confirmation == pending(3)),

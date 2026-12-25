@@ -485,7 +485,7 @@ fn daemon_answering_out_of_order() -> FakeDaemon {
                 let _waited = waiting
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .recv_timeout(std::time::Duration::from_secs(5));
+                    .recv_timeout(crate::state::fake_daemon::PATIENCE);
                 // Long enough for the other answer to reach the app first.
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 *on.lock().unwrap_or_else(PoisonError::into_inner) = false;

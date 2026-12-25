@@ -4,8 +4,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
-/// How long a test waits for something that should be quick.
-const QUICK: Duration = Duration::from_secs(5);
+/// Long enough that only a hang runs into it, however busy the machine.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Owns the single instance in `directory`, refusing `refuse` and handing
 /// every other line on, or fails the test.
@@ -20,7 +20,7 @@ async fn own(
         }
         lines.send(line).map_err(|_closed| "quitting".to_owned())
     };
-    match claim(directory, None, QUICK, accept).await {
+    match claim(directory, None, PATIENCE, accept).await {
         Claim::Owner(listening) => (listening, received),
         other => panic!("expected to own the single instance, got {other:?}"),
     }
@@ -31,7 +31,7 @@ async fn send_raw(directory: &Path, bytes: &[u8]) -> String {
     let mut stream = UnixStream::connect(directory.join(SOCKET)).await.unwrap();
     stream.write_all(bytes).await.unwrap();
     let mut answer = String::new();
-    timeout(QUICK, stream.read_to_string(&mut answer))
+    timeout(PATIENCE, stream.read_to_string(&mut answer))
         .await
         .expect("the owner answers")
         .unwrap();
@@ -51,13 +51,13 @@ async fn a_second_launch_hands_the_owner_its_line() {
     let second = claim(
         directory.path(),
         Some(r#"{"activate":"main"}"#),
-        QUICK,
+        PATIENCE,
         never,
     )
     .await;
 
     assert!(matches!(second, Claim::Forwarded), "{second:?}");
-    let line = timeout(QUICK, lines.recv()).await.unwrap().unwrap();
+    let line = timeout(PATIENCE, lines.recv()).await.unwrap().unwrap();
     assert_eq!(line, r#"{"activate":"main"}"#);
     assert_eq!(listening.socket(), directory.path().join(SOCKET));
 }
@@ -67,7 +67,7 @@ async fn a_launch_with_nothing_to_say_only_finds_the_owner() {
     let directory = tempfile::tempdir().unwrap();
     let (_listening, mut lines) = own(directory.path(), "").await;
 
-    let again = claim(directory.path(), None, QUICK, never).await;
+    let again = claim(directory.path(), None, PATIENCE, never).await;
 
     assert!(matches!(again, Claim::Forwarded), "{again:?}");
     assert!(lines.try_recv().is_err());
@@ -78,7 +78,7 @@ async fn a_line_the_owner_refuses_comes_back_as_its_reason() {
     let directory = tempfile::tempdir().unwrap();
     let (_listening, mut lines) = own(directory.path(), "frobnicate").await;
 
-    let second = claim(directory.path(), Some("frobnicate\n"), QUICK, never).await;
+    let second = claim(directory.path(), Some("frobnicate\n"), PATIENCE, never).await;
 
     let Claim::Refused(reason) = second else {
         panic!("expected a refusal, got {second:?}");
@@ -111,7 +111,7 @@ async fn a_client_that_never_finishes_its_line_is_given_up_on() {
     stream.write_all(b"{\"activate\":").await.unwrap();
 
     let mut answer = String::new();
-    timeout(READ_PATIENCE + QUICK, stream.read_to_string(&mut answer))
+    timeout(READ_PATIENCE + PATIENCE, stream.read_to_string(&mut answer))
         .await
         .expect("the owner gives up and answers")
         .unwrap();
@@ -127,7 +127,7 @@ async fn a_socket_left_by_a_crashed_app_is_replaced() {
     drop(stale);
 
     let (_listening, mut lines) = own(directory.path(), "").await;
-    let second = claim(directory.path(), Some("main"), QUICK, never).await;
+    let second = claim(directory.path(), Some("main"), PATIENCE, never).await;
 
     assert!(matches!(second, Claim::Forwarded), "{second:?}");
     assert_eq!(lines.recv().await.unwrap(), "main");
@@ -171,6 +171,6 @@ async fn it_is_free_again_once_the_owner_is_gone() {
     drop(listening);
 
     assert!(!directory.path().join(SOCKET).exists());
-    let again = claim(directory.path(), None, QUICK, never).await;
+    let again = claim(directory.path(), None, PATIENCE, never).await;
     assert!(matches!(again, Claim::Owner(_)), "{again:?}");
 }

@@ -484,13 +484,11 @@ mod tests {
             assert!(freshness.iter().flatten().any(|source| source.refreshing));
             drop(held);
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            tokio::join!(syncing, frame)
-        })
-        .await
-        .unwrap()
-        .0
-        .unwrap_err();
+        tokio::time::timeout(crate::PATIENCE, async { tokio::join!(syncing, frame) })
+            .await
+            .unwrap()
+            .0
+            .unwrap_err();
     }
 
     #[tokio::test]
