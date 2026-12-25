@@ -339,7 +339,7 @@ test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-pi --locked --test live --no-capture
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-sandbox --locked --test live_pi --no-capture
     cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.
