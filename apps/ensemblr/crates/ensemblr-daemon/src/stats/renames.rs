@@ -1,6 +1,8 @@
 //! Renames among a Workspace's changes: a deleted file and an arrived one
 //! (added or untracked) paired into one, identical content first, then by
-//! git's 50% similarity through gix's rename tracker.
+//! git's 50% similarity through gix's rename tracker. The final similarity
+//! pass considers at most 10,000 candidates; beyond that budget unmatched
+//! files remain separate additions and deletions.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::convert::Infallible;
@@ -23,6 +25,10 @@ use super::{Entry, Worktree};
 /// How alike two files that alone share a name must be to pair before every
 /// file is compared with every other: git's `diffcore-rename` does the same.
 const SAME_NAME: f32 = 0.75;
+
+/// Gix squares this limit, bounding the final similarity pass to 10,000
+/// comparisons without restricting identical or unique same-name pairs.
+const SIMILARITY_LIMIT: usize = 100;
 
 /// One rename, kept under the path the file arrived at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +212,7 @@ fn similar(
     let reader = &mut worktree.reader;
     let mut tracker = Tracker::new(Rewrites {
         percentage: Some(percentage),
+        limit: SIMILARITY_LIMIT,
         ..Rewrites::default()
     });
     let halves = left

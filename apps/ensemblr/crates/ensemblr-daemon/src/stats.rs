@@ -840,4 +840,66 @@ pub(crate) mod tests {
 
         assert_eq!(changed_paths(&repo), Vec::<String>::new());
     }
+    #[test]
+    fn over_budget_similarity_keeps_only_the_strong_same_name_move() {
+        let repo = repo("bounded");
+        fs::create_dir(repo.root.join("old")).unwrap();
+        for index in 0..101 {
+            fs::write(
+                repo.root.join(format!("deleted-{index}.txt")),
+                numbered(&format!("old-{index}"), 10),
+            )
+            .unwrap();
+        }
+        fs::write(repo.root.join("old/strong.txt"), numbered("strong", 10)).unwrap();
+        git(&repo.root, &["add", "."]);
+        git(&repo.root, &["commit", "--quiet", "--message", "sources"]);
+        git(&repo.root, &["push", "--quiet", "origin", "main"]);
+        let worktree = &repo.git.worktree;
+        git(worktree, &["reset", "--quiet", "--hard", "main"]);
+        fs::create_dir(worktree.join("new")).unwrap();
+        for index in 0..101 {
+            fs::remove_file(worktree.join(format!("deleted-{index}.txt"))).unwrap();
+            let text = if index == 0 {
+                numbered("old-0", 9) + "changed\n"
+            } else {
+                numbered(&format!("new-{index}"), 10)
+            };
+            fs::write(worktree.join(format!("arrived-{index}.txt")), text).unwrap();
+        }
+        fs::remove_file(worktree.join("old/strong.txt")).unwrap();
+        fs::write(
+            worktree.join("new/strong.txt"),
+            numbered("strong", 9) + "changed\n",
+        )
+        .unwrap();
+        let stats = Stats::compute(&repo.git, None).unwrap();
+        let moves: Vec<_> = stats
+            .files()
+            .into_iter()
+            .filter(|file| matches!(file.status, FileStatus::Renamed { .. }))
+            .collect();
+        assert_eq!(
+            moves,
+            [change(
+                "new/strong.txt",
+                FileStatus::Renamed {
+                    from: "old/strong.txt".into()
+                },
+                Some((1, 1))
+            )]
+        );
+        assert!(
+            stats
+                .files()
+                .iter()
+                .any(|file| file.path == "arrived-0.txt" && file.status == FileStatus::Untracked)
+        );
+        assert!(
+            stats
+                .files()
+                .iter()
+                .any(|file| file.path == "deleted-0.txt" && file.status == FileStatus::Deleted)
+        );
+    }
 }
