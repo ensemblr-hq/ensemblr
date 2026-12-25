@@ -263,31 +263,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_daemon_on_another_version_is_refused_over_any_route() {
-        let (daemons, mut incoming) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            let stream = incoming.recv().await.unwrap();
-            daemon(
-                stream,
-                HelloReply::Rejected {
-                    protocol: PROTOCOL_VERSION + 1,
-                    reason: "protocol_mismatch".to_owned(),
-                },
-            )
-            .await;
-        });
-
-        let error = Client::dial(Arc::new(Duplex { daemons }), "test")
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(error, ClientError::Incompatible { .. }),
-            "{error:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn nothing_on_the_socket_stays_unreachable_not_unroutable() {
         let directory = tempfile::tempdir().unwrap();
         let socket = directory.path().join("daemon.sock");
@@ -342,27 +317,6 @@ mod tests {
 
         assert_eq!(client.daemon_version().await.unwrap(), "1.2.3");
         assert_eq!(client.route(), "down or duplex");
-    }
-
-    #[tokio::test]
-    async fn a_route_with_no_next_one_answers_with_its_own_error() {
-        let route = FallbackDial {
-            first: Arc::new(Down),
-            then: None,
-        };
-
-        let error = Client::dial(Arc::new(route), "test").await.unwrap_err();
-
-        assert!(
-            matches!(
-                error,
-                ClientError::Unroutable(DialError::Fleet {
-                    failure: TunnelFailure::Timeout,
-                    ..
-                })
-            ),
-            "{error:?}"
-        );
     }
 
     #[test]

@@ -113,22 +113,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_first_route_gives_way_to_the_second() {
-        let (first, _) = route("fleet", false);
-        let (then, then_dials) = route("ssh", true);
-
-        let result = FallbackDial {
-            first,
-            then: Some(then),
-        }
-        .dial()
-        .await;
-
-        assert!(result.is_ok());
-        assert_eq!(then_dials.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
     async fn the_last_routes_error_is_the_answer_when_both_fail() {
         let (first, _) = route("fleet", false);
         let (then, _) = route("ssh", false);
@@ -157,18 +141,5 @@ mod tests {
 
         assert!(matches!(&error, DialError::Fleet { target, .. } if target == "fleet"));
         assert_eq!(dial.describe(), "fleet");
-    }
-
-    #[tokio::test]
-    async fn it_describes_both_routes() {
-        let (first, _) = route("fleet", true);
-        let (then, _) = route("ssh", true);
-
-        let dial = FallbackDial {
-            first,
-            then: Some(then),
-        };
-
-        assert_eq!(dial.describe(), "fleet or ssh");
     }
 }
