@@ -13,8 +13,6 @@ main-window-harness-pick-detail = Führt den Befehl { $program } auf diesem Comp
 main-window-harness-default = Standard von { $harness }
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = Stellen Sie { $agent } eine Frage…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = Notiz für { $agent } hinzufügen
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = Woran soll { $agent } arbeiten?
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.

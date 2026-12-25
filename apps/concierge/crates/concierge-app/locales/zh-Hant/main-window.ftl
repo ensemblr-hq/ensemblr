@@ -13,8 +13,6 @@ main-window-harness-pick-detail = 在此電腦上執行 { $program } 指令。
 main-window-harness-default = { $harness } 的預設值
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = 想問 { $agent } 什麼都可以…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = 給 { $agent } 留個備註
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = 你想請 { $agent } 做什麼？
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.

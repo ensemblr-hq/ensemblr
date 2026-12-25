@@ -53,9 +53,6 @@ chat-timeline-waiting-answer = 等候你的回答
 # A permission request the Harness withdrew.
 chat-timeline-withdrawn = 已撤回
 
-# A Question left unanswered.
-chat-timeline-no-answer = 未回答
-
 # An interrupted turn, as a notice.
 chat-timeline-you-stopped = 你已停止這一輪
 
@@ -183,52 +180,8 @@ chat-timeline-allow-for-session = 在此工作階段允許
 
 chat-timeline-deny = 拒絕
 
-# Under a Question that takes several options.
-chat-timeline-pick-several = 可選取任意數量
-
-# The field under the options.
-chat-timeline-something-else = 其他…
-
-# Opens the note.
-chat-timeline-add-note = 新增備註
-
-# The question card's buttons.
-chat-timeline-decline = 拒絕
-
-chat-timeline-back = 返回
-
-# The last step's tab.
-chat-timeline-review = 檢閱
-
-# After a first Esc.
-chat-timeline-esc-again = 再次按 Esc 即可拒絕
-
-# The answers didn't reach the agent.
-chat-timeline-not-sent = 無法傳送你的回答，請重試。
-
 # An approval's answer didn't reach the agent.
 chat-timeline-approval-not-sent = 無法傳送你的選擇，請重新選擇。
-
-# What the button that goes on says. Case: Next::Question
-chat-timeline-next-next = 下一步
-
-# What the button that goes on says. Case: Next::Review
-chat-timeline-next-review = 檢閱
-
-# What the button that goes on says. Case: Next::SendOne
-chat-timeline-next-send-answer = 傳送回答
-
-# What the button that goes on says. Case: Next::SendAll
-chat-timeline-next-send-answers = 傳送回答
-
-# What Enter does, in a key hint. Case: Next::Question
-chat-timeline-enter-hint-next = 下一步
-
-# What Enter does, in a key hint. Case: Next::Review
-chat-timeline-enter-hint-review = 檢閱
-
-# What Enter does, in a key hint. Case: Next::SendOne | Next::SendAll
-chat-timeline-enter-hint-send = 傳送
 
 # The line under a failed turn's sentence: what to do next.
 chat-timeline-next-line-it-didn-t-say = 未提供用量上限的重設時間。請查看方案和帳務。
@@ -405,25 +358,6 @@ chat-timeline-new-chat = 與 { $agent } 開始新聊天
 chat-timeline-wants-to-use = { $agent } 想使用 { $tool }
 # Which of the waiting requests or Questions shows, such as "1 of 3"; keep it short.
 chat-timeline-position = 第 { $index } 個，共 { $of } 個
-# The question card's title with one Question. $agent is the Harness, or "The agent".
-chat-timeline-has-a-question = { $agent } 有個問題
-# The note field's placeholder. $agent is the Harness.
-chat-timeline-note-for = 給 { $agent } 的備註…
-# The note field's placeholder when no Harness is known.
-chat-timeline-note-for-agent = 給代理程式的備註…
-# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
-chat-timeline-step-title = 問題 { $number }
-# The review's progress when every question is answered.
-chat-timeline-all-answered = 已全部回答
-# The review's progress, such as "2 of 3 answered".
-chat-timeline-answered-count = 共 { $of } 個，已回答 { $answered } 個
-# The key hint under a Question: the keys that choose, such as "↑↓ 1-4". $max is the highest number key.
-# Same as English.
-chat-timeline-choose-keys = ↑↓ 1-{ $max }
-# The key hint under a Question that takes several options: what the keys do.
-chat-timeline-choose-toggle = 切換
-# The key hint under a Question that takes one option: what the keys do.
-chat-timeline-choose-choose = 選擇
 
 # A search call's target. $pattern is what it searched for, $path where.
 chat-timeline-grep-in = 在 { $path } 中搜尋 { $pattern }

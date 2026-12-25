@@ -21,7 +21,7 @@ use super::PROTOCOL_VERSION;
 /// Version 80 adds a Kaneo account's instance name.
 /// Version 82 adds the user a Tracker issue's account is signed in as.
 /// Version 83 adds the refusal of an issue that is no longer open.
-const RECORDED: (u32, u64) = (83, 0x58bd_38ce_d806_2335);
+const RECORDED: (u32, u64) = (84, 0x8456_efaa_fbb5_0e3f);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

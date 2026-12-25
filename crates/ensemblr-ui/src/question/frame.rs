@@ -1,24 +1,21 @@
 //! What frames the open Question: the header, with a step for each Question
-//! and the review when there is more than one, the review itself, and the
-//! line that says an answer didn't go out.
+//! and the review when there is more than one, and the review itself.
 
-use ensemblr_ui::icon_size::Row as _;
-use ensemblr_ui::parts::SmallText as _;
-use ensemblr_ui::state::Fill;
-use ensemblr_ui::tooltip::Tipped as _;
-use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::Sizable as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::QuestionCard;
-use crate::model::question::{Answers as _, Draft, QuestionForm, Step};
-use crate::ui::keyboard::Reach as _;
-use crate::ui::parts::{brand, no_answer};
+use super::form::{Draft, Form, Step};
+use super::{Question, QuestionCard};
+use crate::focus::Reach as _;
+use crate::parts::no_answer;
+use crate::state::Fill;
+use crate::status_mark::{self, Shape, Tone};
+use crate::tooltip::Tipped as _;
+use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
 /// How wide the review's column of headers is, so the questions line up.
@@ -28,47 +25,48 @@ const REVIEW_HEADER_WIDTH: f32 = 88.;
 /// drops below the header.
 const REVIEW_TEXT_ROOM: f32 = 140.;
 
-/// How thick the line under the step the card is on is.
+/// How thick the line under the open step is.
 const STEP_MARK: f32 = 2.;
 
-/// The card's header. One Question: that `agent` has a question. More: a
-/// step for each and the review, and how far the answers have got.
-pub(super) fn header(
-    form: &QuestionForm,
-    agent: &str,
-    cx: &mut Context<'_, QuestionCard>,
-) -> AnyElement {
+/// The widest a step's label grows, and the narrowest it is cut to when the
+/// steps share the strip.
+const STEP_MAX: f32 = 160.;
+const STEP_MIN: f32 = 48.;
+
+/// The longest header a step shows whole: Claude Code's own limit for one.
+const SHORT_HEADER: usize = 12;
+
+/// The card's header. One Question: that `agent` has a question. More: a step
+/// for each and the review, and how far the answers have got.
+pub(super) fn header(form: &Form, agent: &str, cx: &mut Context<'_, QuestionCard>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let icon = Icon::new(Lucide::MessageCircleQuestionMark)
-        .medium()
-        .text_color(muted);
+    let diamond = status_mark::mark(Shape::NeedsYou, Tone::Needs, cx);
     if !form.has_review() {
         return h_flex()
             .gap_2()
-            .child(icon)
+            .child(diamond)
             .child(
                 div()
                     .text_body()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(muted)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(tr_with(
-                        "question-has-a-question",
+                        "ui-question-has-a-question",
                         &[("agent", agent.into())],
                     )),
             )
             .into_any_element();
     }
     h_flex()
-        .items_center()
-        .gap_4()
-        .child(icon.flex_none())
+        .gap_3()
+        .child(diamond)
         .child(
-            div()
+            h_flex()
                 .id("question-steps")
                 .flex_1()
                 .min_w_0()
+                .gap_4()
                 .overflow_x_scroll()
-                .child(steps(form, cx)),
+                .children(steps(form, cx)),
         )
         .child(
             div()
@@ -81,11 +79,11 @@ pub(super) fn header(
 }
 
 /// Where the user is: the Question of how many, or how many are answered.
-fn progress(form: &QuestionForm) -> String {
+fn progress(form: &Form) -> String {
     let count = form.questions().len();
     match form.step() {
         Step::Question(index) => tr_with(
-            "question-progress",
+            "ui-question-progress",
             &[("index", (index + 1).into()), ("count", count.into())],
         ),
         Step::Review => {
@@ -93,10 +91,10 @@ fn progress(form: &QuestionForm) -> String {
                 .filter(|&index| form.draft(index).is_some_and(Draft::is_answered))
                 .count();
             if answered == count {
-                tr("question-progress-all-answered").to_owned()
+                tr("ui-question-progress-all-answered").to_owned()
             } else {
                 tr_with(
-                    "question-progress-answered",
+                    "ui-question-progress-answered",
                     &[("answered", answered.into()), ("count", count.into())],
                 )
             }
@@ -105,7 +103,7 @@ fn progress(form: &QuestionForm) -> String {
 }
 
 /// A step for each Question, checked once it has an answer, then the review.
-fn steps(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> impl IntoElement {
+fn steps(form: &Form, cx: &mut Context<'_, QuestionCard>) -> Vec<AnyElement> {
     let mut steps: Vec<AnyElement> = form
         .questions()
         .iter()
@@ -113,43 +111,86 @@ fn steps(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> impl IntoEl
         .map(|(index, question)| {
             let answered = form.draft(index).is_some_and(Draft::is_answered);
             let at = Step::Question(index);
-            let label = question.header.clone();
-            step(index, label, at, form.step() == at, answered, cx)
+            step(
+                index,
+                Tab::Question(question),
+                at,
+                (form.step() == at, answered),
+                cx,
+            )
         })
         .collect();
     let review = form.questions().len();
     steps.push(step(
         review,
-        tr("question-next-review").to_owned(),
+        Tab::Review,
         Step::Review,
-        form.step() == Step::Review,
-        false,
+        (form.step() == Step::Review, false),
         cx,
     ));
-    h_flex().flex_none().gap_4().children(steps)
+    steps
 }
 
-/// One step: its label, muted unless the card is on it, with a check once
-/// answered and a line in the accent under the one the card is on.
+/// What a step stands for.
+#[derive(Clone, Copy)]
+enum Tab<'a> {
+    Question(&'a Question),
+    Review,
+}
+
+/// One step, the `index`th: its label, muted unless the card is on it, with a
+/// check once answered and an ink line under the one the card is on. A
+/// Question's step shrinks to share the strip and cuts its label; a header too
+/// long for a tab reads "Question 2", while its accessible name stays whole and
+/// its tooltip is the Question.
 fn step(
     index: usize,
-    label: String,
+    tab: Tab<'_>,
     at: Step,
-    active: bool,
-    answered: bool,
+    (open, answered): (bool, bool),
     cx: &mut Context<'_, QuestionCard>,
 ) -> AnyElement {
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
+    let (label, name): (String, String) = match tab {
+        Tab::Question(question) => {
+            let short =
+                !question.header.is_empty() && question.header.chars().count() <= SHORT_HEADER;
+            let shown = if short {
+                question.header.clone()
+            } else {
+                tr_with("ui-question-step-title", &[("number", (index + 1).into())])
+            };
+            let name = if question.header.is_empty() {
+                shown.clone()
+            } else {
+                question.header.clone()
+            };
+            (shown, name)
+        }
+        Tab::Review => {
+            let review = tr("ui-question-next-review").to_owned();
+            (review.clone(), review)
+        }
+    };
     v_flex()
-        .id(("question-tab", index))
+        .id(("question-step", index))
         .reachable()
+        .role(gpui::Role::Tab)
+        .aria_label(SharedString::from(name))
+        .map(|step| match tab {
+            Tab::Question(question) => step
+                .min_w(px(STEP_MIN))
+                .max_w(px(STEP_MAX))
+                .tip(SharedString::from(question.question.clone())),
+            Tab::Review => step.flex_none(),
+        })
         .gap_1()
-        .pt(px(STEP_MARK + 4.))
+        .pt(px(STEP_MARK + 2.))
         .cursor_pointer()
         .text_body()
         .map(|step| {
-            if active {
+            if open {
                 step.font_weight(FontWeight::MEDIUM).text_color(foreground)
             } else {
                 step.text_color(muted)
@@ -160,39 +201,43 @@ fn step(
             h_flex()
                 .gap_1()
                 .when(answered, |line| {
-                    line.child(Icon::new(IconName::Check).xsmall())
+                    line.child(Icon::new(IconName::Check).xsmall().flex_none())
                 })
-                .child(label),
+                .child(div().min_w_0().truncate().child(label)),
         )
         .child(
             div()
                 .h(px(STEP_MARK))
                 .w_full()
                 .rounded_full()
-                .when(active, |mark| mark.bg(brand(cx))),
+                .when(open, |mark| mark.bg(foreground)),
         )
-        .tip(tr("question-steps-tip"))
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
-            window.focus(&card.focus, cx);
-            card.armed = None;
-            card.edit(|form| form.go_to(at), cx);
+            card.click(|form| form.go_to(at), window, cx);
         }))
         .into_any_element()
 }
 
 /// Every Question with its answer, before sending them. A click opens the
 /// Question to change its answer.
-pub(super) fn review(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> AnyElement {
-    let rows: Vec<AnyElement> = (0..form.questions().len())
-        .map(|index| review_row(form, index, cx))
+pub(super) fn review(form: &Form, cx: &mut Context<'_, QuestionCard>) -> AnyElement {
+    let rows: Vec<AnyElement> = form
+        .questions()
+        .iter()
+        .enumerate()
+        .map(|(index, question)| review_row(form, index, question, cx))
         .collect();
     v_flex().gap_1().children(rows).into_any_element()
 }
 
-fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCard>) -> AnyElement {
-    let Some(question) = form.questions().get(index) else {
-        return div().into_any_element();
-    };
+/// The review's row of `question`, the `index`th: its header, text, answer and
+/// note.
+fn review_row(
+    form: &Form,
+    index: usize,
+    question: &Question,
+    cx: &mut Context<'_, QuestionCard>,
+) -> AnyElement {
     let theme = cx.theme();
     let (hover, muted) = (Fill::Quiet.color(cx), theme.muted_foreground);
     let notes = form
@@ -246,37 +291,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 ),
         )
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
-            window.focus(&card.focus, cx);
-            card.armed = None;
-            card.edit(|form| form.go_to(Step::Question(index)), cx);
+            card.click(|form| form.go_to(Step::Question(index)), window, cx);
         }))
-        .into_any_element()
-}
-
-/// The answers didn't reach Claude; they stay for another try.
-pub(super) fn failure(cx: &App) -> AnyElement {
-    h_flex()
-        .items_start()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .bg(cx.theme().danger.opacity(0.08))
-        .text_body()
-        // Red text on its own tint reads too faintly in light mode; the
-        // icon carries the colour.
-        .text_color(cx.theme().foreground)
-        .child(
-            Icon::new(IconName::CircleAlert)
-                .small()
-                .flex_none()
-                .text_color(cx.theme().danger),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(tr("question-send-failed")),
-        )
         .into_any_element()
 }

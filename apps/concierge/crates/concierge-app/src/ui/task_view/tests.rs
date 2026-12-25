@@ -6,11 +6,13 @@
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, TaskInfo,
-    TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, Question,
+    QuestionPrompt, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
-use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, px,
+};
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -674,3 +676,45 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
 mod sending;
 mod sharing;
 mod sync;
+
+#[gpui::test]
+fn new_questions_leave_a_half_written_message_the_keyboard(cx: &mut TestAppContext) {
+    let (view, model, cx, _kept) = task_view(cx);
+    attach(&model, Vec::new(), TaskStatus::Idle, cx);
+    cx.run_until_parked();
+    let composer = view.read_with(cx, |view, _| view.composer().clone());
+    cx.update(|window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.type_text("Also add the receipts from", window, cx);
+            composer.focus(window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::QuestionAsked {
+                prompt: QuestionPrompt {
+                    request: "q1".to_owned(),
+                    questions: vec![Question {
+                        question: "Which format?".to_owned(),
+                        header: "Format".to_owned(),
+                        multi_select: false,
+                        options: Vec::new(),
+                    }],
+                },
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+
+    cx.update(|window, cx| {
+        let card = view.read(cx).question_card().focus_handle(cx);
+        assert!(!card.contains_focused(window, cx));
+        assert!(
+            window.focused(cx).is_some(),
+            "the message keeps the keyboard"
+        );
+    });
+}

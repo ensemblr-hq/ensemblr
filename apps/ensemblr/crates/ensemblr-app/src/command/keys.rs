@@ -25,6 +25,7 @@ pub(crate) fn bind(cx: &mut App) {
     cx.bind_keys(bindings);
     // The model picker's ⌘1…⌘9, deeper than the chat tabs' own.
     ensemblr_ui::model_picker::bind_keys(cx);
+    ensemblr_ui::question::bind_keys(cx);
     cx.on_action(|forward: &ContextBinding, cx| {
         let command = forward.command;
         cx.defer(move |cx| cx.dispatch_action(action(command).as_ref()));

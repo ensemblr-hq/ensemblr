@@ -16,7 +16,9 @@ use std::cell::Cell;
 
 use ensemblr_client::SessionState;
 use ensemblr_core::modes::ModeChange;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
+use ensemblr_core::timeline::{EntryKind, QuestionItem};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use modes_support::{AWAY, fake_with, open, ran, refused, text};
 use serde_json::json;
@@ -114,6 +116,58 @@ async fn a_question_while_afk_is_refused_and_never_waits() {
         [("AskUserQuestion", RefuseReason::Afk)]
     );
     assert_eq!(follow.view.detail.questions.len(), 0);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_questions_previews_reach_the_app_and_not_the_history() {
+    let question = json!({
+        "step": "tool", "name": "AskUserQuestion", "result": "ok",
+        "input": {"questions": [{
+            "question": "Which layout?", "header": "Layout", "multiSelect": false,
+            "options": [
+                {"label": "Rows", "description": "", "preview": "+---+"},
+                {"label": "Cards", "description": ""},
+            ],
+        }]},
+        "permission": {"wait_ms": 30_000_000, "on_timeout": "deny"},
+    });
+    let world = World::new(
+        fake_with(
+            50.0,
+            &[("ask", format!("{question}\n{}", text("Picked one.")))],
+        ),
+        None,
+    )
+    .await;
+
+    let session = open(&world, "ask", "Pick a layout", SessionModes::default())
+        .await
+        .id;
+    let mut follow = world.follow(session).await;
+    follow.until(|view| !view.detail.questions.is_empty()).await;
+
+    let previews = |questions: &[QuestionItem]| -> Vec<Option<String>> {
+        questions
+            .iter()
+            .flat_map(|question| &question.options)
+            .map(|option| option.preview.clone())
+            .collect()
+    };
+    assert_eq!(
+        previews(&follow.view.detail.questions[0].questions),
+        [Some("+---+".to_owned()), None]
+    );
+    let kept = follow
+        .view
+        .entries
+        .iter()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::QuestionAsked { questions, .. } => Some(questions.as_slice()),
+            _ => None,
+        })
+        .expect("the history records the Question");
+    assert_eq!(previews(kept), [None, None]);
     world.shutdown().await;
 }
 

@@ -7,15 +7,16 @@
 //!   composer alone and a streamed delta the timeline alone;
 //! - `timeline` (A): the virtualized timeline, its scrolling, the Jump to
 //!   latest control; its `row` and `empty` modules are B's;
-//! - `attention` (B): the approval and question cards;
+//! - `approval` and `questions` (B): the cards for what waits on the user;
 //! - `composer` (C): the composer;
 //! - `sub_agent`: the read-only strip in a sub-agent's composer's place;
 //! - `tabs` (C): the tab strip.
 
 pub(crate) mod activity;
+pub(crate) mod approval;
 pub(crate) mod attachment;
-pub(crate) mod attention;
 pub(crate) mod composer;
+pub(crate) mod questions;
 pub(crate) mod start_problem;
 pub(crate) mod sub_agent;
 pub(crate) mod tabs;
