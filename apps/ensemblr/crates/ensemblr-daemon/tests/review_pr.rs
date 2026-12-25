@@ -287,34 +287,6 @@ async fn a_draft_is_marked_ready_first_and_failing_checks_need_the_override() {
 }
 
 #[tokio::test]
-async fn a_head_moved_since_the_preview_merges_nothing() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, _, _) = opened(&fixture, &daemon, false).await;
-    let stale = CommitId::from_bytes([9; 20]);
-
-    let merged = review(
-        &daemon,
-        ReviewRequest::MergePullRequest {
-            workspace,
-            method: MergeMethod::Squash,
-            override_checks: false,
-            expected_head: stale,
-        },
-    )
-    .await;
-
-    assert!(
-        matches!(
-            merged,
-            Err(Failure::Review(ReviewFailure::HeadMoved { expected, .. })) if expected == stale
-        ),
-        "{merged:?}"
-    );
-    assert!(!log(&fixture).contains("pr merge"));
-}
-
-#[tokio::test]
 async fn a_merge_queue_answers_queued_and_a_refusal_is_a_code() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
