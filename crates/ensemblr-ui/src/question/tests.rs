@@ -344,6 +344,16 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
     assert!(!armed(&shown, cx));
     assert_eq!(shown.outbox.sent(), []);
+    cx.simulate_keystrokes("n");
+    cx.simulate_input("a note");
+    held("enter", cx);
+    held(SEND, cx);
+    assert_eq!(step(&shown, cx), Some(Step::Question(1)));
+    assert!(!on_card(&shown, cx));
+    assert_eq!(shown.card.read_with(cx, |card, cx| card.notes.read(cx).value()), "a note");
+    assert_eq!(shown.outbox.sent(), []);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(step(&shown, cx), Some(Step::Review));
 }
 
 #[gpui::test]
@@ -507,4 +517,23 @@ fn a_recommended_label_is_sent_as_written(cx: &mut TestAppContext) {
         shown.outbox.sent(),
         [replies(&[picked("Summary (Recommended)")])]
     );
+}
+
+/// Sends a mouse click with `count` to the current Next button in `cx`.
+#[cfg(feature = "test-support")]
+fn click_next(count: usize, cx: &mut VisualTestContext) {
+    let position = crate::probe::bounds("question-next").expect("Next is drawn").center();
+    cx.simulate_event(gpui::MouseDownEvent { position, modifiers: gpui::Modifiers::none(), button: gpui::MouseButton::Left, click_count: count, first_mouse: false });
+    cx.simulate_event(gpui::MouseUpEvent { position, modifiers: gpui::Modifiers::none(), button: gpui::MouseButton::Left, click_count: count });
+    draw(cx);
+}
+
+#[cfg(feature = "test-support")]
+#[gpui::test]
+fn a_double_click_on_next_leaves_the_next_question_unanswered(cx: &mut TestAppContext) {
+    let (shown, cx) = card(Place::Window, vec![format(), tone()], cx);
+    click_next(1, cx);
+    click_next(2, cx);
+    assert_eq!(step(&shown, cx), Some(Step::Question(1)));
+    assert!(shown.outbox.sent().is_empty());
 }
