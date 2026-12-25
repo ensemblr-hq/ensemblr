@@ -14,9 +14,9 @@ use crate::support::review;
 
 use crate::support::Fixture;
 use crate::support::review::{config_json, events, install, prompt, review, session, workspace};
+use ensemblr_core::SessionId;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::review::prompts::{CO_AUTHOR_TRAILER, PromptAction};
-use ensemblr_core::SessionId;
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{Failure, ReviewRequest, ReviewResponse, SourceRequest};

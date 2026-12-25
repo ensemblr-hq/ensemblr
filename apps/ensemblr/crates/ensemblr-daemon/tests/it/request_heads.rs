@@ -10,7 +10,8 @@
 
 use std::fs;
 
-use crate::support::review::{install, prompt, review, session, write};
+use crate::support::review::{REPO, ask, install, prompt, review, session, write};
+use crate::support::sessions::eventually;
 use crate::support::{self, Fixture, add_project, create, git_ok, git_out, new_workspace};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::prompts::PromptAction;
@@ -132,6 +133,11 @@ async fn the_parents_request_asks_nothing_and_its_branch_lands_in_the_fork() {
     request_from(&fixture, Some("usekaneo"), &head);
     let daemon = open(&fixture);
     install(&fixture);
+    write(
+        &fixture,
+        "repo.json",
+        &REPO.replace("octocat/demo", "psoldunov/kaneo"),
+    );
     let project = add_project(&daemon, &fixture.root).await;
 
     let summary = from_request(&daemon, project.id, None).await.unwrap();
@@ -168,6 +174,28 @@ async fn the_parents_request_asks_nothing_and_its_branch_lands_in_the_fork() {
     let text = create_pr_prompt(&daemon, summary.id).await;
     assert!(text.contains("--repo psoldunov/kaneo"), "{text}");
     assert!(text.contains("takes the place of #4"), "{text}");
+    ask(
+        &daemon,
+        ReviewRequest::RefreshPullRequest {
+            workspace: summary.id,
+        },
+    )
+    .await
+    .unwrap();
+    let checked = eventually(async || {
+        let log = support::review::log(&fixture);
+        let checks: Vec<String> = log
+            .lines()
+            .filter(|call| call.starts_with("pr view") && call.contains(branch))
+            .map(str::to_owned)
+            .collect();
+        (!checks.is_empty()).then_some(checks)
+    })
+    .await;
+    assert!(
+        checked.iter().all(|call| call.contains("psoldunov/kaneo")),
+        "{checked:?}"
+    );
     let asked = support::review::log(&fixture);
     assert!(
         asked.contains("repo view github.com/psoldunov/kaneo --json parent"),
