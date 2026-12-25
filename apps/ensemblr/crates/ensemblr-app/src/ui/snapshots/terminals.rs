@@ -149,12 +149,17 @@ fn setup_script(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         vec![exited(setup_terminal(), 0), shell(3, 1)],
     );
     facts.scripts.setup = Some(SETUP_SCRIPT.to_owned());
-    let outputs = vec![(1, output::setup())];
-    docked(chrome, window, cx, facts, outputs, Some(DockTab::Setup)).into()
+    on_setup_tab(chrome, window, cx, facts)
 }
 
 fn setup(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let facts = facts(workspace_id(WORKSPACE), vec![setup_terminal(), shell(3, 1)]);
+    on_setup_tab(chrome, window, cx, facts)
+}
+
+/// The dock over `facts` in `chrome`, on its Setup tab with setup's output,
+/// built in `window` with `cx`.
+fn on_setup_tab(chrome: Chrome, window: &mut Window, cx: &mut App, facts: DockFacts) -> AnyView {
     let outputs = vec![(1, output::setup())];
     docked(chrome, window, cx, facts, outputs, Some(DockTab::Setup)).into()
 }

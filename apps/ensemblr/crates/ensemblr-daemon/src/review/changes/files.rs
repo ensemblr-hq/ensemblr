@@ -115,6 +115,32 @@ pub(super) fn anchored(path: &Path, root: &Path, home: Option<&Path>) -> PathBuf
         .fold(root.to_owned(), |path, part| path.join(part))
 }
 
+/// `entry` of `dir` (`None`: the root) as a listing shows it: its kind and
+/// repository path. `.context` is a directory where the checkout `shares` it.
+/// `None` for a name that isn't a repository path, or an unreadable entry.
+fn child(
+    entry: &fs::DirEntry,
+    dir: Option<&RepoPath>,
+    shares: bool,
+) -> Option<(DirEntryKind, RepoPath)> {
+    let name = entry.file_name().into_string().ok()?;
+    let path = match dir {
+        Some(dir) => dir.join(&name).ok()?,
+        None => RepoPath::parse(&name).ok()?,
+    };
+    let kind = entry.file_type().ok()?;
+    let kind = if shares && path.as_str() == ".context" {
+        DirEntryKind::Directory
+    } else if kind.is_symlink() {
+        DirEntryKind::Symlink
+    } else if kind.is_dir() {
+        DirEntryKind::Directory
+    } else {
+        DirEntryKind::File
+    };
+    Some((kind, path))
+}
+
 /// A page of `dir` (`None`: the root): directories first, then by name,
 /// `limit` entries (at most [`PAGE`]) from `offset`. An ignored directory
 /// lists at most 200.
@@ -152,24 +178,7 @@ pub(super) fn list(
     let mut entries: Vec<(DirEntryKind, RepoPath)> = fs::read_dir(&real)
         .map_err(|_| not_a_directory())?
         .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let path = match dir {
-                Some(dir) => dir.join(&name).ok()?,
-                None => RepoPath::parse(&name).ok()?,
-            };
-            let kind = entry.file_type().ok()?;
-            let kind = if context.is_some() && path.as_str() == ".context" {
-                DirEntryKind::Directory
-            } else if kind.is_symlink() {
-                DirEntryKind::Symlink
-            } else if kind.is_dir() {
-                DirEntryKind::Directory
-            } else {
-                DirEntryKind::File
-            };
-            Some((kind, path))
-        })
+        .filter_map(|entry| child(&entry, dir, context.is_some()))
         .collect();
     entries.sort_by(|(one, a), (two, b)| {
         (*one != DirEntryKind::Directory, a.file_name())

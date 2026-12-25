@@ -16,8 +16,8 @@ use serde_json::Value;
 use super::parse;
 use crate::config::Config;
 use crate::forge::api::ApiAnswer;
-use crate::git::read;
 use crate::glab;
+use crate::review::forge::fetch::in_history;
 use crate::review::forge::store::Repo;
 use crate::review::run::Ran;
 use crate::state::lock;
@@ -244,27 +244,6 @@ pub(in crate::review) async fn repo_view(
     }
     repo.capabilities = capabilities(config, &repo);
     Ok(repo)
-}
-
-/// Whether finished request `head` belongs to Owned `branch` in checkout `dir`.
-/// Missing commits or an unreadable branch cannot establish that history.
-async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
-    let dir = dir.to_owned();
-    let branch = format!("refs/heads/{branch}");
-    tokio::task::spawn_blocking(move || {
-        let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
-            return false;
-        };
-        let Ok(repo) = read::open(&dir) else {
-            return false;
-        };
-        let Ok(ours) = read::resolve(&repo, &branch) else {
-            return false;
-        };
-        matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
-    })
-    .await
-    .unwrap_or(false)
 }
 
 /// Reads `branch`'s newest matching MR in `repo` using `config` and checkout `dir`.

@@ -13,7 +13,7 @@ use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
 use crate::config::Config;
-use crate::git::read;
+use crate::review::forge::fetch::in_history;
 use crate::review::forge::store::Repo;
 use crate::review::run::{self, Ran};
 
@@ -200,27 +200,6 @@ pub(in crate::review) async fn pr_view(
         return Ok(None);
     }
     Ok(Some(snapshot))
-}
-
-/// Whether finished request `head` belongs to Owned `branch` in checkout `dir`.
-/// Missing commits or an unreadable branch cannot establish that history.
-async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
-    let dir = dir.to_owned();
-    let branch = format!("refs/heads/{branch}");
-    tokio::task::spawn_blocking(move || {
-        let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
-            return false;
-        };
-        let Ok(repo) = read::open(&dir) else {
-            return false;
-        };
-        let Ok(ours) = read::resolve(&repo, &branch) else {
-            return false;
-        };
-        matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
-    })
-    .await
-    .unwrap_or(false)
 }
 
 /// Pull request `number`'s checks; only the ones branch protection

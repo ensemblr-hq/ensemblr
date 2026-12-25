@@ -280,6 +280,39 @@ impl SignOutModel {
         answered
     }
 
+    /// Counts one thing's move, or stops the count when the daemon `refused`
+    /// it. `cx` redraws the progress.
+    fn count_move(&mut self, refused: bool, cx: &mut Context<'_, Self>) {
+        if refused {
+            self.phase = SignOutPhase::Refused;
+            self.moved = None;
+        } else {
+            self.moved = self.moved.map(|moved| moved + 1);
+        }
+        cx.notify();
+    }
+
+    /// Asks the Accounts pane to sign this Machine out of `account`, and
+    /// answers the channel that says whether it went; `None` while the pane
+    /// can't take it. `cx` sends it.
+    fn send_sign_out(
+        &mut self,
+        account: AccountId,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<oneshot::Receiver<Result<bool, SharedString>>> {
+        let sent = self
+            .accounts
+            .update(cx, |model, cx| model.sign_out_this_machine(account, cx));
+        self.moved = None;
+        if sent {
+            Some(self.await_sign_out(cx))
+        } else {
+            self.phase = SignOutPhase::Refused;
+            cx.notify();
+            None
+        }
+    }
+
     /// Moves what is to be moved, then signs this Machine out. Answers
     /// whether it went through, or the daemon refusal. `cx` updates retry state.
     pub(crate) fn confirm(
@@ -307,36 +340,12 @@ impl SignOutModel {
                         .update(cx, |app, cx| app.move_to_account(thing, target, cx))
                 });
                 let refusal = moving.await;
-                this.update(cx, |this, cx| {
-                    this.phase = if refusal.is_some() {
-                        SignOutPhase::Refused
-                    } else {
-                        SignOutPhase::Running
-                    };
-                    if refusal.is_some() {
-                        this.moved = None;
-                    } else {
-                        this.moved = this.moved.map(|moved| moved + 1);
-                    }
-                    cx.notify();
-                });
+                this.update(cx, |this, cx| this.count_move(refusal.is_some(), cx));
                 if let Some(why) = refusal {
                     return Err(why.into());
                 }
             }
-            let sent = this.update(cx, |this, cx| {
-                let sent = this
-                    .accounts
-                    .update(cx, |model, cx| model.sign_out_this_machine(account, cx));
-                this.moved = None;
-                if sent {
-                    Some(this.await_sign_out(cx))
-                } else {
-                    this.phase = SignOutPhase::Refused;
-                    cx.notify();
-                    None
-                }
-            });
+            let sent = this.update(cx, |this, cx| this.send_sign_out(account, cx));
             match sent {
                 Some(answered) => answered
                     .await
