@@ -58,6 +58,11 @@ pub enum ServerFrame {
         /// What changed.
         update: Update,
     },
+    /// This subscription ended because its view could not fit one frame.
+    SubscriptionEnded {
+        /// The request that opened the subscription.
+        subscription: RequestId,
+    },
 }
 
 /// Whether a request succeeded.
