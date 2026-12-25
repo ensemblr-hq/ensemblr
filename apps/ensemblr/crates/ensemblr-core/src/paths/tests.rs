@@ -2,7 +2,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Env, Isolation, Places, PlacesError, Platform, VARIABLES, forbidden, forbidden_resolved, resolve,
+    Env, Isolation, Places, PlacesError, Platform, VARIABLES, forbidden, forbidden_resolved,
+    resolve,
 };
 use crate::product::Channel;
 

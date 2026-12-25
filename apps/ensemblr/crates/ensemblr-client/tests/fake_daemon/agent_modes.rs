@@ -2,8 +2,7 @@
 //! the request its name says and reads the answer the daemon gives it.
 
 use ensemblr_client::{
-    AgentFailure, Client, ClientError, Failure, FeedEvent, JobDetail, JobHistory, JobState,
-    JobView,
+    AgentFailure, Client, ClientError, Failure, FeedEvent, JobDetail, JobHistory, JobState, JobView,
 };
 use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_protocol::{AgentRequest, AgentResponse, AgentUpdate, Request, Response, Update};
