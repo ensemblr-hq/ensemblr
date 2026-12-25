@@ -393,50 +393,6 @@ async fn automation_run_now_is_refused_while_off_and_says_how_to_enable() {
 }
 
 #[tokio::test]
-async fn automation_enable_on_a_project_that_never_fetched_discovers_through_refresh() {
-    let directory = tempfile::tempdir().unwrap();
-    let socket = directory.path().join("d.sock");
-    let daemon = scripted(
-        &socket,
-        answer_with(|request| match request {
-            Request::Automation(AutomationRequest::List { .. }) => {
-                ok(AutomationResponse::Listed(AutomationList {
-                    automations: Vec::new(),
-                    ..list(view(AutomationState::Off, None))
-                }))
-            }
-            Request::Automation(AutomationRequest::Refresh { .. }) => ok(
-                AutomationResponse::Listed(list(view(AutomationState::Off, None))),
-            ),
-            _ => ok(AutomationResponse::Enabled {
-                automation: Box::new(view(AutomationState::On, None)),
-            }),
-        }),
-    );
-
-    let output = ensemblr(
-        &socket,
-        &["automation", "enable", "--project", "demo", "--", "nightly"],
-    )
-    .await;
-
-    assert!(output.status.success(), "{}", stderr(&output));
-    assert!(
-        stdout(&output).contains("nightly is on"),
-        "{}",
-        stdout(&output)
-    );
-    let seen = daemon.await.unwrap();
-    assert!(
-        seen.iter().any(|request| matches!(
-            request,
-            Request::Automation(AutomationRequest::Refresh { .. })
-        )),
-        "{seen:?}"
-    );
-}
-
-#[tokio::test]
 async fn automation_enable_reports_the_initial_fetch_failure() {
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("d.sock");

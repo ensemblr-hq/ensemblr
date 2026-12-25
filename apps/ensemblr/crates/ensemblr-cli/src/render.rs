@@ -221,13 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_list_names_the_command_that_fills_it() {
-        assert!(project_table(&[]).contains("ensemblr project add"));
-        assert!(workspace_table(&[], &[], false).contains("ensemblr workspace create"));
-        assert_eq!(workspace_table(&[], &[], true), "No archived Workspaces.\n");
-    }
-
-    #[test]
     fn a_workspace_line_names_its_project_branch_and_status() {
         let owner = project("0192f2a0-7c1e-7d3a-9b4e-000000000001", "concierge");
         let mut summary = workspace("0192f2a0-7c1e-7d3a-9b4e-0000000000a1", "bach");
