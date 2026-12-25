@@ -257,9 +257,9 @@ async fn require_untouched(from: &Client, workspace: WorkspaceId) -> Result<(), 
 pub async fn copy_settings(from: &Client, to: &Client) -> Result<SettingsCopied, AcrossError> {
     let source = from.subscribe_config().await?;
     let target = to.subscribe_config().await?;
-    let locked = &target.current().values;
+    let locked = &target.start().values;
     let changes: Vec<ConfigChange> = source
-        .current()
+        .start()
         .values
         .iter()
         .filter(|set| set.source == Source::Config && copyable(set.id))
@@ -275,7 +275,7 @@ pub async fn copy_settings(from: &Client, to: &Client) -> Result<SettingsCopied,
         .collect();
     let count = changes.len();
     let revision = if changes.is_empty() {
-        target.current().revision
+        target.start().revision
     } else {
         to.patch_config(changes).await?
     };

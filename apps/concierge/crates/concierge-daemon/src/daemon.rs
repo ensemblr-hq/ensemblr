@@ -261,6 +261,12 @@ impl Daemon {
 
     /// Stops serving clients and firing Triggers, stops every Task's
     /// `claude`, finishes writing history and removes the socket.
+    ///
+    /// The order matters. The trigger engine ends before the Tasks stop, so
+    /// no new Run starts after them. The sync engine and the Ensemblr
+    /// follower hold the registry, which has to be dropped before the
+    /// store's thread can end. A browser sign-in still waiting is cancelled,
+    /// since it would outlive the daemon.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
         self.registry.begin_stop();
@@ -473,6 +479,9 @@ fn socket_directory(socket: &Path) -> PathBuf {
         .parent()
         .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned)
 }
+
+#[cfg(test)]
+mod folder_tests;
 
 #[cfg(test)]
 mod tests {

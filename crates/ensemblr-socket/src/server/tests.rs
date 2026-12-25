@@ -448,3 +448,50 @@ async fn invalid_hellos_never_register() {
     .await;
     assert!(matches!(result, Err(GreetError::Timeout)));
 }
+
+/// A stop raised while the reader reaches the end of its stream is still a stop.
+#[tokio::test]
+async fn a_stop_that_arrives_with_the_hang_up_is_a_stop() {
+    /// Raises the stop in the same poll that reports the end of the stream.
+    struct StopsAtTheEnd(watch::Sender<bool>);
+    impl AsyncRead for StopsAtTheEnd {
+        /// Raises the stop, then reads nothing, which ends the stream.
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            _buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.0.send_replace(true);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+    struct Told(oneshot::Sender<End>);
+    impl Requests for Told {
+        type Frame = u64;
+        /// Accepts no `_frame`; the stream carries none.
+        fn start(
+            &mut self,
+            _frame: u64,
+            _jobs: &mut JoinSet<()>,
+        ) -> impl Future<Output = bool> + Send {
+            std::future::ready(false)
+        }
+        /// Passes `reason` to the test, dropping `_jobs`.
+        fn finish(self, _jobs: JoinSet<()>, reason: End) -> impl Future<Output = bool> + Send {
+            let _ = self.0.send(reason);
+            std::future::ready(false)
+        }
+    }
+    let (stop, stopping) = watch::channel(false);
+    let (told, reason) = oneshot::channel();
+    serve::<Wire, _>(
+        StopsAtTheEnd(stop),
+        tokio::io::sink(),
+        ConnectionId(1),
+        stopping,
+        |_| Told(told),
+        |_| {},
+    )
+    .await;
+    assert_eq!(reason.await, Ok(End::Stopping));
+}

@@ -82,12 +82,6 @@ impl<T: Clone> Feed<T> {
         &self.start
     }
 
-    /// Returns the opening value of the current route.
-    #[must_use]
-    pub const fn current(&self) -> &T {
-        &self.start
-    }
-
     /// The next change, reconnecting like
     /// [`crate::WorkspacesSubscription::next`]. Cancel safe.
     ///

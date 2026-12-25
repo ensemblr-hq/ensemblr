@@ -50,7 +50,7 @@ async fn setup_before(
     write: impl FnOnce(&str) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
     let mut subscription = client.subscribe_setup().await?;
-    let mut report = subscription.current().clone();
+    let mut report = subscription.start().clone();
     let retained = report
         .checks
         .iter()
@@ -356,7 +356,7 @@ esac
             .unwrap();
         let mut subscription = client.subscribe_setup().await.unwrap();
         tokio::time::timeout(Duration::from_secs(20), async {
-            let mut report = subscription.current().clone();
+            let mut report = subscription.start().clone();
             while !report
                 .checks
                 .iter()
