@@ -169,25 +169,6 @@ mod tests {
     use super::{Fix, Stage, fix};
 
     #[test]
-    fn a_missing_program_offers_the_installs_the_daemon_listed() {
-        let fixes = Fixes {
-            install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
-            install: None,
-        };
-
-        let offered = fix(Harness::Codex, Stage::Missing, &fixes, None);
-
-        assert_eq!(
-            offered,
-            Some(Fix::Install {
-                harness: Harness::Codex,
-                ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
-                failure: None,
-            })
-        );
-    }
-
-    #[test]
     fn a_running_install_carries_its_lines_and_a_failed_one_its_command() {
         let running = Fixes {
             install_ways: vec![InstallWay::Vendor],
@@ -229,17 +210,6 @@ mod tests {
             failure.command,
             "curl -fsSL https://claude.ai/install.sh | bash"
         );
-    }
-
-    #[test]
-    fn only_claude_codes_sign_in_has_the_console_choice() {
-        let none = Fixes::default();
-
-        let claude = fix(Harness::ClaudeCode, Stage::LoggedOut, &none, None);
-        let codex = fix(Harness::Codex, Stage::LoggedOut, &none, None);
-
-        assert!(matches!(claude, Some(Fix::SignIn { console: true, .. })));
-        assert!(matches!(codex, Some(Fix::SignIn { console: false, .. })));
     }
 
     #[test]

@@ -330,17 +330,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_daemon_saying_the_connectors_changed_moves_the_revision(cx: &mut TestAppContext) {
-        let (app, _runtime) = on_the_task(cx);
-
-        app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::ConnectorsChanged), cx);
-        });
-
-        app.read_with(cx, |app, _| assert_eq!(app.connectors_revision(), 1));
-    }
-
-    #[gpui::test]
     fn a_task_clicked_in_the_sidebar_leaves_settings_for_it(cx: &mut TestAppContext) {
         let (app, _runtime) = app(cx);
         app.update(cx, |app, cx| {

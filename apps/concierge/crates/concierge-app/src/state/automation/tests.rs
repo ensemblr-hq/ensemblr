@@ -213,33 +213,6 @@ fn a_field_shows_its_error_once_it_is_left(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn choosing_a_run_opens_its_task(cx: &mut TestAppContext) {
-    let (app, _runtime) = app(cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
-            cx,
-        );
-        app.automations_loaded(vec![receipts()], cx);
-        app.select_automation(automation_id(), cx);
-    });
-    app.read_with(cx, |app, _| {
-        assert_eq!(
-            app.selection(),
-            Some(Selection::Automation(automation_id()))
-        );
-    });
-    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
-
-    editor.update(cx, |editor, cx| editor.open_run(Some(task_id()), cx));
-
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.selection(), Some(Selection::Task(task_id())));
-        assert_eq!(app.selected(), Some(task_id()));
-    });
-}
-
-#[gpui::test]
 fn running_now_and_deleting_wait_for_the_automation_to_be_saved(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));

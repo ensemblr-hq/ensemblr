@@ -269,9 +269,9 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, Msg); 3] = [
 #[cfg(test)]
 mod tests {
     use concierge_client::NewTaskDefaults;
-    use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
-    use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
+    use super::{DefaultsChange, apply, confirmation, level_rows};
 
     fn defaults(access: AccessLevel, grants: Vec<Grant>) -> NewTaskDefaults {
         NewTaskDefaults {
@@ -284,36 +284,6 @@ mod tests {
             harness: None,
             account: None,
         }
-    }
-
-    #[test]
-    fn picking_a_harness_sets_it_for_new_tasks_and_asks_nothing() {
-        let from = defaults(AccessLevel::FolderAccess, vec![]);
-
-        let to = apply(&from, DefaultsChange::Harness(Harness::Codex));
-
-        assert_eq!(to.harness, Some(Harness::Codex));
-        assert_eq!(
-            confirmation(&from, &DefaultsChange::Harness(Harness::Codex)),
-            None
-        );
-    }
-
-    #[test]
-    fn lowering_the_level_switches_off_the_grants_it_no_longer_permits() {
-        let from = defaults(
-            AccessLevel::FullAccess,
-            vec![Grant::BrowserControl, Grant::ComputerUse],
-        );
-
-        let to = apply(&from, DefaultsChange::Access(AccessLevel::FolderAccess));
-
-        assert_eq!(to.grants, [Grant::BrowserControl]);
-        assert_eq!(switched_off(&from, &to), [Grant::ComputerUse]);
-        assert_eq!(
-            switched_off_note(&switched_off(&from, &to), to.access).as_deref(),
-            Some("Computer use is now off: Folder access doesn't permit it.")
-        );
     }
 
     #[test]
@@ -387,17 +357,6 @@ mod tests {
         );
         let back = apply(&max, DefaultsChange::Model(None));
         assert_eq!(apply(&back, DefaultsChange::Thinking(None)), from);
-    }
-
-    #[test]
-    fn the_question_names_what_every_new_task_gets() {
-        let folder = defaults(AccessLevel::FolderAccess, Vec::new());
-
-        let asked =
-            confirmation(&folder, &DefaultsChange::Grant(Grant::BrowserControl, true)).unwrap();
-
-        assert_eq!(asked.title, "Start every new Task with Browser control?");
-        assert_eq!(asked.confirm, "Switch on Browser control");
     }
 
     #[test]

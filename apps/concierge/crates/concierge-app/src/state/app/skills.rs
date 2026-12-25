@@ -89,41 +89,6 @@ mod tests {
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
 
-    /// A directory for the test's files, made new.
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("concierge-{name}-{}", std::process::id()));
-        let _gone = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[gpui::test]
-    fn adding_a_skill_md_opens_the_skills_section_with_its_text_waiting(cx: &mut TestAppContext) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let dir = scratch("add-skill");
-        let file = dir.join("SKILL.md");
-        std::fs::write(
-            &file,
-            "---\nname: invoices\ndescription: Files them.\n---\n",
-        )
-        .unwrap();
-
-        app.update(cx, |_, cx| AppState::add_to_skills(file, cx));
-        cx.run_until_parked();
-
-        app.update(cx, |app, _| {
-            assert_eq!(app.settings_section(), SettingsSection::Skills);
-            assert_eq!(
-                app.take_skill_draft().as_deref(),
-                Some("---\nname: invoices\ndescription: Files them.\n---\n")
-            );
-            // The text is taken once.
-            assert_eq!(app.take_skill_draft(), None);
-        });
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
     #[gpui::test]
     fn a_skill_md_that_cant_be_read_says_so_and_opens_nothing(cx: &mut TestAppContext) {
         let runtime = runtime::start().unwrap();

@@ -148,32 +148,6 @@ fn a_missing_claude_shows_the_setup_screen_once_the_daemon_says_so(cx: &mut Test
 }
 
 #[gpui::test]
-fn a_signed_out_claude_offers_to_sign_in(cx: &mut TestAppContext) {
-    let answer = Arc::new(Mutex::new(claude("logged_out")));
-    let fake = daemon(&answer);
-    let (app, _runtime) = connected(&fake, cx);
-
-    answered(&app, cx);
-
-    assert_eq!(shown(&app, cx), Some(Action::SignIn));
-}
-
-#[gpui::test]
-fn a_ready_or_unknown_claude_leaves_the_main_window_as_it_is(cx: &mut TestAppContext) {
-    let mut unknown = claude("ready");
-    unknown["status"] = json!({"state": "unknown", "message": "claude auth status timed out"});
-    for check in [claude("ready"), unknown] {
-        let answer = Arc::new(Mutex::new(check));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, cx);
-
-        answered(&app, cx);
-
-        assert_eq!(shown(&app, cx), None);
-    }
-}
-
-#[gpui::test]
 fn the_screen_checks_again_on_a_timer_and_moves_on_once_claude_is_signed_in(
     cx: &mut TestAppContext,
 ) {

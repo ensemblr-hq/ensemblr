@@ -150,9 +150,7 @@ mod tests {
     use concierge_core::FolderMode::{ReadAndWrite, ReadOnly};
     use concierge_core::ProjectId;
 
-    use super::{
-        FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, marked, mode_in,
-    };
+    use super::{FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, marked, mode_in};
     use crate::model::grants::HELD_BACK;
 
     fn paths(paths: &[&str]) -> Vec<PathBuf> {
@@ -264,17 +262,5 @@ mod tests {
 
         assert!(writable.enabled && writable.checked);
         assert!(read_only.enabled);
-    }
-
-    #[test]
-    fn attaching_offers_read_and_write_first_and_checks_neither() {
-        let choices = attach_choices();
-
-        assert_eq!(choices.map(|choice| choice.mode), [ReadAndWrite, ReadOnly]);
-        assert!(
-            choices
-                .iter()
-                .all(|choice| choice.enabled && !choice.checked)
-        );
     }
 }

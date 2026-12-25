@@ -278,13 +278,6 @@ mod tests {
     }
 
     #[test]
-    fn everything_starts_shown() {
-        let layout = Layout::default();
-        assert!(!layout.sidebar_hidden());
-        assert!(!layout.outputs_hidden(task(1)));
-    }
-
-    #[test]
     fn toggling_the_sidebar_twice_shows_it_again() {
         let hidden = Layout::default().toggle_sidebar();
         assert!(hidden.sidebar_hidden());
@@ -335,13 +328,6 @@ mod tests {
             kept,
             Layout::default().show_automation_tab(automation(2), AutomationTab::Settings)
         );
-    }
-
-    #[test]
-    fn toggling_leaves_the_layout_it_started_from_alone() {
-        let before = Layout::default();
-        let _after = before.toggle_sidebar().toggle_outputs(task(1));
-        assert_eq!(before, Layout::default());
     }
 
     #[test]

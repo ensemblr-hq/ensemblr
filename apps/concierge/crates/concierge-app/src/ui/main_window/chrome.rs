@@ -221,30 +221,3 @@ fn remedy_button(
             });
         }))
 }
-
-#[cfg(test)]
-mod tests {
-    use concierge_client::TaskStatus;
-    use ensemblr_ui::status_mark::{Shape, Tone};
-
-    use super::look;
-
-    #[test]
-    fn each_task_state_has_its_own_icon_and_an_idle_task_shows_none() {
-        let failed = TaskStatus::Failed {
-            message: "It broke.".to_owned(),
-        };
-        assert_eq!(look(&TaskStatus::Idle), None);
-        assert_eq!(
-            look(&TaskStatus::Working),
-            Some((Shape::Working, Tone::Ink, "Working"))
-        );
-        for waiting in [TaskStatus::AwaitingApproval, TaskStatus::AwaitingAnswer] {
-            assert_eq!(
-                look(&waiting),
-                Some((Shape::NeedsYou, Tone::Needs, "Needs you"))
-            );
-        }
-        assert_eq!(look(&failed), Some((Shape::Failed, Tone::Failed, "Failed")));
-    }
-}

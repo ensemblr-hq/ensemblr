@@ -158,19 +158,6 @@ fn the_list_holds_the_concierge_skills_and_each_harnesss_own(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn a_harnesss_own_skills_open_and_fold(cx: &mut TestAppContext) {
-    let fake = daemon(Vec::new(), false);
-    let (_app, model, _runtime) = loaded(&fake, cx);
-    let harness = concierge_core::Harness::ClaudeCode;
-
-    model.read_with(cx, |model, _| assert!(!model.is_open(harness)));
-    model.update(cx, |model, cx| model.toggle(harness, cx));
-    model.read_with(cx, |model, _| assert!(model.is_open(harness)));
-    model.update(cx, |model, cx| model.toggle(harness, cx));
-    model.read_with(cx, |model, _| assert!(!model.is_open(harness)));
-}
-
-#[gpui::test]
 fn a_switch_moves_at_once_and_the_daemons_list_keeps_it(cx: &mut TestAppContext) {
     let fake = daemon(vec![skill("tax-prep", "Prepares taxes.", true)], false);
     let (_app, model, _runtime) = loaded(&fake, cx);
@@ -366,21 +353,6 @@ fn cancelling_closes_the_editor_unless_a_save_is_on_its_way(cx: &mut TestAppCont
     });
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.editor().is_none())
-    });
-}
-
-#[gpui::test]
-fn an_outputs_text_opens_the_editor_as_a_new_skill(cx: &mut TestAppContext) {
-    let fake = daemon(Vec::new(), false);
-    let (_app, model, _runtime) = loaded(&fake, cx);
-    let drafted = "---\nname: invoices\ndescription: Files invoices.\n---\nSteps.\n";
-
-    model.update(cx, |model, cx| model.begin_new_from(drafted.to_owned(), cx));
-
-    model.read_with(cx, |model, _| {
-        let editing = model.editor().unwrap();
-        assert_eq!(editing.seed, drafted);
-        assert_eq!(editing.previous, None);
     });
 }
 

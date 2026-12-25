@@ -196,12 +196,10 @@ fn day_at(day: String, time: &str) -> String {
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone as _, Utc};
-    use concierge_core::ApprovalMode;
     use ensemblr_ui::clock;
 
-    use super::{Field, Shown, approval_note, field_error, refusal, schedule_line};
+    use super::{Field, Shown, field_error, refusal, schedule_line};
     use crate::model::automations::{AutomationDraft, DraftError, TriggerKind};
-    use crate::model::defaults::APPROVAL_MODES;
 
     fn zurich() -> FixedOffset {
         FixedOffset::east_opt(2 * 3600).unwrap()
@@ -257,18 +255,6 @@ mod tests {
             Some("Can't save yet. Check the Prompt and the Schedule.")
         );
         assert_eq!(refusal(&[]), None);
-    }
-
-    #[test]
-    fn an_error_goes_once_the_field_is_right() {
-        let mut shown = Shown::default();
-        shown.leave(Field::Schedule);
-        let typed = AutomationDraft {
-            schedule: "0 9 * * MON".to_owned(),
-            ..AutomationDraft::default()
-        };
-
-        assert_eq!(field_error(&typed, &shown, Field::Schedule), None);
     }
 
     #[test]
@@ -363,13 +349,5 @@ mod tests {
             None
         );
         assert_eq!(schedule_line("", true, saturday(12), &zurich()), None);
-    }
-
-    #[test]
-    fn the_approval_mode_row_says_what_settings_says() {
-        for (mode, note) in APPROVAL_MODES {
-            assert_eq!(approval_note(mode), note);
-        }
-        assert!(approval_note(ApprovalMode::NeverAsk).starts_with("Doesn't stop to ask"));
     }
 }

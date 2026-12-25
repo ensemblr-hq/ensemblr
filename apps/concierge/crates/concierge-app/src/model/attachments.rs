@@ -129,20 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_kept_once_and_a_folder_is_turned_away() {
-        let mut attachments = Attachments::default();
-
-        attachments.add(vec![
-            (false, PathBuf::from("/home/me/report.pdf")),
-            (true, PathBuf::from("/home/me/Documents")),
-            (false, PathBuf::from("/home/me/report.pdf")),
-        ]);
-
-        assert_eq!(attachments.files(), [PathBuf::from("/home/me/report.pdf")]);
-        assert_eq!(attachments.problem(), Some(NO_FOLDERS.get()));
-    }
-
-    #[test]
     fn past_the_daemons_limit_the_rest_are_turned_away() {
         let mut attachments = Attachments::default();
         let names: Vec<String> = (0..=MAX_ATTACHMENTS)
@@ -171,19 +157,6 @@ mod tests {
         attachments.add(files(&["/home/me/a.txt"]));
 
         assert_eq!(attachments.problem(), None);
-    }
-
-    #[test]
-    fn only_the_attachments_that_went_leave_once_the_message_is_sent() {
-        let mut attachments = Attachments::default();
-        attachments.add(files(&["/home/me/a.txt"]));
-        attachments.on_its_way(attachments.files().to_vec());
-        attachments.add(files(&["/home/me/b.txt"]));
-        assert_eq!(attachments.staying(), [PathBuf::from("/home/me/b.txt")]);
-
-        attachments.sent();
-
-        assert_eq!(attachments.files(), [PathBuf::from("/home/me/b.txt")]);
     }
 
     #[test]

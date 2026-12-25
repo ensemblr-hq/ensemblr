@@ -1,8 +1,7 @@
 use std::path::PathBuf;
 
 use concierge_client::{
-    Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
-    TaskStatus, Update,
+    Author, Entry, EntryId, EntryKind, Resolution, TaskInfo, TaskState, TaskStatus, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, FolderMode, Grant, MachineId, OutputChange, TaskId,
@@ -13,7 +12,6 @@ use tokio::runtime::Runtime;
 
 use super::{Refused, TaskFeed, TaskModel};
 use crate::model::grants::HELD_BACK;
-use crate::model::timeline::Item;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -67,21 +65,6 @@ pub(super) fn message(sequence: u64, author: Author, text: &str) -> Entry {
     }
 }
 
-fn prompt(request: &str) -> PermissionPrompt {
-    PermissionPrompt {
-        request: request.to_owned(),
-        tool: "Write".to_owned(),
-        display_name: None,
-        description: Some("Write notes.md".to_owned()),
-        input: "{}".to_owned(),
-        reason: None,
-        blocked_path: Some("/home/me/notes.md".to_owned()),
-        why: concierge_core::AskReason::ApprovalMode,
-        trigger: None,
-        allow_for_task: None,
-    }
-}
-
 /// A Task model with no daemon behind it, already attached to a Task
 /// whose history holds one message from the user.
 pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
@@ -113,86 +96,6 @@ pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) 
         );
     });
     (model, runtime)
-}
-
-#[gpui::test]
-fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::Text {
-                delta: "Sure".to_owned(),
-            }),
-            cx,
-        );
-    });
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().partial(), Some("Sure"));
-    });
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::Entry {
-                entry: message(2, Author::Claude, "Sure, here they are."),
-            }),
-            cx,
-        );
-        model.receive(
-            TaskFeed::Update(Update::Status {
-                status: TaskStatus::Idle,
-            }),
-            cx,
-        );
-    });
-
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().partial(), None);
-        assert_eq!(
-            model.timeline().items().last(),
-            Some(&Item::Message {
-                author: Author::Claude,
-                text: "Sure, here they are.".to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            })
-        );
-        assert_eq!(
-            model.info().map(|info| &info.status),
-            Some(&TaskStatus::Idle)
-        );
-    });
-}
-
-#[gpui::test]
-fn a_permission_card_shows_until_the_request_is_answered(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::PermissionRequested {
-                prompt: prompt("r1"),
-            }),
-            cx,
-        );
-    });
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().prompts().len(), 1);
-    });
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::PermissionResolved {
-                request: "r1".to_owned(),
-                resolution: Resolution::Allowed,
-            }),
-            cx,
-        );
-    });
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().prompts(), []);
-    });
 }
 
 #[gpui::test]

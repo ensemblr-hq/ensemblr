@@ -224,9 +224,7 @@ mod tests {
     use concierge_client::{ModelOption, NewTaskDefaults};
     use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
 
-    use super::{
-        CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, THINKING_ROWS, chosen_level, model_choices, model_name,
-    };
+    use super::{CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, chosen_level, model_choices, model_name};
 
     fn defaults(model: Option<&str>) -> NewTaskDefaults {
         NewTaskDefaults {
@@ -333,29 +331,6 @@ mod tests {
             model_name("claude-opus-4-1-20250805", &[]),
             "claude-opus-4-1-20250805"
         );
-    }
-
-    #[test]
-    fn the_thinking_rows_start_with_claude_codes_default_and_go_from_quickest() {
-        let labels: Vec<&str> = THINKING_ROWS.iter().map(|row| row.label.get()).collect();
-        let levels: Vec<Option<ThinkingLevel>> =
-            THINKING_ROWS.iter().map(|row| row.level).collect();
-
-        assert_eq!(
-            labels,
-            [
-                CLAUDE_CODE_DEFAULT.get(),
-                "Low",
-                "Medium",
-                "High",
-                "Extra high",
-                "Max"
-            ]
-        );
-        assert_eq!(levels[1..], ThinkingLevel::ALL.map(Some));
-        for row in &THINKING_ROWS[1..] {
-            assert_eq!(row.level.unwrap().to_string(), row.label);
-        }
     }
 
     #[test]

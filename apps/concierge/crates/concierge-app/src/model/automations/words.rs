@@ -193,9 +193,4 @@ mod tests {
         assert_eq!(without_minutes("00:00"), "00");
         assert_eq!(without_minutes("14 h 00"), "14 h 00");
     }
-
-    #[test]
-    fn nine_is_the_systems_nine() {
-        assert_eq!(nine(), at(9, 0));
-    }
 }

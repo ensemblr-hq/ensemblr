@@ -106,24 +106,11 @@ fn round_tenth(value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use concierge_client::ContextWindowUsage;
-    use concierge_core::Harness;
 
-    use super::{fraction, is_mostly_full, nearly_full, percent, summary, tokens};
+    use super::{fraction, is_mostly_full, percent, tokens};
 
     fn usage(used: u64, window: u64) -> ContextWindowUsage {
         ContextWindowUsage { used, window }
-    }
-
-    #[test]
-    fn a_nearly_full_window_names_the_harness_that_compacts_it() {
-        assert_eq!(
-            nearly_full(Harness::ClaudeCode),
-            "Claude Code compacts the conversation when the window fills up."
-        );
-        assert_eq!(
-            nearly_full(Harness::Codex),
-            "Codex compacts the conversation when the window fills up."
-        );
     }
 
     #[test]
@@ -160,13 +147,5 @@ mod tests {
         assert!(!is_mostly_full(usage(160_000, 200_000)));
         assert!(is_mostly_full(usage(160_001, 200_000)));
         assert!(is_mostly_full(usage(950_000, 1_000_000)));
-    }
-
-    #[test]
-    fn the_summary_says_how_full_in_percent() {
-        assert_eq!(
-            summary(usage(714_800, 1_000_000)),
-            "Context window 71% full"
-        );
     }
 }

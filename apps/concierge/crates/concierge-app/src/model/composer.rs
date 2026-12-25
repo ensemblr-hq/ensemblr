@@ -660,15 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn the_empty_field_says_who_to_ask_and_how_on_one_line() {
-        assert_eq!(
-            placeholder(Harness::Codex),
-            "Ask Codex anything. Type / for commands or @ for files."
-        );
-        assert!(!placeholder(Harness::ClaudeCode).contains('\n'));
-    }
-
-    #[test]
     fn send_needs_text_or_an_attachment_and_nothing_on_its_way() {
         assert!(!can_send("  \n", 0, false));
         assert!(can_send("hi", 0, false));

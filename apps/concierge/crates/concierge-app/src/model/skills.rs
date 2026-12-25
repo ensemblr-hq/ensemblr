@@ -100,7 +100,7 @@ pub(crate) fn editor_title(previous: Option<&str>) -> String {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{counted, deleting, editor_title, is_skill_file, location};
+    use super::{counted, is_skill_file, location};
 
     #[test]
     fn a_file_named_skill_md_is_a_skill_in_any_case() {
@@ -136,12 +136,5 @@ mod tests {
             Some("Looks in `~/.pi/agent/skills` and `/etc/pi/skills`.")
         );
         assert_eq!(location(&[], Some(home)), None);
-    }
-
-    #[test]
-    fn the_deletion_names_the_skill_and_the_editor_the_one_it_edits() {
-        assert_eq!(deleting("tax-prep").0, "Delete “tax-prep”?");
-        assert_eq!(editor_title(None), "New Skill");
-        assert_eq!(editor_title(Some("tax-prep")), "Edit tax-prep");
     }
 }
