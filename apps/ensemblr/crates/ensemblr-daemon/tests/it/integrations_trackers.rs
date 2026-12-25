@@ -540,6 +540,28 @@ async fn an_open_unassigned_issue_outside_the_list_is_taken() {
 /// `origin` as an SSH host alias isn't a github.com address, so the Backlog
 /// asks `upstream`, and the issue it lists can be created from.
 #[tokio::test(flavor = "multi_thread")]
+async fn an_origin_written_as_an_instead_of_alias_still_fills_the_backlog() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &["remote", "set-url", "origin", "gh:octocat/demo"],
+    );
+    git(
+        &fixture.root,
+        &["config", "url.https://github.com/.insteadOf", "gh:"],
+    );
+    issues(&fixture, "octocat/demo", &[(1, "First")]);
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+
+    client.refresh_trackers(true).await.unwrap();
+
+    assert_eq!(keys(&backlog(&client).await.0), [github("octocat/demo", 1)]);
+    drop(client);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_upstream_issue_is_taken_when_origin_is_an_ssh_alias() {
     let fixture = Fixture::new();
     let alias = "git@github-work:me/fork.git";

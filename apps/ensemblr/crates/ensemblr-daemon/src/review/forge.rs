@@ -345,9 +345,6 @@ fn note_refs(
 /// Returns whether to poke the Workspace and whether an open pull request now awaits the pushed head.
 fn note_push(watched: &mut monitor::Watched, tip: Option<ObjectId>, now: Instant) -> (bool, bool) {
     watched.pushed_at = Some(facts::now());
-    let open = watched
-        .current()
-        .is_some_and(|snapshot| matches!(snapshot.state, PrState::Open | PrState::Draft));
     if watched.current().is_none() || watched.settled() {
         for after in monitor::AFTER_PUSH {
             watched.extras.insert(now + after, monitor::Extra::Push);
@@ -357,9 +354,6 @@ fn note_push(watched: &mut monitor::Watched, tip: Option<ObjectId>, now: Instant
     let Some(pushed) = tip.and_then(|tip| CommitId::from_str(&tip.to_string()).ok()) else {
         return (true, false);
     };
-    if !open {
-        return (true, false);
-    }
     watched.awaiting = Some(monitor::Awaiting {
         pushed,
         at: facts::now(),

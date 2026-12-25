@@ -55,12 +55,6 @@ impl Repo {
         }
     }
 
-    /// Its path, `owner/name` on GitHub, for `--repo`.
-    #[cfg(test)]
-    pub(in crate::review) fn slug(&self) -> String {
-        self.forge.path.clone()
-    }
-
     /// What `gh --repo` is given: always `host/owner/name`, so a `GH_HOST`
     /// pointing at a corporate server never redirects a github.com repository.
     pub(in crate::review) fn target(&self) -> String {
@@ -75,12 +69,6 @@ impl Repo {
     /// Its name: the last segment of its path.
     pub(in crate::review) fn name(&self) -> &str {
         self.forge.path.rsplit('/').next().unwrap_or_default()
-    }
-
-    /// Its page.
-    #[cfg(test)]
-    pub(in crate::review) fn url(&self) -> &str {
-        &self.forge.web_url
     }
 }
 
