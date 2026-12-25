@@ -131,14 +131,17 @@ fn well(rows: usize, most: usize, row: f32, cx: &App) -> gpui::Div {
 }
 
 impl Dialog for Picker {
+    /// Returns the title, reflecting the last refusal using `cx`.
     fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
         Some(words::PICKER_TITLE.into())
     }
 
+    /// Returns the action label from the current view and work state in `cx`.
     fn button(&self, _: &Context<'_, Self>) -> Option<SharedString> {
         Some(words::RESTORE.into())
     }
 
+    /// Returns whether the loaded preview permits submission in `cx`.
     fn ready(&self, _: &Context<'_, Self>) -> bool {
         self.chosen().is_some()
     }
@@ -168,6 +171,7 @@ impl Dialog for Picker {
 }
 
 impl Render for Picker {
+    /// Draws the current view in the supplied window and `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let body = match &self.rows {
             Load::Loading => skeleton(3, PICKER_ROW, cx).into_any_element(),
@@ -314,16 +318,18 @@ impl Dialog for Restore {
         })
     }
 
-    fn button(&self, _: &Context<'_, Self>) -> Option<SharedString> {
-        Some(if self.restoring {
+    /// Returns the action label from the current view and work state in `cx`.
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if dialog::working(cx.entity_id()) {
             words::RESTORING.into()
         } else {
             words::RESTORE.into()
         })
     }
 
+    /// Returns whether the loaded preview permits submission in `cx`.
     fn ready(&self, _: &Context<'_, Self>) -> bool {
-        self.restoring || self.can_restore()
+        self.can_restore()
     }
 
     /// The Enter that picked the checkpoint mustn't also restore it.
@@ -331,6 +337,7 @@ impl Dialog for Restore {
         ButtonVariant::Secondary
     }
 
+    /// Submits the confirmed work through `cx`; returns its completion or refusal.
     fn submit(
         &mut self,
         window: &mut Window,
@@ -341,6 +348,7 @@ impl Dialog for Restore {
 }
 
 impl Render for Restore {
+    /// Draws the current view in the supplied window and `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let commits = match &self.preview {
             Load::Ready(preview) => preview.commits_since,

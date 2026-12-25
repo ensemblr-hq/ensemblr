@@ -546,8 +546,6 @@ pub(crate) struct Restore {
     pub(crate) preview: Load<CheckpointPreview>,
     /// The checkbox is ticked.
     pub(crate) branch: bool,
-    /// The restore is on its way.
-    pub(crate) restoring: bool,
     /// Why the restore didn't happen.
     pub(crate) failure: Option<SharedString>,
 }
@@ -633,7 +631,6 @@ impl Restore {
             can_branch,
             preview,
             branch: false,
-            restoring: false,
             failure: None,
         }
     }
@@ -646,7 +643,7 @@ impl Restore {
 
     /// Whether Restore files can be pressed now.
     pub(crate) const fn can_restore(&self) -> bool {
-        !self.restoring && matches!(self.preview, Load::Ready(_))
+        matches!(self.preview, Load::Ready(_))
     }
 
     /// Restores the files and says how many changed. Answers that the dialog
@@ -667,15 +664,10 @@ impl Restore {
         let (workspace, turn, branch) = (self.workspace, self.turn, self.branch);
         let asked = io.run(async move { client.restore_checkpoint(workspace, turn, branch).await });
         let (handle, view) = (window.window_handle(), cx.entity_id());
-        self.restoring = true;
         self.failure = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let answered = asked.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.restoring = false;
-                cx.notify();
-            });
             match answered {
                 Some(Ok(restored)) => {
                     let said = Notification::info(words::restored(restored.files));
