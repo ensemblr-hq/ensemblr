@@ -72,7 +72,9 @@ pub(super) async fn preview(
         .workspaces
         .get(&workspace)
         .map_or(0, |entry| count(entry.workspace.live_children().count()));
+    let preserve_commits = facts.carried(Some(snapshot.head)).await.is_some();
     Ok(MergePreview {
+        preserve_commits,
         blockers: blockers(&snapshot.state, &snapshot.checks, conflicting),
         pr: snapshot.pr,
         title: snapshot.title,
@@ -84,7 +86,7 @@ pub(super) async fn preview(
         open_todos: count(open_todos),
         conflicts,
         after,
-        methods: merge_commit_first(repo.methods, facts.carried().await.is_some()),
+        methods: merge_commit_first(repo.methods, preserve_commits),
         unmerged_worktrees,
         override_available: repo.forge.forge == ensemblr_core::forge::Forge::Github,
         merge_policy: repo.merge_policy,

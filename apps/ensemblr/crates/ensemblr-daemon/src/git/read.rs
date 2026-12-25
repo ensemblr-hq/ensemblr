@@ -21,6 +21,20 @@ pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
     gix::open(worktree)
 }
 
+/// The configured fetch URL of `remote` in `repo`, before transport rewrites.
+/// Returns none when the remote or its URL cannot be read.
+pub(crate) fn remote_url(repo: &Repository, remote: &str) -> Option<String> {
+    let found = repo
+        .try_find_remote_without_url_rewrite(remote.as_bytes().as_bstr())?
+        .ok()?;
+    Some(
+        found
+            .url(gix::remote::Direction::Fetch)?
+            .to_bstring()
+            .to_string(),
+    )
+}
+
 /// The commit `HEAD` points at, and the branch it names, without
 /// `refs/heads/`, unless it is detached.
 pub(crate) fn head(repo: &Repository) -> gix::Result<(ObjectId, Option<String>)> {

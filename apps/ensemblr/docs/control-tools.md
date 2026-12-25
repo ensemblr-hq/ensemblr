@@ -297,11 +297,11 @@ Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done`
 
 Op `mergePullRequest`. Gate: write. Withheld from sub-agents.
 
-Merges your Workspace's pull request (its merge request on GitLab) as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
+Merges your Workspace's pull request (its merge request on GitLab) with `method` `squash`, `merge` or `rebase`. Ordinary requests default to squash. Commits carried from another repository must keep their IDs: they default to merge and refuse squash or rebase. If the repository forbids merge, leave the decision to the user in the app. Answers `merged` (with the request's number, requested method, close-out and base branch), `queued` (with the requested method), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `method` | 'squash' \| 'merge' \| 'rebase' | no | `squash` (the default), `merge` or `rebase`. |
+| `method` | 'squash' \| 'merge' \| 'rebase' | no | `squash` (the ordinary default), `merge` or `rebase`. Carried commits default to merge and refuse squash or rebase. |
 | `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_get_workspace_status`

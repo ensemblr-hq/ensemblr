@@ -200,6 +200,7 @@ struct Repositories {
     upstream: Option<ForgeRepo>,
     /// The other repository's request whose commits its branch carries.
     carried: Option<Carried>,
+    unverified: bool,
 }
 
 impl Repositories {
@@ -214,53 +215,76 @@ impl Repositories {
             .own
             .as_ref()
             .zip(self.upstream.as_ref())
-            .filter(|(own, parent)| !own.path.eq_ignore_ascii_case(&parent.path))
+            .filter(|(own, parent)| {
+                own.forge != parent.forge
+                    || !own.host.eq_ignore_ascii_case(&parent.host)
+                    || !own.path.eq_ignore_ascii_case(&parent.path)
+            })
             .map(|(own, parent)| Upstream {
-                own: &own.path,
-                parent: &parent.path,
+                own: own.prompt_argument(),
+                parent: parent.prompt_argument(),
             });
         ForkBrief {
             upstream,
             carried: self.carried.as_ref(),
+            unverified: self.unverified,
         }
     }
 }
 
-/// The repositories of `session`'s Workspace, read from its checkout with no
-/// network. The forge is the one the review remote's address names under the
-/// Workspace's `git.forge` setting, as review reads it (ADR 0239), not the
-/// Project's `origin`. A part that can't be read is left out.
-fn repositories(shared: &Shared, session: SessionId) -> Repositories {
+/// Returns repository identities and carried history for `session` in `shared`.
+/// Checkout reads run on a blocking thread. The review remote and Workspace
+/// `git.forge` setting decide the forge; unknown hosts verify through `gh` once
+/// per URL or git configuration change. Unreadable parts are left out.
+async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let found = {
         let records = shared.state.records();
         records.session(session).and_then(|(entry, _)| {
             let project = records.projects.get(&entry.workspace.project)?;
             Some((
-                entry.workspace.clone(),
+                entry.workspace.id,
+                entry.workspace.branch.clone(),
+                entry.workspace.base.clone(),
+                workspaces::carried::provenance(&entry.workspace.source),
                 entry.place.path.clone(),
                 project.place.path.clone(),
             ))
         })
     };
-    let Some((workspace, worktree, root)) = found else {
+    let Some((id, branch, base, source, worktree, root)) = found else {
         return Repositories::default();
     };
-    let Ok(layers) = crate::settings::workspace_layers(shared, workspace.id) else {
+    let Ok(layers) = crate::settings::workspace_layers(shared, id) else {
         return Repositories::default();
     };
     let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    let repository = |name: &str| {
-        remote_url(&root, name).and_then(|url| crate::forge::classify_url(shared, &url, setting))
+    let read_root = root.clone();
+    let Ok((url, parent_url, carried)) = tokio::task::spawn_blocking(move || {
+        (
+            remote_url(&read_root, &remote),
+            remote_url(&read_root, "upstream"),
+            carried(
+                &worktree,
+                (&remote, base.as_ref()),
+                source.as_ref(),
+                &format!("refs/heads/{branch}"),
+            ),
+        )
+    })
+    .await
+    else {
+        return Repositories::default();
+    };
+    let own = match url.as_deref() {
+        Some(url) => crate::forge::own_repository(shared, &root, url, setting).await,
+        None => None,
     };
     Repositories {
-        own: repository(&remote),
-        upstream: repository("upstream"),
-        carried: carried(
-            &worktree,
-            (&remote, workspace.base.as_ref()),
-            &workspace.source,
-        ),
+        unverified: url.is_some() && own.is_none(),
+        own,
+        upstream: parent_url.and_then(|url| crate::forge::classify_url(shared, &url, setting)),
+        carried,
     }
 }
 
@@ -268,9 +292,7 @@ fn repositories(shared: &Shared, session: SessionId) -> Repositories {
 /// has none or the checkout isn't readable.
 fn remote_url(root: &std::path::Path, remote: &str) -> Option<String> {
     let repo = crate::git::read::open(root).ok()?;
-    let found = repo.find_remote(remote).ok()?;
-    let url = found.url(gix::remote::Direction::Fetch)?;
-    Some(url.to_bstring().to_string())
+    crate::git::read::remote_url(&repo, remote)
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,
@@ -290,10 +312,10 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 /// say about its modes and links, without spending the once-only notes
 /// (an approved plan, a restore). `None` for a Session that isn't
 /// recorded.
-pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
+pub(crate) async fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
     let plan = crate::plans::reached(shared, session);
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -323,7 +345,7 @@ pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
 /// A Session's per-turn blocks, each `None` when it has nothing to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Brief {
-    /// Plan Mode's block and the linked directories'.
+    /// Plan Mode, linked directories and the fork's repository and history instructions.
     pub(crate) upkeep: Option<String>,
     /// The refinement's, while its plan is sent back.
     pub(crate) refinement: Option<String>,
@@ -424,7 +446,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     let Some(facts) = read_facts(shared, session) else {
         return;
     };
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -512,7 +534,11 @@ pub(crate) struct Preamble {
 /// `crate::plans::approved_for` names: Approve's own prompt while it waits,
 /// else the next turn, and never while Plan Mode is on again, which leaves
 /// the approval for a later turn.
-pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+pub(crate) async fn preamble(
+    shared: &Shared,
+    session: SessionId,
+    prompt: Option<PromptId>,
+) -> Preamble {
     let Some(facts) = starting_turn(shared, session) else {
         return Preamble::default();
     };
@@ -524,7 +550,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
     let worktree = gathered.brief(&merged);
     let branch_notes =
         crate::continued::notes(shared, session, facts.role, worktree.child.is_none());
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -633,6 +659,29 @@ mod tests {
     use ensemblr_policy::brief::Mechanism;
 
     use super::{Facts, Modes, role_of};
+
+    /// Repositories with equal paths on different hosts need a full target.
+    #[test]
+    fn gitlab_briefs_keep_the_host_of_the_own_repository() {
+        use ensemblr_core::forge::{Forge, ForgeRepo};
+        let repositories = super::Repositories {
+            own: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "git.example.test",
+                "group/sub/app",
+            )),
+            upstream: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "other.example.test",
+                "group/sub/app",
+            )),
+            ..super::Repositories::default()
+        };
+        assert_eq!(
+            repositories.fork().upstream.unwrap().own,
+            "https://git.example.test/group/sub/app"
+        );
+    }
 
     fn facts(afk: bool, running: bool) -> Facts {
         Facts {

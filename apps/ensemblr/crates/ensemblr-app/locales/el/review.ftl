@@ -244,7 +244,7 @@ review-failure-line-out-of-range = Αυτή η γραμμή δεν υπάρχε�
 review-failure-discard-stale = Τα αρχεία άλλαξαν από τότε που τα δείτε. Ελέγξτε ξανά τι θα απορριφθεί.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Αυτό το αποθετήριο δεν βρίσκεται στο GitHub ή στο GitLab.
+review-failure-not-github = Το Ensemblr δεν αναγνωρίζει αυτό το remote. Χρησιμοποιήστε αναγνωρισμένο host ή ορίστε αυτό το αποθετήριο ως προεπιλογή του gh.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
 review-failure-gh-not-authenticated = { $forge ->

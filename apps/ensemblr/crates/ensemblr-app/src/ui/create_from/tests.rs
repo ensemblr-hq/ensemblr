@@ -346,6 +346,38 @@ fn agreeing_makes_the_workspace_at_the_commit_asked_about(cx: &mut TestAppContex
     assert_eq!(serde_json::to_value(selected).unwrap(), asked[1]["id"]);
 }
 
+/// Canceling a GitLab request's code confirmation leaves neutral row words and makes nothing.
+#[gpui::test]
+fn canceling_a_gitlab_fork_confirmation_keeps_neutral_row_words(cx: &mut TestAppContext) {
+    use ensemblr_client::ForgeInfo;
+    use ensemblr_core::forge::{Forge, ForgeCapabilities};
+
+    let fake = creating_daemon(false);
+    let (app, dialog, window, _runtime) = on_branches(&fake, cx);
+    window.update(|_, cx| {
+        let mut project = project(1, "concierge");
+        project.forge = Some(ForgeInfo {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            path: "you/kaneo".to_owned(),
+            web_url: "https://gitlab.com/you/kaneo".to_owned(),
+            capabilities: ForgeCapabilities::default(),
+        });
+        app.update(cx, |app, cx| {
+            app.receive(Feed::Event(WorkspacesEvent::ProjectChanged(project)), cx);
+        });
+    });
+    ask_about_a_strangers(&dialog, window);
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    window.update(|_, cx| {
+        assert_eq!(super::forge_of(&app, project_id(1), cx), Some(Forge::Gitlab));
+        let (_, words) = dialog.read(cx).failed.as_ref().unwrap();
+        assert_eq!(words, "This request comes from a repository that isn't yours. Ensemblr asks before running its code.");
+    });
+    assert_eq!(fake.requests("create_workspace").len(), 1);
+}
+
 #[gpui::test]
 fn closing_create_from_remembers_the_issues_tab(cx: &mut TestAppContext) {
     let (window, dialog) = issues_open(cx, 960., 600.);

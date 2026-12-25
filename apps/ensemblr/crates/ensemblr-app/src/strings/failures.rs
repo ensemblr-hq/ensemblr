@@ -408,10 +408,7 @@ fn reference(failure: &Failure) -> Option<String> {
             "failures-pull-request-not-found",
             &[("number", number.to_string().into())],
         )),
-        Failure::ForkAsks { number, .. } => Some(tr_with(
-            "failures-fork-asks",
-            &[("number", number.to_string().into())],
-        )),
+        Failure::ForkAsks { .. } => Some(tr("failures-fork-asks").to_owned()),
         Failure::IssueNotFound { number } => Some(tr_with(
             "failures-issue-not-found",
             &[("number", number.to_string().into())],

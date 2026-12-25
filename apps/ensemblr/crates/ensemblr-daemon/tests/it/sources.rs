@@ -114,6 +114,7 @@ async fn branches_list_the_one_cut_from_first_then_the_newest_without_fetching()
     daemon.close();
 }
 
+/// Lists and searches explicitly target the Project, order by update and deduplicate requests.
 #[tokio::test]
 async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
     let fixture = Fixture::new();
@@ -163,8 +164,6 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
     );
     assert_eq!(listed[1].number, 7);
     assert_eq!(listed.len(), 2);
-    // Every state asks for the open ones on their own too; a pull request
-    // both lists hold shows once.
     assert_eq!(every, listed);
     let log = fs::read_to_string(fixture.gh.join("log")).unwrap();
     let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
@@ -172,14 +171,14 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
     for state in ["open", "all"] {
         assert!(
             log.lines()
-                .any(|line| line == format!("pr list --state {state} --limit 200 --json {fields}")),
+                .any(|line| line == format!("pr list --state {state} --limit 200 --json {fields} --repo github.com/octocat/demo")),
             "{log}"
         );
     }
     assert!(
         log.lines().any(|line| line
             == format!(
-                "pr list --state all --limit 200 --search 247 sort:updated-desc --json {fields}"
+                "pr list --state all --limit 200 --search 247 sort:updated-desc --json {fields} --repo github.com/octocat/demo"
             )),
         "{log}"
     );

@@ -228,7 +228,7 @@ review-failure-line-out-of-range = 파일에 해당 줄이 더 이상 없어요.
 review-failure-discard-stale = 확인한 뒤 파일이 바뀌었어요. 폐기할 항목을 다시 확인하세요.
 
 # A toast: the remote is on neither GitHub nor GitLab.
-review-failure-not-github = 이 저장소는 GitHub나 GitLab에 없어요.
+review-failure-not-github = Ensemblr가 이 원격을 식별할 수 없어요. 알려진 호스트를 사용하거나 gh 기본 저장소를 이 저장소로 설정하세요.
 
 # A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
 review-failure-gh-not-authenticated = { $forge ->

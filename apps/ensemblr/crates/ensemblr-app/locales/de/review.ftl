@@ -242,7 +242,7 @@ review-failure-line-out-of-range = Diese Zeile gibt es in der Datei nicht mehr.
 review-failure-discard-stale = Die Dateien haben sich seit der Vorschau geändert. Prüfen Sie erneut, was verworfen wird.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Dieses Repository liegt nicht auf GitHub oder GitLab.
+review-failure-not-github = Ensemblr kann dieses Remote nicht zuordnen. Verwende einen bekannten Host oder setze dieses Repository als gh-Standard.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
 review-failure-gh-not-authenticated = { $forge ->

@@ -367,9 +367,9 @@ async fn githubs_threads_render_as_documents_and_add_all_takes_the_unresolved() 
     assert!(log(&fixture).contains("api graphql --hostname github.com --paginate"));
 }
 
-/// An unchanged remote with no forge reuses its Workspace's negative lookup.
+/// Unreadable repository metadata refuses refreshes without using gh's default.
 #[tokio::test]
-async fn a_remote_off_github_says_so_and_fails_nothing() {
+async fn an_unreadable_repository_refuses_refreshes_without_a_default_lookup() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
     install(&fixture);
@@ -394,7 +394,14 @@ async fn a_remote_off_github_says_so_and_fails_nothing() {
     )
     .await
     .unwrap_err();
-    assert_eq!(log(&fixture).matches("repo view").count(), 1);
+    let calls = log(&fixture);
+    assert!(
+        calls
+            .lines()
+            .filter(|line| line.starts_with("repo view"))
+            .all(|line| line.starts_with("repo view github.com/octocat/demo --json ")),
+        "{calls}"
+    );
 }
 
 /// `SetBase`'s answer: the Workspace's Base branch after it.

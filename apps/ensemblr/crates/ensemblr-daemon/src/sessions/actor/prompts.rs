@@ -315,7 +315,7 @@ impl Actor {
             let _ = modes::starting_turn(&shared, id);
             modes::Preamble::default()
         } else {
-            modes::preamble(&shared, id, prompt_id)
+            modes::preamble(&shared, id, prompt_id).await
         };
         let text = if slash.is_some() {
             prompt

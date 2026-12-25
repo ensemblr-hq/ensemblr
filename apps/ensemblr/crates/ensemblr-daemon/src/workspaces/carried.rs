@@ -4,58 +4,114 @@
 use std::path::Path;
 
 use ensemblr_core::review::prompts::Carried;
-use ensemblr_core::{BaseBranch, Source};
+use ensemblr_core::{BaseBranch, ForkHead, Source};
 use gix::{ObjectId, Repository};
 
 use crate::git::read;
 
-/// The request `source` was cut from, while its head commit is in the `HEAD`
-/// of the worktree at `worktree` and not in `base`, as `remote` or this clone
-/// has it. `None` once merged or continued, whatever the branch is called now,
-/// and when the worktree can't be read. Reads git, so it runs off the async
-/// threads.
+/// The original request's number, page and admitted head, without its title or branch.
+pub(crate) type Provenance = (u64, String, ForkHead);
+
+/// Copies only the provenance in `source`, returning none for local sources.
+pub(crate) fn provenance(source: &Source) -> Option<Provenance> {
+    match source {
+        Source::PullRequest {
+            number,
+            url,
+            from: Some(head),
+            ..
+        } => Some((*number, url.clone(), head.clone())),
+        _ => None,
+    }
+}
+
+/// The history at `tip` in `worktree` that must retain commit ids until `base`
+/// on `remote` contains it. Uses `source`'s admitted commit, or fetched history
+/// of a distinct parent repository. Unreadable admitted history stays protected.
+/// Runs on a blocking thread; no network request is made.
 pub(crate) fn carried(
     worktree: &Path,
     (remote, base): (&str, Option<&BaseBranch>),
-    source: &Source,
+    source: Option<&Provenance>,
+    tip: &str,
 ) -> Option<Carried> {
-    let Source::PullRequest {
-        number,
-        url,
-        from: Some(from),
-        ..
-    } = source
-    else {
-        return None;
+    #[cfg(test)]
+    if let Some((entered, release)) = HISTORY_PAUSE.lock().unwrap().remove(worktree) {
+        let _ = entered.send(());
+        release
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
+    let proven = || {
+        source.map(|(number, url, from)| Carried {
+            original: Some((*number, url.clone())),
+            repository: from.repository.clone(),
+        })
     };
-    let repo = read::open(worktree).ok()?;
-    let commit = ObjectId::Sha1(*from.commit.as_bytes());
-    let head = read::resolve(&repo, "HEAD").ok()?;
-    let landed = || {
-        let name = base?.bare(remote);
-        let tip = [
+    let Ok(repo) = read::open(worktree) else {
+        return proven();
+    };
+    let Ok(head) = read::resolve(&repo, tip) else {
+        return proven();
+    };
+    let base_tip = base.and_then(|base| {
+        let name = base.bare(remote);
+        [
             format!("refs/remotes/{remote}/{name}"),
             format!("refs/heads/{name}"),
         ]
         .iter()
-        .find_map(|revision| read::resolve(&repo, revision).ok())?;
-        Some(holds(&repo, tip, commit))
+        .find_map(|name| read::resolve(&repo, name).ok())
+    });
+    if let Some((_, _, from)) = source {
+        let commit = ObjectId::Sha1(*from.commit.as_bytes());
+        if holds(&repo, head, commit) == Some(false)
+            || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true)
+        {
+            return None;
+        }
+        return proven();
+    }
+    let address = |name| {
+        let url = read::remote_url(&repo, name)?;
+        ensemblr_core::project_key::authority_and_path(&url)
     };
-    if !holds(&repo, head, commit) || landed() == Some(true) {
+    let (own, parent) = address(remote).zip(address("upstream"))?;
+    if own.0.eq_ignore_ascii_case(&parent.0) && own.1.eq_ignore_ascii_case(&parent.1) {
+        return None;
+    }
+    let upstream = read::resolve(
+        &repo,
+        &format!("refs/remotes/upstream/{}", base?.bare(remote)),
+    )
+    .ok()?;
+    let common = read::merge_base(&repo, head, upstream).ok()??;
+    if holds(&repo, base_tip?, common) != Some(false) {
         return None;
     }
     Some(Carried {
-        number: *number,
-        url: url.clone(),
-        repository: from.repository.clone(),
+        original: None,
+        repository: Some(format!("{}/{}", parent.0, parent.1)),
     })
 }
 
-/// Whether `commit` is `tip` or an ancestor of it in `repo`; no when git can't
-/// say.
-fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> bool {
-    read::merge_base(repo, commit, tip).is_ok_and(|base| base == Some(commit))
+/// Whether `tip` contains `commit` in `repo`; absent when the graph cannot be read.
+fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
+    read::merge_base(repo, commit, tip)
+        .ok()
+        .map(|base| base == Some(commit))
 }
+
+#[cfg(test)]
+type HistoryPause = (
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[cfg(test)]
+pub(crate) static HISTORY_PAUSE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, HistoryPause>>,
+> = std::sync::LazyLock::new(Default::default);
 
 #[cfg(test)]
 mod tests {
@@ -65,7 +121,7 @@ mod tests {
     use ensemblr_core::review::CommitId;
     use ensemblr_core::{BaseBranch, BranchName, ForkHead, Source};
 
-    use super::carried;
+    use super::{carried, provenance};
 
     /// Runs git with `args` in `dir` and returns what it printed.
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -104,17 +160,152 @@ mod tests {
             }),
         };
         let base = BaseBranch::new("main").unwrap();
-        let asked = || carried(repo, ("origin", Some(&base)), &source);
+        let asked = || {
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "HEAD",
+            )
+        };
 
-        assert_eq!(asked().map(|carried| carried.number), Some(4));
+        assert_eq!(
+            asked().and_then(|carried| carried.original.map(|(number, _)| number)),
+            Some(4)
+        );
         git(repo, &["branch", "--move", "renamed"]);
         assert!(asked().is_some(), "a rename keeps the commits");
         git(repo, &["checkout", "--quiet", "main"]);
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "refs/heads/renamed"
+            )
+            .is_some()
+        );
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "missing-tip"
+            )
+            .is_some()
+        );
         git(
             repo,
             &["merge", "--quiet", "--no-ff", "-m", "land", "renamed"],
         );
         git(repo, &["checkout", "--quiet", "renamed"]);
         assert_eq!(asked(), None);
+    }
+    /// A branch adopted again retains protection from fetched parent history.
+    #[test]
+    fn an_adopted_branch_carries_the_parent_history_until_it_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(
+            repo,
+            &["remote", "add", "origin", "https://github.com/me/app"],
+        );
+        git(
+            repo,
+            &["remote", "add", "upstream", "https://github.com/parent/app"],
+        );
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
+        git(repo, &["checkout", "--quiet", "-b", "sync"]);
+        git(
+            repo,
+            &["commit", "--quiet", "--allow-empty", "-m", "carried"],
+        );
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+        git(repo, &["update-ref", "refs/remotes/upstream/main", &tip]);
+        let base = BaseBranch::new("main").unwrap();
+        assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_some());
+        git(repo, &["update-ref", "refs/heads/main", &tip]);
+        assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_none());
+    }
+    /// A blocked history read leaves the only runtime worker free and reaches the brief.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_brief_reads_history_without_holding_the_runtime_worker() {
+        use super::HISTORY_PAUSE;
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use ensemblr_core::modes::SessionModes;
+        use ensemblr_core::{BranchName, ForkHead, Source};
+        let fixture = Fixture::new().await;
+        let origin = fixture.root(SessionModes::OFF);
+        let ensemblr_control::OriginKind::Session { session, .. } = origin.kind else {
+            panic!("session");
+        };
+        let mut command = crate::spawn::script(
+            &fixture.shared.config,
+            "git -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m carried",
+        );
+        assert!(
+            command
+                .current_dir(&fixture.worktree)
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        let repo = crate::git::read::open(&fixture.worktree).unwrap();
+        let commit = crate::git::read::resolve(&repo, "HEAD")
+            .unwrap()
+            .to_string()
+            .parse()
+            .unwrap();
+        fixture
+            .shared
+            .state
+            .records_mut()
+            .workspaces
+            .get_mut(&fixture.workspace)
+            .unwrap()
+            .workspace
+            .source = Source::PullRequest {
+            number: 4,
+            title: "Parent".to_owned(),
+            url: "https://github.com/parent/demo/pull/4".to_owned(),
+            head: BranchName::new("main").unwrap(),
+            from: Some(ForkHead {
+                repository: Some("parent/demo".to_owned()),
+                commit,
+            }),
+        };
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        HISTORY_PAUSE
+            .lock()
+            .unwrap()
+            .insert(fixture.worktree.clone(), (entered, held));
+        let shared = fixture.shared.clone();
+        let brief =
+            tokio::spawn(
+                async move { crate::sessions::modes::preamble(&shared, session, None).await },
+            );
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::spawn(async { tokio::task::yield_now().await }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        release.send(()).unwrap();
+        assert!(
+            brief
+                .await
+                .unwrap()
+                .text
+                .unwrap()
+                .contains("never rebase or squash")
+        );
     }
 }

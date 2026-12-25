@@ -655,6 +655,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
         ..ChecksView::default()
     };
     let preview = MergePreview {
+        preserve_commits: true,
         pr: pr(),
         title: "Add it".to_owned(),
         state: PrState::Open,

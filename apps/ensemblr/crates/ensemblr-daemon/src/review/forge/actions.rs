@@ -24,21 +24,6 @@ use crate::shared::Shared;
 /// The name of the Review action's Session.
 const REVIEW_SESSION: &str = "Review";
 
-/// The repository a pull request prompt targets.
-struct PromptRepository {
-    forge: ForgeRepo,
-}
-
-impl PromptRepository {
-    /// Returns the repository argument: a GitHub slug or a GitLab web URL.
-    fn slug(&self) -> &str {
-        match self.forge.forge {
-            Forge::Github => &self.forge.path,
-            Forge::Gitlab => &self.forge.web_url,
-        }
-    }
-}
-
 /// The pull request the log linked, if any, while it is still the
 /// branch's: a Workspace continued onto a successor (ADR 0156) leaves its
 /// merged one behind.
@@ -68,7 +53,7 @@ pub(in crate::review) async fn send(
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
-    let text = prompt(shared, &facts, &action).await;
+    let text = prompt(shared, &facts, &action).await?;
     let session = match session {
         Some(session) => {
             let ours = shared
@@ -112,48 +97,48 @@ pub(in crate::review) async fn send(
 
 /// Selects the pull request repository for `facts` using `shared`. A failed
 /// metadata lookup keeps the remote slug and its github.com URL.
-async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<PromptRepository> {
+async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
     let asked = refresh::forge_of(shared, facts).await?;
     Some(match refresh::repo_for(shared, facts, Some(&asked)).await {
-        Ok(repo) => PromptRepository { forge: repo.forge },
-        Err(_) => PromptRepository { forge: asked },
+        Ok(repo) => repo.forge,
+        Err(_) => asked,
     })
 }
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
-/// repository, linked pull request, and user settings.
-async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
+/// repository, linked pull request, and user settings. Refuses forge actions
+/// with `NotGithub` when no verified target can be named.
+async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result<String, Failure> {
     let repository = match action {
         PromptAction::CreatePr { .. }
         | PromptAction::UpdatePr { .. }
-        | PromptAction::FixErrors { .. } => prompt_repository(shared, facts).await,
+        | PromptAction::FixErrors { .. } => Some(
+            prompt_repository(shared, facts)
+                .await
+                .ok_or(Failure::Review(ReviewFailure::NotGithub))?,
+        ),
         _ => None,
     };
-    let pr = linked(shared, facts).filter(|pr| {
-        repository
-            .as_ref()
-            .is_none_or(|repo| pr.belongs_to(&repo.forge))
-    });
+    let pr = linked(shared, facts)
+        .filter(|pr| repository.as_ref().is_none_or(|repo| pr.belongs_to(repo)));
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
-    let carried = facts.carried().await;
+    let carried = facts.carried(None).await;
     let context = BriefContext {
         prompts: &steering,
         co_author,
         branch: &facts.branch,
         base: facts.base.as_ref(),
         remote: &facts.remote,
-        repository: repository.as_ref().map(PromptRepository::slug),
+        repository: repository.as_ref().map(ForgeRepo::prompt_argument),
         pr: pr.as_ref(),
         carried: carried.as_ref(),
     };
-    prompts::compose_for_forge(
+    Ok(prompts::compose_for_forge(
         action,
         &context,
-        repository
-            .as_ref()
-            .map_or(Forge::Github, |repo| repo.forge.forge),
-    )
+        repository.as_ref().map_or(Forge::Github, |repo| repo.forge),
+    ))
 }
 
 /// A new Session for `action`, as `id` when the app named one: the Review

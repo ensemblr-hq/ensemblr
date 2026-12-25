@@ -428,16 +428,7 @@ pub(crate) async fn auth_status_hosts(config: &Config) -> Vec<GlabHost> {
     };
     for mut host in environment_hosts(config) {
         if matches!(host.source, TokenSource::Environment { .. }) {
-            host.user = api(config, &host.host, "GET", "user", &[], None)
-                .await
-                .ok()
-                .filter(ApiAnswer::ok)
-                .and_then(|answer| serde_json::from_slice::<Value>(&answer.body).ok())
-                .and_then(|user| {
-                    user.get("username")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                });
+            host.user = fresh_login(config, &host.host).await;
         }
         if let Some(known) = hosts.iter_mut().find(|known| known.host == host.host) {
             if matches!(host.source, TokenSource::Environment { .. }) {
@@ -594,3 +585,18 @@ fn is_variable_name(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// Reads the current username on `host`; failure and empty replies confer no ownership.
+pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
+    api(config, host, "GET", "user", &[], None)
+        .await
+        .ok()
+        .filter(ApiAnswer::ok)
+        .and_then(|answer| serde_json::from_slice::<Value>(&answer.body).ok())
+        .and_then(|user| {
+            user.get("username")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .filter(|login| !login.is_empty())
+}
