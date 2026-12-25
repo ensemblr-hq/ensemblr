@@ -446,13 +446,9 @@ macro_rules! tag_fn {
     };
 }
 
-#[path = "round_trip/activity.rs"]
 mod activity;
-#[path = "round_trip/events.rs"]
 mod events;
-#[path = "round_trip/replies.rs"]
 mod replies;
-#[path = "round_trip/requests.rs"]
 mod requests;
 
 #[test]

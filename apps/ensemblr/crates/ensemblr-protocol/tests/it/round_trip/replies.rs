@@ -43,13 +43,13 @@ tag_fn! {
         // Round-tripped in `src/dictation.rs`.
         Response::Dictation { .. } => "dictation",
         Response::Transcribed { .. } => "transcribed",
-        // Round-tripped in `tests/environments.rs`.
+        // Round-tripped in `tests/it/environments.rs`.
         Response::BlobStat(_) => "blob_stat",
         Response::BlobChunk(_) => "blob_chunk",
         Response::UploadStarted(_) => "upload_started",
-        // Round-tripped in `tests/moves.rs`.
+        // Round-tripped in `tests/it/moves.rs`.
         Response::Move(_) => "move",
-        // Round-tripped in `tests/fleet.rs`.
+        // Round-tripped in `tests/it/fleet.rs`.
         Response::Fleet(_) => "fleet",
         Response::Automation(_) => "automation",
         Response::Folder(_) => "folder",
@@ -414,7 +414,7 @@ tag_fn! {
         Failure::Agent(_) => "agent",
         Failure::Control(_) => "control",
         Failure::Integrations(_) => "integrations",
-        // Round-tripped in `tests/environments.rs`.
+        // Round-tripped in `tests/it/environments.rs`.
         Failure::Blob(_) => "blob",
         Failure::Upload(_) => "upload",
         Failure::Move(_) => "move",
