@@ -15,13 +15,16 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
+use ensemblr_core::WorktreeId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::terminal::TerminalId;
+use ensemblr_core::worktree::WorktreeState;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
 use crate::model::dock::DockTab;
+use crate::model::worktree_marks;
 use crate::state::app::AppState;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
@@ -83,9 +86,25 @@ impl ChipClick {
     }
 }
 
+/// The Child worktree a chat of `session` reads its files in: the one it
+/// runs in while that is live, else the root, which holds what a merged
+/// child left.
+pub(crate) fn worktree_of(state: &AppState, session: SessionId) -> Option<WorktreeId> {
+    let store = state.store();
+    let session = store.sessions.get(&session)?;
+    let workspace = store.workspace(session.workspace)?;
+    worktree_marks::of_session(workspace, session)
+        .filter(|child| child.state == WorktreeState::Live)
+        .map(|child| child.id)
+}
+
 /// The preview of the file at `path`, as an attachment names it: relative
-/// to `workspace`'s worktree, or absolute outside it.
-pub(crate) fn preview_of(workspace: WorkspaceId, path: &Path) -> Option<Preview> {
+/// to `worktree` of `workspace` (`None`: the root), or absolute outside it.
+pub(crate) fn preview_of(
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    path: &Path,
+) -> Option<Preview> {
     let file = if path.is_absolute() {
         FileRef::External {
             path: path.to_path_buf(),
@@ -95,25 +114,34 @@ pub(crate) fn preview_of(workspace: WorkspaceId, path: &Path) -> Option<Preview>
             path: RepoPath::parse(&path.to_string_lossy()).ok()?,
         }
     };
-    Some(Preview::File { workspace, file })
+    Some(Preview::File {
+        workspace,
+        worktree,
+        file,
+    })
 }
 
 /// Does what a click on the chip of `kind` at `path` of `workspace` does,
 /// in `window`.
 ///
 /// `app` is the app state, `(workspace, kind)` the chip's Workspace and kind,
-/// `path` its target, `window` the window to act in and `cx` the app. A
+/// `session` the Session whose chat holds it (none for a draft, whose files
+/// are the root's), `path` its target, `window` the window to act in and `cx` the app. A
 /// folder of another Machine can't be shown in this one's file manager, so a
 /// Reveal there toasts an error instead.
 pub(crate) fn click(
     app: &Entity<AppState>,
     (workspace, kind): (WorkspaceId, AttachmentKind),
+    session: Option<SessionId>,
     path: &Path,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
     match ChipClick::of(kind) {
-        ChipClick::Preview => open(workspace, path, window, cx),
+        ChipClick::Preview => {
+            let worktree = session.and_then(|session| worktree_of(app.read(cx), session));
+            open(workspace, worktree, path, window, cx);
+        }
         ChipClick::Reveal => {
             if is_remote(app.read(cx), workspace) {
                 crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
@@ -253,10 +281,16 @@ fn absolute(
     Some(root.join(path))
 }
 
-/// Opens the file at `path` of `workspace` in a preview tab of `window`'s
+/// Opens the file at `path` of `worktree` of `workspace` in a preview tab of `window`'s
 /// Main window, or brings its tab to the front.
-pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle, cx: &mut App) {
-    if let Some(preview) = preview_of(workspace, path) {
+pub(crate) fn open(
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    path: &Path,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    if let Some(preview) = preview_of(workspace, worktree, path) {
         show(preview, window, cx);
     }
 }
@@ -269,6 +303,7 @@ pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle,
 /// every link to the system, which can't open a path.
 pub(crate) fn on_link(
     workspace: Option<WorkspaceId>,
+    session: Option<SessionId>,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
     move |url, event, window, cx| {
         if !markdown::opens_link(event) {
@@ -278,8 +313,16 @@ pub(crate) fn on_link(
             (LinkTarget::Address, _) => browse(url, cx),
             (LinkTarget::File(path) | LinkTarget::Relative(path), Some(workspace)) => {
                 let file = FileRef::External { path };
+                let worktree = session.and_then(|session| {
+                    crate::ui::chat::timeline::row::app(cx)
+                        .and_then(|app| worktree_of(app.read(cx), session))
+                });
                 show(
-                    Preview::File { workspace, file },
+                    Preview::File {
+                        workspace,
+                        worktree,
+                        file,
+                    },
                     window.window_handle(),
                     cx,
                 );
@@ -351,6 +394,7 @@ mod tests {
         let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
         let stored = preview_of(
             workspace,
+            None,
             Path::new(".context/attachments/ab/issue-TSC-333.md"),
         );
         assert!(matches!(
@@ -358,7 +402,7 @@ mod tests {
             Some(Preview::File { file: FileRef::Workspace { path }, .. })
                 if path.as_str() == ".context/attachments/ab/issue-TSC-333.md"
         ));
-        let outside = preview_of(workspace, Path::new("/tmp/notes.txt"));
+        let outside = preview_of(workspace, None, Path::new("/tmp/notes.txt"));
         assert!(matches!(
             outside,
             Some(Preview::File { file: FileRef::External { path }, .. })

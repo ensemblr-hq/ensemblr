@@ -4,25 +4,19 @@
 //! Machine has two Accounts (ADR 0097, 0099); after that the sidebar's
 //! groups say where the Task lives.
 
-use ensemblr_ui::tooltip::Tipped as _;
-use std::rc::Rc;
-
 use concierge_core::AccountChoice;
-use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::Lead;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
-use gpui::{App, Entity, IntoElement, Styled as _, Window, px};
+use gpui::{Anchor, App, Entity, IntoElement, Styled as _, px};
+use gpui_component::Icon;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon};
 
-use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account, short_name};
+use crate::model::placement::{CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::access::{ICON_LEAD, MENU_WIDTH, choice_extra, choice_with_icon};
-
-/// What picking a place does.
-type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
+use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
 
 /// The icon for `choice`: a person for an Account, a screen for This
 /// Machine only.
@@ -60,66 +54,34 @@ pub(crate) fn account_picker(
         accounts.detail(current),
         CHIP_TOOLTIP
     );
+    let choices = accounts.choices();
     let state = state.clone();
-    let choose: Choose = Rc::new(move |account, cx| {
-        state.update(cx, |state, cx| state.set_account(account, cx));
-    });
-    Some(
+    Some(wide_pick_button(
         Button::new("account")
             .dense()
             .ghost()
             .icon(account_icon(current))
-            .label(short_name(&accounts.name(current)))
             .max_w(px(CHIP_MAX_WIDTH))
             .loading(task.is_changing_account())
-            .disabled(task.is_sending())
-            .menu_caret(task.is_sending())
-            .tip(tooltip)
-            .dropdown_menu(move |menu, window, cx| {
-                account_menu(menu, current, &accounts, &choose, window, cx)
-            }),
-    )
+            .tip(tooltip),
+        short_name(&accounts.name(current)),
+        Anchor::TopLeft,
+        task.is_sending(),
+        choices,
+        move |_, &choice, _| PickRow {
+            pick: Pick {
+                label: accounts.name(choice).into(),
+                detail: accounts.detail(choice).into(),
+                checked: choice == current,
+            },
+            lead: Some(Lead::icon(account_icon(choice))),
+            disabled: false,
+            separate: false,
+        },
+        move |&choice, _, cx| state.update(cx, |state, cx| state.set_account(choice, cx)),
+    ))
 }
 
 /// How wide the chip grows before its label is cut short: room for an
 /// address's own part and its domain's first label, as the sidebar shows them.
 pub(crate) const CHIP_MAX_WIDTH: f32 = 260.;
-
-/// Every place, with `current` checked. Picking the checked one does
-/// nothing.
-pub(crate) fn account_menu(
-    menu: PopupMenu,
-    current: AccountChoice,
-    accounts: &Accounts,
-    choose: &Choose,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
-    // Rows come from the Machine's Accounts, so a long list may scroll.
-    accounts
-        .choices()
-        .into_iter()
-        .fold(Menu::new(), |rows, choice| {
-            let checked = choice == current;
-            let choose = Rc::clone(choose);
-            let detail = accounts.detail(choice);
-            let extra = choice_extra(MENU_WIDTH, ICON_LEAD, &detail);
-            rows.tall_item(
-                choice_with_icon(
-                    MENU_WIDTH,
-                    Some(account_icon(choice)),
-                    accounts.name(choice),
-                    detail,
-                    checked,
-                    false,
-                )
-                .on_click(move |_, _, cx| {
-                    if !checked {
-                        choose(choice, cx);
-                    }
-                }),
-                extra,
-            )
-        })
-        .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
-}

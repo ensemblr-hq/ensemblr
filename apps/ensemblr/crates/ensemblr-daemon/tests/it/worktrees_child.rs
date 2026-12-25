@@ -17,13 +17,14 @@ use std::path::{Path, PathBuf};
 use crate::support::sessions::World as SessionWorld;
 use crate::support::{Fixture, git, git_out};
 use ensemblr_client::{
-    Client, ClientError, Failure, FeedEvent, FileRef, NewWorkspace, SourceRequest, TextRef,
+    BlobPlace, Client, ClientError, Failure, FeedEvent, FileRef, Media, NewWorkspace,
+    SourceRequest, TextRef,
 };
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::terminal::TerminalKind;
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{NewSession, WorktreeSummary};
+use ensemblr_protocol::{DirEntryKind, NewSession, WorktreeSummary};
 use serde_json::json;
 
 /// A daemon, a client and a Workspace.
@@ -212,6 +213,130 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_childs_picture_is_the_childs_bytes_and_its_sessions_answers_show_it() {
+    let world = world(Fixture::new(), true).await;
+    let (child, folder) = world.cut("feature").await;
+    let context = fs::read_link(folder.join(".context")).unwrap();
+    let root = context.parent().unwrap();
+    fs::write(root.join("shot.png"), PNG_HEAD).unwrap();
+    let in_child = [PNG_HEAD, b"child"].concat();
+    fs::write(folder.join("shot.png"), &in_child).unwrap();
+    fs::write(folder.join(".context/kept.png"), PNG_HEAD).unwrap();
+    let session = world
+        .client
+        .open_session(NewSession {
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: None,
+            prompt_id: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: Some(child.id),
+        })
+        .await
+        .unwrap();
+
+    let (_, bytes) = world
+        .client
+        .read_blob_all(picture(world.workspace, Some(child.id)))
+        .await
+        .unwrap();
+    let (_, root_bytes) = world
+        .client
+        .read_blob_all(picture(world.workspace, None))
+        .await
+        .unwrap();
+    let cited = |reference: &str| {
+        world
+            .client
+            .resolve_media(session.id, reference.to_owned(), false)
+    };
+    let shown = cited("shot.png").await.unwrap();
+    let kept = cited(".context/kept.png").await.unwrap();
+
+    assert_eq!(bytes, in_child);
+    assert_eq!(root_bytes, PNG_HEAD);
+    let Media::File { path } = shown else {
+        panic!("the child's picture didn't show: {shown:?}");
+    };
+    assert_eq!(fs::read(path).unwrap(), in_child);
+    assert!(
+        matches!(kept, Media::File { .. }),
+        "a picture under the shared .context didn't show: {kept:?}"
+    );
+    world.daemon.shutdown().await;
+}
+
+/// The first bytes of a PNG, which the daemon sends as they are.
+const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// `shot.png` of `workspace`, in `worktree`, as a blob.
+fn picture(workspace: WorkspaceId, worktree: Option<WorktreeId>) -> BlobPlace {
+    BlobPlace::WorkspaceFile {
+        workspace,
+        worktree,
+        file: FileRef::Workspace {
+            path: path("shot.png"),
+        },
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_shared_context_is_inside_it_and_no_other_link_out_is() {
+    let world = world(Fixture::new(), false).await;
+    let (child, folder) = world.cut("feature").await;
+    let away = tempfile::tempdir().unwrap();
+    fs::write(away.path().join("note.txt"), "elsewhere\n").unwrap();
+    std::os::unix::fs::symlink(away.path(), folder.join("away")).unwrap();
+    fs::write(folder.join(".context/note.txt"), "shared\n").unwrap();
+    let read = |file: &str| {
+        world.client.read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace { path: path(file) },
+            },
+        )
+    };
+    let list = |dir: &str| {
+        world
+            .client
+            .list_directory_in(world.workspace, Some(child.id), Some(path(dir)), 0, 500)
+    };
+
+    let shared = read(".context/note.txt").await.unwrap();
+    let elsewhere = read("away/note.txt").await.unwrap();
+    let listed = list(".context").await.unwrap();
+    let refused = list("away").await;
+    let top = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await
+        .unwrap();
+
+    assert!(!shared.outside, "the .context link read as leading outside");
+    assert!(elsewhere.outside);
+    assert!(
+        listed
+            .entries
+            .iter()
+            .any(|entry| entry.path.as_str() == ".context/note.txt")
+    );
+    assert!(refused.is_err(), "{refused:?}");
+    let kind = |name: &str| {
+        top.entries
+            .iter()
+            .find(|entry| entry.path.as_str() == name)
+            .map(|entry| entry.kind)
+    };
+    assert_eq!(kind(".context"), Some(DirEntryKind::Directory));
+    assert_eq!(kind("away"), Some(DirEntryKind::Symlink));
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_child_that_is_gone_refuses_every_files_request_the_same_way() {
     let world = world(Fixture::new(), false).await;
     let (child, _) = world.cut("feature").await;
@@ -241,7 +366,15 @@ async fn a_child_that_is_gone_refuses_every_files_request_the_same_way() {
         .client
         .subscribe_files_in(world.workspace, Some(child.id))
         .await;
+    let pictured = world
+        .client
+        .stat_blob(picture(world.workspace, Some(child.id)))
+        .await;
 
+    assert!(matches!(
+        pictured,
+        Err(ClientError::Daemon(Failure::WorktreeNotFound))
+    ));
     assert!(matches!(
         listed,
         Err(ClientError::Daemon(Failure::WorktreeNotFound))

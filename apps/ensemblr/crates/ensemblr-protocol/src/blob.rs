@@ -17,7 +17,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_core::review::ContentHash;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::review::FileRef;
@@ -44,6 +44,10 @@ pub enum BlobPlace {
     WorkspaceFile {
         /// The Workspace.
         workspace: WorkspaceId,
+        /// Its Child worktree the file is read in, as `ReadText` has it;
+        /// `None` for the root.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
         /// The file.
         file: FileRef,
     },

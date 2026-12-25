@@ -60,6 +60,7 @@ pub(crate) fn preview(
     let split = markdown_doc::split(&text);
     let document = doc.path().cloned();
     let workspace = doc.workspace();
+    let worktree = doc.worktree();
     let opener = review.clone();
     let body: SharedString = match &document {
         Some(document) => {
@@ -86,6 +87,7 @@ pub(crate) fn preview(
                 review.open(
                     Preview::File {
                         workspace,
+                        worktree,
                         file: FileRef::Workspace { path },
                     },
                     cx,
@@ -95,6 +97,7 @@ pub(crate) fn preview(
                 review.open(
                     Preview::File {
                         workspace,
+                        worktree,
                         file: FileRef::External { path: path.into() },
                     },
                     cx,

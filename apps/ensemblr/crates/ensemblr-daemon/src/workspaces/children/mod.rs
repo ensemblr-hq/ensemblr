@@ -281,6 +281,21 @@ impl Located {
     }
 }
 
+/// Where `worktree` of `workspace` is, or was once it is merged or
+/// discarded.
+///
+/// # Errors
+///
+/// [`Failure::UnknownWorkspace`], [`Failure::WorktreeNotFound`] for one
+/// the Workspace never had.
+pub(crate) fn folder(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Result<PathBuf, Failure> {
+    locate(shared, workspace, worktree).map(|located| located.folder)
+}
+
 /// Finds `worktree` of `workspace`, live or not.
 ///
 /// # Errors

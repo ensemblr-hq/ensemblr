@@ -78,6 +78,9 @@ pub(crate) enum Preview {
     File {
         /// The Workspace.
         workspace: WorkspaceId,
+        /// The Child worktree it was opened in and is read in; `None` for
+        /// the root.
+        worktree: Option<WorktreeId>,
         /// The file.
         file: FileRef,
     },
@@ -87,6 +90,9 @@ pub(crate) enum Preview {
         workspace: WorkspaceId,
         /// The source.
         source: DiffSource,
+        /// The Child worktree it was opened in and is read in; `None` for
+        /// the root.
+        worktree: Option<WorktreeId>,
         /// The file.
         path: RepoPath,
     },
@@ -106,6 +112,15 @@ impl Preview {
             Self::File { workspace, .. }
             | Self::Diff { workspace, .. }
             | Self::Conflict { workspace, .. } => *workspace,
+        }
+    }
+
+    /// The Child worktree it is read in; `None` for the root, which a
+    /// conflict always is.
+    pub(crate) const fn worktree(&self) -> Option<WorktreeId> {
+        match self {
+            Self::File { worktree, .. } | Self::Diff { worktree, .. } => *worktree,
+            Self::Conflict { .. } => None,
         }
     }
 
@@ -129,6 +144,9 @@ impl Preview {
     /// anchors it to: the worktree's (New) or All changes' base (Old). A
     /// commit's sides and a conflict's ours and theirs are neither.
     pub(crate) const fn anchors(&self, side: Side) -> bool {
+        if self.worktree().is_some() {
+            return false;
+        }
         match self {
             Self::File {
                 file: FileRef::Workspace { .. },
@@ -442,11 +460,15 @@ impl ReviewState {
         self.front.as_ref()
     }
 
-    /// The file of the preview tab in front, while it is the shown
-    /// Workspace's: its row in Changes and All files is the selected one.
+    /// The file of the preview tab in front, while it is of the shown
+    /// Workspace and of the worktree the panel lists: its row in Changes and
+    /// All files is the selected one.
     pub(crate) fn front_path(&self) -> Option<&RepoPath> {
         self.front()
-            .filter(|front| Some(front.workspace()) == self.shown.workspace)
+            .filter(|front| {
+                Some(front.workspace()) == self.shown.workspace
+                    && front.worktree() == self.view().worktree
+            })
             .and_then(Preview::path)
     }
 
@@ -481,6 +503,7 @@ impl ReviewState {
         self.reveal = line.map(|line| (preview.clone(), line));
         if let Preview::Diff { path, .. } | Preview::Conflict { path, .. } = &preview
             && let Some(view) = self.views.get_mut(&preview.workspace())
+            && view.worktree == preview.worktree()
         {
             view.cursor = Some(path.clone());
         }
@@ -813,6 +836,7 @@ mod tests {
         let app = cx.new(|_| crate::state::app::AppState::offline());
         let review = cx.new(|cx| ReviewState::new(app, cx));
         let preview = Preview::File {
+            worktree: None,
             workspace: workspace_id(1),
             file: FileRef::External {
                 path: "/example.rs".into(),
@@ -851,6 +875,7 @@ mod tests {
     fn comments_go_only_on_the_sides_the_daemon_anchors_to() {
         let (workspace, path) = (workspace_id(1), RepoPath::parse("x.rs").unwrap());
         let diff = |source| Preview::Diff {
+            worktree: None,
             workspace,
             source,
             path: path.clone(),
@@ -869,6 +894,7 @@ mod tests {
         };
         assert!(!conflict.anchors(Side::New));
         let file = Preview::File {
+            worktree: None,
             workspace,
             file: FileRef::Workspace { path },
         };

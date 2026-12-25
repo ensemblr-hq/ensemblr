@@ -13,20 +13,19 @@ use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
-use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::space;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    Anchor, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
     Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollStrategy, SharedString, Styled as _, Subscription, Task, UniformListScrollHandle, Window,
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
     v_flex,
@@ -770,33 +769,23 @@ impl CreateFrom {
         let avatar = project_avatar(&self.app.clone(), tinted, px(AVATAR), cx);
         let (picker, chosen) = (cx.entity().downgrade(), chosen);
         let held = self.creating.is_some();
-        Button::new("create-from-project")
-            .ghost()
-            .dense()
-            .disabled(held)
-            .tip(words::REPOSITORY_TIP)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(avatar)
-                    .child(div().font_weight(FontWeight::MEDIUM).child(name)),
-            )
-            .menu_caret(held)
-            .dropdown_menu(move |menu, window, cx| {
-                projects
-                    .iter()
-                    .fold(Menu::new(), |rows, (id, name)| {
-                        let (id, picker) = (*id, picker.clone());
-                        rows.row(Row::new(name.clone()).checked(id == chosen).on_click(
-                            move |_, _, cx| {
-                                let _gone =
-                                    picker.update(cx, |picker, cx| picker.choose_project(id, cx));
-                            },
-                        ))
-                    })
-                    .build(menu, window, cx)
-            })
-            .into_any_element()
+        pick_button(
+            Button::new("create-from-project")
+                .ghost()
+                .dense()
+                .font_weight(FontWeight::MEDIUM)
+                .tip(words::REPOSITORY_TIP)
+                .child(div().mr_1().child(avatar)),
+            name,
+            Anchor::TopLeft,
+            held,
+            projects,
+            move |_, (id, name), _| PickRow::plain(name.clone(), *id == chosen),
+            move |&(id, _), _, cx| {
+                let _gone = picker.update(cx, |picker, cx| picker.choose_project(id, cx));
+            },
+        )
+        .into_any_element()
     }
 
     /// Returns why the list is empty, and the way out, using the source

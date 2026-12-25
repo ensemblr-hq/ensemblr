@@ -6,6 +6,7 @@
 
 use ensemblr_client::{ChecksWant, DiscardScope, DocumentSelection, FileRef};
 use ensemblr_core::RepoPath;
+use ensemblr_core::WorktreeId;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
@@ -57,8 +58,8 @@ pub(crate) fn run(
         | ReviewCommand::DiscardFile
         | ReviewCommand::CopyPath
         | ReviewCommand::ToggleViewed => {
-            if let Some((path, source)) = current_file(review, cx) {
-                on_file_from(command, review, path, source, false, window, cx);
+            if let Some(target) = current_file(review, cx) {
+                on_file_from(command, review, target, false, window, cx);
             }
         }
         ReviewCommand::AddCommentToChat
@@ -97,15 +98,12 @@ fn navigate(
         ReviewCommand::NextFile | ReviewCommand::PreviousFile => {
             let forward = command == ReviewCommand::NextFile;
             if let Some(path) = adjacent_changed_file(review.read(cx), forward) {
-                on_file_from(
-                    ReviewCommand::OpenDiff,
-                    review,
+                let target = Target {
                     path,
-                    None,
-                    true,
-                    window,
-                    cx,
-                );
+                    source: None,
+                    worktree: review.read(cx).view().worktree,
+                };
+                on_file_from(ReviewCommand::OpenDiff, review, target, true, window, cx);
             }
         }
         ReviewCommand::ShowChecks => show(review, PanelTab::Checks, window, cx),
@@ -367,10 +365,20 @@ fn adjacent_changed_file(state: &ReviewState, forward: bool) -> Option<RepoPath>
     next.cloned()
 }
 
+/// A file a command acts on.
+struct Target {
+    /// Its path.
+    path: RepoPath,
+    /// The source of the diff it was named from; `None` for the panel's.
+    source: Option<DiffSource>,
+    /// The Child worktree it is in; `None` for the root.
+    worktree: Option<WorktreeId>,
+}
+
 /// The file the file commands act on: the document in front's, else the
 /// Changes row the keyboard is on. A file outside the worktree in front
 /// has none: the row behind it isn't what the user is looking at.
-fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Option<DiffSource>)> {
+fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<Target> {
     let state = review.read(cx);
     let shown = state.shown().workspace?;
     // A diff in front keeps its own source: the panel's may name another.
@@ -379,7 +387,11 @@ fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Opt
         .map(|doc| doc.read(cx))
         .filter(|doc| doc.workspace() == shown)
     {
-        Some(doc) => Some((doc.path()?.clone(), doc.diff_source())),
+        Some(doc) => Some(Target {
+            path: doc.path()?.clone(),
+            source: doc.diff_source(),
+            worktree: doc.worktree(),
+        }),
         // A cursor left from another source names a file this list lacks.
         None => state
             .view()
@@ -392,7 +404,11 @@ fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Opt
                     .as_ref()
                     .is_some_and(|list| list.files.iter().any(|file| &file.path == path))
             })
-            .map(|path| (path, None)),
+            .map(|path| Target {
+                path,
+                source: None,
+                worktree: state.view().worktree,
+            }),
     }
 }
 
@@ -404,18 +420,22 @@ pub(crate) fn on_file(
     window: &mut Window,
     cx: &mut App,
 ) {
-    on_file_from(command, review, path, None, false, window, cx);
+    let target = Target {
+        path,
+        source: None,
+        worktree: review.read(cx).view().worktree,
+    };
+    on_file_from(command, review, target, false, window, cx);
 }
 
-/// Runs `command` on `path` in `review`'s Workspace, using `window` for
+/// Runs `command` on `target` in `review`'s Workspace, using `window` for
 /// dialogs. A diff with its own `source` keeps it even if the panel shows
 /// a conflict in another source. Otherwise the panel's source and conflicts
 /// apply. When `focus_diff` is set, the opened diff takes the keyboard.
 fn on_file_from(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
-    path: RepoPath,
-    source: Option<DiffSource>,
+    target: Target,
     focus_diff: bool,
     window: &mut Window,
     cx: &mut App,
@@ -425,6 +445,23 @@ fn on_file_from(
     let Some(workspace) = state.shown().workspace else {
         return;
     };
+    let Target {
+        path,
+        source,
+        worktree,
+    } = target;
+    // A Child worktree's files are read-only (phase 21).
+    if worktree.is_some()
+        && matches!(
+            command,
+            ReviewCommand::AttachToChat
+                | ReviewCommand::AttachDiffToChat
+                | ReviewCommand::DiscardFile
+                | ReviewCommand::ToggleViewed
+        )
+    {
+        return;
+    }
     let front = source.is_some();
     let source = source.unwrap_or(state.view().source);
     let changed = state
@@ -439,16 +476,19 @@ fn on_file_from(
         .is_some_and(|list| list.viewed.contains(&path));
     match command {
         ReviewCommand::OpenDiff => {
-            let preview =
-                if !front && changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
-                    Preview::Conflict { workspace, path }
-                } else {
-                    Preview::Diff {
-                        workspace,
-                        source,
-                        path,
-                    }
-                };
+            // A conflict is read in the root only.
+            let conflicted = worktree.is_none()
+                && changed.is_some_and(|file| file.status == ChangeStatus::Conflicted);
+            let preview = if !front && conflicted {
+                Preview::Conflict { workspace, path }
+            } else {
+                Preview::Diff {
+                    workspace,
+                    source,
+                    worktree,
+                    path,
+                }
+            };
             review.update(cx, |review, cx| {
                 if focus_diff {
                     review.open_focused_diff(preview, cx);
@@ -461,6 +501,7 @@ fn on_file_from(
             review.open(
                 Preview::File {
                     workspace,
+                    worktree,
                     file: FileRef::Workspace { path },
                 },
                 cx,

@@ -57,6 +57,9 @@ review-surface-loading = 正在打开…
 # Nothing changed in it.
 review-surface-no-diff = 此文件没有变更。
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = 无法载入这张图片。
+
 # An empty file.
 review-surface-empty-file = 此文件为空。
 

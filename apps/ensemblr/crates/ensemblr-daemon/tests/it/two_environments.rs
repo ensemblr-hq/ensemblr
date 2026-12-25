@@ -155,6 +155,7 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     std::fs::write(worktree(&second).join("picture.png"), &picture).unwrap();
     let place = |file: &str| BlobPlace::WorkspaceFile {
         workspace: second.workspace,
+        worktree: None,
         file: FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse(file).unwrap(),
         },

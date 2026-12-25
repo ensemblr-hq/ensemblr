@@ -297,7 +297,10 @@ pub(crate) fn plan_card(
             .child(
                 TextView::new(&text)
                     .selectable(true)
-                    .on_link_click(crate::ui::chat::attachment::on_link(workspace))
+                    .on_link_click(crate::ui::chat::attachment::on_link(
+                        workspace,
+                        Some(timeline.read(cx).session()),
+                    ))
                     .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
                     .style(

@@ -396,10 +396,10 @@ impl IssuesView {
             .child(pickers::marked_picker(
                 "issues-account-filter",
                 &label,
-                tracker_mark(model.filter.account),
+                false,
                 choices,
                 |account| tracker_mark(*account),
-                Some(model.filter.account),
+                model.filter.account,
                 self.setter(AppState::set_issues_account),
             ))
     }
@@ -410,7 +410,7 @@ impl IssuesView {
             "linear-team-filter",
             model.team_label(),
             model.team_options(),
-            Some(model.filter.team.clone()),
+            model.filter.team.clone(),
             self.setter(AppState::set_issues_team),
         )
     }
@@ -429,7 +429,7 @@ impl IssuesView {
                 .into_iter()
                 .map(|scope| (scope, words::scope(scope).to_owned()))
                 .collect(),
-            Some(model.filter.scope),
+            model.filter.scope,
             self.setter(AppState::set_issues_scope),
         )
     }
@@ -440,7 +440,7 @@ impl IssuesView {
             "linear-state-filter",
             model.state_label().to_owned(),
             model.state_options(),
-            Some(model.state.clone()),
+            model.state.clone(),
             self.setter(AppState::set_issues_state),
         )
     }
@@ -454,7 +454,7 @@ impl IssuesView {
                 .into_iter()
                 .map(|filter| (filter, filter.label().to_owned()))
                 .collect(),
-            Some(model.assignee),
+            model.assignee,
             self.setter(AppState::set_issues_assignee),
         )
     }

@@ -57,6 +57,9 @@ review-surface-loading = Άνοιγμα…
 # Nothing changed in it.
 review-surface-no-diff = Δεν υπάρχουν αλλαγές σε αυτό το αρχείο.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = Δεν ήταν δυνατή η φόρτωση αυτής της εικόνας.
+
 # An empty file.
 review-surface-empty-file = Αυτό το αρχείο είναι κενό.
 

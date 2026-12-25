@@ -551,6 +551,7 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
     cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
     let open = |path: &str, cx: &mut VisualTestContext| {
         let preview = Preview::Diff {
+            worktree: None,
             workspace: workspace_id(1),
             source: ensemblr_core::review::DiffSource::AllChanges,
             path: ensemblr_core::RepoPath::parse(path).unwrap(),
@@ -606,6 +607,7 @@ fn the_panels_selected_file_follows_the_preview_tab_in_front(cx: &mut TestAppCon
     });
     cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
     let diff = |path: &str| Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse(path).unwrap(),
@@ -649,6 +651,7 @@ fn a_preview_tab_that_goes_drops_its_surface_and_document(cx: &mut TestAppContex
     });
     cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
     let preview = Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("src/a.rs").unwrap(),
@@ -1057,6 +1060,7 @@ fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut 
     });
     cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
     let preview = Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
@@ -1090,6 +1094,7 @@ fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
     });
     cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
     let preview = Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),

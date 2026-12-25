@@ -154,16 +154,15 @@ impl CreateFrom {
                         .into_iter()
                         .map(|(organization, label)| (Some(organization), label)),
                 )
-                .filter(|_| self.creating.is_none())
                 .collect();
         let picker = cx.entity().downgrade();
         let menu = pickers::marked_picker(
             "create-from-organization",
             &label,
-            mark_of(chosen.as_ref()),
+            self.creating.is_some(),
             choices,
             |organization| mark_of(organization.as_ref()),
-            Some(chosen),
+            chosen,
             move |choice, cx| {
                 let _gone = picker.update(cx, |picker, cx| {
                     picker.filter(IssueFilter::Organization(choice), cx);
@@ -195,7 +194,6 @@ impl CreateFrom {
         let mark = |project: &Option<IssueProject>| {
             mark_of(project.as_ref().map(|project| &project.organization))
         };
-        let shown = mark(&chosen);
         let all = (!projects.is_empty()).then(|| (None, words::ALL_PROJECTS.to_string()));
         let choices: Vec<Choice<Option<IssueProject>>> = all
             .into_iter()
@@ -204,16 +202,15 @@ impl CreateFrom {
                     .into_iter()
                     .map(|(project, label)| (Some(project), label)),
             )
-            .filter(|_| !held)
             .collect();
         let picker = cx.entity().downgrade();
         let menu = pickers::marked_picker(
             "create-from-project-filter",
             &label,
-            shown,
+            held,
             choices,
             mark,
-            Some(chosen),
+            chosen,
             move |choice, cx| {
                 let _gone = picker.update(cx, |picker, cx| {
                     picker.filter(IssueFilter::Project(choice), cx);
