@@ -22,7 +22,7 @@ fn workspace() -> PathBuf {
         .to_owned()
 }
 
-/// Checks this crate with the build variables `set` and every other one
+/// Checks `ensemblr-base` with the build variables `set` and every other one
 /// removed, and asserts that the compiler refuses it with [`REFUSAL`].
 #[expect(
     clippy::expect_used,
@@ -35,7 +35,7 @@ fn rejects(name: &str, set: &[(&str, &str)]) {
     ));
     let mut check = Command::new(env!("CARGO"));
     check
-        .args(["check", "--quiet", "-p", "ensemblr-core", "--lib"])
+        .args(["check", "--quiet", "-p", "ensemblr-base", "--lib"])
         .current_dir(workspace())
         .env("CARGO_TARGET_DIR", &target)
         .env_remove("ENSEMBLR_BUILD_CHANNEL")
