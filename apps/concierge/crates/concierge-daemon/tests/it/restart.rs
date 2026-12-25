@@ -7,7 +7,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use crate::support::{HANDSHAKE, Harness, PATIENCE, eventually, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, eventually, updates_until};
 use concierge_client::{Client, TaskStatus, Update};
 use concierge_core::ApprovalMode;
 use concierge_daemon::RESTART_EXIT_STATUS;
@@ -31,6 +31,25 @@ fn is_text(update: &Update) -> bool {
 /// A scenario whose turn works for two seconds, then ends.
 fn two_second_turn() -> String {
     format!("{HANDSHAKE}{STARTS_ANSWERING}sleep 2\n{COMPLETES}")
+}
+
+/// The start's probe of `claude` runs on a task of its own, which kept the
+/// history store open, and its lock held, past the shutdown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_that_never_answers_doesnt_keep_a_stopped_daemons_store() {
+    let mut harness = Harness::with(&Fake {
+        probe: true,
+        ..Fake::default()
+    });
+    harness.stop().await;
+    harness.hang_auth_checks();
+    let before = harness.auth_checks();
+    harness.restart();
+    eventually(|| harness.auth_checks() > before).await;
+
+    harness.stop().await;
+
+    harness.restart();
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -28,8 +28,9 @@ pub(super) fn watch_exit(
     cancelling: watch::Receiver<bool>,
     timeout: Option<Duration>,
 ) {
+    let tasks = shared.tasks.clone();
     let shared = Arc::downgrade(shared);
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         let leader = child.id();
         let ended = async {
             let (code, cancelled, timed_out) = run_out(child, cancelling, timeout, || {

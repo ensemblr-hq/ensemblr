@@ -9,6 +9,9 @@ use notify::RecursiveMode;
 
 use crate::git::read::{self, Ignores};
 
+/// An inotify watch added or removed leaves the others reporting.
+pub(super) const CHANGES_LOSE_EVENTS: bool = false;
+
 /// What to watch for a worktree: each directory in it that git doesn't
 /// ignore.
 pub(super) fn worktree(worktree: &Path) -> Vec<(PathBuf, RecursiveMode)> {

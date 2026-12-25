@@ -206,7 +206,7 @@ pub(crate) fn after_init(
     tries: u32,
 ) {
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let Ok(report) = pending.await else { return };
         // A Harness that lists nothing (Pi, the fake) keeps the
         // repository's list, or now says it has none.

@@ -222,7 +222,7 @@ fn setup_in(
 ) {
     let mark = cut_by.map(|session| crate::agent_mark::for_session(shared, session));
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         match crate::terminals::start_as(
             &shared,
             workspace,

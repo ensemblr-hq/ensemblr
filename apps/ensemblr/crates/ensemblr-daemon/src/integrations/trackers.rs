@@ -125,7 +125,7 @@ pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
         .any(|(project, _)| due(shared, &fetched, *project, now));
     if linear_stale || github_due {
         let shared = Arc::clone(shared);
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             refresh(&shared, false).await;
         });
     }
@@ -220,7 +220,7 @@ fn swap(
 /// Flushes the feed a frame from now.
 fn plan_flush(shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         tokio::time::sleep(FRAME).await;
         if shared.integrations.trackers.feed.flush() {
             plan_flush(&shared);

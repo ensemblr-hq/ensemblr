@@ -23,7 +23,8 @@ use ensemblr_socket::local::{DataLock, Listening, SocketLock};
 /// past this the daemon drops it.
 const CONNECTIONS_GRACE: Duration = Duration::from_secs(2);
 
-/// Time for cancelled or winding-down tasks to drop their references to the store.
+/// How long work that is winding down has to let go of the store before the
+/// tasks still holding it are dropped, and the least its close is given.
 const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
 
 /// How long a stopping daemon waits for what it started to stop: the
@@ -231,8 +232,9 @@ impl Daemon {
         }
         crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
+        let close_by = Instant::now() + close_grace;
         let closing = tokio::task::spawn_blocking(move || shared.close_owned());
-        match timeout(close_grace, closing).await {
+        match timeout_at(close_by, closing).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
             Err(_) => tracing::warn!(
@@ -241,7 +243,7 @@ impl Daemon {
             ),
         }
         let lost = self.flush_timeline(store_grace).await;
-        release_store(self.shared).await;
+        release_store(self.shared, close_by).await;
         lost
     }
 
@@ -288,21 +290,34 @@ fn open_and_confirm(
     Ok((shared, listener))
 }
 
-/// Waits for the store's other owners and closes it off the runtime, sharing
-/// one deadline between both steps. An outstanding owner keeps the locks.
-async fn release_store(shared: Arc<Shared>) {
-    let deadline = Instant::now() + STORE_RELEASE_GRACE;
+/// Closes the store of `shared` off the runtime, once it is the only owner.
+/// Another owner has [`STORE_RELEASE_GRACE`] to finish; the detached tasks
+/// are then dropped. The wait ends at `close_by` or after that grace,
+/// whichever is later, and an owner still there keeps the locks.
+///
+/// The close is waited for that long because only the disk holds it up: one
+/// left running would still hold the locks after the shutdown returned.
+async fn release_store(shared: Arc<Shared>, close_by: Instant) {
+    let owners_by = Instant::now() + STORE_RELEASE_GRACE;
+    let until = close_by.max(owners_by);
     let closed = tokio::task::spawn_blocking(move || {
-        while Arc::strong_count(&shared) > 1 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_owners(&shared, owners_by);
+        shared.tasks.end();
+        wait_for_owners(&shared, until);
         Arc::into_inner(shared).is_some_and(|shared| {
             drop(shared);
             true
         })
     });
-    if !matches!(timeout_at(deadline, closed).await, Ok(Ok(true))) {
+    if !matches!(timeout_at(until, closed).await, Ok(Ok(true))) {
         tracing::warn!("the store did not close within its shutdown grace");
+    }
+}
+
+/// Blocks the thread until `shared` has no other owner, or until `deadline`.
+fn wait_for_owners(shared: &Arc<Shared>, deadline: Instant) {
+    while Arc::strong_count(shared) > 1 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

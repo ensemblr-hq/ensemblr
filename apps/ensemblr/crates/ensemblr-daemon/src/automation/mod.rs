@@ -456,9 +456,14 @@ pub(crate) fn project_removed(
     {
         tracing::warn!(%project, path = %folder.display(), %error, "couldn't delete a removed Project's automation folder");
     }
-    if let (Some(clone), Ok(runtime)) = (clone, tokio::runtime::Handle::try_current()) {
+    if let Some(clone) = clone
+        && tokio::runtime::Handle::try_current().is_ok()
+    {
         let shared = Arc::clone(shared);
-        runtime.spawn(async move { checkout::prune(&shared.config, &clone).await });
+        shared
+            .tasks
+            .clone()
+            .spawn(async move { checkout::prune(&shared.config, &clone).await });
     }
 }
 

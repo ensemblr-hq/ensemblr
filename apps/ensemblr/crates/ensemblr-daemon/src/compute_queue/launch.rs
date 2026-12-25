@@ -239,7 +239,7 @@ fn launch_admitted(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness:
             };
             let cancelling = job.cancelling.subscribe();
             let shared = Arc::clone(shared);
-            tokio::spawn(async move {
+            shared.tasks.clone().spawn(async move {
                 if let Err(unstarted) = start_prepared(&shared, &spec, prepare, cancelling).await {
                     end_unstarted(&shared, spec.job, unstarted).await;
                 }

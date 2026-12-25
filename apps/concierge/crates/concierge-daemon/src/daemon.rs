@@ -32,6 +32,10 @@ use ensemblr_socket::local::{DataLock, Listening, SocketError, SocketLock};
 /// How long the store's thread gets to finish its last writes on shutdown.
 const STORE_GRACE: Duration = Duration::from_secs(10);
 
+/// How long the store's thread gets to close once the tasks still holding the
+/// store are dropped.
+const STORE_CLOSE_GRACE: Duration = Duration::from_secs(1);
+
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -266,7 +270,8 @@ impl Daemon {
     /// no new Run starts after them. The sync engine and the Ensemblr
     /// follower hold the registry, which has to be dropped before the
     /// store's thread can end. A browser sign-in still waiting is cancelled,
-    /// since it would outlive the daemon.
+    /// since it would outlive the daemon. A task that still holds the store
+    /// after [`STORE_GRACE`] is dropped (ADR 0273).
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
         self.registry.begin_stop();
@@ -295,14 +300,17 @@ impl Daemon {
         }
         self.registry.stop().await;
         self.registry.cancel_sign_in().await;
+        let tasks = self.registry.shared.tasks.clone();
         drop(self.registry);
         let store = self.store;
-        match timeout(
-            STORE_GRACE,
-            tokio::task::spawn_blocking(move || store.join()),
-        )
-        .await
-        {
+        let mut closing = tokio::task::spawn_blocking(move || store.join());
+        let mut closed = timeout(STORE_GRACE, &mut closing).await;
+        if closed.is_err() {
+            tracing::warn!("a task still holds the history store; dropping it");
+            tasks.end();
+            closed = timeout(STORE_CLOSE_GRACE, closing).await;
+        }
+        match closed {
             Ok(Ok(Ok(()))) => {}
             Ok(_) => tracing::error!("the history store's thread failed"),
             Err(_) => tracing::error!("the history store didn't finish in time"),
@@ -313,7 +321,7 @@ impl Daemon {
 
 /// Writes the Skills out in the background.
 fn write_out_skills(shared: Arc<Shared>) {
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         // Logged there; the first Task's launch tries again.
         let _ = crate::skills::write_out(&shared).await;
     });

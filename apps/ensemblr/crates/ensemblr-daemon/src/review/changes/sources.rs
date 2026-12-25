@@ -44,7 +44,7 @@ pub(super) fn files_now(
         DiffSource::Uncommitted => {
             let kept = lock(sources).uncommitted.remove(&workspace);
             let paths = batch
-                .filter(|batch| !batch.refs && !batch.rescan)
+                .filter(|batch| !batch.refs && !batch.index && !batch.rescan)
                 .map(|batch| &batch.paths);
             let stats = match (kept, paths) {
                 (Some(mut stats), Some(paths)) => {
