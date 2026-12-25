@@ -125,11 +125,9 @@ fn time(
             hour_label(schedule.hour),
             Anchor::TopLeft,
             !editable,
-            std::array::from_fn::<_, 24, _>(|hour| hour),
-            move |_, &hour, _| {
-                PickRow::plain(hour_label(hour as _), hour == schedule.hour as usize)
-            },
-            move |&hour, _, cx| write(&hours, schedule.at(hour as _, schedule.minute), cx),
+            (0..24).collect::<Vec<_>>(),
+            move |_, &hour, _| PickRow::plain(hour_label(hour), hour == schedule.hour),
+            move |&hour, _, cx| write(&hours, schedule.at(hour, schedule.minute), cx),
         ))
         .when(bare_digits, |row| row.child(div().child(":")))
         .child(pick_button(

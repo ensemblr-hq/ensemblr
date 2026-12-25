@@ -80,7 +80,8 @@ pub struct PickGroup {
 }
 
 /// `button` showing `shown`, its name cut past [`NAME_CAP`], that drops down
-/// one row for each of `values` from `anchor`.
+/// one row for each of `values` from `anchor`: the compact face, for a bar or
+/// a header.
 ///
 /// `blocked` holds it off; so does having no value. `describe` makes the row
 /// for a value and its place in `values` when the menu opens, and `choose`
@@ -97,7 +98,6 @@ pub fn pick_button<T: 'static>(
     choose: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let shown = shown.into();
-    let count = values.as_ref().len();
     let button = button.accessibility_label(shown.clone()).child(
         div()
             .flex_grow(1.)
@@ -106,6 +106,41 @@ pub fn pick_button<T: 'static>(
             .truncate()
             .child(shown),
     );
+    listed(button, anchor, blocked, values, describe, choose)
+}
+
+/// [`pick_button`] whose name takes whatever width the button has: for a
+/// form's row, or a button that sets its own limit.
+pub fn wide_pick_button<T: 'static>(
+    button: Button,
+    shown: impl Into<SharedString>,
+    anchor: Anchor,
+    blocked: bool,
+    values: impl AsRef<[T]> + 'static,
+    describe: impl Fn(usize, &T, &App) -> PickRow + 'static,
+    choose: impl Fn(&T, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    listed(
+        button.label(shown),
+        anchor,
+        blocked,
+        values,
+        describe,
+        choose,
+    )
+}
+
+/// The menu of [`pick_button`] and [`wide_pick_button`] on `button`, its face
+/// already set.
+fn listed<T: 'static>(
+    button: Button,
+    anchor: Anchor,
+    blocked: bool,
+    values: impl AsRef<[T]> + 'static,
+    describe: impl Fn(usize, &T, &App) -> PickRow + 'static,
+    choose: impl Fn(&T, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let count = values.as_ref().len();
     let values = Rc::new(values);
     let choose = Rc::new(choose);
     trigger(button, anchor, blocked, count, move |menu, window, cx| {

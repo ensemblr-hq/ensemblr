@@ -28,7 +28,7 @@ use super::{group, note};
 
 mod picker;
 mod segmented;
-pub use picker::{Pick, PickGroup, PickRow, grouped_picker, pick_button, picker};
+pub use picker::{Pick, PickGroup, PickRow, grouped_picker, pick_button, picker, wide_pick_button};
 pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 
 /// One choice: its name, the line under it, and whether it can be chosen.

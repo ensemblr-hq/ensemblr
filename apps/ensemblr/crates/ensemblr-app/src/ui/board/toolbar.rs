@@ -476,7 +476,7 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
             choices,
             move |index, team, _| PickRow {
                 separate: index == 1,
-                ..PickRow::plain(team_name(team), is_chosen(&filters, team))
+                ..PickRow::plain(team_name(team.as_ref()), is_chosen(&filters, team.as_ref()))
             },
             move |team, _, cx| {
                 let change = shown_filters.with_team(team.clone());
@@ -495,14 +495,13 @@ fn team_options(teams: &[Team]) -> Vec<Option<Team>> {
 }
 
 /// What the team facet calls `team`, `None` being every team.
-fn team_name(team: &Option<Team>) -> SharedString {
-    team.as_ref()
-        .map_or_else(|| ALL_TEAMS.into(), |team| team.label.clone().into())
+fn team_name(team: Option<&Team>) -> SharedString {
+    team.map_or_else(|| ALL_TEAMS.into(), |team| team.label.clone().into())
 }
 
 /// Whether `filters` show `team`, `None` being every team.
-fn is_chosen(filters: &Filters, team: &Option<Team>) -> bool {
-    filters.team.as_ref().map(|team| &team.id) == team.as_ref().map(|team| &team.id)
+fn is_chosen(filters: &Filters, team: Option<&Team>) -> bool {
+    filters.team.as_ref().map(|team| &team.id) == team.map(|team| &team.id)
 }
 
 /// The team facet's rows in the combined Filters menu.
@@ -513,7 +512,11 @@ fn team_rows(
     board: &gpui::WeakEntity<BoardView>,
 ) -> Menu {
     team_options(teams).into_iter().fold(rows, |rows, team| {
-        let (board, checked, name) = (board.clone(), is_chosen(filters, &team), team_name(&team));
+        let (board, checked, name) = (
+            board.clone(),
+            is_chosen(filters, team.as_ref()),
+            team_name(team.as_ref()),
+        );
         let change = filters.with_team(team);
         rows.row(Row::new(name).checked(checked).on_click(move |_, _, cx| {
             let change = change.clone();

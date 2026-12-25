@@ -34,7 +34,7 @@ use crate::state::automation::AutomationModel;
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
-use crate::ui::settings::choices::{Pick, PickRow, pick_button};
+use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 use crate::words::{msg, tr, tr_with};
 
@@ -176,7 +176,7 @@ impl AutomationView {
             .map_or(tr("automations-no-project"), |(_, name)| name.as_str())
             .to_owned();
         let model = self.model.clone();
-        pick_button(
+        wide_pick_button(
             Button::new("automation-project")
                 .dense()
                 .outline()
@@ -270,7 +270,7 @@ impl AutomationView {
     /// which of them it drops.
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
         let (offered, model) = (self.model.clone(), self.model.clone());
-        pick_button(
+        wide_pick_button(
             Button::new("automation-access").dense().outline(),
             labels::access_level(current),
             Anchor::TopLeft,
@@ -312,7 +312,7 @@ impl AutomationView {
             button
         };
         let model = self.model.clone();
-        pick_button(
+        wide_pick_button(
             button,
             names::approval_mode(current),
             Anchor::TopRight,

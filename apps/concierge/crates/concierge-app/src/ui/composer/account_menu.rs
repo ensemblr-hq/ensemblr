@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use crate::model::placement::{CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::settings::choices::{Pick, PickRow, pick_button};
+use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
 
 /// The icon for `choice`: a person for an Account, a screen for This
 /// Machine only.
@@ -56,7 +56,7 @@ pub(crate) fn account_picker(
     );
     let choices = accounts.choices();
     let state = state.clone();
-    Some(pick_button(
+    Some(wide_pick_button(
         Button::new("account")
             .dense()
             .ghost()

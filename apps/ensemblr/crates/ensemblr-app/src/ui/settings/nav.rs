@@ -161,7 +161,7 @@ fn project_picker(
         .w_full()
         .dense()
         .h(px(PICKER_HEIGHT))
-        .children(avatar.map(|avatar| div().mr_1().child(avatar)));
+        .children(avatar);
     let marks = app.clone();
     let button = pick_button(
         button,

@@ -442,7 +442,7 @@ impl Render for Led {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let lead = Lead {
             width: 16.,
-            draw: std::rc::Rc::new(|_, _| {
+            draw: Rc::new(|_, _| {
                 div()
                     .debug_selector(|| "lead".to_owned())
                     .size(px(16.))
