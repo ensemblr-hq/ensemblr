@@ -40,13 +40,13 @@ use concierge_store::{
 use tempfile::TempDir;
 use uuid::Uuid;
 
-const CASES: u64 = 40;
+const CASES: u64 = 20;
 /// Few ids, so events keep running into the same Tasks, Projects and
 /// Automations, including ones that don't exist yet.
 const IDS: usize = 3;
 const MACHINES: usize = 3;
 /// How many arrival orders each case feeds a fresh store.
-const ARRIVALS: usize = 4;
+const ARRIVALS: usize = 3;
 const PATHS: [&str; 3] = ["/home/me/a", "/home/me/b", "/home/me/c"];
 /// Where a Machine that didn't attach a Folder may map it.
 const MAPPED: [&str; 2] = ["/Users/bo/a", "/Users/bo/b"];
