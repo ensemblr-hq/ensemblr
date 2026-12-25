@@ -525,9 +525,6 @@ pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failu
     succeeded(ran, GhCommand::ApiUser).map(drop)
 }
 
-#[cfg(test)]
-mod tests;
-
 /// Reads gh's default repository at `root`, including the host it reports,
 /// giving up after [`READ_PATIENCE`].
 /// Returns the CLI failure or an unreadable repository answer.
@@ -539,7 +536,7 @@ pub(crate) async fn repository_at(
     struct Identity {
         url: String,
     }
-    let args = ["repo", "view", "--json", "nameWithOwner,url"];
+    let args = ["repo", "view", "--json", "url"];
     let ran = started(
         config,
         gh_ran_within(config, Some(root), args, READ_PATIENCE).await,
@@ -571,3 +568,6 @@ pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
     let login = String::from_utf8(bytes).ok()?.trim().to_owned();
     (!login.is_empty()).then_some(login)
 }
+
+#[cfg(test)]
+mod tests;

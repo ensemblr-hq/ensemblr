@@ -583,9 +583,6 @@ fn is_variable_name(text: &str) -> bool {
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-#[cfg(test)]
-mod tests;
-
 /// Reads the current username on `host`; failure and empty replies confer no ownership.
 pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
     api(config, host, "GET", "user", &[], None)
@@ -600,3 +597,6 @@ pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
         })
         .filter(|login| !login.is_empty())
 }
+
+#[cfg(test)]
+mod tests;
