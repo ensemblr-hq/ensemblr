@@ -170,15 +170,20 @@ pub async fn serve<P: ServerWire, D: Requests>(
     )));
     let mut dispatch = make(outbox);
     let mut jobs = JoinSet::new();
-    let incoming = read_loop(r, &mut dispatch, &mut jobs);
+    let incoming = read_loop(id, r, &mut dispatch, &mut jobs);
     let (ended, writer_ended) = tokio::select! {
         biased;
         _ = stopping.changed() => (End::Stopping, false),
         finished = &mut writer.0 => {
-            if let Err(error) = finished { tracing::warn!(%error, "connection writer failed"); }
+            if let Err(error) = finished {
+                tracing::warn!(connection = %id, %error, "connection writer failed");
+            }
             (End::WriterGone, true)
         },
-        () = queue.overflow.notified() => (End::WriterGone, false),
+        () = queue.overflow.notified() => {
+            tracing::warn!(connection = %id, "a client fell too far behind; closing its connection");
+            (End::WriterGone, false)
+        },
         () = incoming => (End::PeerGone, false),
     };
     let mut writer_live = ended != End::WriterGone;
@@ -198,7 +203,9 @@ pub async fn serve<P: ServerWire, D: Requests>(
             drain = &mut finish => drain,
             finished = &mut writer.0 => {
                 writer_live = false;
-                if let Err(error) = finished { tracing::warn!(%error, "connection writer failed during cleanup"); }
+                if let Err(error) = finished {
+                    tracing::warn!(connection = %id, %error, "connection writer failed during cleanup");
+                }
                 finish.await
             }
         }
@@ -210,8 +217,10 @@ pub async fn serve<P: ServerWire, D: Requests>(
         let _ = tokio::time::timeout(DRAIN, &mut writer.0).await;
     }
 }
-/// Reads `r` without cancelling partial frames while `dispatch` starts work in `jobs`.
+/// Reads `r` without cancelling partial frames while `dispatch` starts work in `jobs`,
+/// naming the connection `id` in what it logs.
 async fn read_loop<D: Requests>(
+    id: ConnectionId,
     mut r: impl AsyncRead + Unpin,
     dispatch: &mut D,
     jobs: &mut JoinSet<()>,
@@ -223,7 +232,7 @@ async fn read_loop<D: Requests>(
             tokio::select! {
                 frame = &mut read, if jobs.len() < MAX_IN_FLIGHT => break frame,
                 Some(result) = jobs.join_next(), if !jobs.is_empty() => {
-                    if let Err(error) = result { tracing::warn!(%error, "a request failed"); }
+                    if let Err(error) = result { tracing::warn!(connection = %id, %error, "a request failed"); }
                 }
             }
         };
@@ -235,7 +244,7 @@ async fn read_loop<D: Requests>(
             }
             Ok(None) => return,
             Err(error) => {
-                tracing::debug!(%error, "unreadable client frame");
+                tracing::debug!(connection = %id, %error, "unreadable client frame");
                 return;
             }
         }
@@ -262,7 +271,7 @@ async fn write_loop<P: ServerWire>(
         };
         body.clear();
         if let Err(error) = serde_json::to_writer(&mut body, &frame) {
-            tracing::warn!(%error, "couldn't encode outgoing frame");
+            tracing::warn!(connection = %outbox.connection(), %error, "couldn't encode outgoing frame");
             return;
         }
         let update = matches!(P::kind(&frame), Kind::Update(_) | Kind::Progress);
@@ -289,12 +298,12 @@ async fn write_loop<P: ServerWire>(
                     Kind::Progress => continue,
                 };
                 if let Err(error) = frame::write_message(&mut w, &fallback).await {
-                    tracing::debug!(%error, "couldn't write a frame failure; closing connection");
+                    tracing::debug!(connection = %outbox.connection(), %error, "couldn't write a frame failure; closing connection");
                     return;
                 }
             }
             Err(error) => {
-                tracing::debug!(%error, "client writer failed");
+                tracing::debug!(connection = %outbox.connection(), %error, "client writer failed");
                 return;
             }
         }
