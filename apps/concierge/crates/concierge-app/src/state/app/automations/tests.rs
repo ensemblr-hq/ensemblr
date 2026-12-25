@@ -378,3 +378,17 @@ fn switching_from_the_sidebar_shows_a_refusal_in_the_notice(cx: &mut TestAppCont
 }
 
 mod held_back;
+
+#[gpui::test]
+fn synced_automation_changes_refresh_the_open_runs(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    open(&app, cx);
+    app.update(cx, |app, _| {
+        app.loading_runs = Some(Task::ready(()));
+        app.runs_stale = false;
+    });
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::AutomationsChanged), cx);
+    });
+    app.read_with(cx, |app, _| assert!(app.runs_stale));
+}
