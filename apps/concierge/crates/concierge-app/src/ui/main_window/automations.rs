@@ -34,7 +34,6 @@ use crate::model::grants::HELD_BACK;
 use crate::model::placement::MovedKind;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
-use crate::state::automation::AutomationModel;
 use crate::ui::access::held_back as held_back_note;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 use crate::ui::placement::open_move;
@@ -94,9 +93,9 @@ impl MainWindow {
         let model = self
             .automation
             .as_ref()
-            .map(|(_, view)| view.read(cx).model());
-        let can_save = model.is_some_and(|model| model.read(cx).can_save(cx));
-        let held_back = model.is_some_and(|model| model.read(cx).held_back(cx));
+            .map(|(_, view)| view.read(cx).model().read(cx));
+        let can_save = model.is_some_and(|model| model.can_save(cx));
+        let held_back = model.is_some_and(|model| model.held_back(cx));
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
@@ -125,10 +124,8 @@ impl MainWindow {
                         .text_color(cx.theme().danger)
                         .label(tr("main-window-automation-discard"))
                         .disabled(saving)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.app.update(cx, AppState::discard_edits) {
-                                window.remove_window();
-                            }
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::discard_edits);
                         })),
                 )
                 .child(
@@ -138,25 +135,12 @@ impl MainWindow {
                         .label(tr("main-window-automation-save"))
                         .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
-                        .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::save_edits);
+                        })),
                 )
                 .into_any_element(),
         )
-    }
-
-    /// Saves the editor's edits, then opens what the user asked for, or
-    /// closes the window. A save that doesn't go through leaves them in the
-    /// editor, which says why.
-    fn save_before_leaving(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(model) = self
-            .automation
-            .as_ref()
-            .map(|(_, view)| view.read(cx).model().clone())
-        else {
-            return;
-        };
-        self.app.update(cx, AppState::save_before_switch);
-        model.update(cx, AutomationModel::save);
     }
 
     /// Shows the box to rename `automation` in place of its row, with its

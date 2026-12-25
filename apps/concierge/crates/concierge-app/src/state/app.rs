@@ -12,6 +12,7 @@ mod grants;
 mod harness;
 mod hotkey;
 mod layout;
+mod leaving;
 
 use self::layout::SidebarFold;
 use ensemblr_lang::Msg;
@@ -25,6 +26,7 @@ mod skills;
 mod supervise;
 
 pub(crate) use automations::{ListChanged, RunsChanged};
+pub(crate) use leaving::{CloseMain, Draft};
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -47,7 +49,7 @@ use crate::model::harness::NewTaskHarness;
 use crate::model::placement::Accounts;
 use crate::model::projects::ProjectList;
 use crate::model::projects::screen::ProjectTab;
-use crate::model::selection::{Selection, SettingsSection, Switch};
+use crate::model::selection::{Selection, SettingsSection};
 use crate::model::service::ServiceStart;
 use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey, Tray, can_return};
@@ -206,17 +208,7 @@ pub(crate) struct AppState {
     /// daemon.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pictures_override: Option<Arc<dyn ensemblr_ui::markdown::Resolver>>,
-    /// The open Automation's editor holds edits that aren't saved.
-    unsaved_edits: bool,
-    /// What the user asked to open while `unsaved_edits` held, until they say
-    /// whether to save the edits or throw them away.
-    pending_switch: Option<Switch>,
-    /// The user chose to save the edits: `pending_switch` waits for the
-    /// editor to say they are saved, or that the save was refused.
-    saving_to_switch: bool,
-    /// The edits the user saved before closing the Main window are saved:
-    /// the window closes the next time it hears from the app.
-    closing_main_window: bool,
+    leaving: leaving::Leaving,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
     /// A Task is being created.
@@ -328,10 +320,7 @@ impl AppState {
             shown_connected: false,
             #[cfg(any(test, feature = "ui-snapshots"))]
             pictures_override: None,
-            unsaved_edits: false,
-            pending_switch: None,
-            saving_to_switch: false,
-            closing_main_window: false,
+            leaving: leaving::Leaving::default(),
             error: None,
             creating: false,
             creating_detached: false,

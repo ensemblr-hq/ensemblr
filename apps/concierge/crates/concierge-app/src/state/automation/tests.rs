@@ -342,7 +342,7 @@ fn the_app_asks_before_opening_something_else_over_unsaved_edits(cx: &mut TestAp
     // Saved edits are nothing to lose: the question goes away.
     editor.update(cx, |editor, cx| {
         editor.baseline = editor.draft.clone();
-        editor.sync_unsaved(cx);
+        editor.report_draft(cx);
     });
     app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
 }
@@ -596,10 +596,8 @@ fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut Te
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        app.save_edits(cx);
     });
-
-    editor.update(cx, AutomationModel::save);
     wait_until(cx, |cx| {
         editor.read_with(cx, |editor, _| editor.id().is_some())
     });
@@ -632,10 +630,8 @@ fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestA
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        app.save_edits(cx);
     });
-
-    editor.update(cx, AutomationModel::save);
     wait_until(cx, |cx| {
         editor.read_with(cx, |editor, _| editor.error().is_some())
     });
@@ -721,11 +717,9 @@ fn a_save_that_cant_go_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppCont
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        // It has no prompt, so Save refuses it before asking the daemon.
+        app.save_edits(cx);
     });
-
-    // It has no prompt, so Save refuses it before asking the daemon.
-    editor.update(cx, AutomationModel::save);
 
     app.read_with(cx, |app, _| {
         assert!(!app.is_asking_to_discard());
