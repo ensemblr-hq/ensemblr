@@ -28,7 +28,7 @@
 //!   itself on every frame of the slide.
 //! - [`Size`] is its width, 440, 560 or 720, never wider than the window
 //!   allows.
-//! - Its body keeps [`RING_ROOM`] above its first control and below its
+//! - Its body keeps a ring's room above its first control and below its
 //!   last, inside the part gpui-component clips, so a focused field's ring
 //!   shows whole.
 
@@ -118,7 +118,7 @@ const SIDE: f32 = 24.;
 /// px and the 1 px border. gpui-component clips a dialog's body at its
 /// edges, so the body keeps this much above its first control and below
 /// its last.
-pub const RING_ROOM: f32 = 4.;
+const RING_ROOM: f32 = 4.;
 
 /// The debug selectors of the ring room above a dialog's body and below
 /// it, where the body's clip begins and ends.

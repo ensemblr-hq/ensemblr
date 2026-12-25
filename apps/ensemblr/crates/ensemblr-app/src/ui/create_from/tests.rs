@@ -4,7 +4,7 @@
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_ui::dialog::{self, RING_ROOM};
+use ensemblr_ui::dialog;
 use ensemblr_ui::result_list::LIST_INSET;
 use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 
@@ -90,18 +90,15 @@ fn press(dialog: &Entity<CreateFrom>, key: RowKey, new_branch: bool, cx: &mut Vi
 }
 
 #[gpui::test]
-fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) {
+fn the_search_field_sits_on_the_dialogs_inset(cx: &mut TestAppContext) {
     for (wide, high) in WINDOWS {
         let (window, _) = issues_open(cx, wide, high);
         let field = bounds(window, SEARCH);
-        let ring = field.dilate(px(RING_ROOM));
         let surface = bounds(window, "dialog-0");
-        assert!(ring.top() > surface.top(), "at {wide}x{high}");
-        assert!(ring.left() > surface.left() && ring.right() < surface.right());
-        assert_eq!(
-            field.top() - surface.top(),
-            px(1. + ensemblr_ui::space::DIALOG)
-        );
+        let inset = px(1. + ensemblr_ui::space::DIALOG);
+        assert_eq!(field.top() - surface.top(), inset, "at {wide}x{high}");
+        assert_eq!(field.left() - surface.left(), inset, "at {wide}x{high}");
+        assert_eq!(surface.right() - field.right(), inset, "at {wide}x{high}");
     }
 }
 
