@@ -105,9 +105,12 @@ pub(crate) struct Taker {
 }
 
 /// Returns the Backlog from `shared`'s cached issues and repository claims.
+///
+/// A removed Project keeps its cached GitHub rows, so only those of Projects
+/// still in the records are read.
 pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let scopes = projects(shared);
-    let (rows, sources, dismissed) = shared
+    let (rows, mut sources, dismissed) = shared
         .state
         .store()
         .read(|connection| {
@@ -121,9 +124,14 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
             tracing::warn!(%error, "couldn't read the Backlog's cache");
             Default::default()
         });
+    let known: HashSet<ProjectId> = scopes.iter().map(|taker| taker.project).collect();
+    sources.retain(|project, _| known.contains(project));
     let started = started(shared);
     let mut issues = HashMap::new();
-    let github = rows.into_iter().map(github_issue);
+    let github = rows
+        .into_iter()
+        .filter(|row| known.contains(&row.project))
+        .map(github_issue);
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
         .filter_map(|mut issue| {

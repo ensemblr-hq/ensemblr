@@ -27,7 +27,8 @@ struct OldCopy {
 }
 
 /// Takes the events and rows in and makes the Workspace live. Idempotent: a
-/// second `Commit` answers the summary again.
+/// second `Commit` answers the summary again. Commits the arrival `mv` in
+/// `shared`, refreshes the Backlog and returns the Workspace's summary.
 ///
 /// # Errors
 ///
@@ -71,6 +72,7 @@ pub(crate) async fn commit(
         clear_old_copy(shared, workspace, &old).await;
     }
     workspaces::arrived(shared, workspace).await;
+    crate::integrations::trackers::changed(shared);
     remove_staging(shared, mv).await;
     summary(shared, workspace)
 }

@@ -796,7 +796,8 @@ fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Fail
 }
 
 /// Removes `project` from `shared` and forgets its archived Workspaces and
-/// their cached pictures. Project files stay on disk.
+/// their cached pictures, then refreshes the Backlog. Project files stay on
+/// disk.
 ///
 /// The checks run twice. The first refuses a removal that is already known to
 /// fail, before anything is cancelled: only a refusal there guarantees that no
@@ -862,6 +863,7 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
     shared.live.hub.remove_project(project);
     crate::automation::project_removed(shared, project, clone);
     crate::setup::projects_changed(shared);
+    crate::integrations::trackers::changed(shared);
     Ok(Response::Done)
 }
 

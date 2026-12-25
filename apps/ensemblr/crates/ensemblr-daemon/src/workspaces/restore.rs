@@ -22,7 +22,12 @@ use crate::store::{self, ArchiveRow, StoreError};
 use crate::workspaces;
 
 /// `RestoreWorkspace`: an archived Workspace, or a live one whose worktree
-/// went missing, which comes back from its branch.
+/// went missing, which comes back from its branch. Brings `workspace` back in
+/// `shared`, refreshes the Backlog and answers with it and any notices.
+///
+/// # Errors
+///
+/// Fails when the Workspace is unknown, busy or can't be put back.
 pub(crate) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -73,6 +78,7 @@ pub(crate) async fn restore(
         shared.live.worktree_changed(workspace, Some(&git));
     }
     setup::start(shared, workspace);
+    crate::integrations::trackers::changed(shared);
     workspaces::answer(shared, workspace, notices)
 }
 

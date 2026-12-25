@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsFailure, SourceFreshness, SourceProblem, TrackerSource, TrackersEvent,
+    IntegrationsFailure, SourceFreshness, SourceProblem, TrackerSource, TrackersEvent, TrackersFeed,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::ProjectId;
@@ -397,6 +397,70 @@ async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_
             IntegrationsFailure::NoLinkedIssue
         )))
     ));
+    drop(client);
+    daemon.shutdown().await;
+}
+
+/// Returns the keys `feed` next says joined the Backlog.
+async fn joined(feed: &mut TrackersFeed) -> Vec<TrackerKey> {
+    loop {
+        match timeout(PATIENCE, feed.next()).await.unwrap().unwrap() {
+            TrackersEvent::Changed { upserts, .. } if !upserts.is_empty() => return keys(&upserts),
+            _ => {}
+        }
+    }
+}
+
+/// Returns the keys `feed` next says left the Backlog.
+async fn left(feed: &mut TrackersFeed) -> Vec<TrackerKey> {
+    loop {
+        match timeout(PATIENCE, feed.next()).await.unwrap().unwrap() {
+            TrackersEvent::Changed { removed, .. } if !removed.is_empty() => return removed,
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_backlog_follows_an_archive_a_restore_and_a_removed_project() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    issues(
+        &fixture,
+        "octocat/demo",
+        &[(1, "Fix the parser"), (2, "Second")],
+    );
+    fixture.issue(1, "Fix the parser");
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    client.refresh_trackers(true).await.unwrap();
+    let workspace = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 1,
+            },
+        ))
+        .await
+        .unwrap()
+        .summary
+        .id;
+    let mut feed = client.subscribe_trackers().await.unwrap();
+    assert_eq!(keys(feed.issues()), [github("octocat/demo", 2)]);
+
+    client.archive_workspace(workspace).await.unwrap();
+    assert_eq!(joined(&mut feed).await, [github("octocat/demo", 1)]);
+
+    client.restore_workspace(workspace).await.unwrap();
+    assert_eq!(left(&mut feed).await, [github("octocat/demo", 1)]);
+
+    client.archive_workspace(workspace).await.unwrap();
+    assert_eq!(joined(&mut feed).await, [github("octocat/demo", 1)]);
+
+    client.remove_project(project).await.unwrap();
+    assert_eq!(left(&mut feed).await.len(), 2);
+    drop(feed);
     drop(client);
     daemon.shutdown().await;
 }
