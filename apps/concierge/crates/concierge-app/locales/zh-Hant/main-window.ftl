@@ -229,6 +229,7 @@ main-window-automation-keep-editing = 繼續編輯
 main-window-automation-discard = 捨棄
 # A button in that question; keep it short.
 main-window-automation-save = 儲存
+main-window-skill-discard-question = 要儲存此技能的變更嗎？
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = 尚無自動化
 # The sidebar section's heading over the Automations.

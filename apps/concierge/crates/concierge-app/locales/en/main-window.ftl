@@ -244,6 +244,8 @@ main-window-automation-keep-editing = Keep editing
 main-window-automation-discard = Discard
 # A button in that question; keep it short.
 main-window-automation-save = Save
+# The question when the user leaves a Skill's editor in Settings with unsaved edits.
+main-window-skill-discard-question = Save the changes to this Skill?
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = No Automations yet
 # The sidebar section's heading over the Automations.

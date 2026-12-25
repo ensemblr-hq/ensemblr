@@ -251,6 +251,7 @@ main-window-automation-keep-editing = Continua a modificare
 main-window-automation-discard = Scarta
 # A button in that question; keep it short.
 main-window-automation-save = Salva
+main-window-skill-discard-question = Salvare le modifiche alla competenza?
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = Nessuna automazione
 # The sidebar section's heading over the Automations.

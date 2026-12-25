@@ -44,6 +44,9 @@ use ensemblr_lang::Msg;
 /// editor's unsaved edits.
 const DISCARD_QUESTION: Msg = msg("main-window-automation-discard-question");
 
+/// The same question over the Skill in Settings' editor.
+const SKILL_QUESTION: Msg = msg("main-window-skill-discard-question");
+
 /// An Automation row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
 pub(super) struct DraggedAutomation {
@@ -82,20 +85,28 @@ struct AutomationTarget {
 
 impl MainWindow {
     /// The question that stands in the way of opening something else while
-    /// the editor holds unsaved edits: save them first, throw them away, or
-    /// stay.
+    /// an editor holds unsaved edits: save them first, throw them away, or
+    /// stay. Only Settings' Skills section and the Automation editor hold a
+    /// draft, and nothing holds a Skill's Save back.
     pub(super) fn discard_prompt(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let app = self.app.read(cx);
         if !app.is_asking_to_discard() {
             return None;
         }
         let saving = app.is_saving_to_switch();
-        let model = self
-            .automation
-            .as_ref()
-            .map(|(_, view)| view.read(cx).model().read(cx));
-        let can_save = model.is_some_and(|model| model.can_save(cx));
-        let held_back = model.is_some_and(|model| model.held_back(cx));
+        let (question, can_save, held_back) = if app.settings_open() {
+            (SKILL_QUESTION, true, false)
+        } else {
+            let model = self
+                .automation
+                .as_ref()
+                .map(|(_, view)| view.read(cx).model().read(cx));
+            (
+                DISCARD_QUESTION,
+                model.is_some_and(|model| model.can_save(cx)),
+                model.is_some_and(|model| model.held_back(cx)),
+            )
+        };
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
@@ -106,7 +117,7 @@ impl MainWindow {
                         .min_w_0()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(DISCARD_QUESTION),
+                        .child(question),
                 )
                 .child(
                     Button::new("keep-editing")

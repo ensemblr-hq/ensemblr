@@ -246,6 +246,7 @@ main-window-automation-keep-editing = Συνέχεια επεξεργασίας
 main-window-automation-discard = Απόρριψη
 # A button in that question; keep it short.
 main-window-automation-save = Αποθήκευση
+main-window-skill-discard-question = Να αποθηκευτούν οι αλλαγές σε αυτήν τη δεξιότητα;
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = Κανένας αυτοματισμός ακόμα
 # The sidebar section's heading over the Automations.
