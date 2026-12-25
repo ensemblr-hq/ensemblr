@@ -28,7 +28,9 @@ pub(super) struct Plan {
     pub(super) token: DiscardToken,
 }
 
-/// What discarding `scope` would do now, from the Uncommitted source.
+/// What discarding `scope` would do now, from the Uncommitted source. A
+/// rename whose new path git doesn't track cleans that path and restores
+/// the old one.
 pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan> {
     let stats = Stats::uncommitted(git)?;
     let wanted = |file: &RepoPath| match scope {
@@ -52,12 +54,13 @@ pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan
         }
         let hash = file.new.map(|hash| hash.to_string()).unwrap_or_default();
         let _ = writeln!(fingerprint, "{}\0{hash}", file.path);
-        if file.status == ChangeStatus::Untracked {
+        let untracked = stats.untracked(&file.path);
+        plan.tracked_files += u32::from(!untracked || from.is_some());
+        plan.tracked.extend(from);
+        if untracked {
             plan.untracked.push(file.path);
         } else {
-            plan.tracked_files += 1;
             plan.tracked.push(file.path);
-            plan.tracked.extend(from);
         }
     }
     plan.token = DiscardToken(blob_hash(fingerprint.as_bytes())?.to_string());

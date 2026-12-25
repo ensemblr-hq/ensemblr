@@ -451,7 +451,8 @@ impl Worker {
             inner.closed.acquire().await.ok()
         };
         let workspace = self.workspace;
-        match spawn_blocking(move || Stats::compute(&git)).await {
+        let before = self.stats.take();
+        match spawn_blocking(move || Stats::compute(&git, before)).await {
             Ok(Ok(stats)) => {
                 self.publish(&stats);
                 self.stats = watched.then_some(stats);

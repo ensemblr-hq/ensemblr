@@ -475,6 +475,43 @@ async fn discard_all_keeps_a_staged_change_its_preview_never_showed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn discarding_an_uncommitted_move_brings_the_old_path_back() {
+    let world = world().await;
+    let tree = &world.worktree;
+    fs::rename(tree.join("README.md"), tree.join("moved.md")).unwrap();
+
+    let preview = world
+        .client
+        .preview_discard(
+            world.workspace,
+            DiscardScope::Files {
+                paths: vec![path("moved.md")],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((preview.tracked, preview.untracked), (1, 1));
+    world
+        .client
+        .discard(
+            world.workspace,
+            DiscardScope::Files {
+                paths: vec![path("moved.md")],
+            },
+            preview.token,
+        )
+        .await
+        .unwrap();
+
+    assert!(!tree.join("moved.md").exists());
+    assert_eq!(
+        fs::read_to_string(tree.join("README.md")).unwrap(),
+        "demo\n"
+    );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
     let world = world().await;
     let tree = &world.worktree;
