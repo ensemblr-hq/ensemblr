@@ -142,12 +142,12 @@ mod tests {
     use tokio::time::timeout;
 
     use super::{PendingRestart, Restart};
+    use crate::PATIENCE;
     use ensemblr_update::daemon::Updates;
 
     const POLL: Duration = Duration::from_millis(10);
     /// Long enough for several polls, short enough to keep the tests quick.
     const WAIT: Duration = Duration::from_millis(250);
-    const PATIENCE: Duration = Duration::from_secs(5);
 
     fn restart() -> Restart {
         Restart::polling_every(POLL)

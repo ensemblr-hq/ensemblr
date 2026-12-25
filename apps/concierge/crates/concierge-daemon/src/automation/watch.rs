@@ -578,7 +578,7 @@ mod tests {
     /// Waits until no Folder is being set up.
     async fn settle(watching: &mut Watching, outcomes: &mut mpsc::UnboundedReceiver<Setup>) {
         while !watching.settling().is_empty() {
-            let setup = tokio::time::timeout(Duration::from_secs(10), outcomes.recv())
+            let setup = tokio::time::timeout(crate::PATIENCE, outcomes.recv())
                 .await
                 .unwrap()
                 .unwrap();
@@ -712,7 +712,8 @@ mod tests {
         )
     }
 
-    /// Whether the watcher reports a change under `under` within seconds.
+    /// Whether the watcher reports a change under `under` before [`crate::PATIENCE`]
+    /// ends.
     async fn hears(changes: &mut mpsc::UnboundedReceiver<Change>, under: &Path) -> bool {
         let looking = async {
             while let Some(change) = changes.recv().await {
@@ -723,7 +724,7 @@ mod tests {
             }
             false
         };
-        tokio::time::timeout(Duration::from_secs(10), looking)
+        tokio::time::timeout(crate::PATIENCE, looking)
             .await
             .unwrap_or(false)
     }
