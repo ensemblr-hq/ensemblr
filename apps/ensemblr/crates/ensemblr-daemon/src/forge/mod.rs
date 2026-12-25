@@ -141,7 +141,8 @@ pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> 
 
 /// `project`'s forge, from the `origin` of the checkout at `root`.
 fn resolve_at(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
-    let url = crate::projects::origin_url_of(root)?;
+    let repo = crate::git::read::open(root).ok()?;
+    let url = crate::git::read::remote_url(&repo, layers::DEFAULT_REMOTE)?;
     classify_url(shared, &url, setting_of(shared, project))
 }
 

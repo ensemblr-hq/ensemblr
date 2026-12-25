@@ -73,11 +73,7 @@ pub(crate) fn carried(
         return proven();
     }
     let address = |name| {
-        let remote = repo.find_remote(name).ok()?;
-        let url = remote
-            .url(gix::remote::Direction::Fetch)?
-            .to_bstring()
-            .to_string();
+        let url = read::remote_url(&repo, name)?;
         ensemblr_core::project_key::authority_and_path(&url)
     };
     let (own, parent) = address(remote).zip(address("upstream"))?;

@@ -292,9 +292,7 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
 /// has none or the checkout isn't readable.
 fn remote_url(root: &std::path::Path, remote: &str) -> Option<String> {
     let repo = crate::git::read::open(root).ok()?;
-    let found = repo.find_remote(remote).ok()?;
-    let url = found.url(gix::remote::Direction::Fetch)?;
-    Some(url.to_bstring().to_string())
+    crate::git::read::remote_url(&repo, remote)
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,
