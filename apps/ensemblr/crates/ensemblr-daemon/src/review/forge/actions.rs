@@ -112,8 +112,11 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result
     let repository = match action {
         PromptAction::CreatePr { .. }
         | PromptAction::UpdatePr { .. }
-        | PromptAction::FixErrors { .. } => Some(prompt_repository(shared, facts).await
-            .ok_or(Failure::Review(ReviewFailure::NotGithub))?),
+        | PromptAction::FixErrors { .. } => Some(
+            prompt_repository(shared, facts)
+                .await
+                .ok_or(Failure::Review(ReviewFailure::NotGithub))?,
+        ),
         _ => None,
     };
     let pr = linked(shared, facts)
