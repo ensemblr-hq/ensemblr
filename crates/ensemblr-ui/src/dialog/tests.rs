@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render,
@@ -8,7 +9,8 @@ use gpui::{
 };
 use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_component::menu::DropdownMenu as _;
 use tokio::sync::oneshot;
 
 use super::{Dialog, Size, clamped, dismiss, open as show, working};
@@ -19,6 +21,8 @@ type Answer = Result<bool, SharedString>;
 struct Probe {
     name: &'static str,
     field: Entity<InputState>,
+    multiline: Entity<TextareaState>,
+    radio: crate::settings_parts::choices::RadioFocus,
     button: bool,
     ready: bool,
     variant: ButtonVariant,
@@ -39,11 +43,54 @@ struct Probe {
 }
 
 impl Render for Probe {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    /// Draws the field and the Rebase control with this test context.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let name = self.name;
+        let choose = cx.weak_entity();
+        let menu = choose.clone();
         div()
             .debug_selector(move || name.to_owned())
-            .child(Input::new(&self.field))
+            .when(name != "multiline", |body| {
+                body.child(Input::new(&self.field))
+            })
+            .when(name == "multiline", |body| {
+                body.child(Textarea::new(&self.multiline))
+            })
+            .when(name == "radio", |body| {
+                body.child(crate::settings_parts::choices::radios(
+                    crate::settings_parts::choices::Radios {
+                        id: "radio",
+                        focus: &self.radio,
+                        chosen: Some(0),
+                        locked: false,
+                    },
+                    vec![crate::settings_parts::choices::Choice {
+                        label: "Choice".into(),
+                        detail: "".into(),
+                        enabled: true,
+                    }],
+                    move |_, _, cx| {
+                        let _gone = choose.update(cx, |probe, _| probe.choices += 1);
+                    },
+                    window,
+                    cx,
+                ))
+            })
+            .when(name == "menu", |body| {
+                body.child(
+                    gpui_component::button::Button::new("menu")
+                        .track_focus(self.radio.handle())
+                        .label("Menu")
+                        .dropdown_menu(move |popup, window, cx| {
+                            let menu = menu.clone();
+                            crate::menu::Menu::new()
+                                .row(crate::menu::Row::new("Choose").on_click(move |_, _, cx| {
+                                    let _gone = menu.update(cx, |probe, _| probe.choices += 1);
+                                }))
+                                .build(popup, window, cx)
+                        }),
+                )
+            })
             .child(
                 gpui_component::button::Button::new("child")
                     .track_focus(&self.child)
@@ -55,7 +102,7 @@ impl Render for Probe {
 
 impl Dialog for Probe {
     fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
-        Some(self.name.into())
+        (self.name != "search").then(|| self.name.into())
     }
 
     fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
@@ -87,7 +134,13 @@ impl Dialog for Probe {
     }
 
     fn first(&self, cx: &gpui::App) -> Option<FocusHandle> {
-        self.field_first.then(|| self.field.focus_handle(cx))
+        self.field_first.then(|| {
+            if self.name == "multiline" {
+                self.multiline.focus_handle(cx)
+            } else {
+                self.field.focus_handle(cx)
+            }
+        })
     }
 
     fn dismissed(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -101,6 +154,7 @@ struct Behind {
 }
 
 impl Render for Behind {
+    /// Draws the outside focus target with the supplied render context.
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         div().size_full().track_focus(&self.handle)
     }
@@ -155,10 +209,13 @@ fn unopened(
 ) -> Entity<Probe> {
     window.update(|window, cx| {
         let field = cx.new(|cx| InputState::new(window, cx));
+        let multiline = cx.new(|cx| TextareaState::new(window, cx));
         cx.new(|cx| {
             let mut probe = Probe {
                 name,
                 field,
+                multiline,
+                radio: crate::settings_parts::choices::RadioFocus::new(cx),
                 button: true,
                 ready: true,
                 variant: ButtonVariant::Primary,
@@ -178,10 +235,12 @@ fn unopened(
     })
 }
 
+/// Returns whether `selector` is drawn in `window`.
 fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
     window.debug_bounds(selector).is_some()
 }
 
+/// Clicks `selector` in `window` and draws its deferred changes.
 fn click(window: &mut VisualTestContext, selector: &'static str) {
     let at = window
         .debug_bounds(selector)
@@ -203,15 +262,18 @@ fn enter(window: &mut VisualTestContext) {
     settle(window);
 }
 
+/// Sends `keys` into `window` and draws its deferred changes.
 fn keys(window: &mut VisualTestContext, keys: &str) {
     window.simulate_keystrokes(keys);
     settle(window);
 }
 
+/// Returns whether `window` still has a dialog.
 fn open(window: &mut VisualTestContext) -> bool {
     window.update(gpui_component::WindowExt::has_active_dialog)
 }
 
+/// Returns how many submissions `probe` received in `window`.
 fn presses(window: &mut VisualTestContext, probe: &Entity<Probe>) -> usize {
     probe.read_with(window, |probe, _| probe.presses)
 }
@@ -223,6 +285,7 @@ fn hold(window: &mut VisualTestContext, probe: &Entity<Probe>) -> oneshot::Sende
     sender
 }
 
+/// Answers `sender` with `answer` and draws the result in `window`.
 fn answer(window: &mut VisualTestContext, sender: oneshot::Sender<Answer>, answer: Answer) {
     sender.send(answer).expect("the dialog waits");
     settle(window);
@@ -471,4 +534,88 @@ fn a_guarded_sheet_keeps_pending_work_when_the_backdrop_is_pressed(cx: &mut Test
         guarded.read_with(window, |probe, _| probe.dismissals.borrow().len()),
         1
     );
+}
+
+#[gpui::test]
+fn a_titled_buttonless_view_and_external_focus_have_no_default(cx: &mut TestAppContext) {
+    let (behind, window) = window(cx);
+    let view = probe(window, "view", |probe| {
+        probe.button = false;
+        probe.field_first = false;
+    });
+    enter(window);
+    assert_eq!(presses(window, &view), 0);
+    assert!(open(window));
+    let outside = behind.read_with(window, |behind, _| behind.handle.clone());
+    window.update(|window, cx| outside.focus(window, cx));
+    enter(window);
+    assert_eq!(presses(window, &view), 0);
+    window.update(dismiss);
+    settle(window);
+    let search = probe(window, "search", |probe| probe.button = false);
+    enter(window);
+    assert_eq!(presses(window, &search), 1);
+}
+
+#[gpui::test]
+fn multiline_editing_and_radio_choice_never_submit(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let multiline = probe(window, "multiline", |_| {});
+    enter(window);
+    assert_eq!(presses(window, &multiline), 0);
+    assert_eq!(
+        multiline.read_with(window, |probe, cx| probe.multiline.read(cx).value()),
+        "\n"
+    );
+    keys(window, "escape");
+    let radio = probe(window, "radio", |_| {});
+    let focus = radio.read_with(window, |probe, _| probe.radio.handle().clone());
+    window.update(|window, cx| focus.focus(window, cx));
+    enter(window);
+    assert_eq!(radio.read_with(window, |probe, _| probe.choices), 1);
+    assert_eq!(presses(window, &radio), 0);
+}
+
+#[gpui::test]
+fn a_menu_owns_enter_before_the_dialog(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let menu = probe(window, "menu", |_| {});
+    let focus = menu.read_with(window, |probe, _| probe.radio.handle().clone());
+    window.update(|window, cx| focus.focus(window, cx));
+    enter(window);
+    keys(window, "down");
+    enter(window);
+    assert_eq!(menu.read_with(window, |probe, _| probe.choices), 1);
+    assert_eq!(presses(window, &menu), 0);
+}
+
+#[gpui::test]
+fn held_enter_cannot_submit_a_dialog_opened_by_the_fresh_press(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let next = unopened(window, "next", |_| {});
+    let shown = next.clone();
+    let first = probe(window, "opener", |probe| probe.opens = Some(shown));
+    keys(window, "enter");
+    window.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").expect("Enter"),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    settle(window);
+    assert_eq!(presses(window, &first), 1);
+    assert_eq!(presses(window, &next), 0);
+}
+
+#[gpui::test]
+fn a_covered_footer_cannot_submit_its_neighbour(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let lower = probe(window, "lower", |_| {});
+    window.update(|window, cx| window.focus_prev(cx));
+    settle(window);
+    let footer = window.update(|window, cx| window.focused(cx).expect("footer focus"));
+    let upper = probe(window, "upper", |_| {});
+    window.update(|window, cx| footer.focus(window, cx));
+    enter(window);
+    assert_eq!(presses(window, &upper), 0);
+    assert_eq!(presses(window, &lower), 0);
 }

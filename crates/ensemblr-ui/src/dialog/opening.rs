@@ -298,6 +298,7 @@ impl<V: Dialog> Opening<V> {
     ) -> gpui_component::dialog::Dialog {
         let wide = width(size, window);
         let body = self.body().child(self.view.clone());
+        let (confirmed, canceled) = (Rc::clone(self), Rc::clone(self));
         let dialog = dialog
             .overlay_closable(self.overlay_closable)
             .width(wide)
@@ -307,12 +308,15 @@ impl<V: Dialog> Opening<V> {
             .bg(surface(cx))
             .border_color(edge(cx))
             .close_button(false)
-            .on_ok(|_, _, cx| {
-                cx.propagate();
+            .on_ok(move |_, window, cx| {
+                if is_top(&confirmed.life, window) {
+                    cx.propagate();
+                }
                 false
             })
-            .on_cancel(|_, window, cx| {
-                dismiss(window, cx);
+            .on_cancel(move |_, window, cx| {
+                let canceled = Rc::clone(&canceled);
+                window.defer(cx, move |window, cx| canceled.leave(window, cx));
                 false
             });
         if parts.search {
@@ -342,6 +346,7 @@ impl<V: Dialog> Opening<V> {
         cx: &mut App,
     ) -> AlertDialog {
         let wide = width(size, window);
+        let (confirmed, canceled) = (Rc::clone(self), Rc::clone(self));
         let alert = alert
             .width(wide)
             .mt(self.life.spot.top(wide, window) - Spot::default_top(window))
@@ -350,12 +355,15 @@ impl<V: Dialog> Opening<V> {
             .bg(surface(cx))
             .border_color(edge(cx))
             .close_button(false)
-            .on_ok(|_, _, cx| {
-                cx.propagate();
+            .on_ok(move |_, window, cx| {
+                if is_top(&confirmed.life, window) {
+                    cx.propagate();
+                }
                 false
             })
-            .on_cancel(|_, window, cx| {
-                dismiss(window, cx);
+            .on_cancel(move |_, window, cx| {
+                let canceled = Rc::clone(&canceled);
+                window.defer(cx, move |window, cx| canceled.leave(window, cx));
                 false
             })
             .title(parts.title.clone())
@@ -378,10 +386,10 @@ impl<V: Dialog> Opening<V> {
             .key_context("DialogBody")
             .track_focus(&self.shell)
             .capture_key_down(move |event, window, cx| {
-                if event.keystroke.key != "enter" || !is_top(&input.life, window) {
+                if event.keystroke.key != "enter" {
                     return;
                 }
-                if event.is_held {
+                if event.is_held || !is_top(&input.life, window) {
                     cx.stop_propagation();
                 } else if window.has_focused_input(cx)
                     && let Some(focus) = window.focused(cx)
@@ -445,12 +453,13 @@ impl<V: Dialog> Opening<V> {
     }
 
     /// The title, with the × beside it when the dialog has no button.
-    fn title(&self, cx: &mut App) -> AnyElement {
+    fn title(self: &Rc<Self>, cx: &mut App) -> AnyElement {
         let title = self.view.update(cx, |view, cx| view.title(cx));
         let title = title.unwrap_or_default();
         if self.has_button {
             return title.into_any_element();
         }
+        let closed = Rc::clone(self);
         h_flex()
             .w_full()
             .items_center()
@@ -464,7 +473,10 @@ impl<V: Dialog> Opening<V> {
                         .dense()
                         .icon(IconName::Close)
                         .tip(CLOSE)
-                        .on_click(|_, window, cx| dismiss(window, cx)),
+                        .on_click(move |_, window, cx| {
+                            let closed = Rc::clone(&closed);
+                            window.defer(cx, move |window, cx| closed.leave(window, cx));
+                        }),
                 ),
             )
             .into_any_element()
@@ -487,7 +499,8 @@ impl<V: Dialog> Opening<V> {
     /// the regular size; a form's are dense.
     ///
     /// The second click of a double click on the button is not a second answer.
-    fn footer(&self, cx: &mut App) -> AnyElement {
+    fn footer(self: &Rc<Self>, cx: &mut App) -> AnyElement {
+        let (canceled, submitted, captured) = (Rc::clone(self), Rc::clone(self), Rc::clone(self));
         let question = self.question;
         let (label, ready, variant) = self.view.update(cx, |view, cx| {
             (view.button(cx), view.ready(cx), view.variant(cx))
@@ -497,7 +510,10 @@ impl<V: Dialog> Opening<V> {
             .track_focus(&self.cancel)
             .label(if working { CLOSE.get() } else { CANCEL.get() })
             .when(!question, |button| button.outline().dense())
-            .on_click(|_, window, cx| dismiss(window, cx));
+            .on_click(move |_, window, cx| {
+                let canceled = Rc::clone(&canceled);
+                window.defer(cx, move |window, cx| canceled.leave(window, cx));
+            });
         let ok = Button::new("dialog-ok")
             .track_focus(&self.ok)
             .label(label.unwrap_or_default())
@@ -510,9 +526,10 @@ impl<V: Dialog> Opening<V> {
                     button.with_variant(variant).disabled(!ready)
                 }
             })
-            .on_click(|event, window, cx| {
+            .on_click(move |event, window, cx| {
                 if event.click_count() <= 1 {
-                    submit(window, cx);
+                    let submitted = Rc::clone(&submitted);
+                    window.defer(cx, move |window, cx| submitted.press(window, cx));
                 }
             });
         let buttons = DialogFooter::new()
@@ -530,8 +547,10 @@ impl<V: Dialog> Opening<V> {
             )
             .child(self.life.spot.footer_mark());
         v_flex()
-            .capture_key_down(|event, _, cx| {
-                if event.is_held && event.keystroke.key == "enter" {
+            .capture_key_down(move |event, window, cx| {
+                if event.keystroke.key == "enter"
+                    && (event.is_held || !is_top(&captured.life, window))
+                {
                     cx.stop_propagation();
                 }
             })
@@ -578,6 +597,7 @@ impl<V: Dialog> Stacked for Opening<V> {
         .detach();
     }
 
+    /// Leaves this opening in `window` using `cx` only while it is topmost.
     fn leave(self: Rc<Self>, window: &mut Window, cx: &mut App) {
         let state = self.life.state.get();
         if !is_top(&self.life, window) || !matches!(state, State::Idle | State::Working) {
@@ -590,6 +610,8 @@ impl<V: Dialog> Stacked for Opening<V> {
         drain(window, cx);
     }
 
+    /// Focuses this opening's initial control in `window` using `cx`,
+    /// waiting when another opening covers it.
     fn focus_first(&self, window: &mut Window, cx: &mut App) {
         let covered = !is_top(&self.life, window);
         self.life.unfocused.set(covered);
@@ -602,10 +624,8 @@ impl<V: Dialog> Stacked for Opening<V> {
             .read(cx)
             .first(cx)
             .or_else(|| guarded.then(|| self.cancel.clone()))
-            .or_else(|| Some(self.shell.clone()));
-        if let Some(first) = first {
-            first.focus(window, cx);
-        }
+            .unwrap_or_else(|| self.shell.clone());
+        first.focus(window, cx);
     }
 }
 

@@ -106,6 +106,8 @@ Both apps open and close dialogs only through `ensemblr_ui::dialog` (ADR
   click; a radio chooses on key-down. Cancel leaves, and a focused submit
   button can activate any ready variant on release. Held presses are consumed
   over both body and footer, including when a fresh press opened another dialog.
+  Covered openings consume Enter, and native/footer callbacks defer against
+  their own opening identity rather than looking up whichever dialog is newest.
 
 ## Rounded corners
 
