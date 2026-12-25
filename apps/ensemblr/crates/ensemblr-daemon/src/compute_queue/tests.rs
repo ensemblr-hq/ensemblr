@@ -137,6 +137,15 @@ fn state(shared: &Shared, job: JobId) -> JobState {
         .state
 }
 
+/// How `job` ends, within [`PATIENCE`].
+async fn ended(shared: &Shared, job: JobId) -> JobState {
+    timeout(PATIENCE, wait(shared, job))
+        .await
+        .unwrap()
+        .unwrap()
+        .state
+}
+
 #[tokio::test]
 async fn the_queues_debug_form_omits_environment_values() {
     let top = tempfile::tempdir().unwrap();
@@ -716,11 +725,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
         let prior = enqueue_run(shared, &line);
         pump(shared);
         assert_eq!(
-            timeout(PATIENCE, wait(shared, prior))
-                .await
-                .unwrap()
-                .unwrap()
-                .state,
+            ended(shared, prior).await,
             JobState::Exited { code: Some(0) }
         );
         let run = report(shared, prior).unwrap();
@@ -730,11 +735,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     let failed = enqueue_run(shared, command);
     pump(shared);
     assert_eq!(
-        timeout(PATIENCE, wait(shared, failed))
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
+        ended(shared, failed).await,
         JobState::Exited { code: Some(1) }
     );
     assert_eq!(detail(shared, failed).await.unwrap().history.runs, 2);
@@ -742,11 +743,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
         let prior = enqueue_run(shared, command);
         pump(shared);
         assert_eq!(
-            timeout(PATIENCE, wait(shared, prior))
-                .await
-                .unwrap()
-                .unwrap()
-                .state,
+            ended(shared, prior).await,
             JobState::Exited { code: Some(1) }
         );
     }
@@ -764,11 +761,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     );
     pump(shared);
     assert_eq!(
-        timeout(PATIENCE, wait(shared, next))
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
+        ended(shared, next).await,
         JobState::Exited { code: Some(1) }
     );
     shared.close();
@@ -919,14 +912,7 @@ async fn job_detail_records_running_cancellations_and_ignores_queued_cancellatio
     assert!(matches!(state(shared, running), JobState::Running { .. }));
     tokio::time::sleep(Duration::from_millis(50)).await;
     cancel(shared, running).unwrap();
-    assert_eq!(
-        timeout(PATIENCE, wait(shared, running))
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        JobState::Cancelled
-    );
+    assert_eq!(ended(shared, running).await, JobState::Cancelled);
 
     assert_eq!(
         detail(shared, queued).await.unwrap().history,
