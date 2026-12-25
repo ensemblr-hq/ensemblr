@@ -57,9 +57,6 @@ pub(crate) fn discard_title(name: &str) -> String {
 /// The confirm before a discard: what happens to the work.
 pub(crate) const DISCARD_BODY: Msg = msg("child-worktrees-discard-body");
 
-/// The confirm's cancel button.
-pub(crate) const CANCEL: Msg = msg("child-worktrees-cancel");
-
 /// "3 ahead · 1 behind": nothing while neither count is known, a side at
 /// zero left out, and "Level with the root" when both are zero.
 pub(crate) fn drift(ahead: Option<u32>, behind: Option<u32>) -> Option<String> {

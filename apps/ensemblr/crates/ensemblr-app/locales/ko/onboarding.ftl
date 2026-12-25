@@ -103,12 +103,6 @@ onboarding-title-forge = Git 호스팅 연결
 
 onboarding-line-forge = Ensemblr는 git과 함께 GitHub에는 gh, GitLab에는 glab을 사용해 저장소를 복제하고 워크스페이스에서 풀 리퀘스트나 병합 요청을 열어요. 설치하고 로그인한 호스팅이 하나만 있으면 돼요.
 
-
-
-
-
-
-
 # Why Continue is off on the forge step.
 onboarding-blocked-forge = 먼저 git을 설치한 다음 gh 또는 glab을 설치하고 로그인하세요.
 

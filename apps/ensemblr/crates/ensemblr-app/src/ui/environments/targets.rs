@@ -16,10 +16,12 @@ pub(crate) type OnPick = Rc<dyn Fn(EnvironmentId, &mut App)>;
 /// `route`'s targets as radios, the selected one checked: one Tab stop on
 /// `focus`, arrows move, Space or Enter pick. `prefix` keeps the list's id
 /// apart from another list's.
+/// `locked` turns the choice off.
 pub(crate) fn list(
     prefix: &'static str,
     route: &Route,
     focus: &RadioFocus,
+    locked: bool,
     on_pick: &OnPick,
     window: &Window,
     cx: &App,
@@ -43,7 +45,7 @@ pub(crate) fn list(
             chosen: route
                 .selected
                 .and_then(|selected| ids.iter().position(|id| *id == selected)),
-            locked: route.busy,
+            locked,
         },
         rows,
         move |index, _, cx| {
@@ -63,10 +65,6 @@ pub(crate) struct Route {
     pub(crate) from: Choice,
     pub(crate) targets: Vec<Choice>,
     pub(crate) selected: Option<EnvironmentId>,
-    /// Whether a copy is running.
-    pub(crate) busy: bool,
-    /// What went wrong with the last copy.
-    pub(crate) error: Option<String>,
 }
 
 impl Route {
@@ -78,8 +76,6 @@ impl Route {
             from,
             targets,
             selected,
-            busy: false,
-            error: None,
         }
     }
 }

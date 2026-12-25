@@ -3,16 +3,15 @@
 //! before it runs. Deleting the picked Tasks asks the same way, Task by
 //! Task (ADR 0101).
 
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use concierge_client::StorageItem;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::scroll::ScrollableElement as _;
@@ -46,24 +45,52 @@ pub(crate) fn confirm_trash(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
     let batch = Batch::of(&question.items.iter().collect::<Vec<_>>());
-    let question = Rc::new(question);
-    dialog::open_alert(Size::Medium, window, cx, move |alert, _, cx| {
-        let paths = batch.paths.clone();
-        let model = model.clone();
-        alert
-            .confirm()
-            .title(question.title.clone())
-            .description(body(&question, &batch, home.as_deref(), cx))
-            .ok_text(msg("settings-storage-confirm-trash"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                let paths = paths.clone();
-                model.update(cx, |model, cx| model.trash(paths, cx));
-                true
-            })
+    let view = cx.new(|_| TrashDialog {
+        question,
+        batch,
+        home: std::env::var_os("HOME").map(PathBuf::from),
+        model,
     });
+    dialog::open(Size::Medium, &view, window, cx);
+}
+
+/// The question before items move to the trash.
+struct TrashDialog {
+    question: TrashQuestion,
+    batch: Batch,
+    home: Option<PathBuf>,
+    model: Entity<StorageModel>,
+}
+
+impl Render for TrashDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        body(&self.question, &self.batch, self.home.as_deref(), cx)
+    }
+}
+
+impl Dialog for TrashDialog {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.question.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(msg("settings-storage-confirm-trash").into())
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Danger
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let paths = self.batch.paths.clone();
+        self.model.update(cx, |model, cx| model.trash(paths, cx));
+        Task::ready(Ok(true))
+    }
 }
 
 /// The detail, the paths with their sizes, and the total.
@@ -114,6 +141,8 @@ fn body(
     });
     v_flex()
         .gap_3()
+        .text_body()
+        .text_color(theme.muted_foreground)
         .children(question.detail.clone())
         .child(listing(
             "trash-paths",
@@ -133,21 +162,52 @@ pub(crate) fn confirm_delete_tasks(
     cx: &mut App,
 ) {
     let (title, description) = bulk.question();
-    let bulk = Rc::new(bulk);
-    dialog::open_alert(Size::Medium, window, cx, move |alert, _, cx| {
-        let (chosen, model) = (Rc::clone(&bulk), model.clone());
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(tasks_body(description.clone(), &bulk, cx))
-            .ok_text(msg("settings-storage-confirm-delete"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                let chosen = BulkDeletion::clone(&chosen);
-                model.update(cx, |model, cx| model.delete_tasks(chosen, cx));
-                true
-            })
+    let view = cx.new(|_| DeleteTasksDialog {
+        title: title.into(),
+        description,
+        bulk,
+        model,
     });
+    dialog::open(Size::Medium, &view, window, cx);
+}
+
+/// The question before the picked Tasks are deleted.
+struct DeleteTasksDialog {
+    title: SharedString,
+    description: String,
+    bulk: BulkDeletion,
+    model: Entity<StorageModel>,
+}
+
+impl Render for DeleteTasksDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        tasks_body(self.description.clone(), &self.bulk, cx)
+    }
+}
+
+impl Dialog for DeleteTasksDialog {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(msg("settings-storage-confirm-delete").into())
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Danger
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let bulk = self.bulk.clone();
+        self.model
+            .update(cx, |model, cx| model.delete_tasks(bulk, cx));
+        Task::ready(Ok(true))
+    }
 }
 
 /// What deleting the Tasks does, each Task with what goes with it, and
@@ -189,6 +249,8 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
     });
     v_flex()
         .gap_3()
+        .text_body()
+        .text_color(theme.muted_foreground)
         .child(description)
         .child(listing("delete-tasks", rows, cx))
         .child(total(&bulk.summary(), cx))

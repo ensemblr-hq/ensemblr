@@ -336,9 +336,7 @@ fn creating_from_another_machines_issue_goes_to_its_daemon_with_its_own_account(
             })
             .expect("Acme's first issue is listed")
     }));
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| dialog.act(&key, false, window, cx));
-    });
+    super::press(&dialog, key, false, window);
     wait_until(cx, |_| !fake.requests("create_workspace").is_empty());
     let asked = fake.requests("create_workspace");
     let text = asked[0].to_string();

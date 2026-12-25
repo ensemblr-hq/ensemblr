@@ -57,8 +57,6 @@ sidebar-delete-title = 要刪除 { $name } 嗎？
 sidebar-delete-body = 封存的工作成果、工作樹及工作區建立的分支都將永久刪除。
 # Its button.
 sidebar-delete = 刪除
-# Cancel, in every dialog.
-sidebar-cancel = 取消
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code

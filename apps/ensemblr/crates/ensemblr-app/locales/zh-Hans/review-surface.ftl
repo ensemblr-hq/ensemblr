@@ -102,7 +102,6 @@ review-surface-on-forge = 在 { $forge ->
    *[other] 代码托管平台
 } 上打开
 
-
 # The row menu's copy items.
 review-surface-copy-line = 复制此行
 
@@ -114,9 +113,6 @@ review-surface-comment-here = 评论此行
 
 # Its one action.
 review-surface-ask-agent = 请智能体解决
-
-# A dialog that couldn't load: closes it.
-review-surface-close = 关闭
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 重试

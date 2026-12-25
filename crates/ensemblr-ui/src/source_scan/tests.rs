@@ -120,6 +120,8 @@ fn every_shared_or_ensemblr_button_is_in_sentence_case() {
 fn a_dialog_opened_past_the_shell_is_found() {
     let source = "fn ask(window: &mut Window) {\n    window.open_dialog(cx, |d, _, _| d)\n}\n";
     assert_eq!(foreign_dialogs("d.rs", source), ["d.rs:2: .open_dialog("]);
+    let source = "fn done(window: &mut Window) {\n    window.close_dialog(cx);\n}\n";
+    assert_eq!(foreign_dialogs("d.rs", source), ["d.rs:2: .close_dialog("]);
 }
 
 /// The public side's dialogs; Concierge's run the same scan in its
@@ -131,8 +133,8 @@ fn every_shared_or_ensemblr_dialog_opens_through_the_shell() {
     found.extend(foreign_dialogs_under(&root.join("apps/ensemblr/crates")).unwrap());
     assert!(
         found.is_empty(),
-        "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the \
-             width, inset, surface and the close × by the dialog's kind:\n{}",
+        "open and close dialogs through ensemblr_ui::dialog (open, confirm, submit, \
+             dismiss), which knows which dialog is on top:\n{}",
         found.join("\n")
     );
 }

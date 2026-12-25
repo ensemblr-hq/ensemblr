@@ -337,9 +337,6 @@ pub(crate) fn ago(now: u64, at: u64) -> String {
 /// The folder picker's button, for the root.
 pub(crate) const ROOT_PICK: Msg = msg("settings-rows-root-pick");
 
-/// A dialog's way out.
-pub(crate) const CANCEL: Msg = msg("settings-rows-cancel");
-
 /// The root confirmation's button.
 pub(crate) const ROOT_USE: Msg = msg("settings-rows-root-use");
 

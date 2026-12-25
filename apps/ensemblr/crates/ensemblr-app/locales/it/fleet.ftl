@@ -129,9 +129,6 @@ fleet-remove-failed = Impossibile rimuovere la macchina dalla flotta. Riprova.
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = Impossibile salvare. Riprova.
 
-# Cancel button of the Remove dialog.
-fleet-cancel = Annulla
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = Rimuovi dalla flotta
 

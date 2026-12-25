@@ -152,9 +152,6 @@ pub(crate) fn delete_locked(locked: usize) -> String {
 /// The delete dialog's red button.
 pub(crate) const DELETE: Msg = msg("create_from-delete");
 
-/// The delete dialog's button when nothing can be done yet.
-pub(crate) const CLOSE: Msg = msg("create_from-close");
-
 #[cfg(test)]
 mod tests {
     use super::*;

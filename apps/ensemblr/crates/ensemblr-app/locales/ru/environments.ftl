@@ -36,8 +36,6 @@ environments-none-added = Других компьютеров пока нет. �
 environments-remove-body = Ensemblr перестанет подключаться к нему. На самом компьютере ничего не изменится: его рабочие пространства и сессии останутся на месте, а добавить его можно снова.
 # Its button.
 environments-remove-ok = Удалить
-# The Cancel button.
-environments-cancel = Отмена
 # How an Environment stands, as the chip says.
 environments-state-ready = Подключено
 # Connecting.

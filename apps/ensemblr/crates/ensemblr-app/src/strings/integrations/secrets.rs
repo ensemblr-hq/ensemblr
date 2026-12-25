@@ -133,7 +133,6 @@ pub(crate) const CLIENT_SECRET: Msg = msg("integrations-secrets-client-secret");
 pub(crate) const LABEL_PLACEHOLDER: Msg = msg("integrations-secrets-label-placeholder");
 pub(crate) const CLIENT_ID_PLACEHOLDER: Msg = msg("integrations-secrets-client-id-placeholder");
 pub(crate) const ADD: Msg = msg("integrations-secrets-add");
-pub(crate) const CANCEL: Msg = msg("integrations-secrets-cancel");
 pub(crate) const REPO_LINK: Msg = msg("integrations-secrets-repo-link");
 pub(crate) const REPO_LINK_LINE: Msg = msg("integrations-secrets-repo-link-line");
 pub(crate) const SECRET_ROWS: Msg = msg("integrations-secrets-secret-rows");

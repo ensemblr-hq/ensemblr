@@ -231,9 +231,6 @@ settings-rows-no-projects = 尚無專案
 # The folder picker's button, for the root.
 settings-rows-root-pick = 設為根資料夾
 
-# A dialog's way out.
-settings-rows-cancel = 取消
-
 # The root confirmation's button.
 settings-rows-root-use = 使用此根資料夾
 

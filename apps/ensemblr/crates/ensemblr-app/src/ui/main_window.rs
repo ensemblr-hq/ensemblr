@@ -398,7 +398,7 @@ impl MainWindow {
             self.focus.focus(window, cx);
             cx.notify();
         } else if window.has_active_dialog(cx) {
-            window.close_dialog(cx);
+            ensemblr_ui::dialog::dismiss(window, cx);
         } else if self.app.read(cx).view() == View::History {
             self.history.update(cx, HistoryView::clear_selection);
         }

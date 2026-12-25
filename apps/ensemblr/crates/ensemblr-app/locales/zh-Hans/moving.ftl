@@ -16,8 +16,6 @@ moving-checking = 正在检查 { $machine } 和本机，确定可以移动的内
 moving-check-failed = 无法检查此工作区。
 # What stays behind.
 moving-stays = 终端、正在运行的进程和 Git 忽略的文件将留在本机。
-# The Cancel button.
-moving-cancel = 取消
 # The confirm button.
 moving-confirm = 移动到 { $machine }
 # The confirm button before a target is checked.

@@ -100,8 +100,6 @@ create_from-delete-locked = { $locked ->
     }
 # The delete dialog's red button.
 create_from-delete = リポジトリを削除
-# The delete dialog's button when nothing can be done yet.
-create_from-close = 閉じる
 
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = このプロジェクトには GitHub または GitLab のリモートがないため、ここにはプルリクエストもマージリクエストもありません。

@@ -96,8 +96,6 @@ create_from-delete-blocked = 먼저 워크스페이스 { $live }개를 보관해
 create_from-delete-locked = 잠긴 보관 워크스페이스가 { $locked }개 있어요. 먼저 기록에서 잠금을 해제하거나 삭제해 주세요.
 # The delete dialog's red button.
 create_from-delete = 저장소 삭제
-# The delete dialog's button when nothing can be done yet.
-create_from-close = 닫기
 
 # The Pull requests tab of a Project with no GitHub or GitLab remote.
 create_from-not-on-forge = 이 프로젝트에 GitHub 또는 GitLab 원격 저장소가 없어 풀 리퀘스트나 병합 요청을 표시할 수 없어요.

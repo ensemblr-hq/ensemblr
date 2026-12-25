@@ -245,7 +245,6 @@ chat-activity-stop-refused = Le harnais a refusé d'arrêter cette tâche.
 # The stop's reply never came.
 chat-activity-stop-unknown = L'arrêt a été envoyé, mais son résultat est inconnu. La prochaine mise à jour le dira.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } en cours
 chat-activity-count-stopping = { $count } en cours d'arrêt

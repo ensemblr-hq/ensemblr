@@ -231,9 +231,6 @@ settings-rows-no-projects = 暂无项目
 # The folder picker's button, for the root.
 settings-rows-root-pick = 用作根目录
 
-# A dialog's way out.
-settings-rows-cancel = 取消
-
 # The root confirmation's button.
 settings-rows-root-use = 使用此根目录
 

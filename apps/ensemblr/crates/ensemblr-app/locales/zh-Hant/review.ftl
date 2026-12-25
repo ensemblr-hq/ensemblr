@@ -150,7 +150,6 @@ review-label-delete-comment = 刪除留言
 # where no Project is chosen, so it names no forge.
 review-label-open-on-forge = 在代管平台開啟
 
-
 # Why a review command is disabled: the branch has no pull request.
 review-reason-no-pull-request = 此分支尚無拉取請求或合併請求。
 

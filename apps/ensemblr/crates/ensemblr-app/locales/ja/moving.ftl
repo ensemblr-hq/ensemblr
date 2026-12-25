@@ -16,8 +16,6 @@ moving-checking = 移動できるものを { $machine } とこのコンピュー
 moving-check-failed = このワークスペースをチェックできませんでした。
 # What stays behind.
 moving-stays = ターミナル、実行中のプロセス、gitignore されたファイルはここに残ります。
-# The Cancel button.
-moving-cancel = キャンセル
 # The confirm button.
 moving-confirm = { $machine } に移動
 # The confirm button before a target is checked.

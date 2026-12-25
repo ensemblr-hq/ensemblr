@@ -106,8 +106,6 @@ integrations-secrets-label-placeholder = Για παράδειγμα production
 integrations-secrets-client-id-placeholder = Από το Universal Auth της ταυτότητας
 # Add.
 integrations-secrets-add = Προσθήκη
-# Cancel.
-integrations-secrets-cancel = Άκυρο
 # Repo link.
 integrations-secrets-repo-link = Σύνδεσμος μυστικών
 # Repo link line.

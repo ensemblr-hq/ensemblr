@@ -130,9 +130,6 @@ fleet-remove-failed = Impossible de la retirer de la flotte. Réessayez.
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = Impossible d'enregistrer. Réessayez.
 
-# Cancel button of the Remove dialog.
-fleet-cancel = Annuler
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = Retirer de la flotte
 

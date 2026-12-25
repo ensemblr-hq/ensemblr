@@ -30,9 +30,6 @@ review-dialogs-card-done = カードは「完了」に移動します。
 # The override, with its warning.
 review-dialogs-override = それでもマージする（GitHub が拒否する場合があります）
 
-# The buttons.
-review-dialogs-cancel = キャンセル
-
 # Merge.
 review-dialogs-merge = マージ
 

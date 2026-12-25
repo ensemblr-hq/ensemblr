@@ -105,8 +105,6 @@ integrations-secrets-label-placeholder = Por ejemplo, producción
 integrations-secrets-client-id-placeholder = Del apartado Universal Auth de la identidad
 # Add.
 integrations-secrets-add = Agregar
-# Cancel.
-integrations-secrets-cancel = Cancelar
 # Repo link.
 integrations-secrets-repo-link = Vínculo de secretos
 # Repo link line.

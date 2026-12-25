@@ -150,8 +150,6 @@ pub(crate) fn conflict(kind: ConflictKind, split: bool) -> &'static str {
 /// Its one action.
 pub(crate) const ASK_AGENT: Msg = msg("review-surface-ask-agent");
 
-/// A dialog that couldn't load: closes it.
-pub(crate) const CLOSE: Msg = msg("review-surface-close");
 /// A dialog that couldn't load: asks again.
 pub(crate) const TRY_AGAIN: Msg = msg("review-surface-try-again");
 

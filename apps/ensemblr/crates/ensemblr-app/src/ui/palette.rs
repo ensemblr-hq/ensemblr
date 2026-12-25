@@ -19,16 +19,17 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    Window, div, list, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    HighlightStyle, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledText, Subscription, Task, Window, div, list, px,
 };
 use gpui_component::input::{
-    Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
+    IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
 };
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
@@ -44,9 +45,6 @@ use crate::state::palette::Palette;
 use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
 use crate::ui::status_mark::workspace_glyph;
-
-/// Its top, as a share of the window's height.
-const TOP: f32 = 0.15;
 
 /// The input's height.
 const INPUT: f32 = 44.;
@@ -175,20 +173,6 @@ impl PaletteView {
         self.move_selection(1, cx);
     }
 
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        self.pick(self.selected, window, cx);
-    }
-
-    #[expect(
-        clippy::unused_self,
-        reason = "a listener, which `cx.listener` hands the view"
-    )]
-    fn on_escape(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        window.close_dialog(cx);
-    }
-
     /// Tab does nothing here, as in Concierge's Share picker.
     #[expect(
         clippy::unused_self,
@@ -206,17 +190,25 @@ impl PaletteView {
         cx.stop_propagation();
     }
 
-    /// Opens row `index`: the palette closes first, unless it is a command
-    /// that can't run, which says why and stays.
-    fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Opens the selected row and answers that the dialog is done; `run`
+    /// waits until the palette has closed. A command that can't run says why
+    /// and keeps it.
+    fn pick(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         let lines = self.palette.read(cx).lines();
-        let Some(Line::Row(row)) = rows(&lines).get(index).and_then(|line| lines.get(*line)) else {
-            return;
+        let Some(Line::Row(row)) = rows(&lines)
+            .get(self.selected)
+            .and_then(|line| lines.get(*line))
+        else {
+            return Task::ready(Ok(false));
         };
         if let Some(why) = row.disabled {
             let said = words::disabled(&row.label, commands::reason(why));
             window.push_notification(Notification::info(said), cx);
-            return;
+            return Task::ready(Ok(false));
         }
         let item = row.item.clone();
         self.layout.update(cx, |layout, cx| {
@@ -225,9 +217,28 @@ impl PaletteView {
                 cx,
             );
         });
-        window.close_dialog(cx);
         let (app, layout) = (self.app.clone(), self.layout.clone());
         window.defer(cx, move |window, cx| run(&item, &app, &layout, window, cx));
+        Task::ready(Ok(true))
+    }
+}
+
+impl Dialog for PaletteView {
+    /// A search has no title: its field says what it is.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.input.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.pick(window, cx)
     }
 }
 
@@ -331,8 +342,6 @@ impl Render for PaletteView {
             .w_full()
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
-            .capture_action(cx.listener(Self::on_enter))
-            .capture_action(cx.listener(Self::on_escape))
             .capture_action(cx.listener(Self::on_tab))
             .capture_action(cx.listener(Self::on_shift_tab))
             .child(
@@ -469,7 +478,9 @@ fn row_view(
                     .iter()
                     .position(|line| *line == at);
                 if let Some(index) = index {
-                    view.pick(index, window, cx);
+                    view.selected = index;
+                    cx.notify();
+                    dialog::submit(window, cx);
                 }
             });
         })
@@ -619,35 +630,7 @@ pub(crate) fn show(
 ) -> Entity<PaletteView> {
     let view =
         cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
-    let top = window.viewport_size().height * TOP;
-    let shown = view.clone();
-    // A search over results: its field says what it is, Esc closes it.
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Search,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, _| {
-            (
-                SharedString::default(),
-                // The field and the list run edge to edge, as a command
-                // menu's do; they inset their own rows.
-                // Its field draws no ring, so it gives back the body's
-                // ring room and sits flush with the dialog's top and foot.
-                dialog.margin_top(top).p_0().child(
-                    div()
-                        .my(px(-ensemblr_ui::dialog::RING_ROOM))
-                        .child(shown.clone()),
-                ),
-            )
-        },
-    );
-    // The dialog takes the keyboard as it opens, and a menu it came from
-    // gives it back as it closes: the field takes it once both are done.
-    let input = view.read(cx).input.clone();
-    window.defer(cx, move |window, cx| {
-        input.update(cx, |input, cx| input.focus(window, cx));
-    });
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 

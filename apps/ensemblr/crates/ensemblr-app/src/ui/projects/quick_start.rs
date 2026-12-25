@@ -16,34 +16,34 @@ use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners, ForgeTa
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::SetupReport;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
+use ensemblr_ui::space;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored,
-    deferred, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    anchored, deferred, div, px,
 };
-use gpui_component::input::{Enter, Input, InputEvent, InputState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
 use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
 use super::signed_in::{follow_setup, settled};
-use super::{CONTROL, Loaded, confirm, field, footer, location_row};
+use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
 use crate::ui::forge_mark::{forge_tag, self_managed_host};
 
 /// The owner menu's width: the select's.
-const MENU_WIDTH: f32 = super::WIDTH - 2. * super::PADDING;
+const MENU_WIDTH: f32 = Size::Medium.pixels() - 2. * space::DIALOG;
 
 /// One forge host the user is signed in to, and what it said about owners.
 struct Group {
@@ -115,10 +115,6 @@ fn owner_item(line: OwnerLine) -> PopupMenuItem {
 }
 
 /// What the dialog keeps.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent dialog flags: owner picked, creating, dismissed, scene daemon"
-)]
 pub(crate) struct QuickStartDialog {
     app: Entity<AppState>,
     /// The Environment the Project is made on.
@@ -135,13 +131,10 @@ pub(crate) struct QuickStartDialog {
     menu: Option<(Entity<PopupMenu>, Subscription)>,
     /// The owner select's, so Tab reaches it and Space opens it.
     owner_focus: FocusHandle,
-    creating: bool,
-    /// The user closed the dialog; a Project still being made goes on.
-    dismissed: bool,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
     /// Follows the Environment's Setup while the dialog is open; dropped with it.
-    follow: Option<gpui::Task<()>>,
+    follow: Option<Task<()>>,
     /// The sign-in checks of the Environment haven't settled: the owners
     /// can't be asked for yet, and Create waits.
     discovering: bool,
@@ -152,11 +145,6 @@ pub(crate) struct QuickStartDialog {
 }
 
 impl QuickStartDialog {
-    /// The field that takes the keyboard once the dialog opens.
-    pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
-        view.read(cx).name.clone()
-    }
-
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
@@ -190,8 +178,6 @@ impl QuickStartDialog {
             manual: false,
             menu: None,
             owner_focus: cx.focus_handle(),
-            creating: false,
-            dismissed: false,
             scene_online: false,
             follow: None,
             discovering: false,
@@ -480,21 +466,17 @@ impl QuickStartDialog {
         .detach();
     }
 
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        self.create(window, cx);
-    }
-
-    /// Creates the Project, says what went differently, opens its first
-    /// Workspace and closes.
-    pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Creates the Project, says what went differently and opens its first
+    /// Workspace. Answers once the daemon did; a failure is its words.
+    pub(super) fn create(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         let name = self.name.read(cx).value().trim().to_owned();
-        if name.is_empty() || self.creating || self.loading() {
-            return;
-        }
         let env = self.env;
         let Some((client, io)) = crate::state::folders::link(&self.app, env, cx) else {
-            return;
+            return Task::ready(Ok(false));
         };
         let parent = self.parent.clone();
         let (owner, forge) = match self.publish_to() {
@@ -507,42 +489,26 @@ impl QuickStartDialog {
             ),
             None => (None, None),
         };
-        self.creating = true;
-        cx.notify();
         let asked = io.run(async move { client.create_project(name, parent, owner, forge).await });
         let handle = window.window_handle();
         let app = self.app.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn(async move |_, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let shown = this
-                .update(cx, |this, cx| {
-                    this.creating = false;
-                    cx.notify();
-                    !this.dismissed
-                })
-                .unwrap_or(false);
-            let _closed = handle.update(cx, |_, window, cx| match answer {
-                Ok(created) => {
-                    if shown {
-                        window.close_dialog(cx);
-                    }
-                    for notice in &created.notices {
-                        window.push_notification(Notification::info(notices::of(notice)), cx);
-                    }
-                    crate::state::folders::open_first_workspace(
-                        &app,
-                        env,
-                        created.project.id,
-                        window.window_handle(),
-                        cx,
-                    );
+            let created = answer.map_err(|error| failures::of(&error))?;
+            let _closed = handle.update(cx, |_, window, cx| {
+                for notice in &created.notices {
+                    window.push_notification(Notification::info(notices::of(notice)), cx);
                 }
-                Err(error) => {
-                    window.push_notification(Notification::error(failures::of(&error)), cx);
-                }
+                crate::state::folders::open_first_workspace(
+                    &app,
+                    env,
+                    created.project.id,
+                    window.window_handle(),
+                    cx,
+                );
             });
+            Ok(true)
         })
-        .detach();
     }
 }
 
@@ -551,6 +517,7 @@ impl QuickStartDialog {
     /// self-managed host, and a chevron, with the menu under it while open.
     /// `cx` reads the theme.
     fn owner_select(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let working = dialog::working(cx.entity_id());
         let (forge, host) = self
             .publish_to()
             .map_or((Forge::Github, String::new()), |(_, target)| {
@@ -571,10 +538,10 @@ impl QuickStartDialog {
             .id("owner")
             .track_focus(&self.owner_focus)
             .tab_index(0)
-            .tab_stop(!self.creating)
+            .tab_stop(!working)
             .focus(|style| style.border_color(ring))
             .cursor_pointer()
-            .when(self.creating, |trigger| trigger.opacity(0.5))
+            .when(working, |trigger| trigger.opacity(0.5))
             .child(avatar)
             .child(mark)
             .child(
@@ -593,7 +560,7 @@ impl QuickStartDialog {
                     .size(px(16.))
                     .text_color(muted),
             )
-            .when(!self.creating, |trigger| {
+            .when(!working, |trigger| {
                 trigger
                     .on_click(cx.listener(|this, _, window, cx| this.open_owners(window, cx)))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -657,7 +624,8 @@ impl QuickStartDialog {
     /// Makes the Project on `env` instead: its `gh` and `glab` name the
     /// owners, and the Parent folder is one there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if !crate::ui::folder_browser::move_to(&mut self.env, env, self.creating) {
+        if !crate::ui::folder_browser::move_to(&mut self.env, env, dialog::working(cx.entity_id()))
+        {
             return;
         }
         self.parent = None;
@@ -836,10 +804,10 @@ impl Render for QuickStartDialog {
                 cx,
             )
         });
+        let working = dialog::working(cx.entity_id());
         v_flex()
             .w_full()
             .gap_4()
-            .capture_action(cx.listener(Self::on_enter))
             .children(offline)
             .children(self.environment_field(cx))
             .child(
@@ -850,16 +818,14 @@ impl Render for QuickStartDialog {
             )
             .child(field(
                 words::NAME.get(),
-                Input::new(&self.name)
-                    .h(px(CONTROL))
-                    .disabled(self.creating),
+                Input::new(&self.name).h(px(CONTROL)).disabled(working),
             ))
             .children(self.owner_part(online, cx))
             .child(field(
                 words::PARENT.get(),
                 location_row(
                     self.parent.as_deref(),
-                    self.creating,
+                    working,
                     cx.listener(|this, _, window, cx| this.choose_parent(window, cx)),
                     cx,
                 ),
@@ -867,37 +833,42 @@ impl Render for QuickStartDialog {
     }
 }
 
-impl QuickStartDialog {
-    /// The user closed the dialog: a Project still being made says it goes
-    /// on.
-    pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let creating = view.update(cx, |this, _| {
-            this.dismissed = true;
-            this.creating
-        });
-        if creating {
-            window.push_notification(Notification::info(words::CREATE_GOES_ON), cx);
-        }
+impl Dialog for QuickStartDialog {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::QUICK_START_TITLE.into())
     }
 
-    /// The foot: Create, busy while it works.
-    pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
-        let this = view.read(cx);
-        let named = !this.name.read(cx).value().trim().is_empty();
-        let ready = this.online(cx) && !this.loading();
-        let view = view.clone();
-        footer(
-            confirm(
-                "create",
-                words::CREATE.get(),
-                this.creating.then_some(words::CREATING.get()),
-            )
-            .disabled((!named || !ready) && !this.creating)
-            .on_click(move |_, window, cx| {
-                view.update(cx, |this, cx| this.create(window, cx));
-            }),
-            cx,
-        )
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        let label = if dialog::working(cx.entity_id()) {
+            words::CREATING
+        } else {
+            words::CREATE
+        };
+        Some(label.into())
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        let named = !self.name.read(cx).value().trim().is_empty();
+        named && self.online(cx) && !self.loading()
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.create(window, cx)
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.name.focus_handle(cx))
+    }
+
+    /// A Project still being made says it goes on.
+    fn dismissed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if dialog::working(cx.entity_id()) {
+            window.push_notification(Notification::info(words::CREATE_GOES_ON), cx);
+        }
     }
 }
 

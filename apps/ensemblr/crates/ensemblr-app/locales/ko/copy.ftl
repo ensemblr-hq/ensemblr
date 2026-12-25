@@ -27,8 +27,6 @@ copy-settings-ok-plain = 설정 복사
 copy-copying = 복사 중…
 # The toast after settings were copied. $count is the number of settings, $to the destination computer.
 copy-settings-copied = { $to } 기기에 설정 { $count }개를 복사했어요.
-# The cancel button.
-copy-cancel = 취소
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = 복사할 설정을 읽지 못했어요.
 

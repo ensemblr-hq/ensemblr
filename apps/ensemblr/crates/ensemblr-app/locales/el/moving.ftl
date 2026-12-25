@@ -16,8 +16,6 @@ moving-checking = Έλεγχος με το { $machine } και αυτόν τον
 moving-check-failed = Δεν ήταν δυνατός ο έλεγχος αυτού του χώρου εργασίας.
 # What stays behind.
 moving-stays = Τα τερματικά, οι διεργασίες που εκτελούνται και τα αρχεία στο gitignore μένουν εδώ.
-# The Cancel button.
-moving-cancel = Άκυρο
 # The confirm button.
 moving-confirm = Μετακίνηση στο { $machine }
 # The confirm button before a target is checked.

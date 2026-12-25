@@ -95,8 +95,11 @@ fn the_dialog_lists_the_target_it_checks_first_and_shows_what_the_answers_say(
         MoveView::new(
             app.clone(),
             workspace_id(1),
-            env(1),
-            vec![choice(2, "Studio", true), choice(3, "Build box", false)],
+            "Move".into(),
+            (
+                env(1),
+                vec![choice(2, "Studio", true), choice(3, "Build box", false)],
+            ),
             sessions,
             cx,
         )

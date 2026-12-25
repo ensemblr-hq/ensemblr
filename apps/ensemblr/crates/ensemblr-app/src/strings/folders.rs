@@ -14,8 +14,6 @@ pub(crate) fn title(folders: bool, files: bool) -> &'static str {
     }
 }
 
-/// Closes the dialog and chooses nothing.
-pub(crate) const CANCEL: Msg = msg("folders-cancel");
 /// Goes to the folder that holds this one.
 pub(crate) const UP: Msg = msg("folders-up");
 /// Lists names that start with a dot.

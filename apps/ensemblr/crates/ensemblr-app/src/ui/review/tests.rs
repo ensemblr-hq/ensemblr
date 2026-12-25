@@ -9,11 +9,12 @@ use std::rc::Rc;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 
 use super::commands::on_file;
-use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep};
+use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep, show_merge};
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::testing::check;
 use crate::model::review::diff_rows::DiffRow;
@@ -178,25 +179,29 @@ fn the_merge_dialog_takes_two_steps_and_the_override_first(cx: &mut TestAppConte
     let blocked = crate::model::review::merge::testing::preview(vec![Blocker::ChecksFailing {
         names: vec!["test (linux)".to_owned()],
     }]);
-    let made = Rc::new(RefCell::new(None));
-    let kept = Rc::clone(&made);
-    let (_, window) = cx.add_window_view(move |window, cx| {
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let dialog = window.update(|window, cx| {
         let dialog = cx.new(|_| MergeDialog::showing(review, blocked));
-        *kept.borrow_mut() = Some(dialog.clone());
-        gpui::base::Root::new(dialog, window, cx)
+        show_merge(&dialog, window, cx);
+        dialog
     });
-    let dialog: Entity<MergeDialog> = made.borrow_mut().take().unwrap();
-    // The first step shows the summary; Merge does nothing until the
-    // override is ticked.
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.confirm(window, cx)));
-    dialog.read_with(window, |dialog, _| {
-        assert!(matches!(dialog.step(), MergeStep::Summary(_)));
-    });
+    window.run_until_parked();
+    let toasts = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        window.update(|window, cx| window.notifications(cx).len())
+    };
+    // Merge does nothing until the override is ticked.
+    window.update(ensemblr_ui::dialog::submit);
+    assert_eq!(toasts(window), 0);
     dialog.update(window, |dialog, cx| dialog.set_ticked(true, cx));
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.confirm(window, cx)));
-    dialog.read_with(window, |dialog, _| {
-        assert!(matches!(dialog.step(), MergeStep::Merging(_)));
-    });
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    assert_eq!(toasts(window), 0, "Enter merged past the failing checks");
+    window.update(ensemblr_ui::dialog::submit);
+    assert_eq!(toasts(window), 1);
 }
 
 #[gpui::test]
@@ -863,7 +868,7 @@ fn the_pr_editor_shows_each_workspaces_own_draft(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let tab = cx.new(|cx| super::checks::ChecksTab::new(review.clone(), cx));
     let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
-    let title = |window: &mut gpui::VisualTestContext| {
+    let title = |window: &mut VisualTestContext| {
         window.update(|window, cx| {
             let (title, _, _) = tab.update(cx, |tab, cx| tab.fields(window, cx));
             title.read(cx).value().to_string()

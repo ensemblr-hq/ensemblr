@@ -150,7 +150,6 @@ review-label-delete-comment = Supprimer le commentaire
 # where no Project is chosen, so it names no forge.
 review-label-open-on-forge = Ouvrir sur la forge
 
-
 # Why a review command is disabled: the branch has no pull request.
 review-reason-no-pull-request = Cette branche n'a pas encore de pull request ni de demande de fusion.
 

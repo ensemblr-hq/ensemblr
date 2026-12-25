@@ -106,9 +106,6 @@ review-surface-comment-here = 行にコメント
 # Its one action.
 review-surface-ask-agent = エージェントに解決を依頼
 
-# A dialog that couldn't load: closes it.
-review-surface-close = 閉じる
-
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 再試行
 

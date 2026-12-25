@@ -37,34 +37,32 @@ impl OpenProjectDialog {
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = at;
+        cx.notify();
         if clicks >= 2 {
-            self.clone_selected(window, cx);
-        } else {
-            cx.notify();
+            dialog::submit(window, cx);
         }
     }
 
     /// Clones the selected repository, its log shown as it runs, then opens
-    /// the Project's first Workspace and closes.
+    /// the Project's first Workspace. Answers once the clone ends; a failure
+    /// is its words.
     pub(in crate::ui::projects) fn clone_selected(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
-        if self.run.cloning {
-            return;
+    ) -> Task<Result<bool, SharedString>> {
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if self.scene_cloning {
+            return cx.spawn(async move |_, _| std::future::pending().await);
         }
         let Some(repository) = self.target(self.selected) else {
-            return;
+            return Task::ready(Ok(false));
         };
         let env = self.env;
         let Some((client, io)) = crate::state::folders::link(&self.app, env, cx) else {
-            let why = failures::of(&ClientError::Disconnected);
-            crate::state::toast::error(window.window_handle(), why, cx);
-            return;
+            return Task::ready(Err(failures::of(&ClientError::Disconnected).into()));
         };
-        self.run.cloning = true;
-        self.run.log.clear();
+        self.log.lines.clear();
         cx.notify();
         let location = self.location.clone();
         let mut feed = io.forward(move |sender| async move {
@@ -82,31 +80,35 @@ impl OpenProjectDialog {
             let _gone = sender.send(Cloned::Done(done));
         });
         let (app, handle) = (self.app.clone(), window.window_handle());
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             while let Some(cloned) = feed.recv().await {
                 match cloned {
                     Cloned::Line(line) => {
-                        let _gone = this.update(cx, |this, cx| this.run.push(line, cx));
+                        let _gone = this.update(cx, |this, cx| this.log.push(line, cx));
                     }
                     Cloned::Done(done) => {
-                        let shown = this
-                            .update_in(cx, |this, window, cx| this.run.finish(&done, window, cx))
-                            .unwrap_or(false);
+                        let project = done.map_err(|error| failures::of(&error))?;
                         let _closed = handle.update(cx, |_, window, cx| {
-                            opened(&app, env, done, shown, window, cx);
+                            crate::state::folders::open_first_workspace(
+                                &app,
+                                env,
+                                project.id,
+                                window.window_handle(),
+                                cx,
+                            );
                         });
-                        return;
+                        return Ok(true);
                     }
                 }
             }
+            Ok(false)
         })
-        .detach();
     }
 
     /// Clones on `env` instead: its `gh` and `glab` list the repositories,
     /// and the Location is a folder there.
     pub(super) fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if crate::ui::folder_browser::move_to(&mut self.env, env, self.run.cloning) {
+        if crate::ui::folder_browser::move_to(&mut self.env, env, dialog::working(cx.entity_id())) {
             self.location = None;
             for listing in &mut self.listings {
                 listing.repositories = Loaded::Loading;
@@ -220,7 +222,7 @@ impl OpenProjectDialog {
     pub(super) fn list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let shown = Rc::clone(&self.shown);
         let count = shown.len();
-        let log = if self.run.log.is_empty() {
+        let log = if self.log.lines.is_empty() {
             0.
         } else {
             LOG_HEIGHT
@@ -233,9 +235,9 @@ impl OpenProjectDialog {
             clippy::cast_sign_loss,
             reason = "a whole count between 2 and VISIBLE"
         )]
-        let list_height = ensemblr_ui::dialog::list_height(count, ROW, fits as usize);
+        let list_height = ensemblr_ui::result_list::list_height(count, ROW, fits as usize);
         let typed = self.typed();
-        let (selected, cloning) = (self.selected, self.run.cloning);
+        let (selected, cloning) = (self.selected, dialog::working(cx.entity_id()));
         let app = self.app.clone();
         let this = cx.entity().downgrade();
         let body = if !self.online(cx) {
@@ -292,7 +294,7 @@ impl OpenProjectDialog {
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
-            .when(self.run.cloning, |list| list.opacity(0.5))
+            .when(cloning, |list| list.opacity(0.5))
             .child(body)
             .into_any_element()
     }

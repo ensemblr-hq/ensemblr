@@ -149,7 +149,6 @@ review-label-delete-comment = Eliminar comentario
 # where no Project is chosen, so it names no forge.
 review-label-open-on-forge = Abrir en la plataforma
 
-
 # Why a review command is disabled: the branch has no pull request.
 review-reason-no-pull-request = Esta rama aún no tiene una pull request ni una solicitud de fusión.
 
