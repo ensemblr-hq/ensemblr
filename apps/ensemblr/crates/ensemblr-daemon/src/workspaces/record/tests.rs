@@ -248,6 +248,8 @@ async fn the_backlog_is_marked_only_when_a_live_workspace_takes_or_leaves_an_iss
     let tell = |workspace, event: WorkspaceEvent| {
         record(shared, workspace, &event, |_| Ok(())).unwrap();
     };
+    shared.state.stop_tasks();
+    tokio::task::yield_now().await;
     marked(shared);
 
     insert(shared, entry);

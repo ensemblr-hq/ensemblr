@@ -156,7 +156,8 @@ pub(crate) fn changed(shared: &Shared) {
     shared.integrations.trackers.stale.notify_one();
 }
 
-/// Whether the Backlog was marked stale since this last said so.
+/// Whether the Backlog was marked stale since this last said so. A fixture's
+/// daemon runs [`started`]'s task, which takes the mark: stop its tasks first.
 #[cfg(test)]
 pub(crate) fn marked(shared: &Shared) -> bool {
     std::pin::pin!(shared.integrations.trackers.stale.notified()).enable()
