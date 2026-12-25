@@ -29,6 +29,7 @@ struct Node {
     _top: TempDir,
 }
 
+/// A daemon on a loopback port of its own, and a client of it.
 async fn node() -> Node {
     node_with(|_| {}).await
 }

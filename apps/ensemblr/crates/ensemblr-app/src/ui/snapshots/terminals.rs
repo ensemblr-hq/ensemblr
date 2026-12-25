@@ -152,6 +152,7 @@ fn setup_script(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_setup_tab(chrome, window, cx, facts)
 }
 
+/// Setup still running beside a Shell, drawn in `chrome` in `window` with `cx`.
 fn setup(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let facts = facts(workspace_id(WORKSPACE), vec![setup_terminal(), shell(3, 1)]);
     on_setup_tab(chrome, window, cx, facts)

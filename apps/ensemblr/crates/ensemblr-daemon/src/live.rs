@@ -377,7 +377,6 @@ impl Worker {
                 .hub
                 .put_watch(self.workspace, WatchState::Degraded { reason });
         }
-        let settings = watched && touches_settings(&plan.batch);
         if watched && let Some(shared) = self.inner.shared() {
             shared.files.changed(self.workspace, &plan.batch);
         }
@@ -389,16 +388,24 @@ impl Worker {
         } else if watched && !plan.batch.paths.is_empty() {
             self.update(git, plan.batch.paths.clone()).await;
         }
-        if let Some(shared) = self.inner.shared() {
-            if plan.opened && watched {
-                crate::files::index::warm(&shared, self.workspace);
-                workspaces::opened(&shared, self.workspace);
-            }
-            if settings {
-                workspaces::reread_settings(&shared, self.workspace);
-            }
-            review::worktree_changed(&shared, self.workspace, self.stats.as_ref(), &plan.batch);
+        self.tell(&plan, watched);
+    }
+
+    /// Tells the daemon's followers of this Workspace what `plan` changed,
+    /// once its stats have taken it: the files index, the Workspace's
+    /// settings and the review. `watched` says whether the watch is open.
+    fn tell(&self, plan: &Plan, watched: bool) {
+        let Some(shared) = self.inner.shared() else {
+            return;
+        };
+        if plan.opened && watched {
+            crate::files::index::warm(&shared, self.workspace);
+            workspaces::opened(&shared, self.workspace);
         }
+        if watched && touches_settings(&plan.batch) {
+            workspaces::reread_settings(&shared, self.workspace);
+        }
+        review::worktree_changed(&shared, self.workspace, self.stats.as_ref(), &plan.batch);
     }
 
     async fn open(&mut self, git: WorkspaceGit) {
