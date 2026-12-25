@@ -300,13 +300,12 @@ impl Session for FakeSession {
             session: self.id,
             text: text.to_owned(),
         });
-        let sent = if self.exit.is_some() || self.delivery_exited() {
+        if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else {
             let _nothing_to_write = self.user_message(text);
             Ok(())
-        };
-        sent
+        }
     }
 
     /// Takes `text` into the turn that runs, as Claude Code does: its
@@ -317,7 +316,7 @@ impl Session for FakeSession {
             session: self.id,
             text: text.to_owned(),
         });
-        let steered = if self.exit.is_some() || self.delivery_exited() {
+        if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else if self.is_idle() {
             let _nothing_to_write = self.user_message(text);
@@ -330,13 +329,12 @@ impl Session for FakeSession {
             Err(SessionError::Refused(
                 "this turn can't be steered".to_owned(),
             ))
-        };
-        steered
+        }
     }
 
     /// Interrupts the current or not-yet-started turn, or returns the control failure.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
-        let interrupted = if self.exit.is_some() {
+        if self.exit.is_some() {
             Err(SessionError::Exited)
         } else {
             if self.player.plays() {
@@ -345,8 +343,7 @@ impl Session for FakeSession {
                 self.player.interrupt(self.start.elapsed());
             }
             Ok(())
-        };
-        interrupted
+        }
     }
 
     /// Stops background work identified by `id`, or returns the control failure.
@@ -452,13 +449,12 @@ impl Session for FakeSession {
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> Result<(), SessionError> {
-        let answered = if self.player.permission() == Some(request) {
+        if self.player.permission() == Some(request) {
             self.player.answer(&decision, self.start.elapsed());
             Ok(())
         } else {
             Err(SessionError::UnknownPermissionRequest(request.clone()))
-        };
-        answered
+        }
     }
 
     /// Returns whether this Session's process has exited.

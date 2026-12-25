@@ -103,7 +103,6 @@ impl Restart {
                 }
                 Plan::Stay => {
                     if plan.changed().await.is_err() {
-                        // The sender lives in `self`, so this can't happen.
                         pending::<()>().await;
                     }
                 }
@@ -193,11 +192,9 @@ mod tests {
         let updates = Updates::new(ensemblr_update::App::Concierge, "0.0.0", false);
         let tasks = Arc::new(AtomicUsize::new(0));
         restart.request(false);
-        // Recorded, but its Task doesn't show as working yet.
         let sending = updates.admit().unwrap();
 
         let early = timeout(WAIT, restart.due(&updates, busy(&tasks))).await;
-        // Now it works, and the admission ends.
         tasks.store(1, Ordering::Relaxed);
         drop(sending);
         let working = timeout(WAIT, restart.due(&updates, busy(&tasks))).await;
@@ -217,11 +214,7 @@ mod tests {
         restart.request(false);
         restart.request(true);
 
-        assert!(
-            timeout(PATIENCE, restart.due(&updates, || 5))
-                .await
-                .is_ok()
-        );
+        assert!(timeout(PATIENCE, restart.due(&updates, || 5)).await.is_ok());
         assert!(updates.is_stopping());
     }
 

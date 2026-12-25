@@ -142,14 +142,13 @@ impl Actor {
 
     /// Reserves the delivery before anything is removed from a waiting queue.
     pub(super) fn admit_held(&mut self) -> Option<Arc<Admitted>> {
-        match self.shared.admit() {
-            Ok(admission) => Some(Arc::new(admission)),
-            Err(_) => {
-                if !self.shared.is_stopping() {
-                    self.held_delivery = HeldDelivery::WaitingForUpdate;
-                }
-                None
+        if let Ok(admission) = self.shared.admit() {
+            Some(Arc::new(admission))
+        } else {
+            if !self.shared.is_stopping() {
+                self.held_delivery = HeldDelivery::WaitingForUpdate;
             }
+            None
         }
     }
 

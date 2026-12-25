@@ -164,7 +164,6 @@ impl Updates {
             };
         });
     }
-
 }
 
 impl Updates {
@@ -183,5 +182,4 @@ impl Updates {
     ) -> Result<bool, UpdateRestart> {
         self.reserve(version, action, busy).map(|(_, live)| live)
     }
-
 }

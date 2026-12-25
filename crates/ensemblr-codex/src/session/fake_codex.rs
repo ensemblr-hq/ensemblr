@@ -822,6 +822,7 @@ async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
         )
         .await
         .unwrap();
+    assert!(!session.refusal_reaches_model());
     let snapshot = |event: &Event| matches!(event, Event::Background(Background::Snapshot(_)));
     assert!(matches!(next_matching(&mut session, snapshot).await,
         Event::Background(Background::Snapshot(tasks))

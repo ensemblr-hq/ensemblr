@@ -386,8 +386,6 @@ impl Actor {
     /// interrupted first, and what Claude says until it ends is recorded
     /// like anything else.
     pub(super) async fn stop_session(&mut self) {
-        // Messages sent after an interrupt end with the turn they waited
-        // behind, as do those `claude` was already given.
         self.turn.held.clear();
         if self.turn.is_running() {
             self.wind_down().await;
@@ -398,7 +396,6 @@ impl Actor {
                     tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
                 }
             }
-            // Dropping the slot aborts the start.
             Slot::Starting(_) | Slot::Stopped => {}
         }
         self.session_stopped().await;

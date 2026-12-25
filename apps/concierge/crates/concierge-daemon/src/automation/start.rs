@@ -19,7 +19,6 @@ use uuid::Uuid;
 
 use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
-
 use crate::registry::{Beginning, Registry, internal};
 use crate::remembered;
 
@@ -97,8 +96,7 @@ impl Registry {
         self.try_start_run(automation, cause, meta)
             .await
             .map_err(|failure| match failure {
-                StartFailure::Refused(failure) => failure,
-                StartFailure::Run(failure) => failure,
+                StartFailure::Refused(failure) | StartFailure::Run(failure) => failure,
             })
     }
 

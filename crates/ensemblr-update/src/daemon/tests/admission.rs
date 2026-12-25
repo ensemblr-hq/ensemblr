@@ -113,7 +113,7 @@ fn a_cancelled_or_refused_install_lets_work_in_again() {
                 0 => worker.set_enabled(false),
                 1 => {
                     *desktop.lock().unwrap() =
-                        worker.register_client(App::Ensemblr, "ensemblr-app 0.3.0", true)
+                        worker.register_client(App::Ensemblr, "ensemblr-app 0.3.0", true);
                 }
                 _ => {}
             }

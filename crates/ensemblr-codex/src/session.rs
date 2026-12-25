@@ -800,13 +800,12 @@ impl Session for CodexSession {
     /// Starts a turn on the message, or keeps it for the next one while a
     /// turn runs.
     async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
-        let sent = if lock(&self.waiting).is_none() {
+        if lock(&self.waiting).is_none() {
             Err(SessionError::Exited)
         } else {
             let outputs = self.translator.user_message(text);
             self.deliver(outputs)
-        };
-        sent
+        }
     }
 
     /// Adds the message to the turn that runs (`turn/steer`), or starts a
@@ -915,11 +914,9 @@ impl Session for CodexSession {
         {
             return self.after_gate(&decision).await;
         }
-        let answered = self
-            .translator
+        self.translator
             .answer(request, &decision)
-            .and_then(|outputs| self.deliver(outputs));
-        answered
+            .and_then(|outputs| self.deliver(outputs))
     }
 
     /// Returns whether this Session's process has exited.

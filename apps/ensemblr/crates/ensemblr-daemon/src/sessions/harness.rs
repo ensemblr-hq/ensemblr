@@ -109,8 +109,9 @@ impl HarnessBackend {
 }
 
 /// Boxes the `start` future and its resulting Session, or returns the driver's start failure.
-async fn boxed<S: Session + 'static>(
+fn boxed<S: Session + 'static>(
     start: impl Future<Output = Result<S, StartError>>,
-) -> Result<Box<dyn Session>, StartError> {
-    Ok(Box::new(Box::pin(start).await?))
+) -> impl Future<Output = Result<Box<dyn Session>, StartError>> {
+    let start = Box::pin(start);
+    async move { Ok(Box::new(start.await?) as Box<dyn Session>) }
 }
