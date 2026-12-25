@@ -104,8 +104,9 @@ pub(super) fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
 /// its `root`, the Session's live Child worktree and folder `child`, and the
 /// confirmed diff source `changed`, which the root's list alone gives.
 /// A file in the child's folder opens in the child, one in the root's in the
-/// root, and one outside both as the Session reads it. Returns the preview
-/// and the line to reveal when it opens as a file.
+/// root, a home path as the Session reads it, and any other outside both as
+/// the root's chats open it. Returns the preview and the line to reveal when
+/// it opens as a file.
 fn tool_tab_preview(
     workspace: WorkspaceId,
     path: &Path,
@@ -140,6 +141,7 @@ fn tool_tab_preview(
         }
         (None, FileRef::Workspace { path })
     } else {
+        let own = own.filter(|_| !path.is_absolute());
         let path = path.to_owned();
         (own, FileRef::External { path })
     };
@@ -216,6 +218,34 @@ mod tests {
                     },
                     Some(40),
                 ),
+            );
+        }
+    }
+
+    /// Checks that a row naming a file outside both worktrees opens the tab the
+    /// root's chat opens, and that a home path stays the child's.
+    #[test]
+    fn only_the_childs_own_paths_open_in_the_child() {
+        let workspace = workspace_id(1);
+        let root = Path::new("/work/root");
+        let id = WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+        let child = Some((id, Path::new("/work/child")));
+        let open = |path: &str, child| {
+            tool_tab_preview(
+                workspace,
+                Path::new(path),
+                TabShown::File { line: None },
+                root,
+                child,
+                None,
+            )
+            .0
+        };
+        assert_eq!(open("/tmp/notes.md", child), open("/tmp/notes.md", None));
+        for own in ["/work/child/a.rs", "~/notes.md"] {
+            assert!(
+                matches!(open(own, child), Preview::File { worktree, .. } if worktree == Some(id)),
+                "{own}"
             );
         }
     }

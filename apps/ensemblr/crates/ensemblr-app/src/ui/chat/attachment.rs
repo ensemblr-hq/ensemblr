@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
+use ensemblr_client::WorktreeSummary;
 use ensemblr_core::WorktreeId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::terminal::TerminalId;
@@ -90,12 +91,34 @@ impl ChipClick {
 /// runs in while that is live, else the root, which holds what a merged
 /// child left.
 pub(crate) fn worktree_of(state: &AppState, session: SessionId) -> Option<WorktreeId> {
+    child_of(state, session).map(|child| child.id)
+}
+
+/// The Child worktree a chat of `session` reads the file at `path` in: the
+/// one [`worktree_of`] names for a relative or home path and for one inside
+/// that child's folder, and none for any other absolute path, which is the
+/// same file from every chat and so opens one tab.
+pub(crate) fn worktree_for(
+    state: &AppState,
+    session: SessionId,
+    path: &Path,
+) -> Option<WorktreeId> {
+    let child = child_of(state, session)?;
+    let own = !path.is_absolute()
+        || child
+            .path
+            .as_deref()
+            .is_some_and(|folder| path.starts_with(folder));
+    own.then_some(child.id)
+}
+
+/// The live Child worktree `session` runs in, when it runs in one.
+fn child_of(state: &AppState, session: SessionId) -> Option<&WorktreeSummary> {
     let store = state.store();
     let session = store.sessions.get(&session)?;
     let workspace = store.workspace(session.workspace)?;
     worktree_marks::of_session(workspace, session)
         .filter(|child| child.state == WorktreeState::Live)
-        .map(|child| child.id)
 }
 
 /// The preview of the file at `path`, as an attachment names it: relative
@@ -139,7 +162,7 @@ pub(crate) fn click(
 ) {
     match ChipClick::of(kind) {
         ChipClick::Preview => {
-            let worktree = session.and_then(|session| worktree_of(app.read(cx), session));
+            let worktree = session.and_then(|session| worktree_for(app.read(cx), session, path));
             open(workspace, worktree, path, window, cx);
         }
         ChipClick::Reveal => {
@@ -312,11 +335,11 @@ pub(crate) fn on_link(
         match (markdown::link_target(url), workspace) {
             (LinkTarget::Address, _) => browse(url, cx),
             (LinkTarget::File(path) | LinkTarget::Relative(path), Some(workspace)) => {
-                let file = FileRef::External { path };
                 let worktree = session.and_then(|session| {
                     crate::ui::chat::timeline::row::app(cx)
-                        .and_then(|app| worktree_of(app.read(cx), session))
+                        .and_then(|app| worktree_for(app.read(cx), session, &path))
                 });
+                let file = FileRef::External { path };
                 show(
                     Preview::File {
                         workspace,
@@ -369,10 +392,17 @@ fn main_window(window: AnyWindowHandle, cx: &mut App) -> Option<Entity<MainWindo
 mod tests {
     use std::path::Path;
 
-    use ensemblr_client::FileRef;
-    use ensemblr_core::WorkspaceId;
+    use ensemblr_client::{
+        FileRef, SessionState, SessionSummary, WorkspacesEvent, WorktreeSummary,
+    };
+    use ensemblr_core::{
+        BranchName, HarnessId, SessionId, WorkspaceId, WorktreeId, WorktreeName, WorktreeState,
+    };
+    use gpui::{AppContext as _, TestAppContext};
 
-    use super::{is_web, linear_issue, preview_of};
+    use super::{is_web, linear_issue, preview_of, worktree_for};
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
     use crate::state::review::Preview;
 
     #[test]
@@ -408,6 +438,53 @@ mod tests {
             Some(Preview::File { file: FileRef::External { path }, .. })
                 if path == Path::new("/tmp/notes.txt")
         ));
+    }
+
+    #[gpui::test]
+    fn only_a_path_that_is_the_childs_own_is_read_in_the_child(cx: &mut TestAppContext) {
+        let mut summary = workspace(1, 1, "Review the diff");
+        let child = WorktreeSummary {
+            id: WorktreeId::from_uuid(uuid::Uuid::from_u128(7)),
+            name: WorktreeName::new("parser").unwrap(),
+            branch: BranchName::new("you/alpha--parser").unwrap(),
+            state: WorktreeState::Live,
+            ahead: None,
+            behind: None,
+            dirty: None,
+            sessions: 1,
+            working: 0,
+            path: Some("/work/child".into()),
+        };
+        summary.children = vec![child.clone()];
+        let mut session = SessionSummary::new(
+            SessionId::from_uuid(uuid::Uuid::from_u128(2)),
+            workspace_id(1),
+            HarnessId::ClaudeCode,
+            None,
+            SessionState::Idle,
+        );
+        session.worktree = Some(child.id);
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::Resubscribed {
+                    projects: vec![project(1, "ensemblr")],
+                    workspaces: vec![summary],
+                    sessions: vec![session.clone()],
+                    harnesses: Vec::new(),
+                }),
+                cx,
+            );
+        });
+        app.read_with(cx, |app, _| {
+            let read_in = |path: &str| worktree_for(app, session.id, Path::new(path));
+            for own in ["/work/child/a.rs", "src/a.rs", "~/notes.md"] {
+                assert_eq!(read_in(own), Some(child.id), "{own}");
+            }
+            for shared in ["/tmp/notes.md", "/work/root/a.rs", "/work/child-2/a.rs"] {
+                assert_eq!(read_in(shared), None, "{shared}");
+            }
+        });
     }
 
     #[test]
