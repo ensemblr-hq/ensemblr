@@ -52,7 +52,7 @@ fn config(top: &Path) -> Config {
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
         harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     }
 }
 

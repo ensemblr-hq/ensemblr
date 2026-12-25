@@ -86,7 +86,7 @@ async fn daemon_with_git(
         gh,
         git,
         harnesses,
-        ..Config::new(places)
+        ..Config::new(places).without_file_watching()
     })
     .await
     .unwrap()

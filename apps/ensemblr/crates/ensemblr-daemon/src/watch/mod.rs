@@ -115,7 +115,8 @@ impl fmt::Debug for Watch {
 impl Watch {
     /// Prepares a watcher on the canonical `config_dir` and starts a thread
     /// that waits for the returned sender before routing events. `ticks`
-    /// signals changes to `config.json`.
+    /// signals changes to `config.json`. With `watching` off it registers
+    /// nothing, so it hears nothing.
     ///
     /// # Errors
     ///
@@ -123,6 +124,7 @@ impl Watch {
     pub(crate) fn prepare(
         config_dir: &Path,
         ticks: watch::Sender<u64>,
+        watching: bool,
     ) -> notify::Result<(Self, mpsc::Sender<()>)> {
         let (events, received) = mpsc::sync_channel(QUEUE);
         let (start, prepared) = mpsc::channel();
@@ -133,10 +135,13 @@ impl Watch {
                 overflowed.store(true, Ordering::Relaxed);
             }
         })?;
-        watcher.watch(config_dir, RecursiveMode::NonRecursive)?;
+        if watching {
+            watcher.watch(config_dir, RecursiveMode::NonRecursive)?;
+        }
         let registry = Arc::new(Mutex::new(Registry {
             watches: Watches {
                 watcher: Some(watcher),
+                watching,
                 held: HashMap::new(),
             },
             workspaces: HashMap::new(),
@@ -274,6 +279,8 @@ impl Registry {
 
 /// The watcher, and how many registrations hold each path it watches.
 struct Watches {
+    /// Off, registrations are accepted and nothing is watched.
+    watching: bool,
     watcher: Option<RecommendedWatcher>,
     held: HashMap<PathBuf, usize>,
 }
@@ -289,7 +296,14 @@ impl Watches {
         holds: &mut HashSet<PathBuf>,
         wanted: Vec<(PathBuf, RecursiveMode)>,
     ) -> Option<WatchProblem> {
-        let Self { watcher, held } = self;
+        let Self {
+            watcher,
+            watching,
+            held,
+        } = self;
+        if !*watching {
+            return None;
+        }
         let watcher = watcher.as_mut()?;
         let mut paths = watcher.paths_mut();
         let mut problem = None;
@@ -324,7 +338,7 @@ impl Watches {
 
     /// Lets go of `holds`, unwatching each path nobody holds any more.
     fn release(&mut self, holds: HashSet<PathBuf>) {
-        let Self { watcher, held } = self;
+        let Self { watcher, held, .. } = self;
         let mut unheld = Vec::new();
         for path in holds {
             if let Some(count) = held.get_mut(&path) {
@@ -677,7 +691,7 @@ mod tests {
     fn watching() -> Watching {
         let config = tempfile::tempdir().unwrap();
         let config_dir = config.path().canonicalize().unwrap();
-        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0).unwrap();
+        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0, true).unwrap();
         start.send(()).unwrap();
         Watching {
             watch,

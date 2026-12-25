@@ -132,7 +132,7 @@ async fn merge_unread(world: &World) {
 /// then brings the branch's changes back.
 #[tokio::test]
 async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
-    let world = World::new().await;
+    let world = World::watching().await;
     merge_unread(&world).await;
 
     world.pull_request(super::super::fixture::NUMBER, "MERGED");
@@ -148,7 +148,7 @@ async fn a_merge_fetched_before_its_pull_request_was_read_keeps_its_changes() {
 /// alone could measure.
 #[tokio::test]
 async fn opting_out_of_the_forge_drops_a_merged_branchs_changes() {
-    let world = World::new().await;
+    let world = World::watching().await;
     let facts = facts::live(&world.shared, world.workspace).unwrap();
     merge_unread(&world).await;
     world.pull_request(super::super::fixture::NUMBER, "MERGED");

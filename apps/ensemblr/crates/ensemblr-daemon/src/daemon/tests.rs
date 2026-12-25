@@ -72,7 +72,7 @@ fn row(seq: u64) -> TimelineRow {
 fn config(top: &tempfile::TempDir) -> Config {
     Config {
         harnesses: false,
-        ..Config::new(Places::under(&top.path().join("dirs")))
+        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
     }
 }
 

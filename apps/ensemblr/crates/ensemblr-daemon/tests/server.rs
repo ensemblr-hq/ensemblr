@@ -29,7 +29,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 fn config(places: Places) -> Config {
     Config {
         harnesses: false,
-        ..Config::new(places)
+        ..Config::new(places).without_file_watching()
     }
 }
 
@@ -267,7 +267,7 @@ async fn status_says_which_daemon_this_is_and_where_it_keeps_things() {
     let daemon = Daemon::start(Config {
         product,
         harnesses: false,
-        ..Config::new(Places::under(directory.path()))
+        ..Config::new(Places::under(directory.path())).without_file_watching()
     })
     .await
     .unwrap();

@@ -257,6 +257,11 @@ pub struct Config {
     /// What the Install and Sign-in Fixes run, which tests point at fakes
     /// (ADR 0199).
     pub installs: Installs,
+    /// Whether it watches `config.json` and the open Workspaces for changes.
+    /// `true` in [`Config::new`]; only tests that need no file events set it
+    /// `false`, because macOS starts one event stream at a time across the
+    /// whole system.
+    pub watch_files: bool,
 }
 
 /// The programs and addresses an Install or a Sign-in uses. The default is
@@ -374,6 +379,17 @@ impl Config {
             harness_homes: Homes::here(),
             ports: port::PORTS,
             installs: Installs::default(),
+            watch_files: true,
+        }
+    }
+
+    /// This configuration with no file watching. For tests that need no file
+    /// events.
+    #[must_use]
+    pub fn without_file_watching(self) -> Self {
+        Self {
+            watch_files: false,
+            ..self
         }
     }
 }

@@ -305,7 +305,7 @@ mod tests {
     fn config() -> Config {
         Config {
             path: "/nowhere/bin".into(),
-            ..Config::new(Places::under(&PathBuf::from("/nowhere")))
+            ..Config::new(Places::under(&PathBuf::from("/nowhere"))).without_file_watching()
         }
     }
 
@@ -530,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn a_script_runs_its_command_as_the_shells_first_argument() {
         let output = script(
-            &Config::new(Places::under(&PathBuf::from("/nowhere"))),
+            &Config::new(Places::under(&PathBuf::from("/nowhere"))).without_file_watching(),
             "printf '%s' \"$0\"; printf ' %s' it ran",
         )
         .output()

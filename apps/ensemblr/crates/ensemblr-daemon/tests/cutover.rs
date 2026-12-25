@@ -48,7 +48,7 @@ fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
         data_dir: fixture.places.data_dir.clone(),
         socket: fixture.places.runtime_dir.join("daemon.sock"),
     };
-    let mut config = Config::new(places);
+    let mut config = Config::new(places).without_file_watching();
     config.product = Product {
         channel: Channel::Release,
         update_policy,
@@ -1301,7 +1301,7 @@ async fn review_follows_the_legacy_config_directory_alias() {
 #[tokio::test]
 async fn ordinary_settings_are_not_electron_evidence() {
     let temp = tempfile::tempdir().unwrap();
-    let mut config = Config::new(Places::under(temp.path()));
+    let mut config = Config::new(Places::under(temp.path())).without_file_watching();
     config.harnesses = false;
     config.product = Product {
         channel: Channel::Release,

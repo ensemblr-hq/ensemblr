@@ -451,7 +451,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let shared = Shared::open(Config {
             harnesses: false,
-            ..Config::new(Places::under(&temp.path().join("dirs")))
+            ..Config::new(Places::under(&temp.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
         let (frames, mut received) = mpsc::channel(64);
@@ -521,7 +521,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let shared = Shared::open(Config {
             harnesses: false,
-            ..Config::new(Places::under(&temp.path().join("dirs")))
+            ..Config::new(Places::under(&temp.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
         let (frames, mut received) = mpsc::channel(1);

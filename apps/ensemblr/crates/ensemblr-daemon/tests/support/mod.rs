@@ -263,7 +263,7 @@ impl Fixture {
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                 .collect(),
             harnesses: false,
-            ..Config::new(self.places.clone())
+            ..Config::new(self.places.clone()).without_file_watching()
         }
     }
 

@@ -63,6 +63,7 @@ async fn a_git_probe_that_hangs_lets_the_stop_win() {
         ..crate::config::Config::new(ensemblr_core::paths::Places::under(
             &top.path().join("dirs"),
         ))
+        .without_file_watching()
     })
     .unwrap();
     let (stop_now, mut stop) = oneshot::channel();

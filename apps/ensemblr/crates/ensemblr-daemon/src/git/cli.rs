@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn a_background_fetch_never_opens_a_passphrase_dialog() {
-        let config = Config::new(Places::under(&PathBuf::from("/nowhere")));
+        let config = Config::new(Places::under(&PathBuf::from("/nowhere"))).without_file_watching();
         let command = fetch_command(&config, Path::new("/nowhere/repo"), "origin", "main");
         let envs: Vec<_> = command.as_std().get_envs().collect();
 

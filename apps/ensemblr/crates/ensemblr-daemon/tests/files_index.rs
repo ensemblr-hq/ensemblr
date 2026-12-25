@@ -22,7 +22,7 @@ use ensemblr_client::{
     WorkspaceEvent, WorkspaceSubscription,
 };
 use ensemblr_core::WorkspaceId;
-use ensemblr_daemon::Daemon;
+use ensemblr_daemon::{Config, Daemon};
 use support::Fixture;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -40,7 +40,12 @@ struct World {
 
 async fn world() -> World {
     let fixture = Fixture::new();
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let daemon = Daemon::start(Config {
+        watch_files: true,
+        ..fixture.config()
+    })
+    .await
+    .unwrap();
     let client = Client::connect(daemon.socket(), "files test")
         .await
         .unwrap();

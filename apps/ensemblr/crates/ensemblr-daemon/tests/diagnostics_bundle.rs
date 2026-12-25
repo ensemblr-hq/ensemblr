@@ -34,7 +34,7 @@ fn facts() -> AppFacts {
 fn daemon(places: &Places) -> InProcess {
     InProcess::open(Config {
         harnesses: false,
-        ..Config::new(places.clone())
+        ..Config::new(places.clone()).without_file_watching()
     })
     .unwrap()
 }
@@ -122,7 +122,7 @@ async fn bundle_omits_raw_failed_forge_sign_in_output() {
         gh,
         glab: directory.path().join("missing-glab"),
         harnesses: false,
-        ..Config::new(Places::under(&directory.path().join("places")))
+        ..Config::new(Places::under(&directory.path().join("places"))).without_file_watching()
     })
     .await
     .unwrap();

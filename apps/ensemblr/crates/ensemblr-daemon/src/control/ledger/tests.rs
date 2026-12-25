@@ -36,7 +36,7 @@ fn capped() -> ControlConfig {
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     })
     .unwrap()
 }

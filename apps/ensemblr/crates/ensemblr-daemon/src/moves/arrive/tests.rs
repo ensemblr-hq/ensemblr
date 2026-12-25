@@ -94,7 +94,7 @@ async fn target(top: &Path) -> (Arc<Shared>, ProjectId, PathBuf, Homes) {
             .collect(),
         harnesses: false,
         harness_homes: homes.clone(),
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     };
     let shared = Shared::open(config).unwrap();
     let Ok(Response::Project { project }) =

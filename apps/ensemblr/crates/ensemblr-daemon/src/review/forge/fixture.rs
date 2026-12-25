@@ -76,7 +76,8 @@ pub(in crate::review) struct World {
     pub(in crate::review) seed: PathBuf,
 }
 
-fn config(top: &Path) -> Config {
+/// The world's config under `top`, watching files if `watch_files`.
+fn config(top: &Path, watch_files: bool) -> Config {
     let bin = top.join("bin");
     let mut path = OsString::from(bin.as_os_str());
     if let Some(inherited) = std::env::var_os("PATH") {
@@ -91,6 +92,7 @@ fn config(top: &Path) -> Config {
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
         harnesses: false,
+        watch_files,
         ..Config::new(Places::under(&top.join("dirs")))
     }
 }
@@ -103,6 +105,16 @@ fn executable(path: &Path, text: &str) {
 impl World {
     /// The world, with pull request 7 open and its one check passing.
     pub(in crate::review) async fn new() -> Self {
+        Self::build(false).await
+    }
+
+    /// The same, with a daemon that hears its files change.
+    pub(in crate::review) async fn watching() -> Self {
+        Self::build(true).await
+    }
+
+    /// Builds the world, watching files if `watch_files`.
+    async fn build(watch_files: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let top = temp.path().to_owned();
         let gh = top.join("gh");
@@ -156,7 +168,7 @@ impl World {
         );
         git(&root, &["checkout", "--quiet", "-b", "work"]);
 
-        let shared = Shared::open(config(&top)).unwrap();
+        let shared = Shared::open(config(&top, watch_files)).unwrap();
         let Ok(Response::Project { project }) =
             ops::handle(&shared, Request::AddProject { path: root.clone() }).await
         else {

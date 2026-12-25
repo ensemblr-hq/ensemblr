@@ -23,7 +23,7 @@ fn config(fake: bool) -> Config {
     };
     Config {
         fake: fake.then(|| FakeConfig::new(BTreeMap::from([script("b.jsonl"), script("a.jsonl")]))),
-        ..Config::new(Places::under(Path::new("/nowhere")))
+        ..Config::new(Places::under(Path::new("/nowhere"))).without_file_watching()
     }
 }
 

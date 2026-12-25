@@ -119,7 +119,7 @@ impl World {
         let mut config = Config {
             harnesses,
             git_env: vec![("GIT_CONFIG_GLOBAL".into(), self.gitconfig().into())],
-            ..Config::new(places)
+            ..Config::new(places).without_file_watching()
         };
         config.harness_homes.home = self.dir.path().join("home");
         tune(&mut config);

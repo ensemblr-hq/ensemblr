@@ -959,6 +959,7 @@ mod tests {
         let config = crate::config::Config {
             harnesses: false,
             ..crate::config::Config::new(Places::under(std::path::Path::new("/nowhere")))
+                .without_file_watching()
         };
         let sessions = super::Sessions::new(&config);
         let id = |n: u8| -> ensemblr_core::SessionId {

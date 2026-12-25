@@ -31,7 +31,7 @@ fn with_fake(directory: &Path) -> InProcess {
     .unwrap();
     InProcess::open(Config {
         fake: Some(FakeConfig::new(scripts)),
-        ..Config::new(Places::under(directory))
+        ..Config::new(Places::under(directory)).without_file_watching()
     })
     .unwrap()
 }
@@ -107,7 +107,7 @@ fn naming(directory: &Path, [claude, codex, pi]: [&Path; 3], harnesses: bool) ->
     fs::write(places.config_file(), config.to_string()).unwrap();
     InProcess::open(Config {
         harnesses,
-        ..Config::new(places)
+        ..Config::new(places).without_file_watching()
     })
     .unwrap()
 }

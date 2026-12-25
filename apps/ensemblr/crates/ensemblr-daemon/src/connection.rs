@@ -708,7 +708,7 @@ mod tests {
         let top = tempfile::tempdir().unwrap();
         let config = Config {
             harnesses: false,
-            ..Config::new(Places::under(&top.path().join("dirs")))
+            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         };
         (Shared::open(config).unwrap(), top)
     }

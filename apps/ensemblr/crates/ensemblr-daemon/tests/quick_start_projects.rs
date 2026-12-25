@@ -82,7 +82,7 @@ fn daemon(directory: &Path) -> (InProcess, PathBuf) {
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
-        ..Config::new(Places::under(&directory.join("dirs")))
+        ..Config::new(Places::under(&directory.join("dirs"))).without_file_watching()
     })
     .unwrap();
     (daemon, bin)

@@ -42,7 +42,7 @@ if [ "$1 $2 $3" = 'config get api_protocol' ]; then printf '%s\n' "${GLAB_API_PR
         .collect();
     Config {
         glab,
-        ..Config::new(Places::under(&temp.join("dirs")))
+        ..Config::new(Places::under(&temp.join("dirs"))).without_file_watching()
     }
     .with_login_environment(environment)
 }

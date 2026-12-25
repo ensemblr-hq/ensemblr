@@ -612,7 +612,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let fake = FakeInfisical::start().await.unwrap();
         fake.identity(CLIENT_ID, ORIGINAL);
-        let shared = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+        let shared =
+            Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
         (temp, fake, shared)
     }
 

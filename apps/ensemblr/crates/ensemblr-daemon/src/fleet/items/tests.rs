@@ -70,7 +70,7 @@ impl Node {
         let places = Places::under(&top.path().join("dirs"));
         let mut config = Config {
             harnesses: false,
-            ..Config::new(places.clone())
+            ..Config::new(places.clone()).without_file_watching()
         };
         configure(&mut config);
         let daemon = Daemon::start(config).await.unwrap();

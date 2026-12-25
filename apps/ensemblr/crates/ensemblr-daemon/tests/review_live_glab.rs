@@ -105,7 +105,7 @@ async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, Str
     let config = Config {
         git_env: vec![(OsString::from("GIT_CONFIG_NOSYSTEM"), OsString::from("1"))],
         harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     };
     let daemon = InProcess::open(config).unwrap();
     let project = match daemon

@@ -95,8 +95,9 @@ impl Live {
                 source,
             })?;
         let config_changes = watch::channel(0).0;
-        let (watch, start) = Watch::prepare(&config_dir, config_changes.clone())
-            .map_err(|error| StartError::Watch(Box::new(error)))?;
+        let (watch, start) =
+            Watch::prepare(&config_dir, config_changes.clone(), config.watch_files)
+                .map_err(|error| StartError::Watch(Box::new(error)))?;
         let hub = Hub::new();
         Ok((
             Self {

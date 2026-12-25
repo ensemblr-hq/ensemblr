@@ -144,7 +144,7 @@ async fn daemon(top: &Path) -> (Daemon, Places) {
     let places = Places::under(top);
     let daemon = Daemon::start(Config {
         harnesses: false,
-        ..Config::new(places.clone())
+        ..Config::new(places.clone()).without_file_watching()
     })
     .await
     .unwrap();

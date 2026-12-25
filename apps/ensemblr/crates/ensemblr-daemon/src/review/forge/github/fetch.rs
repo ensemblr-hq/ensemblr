@@ -493,7 +493,7 @@ esac
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let config = Config {
             gh,
-            ..Config::new(Places::under(&temp.path().join("dirs")))
+            ..Config::new(Places::under(&temp.path().join("dirs"))).without_file_watching()
         };
         let repo = Repo::github("octocat/demo", Vec::new());
 

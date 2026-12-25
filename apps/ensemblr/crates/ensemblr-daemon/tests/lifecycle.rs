@@ -961,7 +961,11 @@ async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
 #[tokio::test]
 async fn an_edit_to_config_json_applies_to_the_next_workspace() {
     let fixture = Fixture::new();
-    let daemon = fixture.open();
+    let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {
+        watch_files: true,
+        ..fixture.config()
+    })
+    .unwrap();
     let project = add_project(&daemon, &fixture.root).await;
     let replacement = fixture.places.config_dir.join("config.json.tmp");
     fs::write(

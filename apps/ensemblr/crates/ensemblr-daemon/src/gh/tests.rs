@@ -23,7 +23,7 @@ async fn clone_helper_answers_only_for_its_https_authority() {
     )
     .unwrap();
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.glab = cli;
     let arguments = super::helper_arguments(
         &config,
@@ -77,7 +77,7 @@ async fn a_repository_with_a_leading_dash_is_never_handed_to_gh() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, FAILING_GH).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     let lines = Mutex::new(Vec::new());
 
@@ -111,7 +111,7 @@ async fn a_url_clone_uses_its_path_and_host() {
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = Config {
         gh,
-        ..Config::new(Places::under(dir.path()))
+        ..Config::new(Places::under(dir.path())).without_file_watching()
     };
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
@@ -143,7 +143,7 @@ async fn a_clone_hands_over_its_log_line_by_line() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, FAILING_GH).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
@@ -207,7 +207,7 @@ fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, script).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     (dir, config)
 }
@@ -368,7 +368,7 @@ async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {
         "X-RateLimit-Remaining: 4000\n",
     )
     .unwrap();
-    let mut config = Config::new(Places::under(&dir.path().join("dirs")));
+    let mut config = Config::new(Places::under(&dir.path().join("dirs"))).without_file_watching();
     config.gh = gh;
 
     let fresh = api(&config, None, "GET", "repos/o/r/pulls/1", None).await;
@@ -390,7 +390,7 @@ async fn an_api_call_with_no_status_line_fails_with_the_exit_status() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, "#!/bin/sh\necho 'not logged in' >&2\nexit 4\n").unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
 
     let answer = api(&config, None, "GET", "user", None).await;

@@ -91,7 +91,7 @@ fn config(top: &Path) -> Config {
             .collect(),
         harnesses: false,
         fake: Some(fake()),
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     }
 }
 

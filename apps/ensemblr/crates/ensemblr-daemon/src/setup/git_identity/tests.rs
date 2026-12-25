@@ -31,7 +31,8 @@ esac
         );
         std::fs::write(&gh, body).unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut config = Config::new(Places::under(&dir.path().join("dirs")));
+        let mut config =
+            Config::new(Places::under(&dir.path().join("dirs"))).without_file_watching();
         config.gh = gh;
         config.git_env = vec![(
             "GIT_CONFIG_GLOBAL".into(),

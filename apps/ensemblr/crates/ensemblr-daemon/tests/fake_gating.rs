@@ -57,7 +57,7 @@ async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harne
     let directory = tempfile::tempdir().unwrap();
     let daemon = InProcess::open(Config {
         harnesses: false,
-        ..Config::new(Places::under(directory.path()))
+        ..Config::new(Places::under(directory.path())).without_file_watching()
     })
     .unwrap();
 

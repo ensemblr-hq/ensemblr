@@ -142,7 +142,7 @@ mod tests {
         fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
         Config {
             glab,
-            ..Config::new(Places::under(&root.join("places")))
+            ..Config::new(Places::under(&root.join("places"))).without_file_watching()
         }
     }
 

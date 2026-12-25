@@ -318,6 +318,7 @@ async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does(
         ..crate::config::Config::new(ensemblr_core::paths::Places::under(
             &top.path().join("dirs"),
         ))
+        .without_file_watching()
     })
     .unwrap();
     let workspace = ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));

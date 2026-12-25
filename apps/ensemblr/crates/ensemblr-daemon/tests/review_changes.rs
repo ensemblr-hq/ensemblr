@@ -27,7 +27,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::review::{ChangeStatus, CommitId, DiffSource, Lines};
 use ensemblr_core::{RepoPath, WorkspaceId};
-use ensemblr_daemon::Daemon;
+use ensemblr_daemon::{Config, Daemon};
 use support::{Fixture, git, git_ok, git_out};
 use tokio::time::timeout;
 
@@ -46,7 +46,12 @@ struct World {
 
 async fn world() -> World {
     let fixture = Fixture::new();
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let daemon = Daemon::start(Config {
+        watch_files: true,
+        ..fixture.config()
+    })
+    .await
+    .unwrap();
     let client = Client::connect(daemon.socket(), "review test")
         .await
         .unwrap();

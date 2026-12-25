@@ -49,7 +49,7 @@ impl Node {
         let places = Places::under(&top.path().join("dirs"));
         let config = Config {
             harnesses: false,
-            ..Config::new(places.clone())
+            ..Config::new(places.clone()).without_file_watching()
         };
         let daemon = Daemon::start(config).await.unwrap();
         let client = Client::connect(daemon.socket(), "fleet-daemon-test")

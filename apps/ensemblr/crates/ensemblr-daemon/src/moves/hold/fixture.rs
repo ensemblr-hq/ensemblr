@@ -76,7 +76,7 @@ impl Fixture {
                 .map(|(name, value)| (name.into(), value.into()))
                 .collect(),
             harnesses: false,
-            ..Config::new(Places::under(&dir.path().join("dirs")))
+            ..Config::new(Places::under(&dir.path().join("dirs"))).without_file_watching()
         };
         let mut config = config;
         config.harness_homes = crate::config::Homes {

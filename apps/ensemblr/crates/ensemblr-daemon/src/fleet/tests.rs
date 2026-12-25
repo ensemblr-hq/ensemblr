@@ -31,7 +31,7 @@ async fn node() -> Node {
     let top = tempfile::tempdir().unwrap();
     let config = Config {
         harnesses: false,
-        ..Config::new(Places::under(&top.path().join("dirs")))
+        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
     };
     let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "fleet-test")
