@@ -415,3 +415,37 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
         assert_eq!(app.new_task_harness().chosen(), Some(Harness::Codex));
     });
 }
+
+#[gpui::test]
+fn a_read_overtaken_by_a_save_keeps_the_saved_defaults(cx: &mut TestAppContext) {
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let gate = Arc::new(AtomicBool::new(false));
+    let reading = Arc::clone(&gate);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => {
+            if reading.load(Ordering::SeqCst) {
+                held.lock().unwrap().recv().unwrap();
+            }
+            answer(&stored())
+        }
+        Some("set_new_task_defaults") => answer(&request["defaults"]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    let count = fake.requests("new_task_defaults").len();
+    gate.store(true, Ordering::SeqCst);
+    model.update(cx, DefaultsModel::load);
+    wait_until(cx, |_| fake.requests("new_task_defaults").len() > count);
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Follow(false), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    release.send(()).unwrap();
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.loading.is_none())
+    });
+    model.read_with(cx, |model, _| {
+        assert!(!model.shown().unwrap().follow_last_choice);
+    });
+}

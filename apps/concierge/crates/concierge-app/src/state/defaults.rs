@@ -39,6 +39,8 @@ pub(crate) struct DefaultsModel {
     no_sandbox: Option<String>,
     /// The connection the defaults were read on.
     generation: u64,
+    /// Successful saves, used to reject reads they overtook.
+    saved_revision: u64,
     /// Whether a save is on its way to the daemon.
     in_flight: bool,
     /// The save for the changes made while one was on its way, built from
@@ -70,6 +72,7 @@ impl DefaultsModel {
             note: None,
             no_sandbox: None,
             generation: 0,
+            saved_revision: 0,
             in_flight: false,
             next: None,
             loading: None,
@@ -90,12 +93,17 @@ impl DefaultsModel {
         let read = app
             .io()
             .run(async move { client.new_task_defaults().await });
+        let asked_at = self.saved_revision;
         self.loading = Some(cx.spawn(async move |this, cx| {
             let Some(read) = read.await else {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {
                 this.loading = None;
+                if this.saved_revision != asked_at {
+                    cx.notify();
+                    return;
+                }
                 match read {
                     Ok(DefaultsWithModels {
                         defaults,
@@ -224,6 +232,7 @@ impl DefaultsModel {
             ..
         }) = &saved
         {
+            self.saved_revision += 1;
             self.stored = Some(defaults.clone());
             self.models.clone_from(models);
             self.installed_harnesses.clone_from(installed_harnesses);
