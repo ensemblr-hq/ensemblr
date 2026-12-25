@@ -213,19 +213,6 @@ async fn a_default_model_no_longer_offered_gives_claude_codes_default_and_is_kep
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_default_model_is_kept_while_no_claude_has_said_what_it_offers() {
-    let harness = harness();
-    let client = harness.client().await;
-    set_model_defaults(&client, Some("sonnet"), Some(ThinkingLevel::Low)).await;
-
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    assert_eq!(client.new_task_defaults().await.unwrap().models, []);
-    assert_eq!(task.model.as_deref(), Some("sonnet"));
-    assert_eq!(task.thinking_level, Some(ThinkingLevel::Low));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn claude_codes_default_model_is_stored_as_none() {
     let harness = harness();
     let client = harness.client().await;

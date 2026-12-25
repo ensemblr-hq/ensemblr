@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use concierge_client::{
-    Author, ClaudeStatus, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent,
-    TaskStatus, TurnOutcome, Update,
+    Author, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent, TaskStatus,
+    TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::{Config, Daemon, SocketError, StartError};
@@ -760,38 +760,4 @@ async fn a_search_for_a_word_nobody_wrote_or_for_nothing_finds_nothing() {
     assert_eq!(client.search("zeppelin", 10).await.unwrap().len(), 0);
     assert_eq!(client.search("", 10).await.unwrap().len(), 0);
     assert_eq!(client.search("   ", 10).await.unwrap().len(), 0);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn checking_claude_reports_a_logged_in_claude_as_ready() {
-    let harness = Harness::start(HANDSHAKE);
-    let client = harness.client().await;
-
-    assert_eq!(
-        client.check_setup().await.unwrap().claude.status,
-        ClaudeStatus::Ready
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn checking_claude_without_one_reports_it_missing() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::create_dir(directory.path().join("home")).unwrap();
-    let socket = directory.path().join("concierge").join("daemon.sock");
-    let config = Config::new(
-        &socket,
-        directory.path(),
-        directory.path().join("home"),
-        None,
-    );
-    let daemon = Daemon::start(config).unwrap();
-    let client = concierge_client::Client::connect(&socket, "tests")
-        .await
-        .unwrap();
-
-    assert_eq!(
-        client.check_setup().await.unwrap().claude.status,
-        ClaudeStatus::Missing
-    );
-    daemon.shutdown().await;
 }

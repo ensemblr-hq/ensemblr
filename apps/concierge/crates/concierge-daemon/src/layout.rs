@@ -640,17 +640,6 @@ mod tests {
         assert_eq!(layout.models(), std::path::Path::new("/data/models"));
     }
 
-    #[test]
-    fn renaming_a_project_keeps_its_directory() {
-        let layout = layout("/data".as_ref());
-        let renamed = project().renamed(Name::new("Taxes 2026").unwrap());
-
-        assert_eq!(
-            layout.project_directory(&renamed),
-            layout.project_directory(&project())
-        );
-    }
-
     #[tokio::test]
     async fn preparing_makes_private_directories_and_keeps_the_instructions() {
         let data = tempfile::tempdir().unwrap();

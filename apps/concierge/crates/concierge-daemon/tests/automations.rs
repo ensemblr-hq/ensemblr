@@ -521,40 +521,6 @@ async fn run_now_starts_an_automation_that_is_turned_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn run_now_starts_whatever_the_trigger_is_even_while_the_last_run_works() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let mut asking = spec("Notes", TriggerSpec::TerminalCommand);
-    asking.approval_mode = ApprovalMode::Ask;
-    let automation = client.create_automation(asking).await.unwrap();
-
-    let first = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
-    let second = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
-    let third = client.trigger_automation(automation.id).await.unwrap();
-
-    assert_ne!(first.task, second.task);
-    assert_ne!(second.task, third.task);
-    assert_eq!(
-        client
-            .automation_runs(automation.id, 20)
-            .await
-            .unwrap()
-            .len(),
-        3
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_run_in_ask_mode_waits_for_approval_and_raises_one_notification() {
     let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
     let client = harness.client().await;

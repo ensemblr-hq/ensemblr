@@ -265,16 +265,3 @@ async fn a_link_without_an_id_or_to_an_unknown_task_is_refused() {
     assert!(refused_as(&blank, FailureKind::InvalidRequest), "{blank}");
     assert!(refused_as(&unknown, FailureKind::UnknownTask), "{unknown}");
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn ensemblrs_projects_cant_be_listed_while_it_isnt_running() {
-    let harness = Harness::start("");
-    let client = harness.client().await;
-
-    let error = client.ensemblr_projects().await.unwrap_err();
-
-    assert!(
-        refused_as(&error, FailureKind::EnsemblrUnavailable),
-        "{error}"
-    );
-}

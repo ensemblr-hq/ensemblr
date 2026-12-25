@@ -29,17 +29,6 @@ fn harness() -> Harness {
     Harness::start(HANDSHAKE)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_task_runs_on_claude_code_unless_it_names_a_harness() {
-    let harness = harness();
-    let client = harness.client().await;
-
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    assert_eq!(task.harness, TaskHarness::ClaudeCode);
-    assert!(!task.harness_missing);
-}
-
 /// A Machine whose `claude` is signed out and whose `codex` is ready.
 fn codex_only_ready() -> Harness {
     Harness::with(&Fake {

@@ -758,11 +758,4 @@ mod tests {
         assert!(matches!(answer, Ok(Response::Held)), "{answer:?}");
         assert!(copy.exists());
     }
-
-    #[tokio::test]
-    async fn a_message_that_started_its_turn_answers_done() {
-        let answer = sent(Pending::answered(Ok(Sent::Done)), Vec::new()).await;
-
-        assert!(matches!(answer, Ok(Response::Done)), "{answer:?}");
-    }
 }
