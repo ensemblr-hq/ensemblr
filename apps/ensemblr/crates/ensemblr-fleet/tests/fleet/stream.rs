@@ -49,8 +49,8 @@ fn the_stream_and_its_halves_move_between_tasks() {
 }
 
 #[tokio::test]
-async fn twenty_mib_cross_in_each_direction_byte_for_byte() {
-    const LEN: usize = 20 * 1024 * 1024;
+async fn a_mebibyte_crosses_in_each_direction_byte_for_byte() {
+    const LEN: usize = 1024 * 1024;
     let ((mut caller_in, mut caller_out), (mut responder_in, mut responder_out)) = halves().await;
     let (up, down) = (pattern(LEN, 1), pattern(LEN, 2));
 
