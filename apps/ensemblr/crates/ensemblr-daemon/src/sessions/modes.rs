@@ -232,10 +232,10 @@ impl Repositories {
     }
 }
 
-/// The repositories of `session`'s Workspace, read from its checkout with no
-/// network. The forge is the one the review remote's address names under the
-/// Workspace's `git.forge` setting, as review reads it (ADR 0239), not the
-/// Project's `origin`. A part that can't be read is left out.
+/// Returns repository identities and carried history for `session` in `shared`.
+/// Checkout reads run on a blocking thread. The review remote and Workspace
+/// `git.forge` setting decide the forge; unknown hosts verify through `gh` once
+/// per URL or git configuration change. Unreadable parts are left out.
 async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let found = {
         let records = shared.state.records();
