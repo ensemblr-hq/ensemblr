@@ -258,8 +258,7 @@ impl Drop for Provisional<'_> {
 
 /// Whether a Session has `id` already, live or recorded.
 pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
-    shared.live.hub.session(id).is_some()
-        || shared.state.records().session(id).is_some()
+    shared.live.hub.session(id).is_some() || shared.state.records().session(id).is_some()
 }
 
 /// Records a Session [`open`] opens, and its name if it has one, and puts

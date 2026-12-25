@@ -34,10 +34,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ensemblr_core::PermissionMode;
 #[cfg(test)]
 use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
-use ensemblr_core::PermissionMode;
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
     ActivityBrief, LAST_LINE_MAX, LiveBlock, LiveKind, LiveStatus, SessionActivity, SessionChange,

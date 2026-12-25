@@ -15,7 +15,6 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_core::cutover::CutoverRootIdentity;
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
@@ -24,6 +23,7 @@ use ensemblr_core::root::{
     ManagedDir, RootInfo, RootListing, RootProblem, RootSource, RootVerdict, verdict,
 };
 use ensemblr_core::setup::CheckId;
+use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
 

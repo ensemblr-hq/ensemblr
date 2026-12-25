@@ -176,7 +176,12 @@ async fn writers_at_once_leave_the_record_and_the_feed_as_the_log_ends() {
         kind: events::WORKSPACE,
         id: fixture.workspace.uuid(),
     };
-    let log = fixture.shared.state.store().subject_events(subject).unwrap();
+    let log = fixture
+        .shared
+        .state
+        .store()
+        .subject_events(subject)
+        .unwrap();
     let folded = log
         .iter()
         .map(|event| ensemblr_event::from_json::<WorkspaceEvent>(&event.payload).unwrap())

@@ -122,8 +122,16 @@ pub(crate) fn change(
 pub(crate) fn insert(shared: &Shared, entry: WorkspaceEntry) {
     let _recording = shared.state.recording();
     let workspace = entry.workspace.id;
-    let before = shared.state.records_mut().workspaces.insert(workspace, entry);
-    settle(shared, workspace, before.as_ref().map(|entry| &entry.workspace));
+    let before = shared
+        .state
+        .records_mut()
+        .workspaces
+        .insert(workspace, entry);
+    settle(
+        shared,
+        workspace,
+        before.as_ref().map(|entry| &entry.workspace),
+    );
 }
 
 /// Shows `workspace` as it is now. Only for what isn't in its entry: a new

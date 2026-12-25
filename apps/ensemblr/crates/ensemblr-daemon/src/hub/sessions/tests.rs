@@ -539,7 +539,11 @@ fn a_record_sets_the_state_only_at_rest() {
         (failed, &closed, SessionState::Closed),
         (SessionState::Running, &closed, SessionState::Closed),
         (SessionState::Closed, &open, SessionState::Idle),
-        (SessionState::Idle, &planning, SessionState::AwaitingPlanReview),
+        (
+            SessionState::Idle,
+            &planning,
+            SessionState::AwaitingPlanReview,
+        ),
         (SessionState::AwaitingPlanReview, &open, SessionState::Idle),
     ] {
         assert_eq!(recorded_state(now, record), then, "{now:?} {record:?}");
