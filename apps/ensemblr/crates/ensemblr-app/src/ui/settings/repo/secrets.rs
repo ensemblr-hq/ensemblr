@@ -823,6 +823,81 @@ fn untouched(value: &str, shown: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn overwriting_a_fleet_secret_requires_the_guarded_button(cx: &mut gpui::TestAppContext) {
+        use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+        use gpui::AppContext as _;
+        use serde_json::json;
+        FakeDaemon::allow(cx);
+        let fake = FakeDaemon::start(|request| {
+            if request["type"] == "subscribe_workspaces" {
+                subscribed(
+                    &json!([crate::model::workspaces::testing::project(1, "repo")]),
+                    &json!([]),
+                )
+            } else {
+                done()
+            }
+        });
+        let runtime = crate::runtime::start().expect("runtime");
+        let io = crate::runtime::Io::new(runtime.handle().clone());
+        let app = cx.new(|cx| {
+            crate::state::app::AppState::connect(
+                &io,
+                crate::state::app::tests::places(fake.socket()),
+                cx,
+            )
+        });
+        wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+        cx.update(ensemblr_ui::theme::init);
+        let mut pane = None;
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let context = super::PaneContext {
+                app: app.clone(),
+                project: Some(crate::model::workspaces::testing::project_id(1)),
+                scroll: gpui::ScrollHandle::new(),
+                config: None,
+            };
+            let view = cx.new(|cx| super::SecretsPane::new(&context, window, cx));
+            pane = Some(view.clone());
+            gpui_component::Root::new(view, window, cx)
+        });
+        let pane = pane.expect("pane");
+        for explicit in [false, true] {
+            window.update(|window, cx| {
+                super::confirm_share(pane.downgrade(), "TOKEN".into(), window, cx)
+            });
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            if explicit {
+                window.simulate_keystrokes("tab");
+            }
+            let keystroke = gpui::Keystroke::parse("enter").expect("Enter");
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            window.simulate_event(gpui::KeyUpEvent { keystroke });
+            window.run_until_parked();
+            if explicit {
+                wait_until(window, |_| {
+                    fake.requests("integrations")
+                        .iter()
+                        .any(|r| r["integrations"] == "share_secret_row")
+                });
+            } else {
+                assert!(
+                    !fake
+                        .requests("integrations")
+                        .iter()
+                        .any(|r| r["integrations"] == "share_secret_row")
+                );
+                assert!(!window.update(gpui_component::WindowExt::has_active_dialog));
+            }
+        }
+    }
+
     #[test]
     fn a_row_with_nothing_to_share_with_shows_no_switch() {
         assert_eq!(super::only_here_switch(super::SecretRowReach::Alone), None);
