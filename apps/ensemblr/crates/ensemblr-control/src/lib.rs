@@ -12,7 +12,8 @@
 //! - [`envelope`]: `{ok: true, result}` or `{ok: false, code, error}`.
 //! - [`audience`], [`origin`] and [`policy`]: who is calling (the token
 //!   decides, never the agent), and the one decision that both cuts the
-//!   tool list and refuses the call.
+//!   tool list and refuses the call, from one look at what it names
+//!   (ADR 0270).
 //! - [`guardrails`] and [`frontier`]: the budgets and the frontier tier.
 //! - [`server`], [`registry`] and [`dispatch`]: the loopback server, the
 //!   tokens, and the seam the daemon answers through.
@@ -46,7 +47,7 @@ pub mod server;
 pub mod table;
 
 pub use args::OpArgs;
-pub use audience::{Audience, AudienceKind, ConfirmKind, Moment, Verdict};
+pub use audience::{Audience, AudienceKind, ConfirmKind, Moment, Seen, SeenProject, SeenSession};
 pub use dispatch::{Dispatch, Pending};
 pub use envelope::{Code, Envelope, Reply};
 pub use op::Op;

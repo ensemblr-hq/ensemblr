@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use ensemblr_control::Op;
 use ensemblr_control::server::Config;
+use ensemblr_core::AutomationName;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -164,6 +165,31 @@ async fn invoke_answers_every_envelope_with_a_200() {
         (bad.status, bad.json()["code"].clone()),
         (200, json!("invalid-args"))
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_withheld_op_is_refused_before_its_arguments_are_parsed() {
+    let served = serve(Config::default());
+    let automation = served
+        .registry
+        .mint_automation(
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap(),
+            AutomationName::new("factory-dispatch").unwrap(),
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02".parse().unwrap(),
+        )
+        .unwrap();
+    let host = format!("127.0.0.1:{}", served.port());
+    let body = json!({"op": "getAppSettings", "args": {"nope": 1}}).to_string();
+
+    for (token, code) in [
+        (&served.token, "denied-scope"),
+        (&automation, "denied-permission"),
+    ] {
+        let call = with_body(&head("POST", "/invoke", &host, Some(token), &[]), &body);
+        let refused = send(served.port(), call.as_bytes()).await;
+        assert_eq!(refused.json()["code"], code, "{}", refused.text());
+    }
+    assert!(served.stub.seen.lock().unwrap().started.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
