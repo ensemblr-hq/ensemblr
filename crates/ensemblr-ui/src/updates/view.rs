@@ -385,7 +385,7 @@ impl<C: UpdateEndpoint> Render for RestartQuestion<C> {
         v_flex()
             .debug_selector(move || format!("updates-restart-question-{count}"))
             .gap_2()
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .child(busy(count, self.work))
             .when(self.work == RunningWork::TurnsAndWaitingMessages, |text| {

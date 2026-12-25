@@ -6,7 +6,8 @@
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::Harness;
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Question};
+use gpui_component::button::ButtonVariant;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, WeakEntity, Window,
@@ -434,18 +435,15 @@ pub(crate) fn confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let model = model.clone();
-        let change = change.clone();
-        alert
-            .confirm()
-            .title(asked.title.clone())
-            .description(asked.detail)
-            .ok_text(asked.confirm.clone())
-            .on_ok(move |_, _, cx| {
-                let change = change.clone();
-                model.update(cx, |model, cx| model.change(change, cx));
-                true
-            })
-    });
+    dialog::confirm(
+        Question {
+            title: asked.title.into(),
+            description: asked.detail.into(),
+            ok: asked.confirm.into(),
+            variant: ButtonVariant::Primary,
+        },
+        move |cx| model.update(cx, |model, cx| model.change(change, cx)),
+        window,
+        cx,
+    );
 }

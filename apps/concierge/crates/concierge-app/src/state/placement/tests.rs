@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use concierge_client::{AccountEntry, AccountMachine, AccountThing};
 use concierge_core::{AccountChoice, AccountId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use super::{Finished, MoveModel, SignOutModel};
+use super::{MoveModel, SignOutModel};
 use crate::model::placement::MovedKind;
 use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
@@ -97,15 +97,12 @@ fn connected(
     (app, accounts, runtime)
 }
 
-fn finished<T: gpui::EventEmitter<Finished>>(
-    model: &Entity<T>,
-    cx: &mut TestAppContext,
-) -> Rc<Cell<bool>> {
+/// Whether `confirmed` answered that it went through.
+fn finished(confirmed: Task<bool>, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
     let seen = Rc::new(Cell::new(false));
     let sink = Rc::clone(&seen);
     cx.update(|cx| {
-        cx.subscribe(model, move |_, _: &Finished, _| sink.set(true))
-            .detach();
+        cx.spawn(async move |_| sink.set(confirmed.await)).detach();
     });
     seen
 }
@@ -119,7 +116,6 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
     model.read_with(cx, |model, cx| {
         assert!(model.last_line().is_some());
@@ -131,7 +127,8 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
         assert_eq!(model.targets(cx).len(), 2);
         assert_eq!(model.leaving().unwrap().skills, 1);
     });
-    model.update(cx, SignOutModel::confirm);
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| {
         done.get() && fake.requests("sign_out_account").len() == 1
     });
@@ -156,7 +153,7 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
 
-    model.update(cx, SignOutModel::confirm);
+    model.update(cx, SignOutModel::confirm).detach();
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.refusal().is_some())
     });
@@ -182,14 +179,14 @@ fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
     model.read_with(cx, |model, _| {
         assert!(model.last_line().is_none());
         assert!(!model.move_first(), "the server keeps them");
         assert_eq!(model.account(), home());
     });
-    model.update(cx, SignOutModel::confirm);
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| {
         done.get() && fake.requests("sign_out_account").len() == 1
     });
@@ -217,7 +214,7 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
     });
     refused.update(cx, |model, cx| {
         model.set_target(AccountChoice::ThisMachineOnly, cx);
-        model.confirm(cx);
+        model.confirm(cx).detach();
     });
     wait_until(cx, |cx| {
         refused.read_with(cx, |model, _| model.refusal().is_some())
@@ -236,12 +233,12 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
             cx,
         )
     });
-    let done = finished(&moving, cx);
     moving.read_with(cx, |model, cx| {
         assert_eq!(model.target(), AccountChoice::Account(home()));
         assert_eq!(model.targets(cx).len(), 2);
     });
-    moving.update(cx, MoveModel::confirm);
+    let confirmed = moving.update(cx, MoveModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| done.get());
 }
 
@@ -262,7 +259,7 @@ fn unreadable_skills_stop_the_sign_out_instead_of_leaving_them_out(cx: &mut Test
         assert!(model.leaving().is_none(), "nothing was counted");
         assert!(model.leaving_line().unwrap().contains("Couldn't read"));
     });
-    model.update(cx, SignOutModel::confirm);
+    model.update(cx, SignOutModel::confirm).detach();
     assert_eq!(fake.requests("sign_out_account").len(), 0);
     assert_eq!(fake.requests("move_to_account").len(), 0);
 }
@@ -317,9 +314,9 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
-    model.update(cx, SignOutModel::confirm);
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.refusal().is_some())
     });
