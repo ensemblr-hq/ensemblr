@@ -24,7 +24,7 @@ pub enum FeedEvent<T> {
     Resubscribed(T),
 }
 
-/// Follows one review value. Dropping it ends the subscription.
+/// Follows one whole value. Dropping it ends the subscription.
 pub struct Feed<T> {
     client: Client,
     request: Request,
@@ -57,8 +57,8 @@ impl<T> fmt::Debug for Feed<T> {
 }
 
 impl<T: Clone> Feed<T> {
-    /// Opens `request`'s subscription, with what `opened` takes from its
-    /// answer and `changed` from each update.
+    /// Opens `request` through `client`, taking its state from `opened` and
+    /// later values from `changed`. Returns the feed or a client error.
     pub(crate) async fn open(
         client: &Client,
         request: Request,

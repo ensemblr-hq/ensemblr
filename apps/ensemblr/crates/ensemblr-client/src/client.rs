@@ -636,7 +636,8 @@ impl Client {
     }
 
     /// Opens the subscription `request` asks for on the current
-    /// connection, with what `opened` takes from its answer.
+    /// connection, with what `opened` takes from its answer. Returns its owned
+    /// route and projected state, or a connection, refusal or projection error.
     pub(crate) async fn open_subscription<T>(
         &self,
         request: Request,

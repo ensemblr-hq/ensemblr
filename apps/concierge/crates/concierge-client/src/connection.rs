@@ -171,7 +171,9 @@ impl Connection {
     /// Sends a request that opens a subscription, and waits for its
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the
-    /// future after the request left ends the subscription again.
+    /// future after the request left ends the subscription again. `opened`
+    /// projects its answer; an unexpected answer withdraws the route.
+    /// Returns the owned route and projected state, or a client error.
     pub(crate) async fn subscribe<T>(
         &self,
         request: Request,

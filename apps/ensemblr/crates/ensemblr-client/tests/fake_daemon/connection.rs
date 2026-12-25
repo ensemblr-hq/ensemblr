@@ -180,6 +180,27 @@ async fn a_detail_subscription_ends_when_its_workspace_is_deleted() {
         matches!(unsubscribe.request, Request::Unsubscribe { .. }),
         "{unsubscribe:?}"
     );
+    let refuse = async {
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::SubscribeWorkspace {
+                workspace: workspace_id()
+            }
+        );
+        peer.refuse(
+            frame.id,
+            Failure::UnknownWorkspace {
+                workspace: workspace_id(),
+            },
+        )
+        .await;
+    };
+    let ((), result) = within(async { tokio::join!(refuse, subscription.next()) }).await;
+    assert!(matches!(
+        result,
+        Err(ClientError::Daemon(Failure::UnknownWorkspace { .. }))
+    ));
 }
 
 #[tokio::test]

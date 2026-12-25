@@ -32,7 +32,7 @@ async fn updates_that_arrive_before_the_subscribe_response_are_delivered() {
         (first, second)
     };
 
-    let (_peer, (first, second)) = within(async { tokio::join!(server, client) }).await;
+    let (_peer, (first, second)) = Box::pin(within(async { tokio::join!(server, client) })).await;
 
     assert_eq!(first, TaskEvent::Update(text("early")));
     assert_eq!(second, TaskEvent::Update(text("late")));

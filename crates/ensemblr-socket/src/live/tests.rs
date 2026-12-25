@@ -219,7 +219,7 @@ async fn cancelled_open_leaves_no_watcher() {
     {
         let reopening = live.follow(
             &mut state,
-            || pending::<Result<(Live<Wire>, String), &str>>(),
+            pending::<Result<(Live<Wire>, String), &str>>,
             |e| transient(e),
         );
         tokio::pin!(reopening);

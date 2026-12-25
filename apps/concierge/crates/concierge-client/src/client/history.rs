@@ -114,7 +114,7 @@ impl Client {
         Ok(TaskListSubscription::new(self.clone(), live, tasks))
     }
 
-    /// Opens through this client and returns its route and initial state, or a client error.
+    /// Opens `task` through this client, returning its route and initial state or a client error.
     pub(crate) async fn open_task_subscription(
         &self,
         task: TaskId,
