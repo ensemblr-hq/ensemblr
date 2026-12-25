@@ -4,7 +4,7 @@
 //! Task's history, status and Stop have to follow them.
 
 use crate::support;
-use crate::support::{HANDSHAKE, Harness, updates_until};
+use crate::support::{HANDSHAKE, Harness, updates_until, wait_for_file};
 use concierge_client::{Entry, EntryKind, PermissionAnswer, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
 use serde_json::Value;
@@ -456,10 +456,10 @@ async fn a_message_held_for_an_unasked_run_waits_for_its_result_when_the_last_su
         .to_owned(),
         ACKNOWLEDGED.to_owned(),
         format!(
-            "run (while [ ! -e '{}' ]; do sleep 0.05; done; printf '%s\\n' '{notification}'; \
-             while [ ! -e '{}' ]; do sleep 0.05; done; printf '%s\\n' '{result}') &\n",
-            ended_second.display(),
-            ended_run.display()
+            "run ({}; printf '%s\\n' '{notification}'; \
+             {}; printf '%s\\n' '{result}') &\n",
+            wait_for_file(&ended_second),
+            wait_for_file(&ended_run)
         ),
         turn_saying_after_a_message("Second"),
     ]
