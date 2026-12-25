@@ -1,6 +1,11 @@
 //! The daemon the `concierge` binary runs against in its tests, with the
 //! fake `claude` from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`).
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers outside #[test] functions fail the test by panicking"
+)]
+
 use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

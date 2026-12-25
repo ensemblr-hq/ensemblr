@@ -1,18 +1,8 @@
 //! `--account`, `concierge account default` and `concierge move` against an
 //! in-process daemon signed in to no Account, where everything lives on
 //! This Machine only (ADR 0097).
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
-
-use support::{Harness, text};
+use crate::support::{Harness, text};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_default_account_is_this_machine_only_without_an_account() {

@@ -6,19 +6,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
-
 use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::{Harness, PATIENCE, text};
 use concierge_core::{EmailAddress, SignInCode};
 use ensemblr_server::{Config, Mailer, RecordingMailer, RunningServer};
-use support::{Harness, PATIENCE, text};
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;

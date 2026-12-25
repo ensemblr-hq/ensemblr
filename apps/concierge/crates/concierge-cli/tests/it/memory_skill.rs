@@ -5,15 +5,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
-
 use std::fs;
 
-use support::{HANDSHAKE, Harness, REPLY, text};
+use crate::support::{HANDSHAKE, Harness, REPLY, text};
 
 const SKILL: &str =
     "---\nname: tidy-invoices\ndescription: Use when sorting invoices.\n---\n\nRename them.\n";

@@ -1,25 +1,15 @@
 //! The `concierge` binary against an in-process daemon running the fake
 //! `claude` from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`).
 //! Its stdin is never a terminal here, so it never asks anything.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
+use crate::support::{HANDSHAKE, Harness, REPLY, STALLS, task_with_message, text};
 use concierge_client::Update;
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use support::{HANDSHAKE, Harness, REPLY, STALLS, task_with_message, text};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_prints_only_the_answer_on_stdout_and_the_task_on_stderr() {

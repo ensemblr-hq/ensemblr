@@ -1,22 +1,12 @@
 //! `concierge defaults`, and the defaults a new Task starts with, against an
 //! in-process daemon running the fake `claude` from phase 2.
 //! Its stdin is never a terminal here, so it never asks anything.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
 
 use std::process::Output;
 
+use crate::support::{HANDSHAKE, Harness, REPLY, text};
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId, ThinkingLevel};
-use support::{HANDSHAKE, Harness, REPLY, text};
 
 fn defaults(
     access: AccessLevel,

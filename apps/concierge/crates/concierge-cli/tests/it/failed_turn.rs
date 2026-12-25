@@ -1,17 +1,7 @@
 //! How `concierge chat` says a turn failed: once, as the daemon recorded
 //! it, against an in-process daemon running the fake `claude`.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
-
-use support::{HANDSHAKE, Harness, text};
+use crate::support::{HANDSHAKE, Harness, text};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_says_a_failed_turn_once_and_fails() {
