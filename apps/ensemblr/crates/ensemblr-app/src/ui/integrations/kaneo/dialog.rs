@@ -258,8 +258,7 @@ impl Dialog for Connect {
                         .await
                         .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
                     return match canceled {
-                        Ok(()) => Ok(false),
-                        Err(ensemblr_client::ClientError::Daemon(
+                        Ok(()) | Err(ensemblr_client::ClientError::Daemon(
                             ensemblr_client::Failure::Integrations(
                                 ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. },
                             ),
