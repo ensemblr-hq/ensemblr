@@ -35,6 +35,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::config::Config;
 use crate::live;
 use crate::metrics::add;
 use crate::ops;
@@ -78,10 +79,10 @@ pub(crate) enum Peer {
 
 impl Peer {
     /// How long this peer's first handshake may take.
-    const fn hello_wait(self) -> Duration {
+    const fn hello_wait(self, config: &Config) -> Duration {
         match self {
             Self::Local => HANDSHAKE_TIMEOUT,
-            Self::Fleet(_) => crate::fleet::HELLO_WAIT,
+            Self::Fleet(_) => config.fleet_hello_wait,
         }
     }
 }
@@ -280,7 +281,7 @@ async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let accepted = socket_greet(
         reader,
         writer,
-        peer.hello_wait(),
+        peer.hello_wait(&shared.config),
         PROTOCOL_VERSION,
         |hello: &Hello| hello.protocol,
         |hello| {
