@@ -55,7 +55,7 @@ or not a UI is open.
 ## Done when
 
 - An integration test fires each Trigger kind and checks that a Run starts
-  (`crates/concierge-daemon/tests/triggers.rs`, with a test clock, login
+  (`crates/concierge-daemon/tests/it/triggers.rs`, with a test clock, login
   token and power events).
 - A schedule survives a daemon restart and a suspend without firing twice.
   Tested with a test clock and power events; a real suspend and a real

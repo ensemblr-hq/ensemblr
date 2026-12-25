@@ -645,7 +645,11 @@ mod tests {
         assert_ne!(before, pushed);
         let top = world.temp.path();
         let program = top.join("bin/glab");
-        fs::write(&program, include_str!("../../../tests/support/fake-glab")).unwrap();
+        fs::write(
+            &program,
+            include_str!("../../../tests/it/support/fake-glab"),
+        )
+        .unwrap();
         fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
         fs::create_dir_all(top.join("glab/api/GET")).unwrap();
         fs::write(

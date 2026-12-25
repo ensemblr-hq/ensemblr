@@ -138,7 +138,7 @@ mod tests {
             fs::create_dir_all(root.join("glab/api").join(method)).unwrap();
         }
         let glab = bin.join("glab");
-        fs::write(&glab, include_str!("../../../tests/support/fake-glab")).unwrap();
+        fs::write(&glab, include_str!("../../../tests/it/support/fake-glab")).unwrap();
         fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
         Config {
             glab,

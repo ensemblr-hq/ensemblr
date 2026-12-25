@@ -350,7 +350,7 @@ fn a_listed_pull_request_keeps_its_author_s_login_its_state_and_a_deleted_one_is
 }
 
 /// The fake `gh` the daemon's tests share.
-const FAKE_GH: &str = include_str!("../../tests/support/fake-gh");
+const FAKE_GH: &str = include_str!("../../tests/it/support/fake-gh");
 
 #[tokio::test]
 async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {

@@ -61,7 +61,7 @@ impl TaskView {
     /// how a selected message draws.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn select_newest_answer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(item) = self.newest_answer {
+        if let Some(item) = self.history.newest_answer() {
             self.select_message(item, window, cx);
         }
     }
@@ -83,7 +83,7 @@ impl TaskView {
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let probe = self.rail.read(cx).probe();
-        let last = self.shown.len().saturating_sub(1);
+        let last = self.history.rows().len().saturating_sub(1);
         div()
             .relative()
             .size_full()

@@ -26,9 +26,9 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             this.column.clone(),
             index
                 .checked_sub(1)
-                .and_then(|before| this.shown.get(before).cloned()),
-            this.shown.get(index).cloned(),
-            index + 1 == this.shown.len(),
+                .and_then(|before| this.history.rows().get(before).cloned()),
+            this.history.rows().get(index).cloned(),
+            index + 1 == this.history.rows().len(),
         )
     };
     let Some(row) = row else {
