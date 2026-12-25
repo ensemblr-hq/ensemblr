@@ -47,9 +47,6 @@ review-dialogs-card-done = Η κάρτα μετακινείται στο Done.
 # The override, with its warning.
 review-dialogs-override = Merge ούτως ή άλλως· το GitHub μπορεί και πάλι να αρνηθεί
 
-# The buttons.
-review-dialogs-cancel = Άκυρο
-
 # Merge.
 # Same as English.
 review-dialogs-merge = Merge

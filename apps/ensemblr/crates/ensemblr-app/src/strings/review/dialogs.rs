@@ -136,8 +136,6 @@ pub(crate) fn archive(archive: bool) -> &'static str {
 
 /// The override, with its warning: GitHub's.
 pub(crate) const OVERRIDE: Msg = msg("review-dialogs-override");
-/// The buttons.
-pub(crate) const CANCEL: Msg = msg("review-dialogs-cancel");
 /// Merge.
 pub(crate) const MERGE: Msg = msg("review-dialogs-merge");
 /// While it merges.

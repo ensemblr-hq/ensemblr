@@ -9,6 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -26,9 +27,6 @@ use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The test's directory, for the client it runs in a process of its own.
 const DIRECTORY: &str = "END_TO_END_DIRECTORY";

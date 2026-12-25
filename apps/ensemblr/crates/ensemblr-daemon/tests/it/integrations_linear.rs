@@ -9,6 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
@@ -23,9 +24,6 @@ use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
 use ensemblr_linear::fake::{Failure, FakeLinear, Issue, Organization, Team};
 use ensemblr_protocol::Failure as DaemonFailure;
 use tokio::time::timeout;
-
-/// Long enough for a slow machine, short enough that a hang fails.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 fn issue(id: &str, identifier: &str, team: &str, state: &str) -> Issue {
     Issue {

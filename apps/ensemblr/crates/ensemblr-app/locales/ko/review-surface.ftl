@@ -108,9 +108,6 @@ review-surface-comment-here = 줄에 댓글 달기
 # Its one action.
 review-surface-ask-agent = 에이전트에게 해결 요청
 
-# A dialog that couldn't load: closes it.
-review-surface-close = 닫기
-
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 다시 시도
 

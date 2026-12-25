@@ -7,9 +7,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::support::sessions::{Follow, World, fake};
 use ensemblr_client::{ControlEvent, ControlFeed, SessionState};
@@ -53,10 +53,7 @@ async fn asked() -> (World, Follow, ControlFeed, PendingConfirmation) {
         if let Some(waiting) = control.pending().first() {
             break waiting.clone();
         }
-        let event = timeout(Duration::from_secs(20), control.next())
-            .await
-            .unwrap()
-            .unwrap();
+        let event = timeout(PATIENCE, control.next()).await.unwrap().unwrap();
         assert!(matches!(event, ControlEvent::Confirmations(_)), "{event:?}");
     };
     assert_eq!(confirmation.session, Some(session));
@@ -100,10 +97,7 @@ async fn an_approved_confirmation_runs_the_call_and_the_session_stops_needing_yo
     follow.until_idle().await;
     let [(answer, failed)] = results(&follow).try_into().unwrap();
     assert!(!failed && answer.contains("done"), "{answer}");
-    let event = timeout(Duration::from_secs(20), control.next())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = timeout(PATIENCE, control.next()).await.unwrap().unwrap();
     assert_eq!(event, ControlEvent::Confirmations(Vec::new()));
     assert!(
         world

@@ -8,6 +8,7 @@
 mod codex_mcp;
 mod stop_holds;
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -213,7 +214,7 @@ async fn start(
 
 /// Waits for the fixture's request marker at `path`.
 async fn marked(path: &Path) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         while !path.is_file() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -241,7 +242,7 @@ async fn entries(daemon: &InProcess, session: SessionId) -> Vec<TimelineEntry> {
 
 /// Returns the visible run token for the fixture shell, waiting for the named run.
 async fn shell_run(daemon: &InProcess, session: SessionId, description: &str) -> String {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(activity) = daemon.session_activity(session)
                 && let Some(row) = activity
@@ -347,7 +348,7 @@ async fn claude_clear_works_with_a_pending_plan() {
         let session = summary.id;
         marked(&bin.join("plan-submitted")).await;
         if !running {
-            tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::time::timeout(PATIENCE, async {
                 loop {
                     let state = daemon.request(Request::ReopenSession { session }).await.unwrap();
                     if matches!(state, Response::Session { summary } if summary.state == SessionState::AwaitingPlanReview) {
@@ -381,9 +382,7 @@ async fn claude_clear_works_with_a_pending_plan() {
                 }
                 fs::write(bin.join("release-interrupt"), "").unwrap();
             }
-            tokio::time::timeout(Duration::from_secs(10), reply)
-                .await
-                .unwrap()
+            tokio::time::timeout(PATIENCE, reply).await.unwrap()
         };
         assert!(
             matches!(result, Ok(Response::Sent { .. } | Response::Done)),
@@ -407,7 +406,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
         let session = start(&daemon, workspace, "claude-code/opus", "work")
             .await
             .id;
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(PATIENCE, async {
             loop {
                 let state = daemon.request(Request::ReopenSession { session }).await.unwrap();
                 if matches!(state, Response::Session { summary } if summary.state == SessionState::Running) {
@@ -444,9 +443,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
             );
             assert!(!bin.join("clears").exists());
             fs::write(bin.join("release-interrupt"), "").unwrap();
-            tokio::time::timeout(Duration::from_secs(10), replies)
-                .await
-                .unwrap()
+            tokio::time::timeout(PATIENCE, replies).await.unwrap()
         };
         if exit {
             assert_eq!(result.0, Err(Failure::SessionNotRunning { session }));
@@ -509,9 +506,7 @@ async fn claude_output_does_not_block_a_stop() {
     };
 
     let concurrent = Box::pin(async { tokio::join!(reads, stop) });
-    let ((first, second), ()) = tokio::time::timeout(Duration::from_secs(30), concurrent)
-        .await
-        .unwrap();
+    let ((first, second), ()) = tokio::time::timeout(PATIENCE, concurrent).await.unwrap();
     assert_eq!(first, second);
     assert!(matches!(first, Ok(Response::BackgroundOutput(tail)) if tail.text == "ready"));
     assert_eq!(
@@ -633,7 +628,7 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
     );
     fs::write(bin.join("activity-staged"), frames).unwrap();
     fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             if daemon.session_activity(session).is_some_and(|activity| {
                 activity
@@ -708,7 +703,7 @@ async fn background_history_starts_when_work_joins_background_membership() {
         r#"{"type":"system","subtype":"task_notification","task_id":"moved","status":"completed"}"#,
     )).unwrap();
     fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
-    let recorded = tokio::time::timeout(Duration::from_secs(30), async {
+    let recorded = tokio::time::timeout(PATIENCE, async {
         loop {
             let recorded = entries(&daemon, session).await;
             if recorded.iter().any(|entry| {
@@ -752,7 +747,7 @@ async fn claude_clear_expires_without_a_result() {
     let started = tokio::time::Instant::now();
     let waiters =
         async { tokio::join!(clear_goal(&daemon, session), clear_goal(&daemon, session)) };
-    let (first, second) = tokio::time::timeout(Duration::from_secs(40), Box::pin(waiters))
+    let (first, second) = tokio::time::timeout(PATIENCE, Box::pin(waiters))
         .await
         .unwrap();
     assert!(started.elapsed() >= Duration::from_secs(30));

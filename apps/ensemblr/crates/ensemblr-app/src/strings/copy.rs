@@ -63,8 +63,6 @@ pub(crate) fn settings_copied(count: usize, to: &str) -> String {
     )
 }
 
-/// Cancel.
-pub(crate) const CANCEL: Msg = msg("copy-cancel");
 /// The plan couldn't be read.
 pub(crate) const PLAN_FAILED: Msg = msg("copy-plan-failed");
 

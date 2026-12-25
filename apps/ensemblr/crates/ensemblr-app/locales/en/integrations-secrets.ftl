@@ -104,8 +104,6 @@ integrations-secrets-label-placeholder = Such as production
 integrations-secrets-client-id-placeholder = From the identity's Universal Auth
 # Add.
 integrations-secrets-add = Add
-# Cancel.
-integrations-secrets-cancel = Cancel
 # Repo link.
 integrations-secrets-repo-link = Secrets link
 # Repo link line.

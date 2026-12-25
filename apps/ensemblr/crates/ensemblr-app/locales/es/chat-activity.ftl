@@ -245,7 +245,6 @@ chat-activity-stop-refused = El ejecutor rechazó la orden de detener la tarea.
 # The stop's reply never came.
 chat-activity-stop-unknown = Se envió la orden de detener la tarea. La próxima actualización confirmará el resultado.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } en ejecución
 chat-activity-count-stopping = { $count } deteniéndose

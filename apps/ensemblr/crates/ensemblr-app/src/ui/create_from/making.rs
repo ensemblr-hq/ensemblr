@@ -2,65 +2,26 @@
 //! to the dialog (ADR 0263). Create from… and the Issues view's picker share
 //! it.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use ensemblr_client::SourceRequest;
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
-use ensemblr_ui::dialog::Opened;
-use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
+use ensemblr_ui::dialog;
+use gpui::{AnyWindowHandle, App, Context, Entity, SharedString, Task};
 
 use crate::model::environment::{At, ProjectAt};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
 
-/// What a New Workspace dialog knows of the dialog that holds it. Clones
-/// share it.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Own {
-    /// Set as the user dismisses the dialog, which fades out after that with
-    /// its view still alive.
-    dismissed: Rc<Cell<bool>>,
-    /// The dialog, once it is open.
-    opened: Rc<Cell<Option<Opened>>>,
-}
-
-impl Own {
-    /// Marks the dialog dismissed: nothing not yet asked for gets made.
-    pub(crate) fn dismiss(&self) {
-        self.dismissed.set(true);
-    }
-
-    /// Whether the user dismissed the dialog.
-    pub(crate) fn dismissed(&self) -> bool {
-        self.dismissed.get()
-    }
-
-    /// Takes the dialog opened last as this one.
-    pub(crate) fn hold_newest(&self) {
-        self.opened.set(Some(ensemblr_ui::dialog::newest()));
-    }
-
-    /// Closes this dialog of `window` through `cx`, once it is the top one.
-    fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(opened) = self.opened.get() {
-            opened.close(window, cx);
-        }
-    }
-}
-
 /// Clones the repository of `project` to `destination` through `app`, then
 /// makes the Workspace `id` there from `source`, as [`make`]; `cloned` tells
 /// the view once the clone is done. An issue's account on `destination` is
 /// found first, so a Machine that isn't signed in clones nothing. A dialog
-/// `own` says is dismissed gets no Workspace; a clone under way goes on and
-/// stays.
+/// the user has left gets no Workspace; a clone under way goes on and stays.
 pub(crate) fn clone_then_make<V: 'static>(
     app: &Entity<AppState>,
     source: Result<SourceRequest, Box<TrackerIssue>>,
     (project, destination, id): (ProjectId, EnvironmentId, WorkspaceId),
-    (handle, own): (AnyWindowHandle, Own),
+    handle: AnyWindowHandle,
     cloned: impl FnOnce(&mut V) + 'static,
     cx: &mut Context<'_, V>,
 ) -> Task<Result<Option<WorkspaceId>, String>> {
@@ -69,13 +30,14 @@ pub(crate) fn clone_then_make<V: 'static>(
         .err()
         .map(|issue| app.update(cx, |app, cx| app.issue_source_on(destination, issue, cx)));
     let app = app.clone();
+    let view = cx.entity_id();
     cx.spawn(async move |this, cx| {
         let placed = async {
             let resolved = match resolved {
                 Some(asked) => Some(asked.await?),
                 None => None,
             };
-            if own.dismissed() {
+            if !dialog::working(view) {
                 return Ok(None);
             }
             let asked = app.update(cx, |app, cx| app.project_on(project, destination, cx));
@@ -90,7 +52,7 @@ pub(crate) fn clone_then_make<V: 'static>(
         let made = this.update(cx, |this, cx| {
             cloned(this);
             cx.notify();
-            if own.dismissed() {
+            if !dialog::working(view) {
                 return Task::ready(Ok(None));
             }
             match placed {
@@ -142,35 +104,30 @@ pub(crate) fn make(
     }
 }
 
-/// Waits for `made`. A Workspace closes the dialog `own` holds in `handle`,
-/// which stays inert until it can; `failed` hands the view why nothing was
-/// made. A dialog the user dismissed gets a failure as a toast.
-pub(crate) fn close_on_made<V: 'static>(
+/// What the dialog showing this view answers its submit once `made` is known:
+/// a Workspace closes it. While it waits, why nothing was made goes to
+/// `failed`, which shows it in the view, and it stays; once the user has left
+/// it, the words are handed back to be said in a toast.
+pub(crate) fn answer<V: 'static>(
     made: Task<Result<Option<WorkspaceId>, String>>,
-    (handle, own): (AnyWindowHandle, Own),
     failed: impl FnOnce(&mut V, String, &mut Context<'_, V>) + 'static,
     cx: &mut Context<'_, V>,
-) {
+) -> Task<Result<bool, SharedString>> {
+    let view = cx.entity_id();
     cx.spawn(async move |this, cx| {
-        let made = made.await;
-        let shown = !own.dismissed() && this.upgrade().is_some();
-        let why = match made {
-            Ok(Some(_)) if shown => {
-                let _closed = handle.update(cx, |_, window, cx| own.close(window, cx));
-                return;
-            }
-            Ok(None) if shown => words::ONE_AT_A_TIME.to_string(),
-            Ok(_) => return,
+        let why = match made.await {
+            Ok(Some(_)) => return Ok(true),
+            Ok(None) if dialog::working(view) => words::ONE_AT_A_TIME.to_string(),
+            Ok(None) => return Ok(false),
             Err(why) => why,
         };
-        if shown {
-            let _gone = this.update(cx, |this, cx| {
-                failed(this, why, cx);
-                cx.notify();
-            });
-        } else {
-            cx.update(|cx| crate::state::toast::error(handle, why, cx));
+        if !dialog::working(view) {
+            return Err(why.into());
         }
+        let _gone = this.update(cx, |this, cx| {
+            failed(this, why, cx);
+            cx.notify();
+        });
+        Ok(false)
     })
-    .detach();
 }

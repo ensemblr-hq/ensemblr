@@ -233,9 +233,6 @@ settings-rows-no-projects = Δεν υπάρχουν ακόμη έργα
 # The folder picker's button, for the root.
 settings-rows-root-pick = Χρήση ως ρίζα
 
-# A dialog's way out.
-settings-rows-cancel = Άκυρο
-
 # The root confirmation's button.
 settings-rows-root-use = Χρήση αυτής της ρίζας
 

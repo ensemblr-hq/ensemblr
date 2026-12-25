@@ -16,8 +16,6 @@ moving-checking = Проверяем в обеих системах, что мо
 moving-check-failed = Не удалось проверить это рабочее пространство.
 # What stays behind.
 moving-stays = Терминалы, запущенные процессы и файлы из gitignore остаются здесь.
-# The Cancel button.
-moving-cancel = Отмена
 # The confirm button.
 moving-confirm = Перенести в { $machine }
 # The confirm button before a target is checked.

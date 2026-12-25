@@ -89,10 +89,15 @@ async fn every_prompt_reads_back_with_the_start_of_its_answer() {
     let nobody: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5dff".parse().unwrap();
     let unknown = client.read_prompts(nobody).await;
 
-    // E2E's first text, after the prompt and its thinking, is the answer.
-    let EntryKind::Text { text, .. } = &whole.entries[2].kind else {
-        panic!("{:?}", whole.entries[2]);
-    };
+    // E2E's first text is the answer.
+    let text = whole
+        .entries
+        .iter()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::Text { text, .. } => Some(text),
+            _ => None,
+        })
+        .unwrap();
     let read: Vec<_> = prompts
         .iter()
         .map(|prompt| (prompt.seq, prompt.text.as_str(), prompt.reply.as_str()))

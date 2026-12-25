@@ -2,10 +2,11 @@
 
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
+use crate::support::PATIENCE;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::support::sessions::{PATIENCE, World};
+use crate::support::sessions::World;
 use ensemblr_client::{
     ClientError, Failure, LiveStatus, NewSession, ProblemKind, ResumeProblem, SessionChange,
     SessionEvent, SessionSetting, SessionState, SessionSubscription, WorkspacesEvent,

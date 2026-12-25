@@ -2,7 +2,6 @@
 review-checks-no-forge = 沒有 GitHub 或 GitLab 遠端儲存庫，沒有可追蹤的內容
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-
 # The tab is on its way. $forge is github, gitlab or other (the forge isn't known yet): the forge being asked.
 review-checks-loading = 正在查詢 { $forge ->
     [github] GitHub
@@ -56,7 +55,6 @@ review-checks-state-open-on-forge = { $state } · 在 { $forge ->
     [gitlab] GitLab
    *[other] 代管平台
 } 開啟
-
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = 更多
@@ -265,7 +263,6 @@ review-checks-menu-create-pr-on-forge = { $forge ->
     [gitlab] 在 GitLab 建立 MR
    *[other] 在代管平台建立 PR
 }
-
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = 沒有未提交的變更

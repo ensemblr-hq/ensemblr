@@ -90,8 +90,6 @@ agent-files-undo-bring-back = 復活
 agent-files-branch = 会話もここから分岐する
 # Asks the daemon again after a load failed.
 agent-files-retry = 再試行
-# The dialog's Cancel.
-agent-files-cancel = キャンセル
 # The dialog's confirm.
 agent-files-restore = ファイルを復元
 # The confirm while the restore runs.

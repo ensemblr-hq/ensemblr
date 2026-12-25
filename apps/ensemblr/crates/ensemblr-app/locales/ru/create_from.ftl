@@ -110,5 +110,3 @@ create_from-delete-locked = { $locked ->
     }
 # The delete dialog's red button.
 create_from-delete = Удалить репозиторий
-# The delete dialog's button when nothing can be done yet.
-create_from-close = Закрыть

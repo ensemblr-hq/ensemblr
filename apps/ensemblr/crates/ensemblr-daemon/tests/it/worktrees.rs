@@ -9,6 +9,7 @@
 )]
 
 use crate::support;
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -367,7 +368,7 @@ async fn a_merge_done_before_a_crash_is_recorded_and_cleaned_at_start() {
 
     let daemon = fixture.open();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let state = child_state(&daemon, workspace.id, summary.id).await;
         let cleaned = !folder.exists() && !branch_exists(&fixture.root, summary.branch.as_str());
@@ -448,7 +449,7 @@ async fn merging_back_closes_the_childs_sessions() {
     };
     assert_eq!(session.worktree, Some(summary.id));
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         match world.merge(summary.id).await {
             Ok(_) => break,
@@ -489,7 +490,7 @@ async fn a_cut_whose_git_worktree_add_fails_answers_and_frees_the_project_lock()
     fs::write(in_the_way.join("x"), "x\n").unwrap();
 
     let answer = tokio::time::timeout(
-        Duration::from_secs(20),
+        PATIENCE,
         world.daemon.request(Request::CutWorktree {
             workspace: world.workspace.id,
             name: "blocked".to_owned(),
@@ -500,7 +501,7 @@ async fn a_cut_whose_git_worktree_add_fails_answers_and_frees_the_project_lock()
 
     assert!(answer.is_err(), "{answer:?}");
     fs::remove_dir_all(&in_the_way).unwrap();
-    let (summary, folder) = tokio::time::timeout(Duration::from_secs(20), world.cut("fine"))
+    let (summary, folder) = tokio::time::timeout(PATIENCE, world.cut("fine"))
         .await
         .expect("the Project's git lock is free");
     assert!(folder.join(".git").exists());
@@ -543,7 +544,7 @@ async fn a_dirty_child_recorded_merged_at_start_keeps_its_files_in_the_ref() {
 
     let daemon = fixture.open();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     while folder.exists()
         || child_state(&daemon, workspace.id, summary.id)
             .await
@@ -647,7 +648,7 @@ async fn a_merged_childs_branch_that_outlived_its_folder_is_deleted_at_start() {
 
     let daemon = fixture.open();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     while branch_exists(&fixture.root, summary.branch.as_str()) {
         assert!(Instant::now() < deadline, "the branch is still there");
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -764,7 +765,7 @@ async fn commits_on_a_detached_head_are_pinned_when_the_child_is_recovered_as_me
 
     let daemon = fixture.open();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     while folder.exists()
         || child_state(&daemon, workspace.id, summary.id)
             .await

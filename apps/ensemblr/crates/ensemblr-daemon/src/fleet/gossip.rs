@@ -43,7 +43,7 @@ use crate::state::lock;
 const QUIET: Duration = Duration::from_millis(500);
 
 /// How long each step with a member gets: dialing, `Hello`, each answer.
-const EACH: Duration = Duration::from_secs(5);
+pub(super) const EACH: Duration = Duration::from_secs(5);
 
 /// How often every member exchanges with the others, so a change reaches even
 /// a Machine nobody can dial.
@@ -63,28 +63,68 @@ pub(super) struct Gossip {
     pending: std::sync::Mutex<HashMap<MachineKey, FleetMember>>,
     wake: Notify,
     sent: AtomicU64,
+    /// Held once more by each pass under way.
+    passing: Arc<()>,
+    /// How many changes were noted.
+    #[cfg(test)]
+    noted: AtomicU64,
+    /// `noted` when a pass last took the waiting members.
+    #[cfg(test)]
+    taken: AtomicU64,
 }
 
 impl Gossip {
     /// Notes that the list changed and `targets` are to be told.
     pub(super) fn changed(&self, targets: impl IntoIterator<Item = FleetMember>) {
-        lock(&self.pending).extend(targets.into_iter().map(|member| (member.key, member)));
+        {
+            let mut pending = lock(&self.pending);
+            pending.extend(targets.into_iter().map(|member| (member.key, member)));
+            #[cfg(test)]
+            self.noted.fetch_add(1, Ordering::Relaxed);
+        }
         self.wake.notify_one();
     }
 
     /// Forgets who was waiting to be told: this Machine left.
     pub(super) fn clear(&self) {
-        lock(&self.pending).clear();
+        let mut pending = lock(&self.pending);
+        pending.clear();
+        #[cfg(test)]
+        self.taken
+            .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
+    /// Takes who is waiting to be told, and what the pass telling them holds
+    /// until it ends.
+    fn take(&self) -> (HashMap<MachineKey, FleetMember>, Arc<()>) {
+        let mut pending = lock(&self.pending);
+        #[cfg(test)]
+        self.taken
+            .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
+        (std::mem::take(&mut *pending), Arc::clone(&self.passing))
+    }
+
+    /// How many changes were noted, once no pass is under way and, for a
+    /// Machine that `has_key` to pass them on with, every one of them was
+    /// taken by a pass.
     #[cfg(test)]
-    pub(super) fn pending_len(&self) -> usize {
-        lock(&self.pending).len()
+    pub(super) fn settled(&self, has_key: bool) -> Option<u64> {
+        let _pending = lock(&self.pending);
+        let noted = self.noted.load(Ordering::Relaxed);
+        let caught_up = !has_key || self.taken.load(Ordering::Relaxed) == noted;
+        (caught_up && Arc::strong_count(&self.passing) == 1).then_some(noted)
     }
 
+    /// How many Merges were sent.
     #[cfg(test)]
     pub(super) fn sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
+    }
+
+    /// How many members wait to be told.
+    #[cfg(test)]
+    pub(super) fn pending_len(&self) -> usize {
+        lock(&self.pending).len()
     }
 }
 
@@ -130,7 +170,7 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let Some(secret) = fleet.secret() else {
         return;
     };
-    let waiting = std::mem::take(&mut *lock(&fleet.gossip.pending));
+    let (waiting, _passing) = fleet.gossip.take();
     let list = fleet.list();
     let me = secret.public();
     let channel = shared.config.product.channel;

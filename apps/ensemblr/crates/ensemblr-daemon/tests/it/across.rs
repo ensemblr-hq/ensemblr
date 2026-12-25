@@ -9,6 +9,7 @@
 )]
 
 use crate::support;
+use crate::support::PATIENCE;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -457,7 +458,6 @@ impl Dial for PausedDelete {
 
 #[tokio::test]
 async fn a_session_arriving_between_the_picker_check_and_delete_is_kept() {
-    use std::time::Duration;
     let (first, second) = pair().await;
     let made = first
         .client
@@ -481,7 +481,7 @@ async fn a_session_arriving_between_the_picker_check_and_delete_is_kept() {
     let new = new_workspace(second.project);
     let switching =
         tokio::spawn(async move { across::recreate_on(&from, made.id, &target, new).await });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(PATIENCE, reached.notified())
         .await
         .unwrap();
     first

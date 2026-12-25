@@ -13,7 +13,7 @@ use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ensemblr_client::Client;
 use ensemblr_core::fleet::sync::{ItemKey, Stamp};
@@ -33,11 +33,12 @@ use ensemblr_protocol::{
 use ensemblr_secrets::{Store, StoreError};
 use tempfile::TempDir;
 use tokio::net::UnixStream;
-use tokio::time::sleep;
 
 use super::{forget, held, leftovers, me};
+use crate::PATIENCE;
 use crate::config::Config;
 use crate::daemon::Daemon;
+use crate::fleet::tests::{quiet as fleet_quiet, until};
 use crate::fleet::{gossip, requests, share_soon};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows;
@@ -263,37 +264,10 @@ async fn pair(a: &Node, b: &Node) {
     b.client.fleet_merge(from_a).await.unwrap();
 }
 
-/// Polls `check` for up to 10 s.
-async fn until<F, Fut>(what: &str, mut check: F)
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = bool>,
-{
-    let start = Instant::now();
-    while !check().await {
-        assert!(start.elapsed() < Duration::from_secs(10), "{what}");
-        sleep(Duration::from_millis(50)).await;
-    }
-}
-
-/// Waits until none of `nodes` has passed anything on for a while.
+/// [`fleet_quiet`] for the daemons of `nodes`.
 async fn quiet(nodes: &[&Node]) {
-    let counts = || -> Vec<(u64, u64)> {
-        nodes
-            .iter()
-            .map(|node| {
-                let fleet = &node.shared().fleet;
-                (fleet.passed_on(), fleet.values_sent())
-            })
-            .collect()
-    };
-    loop {
-        let before = counts();
-        sleep(Duration::from_millis(1500)).await;
-        if counts() == before {
-            return;
-        }
-    }
+    let daemons: Vec<&Daemon> = nodes.iter().map(|node| &node.daemon).collect();
+    fleet_quiet(&daemons).await;
 }
 
 /// Two paired Machines, in step.
@@ -834,7 +808,7 @@ async fn a_locked_keyring_refuses_the_exchange_and_shows_no_prompt() {
     assert_eq!((asked.members, asked.completed.len()), (1, 0));
     let asked = gossip::ask_members(b.shared()).await;
     assert_eq!((asked.members, asked.completed.len()), (1, 0));
-    sleep(Duration::from_secs(1)).await;
+    quiet(&[&a, &b]).await;
 
     assert_eq!(b.stamps(), 0);
     assert_eq!(lock(&script).len(), 1, "the keyring was never opened");

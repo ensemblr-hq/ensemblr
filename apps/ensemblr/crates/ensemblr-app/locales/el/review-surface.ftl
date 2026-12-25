@@ -115,9 +115,6 @@ review-surface-comment-here = Σχόλιο στη γραμμή
 # Its one action.
 review-surface-ask-agent = Ζητήστε από τον πράκτορα να το επιλύσει
 
-# A dialog that couldn't load: closes it.
-review-surface-close = Κλείσιμο
-
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Δοκιμή ξανά
 

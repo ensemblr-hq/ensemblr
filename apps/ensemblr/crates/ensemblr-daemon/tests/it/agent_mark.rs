@@ -9,9 +9,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::paths::Places;
@@ -34,9 +34,6 @@ const OUTCOME: &str = "outcome=";
 
 /// The mark's variable, as the daemon names it.
 const MARK: &str = "ENSEMBLR_AGENT";
-
-/// How long the child waits for an answer.
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Dials [`DIAL`] when it is set, as a raw client of the [`KIND`] socket,
 /// and prints [`OUTCOME`] and what came back; does nothing otherwise. The

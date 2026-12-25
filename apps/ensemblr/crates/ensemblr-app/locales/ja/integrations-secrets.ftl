@@ -106,8 +106,6 @@ integrations-secrets-label-placeholder = 例：production
 integrations-secrets-client-id-placeholder = アイデンティティの Universal Auth から取得
 # Add.
 integrations-secrets-add = 追加
-# Cancel.
-integrations-secrets-cancel = キャンセル
 # Repo link.
 integrations-secrets-repo-link = シークレットのリンク
 # Repo link line.

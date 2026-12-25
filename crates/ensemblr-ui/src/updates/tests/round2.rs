@@ -209,10 +209,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     ask_to_install(window, &calls, "4.0");
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
-    let first = window
-        .debug_bounds("update-confirm-button-3")
-        .unwrap()
-        .center();
+    let first = window.debug_bounds("dialog-ok").unwrap().center();
     endpoint.running.store(5, Ordering::Relaxed);
     window.simulate_click(first, Modifiers::none());
     assert_eq!(
@@ -224,10 +221,8 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     });
     window.executor().advance_clock(Duration::from_millis(33));
     window.run_until_parked();
-    let position = window
-        .debug_bounds("update-confirm-button-5")
-        .unwrap()
-        .center();
+    assert!(window.debug_bounds("updates-restart-question-5").is_some());
+    let position = window.debug_bounds("dialog-ok").unwrap().center();
     let button = MouseButton::Left;
     let modifiers = Modifiers::none();
     window.simulate_event(MouseDownEvent {

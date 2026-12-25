@@ -1,13 +1,10 @@
 //! Which repository takes an issue that several can: the repositories
-//! that take it, Cancel and Create, and nothing else.
-
-use std::cell::Cell;
+//! that take it, and nothing else.
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
@@ -15,11 +12,10 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    Subscription, Task, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{WindowExt as _, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
@@ -53,32 +49,10 @@ pub(crate) struct RepositoryChoice {
     app: Entity<AppState>,
     target: Target,
     chosen: Option<ProjectId>,
-    submitted: Cell<bool>,
     _app_changed: Subscription,
 }
 
 impl RepositoryChoice {
-    /// Ends the Issues view's opening mark of the issue when the dialog goes
-    /// without a Create: Cancel, Escape or a click outside. `cx` updates the
-    /// app.
-    fn closed(&mut self, cx: &mut App) {
-        let Target::Linear {
-            account,
-            identifier,
-            ..
-        } = &self.target
-        else {
-            return;
-        };
-        if self.submitted.get() {
-            return;
-        }
-        let (account, identifier) = (*account, identifier.clone());
-        self.app.update(cx, |app, cx| {
-            app.finish_opening_linear_issue(account, &identifier, cx);
-        });
-    }
-
     /// The repositories that take the issue, each once, read through `cx`.
     ///
     /// Returns, for each, the clone that takes it and its name, the first
@@ -98,10 +72,11 @@ impl RepositoryChoice {
         super::repositories(app, takes)
     }
 
-    /// Creates a Workspace in the chosen repository and closes the dialog in `window`.
-    fn create(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Creates a Workspace in the chosen repository through `window`. Returns
+    /// whether that repository takes the issue.
+    fn create(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         let Some(project) = self.chosen else {
-            return;
+            return false;
         };
         let handle = window.window_handle();
         match &self.target {
@@ -111,7 +86,7 @@ impl RepositoryChoice {
             Target::Backlog(key) => {
                 let issue = self.app.read(cx).trackers.backlog.issue(key).cloned();
                 let Some(issue) = issue.filter(|issue| issue.takers.contains(&project)) else {
-                    return;
+                    return false;
                 };
                 crate::state::trackers::create(&self.app, &issue, project, Some(handle), cx);
             }
@@ -121,22 +96,62 @@ impl RepositoryChoice {
                 projects,
             } => {
                 if !projects.contains(&project) {
-                    return;
+                    return false;
                 }
-                self.submitted.set(true);
                 let (account, identifier) = (*account, identifier.clone());
                 self.app.update(cx, |app, cx| {
                     app.work_on_linear_issue_in(account, identifier, project, handle, cx);
                 });
             }
         }
-        window.close_dialog(cx);
+        true
+    }
+}
+
+impl Dialog for RepositoryChoice {
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::CHOOSE_REPOSITORY.into())
+    }
+
+    fn button(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::PICKER_CREATE.into())
+    }
+
+    /// Whether the repository chosen still takes the issue.
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        self.takers(cx)
+            .iter()
+            .any(|(id, _)| Some(*id) == self.chosen)
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        Task::ready(Ok(self.create(window, cx)))
+    }
+
+    /// Ends the Issues view's opening mark of a Linear issue the user didn't
+    /// create a Workspace for.
+    fn dismissed(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let Target::Linear {
+            account,
+            identifier,
+            ..
+        } = &self.target
+        else {
+            return;
+        };
+        let (account, identifier) = (*account, identifier.clone());
+        self.app.update(cx, |app, cx| {
+            app.finish_opening_linear_issue(account, &identifier, cx);
+        });
     }
 }
 
 /// Shows and returns the repository dialog for `target` in `app`, using
-/// `window` and `cx`. The first of the Projects that take it is chosen, and
-/// Cancel sits beside Create.
+/// `window` and `cx`. The first of the Projects that take it is chosen.
 pub(super) fn show(
     app: &Entity<AppState>,
     target: Target,
@@ -148,10 +163,8 @@ pub(super) fn show(
             app: app.clone(),
             target,
             chosen: None,
-            submitted: Cell::new(false),
             _app_changed: cx.observe(app, |_, _, cx| cx.notify()),
         };
-        cx.on_release(RepositoryChoice::closed).detach();
         choice.chosen = match &choice.target {
             Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
             Target::Linear { .. } | Target::Selected(_) => {
@@ -160,26 +173,16 @@ pub(super) fn show(
         };
         choice
     });
-    let shown = view.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Confirm,
-        ensemblr_ui::dialog::Size::Small,
-        window,
-        cx,
-        move |dialog, _, _| (words::CHOOSE_REPOSITORY.into(), dialog.child(shown.clone())),
-    );
+    dialog::open(Size::Small, &view, window, cx);
     view
 }
 
 impl Render for RepositoryChoice {
-    /// Renders the eligible repositories and confirmation in the dialog's `cx`.
-    /// The supplied window is used by the row and footer actions.
-    /// A focused row handles the dialog's Confirm action to create from that row.
+    /// Renders the eligible repositories in the dialog's `cx`. A focused row
+    /// handles the dialog's Confirm action to create from that row.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chosen = self.chosen;
-        let takers = self.takers(cx);
-        let can_create = takers.iter().any(|(id, _)| Some(*id) == chosen);
-        let rows = takers.into_iter().map(|(id, name)| {
+        let rows = self.takers(cx).into_iter().map(|(id, name)| {
             let selected = chosen == Some(id);
             h_flex()
                 .id(SharedString::from(format!("choose-repository-{id}")))
@@ -199,47 +202,23 @@ impl Render for RepositoryChoice {
                     this.chosen = Some(id);
                     cx.notify();
                     if super::confirms(event) {
-                        this.create(window, cx);
+                        dialog::submit(window, cx);
                     }
                 }))
                 .on_action(cx.listener(move |this, _: &Confirm, window, cx| {
                     this.chosen = Some(id);
-                    this.create(window, cx);
+                    cx.notify();
+                    dialog::submit(window, cx);
                 }))
                 .reachable()
                 .taking_focus()
         });
         v_flex()
             .w_full()
-            .gap_3()
-            .child(
-                v_flex()
-                    .max_h(px(LIST_MAX_HEIGHT))
-                    .overflow_y_scrollbar()
-                    .arrow_keys()
-                    .children(rows),
-            )
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("repository-cancel")
-                            .ghost()
-                            .dense()
-                            .label(words::PICKER_CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("repository-create")
-                            .primary_action(can_create, cx)
-                            .dense()
-                            .label(words::PICKER_CREATE)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.create(window, cx);
-                            })),
-                    ),
-            )
+            .max_h(px(LIST_MAX_HEIGHT))
+            .overflow_y_scrollbar()
+            .arrow_keys()
+            .children(rows)
     }
 }
 

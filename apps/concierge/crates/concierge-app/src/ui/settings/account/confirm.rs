@@ -6,8 +6,8 @@
 //! the old one stops working.
 
 use concierge_core::{AccountId, MachineId};
-use ensemblr_ui::dialog::{self, Size};
-use gpui::{App, Entity, Window};
+use ensemblr_ui::dialog::{self, Question};
+use gpui::{App, Entity, SharedString, Window};
 use gpui_component::button::ButtonVariant;
 
 use crate::model::keys::{NEW_KEY_NOTE, NEW_KEY_TITLE};
@@ -16,32 +16,22 @@ use crate::words::{tr, tr_with};
 
 /// Asks before signing the Machine `name` out of the Account.
 pub(super) fn sign_out_machine(
-    name: String,
+    name: &str,
     account: AccountId,
     machine: MachineId,
     model: Entity<AccountModel>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let model = model.clone();
-        alert
-            .confirm()
-            .title(tr_with(
-                "account-confirm-sign-out-title",
-                &[("name", name.as_str().into())],
-            ))
-            .description(tr_with(
-                "account-confirm-sign-out-description",
-                &[("name", name.as_str().into())],
-            ))
-            .ok_text(tr("account-confirm-sign-out-ok"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.sign_out_machine(account, machine, cx));
-                true
-            })
-    });
+    let named = [("name", name.into())];
+    ask(
+        tr_with("account-confirm-sign-out-title", &named).into(),
+        tr_with("account-confirm-sign-out-description", &named).into(),
+        tr("account-confirm-sign-out-ok"),
+        move |cx| model.update(cx, |model, cx| model.sign_out_machine(account, machine, cx)),
+        window,
+        cx,
+    );
 }
 
 /// Asks before a new Recovery key replaces the one `email`'s Account has:
@@ -57,19 +47,14 @@ pub(super) fn new_recovery_key(
         "account-confirm-new-key-description",
         &[("email", email.into()), ("note", NEW_KEY_NOTE.into())],
     );
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let model = model.clone();
-        alert
-            .confirm()
-            .title(NEW_KEY_TITLE)
-            .description(description.clone())
-            .ok_text(tr("account-confirm-new-key-ok"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.new_recovery_key(account, cx));
-                true
-            })
-    });
+    ask(
+        NEW_KEY_TITLE.into(),
+        description.into(),
+        tr("account-confirm-new-key-ok"),
+        move |cx| model.update(cx, |model, cx| model.new_recovery_key(account, cx)),
+        window,
+        cx,
+    );
 }
 
 /// Asks before removing `email`'s Account, which another Machine signed
@@ -82,20 +67,14 @@ pub(super) fn remove_here(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = tr_with("account-confirm-remove-title", &[("email", email.into())]);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let model = model.clone();
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(tr("account-confirm-remove-description"))
-            .ok_text(tr("account-confirm-remove-ok"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.forget_account(account, cx));
-                true
-            })
-    });
+    ask(
+        tr_with("account-confirm-remove-title", &[("email", email.into())]).into(),
+        tr("account-confirm-remove-description").into(),
+        tr("account-confirm-remove-ok"),
+        move |cx| model.update(cx, |model, cx| model.forget_account(account, cx)),
+        window,
+        cx,
+    );
 }
 
 /// Asks before forgetting the Account on this Machine alone, when the
@@ -106,17 +85,35 @@ pub(super) fn forget_here(
     window: &mut Window,
     cx: &mut App,
 ) {
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let model = model.clone();
-        alert
-            .confirm()
-            .title(tr("account-confirm-forget-title"))
-            .description(tr("account-confirm-forget-description"))
-            .ok_text(tr("account-confirm-forget-ok"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.forget_account(account, cx));
-                true
-            })
-    });
+    ask(
+        tr("account-confirm-forget-title").into(),
+        tr("account-confirm-forget-description").into(),
+        tr("account-confirm-forget-ok"),
+        move |cx| model.update(cx, |model, cx| model.forget_account(account, cx)),
+        window,
+        cx,
+    );
+}
+
+/// Asks `title` over `description`, with `ok` in red, and calls `act` when
+/// the user presses it.
+fn ask(
+    title: SharedString,
+    description: SharedString,
+    ok: &'static str,
+    act: impl FnOnce(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    dialog::confirm(
+        Question {
+            title,
+            description,
+            ok: ok.into(),
+            variant: ButtonVariant::Danger,
+        },
+        act,
+        window,
+        cx,
+    );
 }

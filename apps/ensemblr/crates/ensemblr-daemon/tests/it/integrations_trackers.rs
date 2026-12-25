@@ -12,9 +12,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::support::{Fixture, git, git_out, new_workspace, path};
 use ensemblr_client::integrations::{
@@ -27,9 +27,6 @@ use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, 
 use ensemblr_daemon::Daemon;
 use ensemblr_protocol::{Failure, GhCommand, ReviewFailure, SourceRequest};
 use tokio::time::timeout;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A daemon on `fixture` and a client of it, through the socket.
 async fn daemon(fixture: &Fixture) -> (Daemon, Client) {

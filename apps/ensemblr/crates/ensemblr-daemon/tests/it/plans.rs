@@ -16,7 +16,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::support::modes::{PLAN, PLANNING, REVISED, fake_with, notices, open, submit, text};
-use crate::support::sessions::{Follow, World};
+use crate::support::sessions::{Follow, World, eventually};
 use ensemblr_client::{AgentFailure, ClientError, Failure, PlanAnswer, SessionState};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::SendHow;
@@ -80,6 +80,30 @@ fn sent(journal: &FakeJournal, session: SessionId) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// [`sent`], once `session` was sent `count` turns.
+async fn sent_once(journal: &FakeJournal, session: SessionId, count: usize) -> Vec<String> {
+    eventually(async || Some(sent(journal, session)).filter(|turns| turns.len() >= count)).await
+}
+
+/// Follows until the turn Approve started has run: its answer follows the
+/// decision, and nothing runs.
+async fn implemented(follow: &mut Follow) {
+    follow
+        .until(|view| {
+            view.entries
+                .iter()
+                .skip_while(|entry| {
+                    entry.kind
+                        != EntryKind::PlanDecided {
+                            decision: PlanDecision::Approved,
+                        }
+                })
+                .any(|entry| matches!(entry.kind, EntryKind::Text { .. }))
+                && support::sessions::ended(view.summary.state)
+        })
+        .await;
 }
 
 /// The plan's file in `world`'s only Workspace.
@@ -179,8 +203,7 @@ async fn a_message_queued_while_planning_waits_for_the_plans_answer() {
         .set_session_modes(session, ModeChange::Plan(false))
         .await
         .unwrap();
-    follow.until(|_| sent(&journal, session).len() == 2).await;
-    assert!(sent(&journal, session)[1].contains("and the invoices"));
+    assert!(sent_once(&journal, session, 2).await[1].contains("and the invoices"));
     world.shutdown().await;
 }
 
@@ -211,21 +234,10 @@ async fn approve_refine_hand_off() {
         .answer_plan(approved, PlanAnswer::Approve { message: None })
         .await
         .unwrap();
-    approve
-        .until(|view| {
-            sent(&journal, approved).len() == 2 && support::sessions::ended(view.summary.state)
-        })
-        .await;
+    implemented(&mut approve).await;
     assert!(opened.is_none());
     assert_eq!(approve.view.summary.modes, SessionModes::OFF);
-    let decided = |follow: &Follow, decision: PlanDecision| {
-        follow
-            .view
-            .entries
-            .iter()
-            .any(|entry| entry.kind == EntryKind::PlanDecided { decision })
-    };
-    assert!(decided(&approve, PlanDecision::Approved));
+    assert_eq!(sent(&journal, approved).len(), 2);
     assert_eq!(
         support::sessions::prompts(&approve.view.entries).len(),
         1,
@@ -238,16 +250,14 @@ async fn approve_refine_hand_off() {
         .await
         .unwrap()
         .unwrap();
-    hand.until(|view| {
-        view.entries
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::PlanDecided { .. }))
-    })
-    .await;
+    let handed_off = EntryKind::PlanDecided {
+        decision: PlanDecision::HandedOff { to: to.id },
+    };
+    hand.until(|view| view.entries.iter().any(|entry| entry.kind == handed_off))
+        .await;
     assert_eq!(to.modes, SessionModes::OFF);
-    assert!(decided(&hand, PlanDecision::HandedOff { to: to.id }));
     let path = hand.view.detail.plan.clone().unwrap().path;
-    let first = sent(&journal, to.id).remove(0);
+    let first = sent_once(&journal, to.id, 1).await.remove(0);
     assert!(
         first.contains(&format!("<attached_file path=\"{path}\" kind=\"file\"")),
         "{first}"
@@ -283,14 +293,14 @@ async fn only_approves_own_turn_is_told_to_implement_the_plan() {
         )
         .await
         .unwrap();
-    follow.until(|_| sent(&journal, session).len() == 3).await;
+    let turns = sent_once(&journal, session, 3).await;
 
     let approved = format!("approved the plan in `{path}`");
-    let told: Vec<String> = sent(&journal, session)
-        .into_iter()
+    let told: Vec<&String> = turns
+        .iter()
         .filter(|text| text.contains(&approved))
         .collect();
-    assert_eq!(told.len(), 1, "{:#?}", sent(&journal, session));
+    assert_eq!(told.len(), 1, "{turns:#?}");
     assert!(told[0].contains("start with the parser"), "{}", told[0]);
     world.shutdown().await;
 }
@@ -304,11 +314,7 @@ async fn a_restart_doesnt_tell_an_implemented_plan_again() {
         .answer_plan(session, PlanAnswer::Approve { message: None })
         .await
         .unwrap();
-    follow
-        .until(|view| {
-            sent(&journal, session).len() == 2 && support::sessions::ended(view.summary.state)
-        })
-        .await;
+    implemented(&mut follow).await;
 
     world.restart(None).await;
     world
@@ -316,10 +322,7 @@ async fn a_restart_doesnt_tell_an_implemented_plan_again() {
         .send_message(session, "and the tests")
         .await
         .unwrap();
-    let mut follow = world.follow(session).await;
-    follow.until(|_| sent(&journal, session).len() == 3).await;
-
-    let turns = sent(&journal, session);
+    let turns = sent_once(&journal, session, 3).await;
     assert!(turns[1].contains("approved the plan"), "{}", turns[1]);
     assert!(!turns[2].contains("approved the plan"), "{}", turns[2]);
     world.shutdown().await;

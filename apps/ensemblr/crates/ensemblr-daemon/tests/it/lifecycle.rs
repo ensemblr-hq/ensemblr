@@ -4,6 +4,7 @@
 //! (phase plan §6.1 #1-8).
 
 use crate::support;
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -710,7 +711,7 @@ exit 1
     };
     let compete = async {
         let marker = destination.join("origin-ready");
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(PATIENCE, async {
             while !marker.exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -971,7 +972,7 @@ async fn an_edit_to_config_json_applies_to_the_next_workspace() {
 
     fs::rename(&replacement, fixture.places.config_file()).unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let (summary, _) = create(
             &daemon,

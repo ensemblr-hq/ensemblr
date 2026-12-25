@@ -384,10 +384,6 @@ ui-dialog-close = Κλείσιμο
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Αφήστε για επισύναψη
 
-# Default text of a dialog's confirm button when the dialog names none. Keep it short.
-# Same as English.
-ui-dialog-ok = OK
-
 # Text of a dialog's Cancel button. Keep it short.
 ui-dialog-cancel = Άκυρο
 

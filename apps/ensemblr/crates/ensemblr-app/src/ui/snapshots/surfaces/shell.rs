@@ -70,7 +70,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // pitch).
                 d.click_last_item("open-menu");
             });
-            d.find("archive-dialog");
+            d.find("dialog-ok");
         }),
         surface("surface-sidebar-delete-repository", crowded, |d| {
             dialog(d, |d| {

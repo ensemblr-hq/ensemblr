@@ -9,6 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::path::Path;
 use std::time::Duration;
 
@@ -25,9 +26,6 @@ use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::FakeConfig;
 use serde_json::json;
 use tokio::time::timeout;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A daemon with the fake at rate 50, a client, and a Workspace to open
 /// Sessions in.

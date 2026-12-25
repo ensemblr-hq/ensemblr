@@ -258,15 +258,15 @@ fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// A GitHub repository cloning: the command, then git's progress, whose 12%
 /// the 45% replaced.
 fn cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    with(chrome, window, cx, everything(), |dialog, _, cx| {
-        dialog.show_cloning(2, github_log(), cx);
+    with(chrome, window, cx, everything(), |dialog, window, cx| {
+        dialog.show_cloning(2, github_log(), window, cx);
     })
 }
 
 /// A GitLab clone that failed: its last log line in red.
 fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    with(chrome, window, cx, everything(), |dialog, _, cx| {
-        dialog.show_cloning(4, gitlab_log(), cx);
+    with(chrome, window, cx, everything(), |dialog, window, cx| {
+        dialog.show_cloning(4, gitlab_log(), window, cx);
     })
 }
 

@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use ensemblr_client::{AttachmentSource, CheckpointInfo, CheckpointPreview, Client, ClientError};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::dialog;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Context, Entity, FocusHandle, Global, PathPromptOptions,
-    ScrollStrategy, SharedString, UniformListScrollHandle, Window,
+    ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::menu::PopupMenu;
@@ -432,8 +433,8 @@ pub(crate) struct Picker {
     pub(crate) selected: usize,
     /// The list's scroll, kept on the selected row.
     pub(crate) scroll: UniformListScrollHandle,
-    /// The keyboard's place in the dialog, taken when it first draws.
-    pub(crate) focus: Option<FocusHandle>,
+    /// The keyboard's place in the dialog: the list.
+    pub(crate) focus: FocusHandle,
 }
 
 impl Picker {
@@ -462,7 +463,7 @@ impl Picker {
         branchable: Option<SessionId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let mut picker = Self::shown(app, workspace, branchable, Load::Loading);
+        let mut picker = Self::shown(app, workspace, branchable, Load::Loading, cx);
         picker.load(cx);
         picker
     }
@@ -502,6 +503,7 @@ impl Picker {
         workspace: WorkspaceId,
         branchable: Option<SessionId>,
         rows: Load<Vec<CheckpointInfo>>,
+        cx: &App,
     ) -> Self {
         Self {
             app,
@@ -510,7 +512,7 @@ impl Picker {
             branchable,
             selected: 0,
             scroll: UniformListScrollHandle::new(),
-            focus: None,
+            focus: cx.focus_handle(),
         }
     }
 }
@@ -647,46 +649,53 @@ impl Restore {
         !self.restoring && matches!(self.preview, Load::Ready(_))
     }
 
-    /// Restores the files, then closes `window`'s dialog and says how
-    /// many changed; a refusal stays in the dialog.
-    pub(crate) fn restore(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+    /// Restores the files and says how many changed. Answers that the dialog
+    /// is done; a refusal stays on it, or is handed back once it was left.
+    pub(crate) fn restore(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         if !self.can_restore() {
-            return;
+            return Task::ready(Ok(false));
         }
         let Some((client, io)) = client(&self.app, self.workspace, cx) else {
             self.failure = Some(failure(None));
             cx.notify();
-            return;
+            return Task::ready(Ok(false));
         };
         let (workspace, turn, branch) = (self.workspace, self.turn, self.branch);
         let asked = io.run(async move { client.restore_checkpoint(workspace, turn, branch).await });
-        let handle = window.window_handle();
+        let (handle, view) = (window.window_handle(), cx.entity_id());
         self.restoring = true;
         self.failure = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let answered = asked.await;
-            let restored = match &answered {
-                Some(Ok(restored)) => Some(restored.files),
-                _ => None,
-            };
             let _gone = this.update(cx, |this, cx| {
                 this.restoring = false;
-                this.failure = match answered {
-                    Some(Ok(_)) => None,
-                    Some(Err(error)) => Some(failure(Some(&error))),
-                    None => Some(failure(None)),
-                };
                 cx.notify();
             });
-            if let Some(files) = restored {
-                let _closed = handle.update(cx, |_, window, cx| {
-                    window.close_dialog(cx);
-                    window.push_notification(Notification::info(words::restored(files)), cx);
-                });
+            match answered {
+                Some(Ok(restored)) => {
+                    let said = Notification::info(words::restored(restored.files));
+                    let _closed =
+                        handle.update(cx, |_, window, cx| window.push_notification(said, cx));
+                    Ok(true)
+                }
+                refused => {
+                    let why = failure(refused.and_then(Result::err).as_ref());
+                    if !dialog::working(view) {
+                        return Err(why);
+                    }
+                    let _gone = this.update(cx, |this, cx| {
+                        this.failure = Some(why);
+                        cx.notify();
+                    });
+                    Ok(false)
+                }
             }
         })
-        .detach();
     }
 }
 

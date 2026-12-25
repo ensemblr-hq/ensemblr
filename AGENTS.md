@@ -438,6 +438,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Every date and time a UI shows comes from `ensemblr_ui::clock`, which writes
   it the way the system does (ADR 0261). The words around it come from the
   catalogue. A source scan in each app fails on one formatted by hand.
+- Every dialog in both apps is a view that implements
+  `ensemblr_ui::dialog::Dialog`, or a `dialog::confirm` question (ADR 0266).
+  The module draws its title and footer and owns Enter, first focus, the
+  running submit and closing; a source scan fails on the library's own open,
+  close and `on_ok` calls.
 - Every tooltip in both apps is `ensemblr_ui::tooltip`'s: `.tip(..)` on
   any interactive element, a `Button` included, with `Tip::code` for a
   command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's
@@ -468,7 +473,10 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   never one table alone.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in the crate's own `tests/`. Name tests after the behaviour they
-  check.
+  check. A test waits for the event it is about, never for time,
+  and a wait's deadline, which only guards against a hang, is the shared
+  `PATIENCE` of its crate's test support. A product time limit a busy machine
+  can run into is a `Config` field the test support raises.
 - Cargo links one binary per file in `tests/`, and each daemon-sized one is
   hundreds of megabytes. Both daemons, both CLIs, `ensemblr-protocol` and
   `concierge-store` have one, `tests/it/`: a new test file goes there with a

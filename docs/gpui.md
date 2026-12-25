@@ -80,10 +80,26 @@ panels (`apps/concierge/crates/concierge-app/src/ui/task_view/header.rs`). The v
 holds the panel as open, so it comes back when the dialog closes and shows
 how the request went.
 
-`window.open_dialog` draws in Ensemblr's Main window without an overlay of
-its own: the window's `Root` draws the dialog layer after the content, as
-it draws the stop-all alert. The checkpoint picker and the restore dialog
-open this way (`ensemblr-app/src/ui/agent/files.rs`).
+A dialog draws in Ensemblr's Main window without an overlay of its own: the
+window's `Root` draws the dialog layer after the content.
+
+Both apps open and close dialogs only through `ensemblr_ui::dialog` (ADR
+0266), because the library's own calls act by position (gpui-component
+0.9.1):
+
+- `window.close_dialog` closes the newest dialog, whichever it is, so a late
+  answer closes a question that opened over the one it was for. The module
+  keeps its own stack per window and closes a dialog only from the top.
+- `on_ok` and `on_cancel` returning `true` close the newest too. The module
+  returns `false` from both and closes by itself.
+- The dialog binds Enter to `Confirm`. A focused button clicks on the key's
+  release, so for Enter to press the focused button, `on_ok` has to call
+  `cx.propagate()`. A test that means such a press sends the key down and
+  up; `simulate_keystrokes` sends only the press.
+- A single-line input hands a plain Enter on to the dialog's `Confirm`. ⌘↵
+  reaches ancestors as `input::Enter { secondary: true }` instead.
+- A body control that wants Enter for itself, such as a focused row, handles
+  `Confirm` and calls `dialog::submit`.
 
 ## Rounded corners
 
@@ -1278,9 +1294,9 @@ gpui-component's `open_dialog` focuses the dialog's own handle as it opens
 close. A field focused before the call loses the keyboard at once, and
 typing goes nowhere until it is clicked; the dialog also remembers that
 field, which is gone when it closes. Open first, then focus the field in a
-`window.defer`, as `ui/create_from.rs` does: a menu the dialog came from
-gives the keyboard back to what it interrupted as it closes, after the item
-ran, and the deferred focus lands after that too.
+`window.defer`, as `ensemblr_ui::dialog` does with `Dialog::first`: a menu
+the dialog came from gives the keyboard back to what it interrupted as it
+closes, after the item ran, and the deferred focus lands after that too.
 
 Focus listeners such as `on_blur` fire only in the active window: GPUI
 compares focus paths only while the window is active. A test window isn't

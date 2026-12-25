@@ -2,6 +2,7 @@
 
 use crate::support;
 use crate::support::Fixture;
+use crate::support::PATIENCE;
 use ensemblr_protocol::{
     Failure, IntegrationsRequest as R, IntegrationsResponse, Request, Response, SecretValue,
     SignInExport, SignInRef,
@@ -96,7 +97,7 @@ async fn glab_signed_in_report(
     let daemon = ensemblr_daemon::Daemon::start(fixture.config()).await?;
     let client = Client::connect(daemon.socket(), "gitlab setup test").await?;
     let mut subscription = client.subscribe_setup().await?;
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         let mut report = subscription.start().clone();
         loop {
             if report.checks.iter().any(|check| {
@@ -237,7 +238,7 @@ esac
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
     let mut report = subscription.start().clone();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             if report
                 .checks
@@ -259,7 +260,7 @@ esac
         .recheck_setup(Some(vec![CheckId::GlabSignedIn]))
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             if std::fs::read_to_string(fixture.glab.join("identity"))
                 .is_ok_and(|value| value == "name\nemail\n")
@@ -289,7 +290,7 @@ async fn report_matching(
     accept: impl Fn(&ensemblr_core::setup::SetupReport) -> bool,
 ) -> Result<ensemblr_core::setup::SetupReport, Box<dyn std::error::Error>> {
     use ensemblr_client::settings::Followed;
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             match subscription.next().await? {
                 Followed::Changed(report) | Followed::Resubscribed(report) if accept(&report) => {
@@ -409,7 +410,7 @@ async fn a_forge_override_republishes_the_project_to_existing_subscribers() {
         )
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             if let WorkspacesEvent::ProjectChanged(changed) = subscription.next().await.unwrap()
                 && changed.id == project.id
@@ -548,7 +549,7 @@ exec '{}' "$@"
     .unwrap();
     std::fs::write(fixture.glab.join("delay"), "").unwrap();
     client.add_project(&fixture.root).await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         while !fixture.glab.join("started").exists() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }

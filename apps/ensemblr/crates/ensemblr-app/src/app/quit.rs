@@ -138,22 +138,16 @@ pub(super) fn ask_to_stop_all(cx: &mut App) {
 /// Opens the question before stopping `running` Sessions and the daemon
 /// in `window`; confirmed, it stops them and quits.
 pub(crate) fn confirm_stop_all(running: u32, window: &mut Window, cx: &mut App) {
-    ensemblr_ui::dialog::open_alert(
-        ensemblr_ui::dialog::Size::Small,
+    ensemblr_ui::dialog::confirm(
+        ensemblr_ui::dialog::Question {
+            title: stop_all_title(running).into(),
+            description: STOP_ALL_BODY.into(),
+            ok: STOP_ALL_OK.into(),
+            variant: ButtonVariant::Danger,
+        },
+        stop_all_and_quit,
         window,
         cx,
-        move |alert, _, _| {
-            alert
-                .confirm()
-                .title(stop_all_title(running))
-                .description(STOP_ALL_BODY)
-                .ok_text(STOP_ALL_OK)
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(|_, _, cx| {
-                    cx.defer(stop_all_and_quit);
-                    true
-                })
-        },
     );
 }
 

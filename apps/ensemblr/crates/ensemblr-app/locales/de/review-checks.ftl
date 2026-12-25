@@ -1,6 +1,5 @@
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-
 # The Project's remote is on neither GitHub nor GitLab: the Checks tab's first line.
 review-checks-no-forge = Kein GitHub- oder GitLab-Remote: nichts zu verfolgen
 # The tab is on its way.
@@ -56,7 +55,6 @@ review-checks-state-open-on-forge = { $state } · Auf { $forge ->
     [gitlab] GitLab
    *[other] der Forge
 } öffnen
-
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = Mehr
@@ -267,7 +265,6 @@ review-checks-menu-create-pr-on-forge = { $forge ->
     [gitlab] MR auf GitLab erstellen
    *[other] PR auf der Forge erstellen
 }
-
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = Alles committet

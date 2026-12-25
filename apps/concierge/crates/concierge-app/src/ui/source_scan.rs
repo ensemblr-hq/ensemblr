@@ -296,8 +296,8 @@ fn every_dialog_opens_through_the_shell() {
     let found = ensemblr_ui::source_scan::foreign_dialogs_under(&manifest.join("src")).unwrap();
     assert!(
         found.is_empty(),
-        "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the width, \
-         inset, surface and the close × by the dialog's kind:\n{}",
+        "open and close dialogs through ensemblr_ui::dialog (open, confirm, submit, \
+         dismiss), which knows which dialog is on top:\n{}",
         found.join("\n")
     );
 }

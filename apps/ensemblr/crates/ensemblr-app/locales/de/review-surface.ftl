@@ -102,7 +102,6 @@ review-surface-on-forge = Auf { $forge ->
    *[other] der Forge
 } öffnen
 
-
 # The row menu's copy items.
 review-surface-copy-line = Zeile kopieren
 
@@ -114,9 +113,6 @@ review-surface-comment-here = Zeile kommentieren
 
 # Its one action.
 review-surface-ask-agent = Agenten um Lösung bitten
-
-# A dialog that couldn't load: closes it.
-review-surface-close = Schließen
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Erneut versuchen

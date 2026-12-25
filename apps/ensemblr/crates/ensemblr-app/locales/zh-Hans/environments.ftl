@@ -36,8 +36,6 @@ environments-none-added = 还没有其他计算机。添加后即可在对端运
 environments-remove-body = Ensemblr 将不再连接到该计算机。该计算机上的内容不会改变：其工作区和会话仍保留在原处，你也可以再次添加它。
 # Its button.
 environments-remove-ok = 移除
-# The Cancel button.
-environments-cancel = 取消
 # How an Environment stands, as the chip says.
 environments-state-ready = 已连接
 # Connecting.

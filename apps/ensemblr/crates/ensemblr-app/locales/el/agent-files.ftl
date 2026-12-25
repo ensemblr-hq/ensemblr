@@ -93,8 +93,6 @@ agent-files-undo-bring-back = επαναφέρθηκε
 agent-files-branch = Δημιουργία κλάδου της συνομιλίας από εδώ
 # Asks the daemon again after a load failed.
 agent-files-retry = Επανάληψη
-# The dialog's Cancel.
-agent-files-cancel = Άκυρο
 # The dialog's confirm.
 agent-files-restore = Επαναφορά αρχείων
 # The confirm while the restore runs.

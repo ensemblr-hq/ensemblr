@@ -13,9 +13,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 
 use crate::support::fleet::{
     CHANNEL, Node, address, app_over_fleet, held_entry, listen_on_loopback, open_tunnel,
@@ -314,7 +314,7 @@ async fn a_removed_machine_leaves_the_fleet_and_loses_its_open_connections() {
 
     until("B drops C", || lists_removed(&b, c_entry.key)).await;
     let mut rest = Vec::new();
-    let ended = timeout(Duration::from_secs(5), reader.read_to_end(&mut rest)).await;
+    let ended = timeout(PATIENCE, reader.read_to_end(&mut rest)).await;
     assert!(ended.is_ok(), "C's open connection to B stayed open");
     // C's own daemon heard it and left: no key, no entry, not listening.
     until("C leaves", || async {
@@ -361,7 +361,7 @@ async fn a_removed_key_is_refused_by_every_member_even_when_a_stale_list_brings_
     fleet::remove(&[&a.client], secret.public()).await.unwrap();
 
     let mut rest = Vec::new();
-    let ended = timeout(Duration::from_secs(5), reader.read_to_end(&mut rest)).await;
+    let ended = timeout(PATIENCE, reader.read_to_end(&mut rest)).await;
     assert!(ended.is_ok(), "the removed key's connection stayed open");
     // A list from before the removal, merged in, doesn't bring it back.
     a.client.fleet_merge(before_removal.clone()).await.unwrap();

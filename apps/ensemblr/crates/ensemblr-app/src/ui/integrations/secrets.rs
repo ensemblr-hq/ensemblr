@@ -10,14 +10,13 @@ use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use tokio::sync::oneshot;
 
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
@@ -26,7 +25,7 @@ use crate::state::ask::said;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
 use crate::ui::field_fault;
-use ensemblr_ui::dialog::{Question, confirm, footer};
+use ensemblr_ui::dialog::{self, Dialog, Question, Size, confirm};
 use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
@@ -361,10 +360,6 @@ struct AddIdentity {
     secret: Entity<InputState>,
     /// Which field the last Add was refused for, and why: said under it.
     refused: Option<(IdentityField, &'static str)>,
-    /// The daemon is logging in with what was typed.
-    adding: bool,
-    /// Why the last Add didn't log in, said above the buttons.
-    failure: Option<SharedString>,
 }
 
 /// A field of the Add Machine Identity form a refusal can be about.
@@ -413,63 +408,13 @@ impl AddIdentity {
             client_id: field(words::CLIENT_ID_PLACEHOLDER, window, cx),
             secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
             refused: None,
-            adding: false,
-            failure: None,
         }
-    }
-
-    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let label = self.label.read(cx).value().trim().to_owned();
-        let label = (!label.is_empty()).then_some(label);
-        let site = self.site.read(cx).value().trim().to_owned();
-        let client_id = self.client_id.read(cx).value().trim().to_owned();
-        let secret = self.secret.read(cx).value().to_string();
-        self.refused = identity_refusal(&site, &client_id, &secret);
-        if self.refused.is_some() {
-            cx.notify();
-            return;
-        }
-        if self.adding {
-            return;
-        }
-        // The dialog closes only once the daemon logged in and kept the
-        // identity; a failure keeps it open with every field as typed.
-        let form = cx.entity().downgrade();
-        let dialog = window.window_handle();
-        self.adding = true;
-        self.failure = None;
-        let asked = self.accounts.update(cx, |accounts, cx| {
-            accounts.add(
-                label,
-                site,
-                client_id,
-                secret,
-                move |outcome, cx| {
-                    let open = form.update(cx, |form, cx| {
-                        form.adding = false;
-                        form.failure = outcome.err();
-                        cx.notify();
-                        form.failure.is_none()
-                    });
-                    // A form already cancelled has no dialog left to close.
-                    if matches!(open, Ok(true)) {
-                        let _gone = dialog.update(cx, |_, window, cx| window.close_dialog(cx));
-                    }
-                },
-                cx,
-            )
-        });
-        if !asked {
-            self.adding = false;
-            self.failure = Some(said(&ensemblr_client::ClientError::Disconnected));
-        }
-        cx.notify();
     }
 }
 
 impl Render for AddIdentity {
-    /// Returns the form: its fields, why adding failed, and the dialog
-    /// footer, in the theme of `cx`.
+    /// Returns the form's fields, each refusal under its own, in the theme of
+    /// `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let refused = self.refused;
         let fault =
@@ -514,47 +459,67 @@ impl Render for AddIdentity {
                     cx,
                 ),
             ]))
-            .children(
-                self.failure
-                    .clone()
-                    .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
+    }
+}
+
+impl Dialog for AddIdentity {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::ADD_IDENTITY.into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::ADD.into())
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.label.focus_handle(cx))
+    }
+
+    /// Has the daemon log in with what was typed and keep the identity; the
+    /// dialog closes only once it did.
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let label = self.label.read(cx).value().trim().to_owned();
+        let label = (!label.is_empty()).then_some(label);
+        let site = self.site.read(cx).value().trim().to_owned();
+        let client_id = self.client_id.read(cx).value().trim().to_owned();
+        let secret = self.secret.read(cx).value().to_string();
+        self.refused = identity_refusal(&site, &client_id, &secret);
+        cx.notify();
+        if self.refused.is_some() {
+            return Task::ready(Ok(false));
+        }
+        let (done, answered) = oneshot::channel();
+        let asked = self.accounts.update(cx, |accounts, cx| {
+            accounts.add(
+                label,
+                site,
+                client_id,
+                secret,
+                move |outcome, _| {
+                    let _gone = done.send(outcome);
+                },
+                cx,
             )
-            .child(footer(
-                words::CANCEL,
-                Button::new("infisical-add-confirm")
-                    .probe("infisical-add-confirm")
-                    .primary()
-                    .dense()
-                    .label(words::ADD)
-                    .loading(self.adding)
-                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                self.adding,
-            ))
+        });
+        if !asked {
+            return Task::ready(Err(said(&ensemblr_client::ClientError::Disconnected)));
+        }
+        cx.spawn(async move |_, _| match answered.await {
+            Ok(outcome) => outcome.map(|()| true),
+            Err(_) => Ok(false),
+        })
     }
 }
 
 /// Opens the dialog that adds a Machine Identity to `accounts` in `window`,
-/// through `cx`. Enter adds, as the Add button does; a refusal keeps it open.
+/// through `cx`.
 fn add_identity(accounts: Entity<SecretsAccounts>, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Form,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, _| {
-            let adding = form.clone();
-            (
-                words::ADD_IDENTITY.into(),
-                dialog
-                    .on_ok(move |_, window, cx| {
-                        adding.update(cx, |form, cx| form.add(window, cx));
-                        false
-                    })
-                    .child(form.clone()),
-            )
-        },
-    );
+    dialog::open(Size::Medium, &form, window, cx);
 }
 
 #[cfg(test)]

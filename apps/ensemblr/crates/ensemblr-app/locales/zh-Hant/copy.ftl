@@ -27,8 +27,6 @@ copy-settings-ok-plain = 複製設定
 copy-copying = 正在複製…
 # The toast after settings were copied. $count is the number of settings, $to the destination computer.
 copy-settings-copied = 已將 { $count } 項設定複製到 { $to }。
-# The cancel button.
-copy-cancel = 取消
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = 無法讀取要複製的設定。
 

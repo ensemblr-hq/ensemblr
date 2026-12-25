@@ -36,7 +36,7 @@ pub(super) fn merge(
     // After the window's root exists: a dialog lives on it. It opens as the
     // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
-        crate::ui::review::dialogs::show_merge(dialog, window, cx);
+        crate::ui::review::dialogs::show_merge(&dialog, window, cx);
     });
     main.into()
 }
@@ -68,7 +68,7 @@ pub(super) fn merge_gitlab(
     review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
     w.defer(cx, move |window, cx| {
-        crate::ui::review::dialogs::show_merge(dialog, window, cx);
+        crate::ui::review::dialogs::show_merge(&dialog, window, cx);
     });
     main.into()
 }
@@ -101,7 +101,7 @@ pub(super) fn merge_preparing(chrome: Chrome, w: &mut Window, cx: &mut App) -> A
     });
     let dialog = cx.new(|_| MergeDialog::preparing(review));
     w.defer(cx, move |window, cx| {
-        crate::ui::review::dialogs::show_merge(dialog, window, cx);
+        crate::ui::review::dialogs::show_merge(&dialog, window, cx);
     });
     main.into()
 }
@@ -118,7 +118,7 @@ pub(super) fn discard(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let dialog = cx.new(|_| DiscardDialog::showing(review, DiscardScope::AllUncommitted, preview));
     let title = crate::strings::review::dialogs::discard_title(None);
     w.defer(cx, move |window, cx| {
-        crate::ui::review::dialogs::show_discard(dialog, title, window, cx);
+        crate::ui::review::dialogs::show_discard(&dialog, title, window, cx);
     });
     main.into()
 }
@@ -164,7 +164,7 @@ pub(super) fn searching(
                 .update(cx, |input, cx| input.set_value(query, window, cx));
             search.receive(matches, IndexState::Ready, cx);
         });
-        crate::ui::review::file_search::show(search, window, cx);
+        crate::ui::review::file_search::show(&search, window, cx);
     });
     main.into()
 }

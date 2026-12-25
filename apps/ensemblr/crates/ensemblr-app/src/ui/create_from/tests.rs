@@ -4,10 +4,11 @@
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_ui::dialog::{BODY_FOOT, BODY_TOP, LIST_INSET, RING_ROOM};
-use gpui::{AppContext as _, Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
+use ensemblr_ui::dialog;
+use ensemblr_ui::result_list::LIST_INSET;
+use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 
-use super::{LIST, ROW, SEARCH, VISIBLE};
+use super::{CreateFrom, LIST, ROW, RowKey, SEARCH, VISIBLE};
 use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
@@ -19,7 +20,7 @@ fn issues_open(
     cx: &mut TestAppContext,
     wide: f32,
     high: f32,
-) -> (&mut VisualTestContext, gpui::Entity<super::CreateFrom>) {
+) -> (&mut VisualTestContext, Entity<CreateFrom>) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ensemblr_ui::theme::init(cx);
@@ -76,24 +77,28 @@ const _: () = assert!(VISIBLE == 7, "LAST_ROW names row VISIBLE - 1");
 /// The two windows every check runs in: the smallest and a common one.
 const WINDOWS: [(f32, f32); 2] = [(960., 600.), (1440., 900.)];
 
+/// Picks the row `key` of `dialog` and presses its Create button, or New
+/// branch when `new_branch`, in the window of `cx`.
+fn press(dialog: &Entity<CreateFrom>, key: RowKey, new_branch: bool, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        dialog.update(cx, |dialog, _| {
+            dialog.selected = Some(key);
+            dialog.new_branch = new_branch;
+        });
+        dialog::submit(window, cx);
+    });
+}
+
 #[gpui::test]
-fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) {
+fn the_search_field_sits_on_the_dialogs_inset(cx: &mut TestAppContext) {
     for (wide, high) in WINDOWS {
         let (window, _) = issues_open(cx, wide, high);
         let field = bounds(window, SEARCH);
-        let ring = field.dilate(px(RING_ROOM));
-        let body_top = bounds(window, BODY_TOP).top();
         let surface = bounds(window, "dialog-0");
-        assert!(
-            ring.top() >= body_top,
-            "the ring's top {:?} is above the body's clip {body_top:?} at {wide}x{high}",
-            ring.top(),
-        );
-        assert!(ring.left() > surface.left() && ring.right() < surface.right());
-        assert_eq!(
-            field.top() - surface.top(),
-            px(1. + ensemblr_ui::dialog::PADDING)
-        );
+        let inset = px(1. + ensemblr_ui::space::DIALOG);
+        assert_eq!(field.top() - surface.top(), inset, "at {wide}x{high}");
+        assert_eq!(field.left() - surface.left(), inset, "at {wide}x{high}");
+        assert_eq!(surface.right() - field.right(), inset, "at {wide}x{high}");
     }
 }
 
@@ -104,7 +109,6 @@ fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
         let frame = bounds(window, LIST);
         let first = bounds(window, "create-from-row-0");
         let last = bounds(window, LAST_ROW);
-        let foot = bounds(window, BODY_FOOT);
         let surface = bounds(window, "dialog-0");
         assert_eq!(
             first.top() - frame.top(),
@@ -113,8 +117,7 @@ fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
         );
         assert_eq!(first.size.height, px(ROW));
         assert_eq!(last.bottom() - first.top(), px(ROW * 7.));
-        assert_eq!(foot.bottom() - last.bottom(), px(LIST_INSET));
-        assert!(foot.bottom() <= surface.bottom(), "at {wide}x{high}");
+        assert_eq!(surface.bottom() - last.bottom(), px(LIST_INSET + 1.));
     }
 }
 
@@ -155,8 +158,8 @@ fn on_branches<'a>(
     fake: &crate::state::fake_daemon::FakeDaemon,
     cx: &'a mut TestAppContext,
 ) -> (
-    gpui::Entity<AppState>,
-    gpui::Entity<super::CreateFrom>,
+    Entity<AppState>,
+    Entity<CreateFrom>,
     &'a mut VisualTestContext,
     tokio::runtime::Runtime,
 ) {
@@ -202,25 +205,13 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
 ) {
     let fake = creating_daemon(false);
     let (app, dialog, window, _runtime) = on_branches(&fake, cx);
-    let picked = window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.act(
-                &super::RowKey::Source("branch-feature/x".into()),
-                false,
-                window,
-                cx,
-            );
-            let (key, picked) = dialog.creating.clone().expect("the row is creating");
-            assert_eq!(key, super::RowKey::Source("branch-feature/x".into()));
-            dialog.act(
-                &super::RowKey::Source("branch-feature/x".into()),
-                false,
-                window,
-                cx,
-            );
-            picked
-        })
-    });
+    let branch = RowKey::Source("branch-feature/x".into());
+    press(&dialog, branch.clone(), false, window);
+    let (key, picked) = window
+        .update(|_, cx| dialog.read(cx).creating.clone())
+        .expect("the row is creating");
+    assert_eq!(key, branch);
+    press(&dialog, branch, false, window);
     crate::ui::chat::view::tests::settle(window, |cx| {
         !cx.update(gpui_component::WindowExt::has_active_dialog)
     });
@@ -239,16 +230,12 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
 fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
     let fake = creating_daemon(false);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.act(
-                &super::RowKey::Source("branch-feature/x".into()),
-                true,
-                window,
-                cx,
-            );
-        });
-    });
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        true,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 1);
     assert_eq!(
         fake.requests("create_workspace")[0]["source"],
@@ -260,16 +247,12 @@ fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
 fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     let fake = creating_daemon(true);
     let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.act(
-                &super::RowKey::Source("branch-feature/x".into()),
-                false,
-                window,
-                cx,
-            );
-        });
-    });
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        false,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |cx| {
         cx.update(|_, cx| dialog.read(cx).failed.is_some())
     });
@@ -280,27 +263,21 @@ fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
     assert!(window.debug_bounds("create-from-failed-below").is_some());
     let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
     assert!(failed, "the row takes a press again");
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.act(
-                &super::RowKey::Source("branch-feature/x".into()),
-                false,
-                window,
-                cx,
-            );
-        });
-    });
+    press(
+        &dialog,
+        RowKey::Source("branch-feature/x".into()),
+        false,
+        window,
+    );
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 2);
 }
 
 #[gpui::test]
 fn closing_create_from_remembers_the_issues_tab(cx: &mut TestAppContext) {
-    use gpui_component::WindowExt as _;
-
     let (window, dialog) = issues_open(cx, 960., 600.);
+    window.update(dialog::dismiss);
     window.update(|window, cx| {
         let app = dialog.read(cx).app.clone();
-        window.close_dialog(cx);
         let reopened = super::open(&app, project_id(1), window, cx);
         assert_eq!(reopened.read(cx).tab, Tab::Issues);
     });
@@ -321,7 +298,7 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
             issue: LinearIssueId::new("same-display-id"),
         };
         second.priority = 2;
-        let key = super::RowKey::Issue(first.key.clone());
+        let key = RowKey::Issue(first.key.clone());
         let reload = |issues, cx: &mut gpui::App| {
             app.update(cx, |app, _| {
                 crate::state::trackers::receive(
@@ -368,11 +345,8 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
 fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
     cx: &mut TestAppContext,
 ) {
-    use gpui_component::WindowExt as _;
-
     let (window, dialog) = issues_open(cx, 960., 600.);
-    window.update(|window, cx| {
-        let app = dialog.read(cx).app.clone();
+    window.update(|_, cx| {
         let organization = IssueOrganization::linear("org-acme");
         dialog.update(cx, |dialog, cx| {
             dialog.filter(
@@ -391,8 +365,11 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
                     .all(|row| row.tag.as_deref() == Some("Acme · Helix"))
             );
         });
+    });
 
-        window.close_dialog(cx);
+    window.update(dialog::dismiss);
+    window.update(|window, cx| {
+        let app = dialog.read(cx).app.clone();
         let reopened = super::open(&app, project_id(1), window, cx);
         reopened.update(cx, |dialog, cx| {
             assert_eq!(dialog.rows.len(), 2);
@@ -452,7 +429,7 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
-            let helix = |dialog: &super::CreateFrom, cx: &gpui::App| {
+            let helix = |dialog: &CreateFrom, cx: &gpui::App| {
                 dialog
                     .project_choices(cx)
                     .into_iter()
@@ -508,7 +485,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
     use ensemblr_core::integrations::{LinearIssueId, LinearOrganizationId, TrackerKey};
 
     let key = |number: u32| {
-        super::RowKey::Issue(TrackerKey::Linear {
+        RowKey::Issue(TrackerKey::Linear {
             organization: LinearOrganizationId::new("org-acme"),
             issue: LinearIssueId::new(format!("issue-{number}")),
         })
@@ -583,13 +560,13 @@ fn kaneo_row_creates_a_workspace(cx: &mut TestAppContext) {
         );
         cx.notify();
     });
-    window.update(|window, cx| {
+    let key = window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.receive(Tab::Issues, (vec![], vec![]), 0, window, cx);
-            let key = dialog.rows[0].key.clone();
-            dialog.act(&key, false, window, cx);
-        });
+            dialog.rows[0].key.clone()
+        })
     });
+    press(&dialog, key, false, window);
     crate::ui::chat::view::tests::settle(window, |cx| {
         !cx.update(gpui_component::WindowExt::has_active_dialog)
     });
@@ -612,7 +589,7 @@ fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext
     let fake = creating_daemon(false);
     let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
     let issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
-    window.update(gpui_component::WindowExt::close_dialog);
+    window.update(dialog::dismiss);
     window.run_until_parked();
     window.update(|window, cx| {
         crate::ui::integrations::trackers::choose_issue(&app, &issue, window, cx);
@@ -645,7 +622,7 @@ fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext
 #[gpui::test]
 fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut TestAppContext) {
     use crate::model::trackers::{Filters, SourceFacet};
-    use gpui_component::WindowExt as _;
+
     let fake = creating_daemon(false);
     let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
     let mut issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
@@ -661,8 +638,8 @@ fn kaneo_board_facet_and_card_confirmation_create_the_selected_issue(cx: &mut Te
         app.trackers.backlog.selected = Some(issue.key.clone());
         cx.notify();
     });
+    window.update(dialog::dismiss);
     window.update(|window, cx| {
-        window.close_dialog(cx);
         let board = cx.new(|cx| crate::ui::board::BoardView::new(app.clone(), cx));
         board.update(cx, |board, cx| {
             board.set_issue_filters(Filters::default().with_source(SourceFacet::Kaneo), cx);

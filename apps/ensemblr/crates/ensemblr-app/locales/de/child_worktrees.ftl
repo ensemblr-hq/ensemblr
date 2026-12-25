@@ -28,8 +28,6 @@ child-worktrees-mark-merged = In den Haupt-Worktree gemergt
 child-worktrees-mark-discarded = Verworfen
 # The confirm before a discard: what happens to the work.
 child-worktrees-discard-body = Seine Sitzungen werden geschlossen und sein Worktree wird entfernt. Die Arbeit bleibt als Snapshot-Ref in Git, nichts geht verloren.
-# The confirm's cancel button.
-child-worktrees-cancel = Abbrechen
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Neuer Chat in einem Unter-Worktree
 # The new chat's dialog: its name field's note.

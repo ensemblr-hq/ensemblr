@@ -4,10 +4,10 @@
 
 use concierge_client::ConnectorScope;
 use concierge_core::ProjectId;
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use gpui::{
-    AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    Window, px,
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window, px,
 };
 use gpui_component::v_flex;
 
@@ -43,23 +43,34 @@ pub(crate) fn show_project_connectors(
     cx: &mut gpui::App,
 ) {
     let list = cx.new(|cx| ConnectorList::new(model, Place::Project, cx));
-    let title: SharedString = tr_with("connectors-project-title", &[("name", name.into())]).into();
-    dialog::open(
-        Kind::Info,
-        Size::Large,
-        window,
-        cx,
-        move |dialog, window, cx| {
-            let body = dialog.child(v_flex().gap_3().child(note(PROJECT_LINE, cx)).child(
-                scrolling_list(
-                    "project-connectors",
-                    px(LIST_HEIGHT),
-                    list.clone().into_any_element(),
-                    window,
-                    cx,
-                ),
-            ));
-            (title.clone(), body)
-        },
-    );
+    let title = tr_with("connectors-project-title", &[("name", name.into())]).into();
+    let view = cx.new(|_| ProjectConnectors { list, title });
+    dialog::open(Size::Large, &view, window, cx);
+}
+
+/// The dialog of a Project's Connectors.
+struct ProjectConnectors {
+    list: Entity<ConnectorList>,
+    title: SharedString,
+}
+
+impl Render for ProjectConnectors {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .gap_3()
+            .child(note(PROJECT_LINE, cx))
+            .child(scrolling_list(
+                "project-connectors",
+                px(LIST_HEIGHT),
+                self.list.clone().into_any_element(),
+                window,
+                cx,
+            ))
+    }
+}
+
+impl Dialog for ProjectConnectors {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
 }

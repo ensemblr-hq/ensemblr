@@ -30,8 +30,6 @@ copy-copying = コピー中…
 copy-settings-copied = { $count ->
    *[other] { $count }件の設定を { $to } にコピーしました。
 }
-# The cancel button.
-copy-cancel = キャンセル
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = コピーする設定を読み取れませんでした。
 

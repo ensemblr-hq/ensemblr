@@ -85,8 +85,6 @@ agent-files-undo-bring-back = 복구됨
 agent-files-branch = 여기서 대화도 분기
 # Asks the daemon again after a load failed.
 agent-files-retry = 다시 시도
-# The dialog's Cancel.
-agent-files-cancel = 취소
 # The dialog's confirm.
 agent-files-restore = 파일 복원
 # The confirm while the restore runs.

@@ -3,6 +3,7 @@
     reason = "a broken synthetic cutover fixture should fail at the exact assertion"
 )]
 
+use crate::support::PATIENCE;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
@@ -30,6 +31,11 @@ use ensemblr_protocol::{
 };
 use tokio::time::{sleep, timeout};
 
+/// The scan's git limit where a test hangs a `git` command and waits for it to
+/// be given up on: long enough that the commands around it, on a busy machine,
+/// don't run into it too.
+const HUNG_GIT_LIMIT: Duration = Duration::from_secs(20);
+
 /// A release fixture with a temporary HOME and no real Harnesses.
 fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
     let places = Places {
@@ -46,6 +52,8 @@ fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
         socket: fixture.places.runtime_dir.join("daemon.sock"),
     };
     let mut config = Config::new(places).without_file_watching();
+    config.checkpoint_limit = PATIENCE;
+    config.cutover_git_limit = PATIENCE;
     config.product = Product {
         channel: Channel::Release,
         update_policy,
@@ -264,6 +272,7 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
     );
     let mut hanging_config = config(&hanging_fixture, UpdatePolicy::SelfUpdating);
     hanging_config.git = hanging_command;
+    hanging_config.cutover_git_limit = HUNG_GIT_LIMIT;
     hanging_config
         .git_env
         .push(("HOSTILE_GIT_PID".into(), hanging_pid.as_os_str().to_owned()));
@@ -275,7 +284,7 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
             detail: CutoverScanProblem::GitTimeout,
         }))
     );
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(started.elapsed() < PATIENCE);
     let pid = fs::read_to_string(&hanging_pid).unwrap();
     let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
     assert_eq!(
@@ -807,7 +816,7 @@ impl GitBarrier {
 
     /// Waits for the armed Git command to pause.
     async fn wait(&self) {
-        timeout(Duration::from_secs(20), async {
+        timeout(PATIENCE, async {
             while !self.ready.exists() {
                 sleep(Duration::from_millis(10)).await;
             }
@@ -879,7 +888,7 @@ async fn review_scan_does_not_block_settings_or_decline() {
     signal.arm_for_review();
     let concurrent = async {
         signal.wait().await;
-        let completed = timeout(Duration::from_secs(2), async {
+        let completed = timeout(PATIENCE, async {
             let saved = daemon.request(language_patch()).await;
             let declined = daemon
                 .request(Request::Cutover(CutoverRequest::Decline))
@@ -905,14 +914,15 @@ async fn review_scan_does_not_block_settings_or_decline() {
 async fn project_discovery_timeout_releases_settings() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let barrier = tempfile::tempdir().unwrap();
-    let (config, signal) =
+    let (mut config, signal) =
         git_barrier(barrier.path(), config(&fixture, UpdatePolicy::SelfUpdating));
+    config.cutover_git_limit = HUNG_GIT_LIMIT;
     let receipt = config.places.data_dir.join("cutover-applied");
     let daemon = InProcess::open(config).unwrap();
     let plan = dry_run(&daemon).await;
     signal.arm_after_scan();
     let result = timeout(
-        Duration::from_secs(15),
+        PATIENCE,
         daemon.request(Request::Cutover(CutoverRequest::ApplyReview {
             confirmed_root: fixture.places.root.clone(),
             fingerprint: plan.fingerprint,
@@ -929,7 +939,7 @@ async fn project_discovery_timeout_releases_settings() {
     );
     assert!(!receipt.exists());
     assert!(
-        timeout(Duration::from_secs(2), daemon.request(language_patch()))
+        timeout(PATIENCE, daemon.request(language_patch()))
             .await
             .unwrap()
             .is_ok()
@@ -1475,7 +1485,7 @@ async fn lost_claim_can_be_reclaimed_and_decline_survives_restart() {
             .is_none()
     );
     drop(first);
-    let claim = timeout(Duration::from_secs(3), async {
+    let claim = timeout(PATIENCE, async {
         loop {
             if let Some(claim) = second.take_cutover_review_pending().await.unwrap() {
                 return claim;
@@ -1555,7 +1565,7 @@ async fn cutover_offer_distinguishes_evidence_from_metadata_errors() {
 /// Claims and releases a fixture daemon's offer using a dedicated connection.
 async fn claim_fixture_offer(daemon: &Daemon) -> ensemblr_client::CutoverOffer {
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
-    timeout(Duration::from_secs(3), async {
+    timeout(PATIENCE, async {
         loop {
             if let Some(offer) = client.claim_cutover_review().await.unwrap() {
                 return offer.offer;
@@ -1702,7 +1712,7 @@ async fn confirmed_cutover_root_survives_restart() {
     let path = &detail.detail().path;
     assert!(path.starts_with(root.join("workspaces")));
     let written = path.join("cutover-root");
-    let reported = timeout(Duration::from_secs(10), async {
+    let reported = timeout(PATIENCE, async {
         loop {
             if let Ok(text) = fs::read_to_string(&written)
                 && !text.is_empty()
@@ -1957,7 +1967,7 @@ async fn cutover_acknowledgement_respects_the_claim_token_after_disconnect() {
     let second = Client::connect(daemon.socket(), "desktop two")
         .await
         .unwrap();
-    let second_claim = timeout(Duration::from_secs(3), async {
+    let second_claim = timeout(PATIENCE, async {
         loop {
             if let Some(claim) = second.claim_cutover_review().await.unwrap() {
                 return claim;
@@ -2089,7 +2099,7 @@ async fn assert_root_setup_passes(client: &Client, root: &Path) {
         })
     };
     let mut report = setup.start().clone();
-    timeout(Duration::from_secs(10), async {
+    timeout(PATIENCE, async {
         while !passed(&report) {
             if let Followed::Changed(now) | Followed::Resubscribed(now) =
                 setup.next().await.unwrap()

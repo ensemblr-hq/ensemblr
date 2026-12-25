@@ -8,6 +8,7 @@
 )]
 
 use crate::support;
+use crate::support::PATIENCE;
 use crate::support::control;
 use crate::support::terminals;
 use std::fs;
@@ -284,7 +285,7 @@ async fn a_childs_files_feed_hears_of_a_turn_that_ends_in_it_and_the_roots_does_
         .await
         .unwrap();
 
-    let heard = tokio::time::timeout(std::time::Duration::from_secs(20), in_child.next())
+    let heard = tokio::time::timeout(PATIENCE, in_child.next())
         .await
         .expect("the child's files feed heard nothing")
         .unwrap();

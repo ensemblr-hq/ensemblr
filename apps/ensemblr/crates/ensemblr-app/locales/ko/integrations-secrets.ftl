@@ -105,8 +105,6 @@ integrations-secrets-label-placeholder = 예: production
 integrations-secrets-client-id-placeholder = ID의 Universal Auth에서 확인
 # Add.
 integrations-secrets-add = 추가
-# Cancel.
-integrations-secrets-cancel = 취소
 # Repo link.
 integrations-secrets-repo-link = 시크릿 연결
 # Repo link line.

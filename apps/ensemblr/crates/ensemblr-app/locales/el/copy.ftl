@@ -33,8 +33,6 @@ copy-settings-copied = { $count ->
     [one] Αντιγράφηκε { $count } ρύθμιση στο { $to }.
    *[other] Αντιγράφηκαν { $count } ρυθμίσεις στο { $to }.
 }
-# The cancel button.
-copy-cancel = Άκυρο
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = Δεν ήταν δυνατή η ανάγνωση των ρυθμίσεων προς αντιγραφή.
 

@@ -828,7 +828,7 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
     );
     fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).unwrap();
     // The move worker tries again every 30 seconds.
-    timeout(Duration::from_secs(45), async {
+    timeout(PATIENCE, async {
         loop {
             let held = probe.held_under(task.uuid()).await;
             if !held.is_empty() && held.iter().all(|event| event.tombstone) {

@@ -21,12 +21,7 @@ use gpui::{
 
 /// Room a dialog keeps from the window's top and bottom, at least: half of
 /// the 96 px a dialog leaves the window.
-pub const EDGE: f32 = 48.;
-
-/// The room under the last mark of a dialog whose footer isn't marked (an
-/// alert's own buttons): the gap above the footer, a button's height and
-/// the dialog's bottom inset.
-pub(super) const UNMARKED_FOOT: f32 = super::PADDING + 30. + super::PADDING;
+pub(super) const EDGE: f32 = 48.;
 
 /// How far a measured height may move before the dialog moves with it, so
 /// rounding never keeps it redrawing.
@@ -49,18 +44,11 @@ struct Measure {
     foot: Pixels,
     /// Its width and left edge, as it was given them last frame.
     across: Option<(Pixels, Pixels)>,
-    /// It keeps a top of its own (a search, whose results change its
-    /// height), so it is neither centred nor shadowed here.
-    fixed: bool,
 }
 
 thread_local! {
-    // shortcut: a closed dialog's measure stays (a few bytes per dialog
-    // opened); forget it on close if dialogs ever open by the thousand.
     static NEXT: Cell<u64> = const { Cell::new(0) };
     static MEASURES: RefCell<HashMap<Spot, Measure>> = RefCell::new(HashMap::new());
-    /// The dialog being built now, for [`footer_mark`] to find.
-    static BUILDING: Cell<Option<Spot>> = const { Cell::new(None) };
     /// Where each window's newest measured dialog is, for its shadow.
     static SHOWN: RefCell<HashMap<WindowId, Shown>> = RefCell::new(HashMap::new());
 }
@@ -115,31 +103,6 @@ impl Spot {
         spot
     }
 
-    /// The spot [`Self::new`] made last.
-    pub(super) fn newest() -> Self {
-        Self(NEXT.get().saturating_sub(1))
-    }
-
-    /// Runs `build` with this spot as the one a footer marks.
-    pub(super) fn building<T>(self, build: impl FnOnce() -> T) -> T {
-        let outer = BUILDING.replace(Some(self));
-        let result = build();
-        BUILDING.set(outer);
-        result
-    }
-
-    /// Sets the bottom inset under the lowest mark, for a dialog that runs
-    /// a list to its foot.
-    pub(super) fn set_foot(self, foot: f32) {
-        update(self, |measure| measure.foot = px(foot));
-    }
-
-    /// Keeps the top the dialog sets itself: a search's field stays put as
-    /// its results grow and shrink.
-    pub(super) fn set_fixed(self) {
-        update(self, |measure| measure.fixed = true);
-    }
-
     /// The top this dialog, `width` wide, takes in `window`: centred on its
     /// last measured height, a tenth down before it has one, and on the
     /// window's pixel grid either way.
@@ -157,8 +120,7 @@ impl Spot {
             measure.across = Some((width, left));
         });
         // The shadow follows the new top at once, not a frame later.
-        let shown =
-            MEASURES.with_borrow(|all| all.get(&self).filter(|m| !m.fixed).and_then(laid_box));
+        let shown = MEASURES.with_borrow(|all| all.get(&self).and_then(laid_box));
         if let Some(shown) = shown {
             claim(window.window_handle().window_id(), self, shown);
         }
@@ -178,18 +140,16 @@ impl Spot {
     pub(super) fn body_mark(self) -> Div {
         mark(self, |measure, bottom| measure.body = Some(bottom))
     }
+
+    /// The mark in the footer.
+    pub(super) fn footer_mark(self) -> Div {
+        mark(self, |measure, bottom| measure.footer = Some(bottom))
+    }
 }
 
-/// The mark in a footer, when one is being built; nothing otherwise.
-pub(super) fn footer_mark() -> Option<Div> {
-    BUILDING
-        .get()
-        .map(|spot| mark(spot, |measure, bottom| measure.footer = Some(bottom)))
-}
-
-/// The spot being built, for a dialog that sets its own foot.
-pub(super) fn building() -> Option<Spot> {
-    BUILDING.get()
+/// Forgets what `spot` measured: its dialog is gone.
+pub(super) fn forget(spot: Spot) {
+    let _torn_down = MEASURES.try_with(|all| all.borrow_mut().remove(&spot));
 }
 
 /// A zero-height mark recording its bottom into `spot` with `set`, and
@@ -206,17 +166,6 @@ fn mark(spot: Spot, set: fn(&mut Measure, Pixels)) -> Div {
             canvas(
                 move |bounds, window, _: &mut App| {
                     let id = window.window_handle().window_id();
-                    if MEASURES.with_borrow(|all| all.get(&spot).is_some_and(|m| m.fixed)) {
-                        // A search keeps no shadow of its own, and drops the
-                        // box only when it owns it: a dialog under it keeps
-                        // its own.
-                        SHOWN.with_borrow_mut(|all| {
-                            if all.get(&id).is_some_and(|shown| shown.spot == spot) {
-                                all.remove(&id);
-                            }
-                        });
-                        return;
-                    }
                     let before = MEASURES.with_borrow(|all| all.get(&spot).and_then(height));
                     update(spot, |measure| set(measure, bounds.bottom()));
                     let after = MEASURES.with_borrow(|all| all.get(&spot).and_then(height));
@@ -259,6 +208,7 @@ pub(super) fn clear_shown(window: &Window) {
 }
 
 /// Where `window`'s open dialog was last laid out, for a shadow under it.
+#[cfg(test)]
 pub(super) fn shown(window: &Window) -> Option<Bounds<Pixels>> {
     let id = window.window_handle().window_id();
     SHOWN.with_borrow(|all| all.get(&id).map(|shown| shown.bounds))
@@ -356,7 +306,6 @@ mod tests {
             footer: Some(px(300.)),
             foot: px(20.),
             across: None,
-            fixed: false,
         };
         assert_eq!(height(&measure), Some(px(220.)));
         let alert = Measure {

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -119,26 +119,25 @@ fn confirm(
     }
     let title = shell::delete_many_title(ticked.len());
     let (ticked, app, view) = (Rc::clone(ticked), app.clone(), view.clone());
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let (ticked, app, view) = (Rc::clone(&ticked), app.clone(), view.clone());
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(shell::DELETE_MANY_BODY)
-            .ok_text(words::DELETE)
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text(words::CANCEL)
-            .on_ok(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| {
-                    for workspace in ticked.iter() {
-                        app.delete_unlocked(*workspace, handle, cx).detach();
-                    }
-                });
-                if let Some(view) = view.upgrade() {
-                    view.update(cx, HistoryView::clear_selection);
+    let handle = Some(window.window_handle());
+    dialog::confirm(
+        Question {
+            title: title.into(),
+            description: shell::DELETE_MANY_BODY.into(),
+            ok: words::DELETE.into(),
+            variant: ButtonVariant::Danger,
+        },
+        move |cx| {
+            app.update(cx, |app, cx| {
+                for workspace in ticked.iter() {
+                    app.delete_unlocked(*workspace, handle, cx).detach();
                 }
-                true
-            })
-    });
+            });
+            if let Some(view) = view.upgrade() {
+                view.update(cx, HistoryView::clear_selection);
+            }
+        },
+        window,
+        cx,
+    );
 }

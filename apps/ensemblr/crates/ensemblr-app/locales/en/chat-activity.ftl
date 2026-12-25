@@ -244,7 +244,6 @@ chat-activity-stop-refused = The Harness refused to stop this task.
 # The stop's reply never came.
 chat-activity-stop-unknown = The stop went out but the outcome is unknown. The next update settles it.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } running
 chat-activity-count-stopping = { $count } stopping

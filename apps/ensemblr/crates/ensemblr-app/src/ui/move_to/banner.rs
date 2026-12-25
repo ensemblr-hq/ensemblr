@@ -5,7 +5,7 @@
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::theme::hues;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -13,7 +13,7 @@ use gpui::{
     App, Div, ElementId, Entity, InteractiveElement as _, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{Icon, IconName, Sizable as _, h_flex};
 
 use crate::state::app::AppState;
@@ -103,18 +103,17 @@ pub(crate) fn restore_ask(
     };
     let title = words::restore_ask(summary.name.as_str(), &moved.machine);
     let (app, id) = (app.clone(), summary.id);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let app = app.clone();
-        alert
-            .confirm()
-            .title(title.clone())
-            .ok_text(words::RESTORE_ANYWAY)
-            .cancel_text(words::CANCEL)
-            .on_ok(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| app.restore(id, handle, cx).detach());
-                true
-            })
-    });
+    let handle = Some(window.window_handle());
+    dialog::confirm(
+        Question {
+            title: title.into(),
+            description: SharedString::default(),
+            ok: words::RESTORE_ANYWAY.into(),
+            variant: ButtonVariant::Primary,
+        },
+        move |cx| app.update(cx, |app, cx| app.restore(id, handle, cx).detach()),
+        window,
+        cx,
+    );
     true
 }

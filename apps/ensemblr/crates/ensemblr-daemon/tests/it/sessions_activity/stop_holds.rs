@@ -1,6 +1,7 @@
 //! One Stop holds: what Claude Code does by itself after it, and a Stop
 //! that lands while the Session is still starting.
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -104,7 +105,7 @@ done
 
 /// Waits until the fixture has written `count` lines to the file at `path`.
 async fn lines_reach(path: &Path, count: usize) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         while fs::read_to_string(path).map_or(0, |text| text.lines().count()) < count {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -170,7 +171,7 @@ async fn timeline_with(
     session: SessionId,
     wanted: impl Fn(&EntryKind) -> bool,
 ) -> Vec<TimelineEntry> {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             let found = entries(daemon, session).await;
             if found.iter().any(|entry| wanted(&entry.kind)) {

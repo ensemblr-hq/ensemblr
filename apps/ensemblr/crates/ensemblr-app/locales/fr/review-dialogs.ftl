@@ -42,9 +42,6 @@ review-dialogs-card-done = La carte passe à Terminé.
 # The override, with its warning.
 review-dialogs-override = Fusionner quand même ; GitHub peut encore refuser
 
-# The buttons.
-review-dialogs-cancel = Annuler
-
 # Merge.
 review-dialogs-merge = Fusionner
 

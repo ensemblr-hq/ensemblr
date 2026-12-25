@@ -194,7 +194,6 @@ chat-problems-start-next-its-saved-conversation-is-2 = 已找不到儲存的對�
 # The line under the start block's sentence: what to do about it. Case: ResumeProblem::Refused
 chat-problems-start-next-sending-a-message-tries = 傳送訊息即可重試。你也可以開啟新的工作階段。
 
-
 # The start block's first sentence. $agent is the Harness's name.
 chat-problems-start-not-signed-in = { $agent } 尚未登入。
 chat-problems-start-directory = { $agent } 無法使用此聊天的資料夾。
