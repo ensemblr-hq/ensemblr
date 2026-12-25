@@ -17,7 +17,7 @@ use ensemblr_protocol::{Failure, NewSession, Request, Response, ReviewFailure, R
 
 use super::facts::{self, Facts};
 use super::monitor::{AFTER_COMMAND, Extra};
-use super::{fetch, refresh};
+use super::{fetch, refresh, view};
 use crate::sessions;
 use crate::shared::Shared;
 
@@ -113,7 +113,8 @@ async fn prompt_repository(shared: &Shared, facts: &Facts) -> Result<Option<Forg
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
 /// repository, linked pull request, and user settings. Refuses forge actions
-/// with `NotGithub` when no verified target can be named.
+/// with `NotGithub` when no verified target can be named, and names the linked
+/// pull request only while it may be shown ([`view::shown`]).
 async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result<String, Failure> {
     let repository = match action {
         PromptAction::CreatePr { .. }
@@ -125,8 +126,10 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result
         ),
         _ => None,
     };
-    let pr = linked(shared, facts)
-        .filter(|pr| repository.as_ref().is_none_or(|repo| pr.belongs_to(repo)));
+    let pr = match linked(shared, facts) {
+        Some(pr) if view::shown(shared, facts.workspace).await.owns(&pr) => Some(pr),
+        _ => None,
+    };
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
     let carried = facts.carried(None).await;
@@ -288,4 +291,35 @@ pub(crate) async fn retarget(
     }
     super::poke(shared, workspace);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::forge::fixture::{World, git};
+
+    /// A prompt takes the linked pull request's base only while the remote
+    /// still names that pull request's repository.
+    #[tokio::test]
+    async fn a_prompt_leaves_out_another_repositorys_pull_request() {
+        let world = World::new().await;
+        let name = format!("pr-{}.json", world.branch);
+        let request = std::fs::read_to_string(world.gh.join(&name)).unwrap();
+        world.write(
+            &name,
+            &request.replace(r#""baseRefName":"main""#, r#""baseRefName":"release-9""#),
+        );
+        refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap();
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let action = PromptAction::ResolveConflicts { files: Vec::new() };
+        let asked = prompt(&world.shared, &facts, &action).await.unwrap();
+        assert!(asked.contains("release-9"), "{asked}");
+
+        let other = "https://github.com/fork/demo.git";
+        git(&facts.root, &["remote", "set-url", &facts.remote, other]);
+        let asked = prompt(&world.shared, &facts, &action).await.unwrap();
+        assert!(!asked.contains("release-9"), "{asked}");
+    }
 }

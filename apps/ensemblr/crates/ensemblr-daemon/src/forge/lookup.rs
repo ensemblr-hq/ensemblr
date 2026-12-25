@@ -19,11 +19,11 @@ use crate::state::lock;
 /// How long a failed or different answer stands for a passive read.
 pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(60);
 
-/// One daemon's lookups, one per checkout.
+/// One daemon's lookups, one per checkout and remote name.
 #[derive(Debug, Default)]
-pub(crate) struct Lookups(Mutex<HashMap<PathBuf, Arc<Lookup>>>);
+pub(crate) struct Lookups(Mutex<HashMap<(PathBuf, String), Arc<Lookup>>>);
 
-/// One checkout's lookup for one address and git configuration. Its readers
+/// One remote's lookup for one address and git configuration. Its readers
 /// share the `gh` call that holds `answer`.
 #[derive(Debug)]
 struct Lookup {
@@ -45,8 +45,8 @@ impl Lookup {
 
 impl Lookups {
     /// The repository `gh` names in the checkout at `root`, when its path is
-    /// that of `url`, the address git fetches from; `None` when it names
-    /// another or `url` names none.
+    /// that of `url`, the address git fetches `remote` from; `None` when it
+    /// names another or none, or `url` names none.
     ///
     /// # Errors
     ///
@@ -55,12 +55,12 @@ impl Lookups {
         &self,
         config: &Config,
         root: &Path,
-        url: &str,
+        (remote, url): (&str, &str),
     ) -> Result<Option<ForgeRepo>, Failure> {
         let Some((_, path)) = project_key::authority_and_path(url) else {
             return Ok(None);
         };
-        let lookup = self.entry(root, url, config_stamp(root).await);
+        let lookup = self.entry((root, remote), url, config_stamp(root).await);
         let mut answer = lookup.answer.lock().await;
         if let Some((at, known)) = &*answer
             && (matches!(known, Ok(Some(_))) || at.elapsed() < ASK_AGAIN)
@@ -69,18 +69,24 @@ impl Lookups {
         }
         let found = crate::gh::repository_at(config, root)
             .await
-            .map(|repo| Some(repo).filter(|repo| repo.path.eq_ignore_ascii_case(&path)));
+            .map(|repo| repo.filter(|repo| repo.path.eq_ignore_ascii_case(&path)));
         *answer = Some((Instant::now(), found.clone()));
         found
     }
 
-    /// The lookup of `root` for `url` and `config`, a new one when either
-    /// changed or the configuration has no stamp. A call still running for the
-    /// old one answers only its own readers.
-    fn entry(&self, root: &Path, url: &str, config: Option<SystemTime>) -> Arc<Lookup> {
+    /// The lookup of `remote` in `root` for `url` and `config`, a new one when
+    /// either changed or the configuration has no stamp. A call still running
+    /// for the old one answers only its own readers.
+    fn entry(
+        &self,
+        (root, remote): (&Path, &str),
+        url: &str,
+        config: Option<SystemTime>,
+    ) -> Arc<Lookup> {
+        let key = (root.to_path_buf(), remote.to_owned());
         let mut lookups = lock(&self.0);
         if let Some(known) = lookups
-            .get(root)
+            .get(&key)
             .filter(|known| config.is_some() && known.config == config && known.url == url)
         {
             return Arc::clone(known);
@@ -90,20 +96,15 @@ impl Lookups {
             config,
             answer: tokio::sync::Mutex::default(),
         });
-        lookups.insert(root.to_path_buf(), Arc::clone(&new));
+        lookups.insert(key, Arc::clone(&new));
         new
     }
 
-    /// For a read the user asked for: has the next one of `root` run `gh`
-    /// unless it already named the repository. A call still running is shared.
+    /// For a read the user asked for: has the next one of each remote of `root`
+    /// run `gh` unless it already named the repository. A call still running is
+    /// shared.
     pub(crate) fn retry(&self, root: &Path) {
-        let mut lookups = lock(&self.0);
-        if lookups
-            .get(root)
-            .is_some_and(|lookup| lookup.named() == Some(false))
-        {
-            lookups.remove(root);
-        }
+        lock(&self.0).retain(|(at, _), lookup| at != root || lookup.named() != Some(false));
     }
 
     /// Drops every lookup that hasn't named its repository, the running ones
@@ -137,7 +138,7 @@ mod tests {
     #[test]
     fn only_a_stamped_configuration_keeps_a_lookup() {
         let lookups = Lookups::default();
-        let entry = |config| lookups.entry(Path::new("/checkout"), "gh:me/app", config);
+        let entry = |config| lookups.entry((Path::new("/checkout"), "origin"), "gh:me/app", config);
         let stamp = Some(SystemTime::UNIX_EPOCH);
         assert!(!Arc::ptr_eq(&entry(None), &entry(None)));
         assert!(Arc::ptr_eq(&entry(stamp), &entry(stamp)));

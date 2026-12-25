@@ -6,6 +6,7 @@
 #                             With fifos `.git/gh-held` in the checkout it
 #                             writes `.git/gh-entered`, then waits for a
 #                             writer of `gh-held`
+#   repo.fail                 printed as `repo view`'s error
 #   branch-<n>                pull request <n>'s branch
 #   checks-<n>.json           `pr checks <n>`; `checks-<n>-required.json`
 #                             with `--required`; `checks-<n>.exit` its exit
@@ -29,6 +30,7 @@ case "$1 $2" in
         echo > .git/gh-entered
         cat .git/gh-held > /dev/null
     fi
+    if [ -f "$state/repo.fail" ]; then cat "$state/repo.fail" >&2; exit 1; fi
     if [ -f "$state/repo.json" ]; then exec cat "$state/repo.json"; fi
     echo "none of the git remotes configured for this repository point to a known GitHub host." >&2
     exit 1

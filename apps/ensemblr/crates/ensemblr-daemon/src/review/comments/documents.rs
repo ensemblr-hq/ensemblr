@@ -43,7 +43,7 @@ pub(super) async fn render(
             Ok((documents, None))
         }
         DocumentSelection::Github { urls } => {
-            let threads = forge::threads(shared, workspace).threads;
+            let threads = forge::threads(shared, workspace).await.threads;
             let documents = urls
                 .iter()
                 .filter_map(|url| {
@@ -58,7 +58,7 @@ pub(super) async fn render(
                 .collect();
             Ok((documents, None))
         }
-        DocumentSelection::AllUnresolved => Ok(unresolved(shared, workspace)),
+        DocumentSelection::AllUnresolved => Ok(unresolved(shared, workspace).await),
         DocumentSelection::Diff { source, path } => {
             let patch = changes::file_patch(shared, workspace, source, &path, AGENT_BUDGET).await?;
             let mut markdown = format!("# Diff of `{path}`\n\n{}", fenced_diff(&patch.text));
@@ -78,7 +78,7 @@ pub(super) async fn render(
 
 /// Every unresolved thread, Ensemblr's oldest first then GitHub's, at most
 /// [`ADD_ALL_CAP`].
-fn unresolved(shared: &Shared, workspace: WorkspaceId) -> (Vec<Document>, Option<u32>) {
+async fn unresolved(shared: &Shared, workspace: WorkspaceId) -> (Vec<Document>, Option<u32>) {
     let ours: Vec<Document> = shared.review.records.read(workspace, |state| {
         state
             .comments
@@ -90,6 +90,7 @@ fn unresolved(shared: &Shared, workspace: WorkspaceId) -> (Vec<Document>, Option
             .collect()
     });
     let theirs = forge::threads(shared, workspace)
+        .await
         .threads
         .into_iter()
         .filter(|thread| !thread.resolved)

@@ -418,7 +418,7 @@ pub(crate) async fn list(
             .collect()
     });
     if include_github {
-        let threads = forge::threads(shared, workspace).threads;
+        let threads = forge::threads(shared, workspace).await.threads;
         views.extend(
             threads
                 .iter()
@@ -500,7 +500,7 @@ async fn view(shared: &Arc<Shared>, workspace: WorkspaceId) -> ReviewView {
         .unwrap_or_default();
     ReviewView {
         comments,
-        github: forge::threads(shared, workspace),
+        github: forge::threads(shared, workspace).await,
         todos: shared
             .review
             .records

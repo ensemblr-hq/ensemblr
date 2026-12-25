@@ -32,6 +32,20 @@ use crate::spawn;
 /// request or issue: `gh` speaks only English.
 const NOT_FOUND: [&str; 2] = ["no pull requests found", "Could not resolve to"];
 
+/// What `gh` says when a checkout isn't on GitHub, lowercased.
+const NOT_GITHUB: [&str; 3] = [
+    "none of the git remotes configured for this repository point to a known github host",
+    "no git remotes found",
+    "not a git repository",
+];
+
+/// Whether `stderr`, what a failed `gh` printed, says the checkout names no
+/// GitHub repository.
+pub(crate) fn says_not_github(stderr: &str) -> bool {
+    let said = stderr.to_lowercase();
+    NOT_GITHUB.iter().any(|phrase| said.contains(phrase))
+}
+
 /// A pull request, as `gh pr view --json` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -526,12 +540,16 @@ pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failu
 }
 
 /// Reads gh's default repository at `root`, including the host it reports,
-/// giving up after [`READ_PATIENCE`].
-/// Returns the CLI failure or an unreadable repository answer.
+/// giving up after [`READ_PATIENCE`]; `None` when `gh` says the checkout is on
+/// no GitHub host it knows.
+///
+/// # Errors
+///
+/// Any other CLI failure, or an answer that names no repository.
 pub(crate) async fn repository_at(
     config: &Config,
     root: &Path,
-) -> Result<ensemblr_core::forge::ForgeRepo, Failure> {
+) -> Result<Option<ensemblr_core::forge::ForgeRepo>, Failure> {
     #[derive(Deserialize)]
     struct Identity {
         url: String,
@@ -541,17 +559,20 @@ pub(crate) async fn repository_at(
         config,
         gh_ran_within(config, Some(root), args, READ_PATIENCE).await,
     )?;
+    if ran.status != Some(0) && says_not_github(&ran.stderr) {
+        return Ok(None);
+    }
     let identity: Identity = parse(&succeeded(ran, GhCommand::RepoView)?, GhCommand::RepoView)?;
     let (host, path) =
         ensemblr_core::project_key::authority_and_path(&identity.url).ok_or(Failure::GhFailed {
             command: GhCommand::RepoView,
             status: Some(0),
         })?;
-    Ok(ensemblr_core::forge::ForgeRepo::new(
+    Ok(Some(ensemblr_core::forge::ForgeRepo::new(
         Forge::Github,
         &host,
         &path,
-    ))
+    )))
 }
 
 /// Reads the current login on `host` without the branch-naming cache.

@@ -105,7 +105,7 @@ async fn own_repository(
     shared.review.hosts.lookups.retry(root);
     let urls = crate::forge::remote_urls(root, layers::DEFAULT_REMOTE).await?;
     let setting = crate::forge::setting_of(shared, project);
-    crate::forge::own_repository(shared, root, &urls, setting)
+    crate::forge::own_repository(shared, root, (layers::DEFAULT_REMOTE, &urls), setting)
         .await?
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
 }

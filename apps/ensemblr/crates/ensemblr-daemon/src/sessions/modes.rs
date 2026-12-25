@@ -260,14 +260,14 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     };
     let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    let read_root = root.clone();
+    let (read_root, read_remote) = (root.clone(), remote.clone());
     let Ok((urls, parent_urls, carried)) = tokio::task::spawn_blocking(move || {
         (
-            remote_urls(&read_root, &remote),
+            remote_urls(&read_root, &read_remote),
             remote_urls(&read_root, "upstream"),
             carried(
                 &worktree,
-                (&remote, base.as_ref()),
+                (&read_remote, base.as_ref()),
                 source.as_ref(),
                 &format!("refs/heads/{branch}"),
             ),
@@ -277,7 +277,7 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     else {
         return Repositories::default();
     };
-    let own = crate::forge::own_repository(shared, &root, &urls, setting)
+    let own = crate::forge::own_repository(shared, &root, (&remote, &urls), setting)
         .await
         .ok()
         .flatten();
