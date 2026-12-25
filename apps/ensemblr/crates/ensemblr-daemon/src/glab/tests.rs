@@ -12,7 +12,7 @@ use super::{
 use crate::config::Config;
 
 /// The fake `glab` the daemon's tests share.
-const FAKE_GLAB: &str = include_str!("../../tests/support/fake-glab");
+const FAKE_GLAB: &str = include_str!("../../tests/it/support/fake-glab");
 
 /// Writes `script` as an executable at `program`, which sits in a `bin`
 /// folder beside the `glab` state folder the fake keeps its files in.
