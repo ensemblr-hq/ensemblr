@@ -3,6 +3,7 @@
 //! and the queue's panel show, folded from the summaries, the open tab's
 //! detail and the queue's feed.
 
+use ensemblr_ui::commands::one_line;
 use std::collections::HashMap;
 
 use ensemblr_client::{JobState, JobView, SessionDetail, SessionState};
@@ -225,7 +226,7 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                     JobOwner::Automation { automation, .. } => {
                         crate::strings::automations::job_title(automation.as_str())
                     }
-                    JobOwner::Workspace { .. } => job.label.clone(),
+                    JobOwner::Workspace { .. } => one_line(&job.label),
                 },
                 command: job.command.trim().to_owned(),
                 command_line: job.command.clone(),

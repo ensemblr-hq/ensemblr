@@ -17,8 +17,8 @@ use gpui::{
     Render, SharedString, Styled as _, Subscription, Window,
 };
 use gpui_component::button::Button;
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
@@ -47,12 +47,12 @@ const NAME_WIDTH: f32 = 120.;
 /// The pane.
 pub(in super::super) struct ScriptsPane {
     state: Entity<RepoSettings>,
-    setup: Entity<InputState>,
-    archive: Entity<InputState>,
+    setup: Entity<TextareaState>,
+    archive: Entity<TextareaState>,
     /// Each run script's command field, by its name.
-    commands: Vec<(String, Entity<InputState>)>,
+    commands: Vec<(String, Entity<TextareaState>)>,
     new_name: Entity<InputState>,
-    new_command: Entity<InputState>,
+    new_command: Entity<TextareaState>,
     /// Why the last Add was refused, under its row.
     refused: Option<&'static str>,
     /// The rows whose layers are open.
@@ -65,6 +65,9 @@ pub(in super::super) struct ScriptsPane {
     subscriptions: Vec<Subscription>,
 }
 
+/// The most lines a command field grows to before it scrolls.
+const SCRIPT_ROWS: usize = 8;
+
 /// Whether writing `next` repeats the write `sent` while it is on its way:
 /// its own guard read would find the file changed and call it stale.
 fn repeats(sent: Option<&Scripts>, pending: bool, next: &Scripts) -> bool {
@@ -72,9 +75,9 @@ fn repeats(sent: Option<&Scripts>, pending: bool, next: &Scripts) -> bool {
 }
 
 /// Adds the new script when Enter is pressed in one of its fields.
-fn add_on_enter(
+fn add_on_enter<T>(
     pane: &mut ScriptsPane,
-    _: &Entity<InputState>,
+    _: &Entity<T>,
     event: &InputEvent,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
@@ -90,18 +93,12 @@ impl ScriptsPane {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let setup = cx.new(|cx| {
-            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
-        });
-        let archive = cx.new(|cx| {
-            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
-        });
+        let setup = cx.new(|cx| script_state(window, cx, || words::NO_COMMAND));
+        let archive = cx.new(|cx| script_state(window, cx, || words::NO_COMMAND));
         let new_name = cx.new(|cx| {
             InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_NAME)
         });
-        let new_command = cx.new(|cx| {
-            InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_COMMAND)
-        });
+        let new_command = cx.new(|cx| script_state(window, cx, || words::NEW_COMMAND));
         let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
@@ -184,8 +181,7 @@ impl ScriptsPane {
                 .enumerate()
                 .map(|(index, script)| {
                     let field = cx.new(|cx| {
-                        InputState::new(window, cx)
-                            .placeholder_following(window, cx, || words::NO_COMMAND)
+                        script_state(window, cx, || words::NO_COMMAND)
                             .default_value(script.command.clone())
                     });
                     self.subscriptions.push(commit_on_leave(
@@ -260,9 +256,10 @@ impl ScriptsPane {
         cx.notify();
         let next = with_new(&scripts, &name, &command);
         if next.is_some() {
-            for field in [&self.new_name, &self.new_command] {
-                field.update(cx, |field, cx| field.set_value("", window, cx));
-            }
+            self.new_name
+                .update(cx, |field, cx| field.set_value("", window, cx));
+            self.new_command
+                .update(cx, |field, cx| field.set_value("", window, cx));
         }
         self.write(next, cx);
     }
@@ -432,11 +429,25 @@ impl ScriptsPane {
     }
 }
 
-/// A command's field: in the code face, as the line in effect over it
-/// shows the command.
-pub(super) fn command_input(input: &Entity<InputState>, off: bool, cx: &gpui::App) -> Input {
-    Input::new(input)
-        .dense()
+/// A command field's state: one line tall until its script holds more, so a
+/// script keeps its line breaks. Enter commits and Shift+Enter breaks a line.
+/// `placeholder` is what the empty field says.
+fn script_state<T: Into<SharedString>>(
+    window: &mut Window,
+    cx: &mut Context<'_, TextareaState>,
+    placeholder: impl Fn() -> T + 'static,
+) -> TextareaState {
+    TextareaState::new(window, cx)
+        .auto_grow(1, SCRIPT_ROWS)
+        .submit_on_enter(true)
+        .placeholder_following(window, cx, placeholder)
+}
+
+/// A command's field over `input`: in the code face, as the line in effect
+/// over it shows the command. `off` disables it.
+pub(super) fn command_input(input: &Entity<TextareaState>, off: bool, cx: &gpui::App) -> Textarea {
+    Textarea::new(input)
+        .small()
         .disabled(off)
         .font_family(cx.theme().mono_font_family.clone())
 }
@@ -452,7 +463,7 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
 
 /// Sets `field` to `value` unless the user is typing in it.
 fn set_unless_typing(
-    field: &Entity<InputState>,
+    field: &Entity<TextareaState>,
     value: Option<&str>,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
@@ -468,7 +479,7 @@ fn set_unless_typing(
 
 /// Runs `commit` when the user presses Enter in `field` or leaves it.
 fn commit_on_leave(
-    field: &Entity<InputState>,
+    field: &Entity<TextareaState>,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
     commit: impl Fn(&mut ScriptsPane, &mut Context<'_, ScriptsPane>) + 'static,
