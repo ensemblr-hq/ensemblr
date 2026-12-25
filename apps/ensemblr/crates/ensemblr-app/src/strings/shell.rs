@@ -172,6 +172,11 @@ pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
             },
             log.as_ref(),
         ),
+        DaemonDown::Service { reason } => words(
+            UNREACHABLE.get(),
+            tr_with("shell-down-reason", &[("why", reason.as_str().into())]),
+            None,
+        ),
         DaemonDown::Refused {
             refusal,
             place,
@@ -341,6 +346,19 @@ mod tests {
             words.next,
             "It said: couldn't bind the control socket: address in use. Fix that, then retry."
         );
+    }
+
+    /// A service manager's own reason is shown, not a guess about the install.
+    #[test]
+    fn a_service_that_didnt_start_the_daemon_says_why() {
+        let reason = "ensemblr-daemon.service: Unit is masked; its log is `journalctl --user --unit ensemblr-daemon.service`";
+        let error = ensemblr_client::ClientError::Service {
+            reason: reason.to_owned(),
+        };
+        let words = super::down(&crate::model::daemon_down::DaemonDown::of(&error), &[]);
+        assert_eq!(words.what, super::UNREACHABLE.get());
+        assert!(words.next.contains(reason), "{}", words.next);
+        assert!(!words.next.contains("installed"), "{}", words.next);
     }
 
     #[test]
