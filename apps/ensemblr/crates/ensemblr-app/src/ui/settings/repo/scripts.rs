@@ -82,7 +82,7 @@ fn add_on_enter<T>(
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
-    if matches!(event, InputEvent::PressEnter { .. }) {
+    if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
         pane.add(window, cx);
     }
 }
@@ -485,7 +485,10 @@ fn commit_on_leave(
     commit: impl Fn(&mut ScriptsPane, &mut Context<'_, ScriptsPane>) + 'static,
 ) -> Subscription {
     cx.subscribe_in(field, window, move |this, _, event: &InputEvent, _, cx| {
-        if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+        if matches!(
+            event,
+            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur
+        ) {
             commit(this, cx);
         }
     })

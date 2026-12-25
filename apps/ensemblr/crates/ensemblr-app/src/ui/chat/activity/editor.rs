@@ -147,12 +147,13 @@ impl GoalEditor {
         cx: &mut Context<'_, Self>,
     ) {
         match event {
-            InputEvent::PressEnter { .. } => self.save(cx),
+            InputEvent::PressEnter { shift: false, .. } => self.save(cx),
             InputEvent::Change => {
                 self.invalid = None;
                 cx.notify();
             }
             InputEvent::Focus | InputEvent::Blur => cx.notify(),
+            InputEvent::PressEnter { .. } => {}
         }
     }
 
@@ -417,6 +418,45 @@ impl Render for GoalEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn shift_enter_in_the_objective_breaks_the_line_without_saving(cx: &mut gpui::TestAppContext) {
+        use ensemblr_client::SessionDetail;
+
+        cx.update(gpui_component::init);
+        let mut detail = SessionDetail::default();
+        detail.activity.capabilities.goal = GoalCapability::Native;
+        let timeline = cx.new(|_| {
+            let session = crate::ui::snapshots::chat::fixtures::session();
+            SessionTimeline::with_rows(session, Vec::new(), Vec::new(), Some(detail))
+        });
+        let (editor, window) =
+            cx.add_window_view(|window, cx| GoalEditor::new(timeline, window, cx));
+        window.run_until_parked();
+        let (objective, budget) = editor.read_with(window, |editor, _| {
+            (editor.objective.clone(), editor.budget.clone())
+        });
+        budget
+            .expect("a native goal takes a budget")
+            .update_in(window, |budget, window, cx| {
+                budget.set_value("ten", window, cx);
+            });
+
+        window.simulate_input("Ship it");
+        window.simulate_keystrokes("shift-enter");
+        editor.read_with(window, |editor, _| assert_eq!(editor.invalid, None));
+        window.simulate_input("today");
+        objective.read_with(window, |field, _| {
+            assert_eq!(field.value(), "Ship it\ntoday");
+        });
+        window.dispatch_action(gpui_component::input::Enter {
+            secondary: false,
+            shift: false,
+        });
+        editor.read_with(window, |editor, _| {
+            assert_eq!(editor.invalid, Some(Invalid::Budget));
+        });
+    }
 
     #[test]
     fn an_empty_objective_cannot_be_saved() {

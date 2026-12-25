@@ -1,10 +1,16 @@
 //! Settings › Scripts' empty state makes a Workspace and stays: the pane
 //! writes to the new Workspace, the app stays on Settings, and a refusal
 //! is said under the button. The sidebar's New workspace still opens the
-//! one it makes.
+//! one it makes. A command field writes only what the user changed, on Enter
+//! or on leaving it, and keeps a script's lines.
 
+use std::sync::{Arc, Mutex};
+
+use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::paths::Places;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
+use gpui_component::input::{Enter, TextareaState};
 use serde_json::{Value, json};
 
 use super::ScriptsPane;
@@ -170,7 +176,6 @@ fn the_sidebars_new_workspace_still_opens_it(cx: &mut TestAppContext) {
 
 #[test]
 fn a_commit_repeating_the_write_on_its_way_is_not_sent_again() {
-    use ensemblr_core::settings::Scripts;
     let sent = Scripts {
         setup: Some("just setup".to_owned()),
         ..Scripts::default()
@@ -180,4 +185,173 @@ fn a_commit_repeating_the_write_on_its_way_is_not_sent_again() {
     assert!(!super::repeats(Some(&sent), false, &sent), "it landed");
     assert!(!super::repeats(Some(&sent), true, &other), "another edit");
     assert!(!super::repeats(None, true, &sent));
+}
+
+/// A daemon with Workspace 1 of Project 1, whose settings file holds
+/// `scripts` until a write replaces them.
+fn with_file(scripts: Scripts) -> FakeDaemon {
+    let file = Arc::new(Mutex::new(scripts));
+    FakeDaemon::start(move |request| {
+        let mut file = file.lock().expect("no test thread panicked holding it");
+        match request["type"].as_str() {
+            Some("subscribe_workspaces") => subscribed(
+                &json!([to_json(project(1, "concierge"))]),
+                &json!([to_json(workspace(1, 1, "scripts"))]),
+            ),
+            Some("read_repo_settings") => json!({"ok": {
+                "type": "repo_settings",
+                "view": to_json(RepoSettingsView {
+                    project: project_id(1),
+                    workspace: Some(workspace_id(1)),
+                    path: "/code/api/.ensemblr/settings.toml".into(),
+                    file: RepoFile::Parsed,
+                    keys: Vec::new(),
+                    scripts: file.clone(),
+                    infisical: None,
+                    diagnostics: Vec::new(),
+                    stranded: false,
+                }),
+            }}),
+            Some("write_scripts") => {
+                *file = serde_json::from_value(request["scripts"].clone()).expect("scripts");
+                json!({"ok": {
+                    "type": "workspace",
+                    "summary": to_json(workspace(1, 1, "scripts")),
+                    "notices": [],
+                }})
+            }
+            _ => done(),
+        }
+    })
+}
+
+/// Waits for the pane's `count`th write to have landed, and returns what it
+/// wrote.
+fn written(
+    fake: &FakeDaemon,
+    pane: &Entity<ScriptsPane>,
+    count: usize,
+    cx: &mut VisualTestContext,
+) -> Scripts {
+    wait_until(cx, |cx| {
+        fake.requests("write_scripts").len() == count
+            && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
+    });
+    let request = fake.requests("write_scripts").swap_remove(count - 1);
+    serde_json::from_value(request["scripts"].clone()).expect("scripts")
+}
+
+/// Focuses `field`, which leaves whichever had the focus: an active window
+/// tells the fields as it draws.
+fn focus<T: gpui::Focusable>(field: &Entity<T>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.activate_window();
+        field.read(cx).focus_handle(cx).focus(window, cx);
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+}
+
+/// Presses `keys` in the focused field.
+fn press(keys: &str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+/// Plain Enter as the platforms deliver it: the test platform's keystroke
+/// would type a newline as well.
+fn enter(cx: &mut VisualTestContext) {
+    cx.dispatch_action(Enter {
+        secondary: false,
+        shift: false,
+    });
+    cx.run_until_parked();
+}
+
+/// What `field` holds.
+fn text(field: &Entity<TextareaState>, cx: &mut VisualTestContext) -> String {
+    field.read_with(cx, |field, _| field.value().to_string())
+}
+
+#[gpui::test]
+fn a_command_field_writes_only_a_finished_edit_and_keeps_its_lines(cx: &mut TestAppContext) {
+    let fake = with_file(Scripts {
+        setup: Some("echo a\necho b".to_owned()),
+        run: vec![RunScript {
+            name: "dev".to_owned(),
+            command: "a\nb\n".to_owned(),
+            icon: RunIcon::default(),
+            default: false,
+            available_in: None,
+        }],
+        ..Scripts::default()
+    });
+    let (_app, pane, cx, _runtime) = on_scripts(&fake, 1, cx);
+    wait_until(cx, |cx| {
+        pane.read_with(cx, |pane, _| pane.commands.len() == 1)
+    });
+    let (setup, archive, run, name, command) = pane.read_with(cx, |pane, _| {
+        (
+            pane.setup.clone(),
+            pane.archive.clone(),
+            pane.commands[0].1.clone(),
+            pane.new_name.clone(),
+            pane.new_command.clone(),
+        )
+    });
+
+    for field in [&setup, &run] {
+        focus(field, cx);
+    }
+    focus(&name, cx);
+    pane.read_with(cx, |pane, _| assert_eq!(pane.sent, None, "left untouched"));
+
+    cx.simulate_input("web");
+    focus(&command, cx);
+    cx.simulate_input("cd web");
+    press("shift-enter", cx);
+    cx.simulate_input("npm start");
+    pane.read_with(cx, |pane, cx| {
+        assert_eq!((pane.sent.as_ref(), pane.refused), (None, None));
+        assert_eq!(pane.new_name.read(cx).value(), "web");
+    });
+    assert_eq!(text(&command, cx), "cd web\nnpm start");
+    enter(cx);
+    let added = written(&fake, &pane, 1, cx);
+    assert_eq!(added.run[1].command, "cd web\nnpm start");
+
+    focus(&setup, cx);
+    press("shift-enter", cx);
+    cx.simulate_input("echo c");
+    assert_eq!(text(&setup, cx).lines().count(), 3);
+    assert_eq!(fake.requests("write_scripts").len(), 1, "still typing");
+    let typed = text(&setup, cx);
+    cx.dispatch_action(Enter {
+        secondary: false,
+        shift: false,
+    });
+    focus(&name, cx);
+    assert_eq!(
+        written(&fake, &pane, 2, cx).setup.as_deref(),
+        Some(typed.trim())
+    );
+
+    focus(&archive, cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("one\ntwo".to_owned()));
+    press(
+        if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        },
+        cx,
+    );
+    assert_eq!(text(&archive, cx), "one\ntwo");
+    enter(cx);
+    assert_eq!(
+        written(&fake, &pane, 3, cx).archive.as_deref(),
+        Some("one\ntwo")
+    );
+    focus(&name, cx);
+    assert_eq!(fake.requests("write_scripts").len(), 3);
 }
