@@ -124,10 +124,8 @@ pub(crate) fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Fa
     let workspace = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find(|entry| entry.workspace.sessions.contains_key(&session))
-        .map(|entry| entry.workspace.id)
+        .session(session)
+        .map(|(entry, _)| entry.workspace.id)
         .ok_or(Failure::UnknownSession { session })?;
     Ok(Reach {
         session,

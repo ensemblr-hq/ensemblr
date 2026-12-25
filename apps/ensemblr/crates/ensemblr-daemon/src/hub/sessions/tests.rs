@@ -5,14 +5,15 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use ensemblr_core::plan::{PlanRecord, PlanState};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, SessionRecord};
 use ensemblr_protocol::{
     LiveKind, QueuedMessage, ServerFrame, SessionChange, SessionState, SessionView, Update,
 };
 use tokio::sync::mpsc;
 
-use super::{Flushed, Pending, SessionFeed, deliver};
+use super::{Flushed, Pending, SessionFeed, deliver, recorded_state};
 use crate::hub::Hub;
 use crate::hub::tests::{subscriber, workspace_id};
 use crate::state::lock;
@@ -509,4 +510,42 @@ fn a_feed_knows_a_prompt_its_actor_recorded() {
 
     assert!(feed.has_prompt(id(2)));
     assert!(!feed.has_prompt(id(3)));
+}
+
+#[test]
+fn a_record_sets_the_state_only_at_rest() {
+    let open = SessionRecord::opened(HarnessId::Fake, None);
+    let closed = SessionRecord {
+        closed: true,
+        ..open.clone()
+    };
+    let planning = SessionRecord {
+        plan: Some(PlanRecord {
+            path: "plans/one.md".to_owned(),
+            title: "One".to_owned(),
+            revision: 1,
+            state: PlanState::Pending,
+        }),
+        ..open.clone()
+    };
+    let failed = SessionState::Failed {
+        failure: TurnFailure::NotSignedIn,
+    };
+    for (now, record, then) in [
+        (SessionState::Running, &open, SessionState::Running),
+        (SessionState::Running, &planning, SessionState::Running),
+        (SessionState::Starting, &open, SessionState::Starting),
+        (failed, &open, failed),
+        (failed, &closed, SessionState::Closed),
+        (SessionState::Running, &closed, SessionState::Closed),
+        (SessionState::Closed, &open, SessionState::Idle),
+        (
+            SessionState::Idle,
+            &planning,
+            SessionState::AwaitingPlanReview,
+        ),
+        (SessionState::AwaitingPlanReview, &open, SessionState::Idle),
+    ] {
+        assert_eq!(recorded_state(now, record), then, "{now:?} {record:?}");
+    }
 }
