@@ -144,9 +144,17 @@ pub enum Staged {
 /// Binds navigation and fresh field Enter routing in `cx`; each app calls once at start.
 pub fn bind_keys(cx: &mut App) {
     use gpui::{Action as _, Unbind};
-    let secondary = if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" };
+    let secondary = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
     cx.bind_keys(["enter", secondary].map(|key| {
-        KeyBinding::new(key, Unbind(Enter::name_for_type().into()), Some("QuestionCard > Input"))
+        KeyBinding::new(
+            key,
+            Unbind(Enter::name_for_type().into()),
+            Some("QuestionCard > Input"),
+        )
     }));
     cx.bind_keys([
         KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
@@ -602,7 +610,10 @@ impl Render for QuestionCard {
             .capture_key_down(cx.listener(|card, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "enter" && card.typing(window, cx) {
                     if !event.is_held {
-                        let enter = Enter { secondary: event.keystroke.modifiers.secondary(cx), shift: event.keystroke.modifiers.shift };
+                        let enter = Enter {
+                            secondary: event.keystroke.modifiers.secondary(cx),
+                            shift: event.keystroke.modifiers.shift,
+                        };
                         card.on_field_enter(&enter, window, cx);
                     }
                     cx.stop_propagation();

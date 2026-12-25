@@ -202,7 +202,8 @@ pub(super) fn open<V: Dialog>(
         view: view.clone(),
         shell: cx.focus_handle(),
         search: title.is_none() && button.is_none(),
-        overlay_closable: button.is_none() || view.update(cx, |view, cx| view.variant(cx)) == ButtonVariant::Primary,
+        overlay_closable: button.is_none()
+            || view.update(cx, |view, cx| view.variant(cx)) == ButtonVariant::Primary,
         cancel: cx.focus_handle().tab_stop(true),
         ok: cx.focus_handle().tab_stop(true),
         has_button: button.is_some(),
@@ -296,8 +297,7 @@ impl<V: Dialog> Opening<V> {
         cx: &mut App,
     ) -> gpui_component::dialog::Dialog {
         let wide = width(size, window);
-        let body = self.body()
-            .child(self.view.clone());
+        let body = self.body().child(self.view.clone());
         let dialog = dialog
             .overlay_closable(self.overlay_closable)
             .width(wide)

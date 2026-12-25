@@ -44,10 +44,12 @@ impl Render for Probe {
         div()
             .debug_selector(move || name.to_owned())
             .child(Input::new(&self.field))
-            .child(gpui_component::button::Button::new("child")
-                .track_focus(&self.child)
-                .label("Rebase")
-                .on_click(cx.listener(|probe, _, _, _| probe.choices += 1)))
+            .child(
+                gpui_component::button::Button::new("child")
+                    .track_focus(&self.child)
+                    .label("Rebase")
+                    .on_click(cx.listener(|probe, _, _, _| probe.choices += 1)),
+            )
     }
 }
 
@@ -452,7 +454,10 @@ fn enter_on_a_body_button_only_chooses_that_button(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_guarded_sheet_keeps_pending_work_when_the_backdrop_is_pressed(cx: &mut TestAppContext) {
     let (_, window) = window(cx);
-    let guarded = probe(window, "guarded", |probe| { probe.variant = ButtonVariant::Danger; probe.field_first = false; });
+    let guarded = probe(window, "guarded", |probe| {
+        probe.variant = ButtonVariant::Danger;
+        probe.field_first = false;
+    });
     let _answer = hold(window, &guarded);
     click(window, "dialog-ok");
     guarded.update(window, |probe, _| probe.variant = ButtonVariant::Primary);
@@ -462,5 +467,8 @@ fn a_guarded_sheet_keeps_pending_work_when_the_backdrop_is_pressed(cx: &mut Test
     assert!(open(window));
     keys(window, "escape");
     assert!(!open(window));
-    assert_eq!(guarded.read_with(window, |probe, _| probe.dismissals.borrow().len()), 1);
+    assert_eq!(
+        guarded.read_with(window, |probe, _| probe.dismissals.borrow().len()),
+        1
+    );
 }

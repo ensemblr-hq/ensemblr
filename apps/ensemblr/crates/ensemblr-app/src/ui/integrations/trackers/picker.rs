@@ -297,7 +297,6 @@ impl IssuePicker {
                             }
                         });
                     })
-
                     .reachable()
                     .taking_focus()
             }))

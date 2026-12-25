@@ -204,7 +204,6 @@ impl Render for RepositoryChoice {
                         dialog::submit(window, cx);
                     }
                 }))
-
                 .reachable()
                 .taking_focus()
         });

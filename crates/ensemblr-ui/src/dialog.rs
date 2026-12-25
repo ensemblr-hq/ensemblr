@@ -52,9 +52,29 @@ pub(crate) use opening::finish;
 /// Binds field Enter to fresh key-down routing inside dialog bodies in `cx`.
 pub(crate) fn bind_keys(cx: &mut App) {
     use gpui::{Action as _, KeyBinding, Unbind};
-    cx.bind_keys(["enter", "shift-enter", if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" }, if cfg!(target_os = "macos") { "cmd-shift-enter" } else { "ctrl-shift-enter" }].map(|key| {
-        KeyBinding::new(key, Unbind(gpui_component::input::Enter::name_for_type().into()), Some("DialogBody > Input"))
-    }));
+    cx.bind_keys(
+        [
+            "enter",
+            "shift-enter",
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            if cfg!(target_os = "macos") {
+                "cmd-shift-enter"
+            } else {
+                "ctrl-shift-enter"
+            },
+        ]
+        .map(|key| {
+            KeyBinding::new(
+                key,
+                Unbind(gpui_component::input::Enter::name_for_type().into()),
+                Some("DialogBody > Input"),
+            )
+        }),
+    );
 }
 
 /// Where `window`'s open dialog was last laid out, for the frame's tests.
