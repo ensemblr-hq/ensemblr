@@ -164,11 +164,8 @@ impl Resolved {
 
 /// Returns the forge, cached merge policy and repository identities for
 /// `facts`' selected remote in `shared`. Repository identity ignores path
-/// case and display URLs. With automatic detection, a remote that is absent
-/// or that no known host classifies keeps the checkout's GitHub CLI fallback,
-/// and a remote that can't be read keeps the cached answer. The remote's
-/// address is remembered per Workspace, so building the view starts git only
-/// when nothing is remembered.
+/// case and display URLs. Only a verified target can retain cached forge
+/// fields. The remote address is remembered until git configuration changes.
 async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
     let setting = ensemblr_core::layers::forge(&facts.layers.layers()).0;
     if setting == ForgeSetting::None {
@@ -261,9 +258,9 @@ mod tests {
         assert_eq!(resolved.merge_policy, expected);
     }
 
-    /// Auto retains the absent-remote GitHub fallback but rejects explicit unclassified addresses and opt-outs.
+    /// Auto rejects absent or mismatched remotes, and an explicit opt-out disables forge actions.
     #[tokio::test]
-    async fn only_an_absent_auto_remote_keeps_the_github_fallback() {
+    async fn absent_or_mismatched_remotes_have_no_forge_actions() {
         let world = World::new().await;
         let mut facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
@@ -281,11 +278,12 @@ mod tests {
                 "https://unknown.example.test/group/repo.git",
             ],
         );
+        assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
     }
 
-    /// Under auto, an alias remote no known host classifies keeps GitHub and the cached repository.
+    /// An alias whose gh default matches its path retains explicit GitHub targeting.
     #[tokio::test]
-    async fn an_unclassified_auto_remote_keeps_the_github_fallback() {
+    async fn an_alias_with_a_matching_default_keeps_explicit_github_targeting() {
         let world = World::new().await;
         let facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
@@ -300,7 +298,18 @@ mod tests {
         );
         let resolved = known_forge(&world.shared, &facts).await;
         assert_eq!(resolved.forge, Some(Forge::Github));
-        assert_eq!(resolved.repos.len(), 1);
+        assert!(
+            resolved
+                .repos
+                .iter()
+                .all(|repo| repo.host_path() == "github.com/octocat/demo")
+        );
+        refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap();
+        assert!(world.log().lines().any(|line| {
+            line.starts_with("pr view ") && line.contains("--repo github.com/octocat/demo")
+        }));
         lock(&world.shared.review.forge.inner.state)
             .repos
             .remove(&facts.project);
@@ -328,6 +337,31 @@ mod tests {
         );
         assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
         assert!(refresh::repo(&world.shared, &facts).await.is_err());
+        use ensemblr_core::review::prompts::PromptAction;
+        for action in [
+            PromptAction::CreatePr {
+                draft: false,
+                title: String::new(),
+                body: String::new(),
+            },
+            PromptAction::UpdatePr {
+                title: String::new(),
+                body: String::new(),
+                title_touched: false,
+                body_touched: false,
+                force_with_lease: false,
+            },
+            PromptAction::FixErrors { failing: vec![] },
+        ] {
+            assert_eq!(
+                super::super::actions::send(&world.shared, world.workspace, None, None, action)
+                    .await,
+                Err(ensemblr_protocol::Failure::Review(
+                    ensemblr_protocol::ReviewFailure::NotGithub
+                ))
+            );
+        }
+        assert!(!world.log().contains("pr create"));
         let metadata = world.gh.join("repo.json");
         let own = std::fs::read_to_string(&metadata)
             .unwrap()
