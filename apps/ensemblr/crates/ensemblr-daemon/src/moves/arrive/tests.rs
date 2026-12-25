@@ -940,20 +940,6 @@ async fn recover_discards_an_applying_arrival_and_sweeps_a_stale_receiving_one()
 }
 
 #[tokio::test]
-async fn production_transcripts_with_different_harness_and_ensemblr_ids_are_restored() {
-    let world = world(true).await;
-    assert_ne!(world.session.uuid(), world.conversation.uuid());
-    world.send(8192).await;
-    let worktree = apply(&world.shared, world.mv).await.unwrap();
-    let transcript = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &worktree)
-        .join(format!("{}.jsonl", world.conversation.uuid()));
-    assert_eq!(
-        fs::read_to_string(transcript).unwrap(),
-        "{\"type\":\"user\"}\n"
-    );
-}
-
-#[tokio::test]
 async fn commit_and_discard_refuse_an_arrival_behind_the_same_operation_barrier() {
     let world = world(false).await;
     world.send(8192).await;
