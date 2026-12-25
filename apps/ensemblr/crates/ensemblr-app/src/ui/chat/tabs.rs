@@ -17,7 +17,7 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
-use ensemblr_client::SessionSummary;
+use ensemblr_client::{SessionSummary, WorktreeSummary};
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
@@ -304,32 +304,7 @@ impl TabStrip {
         let children = store
             .workspace(tabs.workspace())
             .map_or(&[][..], |workspace| &workspace.children);
-        let previews: Vec<PreviewFacts> = tabs
-            .previews()
-            .tabs()
-            .iter()
-            .map(|tab| {
-                let (name, path) = previews::label(&tab.preview);
-                let child = tab
-                    .preview
-                    .worktree()
-                    .and_then(|id| children.iter().find(|child| child.id == id));
-                let told_apart = |text: &str| {
-                    child.map_or_else(
-                        || text.to_owned(),
-                        |child| format!("{text} \u{b7} {}", child.name.as_str()),
-                    )
-                };
-                let label = told_apart(&name);
-                PreviewFacts {
-                    width: measured_width(&label, false, cx),
-                    label: label.into(),
-                    tip: told_apart(&path).into(),
-                    path: path.into(),
-                    kept: tab.kept,
-                }
-            })
-            .collect();
+        let previews = preview_facts(tabs.previews().tabs(), children, cx);
         let closed = tabs.closed_tabs(cx);
         if facts != self.facts
             || active != self.active
@@ -762,6 +737,39 @@ impl TabStrip {
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);
     }
+}
+
+/// What each preview tab of `tabs` shows. A file read in a Child worktree,
+/// one of the Workspace's `children`, is named for it, so the same path open
+/// twice is told apart. `cx` measures each label.
+fn preview_facts(
+    tabs: &[previews::PreviewTab],
+    children: &[WorktreeSummary],
+    cx: &gpui::App,
+) -> Vec<PreviewFacts> {
+    tabs.iter()
+        .map(|tab| {
+            let (name, path) = previews::label(&tab.preview);
+            let child = tab
+                .preview
+                .worktree()
+                .and_then(|id| children.iter().find(|child| child.id == id));
+            let told_apart = |text: &str| {
+                child.map_or_else(
+                    || text.to_owned(),
+                    |child| format!("{text} \u{b7} {}", child.name.as_str()),
+                )
+            };
+            let label = told_apart(&name);
+            PreviewFacts {
+                width: measured_width(&label, false, cx),
+                label: label.into(),
+                tip: told_apart(&path).into(),
+                path: path.into(),
+                kept: tab.kept,
+            }
+        })
+        .collect()
 }
 
 /// What shaping can add past the sum of a label's advances, so the title
