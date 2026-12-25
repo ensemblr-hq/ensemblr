@@ -32,7 +32,6 @@ use crate::registry::Registry;
 use crate::remembered::{self, Choice};
 use crate::task::{Pending, Sent, TaskHandle, attachments, record};
 use order::Line;
-use projects::answer_project;
 
 mod answer;
 mod order;
@@ -201,8 +200,9 @@ impl Client {
     /// Handles `request` for `id` in arrival order and returns the remaining work.
     /// Computer use gates requests an automated pointer could make (ADR 0022).
     /// Overlay acknowledgments and changes to Project Folders take effect
-    /// before later requests. Update installs, automation changes and Project
-    /// deletion run independently so a disconnect cannot leave them half done.
+    /// before later requests. Update installs, automation changes, Project
+    /// deletion and changes to Project Folders run on a task of their own, so
+    /// a disconnect cannot leave them half done.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
         self.registry
             .shared
@@ -269,7 +269,7 @@ impl Client {
             change @ (Request::AttachProjectFolder { .. }
             | Request::DetachProjectFolder { .. }
             | Request::SetFolderMode { .. }) => {
-                let answered = answer_project(&self.registry, change).await;
+                let answered = finished_alone(Arc::clone(&self.registry), change).await;
                 Ok(Box::pin(ready(answered)))
             }
             whole @ (Request::RunAutomationNow { .. }
@@ -280,16 +280,7 @@ impl Client {
             | Request::DeleteAutomation { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::DeleteProject { .. }) => {
-                let running = tokio::spawn(answer(Arc::clone(&self.registry), whole));
-                Ok(Box::pin(async move {
-                    running.await.unwrap_or_else(|error| {
-                        tracing::error!(%error, "a request the daemon finishes alone failed");
-                        Err(Failure::new(
-                            FailureKind::Internal,
-                            "The daemon couldn't finish this request.",
-                        ))
-                    })
-                }))
+                Ok(Box::pin(finished_alone(Arc::clone(&self.registry), whole)))
             }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
@@ -424,6 +415,25 @@ impl Client {
                 watched,
             );
         }
+    }
+}
+
+/// Runs `request` against `registry` on a task started at once, which
+/// dropping the returned answer leaves running. The answer is the request's
+/// own, or an internal failure when its task panics.
+fn finished_alone(
+    registry: Arc<Registry>,
+    request: Request,
+) -> impl Future<Output = Result<Response, Failure>> + Send {
+    let running = tokio::spawn(answer(registry, request));
+    async move {
+        running.await.unwrap_or_else(|error| {
+            tracing::error!(%error, "a request the daemon finishes alone failed");
+            Err(Failure::new(
+                FailureKind::Internal,
+                "The daemon couldn't finish this request.",
+            ))
+        })
     }
 }
 

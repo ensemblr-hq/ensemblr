@@ -475,6 +475,9 @@ fn socket_directory(socket: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+mod folder_tests;
+
+#[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixListener;
 

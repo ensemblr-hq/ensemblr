@@ -79,6 +79,8 @@ pub trait ServerWire: Send + Sync + 'static {
 pub trait Requests: Send {
     type Frame: DeserializeOwned + Send;
     /// Starts `frame` in arrival order, adding work to `jobs`; false ends the connection.
+    /// The pump drops this future when the connection ends while it waits, so
+    /// work that must not be left half done runs on a task of its own.
     fn start(
         &mut self,
         frame: Self::Frame,
