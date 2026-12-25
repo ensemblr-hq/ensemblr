@@ -2,7 +2,9 @@
 //! Approval mode, answered, declined, refused when a reply doesn't fit,
 //! withdrawn, and raised as a notification when nobody watches (ADR 0038).
 
-use crate::support::{HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until};
+use crate::support::{
+    Gate, HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until,
+};
 use concierge_client::{
     AnsweredQuestion, ClientError, EntryKind, FailureKind, PermissionAnswer, QuestionAnswer,
     QuestionPrompt, QuestionReply, QuestionResolution, TaskStatus, Update,
@@ -266,6 +268,52 @@ async fn a_reply_that_doesnt_fit_is_refused_and_the_questions_keep_waiting() {
     let (_, subscription) = client.attach(task).await.unwrap();
     assert_eq!(subscription.state().questions.len(), 1);
     assert_eq!(subscription.state().task.status, TaskStatus::AwaitingAnswer);
+}
+
+/// Refusing an oversized opening snapshot withdraws its watch before the next Question.
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_watch_still_notifies() {
+    let gate = Gate::new();
+    let delta = json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,
+        "delta":{"type":"text_delta","text":"x".repeat(1024 * 1024)}},
+        "session_id":"{{session_id}}","parent_tool_use_id":null});
+    let streaming = format!("> {delta}\n").repeat(17);
+    let asking = ASKS.lines().skip(2).collect::<Vec<_>>().join("\n");
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}<\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n{streaming}{}{asking}\n",
+        gate.wait()
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut watching = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "stream", Vec::new())
+        .await
+        .unwrap();
+    let bytes = std::cell::Cell::new(0);
+    updates_until(&mut watching, |update| {
+        if let Update::Text { delta } = update {
+            bytes.set(bytes.get() + delta.len());
+        }
+        bytes.get() >= 17 * 1024 * 1024
+    })
+    .await;
+    drop(watching);
+    let refused = client.subscribe_task(task.id).await;
+    assert!(
+        matches!(refused, Err(ClientError::Daemon(failure)) if failure.kind == FailureKind::Internal)
+    );
+    assert_eq!(harness.notices.notices(), []);
+    gate.open();
+    eventually(|| {
+        harness
+            .notices
+            .notices()
+            .iter()
+            .any(|notice| notice.task == task.id && notice.need == Need::Answer)
+    })
+    .await;
+    assert!(client.list_tasks(false).await.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]

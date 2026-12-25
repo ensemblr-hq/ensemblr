@@ -22,6 +22,9 @@ use crate::task::{Sent, attachments as task_attachments};
 /// How much of a message the notice about it quotes.
 const QUOTED: usize = 40;
 
+/// Text shown across queued rows, leaving room even after JSON escaping in a 16 MiB frame.
+const DISPLAY_BYTES: usize = 1 << 20;
+
 /// What the notices call a Machine the server hasn't named.
 const ANOTHER_MACHINE: &str = "another Machine";
 
@@ -66,20 +69,38 @@ impl Held {
 }
 
 impl Actor {
-    /// The messages that wait for another Machine's turn, as written, then
-    /// those from Ensemblr that wait for the Task to be free (ADR 0124).
+    /// Projects waiting remote messages, then Bridge messages, into a shared 1 MiB
+    /// display budget, retaining their order and complete Attachment paths.
     pub(super) fn held_messages(&self) -> Vec<HeldMessage> {
-        let from_ensemblr = self.held_bridge.iter().map(|text| HeldMessage {
-            text: text.clone(),
-            attachments: Vec::new(),
-        });
-        self.held_remote
+        let texts = self
+            .held_remote
             .iter()
-            .map(|held| HeldMessage {
-                text: held.text.clone(),
-                attachments: held.attachments.clone(),
+            .map(|held| (held.text.as_str(), held.attachments.as_slice()))
+            .chain(
+                self.held_bridge
+                    .iter()
+                    .map(|text| (text.as_str(), [].as_slice())),
+            );
+        let count = self.held_remote.len() + self.held_bridge.len();
+        let total: usize = texts.clone().map(|(text, _)| text.len()).sum();
+        let mut budget = DISPLAY_BYTES;
+        let mut remaining = total;
+        texts
+            .enumerate()
+            .map(|(index, (text, attachments))| {
+                let share = if remaining <= budget {
+                    text.len()
+                } else {
+                    budget / (count - index)
+                };
+                let shown = display_text(text, share);
+                budget = budget.saturating_sub(shown.len());
+                remaining = remaining.saturating_sub(text.len());
+                HeldMessage {
+                    text: shown,
+                    attachments: attachments.to_vec(),
+                }
             })
-            .chain(from_ensemblr)
             .collect()
     }
 
@@ -227,6 +248,19 @@ impl Actor {
                 .is_some_and(super::begin::Preparing::has_acknowledged_message);
         self.shared.set_held_work(self.task.id(), held);
     }
+}
+
+/// Projects `text` into `budget` UTF-8 bytes, marking a cut with an ellipsis when it fits.
+fn display_text(text: &str, budget: usize) -> String {
+    if text.len() <= budget {
+        return text.to_owned();
+    }
+    let suffix = if budget >= "…".len() { "…" } else { "" };
+    let mut end = budget.saturating_sub(suffix.len()).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{suffix}", &text[..end])
 }
 
 /// What the Task's history says of messages that were dropped.

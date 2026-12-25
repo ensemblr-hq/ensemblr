@@ -27,12 +27,12 @@ use ensemblr_protocol::{
     TUNNEL_LINE_MAX, TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpStream, UnixListener, UnixStream, lookup_host};
+use tokio::net::{TcpStream, UnixStream, lookup_host};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::shared::{Shared, StartError};
-use crate::socket;
+use ensemblr_socket::local::{Listening, SocketLock};
 
 /// How far apart candidates start.
 const STAGGER: Duration = Duration::from_millis(250);
@@ -43,26 +43,24 @@ const DIAL_DEADLINE: Duration = Duration::from_secs(10);
 /// How long the app gets to send its one line.
 const LINE_WAIT: Duration = Duration::from_secs(10);
 
-/// Binds `fleet.sock`, beside the daemon's socket.
-pub(super) fn bind(shared: &Shared) -> Result<UnixListener, StartError> {
-    socket::listen_beside(&shared.config.places.fleet_tunnel_socket())
+/// Binds `shared`'s Fleet tunnel under its own sibling claim.
+/// # Errors
+/// Returns an instance claim or private listener setup error.
+pub(super) fn bind(shared: &Shared) -> Result<Listening, StartError> {
+    Ok(SocketLock::take(&shared.config.places.fleet_tunnel_socket())?.bind()?)
 }
 
 /// Accepts the app's requests until aborted; each tunnel runs in this task's
 /// own set, so ending the listener ends the tunnels. A process an agent
 /// started is closed without an answer (ADR 0237): the tunnel copies bytes
 /// it doesn't read, so the member's daemon couldn't tell it from the app.
-pub(super) async fn run(shared: Arc<Shared>, listener: UnixListener) {
+pub(super) async fn run(shared: Arc<Shared>, listener: Listening) {
     let mut tunnels = JoinSet::new();
     loop {
         tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    if !socket::is_same_user(&stream) {
-                        tracing::warn!("refused a connection to the Fleet's tunnel socket from another user");
-                        continue;
-                    }
-                    tunnels.spawn(admit(Arc::clone(&shared), stream));
+                Ok((stream, pid)) => {
+                    tunnels.spawn(admit(Arc::clone(&shared), stream, pid));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a connection on the Fleet's tunnel socket");
@@ -82,11 +80,8 @@ pub(super) async fn run(shared: Arc<Shared>, listener: UnixListener) {
 ///
 /// * `shared` - The daemon.
 /// * `stream` - The client's connection to `fleet.sock`.
-async fn admit(shared: Arc<Shared>, stream: UnixStream) {
-    let pid = stream
-        .peer_cred()
-        .ok()
-        .and_then(|credentials| credentials.pid());
+/// * `pid` - The process identity from the accepted socket credentials.
+async fn admit(shared: Arc<Shared>, stream: UnixStream, pid: Option<i32>) {
     if let Some(agent) = crate::agent_mark::agent_of(&shared, pid).await {
         tracing::warn!(%agent, "turned away a process an agent started from the Fleet's tunnel socket");
         return;

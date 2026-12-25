@@ -4424,6 +4424,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** `listing_for` in `ensemblr-app/src/state/app/place.rs`, `picker-clone-failed` and `picker-clone-unreachable`, and `NAME_WIDTH` in `ensemblr-app/src/ui/environments/picker.rs`.
 - **ADR:** 0263.
 
+### 2026-12-25 · A view too large for a socket frame ends its subscription
+
+- **Decision:** chosen without the user: both daemons explicitly end an oversized subscription instead of silently dropping its update. Other requests keep their connection. Both clients retire the update route and fail an opening response still waiting. Concierge limits the queued-message display to 1 MiB across all rows while retaining complete messages and exact Attachment paths for delivery.
+- **Why:** silently losing an update leaves stale state on screen, and a refused Task subscription must not suppress a waiting Question's notification.
+- **Known limits:** other state and Attachment paths can still exceed the 16 MiB frame limit. A socket path disappears when acceptance ends; the instance claim remains held through store shutdown.
+- **How to undo:** the server adapter and local listener in `crates/ensemblr-socket/src/`, both protocols' `SubscriptionEnded`, and Concierge's `held_messages` projection.
+- **ADR:** 0267.
+
 ### 2026-12-25 · A recorded change reaches every screen
 
 - **Decision:** chosen without the user: one module records a Workspace's change and tells whoever shows what differs. Deleting a live Workspace made from an issue returns the issue to the Backlog. A promoted sub-agent reads as an Orchestrator at once, and a message sent while its Harness lets go waits for it. A Session with no Harness running shows its Workspace's Permission mode. The Backlog is recomputed by one task, so it can change a moment after the request that caused it is answered.

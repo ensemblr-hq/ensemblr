@@ -1499,6 +1499,7 @@ dependencies = [
  "ensemblr-pi",
  "ensemblr-sandbox",
  "ensemblr-server",
+ "ensemblr-socket",
  "ensemblr-sync",
  "ensemblr-update",
  "futures-util",
@@ -2785,6 +2786,7 @@ dependencies = [
  "ensemblr-protocol",
  "ensemblr-sandbox",
  "ensemblr-secrets",
+ "ensemblr-socket",
  "ensemblr-terminal",
  "ensemblr-update",
  "futures-util",
@@ -3124,8 +3126,10 @@ dependencies = [
 name = "ensemblr-socket"
 version = "0.3.4"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

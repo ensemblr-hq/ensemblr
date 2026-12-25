@@ -26,17 +26,17 @@ use tokio::time::Instant;
 use crate::config::Config;
 use crate::settings;
 use crate::shared::StartError;
-use crate::socket::Lock;
 use crate::store::{ArchiveRow, ProjectPlace, SetupMark, Store, WorkspacePlace};
 use crate::user_config;
+use ensemblr_socket::local::{DataLock, SocketLock};
 
 /// The lifecycle's state.
 #[derive(Debug)]
 pub(crate) struct State {
     store: Mutex<Store>,
     /// Field order closes the store before the data lock and then the socket lock.
-    _data_lock: Option<Lock>,
-    _socket_lock: Option<Lock>,
+    _data_lock: Option<DataLock>,
+    _socket_lock: Option<SocketLock>,
     records: Mutex<Records>,
     /// Held from a record's commit until everyone heard of it
     /// ([`State::recording`]).
@@ -153,11 +153,15 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
     /// reads `config.json`. Recovers durable follow-up queues before publication.
+    /// Retains optional `locks` behind the returned store for its entire lifetime.
     ///
     /// # Errors
     ///
     /// Returns an error if the store, config directory or queue recovery fails.
-    pub(crate) fn open(config: &Config, locks: Option<(Lock, Lock)>) -> Result<Self, StartError> {
+    pub(crate) fn open(
+        config: &Config,
+        locks: Option<(DataLock, SocketLock)>,
+    ) -> Result<Self, StartError> {
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
             path: config_dir.clone(),

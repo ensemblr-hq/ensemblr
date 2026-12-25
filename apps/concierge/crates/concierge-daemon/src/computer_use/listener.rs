@@ -3,7 +3,6 @@
 //! enter, with mode 0600, and takes only this user's processes holding a
 //! launch's token.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +19,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use crate::registry::Registry;
-use crate::socket::{self, SocketError};
+use ensemblr_socket::local::Listening;
 
 /// The socket's name, beside `daemon.sock`.
 pub(crate) const SOCKET_NAME: &str = "computer-use.sock";
@@ -31,27 +30,18 @@ const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 /// What a wrong or stale token is told.
 const REFUSED: &str = "Computer use stopped this request. Start the Task again.";
 
-/// Makes the socket at `path`, clearing one a dead daemon left.
-pub(crate) fn listen(path: &Path) -> Result<socket::Listening, SocketError> {
-    socket::listen(path)
-}
-
 /// Serves MCP servers until shutdown, then waits for their connections to
 /// close.
 pub(crate) async fn accept(
-    listening: socket::Listening,
+    listening: Listening,
     registry: Arc<Registry>,
     mut stopping: watch::Receiver<bool>,
 ) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listening.listener.accept() => match accepted {
+            accepted = listening.accept() => match accepted {
                 Ok((stream, _)) => {
-                    if !socket::is_same_user(&stream) {
-                        tracing::warn!("refused a Computer use connection from another user");
-                        continue;
-                    }
                     connections.spawn(serve(stream, Arc::clone(&registry), stopping.clone()));
                 }
                 Err(error) => {
@@ -63,7 +53,7 @@ pub(crate) async fn accept(
             _ = stopping.changed() => break,
         }
     }
-    drop(listening.listener);
+    drop(listening);
     while connections.join_next().await.is_some() {}
 }
 
