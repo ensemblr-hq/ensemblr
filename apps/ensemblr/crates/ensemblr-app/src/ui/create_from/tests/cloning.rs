@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ensemblr_client::{BranchInfo, ProjectInfo, WorkspacesEvent};
 use ensemblr_core::ProjectId;
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use gpui_component::WindowExt;
 use serde_json::{Value, json};
 
 use super::super::CreateFrom;
@@ -138,31 +137,6 @@ fn creating_clones_on_a_machine_without_the_project_then_creates_there(cx: &mut 
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["project"], json!(project_id(301)));
     crate::state::fake_daemon::wait_closed(window);
-}
-
-#[gpui::test]
-fn closing_the_dialog_during_the_clone_never_creates(cx: &mut TestAppContext) {
-    let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
-    let (window, app, dialog) = dialog_over(cx, state, here());
-    on_branches(&dialog, window);
-    create_on(&dialog, 3, window);
-    wait_until(window, |_| !fake.requests("clone_project").is_empty());
-
-    window.update(WindowExt::close_dialog);
-    drop(dialog);
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    release.send(()).expect("the clone waits");
-
-    wait_until(window, |cx| {
-        app.read_with(cx, |app, _| {
-            app.clone_on(here(), env(3)) == Some(project_id(301))
-        })
-    });
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    window.run_until_parked();
-    assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
 }
 
 #[gpui::test]

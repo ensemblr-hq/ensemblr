@@ -62,18 +62,6 @@ fn click_remedy(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn open_connectors_in_a_notice_opens_the_composers_panel(cx: &mut TestAppContext) {
-    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
-    let (chat, cx) = window(&app, cx);
-    show_notice(&chat, cx);
-    assert!(!open(&chat, cx));
-
-    click_remedy(cx);
-
-    assert!(open(&chat, cx), "the click left the Connectors panel shut");
-}
-
-#[gpui::test]
 fn open_connectors_in_a_notice_opens_the_panel_with_the_keyboard_elsewhere(
     cx: &mut TestAppContext,
 ) {

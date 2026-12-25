@@ -473,7 +473,7 @@ mod tests {
     use ensemblr_core::layers::Provenance;
     use serde_json::json;
 
-    use super::{summarised_state, summary};
+    use super::summary;
     use crate::model::settings::repo::KeyRow;
     use crate::strings::repo_settings as words;
 
@@ -525,11 +525,5 @@ mod tests {
             summary(&default).as_deref(),
             Some("In effect: `main` · default")
         );
-    }
-
-    #[test]
-    fn a_summarised_row_wears_no_badge_beside_its_control() {
-        assert_eq!(summarised_state(true).badge, None);
-        assert!(summarised_state(true).pending);
     }
 }

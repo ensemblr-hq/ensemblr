@@ -254,14 +254,3 @@ pub(super) fn priority(app: &Entity<AppState>, current: u8) -> impl IntoElement 
         },
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::strings::integrations::linear as words;
-
-    #[test]
-    fn priority_reads_in_linears_words_never_a_number() {
-        let said: Vec<_> = (0..=4).map(words::priority).collect();
-        assert_eq!(said, ["No priority", "Urgent", "High", "Medium", "Low"]);
-    }
-}

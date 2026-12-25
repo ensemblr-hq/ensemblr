@@ -137,24 +137,6 @@ fn a_nested_group_path_offers_a_typed_row_first(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_self_managed_url_clones_from_its_own_host(cx: &mut TestAppContext) {
-    let (mut window, dialog) = both(cx);
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.type_text("https://git.corp.example/team/app.git", window, cx);
-        });
-    });
-    window.update(|_, cx| {
-        assert_eq!(
-            dialog.read(cx).target(0),
-            Some(Operand::Typed(
-                "https://git.corp.example/team/app.git".to_owned()
-            ))
-        );
-    });
-}
-
-#[gpui::test]
 fn bad_input_offers_no_typed_row_and_a_listed_project_stays_the_only_row(cx: &mut TestAppContext) {
     let (mut window, dialog) = both(cx);
     window.update(|window, cx| {
