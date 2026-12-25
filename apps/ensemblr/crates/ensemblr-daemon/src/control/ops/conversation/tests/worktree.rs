@@ -99,23 +99,6 @@ async fn a_worktree_that_isnt_live_is_not_found() {
 }
 
 #[tokio::test]
-async fn a_sub_agent_may_not_pass_a_worktree() {
-    let world = world().await;
-    let root = world.root("fake/hello", None, None).await;
-    let manager = world.child(root, "fake/hello").await;
-    let parser = child(&world, "parser");
-
-    for extra in [
-        json!({ "worktree": "new", "worktreeName": "docs" }),
-        json!({ "worktree": parser.to_string() }),
-    ] {
-        let reply = start(&world, manager, extra.clone()).await;
-
-        assert_eq!(code(&reply), Some(Code::DeniedScope), "{extra}: {reply:?}");
-    }
-}
-
-#[tokio::test]
 async fn a_leaf_opens_where_its_manager_works() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;

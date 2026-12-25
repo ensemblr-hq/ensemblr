@@ -3,9 +3,7 @@
 
 #[cfg(test)]
 pub(crate) use ensemblr_ui::focus::RING;
-pub(crate) use ensemblr_ui::focus::{
-    FocusNext, FocusPrevious, Reach, Reachable, TabStops, bind_keys,
-};
+pub(crate) use ensemblr_ui::focus::{Reach, Reachable, TabStops, bind_keys};
 
 #[cfg(test)]
 mod tests;

@@ -21,7 +21,6 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 
 use super::failed;
-use crate::control::dispatch::linked::reaches;
 use crate::control::dispatch::scope::target;
 use crate::control::feed;
 use crate::integrations::linear::work_on_issue;
@@ -341,7 +340,7 @@ pub(super) fn projects(shared: &Shared, origin: &Origin) -> Value {
     let projects: Vec<Value> = records
         .projects
         .values()
-        .filter(|entry| reaches(origin, entry.project.id))
+        .filter(|entry| origin.reaches(entry.project.id))
         .map(|entry| {
             let count = records
                 .workspaces
@@ -368,7 +367,7 @@ pub(super) fn workspaces(shared: &Shared, origin: &Origin) -> Value {
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-        .filter(|entry| reaches(origin, entry.workspace.project))
+        .filter(|entry| origin.reaches(entry.workspace.project))
         .map(|entry| {
             let workspace = &entry.workspace;
             (

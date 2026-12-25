@@ -13,8 +13,6 @@ main-window-harness-pick-detail = Запускает на этом компью�
 main-window-harness-default = По умолчанию в { $harness }
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = Спросите { $agent } о чём угодно…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = Добавьте заметку для { $agent }
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = Над чем должен работать { $agent }?
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.
@@ -397,7 +395,6 @@ main-window-project-in-account = В аккаунте { $account }
 # Same as English.
 main-window-waiting-comma = { $rest }, { $next }
 
-
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = Версия приложения — { $app }, фоновой службы — { $daemon }.
 
@@ -421,8 +418,6 @@ main-window-skew-failed = Concierge не удалось отправить фо�
 
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = Перезапуск после завершения задач. Осталось: { $busy }…
-
-
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = Чтобы завершить обновление, перезапустите службу.

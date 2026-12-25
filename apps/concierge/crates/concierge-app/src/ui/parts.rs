@@ -9,9 +9,7 @@ use std::path::Path;
 /// its composer, as Ensemblr's composer draws its own.
 pub(crate) use ensemblr_ui::composer_frame::quiet;
 use ensemblr_ui::file_icon::FileIcon;
-pub(crate) use ensemblr_ui::parts::{
-    attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection,
-};
+pub(crate) use ensemblr_ui::parts::{file_name, heading, muted, no_text_selection};
 use gpui::assets::IconName as Lucide;
 use gpui::{
     App, Bounds, Hsla, Img, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
@@ -24,12 +22,6 @@ use crate::model::automations::TriggerKind;
 /// Concierge's accent: the warm orange of the mark's amber disc.
 pub(crate) fn brand(cx: &App) -> Hsla {
     ensemblr_ui::theme::accent(cx)
-}
-
-/// The brand's orange for text: [`brand`] in dark mode, and a darker burnt
-/// orange in light mode, where the bright one is too faint to read.
-pub(crate) fn brand_text(cx: &App) -> Hsla {
-    ensemblr_ui::theme::accent_text(cx)
 }
 
 /// The light where the mark's discs overlap.
@@ -82,10 +74,6 @@ fn mark_path(
     path.close();
     path.build()
 }
-
-/// How strong a card's accent edge is while it asks the user something: a
-/// permission request or Claude's Questions.
-pub(crate) const NEEDS_YOU_EDGE: f32 = 0.55;
 
 /// The time now, as the daemon counts it (`crate::state::now_ms`), for the
 /// schedule lines' "Next Run in…". The view drawing it is drawn again on

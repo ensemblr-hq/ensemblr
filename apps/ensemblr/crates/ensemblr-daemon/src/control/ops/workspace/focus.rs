@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ensemblr_control::args::id;
 use ensemblr_control::args::terminal::ScriptKind;
 use ensemblr_control::args::workspace::{
     Args, FocusDockTab, FocusPanel, FocusTab, FocusWorkspace, OpenTab, Panel, TabVariant,
@@ -15,7 +16,7 @@ use ensemblr_control::envelope::Code;
 use ensemblr_control::{Envelope, Origin, Reply};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::terminal::{TerminalId, TerminalKind};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{Lifecycle, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     FocusTarget, OpenView, Request, Response, TerminalRequest, TerminalResponse,
 };
@@ -133,11 +134,10 @@ fn basename(path: &Path) -> String {
     )
 }
 
-/// `focus_tab`: one of the caller's Workspace's chat tabs. A closed
-/// sub-agent of the caller's own tree opens again first
+/// `focus_tab`: a chat tab, brought forward in the open Workspace that records
+/// it. A closed sub-agent of the caller's own tree opens again first
 /// (`reopened: true`); any other closed tab stays closed.
 pub(super) async fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &FocusTab) -> Reply {
-    let workspace = target(shared, origin, None)?;
     let missing = || {
         Envelope::new(
             Code::NotFound,
@@ -148,35 +148,41 @@ pub(super) async fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &Focu
             ),
         )
     };
-    let session: SessionId = args.chat_tab_id.parse().map_err(|_| missing())?;
+    let session: SessionId = id(&args.chat_tab_id).ok_or_else(missing)?;
     let found = shared
         .state
         .records()
-        .session(session)
-        .map(|(entry, record)| (entry.workspace.id, record.closed, record.lineage));
-    match found {
-        None => Err(missing()),
-        Some((owner, ..)) if owner != workspace => Err(Envelope::new(
-            Code::DeniedScope,
-            "That chat tab is another workspace's; you can bring forward only your own.",
-        )),
-        Some((_, true, lineage)) if below(origin, &lineage) => {
-            reopen(shared, session).await?;
-            let delivered = feed::focus(shared, workspace, FocusTarget::Tab { session });
-            Ok(super::with(shown(delivered), "reopened", true))
-        }
-        Some((_, true, _)) => Ok(json!({
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .find_map(|entry| {
+            entry
+                .workspace
+                .sessions
+                .get(&session)
+                .map(|record| (entry.workspace.id, record.closed, record.lineage))
+        });
+    let Some((workspace, closed, lineage)) = found else {
+        return Err(missing());
+    };
+    if !closed {
+        return Ok(shown(feed::focus(
+            shared,
+            workspace,
+            FocusTarget::Tab { session },
+        )));
+    }
+    if !below(origin, &lineage) {
+        return Ok(json!({
             "focused": false,
             "note": "That chat tab is closed, and it stays closed: you can open again only a \
                      sub-agent of your own tree. The user can reopen any tab from the Closed \
                      tabs list.",
-        })),
-        Some((_, false, _)) => Ok(shown(feed::focus(
-            shared,
-            workspace,
-            FocusTarget::Tab { session },
-        ))),
+        }));
     }
+    reopen(shared, session).await?;
+    let delivered = feed::focus(shared, workspace, FocusTarget::Tab { session });
+    Ok(super::with(shown(delivered), "reopened", true))
 }
 
 /// Whether a Session of `lineage` is a sub-agent in the caller's own tree:

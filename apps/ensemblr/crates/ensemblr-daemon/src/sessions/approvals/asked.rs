@@ -12,7 +12,7 @@ use ensemblr_harness::QuestionRequest;
 use ensemblr_protocol::{Failure, PendingQuestion, QuestionAnswer, QuestionReply};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Pending, item, problem, reply};
+use super::{Pending, item, problem, reply, without_previews};
 use crate::sessions::actor::{Actor, Command};
 use crate::shared::Shared;
 
@@ -146,12 +146,12 @@ impl Actor {
         let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
         let shown = PendingQuestion {
             request: request.id.as_str().to_owned(),
-            questions: questions.clone(),
+            questions,
             parent_call: None,
         };
         let kind = EntryKind::QuestionAsked {
             request: shown.request.clone(),
-            questions,
+            questions: without_previews(&shown.questions),
         };
         self.out.record(kind, None).await;
         self.gate.pending.push(Pending::Asked {

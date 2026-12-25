@@ -230,6 +230,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     crate::menus::bind_keys(cx);
     crate::ui::keyboard::bind_keys(cx);
     ensemblr_ui::model_picker::bind_keys(cx);
+    ensemblr_ui::question::bind_keys(cx);
     start_shortcuts(cx);
     #[cfg(target_os = "macos")]
     menu_bar::start(cx);

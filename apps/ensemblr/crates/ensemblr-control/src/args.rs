@@ -13,6 +13,7 @@
 
 pub mod bridge;
 pub mod conversation;
+mod names;
 pub mod terminal;
 pub mod workspace;
 
@@ -22,6 +23,8 @@ use serde_json::{Map, Value};
 
 use crate::envelope::{Code, Envelope};
 use crate::op::Op;
+
+pub use names::{Names, Touch, id};
 
 /// One call's arguments, parsed and checked: the group whose Builder
 /// handles it.

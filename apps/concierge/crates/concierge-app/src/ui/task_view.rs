@@ -49,8 +49,8 @@ use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
-use crate::ui::question::{Placement, QuestionCard};
 use crate::words::{tr, tr_with};
+use ensemblr_ui::question::{Place as CardPlace, QuestionCard};
 
 mod column;
 mod context_line;
@@ -239,7 +239,15 @@ impl TaskView {
             )
         });
         let composer = cx.new(|cx| Composer::new(model.clone(), connectors.clone(), window, cx));
-        let questions = question_card(&model, &composer, window, cx);
+        let typing = composer.downgrade();
+        // New Questions take the keyboard unless the user is writing a message.
+        let questions = crate::ui::question::card(
+            &model,
+            CardPlace::Window,
+            move |cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx)),
+            window,
+            cx,
+        );
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let rail = rail::new(&rows, cx);
         let previews = cx.new(Previews::new);
@@ -562,26 +570,6 @@ impl Render for TaskView {
             })
             .into_any_element()
     }
-}
-
-/// The card of Claude's Questions, which takes the keyboard unless the user
-/// is writing a message in `composer`.
-fn question_card(
-    model: &Entity<TaskModel>,
-    composer: &Entity<Composer>,
-    window: &mut Window,
-    cx: &mut Context<'_, TaskView>,
-) -> Entity<QuestionCard> {
-    let typing = composer.downgrade();
-    cx.new(|cx| {
-        QuestionCard::new(
-            model.clone(),
-            Placement::MainWindow,
-            Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
-            window,
-            cx,
-        )
-    })
 }
 
 /// `content`, as wide as the history and centred under it.

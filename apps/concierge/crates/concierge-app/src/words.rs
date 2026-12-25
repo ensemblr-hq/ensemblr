@@ -16,7 +16,6 @@ ensemblr_lang::catalogue!(
         "main-window",
         "menus",
         "projects",
-        "question",
         "settings",
         "setup",
         "sharing",
