@@ -160,7 +160,7 @@ impl Dialog for SignOutDialog {
         Some(label.into())
     }
 
-    /// Returns whether the loaded preview permits submission in `cx`.
+    /// Returns whether the model in `cx` has counted what leaves this Machine.
     fn ready(&self, cx: &Context<'_, Self>) -> bool {
         self.model.read(cx).leaving().is_some()
     }
