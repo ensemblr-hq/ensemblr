@@ -56,10 +56,10 @@ pub trait Backend: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BranchPoint(pub String);
 
-/// One running Claude Code session: the conversation behind a Task.
+/// One running Harness Session.
 ///
-/// Every method takes `&mut self`, so one owner drives a session. Events
-/// keep arriving while a control request waits for its answer, and
+/// One owner drives the Session. Events keep arriving while a control
+/// request waits for its answer, and
 /// [`Session::next_event`] is cancel safe, so the owner can `select!`
 /// between it and its own commands. Dropping a session ends its process.
 /// Operations may default to an explicit refusal; driver facts have no default.
