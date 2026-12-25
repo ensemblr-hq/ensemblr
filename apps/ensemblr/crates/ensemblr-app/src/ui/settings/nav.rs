@@ -10,16 +10,14 @@ pub(super) use ensemblr_ui::settings_parts::nav::icons;
 use ensemblr_ui::tooltip::Tipped as _;
 
 use ensemblr_core::ProjectId;
-use ensemblr_ui::menu::Menu;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Lead, MENU_WIDTH, choice_extra, choice_with_lead};
+use ensemblr_ui::settings_parts::choices::{Lead, PickRow, pick_button};
 use gpui::{
-    Action as _, AnyElement, App, ElementId, Entity, IntoElement as _, ParentElement as _,
+    Action as _, Anchor, AnyElement, App, ElementId, Entity, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{Icon, IconName};
 
 use crate::command::settings::{CloseSettings, OpenSettingsPane};
 use crate::model::View;
@@ -163,46 +161,26 @@ fn project_picker(
         .w_full()
         .dense()
         .h(px(PICKER_HEIGHT))
-        .child(
-            h_flex()
-                .w_full()
-                .gap_2()
-                .children(avatar)
-                .child(div().flex_1().min_w_0().truncate().text_left().child(shown))
-                .child(
-                    Icon::new(IconName::ChevronsUpDown)
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                ),
-        )
-        .disabled(projects.is_empty())
-        .dropdown_menu(move |menu, window, cx| {
-            let app = app.clone();
-            projects
-                .iter()
-                .fold(Menu::new(), |rows, (id, name)| {
-                    let (id, app) = (*id, app.clone());
-                    let route = Route {
-                        pane,
-                        project: Some(id),
-                    };
-                    let lead = mark_lead(&app, id);
-                    let lead_px = lead.width;
-                    rows.tall_item(
-                        choice_with_lead(
-                            MENU_WIDTH,
-                            Some(lead),
-                            name.clone(),
-                            "",
-                            Some(id) == project,
-                            false,
-                        )
-                        .on_click(move |_, _, cx| show(&app, route, cx)),
-                        choice_extra(MENU_WIDTH, lead_px, ""),
-                    )
-                })
-                .build(menu.min_w(px(MENU_WIDTH)), window, cx)
-        });
+        .children(avatar.map(|avatar| div().mr_1().child(avatar)));
+    let marks = app.clone();
+    let button = pick_button(
+        button,
+        shown,
+        Anchor::TopLeft,
+        false,
+        projects,
+        move |_, (id, name), _| PickRow {
+            lead: Some(mark_lead(&marks, *id)),
+            ..PickRow::plain(name.clone(), route.pane.is_repo() && Some(*id) == project)
+        },
+        move |&(id, _), _, cx| {
+            let route = Route {
+                pane,
+                project: Some(id),
+            };
+            show(&app, route, cx);
+        },
+    );
     div().px_1().py_1().child(button).into_any_element()
 }
 

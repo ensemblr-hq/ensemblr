@@ -6,7 +6,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_core::FolderMode;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, ElementId, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -81,8 +81,8 @@ pub(crate) fn mode_button(
         .dropdown_menu_with_anchor(anchor, menu)
 }
 
-/// A button that attaches a Folder: `button`, disabled when `disabled`,
-/// opening the two modes to attach it with from its `anchor` corner.
+/// A button that attaches a Folder: `button` with its caret, disabled when
+/// `disabled`, opening the two modes to attach it with from its `anchor` corner.
 /// `attach` runs with the one picked.
 pub(crate) fn attach_menu_button(
     button: Button,
@@ -93,6 +93,7 @@ pub(crate) fn attach_menu_button(
     let attach = Rc::new(attach);
     button
         .disabled(disabled)
+        .menu_caret(disabled)
         .dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
             let attach = attach.clone();
             mode_menu(

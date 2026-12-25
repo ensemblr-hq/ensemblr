@@ -2,13 +2,13 @@
 //! schedule's cron line as they are picked. A cron line the picker can't
 //! show stays in the cron field, which is under Advanced otherwise.
 
-use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _, SmallText as _};
+use ensemblr_ui::parts::{Dense as _, SmallText as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div};
+use gpui::{
+    Anchor, AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div,
+};
 use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 
 use super::AutomationView;
@@ -16,6 +16,7 @@ use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
 use crate::model::automations::words::hour_label;
 use crate::state::automation::AutomationModel;
+use crate::ui::settings::choices::{PickRow, pick_button};
 use crate::words::msg;
 
 impl AutomationView {
@@ -109,56 +110,38 @@ fn time(
     let bare_digits = hour_label(schedule.hour)
         .bytes()
         .all(|byte| byte.is_ascii_digit());
+    let mut offered = MINUTES.to_vec();
+    if !offered.contains(&schedule.minute) {
+        offered.push(schedule.minute);
+        offered.sort_unstable();
+    }
     h_flex()
         .gap_1()
-        .child(
+        .child(pick_button(
             Button::new("schedule-hour")
                 .outline()
                 .dense()
-                .label(hour_label(schedule.hour))
-                .disabled(!editable)
-                .menu_caret(!editable)
-                .tip(msg("automations-schedule-hour"))
-                .dropdown_menu(move |menu, window, cx| {
-                    Menu::new()
-                        .rows((0..24).map(|hour| {
-                            let model = hours.clone();
-                            Row::new(hour_label(hour))
-                                .checked(hour == schedule.hour)
-                                .on_click(move |_, _, cx| {
-                                    write(&model, schedule.at(hour, schedule.minute), cx);
-                                })
-                        }))
-                        .build(menu, window, cx)
-                }),
-        )
+                .tip(msg("automations-schedule-hour")),
+            hour_label(schedule.hour),
+            Anchor::TopLeft,
+            !editable,
+            (0..24).collect::<Vec<_>>(),
+            move |_, &hour, _| PickRow::plain(hour_label(hour), hour == schedule.hour),
+            move |&hour, _, cx| write(&hours, schedule.at(hour, schedule.minute), cx),
+        ))
         .when(bare_digits, |row| row.child(div().child(":")))
-        .child(
+        .child(pick_button(
             Button::new("schedule-minute")
                 .outline()
                 .dense()
-                .label(format!("{:02}", schedule.minute))
-                .disabled(!editable)
-                .menu_caret(!editable)
-                .tip(msg("automations-schedule-minute"))
-                .dropdown_menu(move |menu, window, cx| {
-                    let mut offered = MINUTES.to_vec();
-                    if !offered.contains(&schedule.minute) {
-                        offered.push(schedule.minute);
-                        offered.sort_unstable();
-                    }
-                    Menu::new()
-                        .rows(offered.into_iter().map(|minute| {
-                            let model = minutes.clone();
-                            Row::new(format!("{minute:02}"))
-                                .checked(minute == schedule.minute)
-                                .on_click(move |_, _, cx| {
-                                    write(&model, schedule.at(schedule.hour, minute), cx);
-                                })
-                        }))
-                        .build(menu, window, cx)
-                }),
-        )
+                .tip(msg("automations-schedule-minute")),
+            format!("{:02}", schedule.minute),
+            Anchor::TopLeft,
+            !editable,
+            offered,
+            move |_, &minute, _| PickRow::plain(format!("{minute:02}"), minute == schedule.minute),
+            move |&minute, _, cx| write(&minutes, schedule.at(schedule.hour, minute), cx),
+        ))
 }
 
 /// A schedule the picker can't show: it says so, and offers to start over

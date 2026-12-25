@@ -7,22 +7,20 @@
 use concierge_core::{AccessLevel, Grant};
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::SmallText as _;
-pub(crate) use ensemblr_ui::settings_parts::choices::{
-    MENU_WIDTH, choice, choice_extra, choice_with_icon,
-};
-use gpui::{App, ParentElement as _, SharedString, Styled as _, Window, div, px};
+pub(crate) use ensemblr_ui::settings_parts::choices::{choice, choice_extra};
+#[cfg(any(test, feature = "ui-snapshots"))]
+use gpui::Window;
+use gpui::{App, ParentElement as _, SharedString, Styled as _, div, px};
 use gpui_component::ActiveTheme as _;
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+#[cfg(any(test, feature = "ui-snapshots"))]
+use gpui_component::menu::PopupMenu;
+use gpui_component::menu::PopupMenuItem;
 
 use crate::model::grants::{AccessItem, GrantItem, HELD_BACK};
 
 /// How wide the Task header's submenus are: narrower, so they open beside
 /// the header's menu on the right more often.
 pub(crate) const SUBMENU_WIDTH: f32 = 300.;
-
-/// What a `choice_with_icon`'s icon takes before its title: a small icon
-/// and the gap after it.
-pub(crate) const ICON_LEAD: f32 = 14. + CHECK_GAP;
 
 /// How wide the check column is: an extra-small icon, as `choice` draws
 /// it, so a note lines up with the items' text.
@@ -111,7 +109,8 @@ pub(crate) fn access_rows(
     with_note(rows, width, note)
 }
 
-/// [`access_rows`] on `menu`.
+/// [`access_rows`] on `menu`, as the snapshots draw it.
+#[cfg(any(test, feature = "ui-snapshots"))]
 #[expect(clippy::too_many_arguments, reason = "access_rows' and the menu's")]
 pub(crate) fn access_menu(
     menu: PopupMenu,

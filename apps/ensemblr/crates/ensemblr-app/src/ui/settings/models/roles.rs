@@ -146,7 +146,7 @@ impl ModelsPane {
         let picker = grouped_picker(
             SharedString::from(format!("role-add-{}", role.word())),
             words::ADD,
-            state.off.is_some() || empty,
+            state.off.is_some(),
             picks.groups,
             move |index, _, cx| {
                 if let Some(Some((runtime, model))) = models.get(index) {
