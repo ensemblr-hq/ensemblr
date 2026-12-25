@@ -189,7 +189,7 @@ async fn a_withheld_op_is_refused_before_its_arguments_are_parsed() {
         let refused = send(served.port(), call.as_bytes()).await;
         assert_eq!(refused.json()["code"], code, "{}", refused.text());
     }
-    assert!(served.stub.seen.lock().unwrap().started.is_empty());
+    assert_eq!(served.stub.seen.lock().unwrap().started, Vec::<Op>::new());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

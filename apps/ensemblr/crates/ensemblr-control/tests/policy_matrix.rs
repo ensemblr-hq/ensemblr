@@ -776,8 +776,7 @@ fn answered(
 
 /// The code and sentence `answer` refused with.
 fn refusal(answer: Result<&[ConfirmKind], Envelope>) -> (Code, String) {
-    let refused = answer.map(|asks| asks.to_vec());
-    refused.map_or_else(
+    answer.map_or_else(
         |envelope| (envelope.code, envelope.error),
         |asks| panic!("allowed, asking {asks:?}"),
     )

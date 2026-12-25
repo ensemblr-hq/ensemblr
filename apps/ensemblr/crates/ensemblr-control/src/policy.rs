@@ -59,8 +59,8 @@ pub fn decide(
     now(
         role(audience.kind),
         op,
-        &seen.moment,
-        &facts(args, seen),
+        seen.moment,
+        facts(args, seen),
         origin.spelling,
     )
 }
@@ -97,17 +97,17 @@ fn facts(args: &OpArgs, seen: &Seen) -> OpFacts {
 fn now(
     role: Role,
     op: Op,
-    moment: &Moment,
-    facts: &OpFacts,
+    moment: Moment,
+    facts: OpFacts,
     spelling: Spelling,
 ) -> Result<&'static [ConfirmKind], Envelope> {
     if moment.plan
-        && let Some(refusal) = plan_denial(op.name(), role, facts, spelling)
+        && let Some(refusal) = plan_denial(op.name(), role, &facts, spelling)
     {
         return Err(Envelope::new(Code::DeniedScope, refusal.message));
     }
     if moment.afk
-        && let Some(refusal) = afk_denial(op.name(), facts)
+        && let Some(refusal) = afk_denial(op.name(), &facts)
     {
         return Err(Envelope::new(Code::DeniedPermission, refusal.message));
     }
@@ -345,8 +345,8 @@ mod tests {
     };
 
     /// The code `audience` is refused `op` with, if it is.
-    fn code(audience: &Audience, op: Op) -> Option<Code> {
-        withheld(audience, op, Spelling::Mcp)
+    fn code(audience: Audience, op: Op) -> Option<Code> {
+        withheld(&audience, op, Spelling::Mcp)
             .err()
             .map(|envelope| envelope.code)
     }
@@ -357,17 +357,14 @@ mod tests {
             kind: AudienceKind::Manager,
             ..ROOT
         };
-        assert_eq!(
-            code(&manager, Op::MessageConcierge),
-            Some(Code::DeniedScope)
-        );
+        assert_eq!(code(manager, Op::MessageConcierge), Some(Code::DeniedScope));
         let reporting = Audience {
             concierge_tree: true,
             ..manager
         };
         assert!(listed(&reporting, Op::MessageConcierge));
         assert_eq!(
-            code(&reporting, Op::SetBranchName),
+            code(reporting, Op::SetBranchName),
             Some(Code::DeniedScope),
             "only its message"
         );
