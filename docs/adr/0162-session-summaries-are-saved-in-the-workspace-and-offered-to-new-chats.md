@@ -19,4 +19,4 @@ An agent records what its Session covered with the control tool `set_summary`. U
 - `.context/` travels with a Move to another Machine, and archiving keeps it, so the summaries go along. Nothing deletes them while the Workspace lives.
 - The list isn't pushed. An empty chat that is already open doesn't see a summary saved after it opened until the user opens its attach menu.
 - A `git clean -fdx` deletes `.context/`, and the next save creates `.context/summaries/` again without the `.gitignore`. Plans and attachments have the same gap.
-- The daemon's side is `ensemblr-daemon`'s `summaries.rs` and `control/ops/conversation/record.rs`, with tests in `summaries.rs` and `tests/control_conversations.rs`. The app's is `model/chat/summaries.rs`, `state/chat/composer/summaries.rs` and the attach menu in `ui/agent/files/linked.rs`.
+- The daemon's side is `ensemblr-daemon`'s `summaries.rs` and `control/ops/conversation/record.rs`, with tests in `summaries.rs` and `tests/it/control_conversations.rs`. The app's is `model/chat/summaries.rs`, `state/chat/composer/summaries.rs` and the attach menu in `ui/agent/files/linked.rs`.

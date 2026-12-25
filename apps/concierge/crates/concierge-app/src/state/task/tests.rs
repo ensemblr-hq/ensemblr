@@ -175,37 +175,6 @@ fn an_answer_that_didnt_reach_the_daemon_can_be_given_again(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-    let before = model.read_with(cx, |model, _| model.rebuilds());
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Attached {
-                history: vec![message(1, Author::User, "Draft my notes")],
-                state: Box::new(TaskState {
-                    task: info(TaskStatus::Idle),
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
-            },
-            cx,
-        );
-    });
-
-    assert_eq!(model.read_with(cx, |model, _| model.rebuilds()), before + 1);
-}
-
-#[gpui::test]
 fn the_header_follows_the_tasks_title_and_approval_mode(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 

@@ -149,3 +149,28 @@ fn a_language_change_lays_the_rows_out_again_where_the_user_was(cx: &mut TestApp
         "the rows were measured again without taking the history to its end"
     );
 }
+
+#[gpui::test]
+fn a_history_read_again_forgets_the_copied_mark_and_the_pointed_message(cx: &mut TestAppContext) {
+    let (view, model, cx, _kept) = task_view(cx);
+    let history = vec![entry(
+        1,
+        EntryKind::Message {
+            author: Author::User,
+            text: "Hello".into(),
+            attachments: vec![],
+            mentions: vec![],
+            sender: None,
+        },
+    )];
+    attach(&model, history.clone(), TaskStatus::Idle, cx);
+    view.update(cx, |view, _| {
+        view.copied = Some(0);
+        view.pointed.set(Some(0));
+    });
+    attach(&model, history, TaskStatus::Idle, cx);
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.copied, None);
+        assert_eq!(view.pointed.get(), None);
+    });
+}

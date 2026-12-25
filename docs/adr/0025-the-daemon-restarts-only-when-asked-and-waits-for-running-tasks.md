@@ -14,7 +14,7 @@ A new Concierge binary doesn't replace a running daemon. The daemon holds Tasks,
 
 **The daemon exits with status 75.** After the same shutdown as on SIGTERM, a requested restart exits with `EX_TEMPFAIL`. It isn't zero, so `Restart=on-failure` in the shared unit template starts the new binary after `RestartSec`; no `RestartForceExitStatus` is needed. A launchd agent with `KeepAlive` does the same.
 
-**Stopping Tasks loses nothing that wasn't already lost.** Shutdown ends each Task's `claude` and records a turn in progress as interrupted. A Task whose history shows Claude worked on it starts its next `claude` with `--resume`, so it continues the same session on its next message (`registry.rs` and `crates/concierge-daemon/tests/daemon.rs`). "Restart now" therefore costs the turn in progress and nothing else.
+**Stopping Tasks loses nothing that wasn't already lost.** Shutdown ends each Task's `claude` and records a turn in progress as interrupted. A Task whose history shows Claude worked on it starts its next `claude` with `--resume`, so it continues the same session on its next message (`registry.rs` and `crates/concierge-daemon/tests/it/daemon.rs`). "Restart now" therefore costs the turn in progress and nothing else.
 
 **A daemon too old to be asked is restarted through its unit.** Its protocol is different, so it won't talk to the UI at all. For that case only, the UI runs `systemctl --user restart concierge-daemon.service`, from a background thread, and shows what systemctl said if it fails. The notice warns that working Tasks stop and continue with the next message.
 

@@ -468,6 +468,13 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in the crate's own `tests/`. Name tests after the behaviour they
   check.
+- Cargo links one binary per file in `tests/`, and each daemon-sized one is
+  hundreds of megabytes. Both daemons, both CLIs, `ensemblr-protocol` and
+  `concierge-store` have one, `tests/it/`: a new test file goes there with a
+  `mod` line in `tests/it/main.rs`, and what tests share goes in
+  `tests/it/support/` (`common/` in `concierge-store`). Filter by module,
+  `-E 'test(/^triggers::/)'`, and run them with nextest, which gives each
+  test its own process.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign

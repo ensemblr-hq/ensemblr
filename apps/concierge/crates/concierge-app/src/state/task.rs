@@ -126,9 +126,6 @@ pub(crate) struct TaskModel {
     /// The daemon has no such Task. It shows the "deleted" screen, not an
     /// error over an empty Task.
     deleted: bool,
-    /// How many times the history was read afresh, so the view knows to
-    /// lay every row out again.
-    rebuilds: u64,
     /// A request that failed, until the next one.
     error: Option<String>,
     /// What the daemon said when it refused a message because the Task has
@@ -221,7 +218,6 @@ impl TaskModel {
             project_places,
             attached: false,
             deleted: false,
-            rebuilds: 0,
             error: None,
             unmapped_refusal: None,
             sending: false,
@@ -296,7 +292,6 @@ impl TaskModel {
         self.typing.clone_from(&state.typing);
         self.info = Some(state.task);
         self.attached = true;
-        self.rebuilds += 1;
         self.error = None;
         self.read_outputs_elsewhere(cx);
         self.attached_again(cx);
@@ -582,11 +577,6 @@ impl TaskModel {
     /// Whether the daemon has no such Task, because it was deleted.
     pub(crate) const fn is_deleted(&self) -> bool {
         self.deleted
-    }
-
-    /// How many times the history was read afresh.
-    pub(crate) const fn rebuilds(&self) -> u64 {
-        self.rebuilds
     }
 
     pub(crate) fn error(&self) -> Option<&str> {

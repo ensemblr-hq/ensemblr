@@ -40,6 +40,7 @@ fn listed(view: &Entity<TaskView>, cx: &mut VisualTestContext) -> OutputList {
         OutputList::of(
             view.model.read(cx).timeline(),
             view.presence.read(cx).gone(),
+            view.model.read(cx).elsewhere_files(),
         )
     })
 }
