@@ -4,7 +4,8 @@
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::TrackersEvent;
-use ensemblr_ui::dialog::{BODY_FOOT, BODY_TOP, LIST_INSET, RING_ROOM};
+use ensemblr_ui::dialog::{BODY_FOOT, BODY_TOP, RING_ROOM};
+use ensemblr_ui::result_list::LIST_INSET;
 use gpui::{AppContext as _, Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::{LIST, ROW, SEARCH, VISIBLE};

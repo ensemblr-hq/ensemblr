@@ -1,21 +1,16 @@
 //! The General Settings group, Main window toasts, and busy restart dialog.
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, ElementId, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Task, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_component::dialog::DialogEntrance;
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
-use crate::dialog::{Size, open_alert};
+use crate::dialog::{self, Dialog, Size, open_view};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 use crate::refresh::Refresh;
@@ -41,7 +36,7 @@ pub fn settings_with<C: UpdateEndpoint>(
     cx: &App,
     row: impl FnOnce(
         &'static str,
-        Option<gpui::SharedString>,
+        Option<SharedString>,
         AnyElement,
         Option<AnyElement>,
         bool,
@@ -290,7 +285,8 @@ fn action<C: UpdateEndpoint>(
     )
 }
 
-/// Asks in the originating window before interrupting the counted work for `version`.
+/// Asks in the originating window before interrupting the counted work for
+/// `version`. A window that is gone cancels the `approval`.
 pub fn confirm<C: UpdateEndpoint>(
     controls: &WeakEntity<Updates<C>>,
     window: AnyWindowHandle,
@@ -299,155 +295,141 @@ pub fn confirm<C: UpdateEndpoint>(
     work: RunningWork,
     cx: &mut App,
 ) {
-    if !controls
+    let Some(live) = controls
         .upgrade()
-        .is_some_and(|controls| controls.read(cx).model().approves(&version, approval.id()))
-    {
+        .filter(|controls| controls.read(cx).model().approves(&version, approval.id()))
+    else {
         return;
-    }
-    let dialog = controls.clone();
-    if window
-        .update(cx, |_, native, cx| {
-            let cancel_focus = cx.focus_handle().tab_stop(true);
-            let first = cancel_focus.clone();
-            let restart = cx.focus_handle().tab_stop(true);
-            let owner = Rc::new(RefCell::new(None));
-            let drawn = owner.clone();
-            let visible = Cell::new(approval.id());
-            open_alert(Size::Small, native, cx, move |alert, window, cx| {
-                let state = dialog
-                    .upgrade()
-                    .and_then(|controls| controls.read(cx).model().question(approval.question()));
-                if state.is_none()
-                    && let Some(owner) = drawn.borrow().clone()
-                {
-                    close_expired_question(owner, window, cx);
-                }
-                let (shown, enabled) = state.unwrap_or((approval, false));
-                let count_changed = enabled && visible.replace(shown.id()) != shown.id();
-                if count_changed && let Some(owner) = drawn.borrow().clone() {
-                    focus_new_question(owner, first.clone(), window, cx);
-                }
-                let restart_enabled = enabled && !count_changed;
-                let cancel = dialog.clone();
-                let keyboard = dialog.clone();
-                let focus = restart.clone();
-                let chosen = version.clone();
-                let version = version.clone();
-                alert
-                    .confirm()
-                    .entrance(DialogEntrance::None)
-                    .title(tr_with(
-                        "ui-updates-confirm",
-                        &[("version", version.as_str().into())],
-                    ))
-                    .description(
-                        v_flex()
-                            .gap_2()
-                            .child(busy(shown.count(), work))
-                            .when(work == RunningWork::TurnsAndWaitingMessages, |text| {
-                                text.child(tr("ui-updates-waiting-messages"))
-                            }),
-                    )
-                    .footer(restart_footer(
-                        &first,
-                        &restart,
-                        dialog.clone(),
-                        version,
-                        shown,
-                        (enabled, restart_enabled),
-                    ))
-                    .on_ok(move |_, window, cx| {
-                        if restart_enabled && focus.is_focused(window) {
-                            submit_approval(&keyboard, &chosen, shown, window, cx);
-                        }
-                        false
-                    })
-                    .on_cancel(move |_, _, _| enabled)
-                    .on_close(move |_, _, cx| Updates::cancel(&cancel, approval, cx))
-            });
-            *owner.borrow_mut() = native.focused(cx);
-            cancel_focus.focus(native, cx);
-        })
-        .is_err()
-    {
+    };
+    let asked = window.update(cx, |_, window, cx| {
+        RestartQuestion::ask(&live, version, approval, work, window, cx);
+    });
+    if asked.is_err() {
         Updates::cancel(controls, approval, cx);
     }
 }
 
-/// Restores Cancel's focus when a new count appears in the existing dialog.
-fn focus_new_question(owner: FocusHandle, cancel: FocusHandle, window: &mut Window, cx: &mut App) {
-    window.defer(cx, move |window, cx| {
-        if owner.contains_focused(window, cx) {
-            cancel.focus(window, cx);
-        }
-        window.refresh();
-    });
-}
-
-/// Closes the expired question on the next update when its own dialog has focus.
-fn close_expired_question(owner: FocusHandle, window: &mut Window, cx: &mut App) {
-    if owner.contains_focused(window, cx) {
-        window.defer(cx, move |window, cx| {
-            if owner.contains_focused(window, cx) {
-                window.close_dialog(cx);
-            }
-        });
-    }
-}
-
-/// Builds the counted question's buttons. Only activation of Restart sends approval.
-fn restart_footer<C: UpdateEndpoint>(
-    cancel_focus: &FocusHandle,
-    restart_focus: &FocusHandle,
+/// The question before a restart interrupts running work. It asks what the
+/// daemon counted and ends when that approval expires.
+struct RestartQuestion<C: UpdateEndpoint> {
     controls: WeakEntity<Updates<C>>,
     version: String,
     approval: Approval,
-    (cancel_enabled, restart_enabled): (bool, bool),
-) -> AnyElement {
-    let cancel = controls.clone();
-    let confirm = Button::new("update-confirm-restart")
-        .with_variant(ButtonVariant::Danger)
-        .track_focus(restart_focus)
-        .label(tr("ui-updates-restart"))
-        .disabled(!restart_enabled)
-        .on_click(move |event, window: &mut Window, cx| {
-            if event.click_count() <= 1 {
-                submit_approval(&controls, &version, approval, window, cx);
-            }
-        });
-    h_flex()
-        .justify_end()
-        .gap_2()
-        .child(
-            Button::new("update-cancel-restart")
-                .outline()
-                .track_focus(cancel_focus)
-                .label(tr("ui-dialog-cancel"))
-                .disabled(!cancel_enabled)
-                .on_click(move |_, window, cx| {
-                    Updates::cancel(&cancel, approval, cx);
-                    window.close_dialog(cx);
-                }),
-        )
-        .child(
-            div()
-                .debug_selector(|| format!("update-confirm-button-{}", approval.count()))
-                .child(confirm),
-        )
-        .into_any_element()
+    work: RunningWork,
+    /// Follows the controls until the question ends.
+    follows: Option<Subscription>,
 }
 
-/// Sends the approval for the visible version from this window's Restart button.
-fn submit_approval<C: UpdateEndpoint>(
-    controls: &WeakEntity<Updates<C>>,
-    version: &str,
-    approval: Approval,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let handle = window.window_handle();
-    let _gone = controls.update(cx, |updates, cx| {
-        updates.request_restart(version.to_owned(), handle, Some(approval), cx);
-    });
+impl<C: UpdateEndpoint> RestartQuestion<C> {
+    /// Opens the question for `approval` in `window`, following `controls`:
+    /// once their question is gone it closes, and a new count closes it and
+    /// asks again, so the new count gets a fresh Cancel.
+    fn ask(
+        controls: &Entity<Updates<C>>,
+        version: String,
+        approval: Approval,
+        work: RunningWork,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let question = cx.new(|cx| {
+            let follows = cx.observe_in(controls, window, Self::follow);
+            Self {
+                controls: controls.downgrade(),
+                version,
+                approval,
+                work,
+                follows: Some(follows),
+            }
+        });
+        open_view(Size::Small, &question, window, cx);
+    }
+
+    /// Takes in what `controls` now say of the question, in `window`.
+    fn follow(
+        &mut self,
+        controls: Entity<Updates<C>>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let asked = controls
+            .read(cx)
+            .model()
+            .question(self.approval.question());
+        let next = match asked {
+            Some((shown, true)) if shown.id() != self.approval.id() => Some(shown),
+            Some(_) => {
+                cx.notify();
+                return;
+            }
+            None => None,
+        };
+        self.follows = None;
+        dialog::finish(cx.entity_id(), window, cx);
+        if let Some(approval) = next {
+            Self::ask(
+                &controls,
+                self.version.clone(),
+                approval,
+                self.work,
+                window,
+                cx,
+            );
+        }
+    }
+}
+
+impl<C: UpdateEndpoint> Render for RestartQuestion<C> {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let count = self.approval.count();
+        v_flex()
+            .debug_selector(move || format!("updates-restart-question-{count}"))
+            .gap_2()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(busy(count, self.work))
+            .when(self.work == RunningWork::TurnsAndWaitingMessages, |text| {
+                text.child(tr("ui-updates-waiting-messages"))
+            })
+    }
+}
+
+impl<C: UpdateEndpoint> Dialog for RestartQuestion<C> {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(tr_with("ui-updates-confirm", &[("version", self.version.as_str().into())]).into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(tr("ui-updates-restart").into())
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        self.controls.upgrade().is_some_and(|controls| {
+            controls
+                .read(cx)
+                .model()
+                .approves(&self.version, self.approval.id())
+        })
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Danger
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let (version, approval) = (self.version.clone(), self.approval);
+        let handle = window.window_handle();
+        let _gone = self.controls.update(cx, |updates, cx| {
+            updates.request_restart(version, handle, Some(approval), cx);
+        });
+        Task::ready(Ok(false))
+    }
+
+    fn dismissed(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        Updates::cancel(&self.controls, self.approval, cx);
+    }
 }

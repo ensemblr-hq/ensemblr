@@ -233,7 +233,7 @@ impl OpenProjectDialog {
             clippy::cast_sign_loss,
             reason = "a whole count between 2 and VISIBLE"
         )]
-        let list_height = ensemblr_ui::dialog::list_height(count, ROW, fits as usize);
+        let list_height = ensemblr_ui::result_list::list_height(count, ROW, fits as usize);
         let typed = self.typed();
         let (selected, cloning) = (self.selected, self.run.cloning);
         let app = self.app.clone();

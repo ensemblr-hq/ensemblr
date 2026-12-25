@@ -109,7 +109,7 @@ impl CreateFrom {
             let note = self.status(cx);
             return empty_view(note, ROW * 2., &self.app, Some(self.project), cx);
         }
-        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
+        let height = ensemblr_ui::result_list::list_height(count, ROW, VISIBLE);
         let selected = self.selected_key().cloned();
         let this = cx.entity().downgrade();
         let widest = (self.tab == Tab::Issues)

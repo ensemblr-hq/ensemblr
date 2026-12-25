@@ -28,15 +28,14 @@
 //!   undone: Enter or its button does it; Cancel, Esc or clicking away does
 //!   nothing.
 
-use std::rc::Rc;
-
 use gpui::base::motion::Transition;
 use gpui::{
-    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, Empty, Entity, EntityId, FocusHandle, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant};
-use gpui_component::dialog::{AlertDialog, Dialog, DialogEntrance};
+use gpui_component::dialog::{AlertDialog, Dialog as NativeDialog, DialogEntrance};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex};
 
 use crate::parts::Dense as _;
@@ -45,7 +44,12 @@ use crate::words::msg;
 use ensemblr_lang::Msg;
 
 mod close;
+mod opening;
 mod place;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use opening::finish;
 
 pub use close::{Opened, newest};
 pub use place::EDGE;
@@ -176,7 +180,7 @@ pub fn open(
     size: Size,
     window: &mut Window,
     cx: &mut App,
-    build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Dialog) + 'static,
+    build: impl Fn(NativeDialog, &mut Window, &mut App) -> (SharedString, NativeDialog) + 'static,
 ) {
     open_with(size, window, cx, move |dialog, window, cx| {
         // No title above the field: the ring's room comes out of the inset.
@@ -202,7 +206,7 @@ pub fn open_with(
     size: Size,
     window: &mut Window,
     cx: &mut App,
-    build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Kind, Dialog) + 'static,
+    build: impl Fn(NativeDialog, &mut Window, &mut App) -> (SharedString, Kind, NativeDialog) + 'static,
 ) {
     let spot = place::Spot::new(PADDING);
     place::clear_shown(window);
@@ -299,9 +303,6 @@ pub const RING_ROOM: f32 = 4.;
 /// runs its parts edge to edge sets its own.
 pub const SEARCH_PADDING: f32 = PADDING - RING_ROOM;
 
-/// The room above a list's first row and below its last ([`list`]).
-pub const LIST_INSET: f32 = crate::space::INLINE;
-
 /// The debug selectors of the ring room above a dialog's body and below
 /// it, where the body's clip begins and ends.
 pub const BODY_TOP: &str = "dialog-body-top";
@@ -316,35 +317,14 @@ fn room(selector: &'static str) -> Div {
         .debug_selector(move || selector.to_owned())
 }
 
-/// `list` as a dialog's results under a rule, running to the dialog's
-/// foot: [`LIST_INSET`] above its first row, and below its last to the
-/// dialog's edge, the body's [`RING_ROOM`] counted. The dialog sets no
-/// bottom inset of its own ([`at_foot`]). The list clips its rows at its
-/// own edges, so a row scrolled half out is cut there, inside the inset;
-/// give it [`list_height`].
-pub fn list(list: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .pt(px(LIST_INSET))
-        .pb(px(LIST_INSET - RING_ROOM))
-        .child(list)
-}
-
-/// `dialog` with no bottom inset, for a [`list`] that runs to its foot.
+/// `dialog` with no bottom inset, for a
+/// [`crate::result_list::list`] that runs to its foot.
 #[must_use]
-pub fn at_foot(dialog: Dialog) -> Dialog {
+pub fn at_foot(dialog: NativeDialog) -> NativeDialog {
     if let Some(spot) = place::building() {
         spot.set_foot(0.);
     }
     dialog.pb(px(0.))
-}
-
-/// A list's height: `count` rows `row` tall, at most `most` of them, so it
-/// shows whole rows and never a sliced one.
-#[must_use]
-pub fn list_height(count: usize, row: f32, most: usize) -> Pixels {
-    let rows = u16::try_from(count.min(most)).unwrap_or(u16::MAX);
-    px(row * f32::from(rows))
 }
 
 /// `size`'s width in `window`, narrower when the window is.
@@ -392,40 +372,139 @@ pub struct Question {
     pub variant: ButtonVariant,
 }
 
-/// Asks the user `question` and calls `act` when they choose its button or
-/// press Enter. Cancel, Escape or clicking away does nothing.
+/// A dialog's body, and what the module can't know about it. Most need the
+/// first two and `submit`.
+pub trait Dialog: Render + Sized {
+    /// The title, read each draw. `None` makes it a search: no title, no
+    /// buttons, a fixed top, and a body that runs edge to edge.
+    fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString>;
+
+    /// The words on its button. With one, the dialog has Cancel beside it;
+    /// without one, a × by its title. Whether it has one is settled as it
+    /// opens; the words may follow its state.
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    /// Whether the button can be pressed now. Off, neither a click, Enter
+    /// nor [`submit`] gets through.
+    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+        true
+    }
+
+    /// The button's look. Enter presses a `Primary` button only; with any
+    /// other, Cancel has the first focus.
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Primary
+    }
+
+    /// Does the button's work. `Ok(true)` closes this dialog, `Ok(false)`
+    /// keeps it open with whatever the view now shows, `Err(why)` keeps it
+    /// open and says why under the body.
+    ///
+    /// A task that is already done closes the dialog before anything deferred
+    /// here runs, so a dialog that opens another, or acts on the window, does
+    /// that in `window.defer`.
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        Task::ready(Ok(true))
+    }
+
+    /// What has the keyboard as it opens: a field, or a list the arrows move
+    /// in.
+    fn first(&self, _cx: &App) -> Option<FocusHandle> {
+        None
+    }
+
+    /// The user is leaving without an answer: Cancel, ×, Esc or a click
+    /// outside. [`working`] still answers for the work under way. Never
+    /// called when the dialog closes itself.
+    fn dismissed(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) {}
+}
+
+/// Opens `view` as a dialog `size` wide, over any already open in `window`.
+pub fn open_view<V: Dialog>(size: Size, view: &Entity<V>, window: &mut Window, cx: &mut App) {
+    opening::open(opening::Shell::Sheet, size, view, window, cx);
+}
+
+/// Asks `question`, and calls `act` once if the user presses its button.
 pub fn confirm(
     question: Question,
-    act: impl Fn(&mut App) + 'static,
+    act: impl FnOnce(&mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let act = Rc::new(act);
-    open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let act = Rc::clone(&act);
-        alert
-            .confirm()
-            .title(question.title.clone())
-            .description(question.description.clone())
-            .ok_text(question.ok.clone())
-            .ok_variant(question.variant)
-            .on_ok(move |_, _, cx| {
-                act(cx);
-                true
-            })
+    let description = question.description.clone();
+    let asked = cx.new(|_| Asked {
+        question,
+        act: Some(Box::new(act)),
     });
+    opening::open(
+        opening::Shell::Question(description),
+        Size::Small,
+        &asked,
+        window,
+        cx,
+    );
 }
 
-#[cfg(test)]
-mod tests {
-    use gpui::px;
+/// Presses the top dialog's button, for a control in its body: a row clicked
+/// twice, a second way in. Runs after the current event, so a listener may
+/// call it.
+pub fn submit(window: &mut Window, cx: &mut App) {
+    opening::submit(window, cx);
+}
 
-    use super::{Size, clamped};
+/// Leaves the top dialog as Esc does, for a Cancel in its body and the
+/// window's own Dismiss command.
+pub fn dismiss(window: &mut Window, cx: &mut App) {
+    opening::dismiss(window, cx);
+}
 
-    #[test]
-    fn a_dialog_keeps_its_width_until_the_window_is_too_narrow() {
-        assert_eq!(clamped(Size::Medium, px(1440.)), px(560.));
-        assert_eq!(clamped(Size::Large, px(600.)), px(552.));
-        assert_eq!(clamped(Size::Small, px(10.)), px(0.));
+/// Whether `view`'s dialog is open and waiting for the work it submitted. Its
+/// fields are off while it is, and work that must stop once the user leaves
+/// asks it before its next step.
+#[must_use]
+pub fn working(view: EntityId) -> bool {
+    opening::working(view)
+}
+
+/// The view of a [`confirm`] question: the alert itself draws its words.
+struct Asked {
+    question: Question,
+    act: Option<Box<dyn FnOnce(&mut App)>>,
+}
+
+impl Render for Asked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
+impl Dialog for Asked {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.question.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.question.ok.clone())
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        self.question.variant
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        if let Some(act) = self.act.take() {
+            window.defer(cx, |_, cx| act(cx));
+        }
+        Task::ready(Ok(true))
     }
 }

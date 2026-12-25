@@ -217,7 +217,7 @@ impl BasePicker {
         if count == 0 {
             return status(self.status(), cx);
         }
-        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
+        let height = ensemblr_ui::result_list::list_height(count, ROW, VISIBLE);
         let (selected, setting) = (self.selected, self.setting);
         let this = cx.entity().downgrade();
         let list = uniform_list("base-picker-rows", count, move |range, _, cx| {
@@ -263,7 +263,7 @@ impl Render for BasePicker {
                             .mx(px(-ensemblr_ui::dialog::PADDING))
                             .bg(cx.theme().border),
                     )
-                    .child(ensemblr_ui::dialog::list(list)),
+                    .child(ensemblr_ui::result_list::list(list)),
             )
     }
 }

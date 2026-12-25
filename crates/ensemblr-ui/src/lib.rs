@@ -58,6 +58,7 @@ pub mod pill;
 pub mod probe;
 pub mod question;
 pub mod refresh;
+pub mod result_list;
 pub mod row_fill;
 pub mod scrollbars;
 pub mod settings_parts;

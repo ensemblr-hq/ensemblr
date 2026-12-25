@@ -623,7 +623,11 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
         .unwrap()
         .center();
     window.simulate_click(trigger, gpui::Modifiers::none());
-    window.simulate_click(trigger, gpui::Modifiers::none());
+    window.update(|window, cx| {
+        model.update(cx, |model, cx| {
+            model.restart("4.0".into(), window.window_handle(), cx);
+        });
+    });
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
@@ -637,11 +641,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
         seen.recv_timeout(std::time::Duration::from_millis(100))
             .is_err()
     );
-    let confirm = window
-        .debug_bounds("update-confirm-button-3")
-        .unwrap()
-        .center();
-    window.simulate_click(confirm, gpui::Modifiers::none());
+    approve(window, "updates-restart-question-3");
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
@@ -711,8 +711,8 @@ fn ask_to_install(
     );
 }
 
-/// Clicks Restart in the visible counted question identified by its `button`.
-fn approve(window: &mut gpui::VisualTestContext, button: &'static str) {
+/// Clicks Restart once the counted question identified by its `question` shows.
+fn approve(window: &mut gpui::VisualTestContext, question: &'static str) {
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
     window
@@ -720,7 +720,8 @@ fn approve(window: &mut gpui::VisualTestContext, button: &'static str) {
         .advance_clock(std::time::Duration::from_secs(1));
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
-    let trigger = window.debug_bounds(button).unwrap().center();
+    assert!(window.debug_bounds(question).is_some(), "{question}");
+    let trigger = window.debug_bounds("dialog-ok").unwrap().center();
     window.simulate_click(trigger, gpui::Modifiers::none());
 }
 
@@ -770,7 +771,7 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
             .recv_timeout(std::time::Duration::from_millis(100))
             .is_err()
     );
-    approve(window, "update-confirm-button-5");
+    approve(window, "updates-restart-question-5");
     assert_eq!(
         calls
             .recv_timeout(std::time::Duration::from_secs(1))

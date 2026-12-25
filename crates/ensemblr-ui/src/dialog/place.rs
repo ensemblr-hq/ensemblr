@@ -55,8 +55,6 @@ struct Measure {
 }
 
 thread_local! {
-    // shortcut: a closed dialog's measure stays (a few bytes per dialog
-    // opened); forget it on close if dialogs ever open by the thousand.
     static NEXT: Cell<u64> = const { Cell::new(0) };
     static MEASURES: RefCell<HashMap<Spot, Measure>> = RefCell::new(HashMap::new());
     /// The dialog being built now, for [`footer_mark`] to find.
@@ -178,13 +176,21 @@ impl Spot {
     pub(super) fn body_mark(self) -> Div {
         mark(self, |measure, bottom| measure.body = Some(bottom))
     }
+
+    /// The mark in the footer.
+    pub(super) fn footer_mark(self) -> Div {
+        mark(self, |measure, bottom| measure.footer = Some(bottom))
+    }
+}
+
+/// Forgets what `spot` measured: its dialog is gone.
+pub(super) fn forget(spot: Spot) {
+    let _torn_down = MEASURES.try_with(|all| all.borrow_mut().remove(&spot));
 }
 
 /// The mark in a footer, when one is being built; nothing otherwise.
 pub(super) fn footer_mark() -> Option<Div> {
-    BUILDING
-        .get()
-        .map(|spot| mark(spot, |measure, bottom| measure.footer = Some(bottom)))
+    BUILDING.get().map(Spot::footer_mark)
 }
 
 /// The spot being built, for a dialog that sets its own foot.

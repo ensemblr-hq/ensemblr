@@ -836,7 +836,7 @@ impl Render for CreateFrom {
             .child(
                 v_flex()
                     .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
-                    .child(ensemblr_ui::dialog::list(list).debug_selector(|| LIST.to_owned())),
+                    .child(ensemblr_ui::result_list::list(list).debug_selector(|| LIST.to_owned())),
             )
             .children(cut_failure)
     }
