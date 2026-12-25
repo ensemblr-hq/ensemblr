@@ -441,7 +441,8 @@ fn issue_view_rows(
 }
 
 /// The Linear team facet, built as the Project facet is: on a Board with
-/// two teams or more ([`trackers::offers_teams`]).
+/// two teams or more ([`trackers::offers_teams`]). Only a label longer than
+/// "All teams" can be cut, so only that one has a tooltip.
 fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
     let backlog = &view.app.read(cx).trackers.backlog;
     let filters = backlog.board.clone();
@@ -460,7 +461,6 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
         .outline()
         .dense()
         .max_w(px(if wide { TEAM_WIDEST } else { TEAM_NARROW }))
-        // Only a label longer than "All teams" can truncate.
         .when(label.len() > ALL_TEAMS.len(), |button| {
             button.tip(label.clone())
         })

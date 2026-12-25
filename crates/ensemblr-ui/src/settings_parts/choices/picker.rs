@@ -98,14 +98,14 @@ pub fn pick_button<T: 'static>(
     choose: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let shown = shown.into();
-    let button = button.accessibility_label(shown.clone()).child(
-        div()
-            .flex_grow(1.)
-            .min_w_0()
-            .max_w(px(NAME_CAP))
-            .truncate()
-            .child(shown),
-    );
+    let name = div()
+        .max_w(px(NAME_CAP))
+        .truncate()
+        .text_left()
+        .child(shown.clone());
+    let button = button
+        .accessibility_label(shown)
+        .child(div().flex_grow(1.).min_w_0().child(name));
     listed(button, anchor, blocked, values, describe, choose)
 }
 
