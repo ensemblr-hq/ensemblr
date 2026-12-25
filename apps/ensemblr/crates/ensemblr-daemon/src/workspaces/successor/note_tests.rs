@@ -26,8 +26,8 @@ fn owned(fixture: &Fixture) -> BranchName {
 /// What `session`'s next turn is told before the user's prompt, the turn
 /// reaching the Harness: the Session is then marked told, as the actor does
 /// once a send succeeds.
-fn said(fixture: &Fixture, session: SessionId) -> String {
-    let turn = preamble(&fixture.shared, session, None);
+async fn said(fixture: &Fixture, session: SessionId) -> String {
+    let turn = preamble(&fixture.shared, session, None).await;
     if let Some(workspace) = turn.continued {
         fixture.shared.agent.continued.told(workspace, session);
     }
@@ -35,8 +35,8 @@ fn said(fixture: &Fixture, session: SessionId) -> String {
 }
 
 /// What `session`'s next turn is told when the send fails: nothing is marked.
-fn said_undelivered(fixture: &Fixture, session: SessionId) -> String {
-    preamble(&fixture.shared, session, None)
+async fn said_undelivered(fixture: &Fixture, session: SessionId) -> String {
+    preamble(&fixture.shared, session, None).await
         .text
         .unwrap_or_default()
 }
@@ -80,11 +80,11 @@ fn root(fixture: &Fixture) -> SessionId {
 async fn a_continued_workspaces_next_turn_carries_the_note_once_per_session() {
     let fixture = Fixture::new().await;
     let (first, second) = (root(&fixture), root(&fixture));
-    assert_eq!(said(&fixture, first), "");
+    assert_eq!(said(&fixture, first).await, "");
 
     continued(&fixture, 112);
 
-    let told = said(&fixture, first);
+    let told = said(&fixture, first).await;
     let branch = owned(&fixture);
     assert!(told.contains("its pull request #112 merged"), "{told}");
     assert!(
@@ -95,9 +95,9 @@ async fn a_continued_workspaces_next_turn_carries_the_note_once_per_session() {
         told.contains("open the next pull request from it"),
         "{told}"
     );
-    assert_eq!(said(&fixture, first), "", "once per Session");
+    assert_eq!(said(&fixture, first).await, "", "once per Session");
     assert!(
-        said(&fixture, second).contains("#112"),
+        said(&fixture, second).await.contains("#112"),
         "another Session is told too"
     );
 }
@@ -108,9 +108,9 @@ async fn a_turn_that_fails_to_send_leaves_the_note_for_the_next_one() {
     let session = root(&fixture);
     continued(&fixture, 112);
 
-    assert!(said_undelivered(&fixture, session).contains("#112"));
-    assert!(said(&fixture, session).contains("#112"), "told again");
-    assert_eq!(said(&fixture, session), "", "and then once");
+    assert!(said_undelivered(&fixture, session).await.contains("#112"));
+    assert!(said(&fixture, session).await.contains("#112"), "told again");
+    assert_eq!(said(&fixture, session).await, "", "and then once");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,8 +129,8 @@ async fn a_sub_agent_and_a_session_in_a_child_worktree_are_not_told() {
         Some(fixture.child("parser")),
     );
     continued(&fixture, 3);
-    assert_eq!(said(&fixture, leaf), "");
-    assert!(!said(&fixture, in_child).contains("continued this Workspace"));
+    assert_eq!(said(&fixture, leaf).await, "");
+    assert!(!said(&fixture, in_child).await.contains("continued this Workspace"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -151,7 +151,7 @@ async fn a_renamed_branch_leaves_no_stale_note() {
         &merged,
         true,
     );
-    assert!(!said(&fixture, session).contains("continued this Workspace"));
+    assert!(!said(&fixture, session).await.contains("continued this Workspace"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -159,12 +159,12 @@ async fn a_worktree_on_another_branch_is_told_every_turn_until_it_switches_back(
     let fixture = Fixture::new().await;
     let session = root(&fixture);
     let branch = owned(&fixture);
-    assert_eq!(said(&fixture, session), "");
+    assert_eq!(said(&fixture, session).await, "");
 
     in_worktree(&fixture, "git switch -c fresh").await;
 
     for _ in 0..2 {
-        let told = said(&fixture, session);
+        let told = said(&fixture, session).await;
         assert!(told.contains("This worktree is on `fresh`"), "{told}");
         assert!(
             told.contains(&format!("this Workspace's branch is `{branch}`")),
@@ -173,7 +173,7 @@ async fn a_worktree_on_another_branch_is_told_every_turn_until_it_switches_back(
         assert!(told.contains(&format!("`git switch {branch}`")), "{told}");
     }
     in_worktree(&fixture, &format!("git switch '{branch}'")).await;
-    assert_eq!(said(&fixture, session), "");
+    assert_eq!(said(&fixture, session).await, "");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -181,7 +181,7 @@ async fn a_detached_head_is_no_mismatch() {
     let fixture = Fixture::new().await;
     let session = root(&fixture);
     in_worktree(&fixture, "git checkout --quiet --detach").await;
-    assert_eq!(said(&fixture, session), "");
+    assert_eq!(said(&fixture, session).await, "");
 }
 
 #[tokio::test(flavor = "multi_thread")]

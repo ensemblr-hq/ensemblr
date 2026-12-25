@@ -68,6 +68,10 @@ pub(in crate::review) async fn send(
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
+    if matches!(action, PromptAction::CreatePr { .. } | PromptAction::UpdatePr { .. } | PromptAction::FixErrors { .. })
+        && refresh::forge_of(shared, &facts).await.is_none() {
+        return Err(Failure::Review(ReviewFailure::NotGithub));
+    }
     let text = prompt(shared, &facts, &action).await;
     let session = match session {
         Some(session) => {

@@ -98,7 +98,7 @@ async fn parent_of(
             .and_then(|found| found.forked_from_project)
             .map(|parent| parent.path_with_namespace));
     }
-    match sources::own_repository(shared, project) {
+    match sources::own_repository(shared, project).await {
         Some(own) => gh::repo_parent(&shared.config, root, &own).await,
         None => Ok(None),
     }

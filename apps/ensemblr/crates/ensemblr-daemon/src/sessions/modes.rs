@@ -200,6 +200,7 @@ struct Repositories {
     upstream: Option<ForgeRepo>,
     /// The other repository's request whose commits its branch carries.
     carried: Option<Carried>,
+    unverified: bool,
 }
 
 impl Repositories {
@@ -222,6 +223,7 @@ impl Repositories {
         ForkBrief {
             upstream,
             carried: self.carried.as_ref(),
+            unverified: self.unverified,
         }
     }
 }
@@ -230,37 +232,39 @@ impl Repositories {
 /// network. The forge is the one the review remote's address names under the
 /// Workspace's `git.forge` setting, as review reads it (ADR 0239), not the
 /// Project's `origin`. A part that can't be read is left out.
-fn repositories(shared: &Shared, session: SessionId) -> Repositories {
+async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let found = {
         let records = shared.state.records();
         records.session(session).and_then(|(entry, _)| {
             let project = records.projects.get(&entry.workspace.project)?;
-            Some((
-                entry.workspace.clone(),
-                entry.place.path.clone(),
-                project.place.path.clone(),
-            ))
+            Some((entry.workspace.id, entry.workspace.base.clone(), entry.workspace.source.clone(),
+                entry.place.path.clone(), project.place.path.clone()))
         })
     };
-    let Some((workspace, worktree, root)) = found else {
+    let Some((id, base, source, worktree, root)) = found else {
         return Repositories::default();
     };
-    let Ok(layers) = crate::settings::workspace_layers(shared, workspace.id) else {
+    let Ok(layers) = crate::settings::workspace_layers(shared, id) else {
         return Repositories::default();
     };
     let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    let repository = |name: &str| {
-        remote_url(&root, name).and_then(|url| crate::forge::classify_url(shared, &url, setting))
+    let read_root = root.clone();
+    let Ok((url, parent_url, carried)) = tokio::task::spawn_blocking(move || {
+        (remote_url(&read_root, &remote), remote_url(&read_root, "upstream"),
+            carried(&worktree, (&remote, base.as_ref()), &source))
+    }).await else {
+        return Repositories::default();
+    };
+    let own = match url.as_deref() {
+        Some(url) => crate::forge::own_repository(shared, &root, url, setting).await,
+        None => None,
     };
     Repositories {
-        own: repository(&remote),
-        upstream: repository("upstream"),
-        carried: carried(
-            &worktree,
-            (&remote, workspace.base.as_ref()),
-            &workspace.source,
-        ),
+        unverified: url.is_some() && own.is_none(),
+        own,
+        upstream: parent_url.and_then(|url| crate::forge::classify_url(shared, &url, setting)),
+        carried,
     }
 }
 
@@ -290,10 +294,10 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 /// say about its modes and links, without spending the once-only notes
 /// (an approved plan, a restore). `None` for a Session that isn't
 /// recorded.
-pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
+pub(crate) async fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
     let plan = crate::plans::reached(shared, session);
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -424,7 +428,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     let Some(facts) = read_facts(shared, session) else {
         return;
     };
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -512,7 +516,7 @@ pub(crate) struct Preamble {
 /// `crate::plans::approved_for` names: Approve's own prompt while it waits,
 /// else the next turn, and never while Plan Mode is on again, which leaves
 /// the approval for a later turn.
-pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+pub(crate) async fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
     let Some(facts) = starting_turn(shared, session) else {
         return Preamble::default();
     };
@@ -524,7 +528,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
     let worktree = gathered.brief(&merged);
     let branch_notes =
         crate::continued::notes(shared, session, facts.role, worktree.child.is_none());
-    let repositories = repositories(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,

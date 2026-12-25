@@ -166,6 +166,8 @@ impl World {
                 root.to_str().unwrap(),
             ],
         );
+        git(&root, &["remote", "set-url", "origin", "https://github.com/octocat/demo.git"]);
+        git(&root, &["config", &format!("url.{}.insteadOf", origin.display()), "https://github.com/octocat/demo.git"]);
         git(&root, &["checkout", "--quiet", "-b", "work"]);
 
         let shared = Shared::open(config(&top, watch_files)).unwrap();

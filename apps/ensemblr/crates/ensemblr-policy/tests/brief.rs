@@ -715,6 +715,7 @@ fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries(
             parent: "usekaneo/kaneo",
         }),
         carried: Some(&carried),
+        unverified: false,
     };
     let on = |forge, fork| BriefFacts {
         forge,

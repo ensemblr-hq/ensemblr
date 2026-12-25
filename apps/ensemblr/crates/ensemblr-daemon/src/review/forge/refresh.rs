@@ -149,7 +149,7 @@ pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstre
 /// under the `git.forge` setting (ADR 0239); no request is sent.
 pub(in crate::review) async fn forge_of(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
     let url = remote_of(shared, facts).await?;
-    crate::forge::classify_url(shared, &url, setting(facts))
+    crate::forge::own_repository(shared, &facts.root, &url, setting(facts)).await
 }
 
 /// `facts`' selected remote's raw address in `shared`, if it has one that
@@ -202,7 +202,7 @@ pub(super) async fn repo_for(
     facts: &Facts,
     asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
-    if asked.is_none() && setting(facts) != ForgeSetting::Auto {
+    if asked.is_none() {
         return Err(Failure::Review(ReviewFailure::NotGithub));
     }
     let matches_stored = |repo: &Repo| matches_asked(repo, asked);

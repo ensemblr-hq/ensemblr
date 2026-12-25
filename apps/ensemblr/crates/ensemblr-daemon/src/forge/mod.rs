@@ -22,6 +22,7 @@ use crate::state::ProjectEntry;
 #[derive(Debug, Default)]
 pub(crate) struct Hosts {
     accounts: RwLock<Vec<GlabHost>>,
+    verified: tokio::sync::Mutex<std::collections::HashMap<String, ForgeRepo>>,
     /// Serializes environment adoption so concurrent rechecks await completion.
     environment_refresh: tokio::sync::Mutex<()>,
 }
@@ -134,4 +135,32 @@ pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> 
 fn resolve_at(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
     let url = crate::projects::origin_url_of(root)?;
     classify_url(shared, &url, setting_of(shared, project))
+}
+
+/// Identifies the repository at `root` whose remote has `url` under `setting`.
+/// Unknown hosts use gh only when its answer has exactly the remote's path.
+/// Successful answers are kept for the same URL; failed reads confer no target.
+pub(crate) async fn own_repository(
+    shared: &Shared,
+    root: &Path,
+    url: &str,
+    setting: ForgeSetting,
+) -> Option<ForgeRepo> {
+    if setting == ForgeSetting::None {
+        return None;
+    }
+    if let Some(repo) = classify_url(shared, url, setting) {
+        return Some(repo);
+    }
+    let (_, path) = project_key::authority_and_path(url)?;
+    let mut verified = shared.review.hosts.verified.lock().await;
+    if let Some(repo) = verified.get(url) {
+        return Some(repo.clone());
+    }
+    let repo = crate::gh::repository_at(&shared.config, root).await.ok()?;
+    if !repo.path.eq_ignore_ascii_case(&path) {
+        return None;
+    }
+    verified.insert(url.to_owned(), repo.clone());
+    Some(repo)
 }

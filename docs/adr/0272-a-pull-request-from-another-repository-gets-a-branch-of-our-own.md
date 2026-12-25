@@ -12,7 +12,7 @@ A Project can be a fork the user keeps as their own version. The parent's change
 
 **Code from a repository that is neither the user's nor the Project's parent runs only after the user agrees to that commit.** The daemon refuses before it fetches anything. Only the app can answer; agents, automations and the CLI can't. The parent isn't asked about: the Project is a copy of it, and its code already runs here. An organization the user belongs to is not their own, since others push there. A parent the forge can't name counts as no parent. On a host the daemon can't put a forge to, no repository counts as the user's, since there is no login to compare.
 
-**`gh` acts on the Project's repository.** The daemon names it in every call, a new clone of a fork gets it as `gh`'s default, and an agent in a fork is told to name it. The Backlog's `show_upstream_issues` reads the `upstream` remote before that default, so it still lists the parent's issues.
+**`gh` acts on the Project's repository.** The daemon names its host and path in every call. When the remote has no classified forge, it accepts `gh repo view` only when the returned path matches the remote’s full path, ignoring ASCII case. A different path or a failed lookup refuses forge reads and actions and tells agents to stop before using the forge. A verified answer may be retained while the remote URL is unchanged. A new clone of a fork gets it as `gh`'s default, and an agent in a fork is told to name it. The Backlog's `show_upstream_issues` reads the `upstream` remote before that default, so it still lists the parent's issues.
 
 ## Considered options
 

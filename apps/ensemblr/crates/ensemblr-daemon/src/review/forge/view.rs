@@ -199,10 +199,7 @@ impl Resolved {
                 merge_policy: repo.merge_policy,
                 repos: vec![repo.forge],
             },
-            (ForgeSetting::Auto, None) => Self {
-                forge: Some(Forge::Github),
-                ..Self::none()
-            },
+
             _ => Self::none(),
         }
     }
@@ -227,25 +224,9 @@ async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
     let Ok(url) = super::refresh::remembered_remote(shared, facts).await else {
         return Resolved::last_verified(known, setting);
     };
-    let classified = url
-        .as_deref()
-        .and_then(|url| crate::forge::classify_url(shared, url, setting));
-    let Some(current) = classified else {
-        if url.is_some() && setting != ForgeSetting::Auto {
-            return Resolved::none();
-        }
-        let github_only = known.filter(|known| {
-            let Known::Forge {
-                repo,
-                asked: None,
-                source,
-            } = known
-            else {
-                return false;
-            };
-            repo.forge.forge == Forge::Github && *source == url
-        });
-        return Resolved::cached(github_only, setting);
+    let Some(url) = url else { return Resolved::none(); };
+    let Some(current) = crate::forge::own_repository(shared, &facts.root, &url, setting).await else {
+        return Resolved::none();
     };
     match known {
         Some(Known::Forge { repo, asked, .. })
@@ -330,7 +311,7 @@ mod tests {
         git(&facts.root, &["remote", "remove", &facts.remote]);
         assert_eq!(
             known_forge(&world.shared, &facts).await.forge,
-            Some(Forge::Github)
+            None
         );
         facts.layers.committed.git.forge = Some(ForgeSetting::None);
         assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
@@ -363,7 +344,7 @@ mod tests {
         );
         let resolved = known_forge(&world.shared, &facts).await;
         assert_eq!(resolved.forge, Some(Forge::Github));
-        assert_eq!(resolved.repos.len(), 0);
+        assert_eq!(resolved.repos.len(), 1);
         lock(&world.shared.review.forge.inner.state)
             .repos
             .remove(&facts.project);
@@ -371,7 +352,25 @@ mod tests {
             known_forge(&world.shared, &facts).await.forge,
             Some(Forge::Github)
         );
-        assert_eq!(known_forge(&world.shared, &facts).await.repos.len(), 0);
+        assert_eq!(known_forge(&world.shared, &facts).await.repos.len(), 1);
+    }
+
+    /// An alias pointing at another path must not use gh's default repository.
+    #[tokio::test]
+    async fn alias_with_a_parent_default_has_no_forge_actions() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        refresh::repo(&world.shared, &facts).await.unwrap();
+        git(&facts.root, &["remote", "set-url", &facts.remote, "git@github-work:fork/demo.git"]);
+        assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
+        assert!(refresh::repo(&world.shared, &facts).await.is_err());
+        let metadata = world.gh.join("repo.json");
+        let own = std::fs::read_to_string(&metadata).unwrap().replace("octocat/demo", "fork/demo");
+        std::fs::write(&metadata, own).unwrap();
+        let repo = refresh::repo(&world.shared, &facts).await.unwrap();
+        assert_eq!(repo.forge.host_path(), "github.com/fork/demo");
+        git(&facts.root, &["remote", "set-url", &facts.remote, "https://github.com/octocat/demo.git"]);
+        assert_eq!(known_forge(&world.shared, &facts).await.repos[0].path, "octocat/demo");
     }
 
     /// A remote that can't be read keeps the cached answer instead of hiding the review.
