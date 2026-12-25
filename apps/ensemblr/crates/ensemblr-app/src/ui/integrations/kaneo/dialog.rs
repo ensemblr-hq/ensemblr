@@ -198,6 +198,8 @@ impl Dialog for Connect {
 
     /// Submits the fields through the daemon: with the key, or through the
     /// browser when its button asked. Refused fields keep the dialog.
+    /// A browser wait canceled by leaving is expected: the daemon reports
+    /// that cancellation as `PermissionDenied`, while a live refusal stays an error.
     fn submit(
         &mut self,
         window: &mut Window,
@@ -253,11 +255,17 @@ impl Dialog for Connect {
                 if !accepted {
                     let canceled = io
                         .run(async move { client.cancel_kaneo_sign_in(started.attempt).await })
-                        .await;
-                    if let Some(Err(error)) = canceled {
-                        tracing::warn!(%error, "could not cancel late Kaneo sign-in");
-                    }
-                    return Ok(false);
+                        .await
+                        .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
+                    return match canceled {
+                        Ok(()) => Ok(false),
+                        Err(ensemblr_client::ClientError::Daemon(
+                            ensemblr_client::Failure::Integrations(
+                                ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. },
+                            ),
+                        )) => Ok(false),
+                        Err(error) => Err(crate::state::ask::said(&error)),
+                    };
                 }
                 io.run(async move { client.await_kaneo_sign_in(started.attempt).await })
                     .await
@@ -281,11 +289,12 @@ impl Dialog for Connect {
                 }
                 Err(ensemblr_client::ClientError::Daemon(
                     ensemblr_client::Failure::Integrations(
-                        ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn {
-                            ..
+                        ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. }
+                        | ensemblr_client::integrations::IntegrationsFailure::Tracker {
+                            tracker: ensemblr_client::integrations::TrackerProblem::PermissionDenied,
                         },
                     ),
-                )) if !dialog::working(view) => Ok(false),
+                )) if browser && !dialog::working(view) => Ok(false),
                 Err(error) => Err(crate::state::ask::said(&error)),
             }
         })
