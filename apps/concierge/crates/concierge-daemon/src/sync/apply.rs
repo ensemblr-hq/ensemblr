@@ -48,13 +48,15 @@ pub(super) async fn ingested(
     }
 
     if ingested.projects_changed {
-        let after = projects_now(registry).await.unwrap_or_default();
+        let after = projects_now(registry).await;
         for project in sorted.projects {
             registry.project_changed(project).await;
-            if let Some(was) = before
-                .as_ref()
-                .and_then(|projects| projects.iter().find(|candidate| candidate.id() == project))
-            {
+            if let (Some(after), Some(was)) = (
+                after.as_ref(),
+                before.as_ref().and_then(|projects| {
+                    projects.iter().find(|candidate| candidate.id() == project)
+                }),
+            ) {
                 let links = after
                     .iter()
                     .find(|candidate| candidate.id() == project)
@@ -157,8 +159,8 @@ async fn modes_changed(
     if moded.is_empty() {
         return;
     }
-    let after = projects_now(registry).await.unwrap_or_default();
-    for (project, folder, before, after) in mode_changes(before, &after, moded) {
+    let after = projects_now(registry).await;
+    for (project, folder, before, after) in mode_changes(before, after.as_deref(), moded) {
         registry
             .project_folder_mode_changed(project, &folder, before, after)
             .await;
@@ -190,20 +192,27 @@ type ModeChange = (ProjectId, Folder, FolderMode, FolderMode);
 /// `after`, the Projects before and after a batch. A Folder its Project
 /// didn't have on both sides was attached or detached, which isn't a change
 /// of mode. Without `before`, a Folder counts as having been read and
-/// write, so a read-only one still stops a turn.
+/// write, so a read-only one still stops a turn. An unreadable `after`
+/// narrows every touched Folder to read only.
 fn mode_changes(
     before: Option<&[Project]>,
-    after: &[Project],
+    after: Option<&[Project]>,
     touched: Vec<(ProjectId, Folder)>,
 ) -> Vec<ModeChange> {
     touched
         .into_iter()
         .filter_map(|(project, folder)| {
             let was = match before {
-                Some(before) => mode_in(before, project, &folder)?,
+                Some(before) => match after {
+                    Some(_) => mode_in(before, project, &folder)?,
+                    None => mode_in(before, project, &folder).unwrap_or(FolderMode::ReadAndWrite),
+                },
                 None => FolderMode::ReadAndWrite,
             };
-            let is = mode_in(after, project, &folder)?;
+            let is = match after {
+                Some(after) => mode_in(after, project, &folder)?,
+                None => FolderMode::ReadOnly,
+            };
             (was != is).then_some((project, folder, was, is))
         })
         .collect()
@@ -374,14 +383,25 @@ mod tests {
         ])];
         let touched = vec![(id, photos), (id, notes.clone()), (id, taxes)];
 
-        let changes = mode_changes(Some(&before), &after, touched.clone());
-        let unknown = mode_changes(None, &after, touched);
+        let changes = mode_changes(Some(&before), Some(&after), touched.clone());
+        let unknown = mode_changes(None, Some(&after), touched);
 
         assert_eq!(
             changes,
             [(id, notes, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
         );
         assert_eq!(unknown.len(), 2, "{unknown:?}");
+    }
+
+    #[test]
+    fn unreadable_projects_narrow_touched_folders() {
+        let folder = Folder::new("/home/me/Photos").unwrap();
+        let project = album(&[(&folder, FolderMode::ReadAndWrite)]);
+        let id = project.id();
+        assert_eq!(
+            mode_changes(Some(&[project]), None, vec![(id, folder.clone())]),
+            [(id, folder, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+        );
     }
 
     #[test]
