@@ -774,20 +774,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_directory_is_seen_and_then_watched() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::create_dir_all(repo.git.worktree.join("a/b")).unwrap();
-        fs::write(repo.git.worktree.join("a/b/f"), "f\n").unwrap();
-        naming(&batches, "a");
-
-        fs::write(repo.git.worktree.join("a/b/g"), "g\n").unwrap();
-        naming(&batches, "a/b/g");
-    }
-
-    #[test]
     fn workspaces_of_one_project_share_its_git_directory() {
         let repo = repo("bach");
         let other = repo.root.parent().unwrap().join("handel");

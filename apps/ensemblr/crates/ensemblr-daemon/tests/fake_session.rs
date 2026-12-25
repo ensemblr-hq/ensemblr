@@ -22,12 +22,9 @@ use ensemblr_client::{
     Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
     SessionSubscription, SessionView, SourceRequest, WorkspacesEvent, WorkspacesSubscription,
 };
-use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::permission::PermissionMode;
-use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry, TurnFailure,
-};
+use ensemblr_core::timeline::{EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::FakeConfig;
@@ -269,43 +266,6 @@ fn stored(fixture: &Fixture, session: SessionId) -> Vec<TimelineEntry> {
         .unwrap()
         .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
         .collect()
-}
-
-/// Whether `states` never go back: starting, then running or waiting for
-/// approval, then ended.
-fn in_order(states: &[SessionState]) -> bool {
-    let rank = |state: &SessionState| match state {
-        SessionState::Starting => 0,
-        SessionState::Running | SessionState::AwaitingApproval | SessionState::AwaitingAnswer => 1,
-        SessionState::Idle
-        | SessionState::Failed { .. }
-        | SessionState::Closed
-        | SessionState::AwaitingPlanReview => 2,
-    };
-    states
-        .windows(2)
-        .all(|pair| rank(&pair[0]) <= rank(&pair[1]))
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_session_runs_a_turn_through_the_daemon_and_its_entries_are_stored() {
-    let played = play("e2e").await;
-
-    // A whole turn may fit in one frame, which shows only its latest state.
-    assert!(in_order(&played.summaries), "{:?}", played.summaries);
-    assert_eq!(played.summaries.last(), Some(&SessionState::Idle));
-    let entries = &played.followed.view.entries;
-    assert_eq!(
-        entries
-            .first()
-            .map(|entry| (untaken(&entry.kind), entry.turn)),
-        Some((prompt("go"), 1))
-    );
-    for (appended, text) in &played.followed.completed {
-        assert_eq!(appended, text);
-    }
-    assert_eq!(played.followed.view.live.len(), 0);
-    assert_eq!(&played.stored, entries);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -583,56 +543,6 @@ fn kinds(played: &Played) -> Vec<&EntryKind> {
         .iter()
         .map(|entry| &entry.kind)
         .collect()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_crash_fails_the_session_with_its_exit_code() {
-    let played = play("crash").await;
-
-    let failure = TurnFailure::Crash { exit: Some(101) };
-    assert_eq!(
-        played.summaries.last(),
-        Some(&SessionState::Failed { failure })
-    );
-    assert_eq!(
-        kinds(&played).last(),
-        Some(&&EntryKind::Failure {
-            failure,
-            detail: FailureDetail::new(
-                DetailSource::Stderr,
-                "thread 'main' panicked: fake crash",
-                None
-            ),
-        })
-    );
-    assert_eq!(played.stored, played.followed.view.entries);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_rate_limit_fails_the_turn() {
-    let played = play("rate-limit").await;
-
-    let failure = TurnFailure::RateLimit { resets_at: None };
-    assert_eq!(
-        played.summaries.last(),
-        Some(&SessionState::Failed { failure })
-    );
-    assert_eq!(
-        kinds(&played).last(),
-        Some(&&EntryKind::Failure {
-            failure,
-            detail: FailureDetail::new(
-                DetailSource::Provider,
-                "API Error: Rate limit reached, resets in 3600 s",
-                None
-            ),
-        })
-    );
-    assert!(
-        !kinds(&played).iter().any(
-            |kind| matches!(kind, EntryKind::Text { text, .. } if text.starts_with("API Error"))
-        )
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

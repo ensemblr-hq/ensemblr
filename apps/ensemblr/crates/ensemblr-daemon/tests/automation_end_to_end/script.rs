@@ -15,22 +15,6 @@ pub(crate) const SETTINGS: &str = "[automations.factory-dispatch]\nevery = \"1m\
 /// Where the script is committed, relative to the repository.
 pub(crate) const PATH: &str = ".ensemblr-factory/dispatch.sh";
 
-/// The answer files the script writes, in the order it makes the calls.
-pub(crate) const ANSWERS: [&str; 12] = [
-    "01-list-models",
-    "02-list-workspaces",
-    "03-create-base",
-    "04-create-branch",
-    "05-create-pull-request",
-    "06-create-linear-issue",
-    "07-create-forge-issue",
-    "08-create-other-project",
-    "09-list-tabs-before",
-    "10-start-conversation",
-    "11-list-tabs-after",
-    "12-set-workspace-status",
-];
-
 /// The characters before the run's token in the prompt `startConversation`
 /// gets, so the token crosses the 500-character cut `listTabs` makes.
 pub(crate) const PROMPT_PADDING: usize = 480;

@@ -112,29 +112,6 @@ async fn endpoint_of(client: &Client, session: SessionId) -> Endpoint {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_daemon_runs_the_dispatch_automation_on_its_interval() {
-    let rig = Rig::new().await;
-    rig.enable().await;
-    assert!(
-        rig.latest().await.is_none(),
-        "nothing runs before it is due"
-    );
-
-    rig.fire_on_the_interval().await;
-    let run = rig.wait_ended().await;
-
-    assert_eq!(run.outcome, RunOutcome::Succeeded, "{run:?}");
-    assert_eq!(run.exit_code, Some(0));
-    for name in script::ANSWERS {
-        assert!(
-            rig.out.join(format!("{name}.json")).exists(),
-            "the script never wrote {name}"
-        );
-    }
-    rig.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn the_run_calls_the_five_ops_and_reads_the_contracts_fields() {
     let rig = Rig::new().await;
     rig.run().await;

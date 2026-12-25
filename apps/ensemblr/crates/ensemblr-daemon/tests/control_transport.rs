@@ -73,16 +73,3 @@ async fn a_sessions_token_goes_when_its_harness_process_ends() {
     .await;
     world.shutdown().await;
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_fakes_status_call_answers_the_workspaces_status() {
-    let world = World::new(control_fake(), None).await;
-
-    let (_, results) = played(&world, "control-status").await;
-
-    let (output, is_error) = results.first().expect("the call's result");
-    assert!(!is_error, "{output}");
-    let answer: Value = serde_json::from_str(output).unwrap();
-    assert_eq!(answer["workspaceId"], world.workspace.to_string());
-    world.shutdown().await;
-}

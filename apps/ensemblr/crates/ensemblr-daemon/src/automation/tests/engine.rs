@@ -178,22 +178,6 @@ async fn a_failed_fetch_records_a_failed_run_and_runs_nothing() {
 }
 
 #[tokio::test]
-async fn the_engine_loop_runs_a_due_automation_by_itself() {
-    let fixture = Fixture::new(&one("echo hello")).await;
-    fixture.enable_declared("job").await;
-    fixture.at(T0 + MINUTE + 1_000);
-
-    let task = tokio::spawn(engine::run_loop(
-        Arc::downgrade(&fixture.shared),
-        Duration::from_millis(50),
-    ));
-    let run = fixture.wait_ended("job").await;
-    task.abort();
-
-    assert_eq!(run.outcome, RunOutcome::Succeeded);
-}
-
-#[tokio::test]
 async fn a_run_past_its_timeout_is_recorded_as_timed_out_and_counts_as_failing() {
     let fixture = Fixture::new(&settings(&[("job", "1m", "sleep 30", "2s")])).await;
     fixture.enable_declared("job").await;

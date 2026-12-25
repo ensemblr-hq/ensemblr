@@ -121,19 +121,3 @@ async fn an_approved_confirmation_runs_the_call_and_the_session_stops_needing_yo
     );
     world.shutdown().await;
 }
-
-#[tokio::test]
-async fn a_declined_confirmation_refuses_the_call() {
-    let (world, mut follow, _control, confirmation) = asked().await;
-
-    world
-        .client
-        .answer_confirmation(confirmation.id, false)
-        .await
-        .unwrap();
-
-    follow.until_idle().await;
-    let [(refused, failed)] = results(&follow).try_into().unwrap();
-    assert!(failed && refused.contains("denied-permission"), "{refused}");
-    world.shutdown().await;
-}

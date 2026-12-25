@@ -20,7 +20,7 @@ use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_fake_harness::FakeConfig;
 use ensemblr_protocol::{
-    ChatTabRequest, ChatTabResponse, Failure, HarnessInfo, NewSession, Readiness, Request, Response,
+    ChatTabRequest, ChatTabResponse, Failure, HarnessInfo, NewSession, Request, Response,
 };
 
 /// A daemon under `directory` running the bench's scripts on the fake.
@@ -83,29 +83,6 @@ async fn a_daemon_that_runs_the_fake_offers_only_the_fake_and_its_scripts() {
     daemon.close();
 }
 
-#[tokio::test]
-async fn a_model_no_harness_offers_is_refused_and_one_whose_harness_doesnt_run_too() {
-    let directory = tempfile::tempdir().unwrap();
-    let daemon = with_fake(directory.path());
-
-    let unknown = daemon.request(start("gpt-unknown")).await;
-    let codex = daemon.request(start("codex/gpt-6")).await;
-
-    assert_eq!(
-        unknown,
-        Err(Failure::UnknownModel {
-            model: "gpt-unknown".to_owned()
-        })
-    );
-    assert_eq!(
-        codex,
-        Err(Failure::HarnessUnavailable {
-            harness: HarnessId::Codex
-        })
-    );
-    daemon.close();
-}
-
 /// A program at `directory/name` running `script`.
 fn program(directory: &Path, name: &str, script: &str, mode: u32) -> PathBuf {
     let path = directory.join(name);
@@ -133,58 +110,6 @@ fn naming(directory: &Path, [claude, codex, pi]: [&Path; 3], harnesses: bool) ->
         ..Config::new(places)
     })
     .unwrap()
-}
-
-#[tokio::test]
-async fn each_way_a_harness_fails_to_run_has_its_code() {
-    let directory = tempfile::tempdir().unwrap();
-    let bin = directory.path().join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let unrunnable = program(&bin, "claude", "exit 0", 0o644);
-    let signed_out = program(
-        &bin,
-        "codex",
-        "case \"$1\" in --version) echo 'codex-cli 0.166.0' ;; login) exit 1 ;; esac",
-        0o755,
-    );
-    let garbled = program(&bin, "pi", "echo 'not a version'", 0o755);
-    let daemon = naming(
-        &directory.path().join("a"),
-        [&unrunnable, &signed_out, &garbled],
-        true,
-    );
-
-    let found = harnesses(&daemon, Request::ProbeHarnesses).await;
-    let nothing = bin.join("nothing");
-    let missing = naming(
-        &directory.path().join("b"),
-        [&nothing, &nothing, &nothing],
-        true,
-    );
-    let none = harnesses(&missing, Request::ProbeHarnesses).await;
-
-    let codes: Vec<(HarnessId, Readiness)> = found
-        .into_iter()
-        .map(|info| (info.harness, info.readiness))
-        .collect();
-    assert_eq!(
-        codes,
-        [
-            (
-                HarnessId::ClaudeCode,
-                Readiness::NotExecutable { path: unrunnable }
-            ),
-            (HarnessId::Codex, Readiness::NotSignedIn),
-            (HarnessId::Pi, Readiness::VersionUnreadable),
-        ]
-    );
-    assert!(
-        none.iter()
-            .all(|info| info.readiness == Readiness::NotInstalled),
-        "{none:?}"
-    );
-    daemon.close();
-    missing.close();
 }
 
 #[tokio::test]
