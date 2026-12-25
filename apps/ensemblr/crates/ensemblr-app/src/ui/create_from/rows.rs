@@ -253,7 +253,7 @@ pub(crate) fn columns(
             row.child(
                 div()
                     .flex_none()
-                    .max_w(px(160.))
+                    .max_w(px(260.))
                     .truncate()
                     .px_2()
                     .py_1()

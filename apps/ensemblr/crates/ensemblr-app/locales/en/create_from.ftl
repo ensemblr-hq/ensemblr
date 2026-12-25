@@ -72,7 +72,7 @@ create_from-fork-ask-title = Run code from { $repository }?
 # The same question when the repository can't be named.
 create_from-fork-ask-title-gone = Run code from a deleted or private fork?
 # The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
-create_from-fork-ask-body = { $request } by { $author } comes from a repository that isn't yours. In the new Workspace, its setup script, agents and terminals run that code with access to your files, sign-ins and this repository's secrets. Ensemblr doesn't sandbox it. Read the changes on the request's page first. This covers commit { $commit } only.
+create_from-fork-ask-body = { $request } by { $author } comes from a repository that isn't yours. In the new Workspace, its Setup script, agents and terminals run that code with access to your files, sign-ins and this repository's secrets. Ensemblr doesn't sandbox it. Read the changes on the request's page first. This covers commit { $commit } only.
 # The question's button.
 create_from-fork-ask-ok = Run it
 # The chosen row's button while its Workspace is made.
