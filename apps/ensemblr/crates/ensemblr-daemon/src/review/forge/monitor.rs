@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
+use ensemblr_core::forge::ForgeRepo;
 use ensemblr_core::review::CommitId;
-use ensemblr_core::review::pr::{self, Carried, PrState, TierFacts};
+use ensemblr_core::review::pr::{self, Carried, PrSnapshot, PrState, TierFacts};
 use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
-use ensemblr_protocol::{ChecksWant, GithubThreads, RefreshFailure};
+use ensemblr_protocol::{ChecksWant, Failure, GithubThreads, RefreshFailure};
 use gix::ObjectId;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::AbortHandle;
@@ -22,6 +22,9 @@ use tokio::time::Instant;
 use super::lanes::{Lane, Lanes};
 use super::queue::Queue;
 use super::store::{Repo, Stored};
+use crate::forge::Remote;
+use crate::git::RequestCommits;
+use crate::git::remote::RemoteKey;
 use crate::outbox::ConnectionId;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -126,17 +129,6 @@ pub(super) struct Known {
     pub(super) asked: ForgeRepo,
 }
 
-/// Why one Workspace's forge lookups are suspended: the `git.forge` setting
-/// and the remote's raw address the lookup failed under. It stops applying
-/// when either changes, and it never leaves the Workspace.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Negative {
-    /// The setting the lookup ran under.
-    pub(super) setting: ForgeSetting,
-    /// The remote's raw address; `None` when it has no remote.
-    pub(super) remote: Option<String>,
-}
-
 /// A head the branch was pushed to while the forge still shows another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Awaiting {
@@ -146,21 +138,30 @@ pub(super) struct Awaiting {
     pub(super) at: i64,
 }
 
-/// What a Workspace's probes need to know without asking git or the
-/// store again.
+/// Where a Workspace's pull request is looked for, as one local read of its
+/// settings and git found it: what a stored one is compared with, and what the
+/// timers and the probes go by without reading again.
 #[derive(Debug, Clone)]
 pub(super) struct Scope {
     /// Its Project.
     pub(super) project: ProjectId,
-    /// Its branch.
+    /// Its Owned branch.
     pub(super) branch: BranchName,
-    /// Its repository, from the remote's address; `None` when the Project
-    /// has no forge.
-    pub(super) forge: Option<ForgeRepo>,
-    /// Its branch has an upstream.
-    pub(super) upstream: bool,
+    /// Its remote, or why that couldn't be read.
+    pub(super) remote: Result<Remote, Failure>,
+    /// Its remote-tracking ref's tip, when it has one.
+    pub(super) tip: Option<ObjectId>,
     /// It is archived.
     pub(super) archived: bool,
+}
+
+impl Scope {
+    /// Whether a forge asked in `other` was asked about the same branch of the
+    /// same repository.
+    pub(super) fn same_target(&self, other: &Self) -> bool {
+        let remote = |scope: &Self| scope.remote.as_ref().map(Remote::evidence).ok();
+        self.branch == other.branch && remote(self) == remote(other)
+    }
 }
 
 /// One Workspace's probes: when each last ran and the `ETag` each last
@@ -205,12 +206,11 @@ pub(super) struct Watched {
     pub(super) loaded: bool,
     /// Its pull request, as the last good refresh saw it.
     pub(super) stored: Stored,
-    /// The link of the pull request last published, if one was in view.
-    pub(super) shown: Option<String>,
-    /// The settings and remote under which its last lookup found no forge.
-    pub(super) negative: Option<Negative>,
-    /// Its remote's raw address as last noted.
-    pub(super) remote_url: Option<String>,
+    /// The link and the commits of the pull request last published, if one was
+    /// in view. Only what is sent again goes by it.
+    pub(super) shown: Option<(String, RequestCommits)>,
+    /// What the remote said when a refresh found it can name no repository.
+    pub(super) negative: Option<RemoteKey>,
     /// The last mergeability verdict the forge gave, for an `Unknown`.
     pub(super) carried: Option<Carried>,
     /// The deployment preview's link.
@@ -230,8 +230,12 @@ pub(super) struct Watched {
     pub(super) remote_ref: RemoteRef,
     /// The Base branch's remote-tracking ref's tip as last read.
     pub(super) base_ref: RemoteRef,
-    /// Where its probes look.
+    /// Where its pull request is looked for, as last read.
     pub(super) scope: Option<Scope>,
+    /// How many reads of the scope began.
+    pub(super) reads: u64,
+    /// Which of them `scope` is from.
+    pub(super) scope_read: u64,
     /// What its probes last saw.
     pub(super) probe: WatchProbe,
     /// Extra refreshes asked for.
@@ -245,6 +249,51 @@ pub(super) struct Watched {
 }
 
 impl Watched {
+    /// Begins a read of the scope and returns its place among them.
+    pub(super) fn begin_read(&mut self) -> u64 {
+        self.reads += 1;
+        self.reads
+    }
+
+    /// Keeps `scope`, which read `place` found, unless a read that began later
+    /// was kept already: that one saw the newer remote.
+    pub(super) fn keep_scope(&mut self, place: u64, scope: Scope) {
+        if place > self.scope_read {
+            self.scope_read = place;
+            self.scope = Some(scope);
+        }
+    }
+
+    /// [`Stored::repository`] in its scope.
+    pub(super) fn repository(&self) -> Option<&ForgeRepo> {
+        self.stored.repository(self.scope.as_ref()?)
+    }
+
+    /// Its pull request, [`Stored::current`] in its scope.
+    pub(super) fn current(&self) -> Option<&PrSnapshot> {
+        self.stored.current(self.scope.as_ref()?)
+    }
+
+    /// The commits of its pull request and what they are known by.
+    pub(super) fn commits(&self) -> Option<RequestCommits> {
+        let remote = self.scope.as_ref()?.remote.as_ref().ok()?;
+        self.current().map(|snapshot| RequestCommits {
+            head: ObjectId::Sha1(*snapshot.head.as_bytes()),
+            base: snapshot
+                .base_commit
+                .map(|base| ObjectId::Sha1(*base.as_bytes())),
+            remote: remote.evidence(),
+        })
+    }
+
+    /// Takes the remote-tracking ref's tip from the scope while the watcher
+    /// hasn't said one.
+    pub(super) fn note_tip(&mut self) {
+        if let (RemoteRef::Unread, Some(scope)) = (self.remote_ref, &self.scope) {
+            self.remote_ref = RemoteRef::Read(scope.tip);
+        }
+    }
+
     /// The head pushed and not yet reported, as of `now` (ms since the
     /// epoch): the forge shows another and [`pr::CHECKS_EXPECTED_MS`] hasn't
     /// passed.
@@ -252,16 +301,14 @@ impl Watched {
         let awaiting = self
             .awaiting
             .filter(|held| now - held.at <= pr::CHECKS_EXPECTED_MS)?;
-        self.stored
-            .snapshot
-            .as_ref()
+        self.current()
             .filter(|snapshot| pr::awaiting_push(snapshot, Some(awaiting.pushed)))
             .map(|_| awaiting.pushed)
     }
 
     /// Its checks run, as of `now`.
     pub(super) fn checking(&self, now: i64) -> bool {
-        self.stored.snapshot.as_ref().is_some_and(|snapshot| {
+        self.current().is_some_and(|snapshot| {
             pr::checking(
                 snapshot,
                 self.stored.checks_seen_at,
@@ -271,8 +318,12 @@ impl Watched {
         })
     }
 
-    /// Its threads on the forge, as the review view shows them.
+    /// Its pull request's threads, as the review view shows them; none while it
+    /// has none to show.
     pub(super) fn threads(&self) -> GithubThreads {
+        if self.current().is_none() {
+            return GithubThreads::default();
+        }
         GithubThreads {
             threads: self.stored.threads.clone(),
             fetched_at: self.stored.threads_at,
@@ -308,24 +359,22 @@ impl Watched {
         }
     }
 
-    /// The tier's facts, as of `now`, with the rest from `forge`,
-    /// `upstream` and `archived`.
-    pub(super) fn tier_facts(
-        &self,
-        (forge, upstream, archived): (bool, bool, bool),
-        now: i64,
-    ) -> TierFacts {
+    /// The tier's facts, as of `now`. A stored pull request that may not be
+    /// shown is worth asking about whether the branch has an upstream or not:
+    /// only a refresh brings it back or replaces it.
+    pub(super) fn tier_facts(&self, now: i64) -> TierFacts {
+        let scope = self.scope.as_ref();
+        let remote = scope.and_then(|scope| scope.remote.as_ref().ok());
+        let suspended = remote.is_some_and(|remote| self.negative.as_ref() == Some(&remote.key));
+        let current = self.current();
+        let hidden = self.stored.snapshot.is_some() && current.is_none();
         TierFacts {
-            forge,
-            upstream,
-            archived,
-            state: self
-                .stored
-                .snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.state.clone()),
+            forge: scope.is_some() && !suspended,
+            upstream: hidden || scope.is_some_and(|scope| scope.tip.is_some()),
+            archived: scope.is_some_and(|scope| scope.archived),
+            state: current.map(|snapshot| snapshot.state.clone()),
             checking: self.checking(now),
-            unsettled: self.stored.snapshot.as_ref().is_some_and(pr::unsettled),
+            unsettled: current.is_some_and(pr::unsettled),
             awaiting_head: self.awaiting_head(now).is_some(),
             pushed_at: self.pushed_at,
             now,
@@ -335,10 +384,7 @@ impl Watched {
     /// Whether its pull request is closed or merged.
     pub(super) fn settled(&self) -> bool {
         matches!(
-            self.stored
-                .snapshot
-                .as_ref()
-                .map(|snapshot| &snapshot.state),
+            self.current().map(|snapshot| &snapshot.state),
             Some(PrState::Merged { .. } | PrState::Closed)
         )
     }

@@ -90,7 +90,7 @@ pub(crate) fn git(shared: &Shared, workspace: WorkspaceId) -> Result<WorkspaceGi
             common_dir,
             remote,
             base,
-            request: review::last_pr(shared, workspace).as_ref().map(Into::into),
+            request: review::request_commits(shared, workspace),
         })
         .ok_or(Failure::AlreadyArchived)
 }

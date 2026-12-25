@@ -17,6 +17,7 @@ use ensemblr_core::{ProjectId, Tracker, layers};
 use ensemblr_protocol::{BranchInfo, Failure, GhCommand, GlabCommand, Response};
 
 use super::{base, create};
+use crate::forge::Remote;
 use crate::forge::api::ApiAnswer;
 use crate::git::cli::{self, BranchTip};
 use crate::shared::Shared;
@@ -103,9 +104,9 @@ async fn own_repository(
     project: ProjectId,
 ) -> Result<ForgeRepo, Failure> {
     shared.review.hosts.lookups.retry(root);
-    let urls = crate::forge::remote_urls(root, layers::DEFAULT_REMOTE).await?;
     let setting = crate::forge::setting_of(shared, project);
-    crate::forge::own_repository(shared, root, (layers::DEFAULT_REMOTE, &urls), setting)
+    let remote = Remote::read(shared, root, layers::DEFAULT_REMOTE, setting).await?;
+    crate::forge::own_repository(shared, root, &remote)
         .await?
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
 }

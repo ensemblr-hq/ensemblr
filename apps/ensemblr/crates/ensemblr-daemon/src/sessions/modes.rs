@@ -40,6 +40,7 @@ use ensemblr_update::daemon::Admitted;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
+use crate::forge::Remote;
 use crate::integrations::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -260,44 +261,31 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     };
     let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    let (read_root, read_remote) = (root.clone(), remote.clone());
-    let Ok((urls, parent_urls, carried)) = tokio::task::spawn_blocking(move || {
-        (
-            remote_urls(&read_root, &read_remote),
-            remote_urls(&read_root, "upstream"),
-            carried(
-                &worktree,
-                (&read_remote, base.as_ref()),
-                source.as_ref(),
-                &format!("refs/heads/{branch}"),
-            ),
-        )
-    })
-    .await
-    else {
-        return Repositories::default();
+    let kept = tokio::task::spawn_blocking({
+        let remote = remote.clone();
+        move || {
+            let tip = format!("refs/heads/{branch}");
+            carried(&worktree, (&remote, base.as_ref()), source.as_ref(), &tip)
+        }
+    });
+    let read = |name| Remote::read(shared, &root, name, setting);
+    let (kept, remote, parent) = tokio::join!(kept, read(&remote), read("upstream"));
+    let (own, unverified) = match remote {
+        Ok(remote) => {
+            let own = crate::forge::own_repository(shared, &root, &remote).await;
+            let own = own.ok().flatten();
+            let declined = setting == ensemblr_core::forge::ForgeSetting::None;
+            let unverified = !declined && remote.is_set() && own.is_none();
+            (own, unverified)
+        }
+        Err(_) => (None, false),
     };
-    let own = crate::forge::own_repository(shared, &root, (&remote, &urls), setting)
-        .await
-        .ok()
-        .flatten();
     Repositories {
-        unverified: setting != ensemblr_core::forge::ForgeSetting::None
-            && !urls.is_empty()
-            && own.is_none(),
+        unverified,
         own,
-        upstream: crate::forge::classify_remote(shared, &parent_urls, setting),
-        carried,
+        upstream: parent.ok().and_then(|parent| parent.forge),
+        carried: kept.ok().flatten(),
     }
-}
-
-/// The fetch addresses of `remote` in the checkout at `root`; none when it has
-/// no such remote or the checkout isn't readable.
-fn remote_urls(root: &std::path::Path, remote: &str) -> Vec<String> {
-    crate::git::read::open(root)
-        .and_then(|repo| crate::git::read::remote_urls(&repo, remote))
-        .inspect_err(|error| tracing::debug!(%error, remote, "couldn't read the remote"))
-        .unwrap_or_default()
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,

@@ -30,8 +30,8 @@ use gix::{ObjectId, Repository, Tree};
 
 use self::renames::Rename;
 use self::side::{Computed, Reader};
-use crate::git::WorkspaceGit;
 use crate::git::read::{self, Held};
+use crate::git::{RequestCommits, WorkspaceGit};
 
 /// What one Workspace's changes are, kept while it is open so that a
 /// watcher batch only works out the paths it names.
@@ -333,14 +333,18 @@ pub(crate) fn merge_base(
 /// Returns where `head`, which the Base branch at `tip` holds all of, forked
 /// from it, by `git`'s request: the base the forge named, when the clone has
 /// it, or else what the merge commit says. `None` when `head` isn't the
-/// request's head: a branch without commits of its own, or one moved since.
+/// request's head (a branch without commits of its own, or one moved since),
+/// and when the remote no longer names the request's repository.
 fn merged_base(
     repo: &Repository,
     git: &WorkspaceGit,
     head: ObjectId,
     tip: ObjectId,
 ) -> gix::Result<Option<ObjectId>> {
-    let Some(request) = git.request.filter(|request| request.head == head) else {
+    let ours = |request: &&RequestCommits| {
+        request.head == head && request.remote.holds_in(&git.common_dir, &git.remote)
+    };
+    let Some(request) = git.request.as_ref().filter(ours) else {
         return Ok(None);
     };
     match request.base.filter(|base| repo.has_object(*base)) {
