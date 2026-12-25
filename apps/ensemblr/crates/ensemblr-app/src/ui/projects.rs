@@ -16,13 +16,13 @@ mod signed_in;
 #[cfg(test)]
 mod tests;
 
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Entity, FontWeight, IntoElement,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::Button;
@@ -80,9 +80,7 @@ pub(crate) fn show_open_project(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<OpenProjectDialog> {
-    let view = cx.new(|cx| OpenProjectDialog::new(app.clone(), window, cx));
-    dialog::open(Size::Medium, &view, window, cx);
-    view
+    show(app, window, cx, OpenProjectDialog::new)
 }
 
 /// Opens the Quick start dialog.
@@ -96,7 +94,17 @@ pub(crate) fn show_quick_start(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<QuickStartDialog> {
-    let view = cx.new(|cx| QuickStartDialog::new(app.clone(), window, cx));
+    show(app, window, cx, QuickStartDialog::new)
+}
+
+/// Opens the dialog `new` builds for `app` over `window`, and answers its view.
+fn show<V: Dialog>(
+    app: &Entity<AppState>,
+    window: &mut Window,
+    cx: &mut App,
+    new: impl FnOnce(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
+) -> Entity<V> {
+    let view = cx.new(|cx| new(app.clone(), window, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
 }

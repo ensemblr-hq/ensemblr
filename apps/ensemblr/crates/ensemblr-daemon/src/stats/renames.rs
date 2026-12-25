@@ -93,6 +93,36 @@ pub(super) fn pair(
     before: &BTreeMap<String, Rename>,
 ) -> gix::Result<BTreeMap<String, Rename>> {
     let mut renames = identical(files);
+    let claimed = carry(files, before, &mut renames);
+    let (mut left, mut arrived) = unpaired(files, &claimed, &renames);
+    let mut pairs = Vec::new();
+    for (one, other) in same_name(&left, &arrived) {
+        pairs.extend(similar(worktree, &[one], &[other], SAME_NAME)?);
+    }
+    left.retain(|(path, _)| !pairs.iter().any(|(from, _)| from == path));
+    arrived.retain(|(path, _)| !pairs.iter().any(|(_, to)| to == path));
+    let any = Rewrites::default().percentage.unwrap_or(SAME_NAME);
+    pairs.extend(similar(worktree, &left, &arrived, any)?);
+    for (from, to) in pairs {
+        let old = files.get(&from).and_then(|entry| entry.old);
+        let old = old
+            .map(|hash| worktree.reader.blob(side::object_id(hash), &from))
+            .transpose()?;
+        let new = worktree.reader.worktree(&to)?;
+        let computed = Arc::new(side::compute(old.as_ref(), new.as_ref()));
+        renames.insert(to, Rename { from, computed });
+    }
+    Ok(renames)
+}
+
+/// Adds to `renames` each similarity pair of `before` whose two files in
+/// `files` still hold what they held, and returns the paths every pair in
+/// `renames` left.
+fn carry(
+    files: &BTreeMap<String, Entry>,
+    before: &BTreeMap<String, Rename>,
+    renames: &mut BTreeMap<String, Rename>,
+) -> BTreeSet<String> {
     let mut claimed: BTreeSet<String> = renames.values().map(|pair| pair.from.clone()).collect();
     for (to, rename) in before {
         let hashes = (rename.computed.old.hash, rename.computed.new.hash);
@@ -112,6 +142,17 @@ pub(super) fn pair(
             renames.insert(to.clone(), rename.clone());
         }
     }
+    claimed
+}
+
+/// Returns the files of `files` still open to pairing, each with its content:
+/// those deleted whose path isn't `claimed`, and those that arrived with no
+/// pair in `renames`. A file with no line counts is in neither.
+fn unpaired<'a>(
+    files: &'a BTreeMap<String, Entry>,
+    claimed: &BTreeSet<String>,
+    renames: &BTreeMap<String, Rename>,
+) -> (Vec<File<'a>>, Vec<File<'a>>) {
     let mut left = Vec::new();
     let mut arrived = Vec::new();
     for (path, entry) in files {
@@ -128,24 +169,7 @@ pub(super) fn pair(
             _ => {}
         }
     }
-    let mut pairs = Vec::new();
-    for (one, other) in same_name(&left, &arrived) {
-        pairs.extend(similar(worktree, &[one], &[other], SAME_NAME)?);
-    }
-    left.retain(|(path, _)| !pairs.iter().any(|(from, _)| from == path));
-    arrived.retain(|(path, _)| !pairs.iter().any(|(_, to)| to == path));
-    let any = Rewrites::default().percentage.unwrap_or(SAME_NAME);
-    pairs.extend(similar(worktree, &left, &arrived, any)?);
-    for (from, to) in pairs {
-        let old = files.get(&from).and_then(|entry| entry.old);
-        let old = old
-            .map(|hash| worktree.reader.blob(side::object_id(hash), &from))
-            .transpose()?;
-        let new = worktree.reader.worktree(&to)?;
-        let computed = Arc::new(side::compute(old.as_ref(), new.as_ref()));
-        renames.insert(to, Rename { from, computed });
-    }
-    Ok(renames)
+    (left, arrived)
 }
 
 /// Pairs each arrived file with a deleted one of the same content.

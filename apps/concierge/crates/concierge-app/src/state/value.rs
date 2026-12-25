@@ -113,8 +113,9 @@ pub(crate) trait Setting: Sized + 'static {
     /// user.
     fn refused(&mut self, error: &ClientError) -> String;
 
-    /// Reads the value now and again on every new connection.
-    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+    /// Reads the value now and again on every new connection, and returns the
+    /// pane's model, for its constructor.
+    fn followed(mut self, cx: &mut Context<'_, Self>) -> Self {
         let app = self.value().app.clone();
         self.reload(cx);
         cx.observe(&app, |this, app, cx| {
@@ -124,6 +125,7 @@ pub(crate) trait Setting: Sized + 'static {
             cx.notify();
         })
         .detach();
+        self
     }
 
     /// Reads the value again, dropping a read still on its way. What shows
