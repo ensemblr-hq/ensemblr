@@ -459,8 +459,9 @@ impl Harness {
         }
         writeln!(
             wrapper,
-            "case \"$*\" in 'auth status'*) echo >> '{}' ;; esac",
-            path("auth-checks")
+            "case \"$*\" in 'auth status'*) echo >> '{}'; if [ -e '{}' ]; then exec sleep 35; fi ;; esac",
+            path("auth-checks"),
+            path("auth-hangs")
         )
         .unwrap();
         if fake.no_sessions {
@@ -737,6 +738,12 @@ impl Harness {
     /// Signs the fake `claude` in, when it started signed out.
     pub(crate) fn sign_in(&self) {
         fs::remove_file(self.directory.path().join("logged-out")).unwrap();
+    }
+
+    /// Makes every later `claude auth status` say nothing for longer than the
+    /// daemon waits for it.
+    pub(crate) fn hang_auth_checks(&self) {
+        fs::write(self.directory.path().join("auth-hangs"), "").unwrap();
     }
 
     /// The user's home directory, as `claude` sees it.

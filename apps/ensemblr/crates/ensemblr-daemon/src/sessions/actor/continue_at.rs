@@ -199,7 +199,7 @@ fn arm(
     let (timer, cancelled) = tokio::sync::oneshot::channel();
     reset.timer = Some(timer);
     let daemon = Arc::downgrade(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         tokio::select! {
             () = wait_for_reset(at, || chrono::Utc::now().timestamp_millis()) => {
                 if let Some(shared) = daemon.upgrade() {

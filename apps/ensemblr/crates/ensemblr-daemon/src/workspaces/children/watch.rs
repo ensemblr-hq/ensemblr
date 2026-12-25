@@ -122,7 +122,7 @@ pub(crate) fn refresh_soon(shared: &Arc<Shared>, workspace: WorkspaceId) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         loop {
             refresh(&shared, workspace).await;
             if !again(&mut running(), workspace) {

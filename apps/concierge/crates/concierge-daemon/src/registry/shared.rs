@@ -7,6 +7,7 @@ use super::{
     Shared, StoreHandle, TaskId, TaskInfo, TaskStatus, Thing, TriggerBoard, Update, fmt, internal,
     lock, machine_name, options, unknown_task,
 };
+use ensemblr_socket::tasks::Tasks;
 
 impl Shared {
     /// Builds Task registry state for the store, Harness, places, notifications, sandbox and clock.
@@ -59,6 +60,7 @@ impl Shared {
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
+            tasks: Tasks::default(),
             ensemblr: crate::ensemblr::Bridge::default(),
             media: crate::media::Fetches::default(),
             chat_idle: crate::config::CHAT_IDLE,

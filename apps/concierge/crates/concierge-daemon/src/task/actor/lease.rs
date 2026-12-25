@@ -330,7 +330,7 @@ impl Actor {
         let parking = Arc::clone(&self.parking);
         let task = self.task.id();
         let me = self.me.clone();
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             let claim = acquire(&shared, &parking, task, epoch, lost).await;
             if let Some(me) = me.upgrade() {
                 // The actor may have ended; the lease is dropped, and the

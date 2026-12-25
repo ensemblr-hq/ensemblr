@@ -32,7 +32,10 @@ pub(crate) fn probe_after_start(shared: &Arc<Shared>, enabled: bool) {
             continue;
         }
         let shared = Arc::clone(shared);
-        tokio::spawn(async move { run(&shared, harness).await });
+        shared
+            .tasks
+            .clone()
+            .spawn(async move { run(&shared, harness).await });
     }
 }
 

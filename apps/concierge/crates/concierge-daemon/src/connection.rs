@@ -238,14 +238,22 @@ impl Client {
                 peer::may_host(self.peer)?;
                 let registry = Arc::clone(&self.registry);
                 let desktop = self.desktop;
-                let running = tokio::spawn(async move {
-                    crate::updates::answer(&registry, update, desktop).await
-                });
+                let running =
+                    registry.shared.tasks.clone().spawn(async move {
+                        crate::updates::answer(&registry, update, desktop).await
+                    });
                 Ok(Box::pin(async move {
-                    running.await.map_err(|error| {
-                        tracing::error!(%error, "the application update request failed");
-                        Failure::new(FailureKind::Internal, "The update request couldn't finish.")
-                    })?
+                    match running.await {
+                        Ok(Some(answered)) => answered,
+                        ended => {
+                            let error = ended.err();
+                            tracing::error!(?error, "the application update request failed");
+                            Err(Failure::new(
+                                FailureKind::Internal,
+                                "The update request couldn't finish.",
+                            ))
+                        }
+                    }
                 }))
             }
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
