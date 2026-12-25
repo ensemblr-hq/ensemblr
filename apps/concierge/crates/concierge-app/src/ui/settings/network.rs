@@ -34,6 +34,7 @@ use crate::model::status::Connection;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
+use crate::state::value::Setting as _;
 use crate::ui::parts::muted;
 use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;
@@ -403,7 +404,7 @@ impl NetworkPane {
             .dense()
             .outline()
             .label(msg("settings-network-try-again"))
-            .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, NetworkModel::load)))
+            .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, NetworkModel::reload)))
     }
 
     /// What shows while there are no settings to show.

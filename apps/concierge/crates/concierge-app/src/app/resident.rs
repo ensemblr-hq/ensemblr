@@ -9,9 +9,9 @@ use gpui::ActivationPolicy;
 use gpui::App;
 
 use super::{Concierge, close_quick_panel};
+use crate::model::selection::Switch;
 #[cfg(target_os = "macos")]
 use crate::model::status::dock_icon;
-use crate::state::app::AppState;
 
 /// Keeps macOS's Close All Windows resident, deferring an update only on Linux Quit.
 /// The deferred macOS callback avoids borrowing a window that is dispatching a key.
@@ -48,7 +48,7 @@ pub(super) fn close_main_window(cx: &mut App) {
         return;
     };
     let _gone = main.update(cx, |_, window, cx| {
-        if app.update(cx, AppState::ask_to_close) {
+        if app.update(cx, |app, cx| app.leave(Switch::CloseWindow, cx)) {
             window.remove_window();
         } else {
             window.activate_window();

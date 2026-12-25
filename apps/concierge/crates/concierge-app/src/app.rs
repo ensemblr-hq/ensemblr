@@ -54,7 +54,7 @@ use crate::install;
 use crate::latency;
 use crate::launch::{self, Launch};
 use crate::layout::LayoutFile;
-use crate::model::selection::SettingsSection;
+use crate::model::selection::{SettingsSection, Switch};
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::service::Supervisor;
@@ -364,11 +364,8 @@ fn window_closed(cx: &mut App, closed: WindowId) {
 /// Runs the unsaved edits check before explicit Quit.
 pub(crate) fn quit_explicit(cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
-    if app.update(cx, |app, cx| {
-        app.before_leaving(crate::model::selection::Switch::Quit, cx)
-    }) {
-        quit_after_edits(cx);
-    } else {
+    app.update(cx, |app, cx| app.leave(Switch::Quit, cx));
+    if app.read(cx).is_asking_to_discard() {
         show_main_window(cx);
     }
 }
@@ -382,7 +379,12 @@ pub(crate) fn quit_after_edits(cx: &mut App) {
 /// Runs the unsaved Automation check for a restart from any update surface.
 pub(crate) fn guard_update_restart(version: String, window: AnyWindowHandle, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
-    app.update(cx, |app, cx| app.restart_after_edits(version, window, cx));
+    app.update(cx, |app, cx| {
+        app.leave(Switch::Restart(version, window), cx)
+    });
+    if app.read(cx).is_asking_to_discard() {
+        cx.defer(show_main_window);
+    }
 }
 
 /// Defers on native macOS Quit, within GPUI's shutdown deadline.
@@ -645,15 +647,6 @@ fn show_main_window(cx: &mut App) {
     }
     let app = cx.global::<Concierge>().app.clone();
     match gpui::open_window(main_window_options(cx), cx, |window, cx| {
-        // The traffic lights' close button asks first while the editor
-        // holds unsaved edits, as the app's own close button does on Linux.
-        #[cfg(target_os = "macos")]
-        {
-            let closing = app.clone();
-            window.on_window_should_close(cx, move |_, cx| {
-                closing.update(cx, AppState::ask_to_close)
-            });
-        }
         cx.new(|cx| MainWindow::new(app, window, cx))
     }) {
         Ok((window, view)) => {

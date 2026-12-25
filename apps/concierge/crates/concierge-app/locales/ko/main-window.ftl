@@ -227,6 +227,7 @@ main-window-automation-keep-editing = 계속 편집
 main-window-automation-discard = 버리기
 # A button in that question; keep it short.
 main-window-automation-save = 저장
+main-window-skill-discard-question = 이 스킬의 변경 사항을 저장할까요?
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = 아직 자동화가 없어요
 # The sidebar section's heading over the Automations.
