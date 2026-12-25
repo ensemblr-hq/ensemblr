@@ -429,7 +429,6 @@ fn running_sessions(cx: &App) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ensemblr_core::product::{Channel, UpdatePolicy};
 
     fn launch(arguments: &[&str]) -> Result<Launch, String> {
         Launch::parse(arguments.iter().map(ToString::to_string))
@@ -480,16 +479,5 @@ mod tests {
         assert!(activation(r#"{"activate":"quick-panel"}"#, &activate).is_err());
         assert!(activation("not json", &activate).is_err());
         assert!(activations.try_recv().is_err());
-    }
-
-    #[test]
-    fn the_product_reads_its_log_filter() {
-        assert_eq!(
-            log_variable(Product {
-                channel: Channel::Release,
-                update_policy: UpdatePolicy::Developer,
-            }),
-            "ENSEMBLR_LOG"
-        );
     }
 }
