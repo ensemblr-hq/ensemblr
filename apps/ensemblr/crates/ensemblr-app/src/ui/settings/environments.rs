@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::EnvironmentId;
 
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::pill::{self, Tone};
@@ -26,10 +26,10 @@ use gpui::{
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
 };
 
 use super::fleet::FleetSection;
@@ -447,29 +447,17 @@ fn confirm_remove(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (app, title) = (app.clone(), words::remove_title(name));
-    dialog::open(
-        Kind::Confirm,
-        Size::Small,
+    let app = app.clone();
+    dialog::confirm(
+        Question {
+            title: words::remove_title(name).into(),
+            description: words::REMOVE_BODY.into(),
+            ok: words::REMOVE_OK.into(),
+            variant: ButtonVariant::Danger,
+        },
+        move |cx| app.update(cx, |app, cx| app.remove_environment(index, cx)),
         window,
         cx,
-        move |dialog, _, _| {
-            let app = app.clone();
-            let remove = Button::new("environment-remove-ok")
-                .dense()
-                .danger()
-                .label(words::REMOVE_OK)
-                .on_click(move |_, window, cx| {
-                    app.update(cx, |app, cx| app.remove_environment(index, cx));
-                    window.close_dialog(cx);
-                });
-            (
-                title.clone().into(),
-                dialog
-                    .child(div().text_body().child(words::REMOVE_BODY))
-                    .footer(dialog::footer(words::CANCEL, remove, false)),
-            )
-        },
     );
 }
 

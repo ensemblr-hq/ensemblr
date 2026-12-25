@@ -103,8 +103,6 @@ integrations-secrets-label-placeholder = Например, production
 integrations-secrets-client-id-placeholder = Из Universal Auth этой Machine Identity
 # Add.
 integrations-secrets-add = Добавить
-# Cancel.
-integrations-secrets-cancel = Отмена
 # Repo link.
 integrations-secrets-repo-link = Связь с секретами
 # Repo link line.

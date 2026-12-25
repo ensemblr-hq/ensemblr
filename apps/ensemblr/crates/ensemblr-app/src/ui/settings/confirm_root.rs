@@ -2,14 +2,15 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px};
-use gpui_component::button::Button;
+use gpui::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
+    Render, SharedString, Styled as _, Task, Window, div, px,
+};
 use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
@@ -47,21 +48,20 @@ pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut 
             ),
             Err(problem) => {
                 window
-                    .push_notification(Notification::error(gpui::SharedString::from(problem)), cx);
+                    .push_notification(Notification::error(SharedString::from(problem)), cx);
             }
         });
     })
     .detach();
 }
 
-/// Sets `path` as the root and closes the dialog; a refusal is a toast.
+/// Sets `path` as the root; a refusal is a toast.
 fn use_root(config: &Entity<ConfigModel>, path: &Path, window: &mut Window, cx: &mut App) {
-    window.close_dialog(cx);
     let set = config.update(cx, |config, cx| config.set_root(path.to_path_buf(), cx));
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         if let Err(problem) = set.await {
-            let text = gpui::SharedString::from(problem);
+            let text = SharedString::from(problem);
             cx.update(|cx| crate::state::toast::error(handle, text, cx));
         }
     })
@@ -81,45 +81,46 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Confirm,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            let (config, path) = (config.clone(), confirm.path.clone());
-            let usable = confirm.usable();
-            let verdict = verdict(&confirm, cx);
-            let footer = ensemblr_ui::dialog::footer(
-                words::CANCEL,
-                Button::new("root-use")
-                    .dense()
-                    .primary_action(usable, cx)
-                    .label(words::ROOT_USE)
-                    .on_click({
-                        let (config, path) = (config.clone(), path.clone());
-                        move |_, window, cx| use_root(&config, &path, window, cx)
-                    }),
-                false,
-            );
-            let dialog = dialog
-            // Enter uses the root, as the button does, while the verdict allows.
-            .on_ok(move |_, window, cx| {
-                if usable {
-                    use_root(&config, &path, window, cx);
-                }
-                false
-            })
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(div().text_body().child(words::ROOT_BODY))
-                    .children(verdict),
-            )
-            .footer(footer);
-            (words::root_title(&confirm.shown).into(), dialog)
-        },
-    );
+    let view = cx.new(|_| UseRoot { config, confirm });
+    dialog::open_view(Size::Medium, &view, window, cx);
+}
+
+/// The dialog that asks before the root changes.
+struct UseRoot {
+    config: Entity<ConfigModel>,
+    confirm: Confirm,
+}
+
+impl Render for UseRoot {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .gap_3()
+            .child(div().text_body().child(words::ROOT_BODY))
+            .children(verdict(&self.confirm, cx))
+    }
+}
+
+impl Dialog for UseRoot {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::root_title(&self.confirm.shown).into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::ROOT_USE.into())
+    }
+
+    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+        self.confirm.usable()
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        use_root(&self.config, &self.confirm.path, window, cx);
+        Task::ready(Ok(true))
+    }
 }
 
 /// What the daemon said of the folder, as a line under the body: a refusal

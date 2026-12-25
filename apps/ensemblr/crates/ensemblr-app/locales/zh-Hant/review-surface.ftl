@@ -102,7 +102,6 @@ review-surface-on-forge = 在 { $forge ->
    *[other] 代管平台
 } 開啟
 
-
 # The row menu's copy items.
 review-surface-copy-line = 複製這一行
 

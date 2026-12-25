@@ -6,19 +6,17 @@
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
-    Window, div,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
 };
-use std::rc::Rc;
 
-use ensemblr_ui::dialog::{self, Kind, Size};
-use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use ensemblr_ui::dialog::{self, Dialog, Question, Size};
+use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::state::app::AppState;
 use crate::strings::create_from as from;
@@ -35,55 +33,75 @@ pub(crate) fn rename(
     let id = workspace.id;
     let was = workspace.name.as_str().to_owned();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-    let shown = input.clone();
-    let submit = Rc::new(move |window: &mut Window, cx: &mut App| {
-        let name = input_value(&shown, cx);
-        // A Workspace needs a name: an empty one keeps the dialog up.
-        if name.is_empty() {
-            return false;
-        }
-        if name != was {
-            let handle = Some(window.window_handle());
-            app.update(cx, |app, cx| app.rename(id, name, handle, cx).detach());
-        }
-        true
+    let view = cx.new(|_| Rename {
+        app,
+        id,
+        was,
+        input: input.clone(),
     });
+    dialog::open_view(Size::Small, &view, window, cx);
+    // After the dialog gave the field the keyboard.
     let field = input.clone();
-    dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, cx| {
-        let (on_ok, on_click) = (Rc::clone(&submit), Rc::clone(&submit));
-        let ok = Button::new("rename-ok")
-            .primary()
-            .dense()
-            .label(words::RENAME)
-            .on_click(move |_, window, cx| {
-                if on_click(window, cx) {
-                    window.close_dialog(cx);
-                }
-            });
-        let body = v_flex()
+    window.defer(cx, move |window, cx| {
+        field.update(cx, |input, cx| input.select_all(window, cx));
+    });
+    input
+}
+
+/// The Rename… dialog.
+struct Rename {
+    app: Entity<AppState>,
+    id: WorkspaceId,
+    /// The name it had as the dialog opened.
+    was: String,
+    input: Entity<InputState>,
+}
+
+impl Render for Rename {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
             .probe("rename-dialog")
             .gap_2()
-            .child(Input::new(&field))
+            .child(Input::new(&self.input))
             .child(
                 div()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::RENAME_NOTE),
-            );
-        (
-            words::RENAME_TITLE.into(),
-            dialog
-                .child(body)
-                .footer(dialog::footer(words::CANCEL, ok, false))
-                .on_ok(move |_, window, cx| on_ok(window, cx)),
-        )
-    });
-    // After opening: the dialog takes the keyboard for itself as it opens.
-    input.update(cx, |input, cx| {
-        input.focus(window, cx);
-        input.select_all(window, cx);
-    });
-    input
+            )
+    }
+}
+
+impl Dialog for Rename {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::RENAME_TITLE.into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::RENAME.into())
+    }
+
+    fn first(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        Some(self.input.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let name = input_value(&self.input, cx);
+        // A Workspace needs a name: an empty one keeps the dialog up.
+        if name.is_empty() {
+            return Task::ready(Ok(false));
+        }
+        if name != self.was {
+            let (id, handle) = (self.id, Some(window.window_handle()));
+            self.app
+                .update(cx, |app, cx| app.rename(id, name, handle, cx).detach());
+        }
+        Task::ready(Ok(true))
+    }
 }
 
 /// What a confirmation says, in `strings::sidebar`'s words.
@@ -96,8 +114,6 @@ struct Confirm {
     ok: &'static str,
     /// The button's look: red only when the work goes for good.
     variant: ButtonVariant,
-    /// Its probe, so a snapshot scene can tell it from the others.
-    probe: &'static str,
 }
 
 /// The request a confirmed dialog sends.
@@ -121,7 +137,6 @@ pub(crate) fn archive(
         ok: words::ARCHIVE.get(),
         // The work is kept and History restores it, so nothing here is red.
         variant: ButtonVariant::Primary,
-        probe: "archive-dialog",
     };
     confirm(app, workspace, &asks, AppState::archive, window, cx);
 }
@@ -158,7 +173,6 @@ fn delete_asks() -> Confirm {
         body: words::DELETE_BODY.get(),
         ok: words::DELETE.get(),
         variant: ButtonVariant::Danger,
-        probe: "delete-dialog",
     }
 }
 
@@ -173,24 +187,18 @@ fn confirm(
     cx: &mut App,
 ) {
     let id = workspace.id;
-    let title = (asks.title)(workspace.name.as_str());
-    let (body, ok, variant, probe) = (asks.body, asks.ok, asks.variant, asks.probe);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let app = app.clone();
-        alert
-            .probe(probe)
-            .confirm()
-            .title(title.clone())
-            .description(body)
-            .ok_text(ok)
-            .ok_variant(variant)
-            .cancel_text(words::CANCEL)
-            .on_ok(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| request(app, id, handle, cx).detach());
-                true
-            })
-    });
+    let handle = Some(window.window_handle());
+    dialog::confirm(
+        Question {
+            title: (asks.title)(workspace.name.as_str()).into(),
+            description: asks.body.into(),
+            ok: asks.ok.into(),
+            variant: asks.variant,
+        },
+        move |cx| app.update(cx, |app, cx| request(app, id, handle, cx).detach()),
+        window,
+        cx,
+    );
 }
 
 /// Asks before Ensemblr forgets `project`, its folder kept on disk. While
@@ -226,35 +234,53 @@ pub(crate) fn delete_project(
         (locked > 0).then(|| from::delete_locked(locked))
     };
     if let Some(why) = blocked {
-        let title = from::delete_blocked_title(info.name.as_str());
-        dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-            alert
-                .probe("delete-repository-dialog")
-                .title(title.clone())
-                .description(why.clone())
-                .ok_text(from::CLOSE)
+        let title = from::delete_blocked_title(info.name.as_str()).into();
+        let view = cx.new(|_| Blocked {
+            title,
+            why: why.into(),
         });
+        dialog::open_view(Size::Small, &view, window, cx);
         return;
     }
-    let body = from::delete_body(&path, archived);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let app = app.clone();
-        alert
+    let handle = Some(window.window_handle());
+    let question = Question {
+        title: title.into(),
+        description: from::delete_body(&path, archived).into(),
+        ok: from::DELETE.into(),
+        variant: ButtonVariant::Danger,
+    };
+    dialog::confirm(
+        question,
+        move |cx| {
+            app.update(cx, |app, cx| {
+                app.remove_project(project, handle, cx).detach();
+            });
+        },
+        window,
+        cx,
+    );
+}
+
+/// Why a Project can't be forgotten yet.
+struct Blocked {
+    title: SharedString,
+    why: SharedString,
+}
+
+impl Render for Blocked {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
             .probe("delete-repository-dialog")
-            .confirm()
-            .title(title.clone())
-            .description(body.clone())
-            .ok_text(from::DELETE)
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text(words::CANCEL)
-            .on_ok(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| {
-                    app.remove_project(project, handle, cx).detach();
-                });
-                true
-            })
-    });
+            .text_body()
+            .text_color(cx.theme().muted_foreground)
+            .child(self.why.clone())
+    }
+}
+
+impl Dialog for Blocked {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
 }
 
 /// The trimmed text in `input`.

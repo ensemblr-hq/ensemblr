@@ -4,16 +4,16 @@
 
 use ensemblr_client::integrations::IntegrationsInfo;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_ui::dialog::{self, Kind, Size};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::settings_parts::{card, note};
 use ensemblr_ui::space;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    App, Div, Entity, FontWeight, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    App, AppContext as _, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Task, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::button::ButtonVariant;
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::strings::fleet as words;
@@ -162,40 +162,57 @@ pub(crate) fn confirm(
     cx: &mut App,
 ) {
     let lost = lost_rows(app.read(cx).issues().info.as_ref());
-    let name = name.to_owned();
-    let (app, title, body) = (
-        app.clone(),
-        words::remove_title(&name),
-        words::remove_body(&name, !lost.is_empty(), added),
-    );
-    dialog::open(
-        Kind::Confirm,
-        Size::Small,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            let app = app.clone();
-            let remove = Button::new("fleet-remove-ok")
-                .dense()
-                .danger()
-                .label(words::REMOVE_OK)
-                .on_click(move |_, window, cx| {
-                    app.update(cx, |app, cx| app.remove_from_fleet(key, cx));
-                    window.close_dialog(cx);
-                });
-            (
-                title.clone().into(),
-                dialog
-                    .child(
-                        v_flex()
-                            .gap(px(space::CARD))
-                            .child(div().text_body().child(body.clone()))
-                            .children((!lost.is_empty()).then(|| lost_block(&name, &lost, cx))),
-                    )
-                    .footer(dialog::footer(words::CANCEL, remove, false)),
-            )
-        },
-    );
+    let view = cx.new(|_| Remove {
+        app: app.clone(),
+        key,
+        name: name.to_owned(),
+        body: words::remove_body(name, !lost.is_empty(), added).into(),
+        lost,
+    });
+    dialog::open_view(Size::Small, &view, window, cx);
+}
+
+/// The question before a Machine leaves the Fleet.
+struct Remove {
+    app: Entity<AppState>,
+    key: MachineKey,
+    name: String,
+    body: SharedString,
+    /// What to do if the Machine is lost.
+    lost: Vec<LostRow>,
+}
+
+impl Render for Remove {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .gap(px(space::CARD))
+            .child(div().text_body().child(self.body.clone()))
+            .children((!self.lost.is_empty()).then(|| lost_block(&self.name, &self.lost, cx)))
+    }
+}
+
+impl Dialog for Remove {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::remove_title(&self.name).into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::REMOVE_OK.into())
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Danger
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let key = self.key;
+        self.app.update(cx, |app, cx| app.remove_from_fleet(key, cx));
+        Task::ready(Ok(true))
+    }
 }
 
 #[cfg(test)]

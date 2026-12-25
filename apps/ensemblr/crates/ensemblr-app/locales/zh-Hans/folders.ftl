@@ -7,8 +7,6 @@ folders-title-file = 选择文件
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = 选择文件夹或文件
 
-# Closes the dialog and chooses nothing.
-folders-cancel = 取消
 # Goes to the folder that holds this one.
 folders-up = 返回上一级文件夹
 # Lists names that start with a dot.

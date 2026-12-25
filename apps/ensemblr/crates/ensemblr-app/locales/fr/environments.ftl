@@ -36,8 +36,6 @@ environments-none-added = Aucun autre ordinateur pour l'instant. Ajoutez-en un p
 environments-remove-body = Ensemblr cesse de s'y connecter. Rien ne change sur cet ordinateur : ses espaces de travail et ses sessions restent où ils sont, et vous pouvez le rajouter.
 # Its button.
 environments-remove-ok = Retirer
-# The Cancel button.
-environments-cancel = Annuler
 # How an Environment stands, as the chip says.
 environments-state-ready = Connecté
 # Connecting.

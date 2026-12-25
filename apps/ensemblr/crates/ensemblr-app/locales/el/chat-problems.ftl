@@ -194,7 +194,6 @@ chat-problems-start-next-its-saved-conversation-is-2 = Η αποθηκευμέν
 # The line under the start block's sentence: what to do about it. Case: ResumeProblem::Refused
 chat-problems-start-next-sending-a-message-tries = Στείλτε μήνυμα για να δοκιμάσετε ξανά ή ξεκινήστε νέα συνεδρία.
 
-
 # The start block's first sentence. $agent is the Harness's name.
 chat-problems-start-not-signed-in = Το { $agent } δεν είναι συνδεδεμένο.
 chat-problems-start-directory = Το { $agent } δεν μπορεί να χρησιμοποιήσει τον φάκελο αυτής της συνομιλίας.

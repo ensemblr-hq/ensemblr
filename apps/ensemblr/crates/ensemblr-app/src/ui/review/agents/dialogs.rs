@@ -5,20 +5,18 @@
 //! already; a discard asks once more, saying its work is kept as a snapshot
 //! ref. Cancel, Escape or a click outside does nothing.
 
-use std::rc::Rc;
-
 use ensemblr_core::{WorkspaceId, WorktreeId, WorktreeState};
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Dialog, Question, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    App, AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    Window, div,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Task, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, v_flex};
 
 use crate::model::agents::worktrees::{Act, unavailable};
 use crate::state::app::AppState;
@@ -66,48 +64,65 @@ pub(crate) fn new_chat(
 ) -> Option<Entity<InputState>> {
     let workspace = app.read(cx).target()?;
     let input = cx.new(|cx| InputState::new(window, cx));
-    let shown = input.clone();
-    let submit = Rc::new(move |window: &mut Window, cx: &mut App| {
-        let name = shown.read(cx).value().trim().to_owned();
-        // A worktree needs a name: an empty one keeps the dialog up.
-        if name.is_empty() {
-            return false;
-        }
-        cut_and_open(&app, &chat, workspace, name, window, cx);
-        true
+    let view = cx.new(|_| NewChat {
+        app,
+        chat,
+        workspace,
+        input: input.clone(),
     });
-    let field = input.clone();
-    dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, cx| {
-        let (on_ok, on_click) = (Rc::clone(&submit), Rc::clone(&submit));
-        let ok = Button::new("new-worktree-chat-ok")
-            .primary()
-            .dense()
-            .label(words::NEW_CHAT_OK)
-            .on_click(move |_, window, cx| {
-                if on_click(window, cx) {
-                    window.close_dialog(cx);
-                }
-            });
-        let body = v_flex()
+    dialog::open_view(Size::Small, &view, window, cx);
+    Some(input)
+}
+
+/// The New Chat in Child Worktree… dialog.
+struct NewChat {
+    app: Entity<AppState>,
+    chat: Entity<ChatTabsView>,
+    workspace: WorkspaceId,
+    input: Entity<InputState>,
+}
+
+impl Render for NewChat {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
             .probe("new-worktree-chat-dialog")
             .gap_2()
-            .child(Input::new(&field))
+            .child(Input::new(&self.input))
             .child(
                 div()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::NEW_CHAT_NOTE),
-            );
-        (
-            words::NEW_CHAT_TITLE.into(),
-            dialog
-                .child(body)
-                .footer(dialog::footer(words::CANCEL, ok, false))
-                .on_ok(move |_, window, cx| on_ok(window, cx)),
-        )
-    });
-    input.update(cx, |input, cx| input.focus(window, cx));
-    Some(input)
+            )
+    }
+}
+
+impl Dialog for NewChat {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::NEW_CHAT_TITLE.into())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::NEW_CHAT_OK.into())
+    }
+
+    fn first(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        Some(self.input.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let name = self.input.read(cx).value().trim().to_owned();
+        // A worktree needs a name: an empty one keeps the dialog up.
+        if name.is_empty() {
+            return Task::ready(Ok(false));
+        }
+        cut_and_open(&self.app, &self.chat, self.workspace, name, window, cx);
+        Task::ready(Ok(true))
+    }
 }
 
 /// Cuts `name` in `workspace`, then opens a draft chat tab whose Session
@@ -171,66 +186,113 @@ pub(crate) fn pick(
         return;
     };
     let children = live_children(app.read(cx), workspace);
-    let title = match choice {
-        Choice::Merge => words::MERGE_TITLE,
-        Choice::Discard => words::DISCARD_PICK_TITLE,
-        Choice::Terminal => words::TERMINAL_PICK_TITLE,
-        Choice::Reveal => words::REVEAL_PICK_TITLE,
-    };
-    let app = app.clone();
-    let review = review.clone();
-    dialog::open(Kind::Info, Size::Small, window, cx, move |dialog, _, cx| {
-        let rows: Vec<_> = children
-            .iter()
-            .map(|child| {
-                let (app, review, child) = (app.clone(), review.clone(), child.clone());
-                let label: SharedString = format!("{} · {}", child.name, child.branch).into();
-                let folder = app.read(cx).worktree_folder(workspace, &child.branch);
-                let reason = match choice {
-                    Choice::Terminal => unavailable(Act::Terminal, folder.as_ref()),
-                    Choice::Reveal => unavailable(Act::Reveal, folder.as_ref()),
-                    Choice::Merge | Choice::Discard => None,
-                };
-                let button = Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
-                    .probe("pick-worktree")
-                    .ghost()
-                    .dense()
-                    .w_full()
-                    .label(label)
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        act(choice, (&app, &review), workspace, &child, window, cx);
-                    });
-                // The reason is written out, not only a tip, so the keyboard
-                // reaches it too.
-                match reason {
-                    Some(reason) => v_flex()
-                        .child(button.disabled(true))
-                        .child(
-                            div()
-                                .px_2()
-                                .text_small()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(reason),
-                        )
-                        .into_any_element(),
-                    None => button.into_any_element(),
-                }
-            })
-            .collect();
-        let body = if rows.is_empty() {
+    let view = cx.new(|_| PickChild {
+        app: app.clone(),
+        review: review.clone(),
+        workspace,
+        choice,
+        children,
+        chosen: None,
+    });
+    dialog::open_view(Size::Small, &view, window, cx);
+}
+
+/// The picker of a live child for a command that asks which.
+struct PickChild {
+    app: Entity<AppState>,
+    review: Entity<ReviewState>,
+    workspace: WorkspaceId,
+    choice: Choice,
+    children: Vec<Pick>,
+    /// The row picked.
+    chosen: Option<Pick>,
+}
+
+impl PickChild {
+    /// The row of `child`, off with why written out when its folder can't be
+    /// opened or shown.
+    fn row(&self, child: &Pick, cx: &Context<'_, Self>) -> gpui::AnyElement {
+        let label: SharedString = format!("{} · {}", child.name, child.branch).into();
+        let folder = self
+            .app
+            .read(cx)
+            .worktree_folder(self.workspace, &child.branch);
+        let reason = match self.choice {
+            Choice::Terminal => unavailable(Act::Terminal, folder.as_ref()),
+            Choice::Reveal => unavailable(Act::Reveal, folder.as_ref()),
+            Choice::Merge | Choice::Discard => None,
+        };
+        let picked = child.clone();
+        let button = Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
+            .probe("pick-worktree")
+            .ghost()
+            .dense()
+            .w_full()
+            .label(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.chosen = Some(picked.clone());
+                dialog::submit(window, cx);
+            }));
+        // The reason is written out, not only a tip, so the keyboard reaches
+        // it too.
+        match reason {
+            Some(reason) => v_flex()
+                .child(button.disabled(true))
+                .child(
+                    div()
+                        .px_2()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(reason),
+                )
+                .into_any_element(),
+            None => button.into_any_element(),
+        }
+    }
+}
+
+impl Render for PickChild {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let body = if self.children.is_empty() {
             div()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::NO_CHILDREN)
                 .into_any_element()
         } else {
-            v_flex().gap_1().children(rows).into_any_element()
+            v_flex()
+                .gap_1()
+                .children(self.children.iter().map(|child| self.row(child, cx)))
+                .into_any_element()
         };
-        (
-            title.into(),
-            dialog.child(v_flex().probe("pick-worktree-dialog").child(body)),
-        )
-    });
+        v_flex().probe("pick-worktree-dialog").child(body)
+    }
+}
+
+impl Dialog for PickChild {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        let title = match self.choice {
+            Choice::Merge => words::MERGE_TITLE,
+            Choice::Discard => words::DISCARD_PICK_TITLE,
+            Choice::Terminal => words::TERMINAL_PICK_TITLE,
+            Choice::Reveal => words::REVEAL_PICK_TITLE,
+        };
+        Some(title.into())
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        if let Some(child) = self.chosen.take() {
+            let (choice, workspace) = (self.choice, self.workspace);
+            let (app, review) = (self.app.clone(), self.review.clone());
+            window.defer(cx, move |window, cx| {
+                act(choice, (&app, &review), workspace, &child, window, cx);
+            });
+        }
+        Task::ready(Ok(true))
+    }
 }
 
 /// Does `choice` to `child`: a merge at once, a discard after its confirm, a
@@ -292,24 +354,21 @@ pub(crate) fn confirm_discard(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = words::discard_title(&child.name);
     let id = child.id;
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let review = review.clone();
-        alert
-            .probe("discard-worktree-dialog")
-            .confirm()
-            .title(title.clone())
-            .description(words::DISCARD_BODY)
-            .ok_text(words::DISCARD)
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text(words::CANCEL)
-            .on_ok(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                review.update(cx, |review, cx| {
-                    review.discard_worktree(workspace, id, handle, cx);
-                });
-                true
-            })
-    });
+    let handle = Some(window.window_handle());
+    dialog::confirm(
+        Question {
+            title: words::discard_title(&child.name).into(),
+            description: words::DISCARD_BODY.into(),
+            ok: words::DISCARD.into(),
+            variant: ButtonVariant::Danger,
+        },
+        move |cx| {
+            review.update(cx, |review, cx| {
+                review.discard_worktree(workspace, id, handle, cx);
+            });
+        },
+        window,
+        cx,
+    );
 }

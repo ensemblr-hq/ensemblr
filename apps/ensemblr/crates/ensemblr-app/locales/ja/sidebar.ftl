@@ -57,8 +57,6 @@ sidebar-delete-title = { $name } を削除しますか？
 sidebar-delete-body = アーカイブした作業、ワークツリー、作成したブランチは完全に削除されます。
 # Its button.
 sidebar-delete = 削除
-# Cancel, in every dialog.
-sidebar-cancel = キャンセル
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code
@@ -185,4 +183,3 @@ sidebar-running-script-port = { $script } が :{ $port } で実行中
 sidebar-running-script = { $script } が実行中
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $command } が { $shell } で実行中
-

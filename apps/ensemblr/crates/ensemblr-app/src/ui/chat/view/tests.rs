@@ -160,6 +160,20 @@ pub(crate) fn run(
     cx.run_until_parked();
 }
 
+/// Says yes to the red question on top, as the keyboard does: Cancel has the
+/// focus, so Tab to its button, then Enter, down and up.
+pub(crate) fn press_danger(cx: &mut VisualTestContext) {
+    let keystroke = gpui::Keystroke::parse("enter").expect("enter parses");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+}
+
 /// What the composer's field holds.
 pub(crate) fn field(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| {
@@ -500,7 +514,7 @@ fn closing_a_tab_says_how_many_queued_messages_it_dropped(cx: &mut TestAppContex
     assert!(cx.update(gpui_component::WindowExt::has_active_dialog));
     assert_eq!(fake.requests("close_session").len(), 0);
 
-    cx.simulate_keystrokes("enter");
+    press_danger(cx);
     settle(cx, |_| !told.borrow().is_empty());
 
     assert_eq!(told.borrow().as_slice(), [words::dropped(2)]);

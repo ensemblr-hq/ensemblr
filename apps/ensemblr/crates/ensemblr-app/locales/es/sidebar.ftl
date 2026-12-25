@@ -57,8 +57,6 @@ sidebar-delete-title = ¿Eliminar { $name }?
 sidebar-delete-body = Se eliminarán de forma permanente su trabajo archivado, su árbol de trabajo y la rama que creó.
 # Its button.
 sidebar-delete = Eliminar
-# Cancel, in every dialog.
-sidebar-cancel = Cancelar
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code

@@ -231,9 +231,6 @@ settings-rows-no-projects = プロジェクトはまだありません
 # The folder picker's button, for the root.
 settings-rows-root-pick = ルートとして使用
 
-# A dialog's way out.
-settings-rows-cancel = キャンセル
-
 # The root confirmation's button.
 settings-rows-root-use = このルートを使用
 

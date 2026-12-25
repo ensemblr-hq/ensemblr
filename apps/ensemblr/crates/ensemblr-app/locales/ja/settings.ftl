@@ -131,17 +131,10 @@ settings-open-loading = リポジトリを読み込んでいます…
 # What the list says when nothing matches the address.
 settings-open-no-results = 一致するリポジトリはありません。アドレスを貼り付けるとクローンできます。
 
-
 # A notice: why a new Project wasn't published to GitLab.
 settings-notice-publish-glab-missing = glab がインストールされていないため、プロジェクトは当面このコンピューターに留まります。
 
 settings-notice-publish-glab-signed-out = glab にサインインしていないため、プロジェクトは当面このコンピューターに留まります。
-
-
-
-
-
-
 
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 内部
@@ -149,8 +142,6 @@ settings-gitlab-internal = 内部
 settings-open-signed-out = gh または glab でサインインするとリポジトリを一覧できます。アドレスを貼り付けてクローンすることもできます。
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = オーナー
-
-
 
 # Same as English.
 settings-forge-mark = { $forge ->
@@ -167,9 +158,6 @@ settings-quick-start-loading = { $forge ->
 settings-quick-start-this-computer = このコンピューターのみ
 # Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
 settings-quick-start-local-only = gh または glab でサインインすると、クイックスタートでプロジェクトを公開することもできます。
-
-
-
 
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（自分）

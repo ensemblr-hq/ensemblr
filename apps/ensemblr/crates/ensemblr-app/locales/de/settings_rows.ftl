@@ -240,9 +240,6 @@ settings-rows-no-projects = Noch keine Projekte
 # The folder picker's button, for the root.
 settings-rows-root-pick = Als Stamm verwenden
 
-# A dialog's way out.
-settings-rows-cancel = Abbrechen
-
 # The root confirmation's button.
 settings-rows-root-use = Diesen Stamm verwenden
 

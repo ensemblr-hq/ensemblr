@@ -129,9 +129,6 @@ fleet-remove-failed = 플릿에서 제거하지 못했어요. 다시 시도해 �
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = 저장하지 못했어요. 다시 시도해 주세요.
 
-# Cancel button of the Remove dialog.
-fleet-cancel = 취소
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = 플릿에서 제거
 

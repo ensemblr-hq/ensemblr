@@ -36,8 +36,6 @@ environments-none-added = Δεν υπάρχουν άλλοι υπολογιστ�
 environments-remove-body = Το Ensemblr σταματά να συνδέεται σε αυτόν. Τίποτα σε εκείνον τον υπολογιστή δεν αλλάζει: οι χώροι εργασίας και οι συνεδρίες του μένουν όπου ήταν και μπορείτε να τον προσθέσετε ξανά.
 # Its button.
 environments-remove-ok = Αφαίρεση
-# The Cancel button.
-environments-cancel = Άκυρο
 # How an Environment stands, as the chip says.
 environments-state-ready = Συνδεδεμένο
 # Connecting.

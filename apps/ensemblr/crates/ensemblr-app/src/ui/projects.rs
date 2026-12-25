@@ -2,10 +2,10 @@
 //! Repository… and Quick Start… (phase 15 §1.6, Builder B; phase 28): a
 //! filtered, virtualized list of the repositories of every forge signed in
 //! (`gh`, `glab`) with an address field, a Location and the clone's log, and
-//! a new private repository with its owner and Parent folder. Each ends with the Project's first Workspace open. Labels sit
-//! above their controls, every control is one height, and a rule crosses
-//! the dialog above the confirm button. Their bodies go in `projects/`,
-//! declared here.
+//! a new private repository with its owner and Parent folder. Each ends with
+//! the Project's first Workspace open. Labels sit above their controls, and
+//! every control is one height. Their bodies go in `projects/`, declared
+//! here.
 
 mod forge_dialog;
 mod open_input;
@@ -16,16 +16,16 @@ mod signed_in;
 #[cfg(test)]
 mod tests;
 
+use ensemblr_ui::dialog::{self, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, IntoElement,
+    AnyElement, App, AppContext as _, ClickEvent, Entity, FontWeight, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::InputState;
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -35,15 +35,7 @@ pub(crate) use quick_start::QuickStartDialog;
 
 use crate::state::app::AppState;
 use crate::state::prefs::Prefs;
-use crate::strings::commands::chord;
 use crate::strings::setup as words;
-
-/// Every dialog's width: the shell's medium.
-const WIDTH: f32 = ensemblr_ui::dialog::Size::Medium.pixels();
-
-/// The dialog's padding, which the rule above the foot crosses: the
-/// shell's.
-const PADDING: f32 = ensemblr_ui::dialog::PADDING;
 
 /// Every control's height: inputs, the path field, the select, buttons.
 const CONTROL: f32 = 32.;
@@ -88,18 +80,9 @@ pub(crate) fn show_open_project(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<OpenProjectDialog> {
-    show(
-        app,
-        (
-            OpenProjectDialog::new,
-            OpenProjectDialog::foot,
-            OpenProjectDialog::closed,
-            OpenProjectDialog::field,
-        ),
-        crate::strings::settings::OPEN_TITLE.get(),
-        window,
-        cx,
-    )
+    let view = cx.new(|cx| OpenProjectDialog::new(app.clone(), window, cx));
+    dialog::open_view(Size::Medium, &view, window, cx);
+    view
 }
 
 /// Opens the Quick start dialog.
@@ -113,65 +96,8 @@ pub(crate) fn show_quick_start(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<QuickStartDialog> {
-    show(
-        app,
-        (
-            QuickStartDialog::new,
-            QuickStartDialog::foot,
-            QuickStartDialog::closed,
-            QuickStartDialog::field,
-        ),
-        words::QUICK_START_TITLE.get(),
-        window,
-        cx,
-    )
-}
-
-/// What builds a dialog's view, its foot from the view, and what the view
-/// says when the user closes it (the close button, Escape, a click
-/// outside), which a dialog closing itself doesn't call; and the field
-/// that takes the keyboard once it opens.
-type Parts<V> = (
-    fn(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
-    fn(&Entity<V>, &App) -> AnyElement,
-    fn(&Entity<V>, &mut Window, &mut App),
-    fn(&Entity<V>, &App) -> Entity<InputState>,
-);
-
-/// Opens the dialog `parts` build, titled `title`, and answers its view.
-/// The foot sits outside the body, so it stays in sight when a short
-/// window scrolls the body.
-fn show<V: gpui::Render>(
-    app: &Entity<AppState>,
-    (new, foot, closed, field_of): Parts<V>,
-    title: &'static str,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<V> {
-    let view = cx.new(|cx| new(app.clone(), window, cx));
-    let field = field_of(&view, cx);
-    let shown = view.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Form,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            let closing = shown.clone();
-            (
-                title.into(),
-                dialog
-                    .child(shown.clone())
-                    .footer(foot(&shown, cx))
-                    .on_close(move |_, window, cx| closed(&closing, window, cx)),
-            )
-        },
-    );
-    // The dialog takes the keyboard as it opens, and a menu it came from
-    // gives it back as it closes: the field takes it once both are done.
-    window.defer(cx, move |window, cx| {
-        field.update(cx, |field, cx| field.focus(window, cx));
-    });
+    let view = cx.new(|cx| QuickStartDialog::new(app.clone(), window, cx));
+    dialog::open_view(Size::Medium, &view, window, cx);
     view
 }
 
@@ -187,35 +113,6 @@ fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
                 .child(label),
         )
         .child(control)
-}
-
-/// The dialog's foot: a rule across it, then `confirm` at the right.
-fn footer(confirm: Button, cx: &App) -> AnyElement {
-    v_flex()
-        .w_full()
-        .gap_4()
-        .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
-        .child(h_flex().w_full().justify_end().child(confirm))
-        .children(ensemblr_ui::dialog::footer_mark())
-        .into_any_element()
-}
-
-/// The confirm button: `label`, or `busy` while it works, and its chord,
-/// muted, inside it.
-fn confirm(id: &'static str, label: &'static str, busy: Option<&'static str>) -> Button {
-    Button::new(id)
-        .primary()
-        .h(px(CONTROL))
-        .px_3()
-        .label(busy.unwrap_or(label))
-        .loading(busy.is_some())
-        .child(
-            div()
-                .ml_2()
-                .text_small()
-                .opacity(0.6)
-                .child(chord("secondary-enter")),
-        )
 }
 
 /// A folder in a field that reads like an input, and Browse beside it.

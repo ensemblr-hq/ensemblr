@@ -244,7 +244,6 @@ chat-activity-stop-refused = 代理程式執行工具拒絕停止這項任務。
 # The stop's reply never came.
 chat-activity-stop-unknown = 已送出停止要求，下次更新時才會知道結果。
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } 項執行中
 chat-activity-count-stopping = { $count } 項正在停止

@@ -8,20 +8,19 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{code, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariant;
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::environments::askpass::{self, Broker, Incoming, PromptKind};
@@ -137,29 +136,8 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
         return;
     };
     let view =
-        cx.new(|cx| PromptView::new(app.clone(), waiting, kind.clone(), prompt, env, window, cx));
-    let input = view.read(cx).input.clone();
-    let title = match &kind {
-        PromptKind::Password => words::password_title(&label),
-        PromptKind::Passphrase { file } => words::passphrase_title(file),
-        PromptKind::HostKey => words::HOST_KEY_TITLE.get().to_owned(),
-        PromptKind::Other => words::OTHER_TITLE.get().to_owned(),
-    };
-    dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, _| {
-        let enter = view.downgrade();
-        // Enter answers, as Continue does; closing would refuse `ssh`.
-        let dialog = dialog.on_ok(move |_, window, cx| {
-            let enter = enter.clone();
-            window.defer(cx, move |window, cx| {
-                let _gone = enter.update(cx, |view, cx| view.enter(window, cx));
-            });
-            false
-        });
-        (title.clone().into(), dialog.child(view.clone()))
-    });
-    if kind != PromptKind::HostKey {
-        input.update(cx, |input, cx| input.focus(window, cx));
-    }
+        cx.new(|cx| PromptView::new(app.clone(), waiting, kind, label, prompt, env, window, cx));
+    dialog::open_view(Size::Small, &view, window, cx);
 }
 
 /// One question's dialog.
@@ -167,6 +145,7 @@ pub(crate) struct PromptView {
     app: Entity<AppState>,
     waiting: Rc<RefCell<Waiting>>,
     kind: PromptKind,
+    title: SharedString,
     prompt: String,
     env: Option<ensemblr_core::EnvironmentId>,
     pub(crate) input: Entity<InputState>,
@@ -178,6 +157,7 @@ impl PromptView {
         app: Entity<AppState>,
         waiting: Rc<RefCell<Waiting>>,
         kind: PromptKind,
+        label: String,
         prompt: String,
         env: Option<ensemblr_core::EnvironmentId>,
         window: &mut Window,
@@ -194,10 +174,17 @@ impl PromptView {
                 .placeholder_following(window, cx, move || hint)
                 .masked(secret)
         });
+        let title = match &kind {
+            PromptKind::Password => words::password_title(&label),
+            PromptKind::Passphrase { file } => words::passphrase_title(file),
+            PromptKind::HostKey => words::HOST_KEY_TITLE.get().to_owned(),
+            PromptKind::Other => words::OTHER_TITLE.get().to_owned(),
+        };
         Self {
             app,
             waiting,
             kind,
+            title: title.into(),
             prompt,
             env,
             input,
@@ -207,14 +194,12 @@ impl PromptView {
         }
     }
 
-    /// Sends `answer` to `ssh` and closes the dialog, keeping a secret the
-    /// user asked to keep.
-    fn finish(&mut self, answer: Option<String>, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Sends `answer` to `ssh`, keeping a secret the user asked to keep.
+    fn finish(&mut self, answer: Option<String>, cx: &mut Context<'_, Self>) {
         if let (Some(value), true) = (&answer, self.remember) {
             self.keep(value.clone(), cx);
         }
         self.waiting.borrow_mut().answer(answer);
-        window.close_dialog(cx);
     }
 
     fn keep(&self, value: String, cx: &mut Context<'_, Self>) {
@@ -243,19 +228,6 @@ impl PromptView {
             let _done = running.await;
         })
         .detach();
-    }
-
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let value = self.input.read(cx).value().to_string();
-        self.finish(Some(value), window, cx);
-    }
-
-    /// What Enter does: sends the answer typed. A host key is trusted
-    /// only by a click on Connect, never by a stray Enter.
-    fn enter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.kind != PromptKind::HostKey {
-            self.submit(window, cx);
-        }
     }
 }
 
@@ -302,42 +274,54 @@ impl Render for PromptView {
                         .child(note(words::SECRET_NOTE, cx))
                 })
         };
-        let ok = if host_key {
-            Button::new("askpass-ok")
-                .dense()
-                .primary()
-                .label(words::HOST_KEY_OK)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.finish(Some(PromptKind::YES.to_owned()), window, cx);
-                }))
+        body.debug_selector(|| "environment-askpass".to_owned())
+    }
+}
+
+impl Dialog for PromptView {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        let label = if self.kind == PromptKind::HostKey {
+            words::HOST_KEY_OK
         } else {
-            Button::new("askpass-ok")
-                .dense()
-                .primary()
-                .label(words::SUBMIT)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+            words::SUBMIT
         };
-        v_flex()
-            .debug_selector(|| "environment-askpass".to_owned())
-            .gap_4()
-            .child(body)
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("askpass-cancel")
-                            .dense()
-                            .outline()
-                            .label(words::CANCEL)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let answer = host_key.then(|| PromptKind::NO.to_owned());
-                                this.finish(answer, window, cx);
-                            })),
-                    )
-                    .child(ok)
-                    .children(dialog::footer_mark()),
-            )
+        Some(label.into())
+    }
+
+    /// A host key is trusted only by its button, never by a stray Enter.
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        if self.kind == PromptKind::HostKey {
+            ButtonVariant::Secondary
+        } else {
+            ButtonVariant::Primary
+        }
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        (self.kind != PromptKind::HostKey).then(|| self.input.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let answer = if self.kind == PromptKind::HostKey {
+            PromptKind::YES.to_owned()
+        } else {
+            self.input.read(cx).value().to_string()
+        };
+        self.finish(Some(answer), cx);
+        Task::ready(Ok(true))
+    }
+
+    /// Refuses, saying no to a host key.
+    fn dismissed(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        let answer = (self.kind == PromptKind::HostKey).then(|| PromptKind::NO.to_owned());
+        self.finish(answer, cx);
     }
 }

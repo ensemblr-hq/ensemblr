@@ -129,9 +129,6 @@ fleet-remove-failed = 无法从设备群移除，请重试。
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = 无法保存，请重试。
 
-# Cancel button of the Remove dialog.
-fleet-cancel = 取消
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = 从设备群移除
 

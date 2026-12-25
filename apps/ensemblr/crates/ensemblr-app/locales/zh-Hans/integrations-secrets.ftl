@@ -105,8 +105,6 @@ integrations-secrets-label-placeholder = 例如 production
 integrations-secrets-client-id-placeholder = 此身份在 Universal Auth 中的客户端 ID
 # Add.
 integrations-secrets-add = 添加
-# Cancel.
-integrations-secrets-cancel = 取消
 # Repo link.
 integrations-secrets-repo-link = 机密关联
 # Repo link line.

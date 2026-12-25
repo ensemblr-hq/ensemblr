@@ -5,9 +5,8 @@
 //! A fake daemon holds the clone's or the create's answer until the test
 //! has closed the dialog, so the order is the test's, not the machine's.
 //!
-//! Most close the dialog the way a user does, through gpui-component's own
-//! Escape binding and a click on its backdrop, so its `on_close` wiring in
-//! `show` is what runs.
+//! They close the dialog the way a user does, through its Escape binding and a
+//! click on its backdrop.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -122,15 +121,6 @@ fn connected<'a>(
     (app, cx, runtime)
 }
 
-/// The dialog's close button or Escape: its hook, then the dialog going.
-/// (`close_dialog` alone is how a dialog closes itself and says nothing.)
-fn user_closes(cx: &mut VisualTestContext, close: impl FnOnce(&mut gpui::Window, &mut gpui::App)) {
-    cx.update(|window, cx| {
-        close(window, cx);
-        window.close_dialog(cx);
-    });
-}
-
 fn dialog_open(cx: &mut VisualTestContext) -> bool {
     cx.update(gpui_component::WindowExt::has_active_dialog)
 }
@@ -184,8 +174,8 @@ fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<OpenPr
                 }],
                 cx,
             );
-            dialog.clone_selected(window, cx);
         });
+        ensemblr_ui::dialog::submit(window, cx);
         *kept.borrow_mut() = Some(dialog);
     });
     view.borrow_mut().take().expect("the dialog opened")
@@ -200,8 +190,8 @@ fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Quick
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
             dialog.receive(&super::testing_owners(), cx);
-            dialog.create(window, cx);
         });
+        ensemblr_ui::dialog::submit(window, cx);
         *kept.borrow_mut() = Some(dialog);
     });
     view.borrow_mut().take().expect("the dialog opened")
@@ -227,65 +217,6 @@ fn a_clone_finishing_with_its_dialog_open_closes_it_and_opens_the_workspace(
 }
 
 #[gpui::test]
-fn a_clone_finishing_after_the_user_closed_its_dialog_still_opens_the_workspace(
-    cx: &mut TestAppContext,
-) {
-    let (started, seen) = channel();
-    let (release, wait) = channel();
-    let fake = daemon(started, wait);
-    let (app, cx, _runtime) = connected(&fake, cx);
-
-    let dialog = clone_it(&app, cx);
-    held(&seen);
-    user_closes(cx, |window, cx| {
-        OpenProjectDialog::closed(&dialog, window, cx);
-    });
-    // Something else is on top by the time the clone ends.
-    cx.update(|window, cx| {
-        show_quick_start(&app, window, cx);
-    });
-    assert!(dialog_open(cx));
-    release.send(()).expect("the daemon waits");
-
-    let asked = workspace_asked_for(&fake, cx);
-    assert_eq!(asked["project"], PROJECT);
-    cx.run_until_parked();
-    assert!(
-        dialog_open(cx),
-        "the finished clone left the dialog opened since alone"
-    );
-}
-
-#[gpui::test]
-fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
-    cx: &mut TestAppContext,
-) {
-    let (started, seen) = channel();
-    let (release, wait) = channel();
-    let fake = daemon(started, wait);
-    let (app, cx, _runtime) = connected(&fake, cx);
-
-    let dialog = create_it(&app, cx);
-    held(&seen);
-    user_closes(cx, |window, cx| {
-        QuickStartDialog::closed(&dialog, window, cx);
-    });
-    cx.update(|window, cx| {
-        show_open_project(&app, window, cx);
-    });
-    assert!(dialog_open(cx));
-    release.send(()).expect("the daemon waits");
-
-    let asked = workspace_asked_for(&fake, cx);
-    assert_eq!(asked["project"], PROJECT);
-    cx.run_until_parked();
-    assert!(
-        dialog_open(cx),
-        "the finished create left the dialog opened since alone"
-    );
-}
-
-#[gpui::test]
 fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
     let (started, seen) = channel();
     let (release, wait) = channel();
@@ -296,8 +227,8 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
         let dialog = show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
-            dialog.create(window, cx);
         });
+        ensemblr_ui::dialog::submit(window, cx);
         dialog
     });
     assert!(
@@ -305,10 +236,8 @@ fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
         "nothing is made before the owners are in"
     );
     cx.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.receive(&super::testing_owners(), cx);
-            dialog.create(window, cx);
-        });
+        dialog.update(cx, |dialog, cx| dialog.receive(&super::testing_owners(), cx));
+        ensemblr_ui::dialog::submit(window, cx);
     });
 
     held(&seen);

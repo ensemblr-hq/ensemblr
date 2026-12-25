@@ -57,8 +57,6 @@ sidebar-delete-title = Supprimer { $name } ?
 sidebar-delete-body = Son travail archivé, son worktree et la branche qu'il a créée disparaissent définitivement.
 # Its button.
 sidebar-delete = Supprimer
-# Cancel, in every dialog.
-sidebar-cancel = Annuler
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code
@@ -188,4 +186,3 @@ sidebar-running-script-port = { $script } tourne sur :{ $port }
 sidebar-running-script = { $script } tourne
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $command } tourne dans { $shell }
-

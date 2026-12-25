@@ -30,8 +30,6 @@ pub(crate) fn checking(machine: &str) -> String {
 pub(crate) const CHECK_FAILED: Msg = msg("moving-check-failed");
 /// What stays behind.
 pub(crate) const STAYS: Msg = msg("moving-stays");
-/// The Cancel button.
-pub(crate) const CANCEL: Msg = msg("moving-cancel");
 /// The confirm button.
 pub(crate) fn confirm(machine: &str) -> String {
     tr_with("moving-confirm", &[("machine", machine.into())])

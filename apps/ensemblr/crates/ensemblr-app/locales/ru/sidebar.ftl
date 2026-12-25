@@ -57,8 +57,6 @@ sidebar-delete-title = Удалить «{ $name }»?
 sidebar-delete-body = Его сохранённые в архиве изменения, worktree и созданная им ветка будут удалены навсегда.
 # Its button.
 sidebar-delete = Удалить
-# Cancel, in every dialog.
-sidebar-cancel = Отмена
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code

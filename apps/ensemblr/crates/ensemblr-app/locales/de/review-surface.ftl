@@ -102,7 +102,6 @@ review-surface-on-forge = Auf { $forge ->
    *[other] der Forge
 } öffnen
 
-
 # The row menu's copy items.
 review-surface-copy-line = Zeile kopieren
 

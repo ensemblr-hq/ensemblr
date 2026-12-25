@@ -105,5 +105,3 @@ create_from-delete-locked = { $locked ->
     }
 # The delete dialog's red button.
 create_from-delete = Elimina repository
-# The delete dialog's button when nothing can be done yet.
-create_from-close = Chiudi

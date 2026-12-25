@@ -7,8 +7,6 @@ folders-title-file = Scegli un file
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = Scegli una cartella o un file
 
-# Closes the dialog and chooses nothing.
-folders-cancel = Annulla
 # Goes to the folder that holds this one.
 folders-up = Sali di una cartella
 # Lists names that start with a dot.

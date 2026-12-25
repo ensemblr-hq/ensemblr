@@ -29,6 +29,7 @@ use gpui_component::{
 use super::place::{self, Spot};
 use super::{BODY_FOOT, BODY_TOP, Dialog, RING_ROOM, Size, surface, width};
 use crate::parts::{Dense as _, PrimaryAction as _};
+use crate::probe::Probe as _;
 use crate::settings_parts::alert;
 use crate::space;
 use crate::tooltip::Tipped as _;
@@ -363,7 +364,9 @@ impl<V: Dialog> Opening<V> {
                 false
             })
             .title(parts.title.clone())
-            .description(description.clone())
+            .when(!description.is_empty(), |alert| {
+                alert.description(description.clone())
+            })
             .child(self.life.spot.body_mark());
         match &parts.footer {
             Some(footer) => alert.footer(footer.clone()),
@@ -478,7 +481,12 @@ impl<V: Dialog> Opening<V> {
                     .debug_selector(|| "dialog-cancel".to_owned())
                     .child(cancel),
             )
-            .child(div().debug_selector(|| "dialog-ok".to_owned()).child(ok))
+            .child(
+                div()
+                    .debug_selector(|| "dialog-ok".to_owned())
+                    .probe("dialog-ok")
+                    .child(ok),
+            )
             .child(self.life.spot.footer_mark())
             .into_any_element()
     }

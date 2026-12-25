@@ -232,9 +232,6 @@ settings-rows-no-projects = Проектов пока нет
 # The folder picker's button, for the root.
 settings-rows-root-pick = Использовать как корень
 
-# A dialog's way out.
-settings-rows-cancel = Отмена
-
 # The root confirmation's button.
 settings-rows-root-use = Использовать этот корень
 

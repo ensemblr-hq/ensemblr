@@ -244,7 +244,6 @@ chat-activity-stop-refused = L’harness ha rifiutato di fermare l’attività.
 # The stop's reply never came.
 chat-activity-stop-unknown = Richiesta di arresto inviata. L’esito sarà visibile al prossimo aggiornamento.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } in corso
 chat-activity-count-stopping = { $count } in arresto

@@ -69,8 +69,6 @@ pub(crate) fn remove_title(name: &str) -> String {
 pub(crate) const REMOVE_BODY: Msg = msg("environments-remove-body");
 /// Its button.
 pub(crate) const REMOVE_OK: Msg = msg("environments-remove-ok");
-/// The Cancel button.
-pub(crate) const CANCEL: Msg = msg("environments-cancel");
 
 /// How an Environment stands, as the chip says.
 pub(crate) const STATE_READY: Msg = msg("environments-state-ready");

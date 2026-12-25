@@ -56,8 +56,6 @@ sidebar-delete-title = Delete { $name }?
 sidebar-delete-body = Its archived work, its worktree and the branch it made go for good.
 # Its button.
 sidebar-delete = Delete
-# Cancel, in every dialog.
-sidebar-cancel = Cancel
 # A Harness's name. Case: claude-code.
 sidebar-harness-claude-code = Claude Code
 # A Harness's name. Case: codex.

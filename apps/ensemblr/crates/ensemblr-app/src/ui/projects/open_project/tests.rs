@@ -227,17 +227,18 @@ fn one_click_selects_a_repository_and_a_double_click_clones_it(cx: &mut TestAppC
     window.update(|window, cx| {
         dialog.update(cx, |dialog, cx| dialog.pick(1, 1, window, cx));
     });
-    window.update(|window, cx| {
-        let dialog = dialog.read(cx);
-        assert_eq!(dialog.selected, 1);
-        assert!(!dialog.run.cloning);
-        assert!(window.notifications(cx).is_empty(), "nothing was tried");
-    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|_, cx| assert_eq!(dialog.read(cx).selected, 1));
+    assert!(
+        window.debug_bounds("dialog-reason").is_none(),
+        "nothing was tried"
+    );
     window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.pick(1, 2, window, cx)));
     window.run_until_parked();
-    assert_eq!(
-        window.update(|window, cx| window.notifications(cx).len()),
-        1,
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        window.debug_bounds("dialog-reason").is_some(),
         "offline, the double click tries and says why it can't"
     );
 }
@@ -246,12 +247,16 @@ fn one_click_selects_a_repository_and_a_double_click_clones_it(cx: &mut TestAppC
 fn closing_mid_clone_says_the_clone_goes_on(cx: &mut TestAppContext) {
     let (mut window, dialog) = both(cx);
     window.update(|window, cx| {
-        dialog.update(cx, |dialog, _| dialog.run.cloning = true);
-        OpenProjectDialog::closed(&dialog, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.show_cloning(0, Vec::new(), window, cx);
+        });
     });
     window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
     window.update(|window, cx| {
-        assert!(dialog.read(cx).run.dismissed);
+        assert!(!window.has_active_dialog(cx));
         assert_eq!(window.notifications(cx).len(), 1);
     });
 }

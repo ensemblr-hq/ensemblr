@@ -43,9 +43,6 @@ child-worktrees-mark-discarded = Απορρίφθηκε
 # The confirm before a discard: what happens to the work.
 child-worktrees-discard-body = Οι συνεδρίες του κλείνουν και το worktree του αφαιρείται. Η εργασία παραμένει στο git ως αναφορά στιγμιότυπου, γι' αυτό δεν χάνεται τίποτα.
 
-# The confirm's cancel button.
-child-worktrees-cancel = Άκυρο
-
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Νέα συνομιλία σε θυγατρικό worktree
 

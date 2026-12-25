@@ -2,7 +2,6 @@
 review-checks-no-forge = 没有 GitHub 或 GitLab 远程仓库，无可跟踪的内容
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-
 # The tab is on its way. $forge is github, gitlab or other (the forge isn't known yet): the forge being asked.
 review-checks-loading = 正在查询 { $forge ->
     [github] GitHub
@@ -56,7 +55,6 @@ review-checks-state-open-on-forge = { $state } · 在 { $forge ->
     [gitlab] GitLab
    *[other] 代码托管平台
 } 上打开
-
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = 更多
@@ -265,7 +263,6 @@ review-checks-menu-create-pr-on-forge = { $forge ->
     [gitlab] 在 GitLab 上创建合并请求
    *[other] 在代码托管平台上创建拉取请求
 }
-
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = 没有未提交的变更

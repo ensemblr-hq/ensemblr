@@ -36,8 +36,6 @@ environments-none-added = 尚未加入其他電腦。加入後，即可從這裡
 environments-remove-body = Ensemblr 會停止連線至該電腦。該電腦上的所有內容都會保留，包括工作區和工作階段。你可以再次加入它。
 # Its button.
 environments-remove-ok = 移除
-# The Cancel button.
-environments-cancel = 取消
 # How an Environment stands, as the chip says.
 environments-state-ready = 已連線
 # Connecting.
