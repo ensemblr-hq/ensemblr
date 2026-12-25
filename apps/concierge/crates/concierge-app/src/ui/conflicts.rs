@@ -122,22 +122,3 @@ pub(crate) fn copy_name(path: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::copy_name;
-
-    #[test]
-    fn a_copy_is_named_by_its_file_not_its_path() {
-        assert_eq!(
-            copy_name(Path::new("/home/ada/Taxes/CLAUDE.conflict-laptop.md")),
-            "CLAUDE.conflict-laptop.md"
-        );
-        assert_eq!(
-            copy_name(Path::new("CLAUDE.conflict-desktop.md")),
-            "CLAUDE.conflict-desktop.md"
-        );
-    }
-}

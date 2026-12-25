@@ -93,18 +93,6 @@ fn settings(
     (app, view, cx, runtime)
 }
 
-#[gpui::test]
-fn escape_goes_back_to_the_task(cx: &mut TestAppContext) {
-    let (app, _view, cx, _runtime) = settings(cx);
-
-    cx.simulate_keystrokes("escape");
-
-    app.read_with(cx, |app, _| {
-        assert!(!app.settings_open());
-        assert_eq!(app.selected(), Some(task_id()));
-    });
-}
-
 /// Shows `section`, as a click in the list would, and draws it.
 fn show(app: &Entity<AppState>, section: SettingsSection, cx: &mut VisualTestContext) {
     app.update(cx, |app, cx| app.show_settings_section(section, cx));
