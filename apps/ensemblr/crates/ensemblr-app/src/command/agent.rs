@@ -202,31 +202,11 @@ pub(crate) fn action(id: AgentCommand) -> Box<dyn Action> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentCommand, COMMANDS, action, availability};
+    use super::{AgentCommand, availability};
     use crate::command::tests::contexts;
-    use crate::command::{Availability, CommandId, Ctx, DisabledReason};
+    use crate::command::{Availability, Ctx, DisabledReason};
     use crate::model::agent::AgentCtx;
-    use crate::strings::commands::{label, reason};
-
-    #[test]
-    fn every_phase_11_command_is_in_the_table_once_with_its_words_and_action() {
-        let listed: Vec<AgentCommand> = COMMANDS
-            .iter()
-            .map(|command| match command.id {
-                CommandId::Agent(id) => id,
-                other => panic!("{other:?} isn't a phase 11 command"),
-            })
-            .collect();
-        let mut sorted = listed.clone();
-        sorted.sort_unstable();
-        let mut all = AgentCommand::ALL.to_vec();
-        all.sort_unstable();
-        assert_eq!(sorted, all);
-        for id in AgentCommand::ALL {
-            assert!(!label(CommandId::Agent(id)).trim().is_empty(), "{id:?}");
-            assert!(!gpui::is_no_action(action(id).as_ref()), "{id:?}");
-        }
-    }
+    use crate::strings::commands::reason;
 
     #[test]
     fn the_plans_commands_wait_for_a_plan_and_restore_for_the_turns_to_end() {

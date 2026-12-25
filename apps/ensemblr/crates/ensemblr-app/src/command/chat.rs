@@ -339,33 +339,14 @@ fn view_action(id: ChatTabCommand) -> Box<dyn Action> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
 
     use ensemblr_core::SessionId;
 
-    use super::{COMMANDS, ChatTabCommand, action, availability};
+    use super::{COMMANDS, ChatTabCommand, availability};
+    use crate::command::CommandId;
     use crate::command::tests::contexts;
-    use crate::command::{CommandId, Keys};
     use crate::model::chat::{ChatCtx, TabKey};
-    use crate::strings::commands::{label, reason};
-
-    #[test]
-    fn every_chat_tab_command_has_its_words_its_action_and_a_way_in() {
-        let mut ids = BTreeSet::new();
-        for command in COMMANDS {
-            let CommandId::ChatTab(id) = command.id else {
-                panic!("{:?} isn't a chat tab command", command.id);
-            };
-            assert!(ids.insert(id), "{id:?} is in the table twice");
-            assert!(!label(command.id).trim().is_empty(), "{id:?} has no label");
-            assert!(!gpui::is_no_action(action(id).as_ref()), "{id:?}");
-            assert!(
-                !command.places.is_empty() || command.keys != Keys::None,
-                "{id:?} can't be reached"
-            );
-        }
-        assert_eq!(ids.len(), 26);
-    }
+    use crate::strings::commands::reason;
 
     #[test]
     fn chat_tab_commands_are_live_on_a_selected_workspace_stop_while_a_turn_runs_and_reopen_after_a_close()

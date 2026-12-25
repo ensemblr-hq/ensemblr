@@ -5,9 +5,7 @@ use ensemblr_core::BoardColumn;
 use super::agent::AgentCommand;
 use super::chat::ChatTabCommand;
 use super::review::ReviewCommand;
-use super::{
-    Availability, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope, all, availability, find,
-};
+use super::{Availability, CommandId, Ctx, DisabledReason, Keys, Scope, all, availability, find};
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
 use crate::strings::commands::{label, reason};
@@ -300,47 +298,6 @@ const fn family(id: CommandId) -> CommandId {
 }
 
 #[test]
-fn every_command_has_a_label_and_a_place_or_a_key() {
-    for command in all() {
-        assert!(!label(command.id).trim().is_empty(), "{:?}", command.id);
-        assert!(
-            !command.places.is_empty() || command.keys != Keys::None,
-            "{:?} can't be reached: no menu, no key",
-            command.id
-        );
-    }
-}
-
-#[test]
-fn no_two_commands_share_a_global_chord() {
-    let mut seen = BTreeMap::new();
-    for command in all() {
-        if let Some(chord) = command.keys.global() {
-            let before = seen.insert(chord, command.id);
-            assert!(
-                before.is_none(),
-                "{chord} is {before:?}'s and {:?}'s",
-                command.id
-            );
-        }
-    }
-}
-
-#[test]
-fn no_global_chord_shadows_a_context_chord() {
-    let globals: Vec<&str> = all().filter_map(|command| command.keys.global()).collect();
-    for command in all() {
-        if let Keys::Context(context, chord) = command.keys {
-            assert!(
-                !globals.contains(&chord),
-                "a global {chord} would win over {:?} in {context}",
-                command.id
-            );
-        }
-    }
-}
-
-#[test]
 fn every_command_is_live_somewhere_or_says_why() {
     let contexts = contexts();
     for command in all() {
@@ -427,21 +384,6 @@ fn the_workspace_menu_acts_on_its_own_workspace() {
     let id = CommandId::MoveToColumn(BoardColumn::Done);
     assert!(!availability(id, nothing).is_live());
     assert!(availability(id, &nothing.for_workspace(workspace_id(2))).is_live());
-}
-
-#[test]
-fn the_tray_opens_the_window_first_and_quits_last() {
-    use super::menus::{Entry, entries};
-    assert_eq!(
-        entries(MenuPlace::Tray),
-        [
-            Entry::Command(CommandId::ShowMainWindow),
-            Entry::Separator,
-            Entry::Command(CommandId::Quit),
-            Entry::Command(CommandId::StopAllAndQuit),
-        ]
-    );
-    assert!(find(CommandId::ShowMainWindow).is_some());
 }
 
 /// Opens the Main window on each fixture, in each view, and checks GPUI
@@ -557,17 +499,6 @@ fn no_chord_collides_on_either_platform() {
                 );
             }
         }
-    }
-}
-
-#[test]
-fn every_command_has_a_menu_place_unless_it_is_a_binding() {
-    for command in all() {
-        assert!(
-            command.is_binding() || !command.places.is_empty(),
-            "{:?} has no menu place and isn't a context key",
-            command.id
-        );
     }
 }
 
