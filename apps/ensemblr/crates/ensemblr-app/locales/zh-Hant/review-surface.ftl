@@ -114,9 +114,6 @@ review-surface-comment-here = 在這一行留言
 # Its one action.
 review-surface-ask-agent = 請代理程式解決
 
-# A dialog that couldn't load: closes it.
-review-surface-close = 關閉
-
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 再試一次
 

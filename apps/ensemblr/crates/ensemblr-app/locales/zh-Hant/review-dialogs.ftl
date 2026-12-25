@@ -42,9 +42,6 @@ review-dialogs-card-done = 卡片會移至「已完成」。
 # The override, with its warning.
 review-dialogs-override = 仍要合併，GitHub 可能會拒絕
 
-# The buttons.
-review-dialogs-cancel = 取消
-
 # Merge.
 review-dialogs-merge = 合併
 

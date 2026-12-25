@@ -1,25 +1,24 @@
 //! The Discard dialog: the counts of what would go, asked of the daemon
 //! as it opens, then the confirm; when the files changed meanwhile, the
-//! new counts show and the user confirms again. Enter never discards.
+//! new counts show and the user confirms again.
 
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::WorkspaceId;
-use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Task, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_component::button::ButtonVariant;
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::{parts, unavailable};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
+use crate::strings::child_worktrees::DISCARD;
 use crate::strings::failures;
 use crate::strings::review::{dialogs as words, said, surface};
 
@@ -30,9 +29,8 @@ pub(crate) struct DiscardDialog {
     workspace: Option<WorkspaceId>,
     scope: DiscardScope,
     preview: Option<Result<DiscardPreview, SharedString>>,
-    /// The files changed since the dialog opened: these are the new counts.
-    stale: bool,
-    busy: bool,
+    /// What it asks, set as it opens.
+    title: SharedString,
 }
 
 /// Opens the discard dialog for `scope`, `file` naming one file.
@@ -55,31 +53,8 @@ pub(crate) fn show_discard(
     window: &mut Window,
     cx: &mut App,
 ) {
-    dialog_kit::open(
-        Kind::Confirm,
-        Size::Small,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            // A preview that failed, the daemon gone say, can't be acted on:
-            // the dialog says so instead of asking.
-            let failed = matches!(view.read(cx).preview, Some(Err(_)));
-            let title: SharedString = if failed {
-                words::DISCARD_FAILED.into()
-            } else {
-                title.clone().into()
-            };
-            (
-                title,
-                dialog
-                // Enter never discards: what goes can't come back, so only
-                // the dialog's button does it.
-                .on_ok(|_, _, _| false)
-                .child(view.clone())
-                .probe("discard-dialog"),
-            )
-        },
-    );
+    view.update(cx, |view, _| view.title = title.into());
+    dialog_kit::open_view(Size::Small, &view, window, cx);
 }
 
 impl DiscardDialog {
@@ -90,8 +65,7 @@ impl DiscardDialog {
             workspace,
             scope,
             preview: None,
-            stale: false,
-            busy: false,
+            title: SharedString::default(),
         };
         dialog.ask(cx);
         dialog
@@ -109,8 +83,7 @@ impl DiscardDialog {
             workspace: None,
             scope,
             preview: Some(Ok(preview)),
-            stale: false,
-            busy: false,
+            title: SharedString::default(),
         }
     }
 
@@ -124,52 +97,97 @@ impl DiscardDialog {
             let answer = asked.await;
             let _gone = this.update(cx, |dialog, cx| {
                 dialog.preview = Some(answer.map_err(|error| failures::of(&error).into()));
-                dialog.busy = false;
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Discards, against the counts shown; when the files changed since,
-    /// the new counts show and the user confirms again.
-    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        // One discard at a time: a second Enter or click waits for it.
-        if self.busy {
-            return;
-        }
-        let Some(Ok(preview)) = &self.preview else {
-            return;
+    /// Discards, against the counts shown; a preview that failed is asked
+    /// for again instead. When the files changed since, the new counts show,
+    /// with why, and the user confirms again.
+    fn discard_shown(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let token = match &self.preview {
+            Some(Ok(preview)) => preview.token.clone(),
+            Some(Err(_)) => {
+                self.preview = None;
+                self.ask(cx);
+                cx.notify();
+                return Task::ready(Ok(false));
+            }
+            None => return Task::ready(Ok(false)),
         };
-        let (workspace, scope, token) = (self.workspace, self.scope.clone(), preview.token.clone());
+        let (workspace, scope) = (self.workspace, self.scope.clone());
         let done = self
             .review
             .update(cx, |review, cx| review.discard(workspace, scope, token, cx));
-        self.busy = true;
-        cx.notify();
         let handle = window.window_handle();
-        cx.spawn_in(window, async move |this, cx| {
-            let done = done.await;
-            let _gone = this.update_in(cx, |dialog, window, cx| match done {
+        cx.spawn(async move |this, cx| {
+            let said = match done.await {
                 Ok(discarded) => {
-                    window.close_dialog(cx);
-                    toast(
-                        handle,
-                        Notification::info(said::discarded(discarded.tracked, discarded.untracked)),
-                        cx,
-                    );
+                    Notification::info(said::discarded(discarded.tracked, discarded.untracked))
                 }
                 Err(ClientError::Daemon(Failure::Review(ReviewFailure::DiscardStale))) => {
-                    dialog.stale = true;
-                    dialog.ask(cx);
+                    let _gone = this.update(cx, DiscardDialog::ask);
+                    return Err(words::STALE.into());
                 }
-                Err(error) => {
-                    window.close_dialog(cx);
-                    toast(handle, crate::state::toast::refusal(&error), cx);
-                }
-            });
+                Err(error) => crate::state::toast::refusal(&error),
+            };
+            cx.update(|cx| toast(handle, said, cx));
+            Ok(true)
         })
-        .detach();
+    }
+}
+
+impl Dialog for DiscardDialog {
+    /// A preview that failed, the daemon gone say, can't be acted on: the
+    /// dialog says so instead of asking.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if matches!(self.preview, Some(Err(_))) {
+            words::DISCARD_FAILED.into()
+        } else {
+            self.title.clone()
+        })
+    }
+
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(match &self.preview {
+            Some(Err(_)) => surface::TRY_AGAIN.into(),
+            _ if dialog_kit::working(cx.entity_id()) => words::DISCARDING.into(),
+            Some(Ok(preview)) => words::discard(preview.tracked, preview.untracked).into(),
+            None => DISCARD.into(),
+        })
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        match &self.preview {
+            Some(Ok(preview)) => {
+                preview.tracked + preview.untracked > 0 || dialog_kit::working(cx.entity_id())
+            }
+            Some(Err(_)) => true,
+            None => false,
+        }
+    }
+
+    /// Discarded work can't come back; asking again for the counts can.
+    fn variant(&self, _: &Context<'_, Self>) -> ButtonVariant {
+        if matches!(self.preview, Some(Err(_))) {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Danger
+        }
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.discard_shown(window, cx)
     }
 }
 
@@ -177,59 +195,19 @@ impl Render for DiscardDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let preview = match &self.preview {
             None => return parts::quiet(surface::LOADING, cx).px_0().into_any_element(),
-            Some(Err(why)) => {
-                return unavailable(
-                    why.clone(),
-                    cx.listener(|dialog, _, _, cx| {
-                        dialog.preview = None;
-                        dialog.ask(cx);
-                        cx.notify();
-                    }),
-                    cx,
-                );
-            }
-            Some(Ok(preview)) => preview.clone(),
+            Some(Err(why)) => return unavailable(why.clone(), cx),
+            Some(Ok(preview)) => preview,
         };
-        let nothing = preview.tracked + preview.untracked == 0;
         let muted = cx.theme().muted_foreground;
         v_flex()
             .gap_2()
             .text_body()
-            .when(self.stale, |body| {
-                body.child(div().font_weight(FontWeight::MEDIUM).child(words::STALE))
-            })
             .child(words::discard_body(preview.tracked, preview.untracked))
             .children(
                 words::running(preview.sessions_running)
                     .map(|running| div().text_color(muted).child(running)),
             )
-            .child(
-                h_flex()
-                    .pt_2()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("discard-cancel")
-                            .dense()
-                            .outline()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("discard-confirm")
-                            .dense()
-                            .with_variant(ButtonVariant::Danger)
-                            .label(if self.busy {
-                                String::from(words::DISCARDING)
-                            } else {
-                                words::discard(preview.tracked, preview.untracked)
-                            })
-                            .disabled(nothing || self.busy)
-                            .on_click(
-                                cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)),
-                            ),
-                    ),
-            )
+            .probe("discard-dialog")
             .into_any_element()
     }
 }

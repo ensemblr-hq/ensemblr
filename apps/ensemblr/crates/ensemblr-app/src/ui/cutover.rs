@@ -475,7 +475,7 @@ impl Render for CutoverView {
             .on_key_down(cx.listener(Self::scroll_by_key))
             .on_action(move |_: &crate::command::Dismiss, window, cx| {
                 if dialog_open(window, cx) {
-                    window.close_dialog(cx);
+                    ensemblr_ui::dialog::dismiss(window, cx);
                 } else {
                     cutover::close(&leave, cx);
                 }

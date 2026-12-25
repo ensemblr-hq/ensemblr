@@ -93,8 +93,6 @@ agent-files-undo-bring-back = brought back
 agent-files-branch = Also branch the conversation here
 # Asks the daemon again after a load failed.
 agent-files-retry = Retry
-# The dialog's Cancel.
-agent-files-cancel = Cancel
 # The dialog's confirm.
 agent-files-restore = Restore files
 # The confirm while the restore runs.

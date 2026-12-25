@@ -115,9 +115,6 @@ review-surface-comment-here = Комментировать строку
 # Its one action.
 review-surface-ask-agent = Попросить агента решить
 
-# A dialog that couldn't load: closes it.
-review-surface-close = Закрыть
-
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Повторить
 

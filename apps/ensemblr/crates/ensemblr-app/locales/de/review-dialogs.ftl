@@ -44,9 +44,6 @@ review-dialogs-card-done = Die Karte wechselt zu „Erledigt“.
 # The override, with its warning.
 review-dialogs-override = Trotzdem mergen; GitHub lehnt womöglich ab
 
-# The buttons.
-review-dialogs-cancel = Abbrechen
-
 # Merge.
 review-dialogs-merge = Mergen
 

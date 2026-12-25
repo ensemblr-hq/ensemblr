@@ -3,7 +3,7 @@
 //! with bars where GitHub's answers go; Discard with its counts and its
 //! re-confirm when the files changed meanwhile (`discard`); Reply and
 //! Delete comment (`comment`).
-//! Escape or Cancel does nothing; the frame dims the window behind them.
+//! Escape or Cancel does nothing.
 
 use ensemblr_client::{ClientError, Failure, ReviewFailure};
 use ensemblr_core::WorkspaceId;
@@ -11,27 +11,23 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::review::merge::{GitlabMergePolicy, MergeMethod, MergePreview, SquashOption};
 use ensemblr_core::review::pr::{PrRef, PrSnapshot};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::{self, TypeRamp as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 
 use super::parts;
 use crate::model::review::checks::{forge_of, tally};
 use crate::model::review::merge::{Confirm, confirm, initial_method, method_for, methods, squash};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
-use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
+use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 
 use crate::strings::failures;
 use crate::strings::review::{checks as checks_words, dialogs as words, surface};
@@ -49,10 +45,8 @@ pub(crate) use discard::{DiscardDialog, show_discard};
 pub(crate) enum MergeStep {
     /// Asking the forge what a merge would do.
     Preparing,
-    /// The summary: the first step.
+    /// The summary, and the merge's button under it.
     Summary(Box<MergePreview>),
-    /// The merge runs: the second step.
-    Merging(Box<MergePreview>),
     /// The summary couldn't be made.
     Failed(SharedString),
 }
@@ -60,9 +54,6 @@ pub(crate) enum MergeStep {
 /// The merge dialog's content.
 pub(crate) struct MergeDialog {
     review: Entity<ReviewState>,
-    /// The window the dialog is open in: a summary that can't be made
-    /// closes it and lands under Merge… in Checks instead.
-    window: Option<gpui::AnyWindowHandle>,
     /// The Workspace shown as it opened: a switch meanwhile never merges
     /// another Workspace's pull request from this summary.
     workspace: Option<WorkspaceId>,
@@ -74,59 +65,21 @@ pub(crate) struct MergeDialog {
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     review.update(cx, |review, cx| review.set_merge_failure(None, cx));
-    let handle = window.window_handle();
-    let view = cx.new(|cx| MergeDialog::new(review, Some(handle), cx));
+    let view = cx.new(|cx| MergeDialog::new(review, cx));
     show_merge(view, window, cx);
 }
 
 /// Opens `view` as the merge dialog.
 pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
-    dialog_kit::open(
-        Kind::Form,
-        Size::Medium,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            // Read each draw: the number arrives with the summary, and a summary
-            // that couldn't be made retitles the dialog to say so.
-            let shown = view.read(cx);
-            let title: SharedString = if matches!(shown.step, MergeStep::Failed(_)) {
-                words::MERGE_FAILED.into()
-            } else {
-                shown
-                    .number(cx)
-                    .map_or_else(
-                        || String::from(words::MERGE),
-                        |number| words::merge_title(number, shown.forge(cx)),
-                    )
-                    .into()
-            };
-            let confirming = view.clone();
-            (
-                title,
-                dialog
-                // Enter takes the dialog's next step, as its button does.
-                .on_ok(move |_, window, cx| {
-                    confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
-                    false
-                })
-                .child(view.clone()),
-            )
-        },
-    );
+    dialog_kit::open_view(Size::Medium, &view, window, cx);
 }
 
 impl MergeDialog {
     /// The dialog for `review`'s pull request, its summary on its way.
-    pub(crate) fn new(
-        review: Entity<ReviewState>,
-        window: Option<gpui::AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
+    pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let workspace = review.read(cx).shown().workspace;
         let mut dialog = Self {
             review,
-            window,
             workspace,
             step: MergeStep::Preparing,
             method: MergeMethod::default(),
@@ -157,7 +110,6 @@ impl MergeDialog {
         let method = initial_method(&preview);
         Self {
             review,
-            window: None,
             workspace: None,
             step: MergeStep::Summary(Box::new(preview)),
             method,
@@ -171,7 +123,6 @@ impl MergeDialog {
     pub(crate) fn preparing(review: Entity<ReviewState>) -> Self {
         Self {
             review,
-            window: None,
             workspace: None,
             step: MergeStep::Preparing,
             method: MergeMethod::default(),
@@ -189,11 +140,7 @@ impl MergeDialog {
     /// summary says so, else the panel's.
     fn forge(&self, cx: &App) -> Option<Forge> {
         match &self.step {
-            MergeStep::Summary(preview) | MergeStep::Merging(preview)
-                if preview.merge_policy.is_some() =>
-            {
-                Some(Forge::Gitlab)
-            }
+            MergeStep::Summary(preview) if preview.merge_policy.is_some() => Some(Forge::Gitlab),
             _ => forge_of(self.review.read(cx).shown().checks.as_deref()),
         }
     }
@@ -202,7 +149,7 @@ impl MergeDialog {
     /// summary is on its way, so the title never changes as it lands.
     fn number(&self, cx: &App) -> Option<u64> {
         match &self.step {
-            MergeStep::Summary(preview) | MergeStep::Merging(preview) => Some(preview.pr.number),
+            MergeStep::Summary(preview) => Some(preview.pr.number),
             MergeStep::Preparing => self.shown_pr(cx).map(|pr| pr.pr.number),
             MergeStep::Failed(_) => None,
         }
@@ -238,11 +185,6 @@ impl MergeDialog {
                 self.review.update(cx, |review, cx| {
                     review.set_merge_failure(Some(failure), cx);
                 });
-                if let Some(handle) = self.window {
-                    cx.defer(move |cx| {
-                        let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
-                    });
-                }
                 MergeStep::Failed(why)
             }
         };
@@ -265,57 +207,57 @@ impl MergeDialog {
     }
 
     /// The second step: merges, against the head the summary showed. A
-    /// push since fails as `head_moved`, and the summary is made again.
-    pub(crate) fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let MergeStep::Summary(preview) = &self.step else {
-            return;
+    /// push since fails as `head_moved`, and the summary is made again. A
+    /// summary that couldn't be made is asked for again instead. Answers that
+    /// the dialog is done once it merged.
+    fn merge_shown(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let kept = || Task::ready(Ok(false));
+        let preview = match &self.step {
+            MergeStep::Summary(preview) => preview,
+            MergeStep::Failed(_) => {
+                self.ask(cx);
+                return kept();
+            }
+            MergeStep::Preparing => return kept(),
         };
         let check = confirm(preview, self.ticked);
         if !check.allowed() || self.agents_working(cx) {
-            return;
+            return kept();
         }
         let (method, head, override_checks) = (self.method, preview.head, check.danger());
         let workspace = self.workspace;
         let merged = self.review.update(cx, |review, cx| {
             review.merge(workspace, method, override_checks, head, cx)
         });
-        let MergeStep::Summary(preview) = std::mem::replace(&mut self.step, MergeStep::Preparing)
-        else {
-            return;
-        };
-        self.step = MergeStep::Merging(preview);
-        cx.notify();
-        let handle = window.window_handle();
-        cx.spawn_in(window, async move |this, cx| {
-            let merged = merged.await;
-            let _gone = this.update_in(cx, |dialog, window, cx| match merged {
+        let (handle, forge) = (window.window_handle(), self.forge(cx));
+        cx.spawn(async move |this, cx| {
+            let error = match merged.await {
                 Ok(outcome) => {
-                    window.close_dialog(cx);
-                    let said = words::merged_on(&outcome, dialog.forge(cx));
-                    toast(handle, Notification::success(said), cx);
+                    let said = words::merged_on(&outcome, forge);
+                    cx.update(|cx| toast(handle, Notification::success(said), cx));
+                    return Ok(true);
                 }
-                Err(
-                    error @ ClientError::Daemon(Failure::Review(ReviewFailure::HeadMoved {
-                        ..
-                    })),
-                ) => {
-                    toast(handle, Notification::info(failures::of(&error)), cx);
-                    // Made again for the same Workspace, whatever shows now.
+                Err(error) => error,
+            };
+            if matches!(
+                error,
+                ClientError::Daemon(Failure::Review(ReviewFailure::HeadMoved { .. }))
+            ) {
+                cx.update(|cx| toast(handle, Notification::info(failures::of(&error)), cx));
+                // Made again for the same Workspace, whatever shows now.
+                let _gone = this.update(cx, |dialog, cx| {
                     dialog.ticked = false;
                     dialog.ask(cx);
-                }
-                Err(error) => {
-                    toast(handle, crate::state::toast::refusal(&error), cx);
-                    if let MergeStep::Merging(preview) =
-                        std::mem::replace(&mut dialog.step, MergeStep::Preparing)
-                    {
-                        dialog.step = MergeStep::Summary(preview);
-                    }
-                    cx.notify();
-                }
-            });
+                });
+            } else {
+                cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
+            }
+            Ok(false)
         })
-        .detach();
     }
 
     /// The summary's rows.
@@ -513,101 +455,103 @@ impl MergeDialog {
         row.into_any_element()
     }
 
-    /// Cancel and Merge, on the right; with blockers, the override first.
-    /// With no summary yet, Merge waits and what it waits for shows first. The
-    /// override's label wraps in the room the buttons leave; the buttons never
-    /// shrink. Cancel turns off while merging: a merge sent can't be called
-    /// back.
-    fn footer(
-        &self,
-        preview: Option<&MergePreview>,
-        merging: bool,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let check = preview.map(|preview| confirm(preview, self.ticked));
-        let working = self.agents_working(cx);
-        let allowed = check.as_ref().is_some_and(Confirm::allowed) && !working;
-        let ok = Button::new("merge-confirm")
-            .dense()
-            .label(if merging {
-                words::MERGING
-            } else {
-                words::MERGE
-            })
-            .disabled(merging || !allowed)
-            .map(|button| {
-                if check.as_ref().is_some_and(Confirm::danger) {
-                    button.with_variant(ButtonVariant::Danger)
-                } else {
-                    button.primary_action(!merging && allowed, cx)
-                }
-            })
-            .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
-        let ok = match &check {
-            _ if working => ok.tip(crate::strings::review::checks::AGENTS_WORKING),
-            Some(Confirm::Refused(blocker)) => ok.tip(words::blocker(blocker, self.forge(cx))),
-            _ => ok,
-        };
-        h_flex()
-            .pt_3()
-            .gap_2()
-            .when(check.is_none(), |row| row.child(asking(self.forge(cx), cx)))
-            .when(matches!(check, Some(Confirm::Override { .. })), |row| {
-                row.child(
-                    div().flex_1().min_w_0().child(
-                        Checkbox::new("merge-override")
-                            .checked(self.ticked)
-                            .label(words::OVERRIDE.get())
-                            .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
-                                dialog.set_ticked(*ticked, cx);
-                            })),
-                    ),
-                )
-            })
-            .when(!matches!(check, Some(Confirm::Override { .. })), |row| {
-                row.child(div().flex_1())
-            })
-            .child(
-                div().flex_none().child(
-                    Button::new("merge-cancel")
-                        .dense()
-                        .outline()
-                        .label(words::CANCEL)
-                        .disabled(merging)
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+    /// The checkbox that merges past what stands in the way, when the summary
+    /// offers it.
+    fn override_box(&self, preview: &MergePreview, cx: &mut Context<'_, Self>) -> Option<gpui::Div> {
+        matches!(confirm(preview, self.ticked), Confirm::Override { .. }).then(|| {
+            div().pt_3().child(
+                Checkbox::new("merge-override")
+                    .checked(self.ticked)
+                    .label(words::OVERRIDE.get())
+                    .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
+                        dialog.set_ticked(*ticked, cx);
+                    })),
             )
-            .child(div().flex_none().child(ok))
-            .into_any_element()
+        })
+    }
+}
+
+impl Dialog for MergeDialog {
+    /// Read each draw: the number arrives with the summary, and a summary
+    /// that couldn't be made retitles the dialog to say so.
+    fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if matches!(self.step, MergeStep::Failed(_)) {
+            words::MERGE_FAILED.into()
+        } else {
+            self.number(cx).map_or_else(
+                || words::MERGE.into(),
+                |number| words::merge_title(number, self.forge(cx)).into(),
+            )
+        })
+    }
+
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if matches!(self.step, MergeStep::Failed(_)) {
+            surface::TRY_AGAIN.into()
+        } else if dialog_kit::working(cx.entity_id()) {
+            words::MERGING.into()
+        } else {
+            words::MERGE.into()
+        })
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        match &self.step {
+            MergeStep::Preparing => false,
+            MergeStep::Failed(_) => true,
+            MergeStep::Summary(preview) => {
+                confirm(preview, self.ticked).allowed() && !self.agents_working(cx)
+            }
+        }
+    }
+
+    /// `Danger` once the override is ticked.
+    fn variant(&self, _: &Context<'_, Self>) -> ButtonVariant {
+        match &self.step {
+            MergeStep::Summary(preview) if confirm(preview, self.ticked).danger() => {
+                ButtonVariant::Danger
+            }
+            _ => ButtonVariant::Primary,
+        }
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.merge_shown(window, cx)
     }
 }
 
 impl Render for MergeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let (preview, merging) = match &self.step {
+        let preview = match &self.step {
             MergeStep::Preparing => {
                 return body()
                     .child(self.waiting_summary(cx))
-                    .child(method_row(waiting_picker(cx), cx))
-                    .child(self.footer(None, false, cx))
+                    .child(method_row(asking(self.forge(cx), cx), cx))
                     .into_any_element();
             }
-            MergeStep::Failed(why) => {
-                return unavailable(
-                    why.clone(),
-                    cx.listener(|dialog, _, _, cx| dialog.ask(cx)),
-                    cx,
-                );
-            }
-            MergeStep::Summary(preview) => (preview.clone(), false),
-            MergeStep::Merging(preview) => (preview.clone(), true),
+            MergeStep::Failed(why) => return unavailable(why.clone(), cx),
+            MergeStep::Summary(preview) => preview.clone(),
         };
         let forge = self.forge(cx);
+        let merging = dialog_kit::working(cx.entity_id());
         body()
             .child(Self::summary(&preview, forge, cx))
             .children(Self::blockers(&preview, forge, cx))
             .child(method_row(self.method_picker(&preview, merging, cx), cx))
-            .child(self.footer(Some(&preview), merging, cx))
+            .children(self.override_box(&preview, cx))
+            .when(self.agents_working(cx), |body| {
+                body.child(
+                    div()
+                        .pt_3()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(checks_words::AGENTS_WORKING.get()),
+                )
+            })
             .into_any_element()
     }
 }
@@ -696,25 +640,12 @@ fn bar(line: f32, width: f32, cx: &App) -> AnyElement {
 /// The widths of the After merging lines' bars, longest line first.
 const AFTER_BARS: [f32; 4] = [180., 240., 210., 200.];
 
-/// The methods' place while the repository's are on their way: a bar
-/// where each button's label will be, at the buttons' height.
-fn waiting_picker(cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
-        .gap_6()
-        .px_3()
-        .children([48., 88., 48.].map(|width| bar(DENSE_LABEL, width, cx)))
-        .into_any_element()
-}
-
-/// A dense button's label line.
-const DENSE_LABEL: f32 = type_ramp::SMALL.line;
-
-/// What Merge waits for, where the override would sit: the spinner and
-/// the line saying GitHub is being asked.
+/// What Merge waits for, where the methods will be and as tall: the spinner
+/// and the line saying GitHub is being asked.
 fn asking(forge: Option<Forge>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     h_flex()
+        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
         .min_w_0()
         .gap_2()
         .text_small()
@@ -728,47 +659,19 @@ fn asking(forge: Option<Forge>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A dialog that couldn't get what it shows: why, with the failed mark, and
-/// Close beside Try again, which asks again (and, once it answers, asks
-/// the user's question afresh).
-fn unavailable(
-    why: SharedString,
-    again: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    v_flex()
-        .gap_3()
-        .child(
-            h_flex()
-                .gap_2()
-                .items_start()
-                .text_size(px(13.))
-                .child(div().pt(px(3.)).child(crate::ui::status_mark::status_mark(
-                    ensemblr_core::activity::Mark::Failed {
-                        failure: ensemblr_core::timeline::TurnFailure::Other,
-                    },
-                    cx,
-                )))
-                .child(div().flex_1().min_w_0().child(why)),
-        )
-        .child(
-            h_flex()
-                .gap_2()
-                .justify_end()
-                .child(
-                    Button::new("dialog-close")
-                        .dense()
-                        .outline()
-                        .label(surface::CLOSE)
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
-                .child(
-                    Button::new("dialog-try-again")
-                        .dense()
-                        .primary()
-                        .label(surface::TRY_AGAIN)
-                        .on_click(again),
-                ),
-        )
+/// Why a dialog couldn't get what it shows, with the failed mark. Its button
+/// asks again.
+fn unavailable(why: SharedString, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_2()
+        .items_start()
+        .text_body()
+        .child(div().pt(px(3.)).child(crate::ui::status_mark::status_mark(
+            ensemblr_core::activity::Mark::Failed {
+                failure: ensemblr_core::timeline::TurnFailure::Other,
+            },
+            cx,
+        )))
+        .child(div().flex_1().min_w_0().child(why))
         .into_any_element()
 }
