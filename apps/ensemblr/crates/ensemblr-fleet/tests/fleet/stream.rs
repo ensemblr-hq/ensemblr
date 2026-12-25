@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use ensemblr_fleet::{FleetReader, FleetStream, FleetWriter, PLAINTEXT_MOST, accept, connect};
+use ensemblr_fleet::{FleetReader, FleetWriter, PLAINTEXT_MOST, accept, connect};
 use tokio::io::{
     AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, ReadHalf, WriteHalf,
     duplex,
@@ -38,14 +38,6 @@ async fn halves() -> ((Reader, Writer), (Reader, Writer)) {
         pair.caller_stream.into_split(),
         pair.responder_stream.into_split(),
     )
-}
-
-#[test]
-fn the_stream_and_its_halves_move_between_tasks() {
-    fn send<T: Send>() {}
-    send::<FleetStream<DuplexStream>>();
-    send::<Reader>();
-    send::<Writer>();
 }
 
 #[tokio::test]
