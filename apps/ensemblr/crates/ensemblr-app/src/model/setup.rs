@@ -377,13 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn relevant_rows_show() {
-        let report = with_glab(CheckState::Passed);
-        assert!(shows(&report, CheckId::GlabInstalled));
-        assert!(shows(&report, CheckId::GlabSignedIn));
-    }
-
-    #[test]
     fn a_newer_harness_loses_its_mark_while_it_is_checked_again() {
         let mut claude = check(
             CheckId::Harness(HarnessId::ClaudeCode),

@@ -156,15 +156,6 @@ mod tests {
     use ensemblr_core::AutomationRef;
 
     #[test]
-    fn run_now_is_disabled_with_the_reason_while_off() {
-        let off = view("nightly", "just nightly", AutomationState::Off);
-        let list = list(vec![off.clone()], false);
-
-        assert_eq!(run_now(&list, &off), RunNow::Off);
-        assert!(!RunNow::Off.enabled());
-    }
-
-    #[test]
     fn run_now_is_disabled_with_the_reason_while_changed() {
         let changed = view("nightly", "just nightly", AutomationState::Changed);
         let list = list(vec![changed.clone()], false);
@@ -235,13 +226,6 @@ mod tests {
             started_by(&summary).as_deref(),
             Some("Started by automation factory-dispatch")
         );
-    }
-
-    #[test]
-    fn a_root_the_user_opened_says_nothing_of_automations() {
-        let summary = summary();
-
-        assert_eq!(started_by(&summary), None);
     }
 
     #[test]

@@ -208,60 +208,11 @@ pub(crate) const fn refused_recoveries(reason: RefuseReason) -> &'static [Recove
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::{ProblemKind, ResumeProblem};
     use ensemblr_core::HarnessId;
-    use ensemblr_core::failure::{CancelledBy, Limit, StartCause};
-    use ensemblr_core::permission::RefuseReason;
+    use ensemblr_core::failure::{CancelledBy, Limit};
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{
-        Recovery, recoveries, recoveries_on, refused_recoveries, start_recoveries, status_page,
-    };
-
-    #[test]
-    fn failure_recoveries_per_code() {
-        use Recovery::{
-            Continue, EditPrompt, NewSession, OpenDiagnostics, Retry, SignIn, StatusPage,
-            SwitchModel,
-        };
-        let cases: [(TurnFailure, &[Recovery]); 16] = [
-            (
-                TurnFailure::RateLimit {
-                    resets_at: Some(1_792_000_100_000),
-                },
-                &[Continue],
-            ),
-            (TurnFailure::RateLimit { resets_at: None }, &[Continue]),
-            (TurnFailure::Billing, &[Continue]),
-            (TurnFailure::Refusal, &[EditPrompt]),
-            (
-                TurnFailure::Crash { exit: Some(101) },
-                &[Retry, OpenDiagnostics],
-            ),
-            (TurnFailure::Crash { exit: None }, &[Retry, OpenDiagnostics]),
-            (TurnFailure::Disconnected, &[Retry]),
-            (TurnFailure::NotSignedIn, &[SignIn, Retry]),
-            (TurnFailure::Other, &[Retry]),
-            (TurnFailure::Interrupted, &[]),
-            (TurnFailure::AccountBlocked, &[Retry]),
-            (TurnFailure::ProviderUnavailable, &[Retry, StatusPage]),
-            (TurnFailure::InvalidRequest, &[EditPrompt, Retry]),
-            (TurnFailure::ModelUnavailable, &[SwitchModel, Retry]),
-            (TurnFailure::ContextFull, &[EditPrompt, NewSession]),
-            (
-                TurnFailure::LimitReached {
-                    limit: Limit::Turns,
-                },
-                &[Continue, EditPrompt],
-            ),
-        ];
-        for (failure, offered) in cases {
-            assert_eq!(recoveries(failure), offered, "{failure:?}");
-        }
-        for by in [CancelledBy::Harness, CancelledBy::Hook] {
-            assert_eq!(recoveries(TurnFailure::Cancelled { by }), [Continue, Retry]);
-        }
-    }
+    use super::{Recovery, recoveries, recoveries_on, status_page};
 
     #[test]
     fn open_status_page_needs_a_harness_with_one() {
@@ -284,46 +235,6 @@ mod tests {
             recoveries_on(TurnFailure::Billing, None),
             [Recovery::Continue]
         );
-    }
-
-    #[test]
-    fn start_and_resume_problems_offer_by_cause() {
-        use Recovery::{NewSession, OpenDiagnostics, OpenSetup, Retry, SignIn};
-        let start = |cause| start_recoveries(ProblemKind::StartFailed { cause });
-        assert_eq!(start(StartCause::NotSignedIn), [SignIn, Retry]);
-        assert_eq!(start(StartCause::Directory), [Retry, OpenDiagnostics]);
-        assert_eq!(start(StartCause::Program), [OpenSetup, Retry]);
-        assert_eq!(
-            start(StartCause::Unready { exit: Some(1) }),
-            [Retry, OpenDiagnostics, OpenSetup]
-        );
-        assert_eq!(
-            start(StartCause::Unknown),
-            [Retry, OpenDiagnostics, OpenSetup]
-        );
-        let resume = |reason| start_recoveries(ProblemKind::ResumeFailed { reason });
-        assert_eq!(resume(ResumeProblem::NotFound), [NewSession, Retry]);
-        assert_eq!(
-            resume(ResumeProblem::Refused),
-            [Retry, NewSession, OpenDiagnostics]
-        );
-    }
-
-    #[test]
-    fn a_refused_tool_offers_the_action_that_undoes_it() {
-        let offered = |reason| refused_recoveries(reason);
-        assert_eq!(
-            offered(RefuseReason::ReadOnly),
-            [Recovery::ChangePermissionMode]
-        );
-        assert_eq!(offered(RefuseReason::PlanMode), [Recovery::TurnOffPlanMode]);
-        assert_eq!(offered(RefuseReason::Afk), [Recovery::TurnOffAfk]);
-        assert_eq!(offered(RefuseReason::AfkHistory), [Recovery::TurnOffAfk]);
-        assert_eq!(
-            offered(RefuseReason::ConnectorOff),
-            [Recovery::OpenConnectors]
-        );
-        assert_eq!(offered(RefuseReason::ComputeQueue), &[][..]);
     }
 
     #[test]

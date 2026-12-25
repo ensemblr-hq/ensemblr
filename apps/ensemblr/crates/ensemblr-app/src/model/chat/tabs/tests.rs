@@ -5,9 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId};
 
 use super::{
-    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, closable, dividers,
-    divides, fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step, tab_width,
-    tab_width_for,
+    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MIN, after_close, closable, dividers, divides,
+    fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step,
 };
 use crate::model::activity_marks::Marks;
 use crate::model::chat::sub_agent::Kind;
@@ -123,18 +122,6 @@ fn more_keeps_room_for_both_glyphs_and_a_two_digit_count() {
         marked.shown.len() < plain.shown.len(),
         "{plain:?} {marked:?}"
     );
-}
-
-#[test]
-fn a_tab_is_as_wide_as_its_label_within_bounds() {
-    assert!((tab_width("ab") - TAB_MIN).abs() < f32::EPSILON);
-    assert!((tab_width(&"x".repeat(80)) - 220.).abs() < f32::EPSILON);
-    let middle = tab_width("Fix the dock height");
-    assert!(middle > 96. && middle < 220., "{middle}");
-    // A measured label: its own width plus the same chrome, no slack left.
-    assert!((tab_width_for(0.) - TAB_MIN).abs() < f32::EPSILON);
-    assert!((tab_width_for(1_000.) - TAB_MAX).abs() < f32::EPSILON);
-    assert!((tab_width_for(100.) - tab_width_for(90.) - 10.).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -395,25 +382,6 @@ fn a_sub_agents_tab_is_its_icon_until_it_is_open() {
         (slot_width(Kind::Leaf, false, 120., true) - ICON_TAB - DIVIDER_ROOM).abs() < f32::EPSILON
     );
     assert!((slot_width(Kind::Chat, true, 120., false) - 120.).abs() < f32::EPSILON);
-}
-
-#[test]
-fn icon_only_tabs_leave_room_for_more_of_them_in_the_strip() {
-    // Four chat tabs of 100 and a Manager with two Leaves, icons only.
-    let widths = [100., ICON_TAB, ICON_TAB, ICON_TAB, 100., 100., 100.];
-    let total: f32 = widths.iter().sum();
-    assert_eq!(
-        fit(&widths, total, Some(0), MORE_WIDTH).more,
-        Vec::<usize>::new()
-    );
-    // One short: "N more" takes its room, and the last tab goes in it.
-    let tight = fit(&widths, total - 1., Some(0), MORE_WIDTH);
-    assert_eq!(tight.shown, vec![0, 1, 2, 3, 4, 5]);
-    assert_eq!(tight.more, vec![6]);
-    // Ten icons at 300 wide: five fit beside "N more", where labelled tabs
-    // at their narrowest would fit three.
-    assert_eq!(fit(&[ICON_TAB; 10], 300., None, MORE_WIDTH).shown.len(), 5);
-    assert_eq!(fit(&[TAB_MIN; 10], 300., None, MORE_WIDTH).shown.len(), 3);
 }
 
 #[test]

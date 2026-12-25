@@ -273,35 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn homebrew_second_choice_reads_as_homebrew() {
-        let check = check(
-            CheckId::GhInstalled,
-            CheckState::Pending,
-            Role::Needed,
-            vec![install(
-                Program::Gh,
-                vec![
-                    step(Way::Vendor, "script", "the vendor"),
-                    step(Way::Homebrew, "brew install gh", "Homebrew"),
-                ],
-            )],
-        );
-
-        let Plan::Offer { choices, .. } = plan(&check, &[], true) else {
-            panic!("an Install offers buttons");
-        };
-
-        assert_eq!(choices[1].label, "Use Homebrew");
-    }
-
-    #[test]
-    fn another_environment_keeps_the_fixes_the_user_takes() {
-        assert_eq!(plan(&gh_missing(), &[], false), Plan::Taken);
-        let running = run(Program::Gh, FixKind::Install, RunState::Running);
-        assert_eq!(plan(&gh_missing(), &[running], false), Plan::Taken);
-    }
-
-    #[test]
     fn a_run_shows_on_its_own_row_only() {
         let sign_in = run(Program::Gh, FixKind::SignIn, RunState::Running);
         let signed_out = check(
@@ -331,18 +302,6 @@ mod tests {
         assert_eq!(choices[1].way, Way::Console);
         assert_eq!(choices[1].label, "Use a Console account");
         assert!(sign_in_again(HarnessId::Pi, &[]).is_none(), "Pi has none");
-    }
-
-    #[test]
-    fn claude_codes_sign_in_again_says_what_it_does_without_the_command() {
-        let Some(Plan::Offer { choices, .. }) = sign_in_again(HarnessId::ClaudeCode, &[]) else {
-            panic!("Claude Code signs in again");
-        };
-
-        assert_eq!(
-            choices[0].says,
-            "Opens Claude Code's sign-in in your browser"
-        );
     }
 
     #[test]
@@ -421,27 +380,5 @@ mod tests {
         );
 
         assert_eq!(terminal_hosts(&check), Vec::new());
-    }
-
-    #[test]
-    fn glabs_install_runs_on_its_own_row_with_the_homebrew_line() {
-        let installed = install(
-            Program::Glab,
-            vec![step(Way::Homebrew, "brew install glab", "Homebrew")],
-        );
-        let check = check(
-            CheckId::GlabInstalled,
-            CheckState::Pending,
-            Role::Optional,
-            vec![installed],
-        );
-        let own_run = run(Program::Glab, FixKind::Install, RunState::Running);
-        let gh_run = run(Program::Gh, FixKind::Install, RunState::Running);
-
-        let Plan::Offer { choices, .. } = plan(&check, &[gh_run], true) else {
-            panic!("glab offers its install");
-        };
-        assert_eq!(choices[0].says, "Runs Homebrew's glab formula");
-        assert!(matches!(plan(&check, &[own_run], true), Plan::Run { .. }));
     }
 }

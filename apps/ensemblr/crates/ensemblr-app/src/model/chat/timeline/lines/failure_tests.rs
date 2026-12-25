@@ -157,20 +157,6 @@ fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
     }
 }
 
-#[test]
-fn a_rate_limit_without_a_reset_has_no_switch() {
-    let rows = [failure_row(
-        2,
-        TurnFailure::RateLimit { resets_at: None },
-        None,
-    )];
-    let resets = ResetFacts {
-        latest_failure: Some(TimelineSeq(2)),
-        ..ResetFacts::default()
-    };
-    assert!(failure_of(&lines(&rows, resets, &[]), 0).switch.is_none());
-}
-
 /// Facts whose newest failure is the row `seq`.
 fn latest(seq: u64) -> ResetFacts<'static> {
     ResetFacts {

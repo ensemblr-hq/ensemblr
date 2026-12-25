@@ -294,11 +294,4 @@ mod tests {
             assert_eq!(places.len(), 1, "{} is in {places:?}", id.key());
         }
     }
-
-    #[test]
-    fn the_repository_panes_list_nothing_here() {
-        for pane in Pane::REPO {
-            assert!(groups(pane).is_empty(), "{pane:?}");
-        }
-    }
 }

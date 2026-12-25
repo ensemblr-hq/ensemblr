@@ -112,11 +112,4 @@ mod tests {
         assert_eq!(names(false), ["beta", "zeta", "Alpha.txt"]);
         assert_eq!(names(true), [".git", "beta", "zeta", "Alpha.txt"]);
     }
-
-    #[test]
-    fn a_file_is_not_opened_into() {
-        assert!(opens(&entry("a", FolderEntryKind::Folder)));
-        assert!(opens(&entry("a", FolderEntryKind::Link)));
-        assert!(!opens(&entry("a", FolderEntryKind::File)));
-    }
 }

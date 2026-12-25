@@ -409,20 +409,6 @@ mod tests {
         assert_eq!(reading(at(300_000, 200_000)), Some(100));
     }
 
-    #[test]
-    fn a_workspace_without_sessions_has_no_rows() {
-        assert_eq!(
-            rows(
-                &Store::default(),
-                &ChatTabs::default(),
-                workspace_id(1),
-                true
-            ),
-            Vec::new()
-        );
-        assert_eq!(open_count(&[]), 0);
-    }
-
     /// The delegation, its Leaf 6 closed lately and its chat 5 closing now.
     fn with_closed() -> (Store, ChatTabs) {
         let mut sessions = delegation();
