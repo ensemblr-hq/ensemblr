@@ -297,7 +297,7 @@ pub(crate) fn icon_name(icon: RunIcon) -> String {
 /// refused, as a script needs a command.
 pub(crate) fn with_command(scripts: &Scripts, index: usize, command: &str) -> Option<Scripts> {
     let command = text_value(command)?;
-    if scripts.run.get(index)?.command == command {
+    if scripts.run.get(index)?.command.trim() == command {
         return None;
     }
     let mut next = scripts.clone();
@@ -388,8 +388,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Variable, parse_variables, patterns, row, targets, variables, variables_text, with_default,
-        with_new,
+        Variable, parse_variables, patterns, row, targets, variables, variables_text, with_command,
+        with_default, with_new,
     };
     use crate::model::workspaces::testing::{project_id, workspace};
 
@@ -409,6 +409,23 @@ mod tests {
             diagnostics: Vec::new(),
             stranded: false,
         }
+    }
+
+    #[test]
+    fn a_command_written_with_a_final_newline_is_unchanged_as_typed() {
+        let scripts = Scripts {
+            run: vec![RunScript {
+                name: "dev".to_owned(),
+                command: "a\nb\n".to_owned(),
+                icon: RunIcon::default(),
+                default: false,
+                available_in: None,
+            }],
+            ..Scripts::default()
+        };
+        assert_eq!(with_command(&scripts, 0, "a\nb\n"), None);
+        let changed = with_command(&scripts, 0, "a\nc\n").expect("the second line changed");
+        assert_eq!(changed.run[0].command, "a\nc");
     }
 
     #[test]
