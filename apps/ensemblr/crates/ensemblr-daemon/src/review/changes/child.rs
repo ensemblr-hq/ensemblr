@@ -86,7 +86,9 @@ async fn files(
         child.git.clone(),
         move |repo, git, caches| {
             Ok(match source {
-                DiffSource::AllChanges => lists::from_stats(repo, &Stats::compute(git)?, true)?,
+                DiffSource::AllChanges => {
+                    lists::from_stats(repo, &Stats::compute(git, None)?, true)?
+                }
                 DiffSource::Uncommitted => {
                     lists::from_stats(repo, &Stats::uncommitted(git)?, false)?
                 }
