@@ -1,5 +1,6 @@
 //! Exercises the Codex MCP hook and the daemon's approval path together.
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::Path;
 use std::process::{Output, Stdio};
@@ -85,7 +86,7 @@ async fn mcp_hook(bin: &Path, name: &str) -> Output {
         .await
         .unwrap();
     drop(stdin);
-    tokio::time::timeout(Duration::from_secs(10), child.wait_with_output())
+    tokio::time::timeout(PATIENCE, child.wait_with_output())
         .await
         .unwrap()
         .unwrap()
@@ -107,7 +108,7 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
         assert!(output.status.success(), "{output:?}");
         let decision: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
-        let refused = tokio::time::timeout(Duration::from_secs(10), async {
+        let refused = tokio::time::timeout(PATIENCE, async {
             loop {
                 let refused: Vec<_> = entries(&daemon, session)
                     .await
@@ -199,7 +200,7 @@ async fn codex_mcp_hook_pass_preserves_the_one_approval_path() {
         mcp_approval(&daemon, &bin, session, server, tool).await;
         let answer_file = bin.join("mcp-answer");
         if !control {
-            let request = tokio::time::timeout(Duration::from_secs(10), async {
+            let request = tokio::time::timeout(PATIENCE, async {
                 loop {
                     for entry in entries(&daemon, session).await {
                         if let EntryKind::ApprovalRequested { request, .. } = entry.kind {

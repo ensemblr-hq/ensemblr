@@ -8,6 +8,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use super::PATIENCE;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -34,9 +35,6 @@ use tokio::time::{Instant, sleep, timeout};
 
 /// The Channel every test daemon runs as.
 pub(crate) const CHANNEL: Channel = Channel::Release;
-
-/// How long a change may take to reach the other Machines.
-pub(crate) const CONVERGE: Duration = Duration::from_secs(5);
 
 /// The loopback-only, any-port setting every test Machine listens by.
 pub(crate) fn loopback() -> ListenSetting {
@@ -121,26 +119,23 @@ pub(crate) async fn app_over_fleet(
         tunnel: tunnel.to_owned(),
         member: member.clone(),
     };
-    timeout(
-        Duration::from_secs(30),
-        Client::dial(Arc::new(dial), "fleet-test app"),
-    )
-    .await
-    .expect("the Fleet route answered in time")
+    timeout(PATIENCE, Client::dial(Arc::new(dial), "fleet-test app"))
+        .await
+        .expect("the Fleet route answered in time")
 }
 
-/// Polls `check` until it holds, for [`CONVERGE`]; panics naming `what`.
+/// Polls `check` until it holds, for [`PATIENCE`]; panics naming `what`.
 pub(crate) async fn until<F, Fut>(what: &str, mut check: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    let deadline = Instant::now() + CONVERGE;
+    let deadline = Instant::now() + PATIENCE;
     loop {
         if check().await {
             return;
         }
-        assert!(Instant::now() < deadline, "{what}: not within {CONVERGE:?}");
+        assert!(Instant::now() < deadline, "{what}: not within {PATIENCE:?}");
         sleep(Duration::from_millis(50)).await;
     }
 }
@@ -159,10 +154,7 @@ pub(crate) async fn open_tunnel(
         .unwrap();
     let mut line = Vec::new();
     loop {
-        let byte = timeout(Duration::from_secs(15), stream.read_u8())
-            .await
-            .unwrap()
-            .unwrap();
+        let byte = timeout(PATIENCE, stream.read_u8()).await.unwrap().unwrap();
         line.push(byte);
         if byte == b'\n' {
             break;

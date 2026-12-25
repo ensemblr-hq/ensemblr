@@ -7,6 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 
 use ensemblr_core::paths::Places;
@@ -130,7 +131,7 @@ async fn bundle_omits_raw_failed_forge_sign_in_output() {
         .await
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(PATIENCE, async {
         let mut report = subscription.current().clone();
         loop {
             if report.checks.iter().any(|check| {

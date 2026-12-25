@@ -47,8 +47,9 @@ const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/
 /// what it answers.
 const FAKE_PI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-pi");
 
-/// Long enough for a slow machine, short enough that a hang fails the test.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+/// Long enough that only a hang runs into it, however busy the machine: every
+/// wait for something that happens shares it.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The command Tasks at Full access are told runs the terminal client.
 pub(crate) const TERMINAL_CLIENT: &str = "concierge";

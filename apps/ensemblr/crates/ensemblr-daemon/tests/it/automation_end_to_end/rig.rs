@@ -23,8 +23,8 @@ use ensemblr_protocol::{AutomationRunView, SourceRequest};
 use serde_json::Value;
 
 use super::script;
+use crate::support::PATIENCE;
 use crate::support::control::control_fake;
-use crate::support::sessions::PATIENCE;
 use crate::support::{Fixture, git};
 
 /// The time the rig's clock starts at, in milliseconds since the Unix epoch.

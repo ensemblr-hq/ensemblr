@@ -7,6 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -21,9 +22,6 @@ use concierge_daemon::{ClaudeSearch, Config, Daemon};
 use ensemblr_claude::Cli;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What `claude auth status --json` prints once signed in.
 const SIGNED_IN: &str = r#"{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "ada@example.com", "orgName": "Analytical Engines", "subscriptionType": "max"}"#;

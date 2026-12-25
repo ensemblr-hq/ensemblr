@@ -7,8 +7,8 @@
     reason = "the helpers fail the test on a broken fixture"
 )]
 
+use super::PATIENCE;
 use std::path::Path;
-use std::time::Duration;
 
 use ensemblr_client::{
     Client, NewWorkspace, SessionState, SessionSummary, SourceRequest, WorkspacesEvent,
@@ -20,9 +20,6 @@ use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
 use super::Fixture;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A daemon on the fake, a client, and a live Workspace.
 pub(crate) struct World {

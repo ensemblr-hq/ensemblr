@@ -2,9 +2,10 @@
 //! starts waits for it, so one Harness and one actor run and the message
 //! reaches them, instead of a second start beginning beside the first.
 
+use crate::support::PATIENCE;
 use std::time::Duration;
 
-use crate::support::sessions::{PATIENCE, World, fake};
+use crate::support::sessions::{World, fake};
 use ensemblr_client::{Client, ClientError, Failure, NewSession};
 use ensemblr_core::SessionId;
 use ensemblr_core::message::Message;

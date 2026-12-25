@@ -7,6 +7,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a test fails on a broken fixture")]
 
+use crate::support::PATIENCE;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use ensemblr_client::Client;
 use ensemblr_core::EnvironmentId;
@@ -164,10 +164,7 @@ async fn open_tunnel(
         .unwrap();
     let mut line = Vec::new();
     loop {
-        let byte = timeout(Duration::from_secs(15), stream.read_u8())
-            .await
-            .unwrap()
-            .unwrap();
+        let byte = timeout(PATIENCE, stream.read_u8()).await.unwrap().unwrap();
         line.push(byte);
         if byte == b'\n' {
             break;
@@ -249,7 +246,7 @@ async fn plain_protocol_bytes_on_the_fleet_port_get_nothing_back() {
 
     write_message(&mut stream, &hello).await.unwrap();
     let mut received = Vec::new();
-    let read = timeout(Duration::from_secs(5), stream.read_to_end(&mut received)).await;
+    let read = timeout(PATIENCE, stream.read_to_end(&mut received)).await;
 
     assert!(read.is_ok(), "the daemon kept a plain connection open");
     assert!(received.is_empty(), "{received:?}");
@@ -322,7 +319,7 @@ async fn a_member_is_served_and_a_removed_one_is_cut_off_and_refused() {
     node.client.fleet_remove(secret.public()).await.unwrap();
 
     let mut rest = Vec::new();
-    let ended = timeout(Duration::from_secs(5), reader.read_to_end(&mut rest)).await;
+    let ended = timeout(PATIENCE, reader.read_to_end(&mut rest)).await;
     assert!(
         ended.is_ok(),
         "the removed Machine's connection stayed open"

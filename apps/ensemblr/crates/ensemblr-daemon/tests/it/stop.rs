@@ -9,6 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -24,9 +25,6 @@ use tokio::time::{Instant, sleep, timeout};
 /// loaded machine. 15 s is still under the bench's 20 s wait, and far under
 /// what a row-by-row retry cost (a busy timeout for each of 25 or more rows).
 const EXIT: Duration = Duration::from_secs(15);
-
-/// How long it may take to start and answer.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 const WORKSPACES: usize = 4;
 const SESSIONS_PER_WORKSPACE: usize = 10;

@@ -9,6 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -23,8 +24,6 @@ use ensemblr_core::setup::{
 };
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::settings::AppFacts;
-
-const PATIENCE: Duration = Duration::from_secs(40);
 
 fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
     fs::create_dir_all(directory).unwrap();

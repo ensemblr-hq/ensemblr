@@ -100,7 +100,7 @@ async fn a_moved_gitlab_head_retries_without_a_github_failure() {
 /// Waits until the hub counts `files` changed files in `world`'s Workspace.
 async fn until_changed(world: &World, files: u32) {
     let hub = &world.shared.live.hub;
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    tokio::time::timeout(crate::PATIENCE, async {
         while hub.changes(world.workspace).map(|totals| totals.files) != Some(files) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }

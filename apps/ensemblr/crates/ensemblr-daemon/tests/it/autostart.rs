@@ -6,6 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -15,9 +16,6 @@ use ensemblr_client::{Client, ClientError, connect_or_start};
 use ensemblr_core::paths::Places;
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::time::{Instant, sleep, timeout};
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Ends a daemon the test started, should the test fail before it stops
 /// it: the daemon has a session of its own and would outlive the test.
@@ -29,6 +27,24 @@ impl Drop for Running {
             let _gone = kill_process(pid, Signal::TERM);
         }
     }
+}
+
+/// Starts `daemon` at `places` as the client `name` does, then keeps
+/// connecting until the daemon answers. The client gives up on a daemon it
+/// started after its own 10 s, which a busy machine can miss; the daemon still
+/// comes up.
+async fn answering(places: &Places, name: &str, daemon: &Path) -> Client {
+    let deadline = Instant::now() + PATIENCE;
+    let mut connected = connect_or_start(places, name, daemon).await;
+    while matches!(
+        connected,
+        Err(ClientError::NotReady { .. } | ClientError::Unreachable { .. })
+    ) && Instant::now() < deadline
+    {
+        sleep(Duration::from_millis(20)).await;
+        connected = Client::connect(&places.socket, name).await;
+    }
+    connected.unwrap()
 }
 
 /// `ensemblr-daemon` behind a script in `directory` that turns its search
@@ -52,19 +68,7 @@ async fn a_client_that_finds_no_socket_starts_the_daemon_which_answers_and_stops
     let program = daemon_program(directory.path());
     let daemon = program.as_path();
 
-    // The client gives a daemon it starts 3 s to answer, which a machine
-    // under a whole suite's load can miss; the daemon still comes up.
-    let deadline = Instant::now() + PATIENCE;
-    let mut connected = connect_or_start(&places, "autostart test", daemon).await;
-    while matches!(
-        connected,
-        Err(ClientError::NotReady { .. } | ClientError::Unreachable { .. })
-    ) && Instant::now() < deadline
-    {
-        sleep(Duration::from_millis(20)).await;
-        connected = Client::connect(&places.socket, "autostart test").await;
-    }
-    let client = connected.unwrap();
+    let client = answering(&places, "autostart test", daemon).await;
     let status = client.status().await.unwrap();
     let mut running = Running(Pid::from_raw(i32::try_from(status.pid).unwrap()));
 
@@ -124,17 +128,7 @@ async fn a_refusing_daemon_leaves_its_reason_and_a_good_start_clears_it() {
     );
 
     fs::remove_file(&places.socket).unwrap();
-    let deadline = Instant::now() + PATIENCE;
-    let mut connected = connect_or_start(&places, "refusal test", &program).await;
-    while matches!(
-        connected,
-        Err(ClientError::NotReady { .. } | ClientError::Unreachable { .. })
-    ) && Instant::now() < deadline
-    {
-        sleep(Duration::from_millis(20)).await;
-        connected = Client::connect(&places.socket, "refusal test").await;
-    }
-    let client = connected.unwrap();
+    let client = answering(&places, "refusal test", &program).await;
     let pid = client.status().await.unwrap().pid;
     let mut running = Running(Pid::from_raw(i32::try_from(pid).unwrap()));
     assert!(

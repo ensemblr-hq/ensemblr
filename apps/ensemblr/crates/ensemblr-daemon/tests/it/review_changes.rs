@@ -11,6 +11,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -27,9 +28,6 @@ use tokio::time::timeout;
 
 /// The budget for an edit to reach a follower (ADR 0108).
 const WITHIN: Duration = Duration::from_secs(1);
-/// Generous, for what has no budget.
-const PATIENCE: Duration = Duration::from_secs(20);
-
 struct World {
     fixture: Fixture,
     daemon: Daemon,

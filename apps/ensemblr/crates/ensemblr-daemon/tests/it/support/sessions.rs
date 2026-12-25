@@ -1,6 +1,7 @@
 //! Helpers for the Session tests: a daemon on the fake Harness, its
 //! journal, opening and following a Session (phase 6, Builder B).
 
+use super::PATIENCE;
 use std::path::Path;
 use std::time::Duration;
 
@@ -15,9 +16,6 @@ use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
 use super::Fixture;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.

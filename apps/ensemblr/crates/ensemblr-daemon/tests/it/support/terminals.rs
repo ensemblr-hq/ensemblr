@@ -3,6 +3,7 @@
 //! folder, so no Shell reads or writes the user's startup files or
 //! history, and the terminal requests.
 
+use super::PATIENCE;
 use std::fs;
 use std::future::Future;
 use std::path::PathBuf;
@@ -17,10 +18,6 @@ use ensemblr_protocol::{
 };
 
 use crate::support::{Fixture, add_project, create, new_workspace};
-
-/// How long anything a terminal does may take: macOS scans a new
-/// executable on its first run.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A fixture whose `config.json` is `{"schemaVersion": 1, "environment":
 /// {HOME, ZDOTDIR, …extra}}`, `extra` being more of the object's members.
