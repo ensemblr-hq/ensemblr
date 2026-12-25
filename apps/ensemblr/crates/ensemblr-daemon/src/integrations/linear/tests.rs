@@ -792,7 +792,7 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
     );
 
     let set = |tracker: Tracker| {
-        let mut records = shared.state.records();
+        let mut records = shared.state.records_mut();
         let entry = records.workspaces.get_mut(&fixture.workspace).unwrap();
         entry.workspace.source = Source::Issue {
             title: "Work on ENG-1".to_owned(),

@@ -452,6 +452,23 @@ async fn the_backlog_follows_an_archive_a_restore_and_a_removed_project() {
     client.archive_workspace(workspace).await.unwrap();
     assert_eq!(joined(&mut feed).await, [github("octocat/demo", 1)]);
 
+    fixture.issue(2, "Second");
+    let second = client
+        .create_workspace(new_workspace(
+            project,
+            SourceRequest::Issue {
+                repo: Some("octocat/demo".to_owned()),
+                number: 2,
+            },
+        ))
+        .await
+        .unwrap()
+        .summary
+        .id;
+    assert_eq!(left(&mut feed).await, [github("octocat/demo", 2)]);
+    client.delete_workspace(second).await.unwrap();
+    assert_eq!(joined(&mut feed).await, [github("octocat/demo", 2)]);
+
     client.remove_project(project).await.unwrap();
     assert_eq!(left(&mut feed).await.len(), 2);
     drop(feed);

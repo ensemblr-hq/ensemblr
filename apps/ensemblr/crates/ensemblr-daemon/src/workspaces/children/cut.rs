@@ -99,7 +99,6 @@ pub(super) async fn cut(
     }
     setup_in(shared, workspace, worktree, cut_by);
     super::refresh(shared, workspace).await;
-    workspaces::publish(shared, workspace);
     let summary = summary_of(shared, workspace, worktree)?;
     Ok(Cut {
         summary,

@@ -154,25 +154,20 @@ impl Modes {
 }
 
 /// `session`'s facts as its record, its Workspace and config.json have
-/// them now. `None` for a Session that isn't recorded.
+/// them now. `None` for a Session that isn't recorded. Codex has no list of
+/// trusted read-only tools (Q14).
 pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let (modes, plan_pending, harness, mode, lineage) = {
         let records = shared.state.records();
-        records.workspaces.values().find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            let pending = record
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.state == PlanState::Pending);
-            let mode = super::mode_of(shared, &records, entry);
-            Some((record.modes, pending, record.harness, mode, record.lineage))
-        })?
+        let (entry, record) = records.session(session)?;
+        let mode = super::mode_of(shared, &records, entry);
+        let pending = super::plan_pending(record);
+        (record.modes, pending, record.harness, mode, record.lineage)
     };
     let policy = shared.state.user_config().policy;
     let trusted = match harness {
         HarnessId::Pi => policy.pi_read_only_tools,
         HarnessId::ClaudeCode | HarnessId::Fake => policy.claude_read_only_tools,
-        // Codex has no trust list (Q14).
         HarnessId::Codex => Vec::new(),
     };
     Some(Facts {
@@ -201,10 +196,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
 fn forge_of(shared: &Shared, session: SessionId) -> Option<ensemblr_core::forge::Forge> {
     let (workspace, root) = {
         let records = shared.state.records();
-        let entry = records
-            .workspaces
-            .values()
-            .find(|entry| entry.workspace.sessions.contains_key(&session))?;
+        let (entry, _) = records.session(session)?;
         let project = records.projects.get(&entry.workspace.project)?;
         (entry.workspace.id, project.place.path.clone())
     };
@@ -337,7 +329,6 @@ pub(crate) async fn set(
         let events: Vec<WorkspaceEvent> = events.into_iter().map(WorkspaceEvent::Mode).collect();
         workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
         shared.agent.plans.changed_while_handing_off(session);
-        changed(shared, session, modes, dropped);
         (record, modes, entries, waiting)
     };
     if modes.afk != record.modes.afk {
@@ -394,28 +385,6 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     let _stopped = super::command(session, &commands, |done| Command::Brief { text, done }).await;
 }
 
-/// `session`'s modes are `modes` now, and with `settled` its plan no longer
-/// waits: the summary, the detail's plan, the gate's snapshot, the
-/// inhibitor and the plans' record of submissions hear of it.
-pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, settled: bool) {
-    let hub = &shared.live.hub;
-    if let Some(feed) = hub.session(session) {
-        feed.update_summary(hub, |summary| summary.modes = modes);
-        let plan = super::recorded(shared, session)
-            .ok()
-            .and_then(|(_, record)| record.plan);
-        feed.update_detail(|detail| detail.plan = plan);
-    }
-    shared.agent.modes.change(session, |facts| {
-        facts.modes = modes;
-        facts.plan_pending &= !settled;
-    });
-    if settled {
-        shared.agent.plans.settled(session);
-    }
-    crate::power::update(shared);
-}
-
 /// Before a message is delivered: `plan_review_pending` while the
 /// Session's plan waits for the user.
 ///
@@ -426,11 +395,8 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
     let waiting = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| entry.workspace.sessions.get(&session))
-        .and_then(|record| record.plan.as_ref())
-        .is_some_and(|plan| plan.state == PlanState::Pending);
+        .session(session)
+        .is_some_and(|(_, record)| super::plan_pending(record));
     if waiting {
         return Err(Failure::Agent(AgentFailure::PlanReviewPending { session }));
     }

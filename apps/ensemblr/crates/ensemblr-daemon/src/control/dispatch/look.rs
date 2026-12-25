@@ -13,10 +13,10 @@ use ensemblr_control::{
 };
 use ensemblr_core::control::MAX_DEPTH;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 
 use crate::shared::Shared;
-use crate::state::{Records, WorkspaceEntry, lock};
+use crate::state::{Records, lock};
 
 /// Looks up everything `args`, from `origin`, name in `shared`'s records.
 /// What isn't recorded is left out, so its handler answers `not-found`.
@@ -46,7 +46,7 @@ pub(super) fn look(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<Se
     let sessions: Vec<SeenSession> = targets
         .into_iter()
         .filter_map(|(target, live)| {
-            let (entry, record) = find(&records, target)?;
+            let (entry, record) = records.session(target)?;
             Some(SeenSession {
                 id: target,
                 workspace: entry.workspace.id,
@@ -113,17 +113,13 @@ fn seen_project(records: &Records, project: ProjectId) -> SeenProject {
     }
 }
 
-/// The Workspace entry in `records` that holds `session`, and its record.
-fn find(records: &Records, session: SessionId) -> Option<(&WorkspaceEntry, &SessionRecord)> {
-    records.workspaces.values().find_map(|entry| {
-        let record = entry.workspace.sessions.get(&session)?;
-        Some((entry, record))
-    })
-}
-
 /// The Sessions above `session` in `records`, its parent first.
 fn above(records: &Records, session: SessionId) -> Vec<SessionId> {
-    let parent_of = |id| find(records, id).and_then(|(_, record)| record.lineage.parent);
+    let parent_of = |id| {
+        records
+            .session(id)
+            .and_then(|(_, record)| record.lineage.parent)
+    };
     let mut found = Vec::new();
     let mut at = session;
     // A tree is at most MAX_DEPTH deep, and a peer's chain a few more; the

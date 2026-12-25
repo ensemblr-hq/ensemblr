@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+ensemblr-socket.workspace = true
 tempfile.workspace = true
 ensemblr-update = { workspace = true, features = ["daemon"] }
 # The payload of an event on the wire (ADR 0098).

@@ -17,9 +17,9 @@ use crate::ops;
 use crate::review::Review;
 use crate::sessions::Sessions;
 use crate::settings_ops::Services;
-use crate::socket::Lock;
 use crate::state::State;
 use crate::terminals::Terminals;
+use ensemblr_socket::local::{DataLock, Listening, SocketError, SocketLock};
 
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
@@ -94,6 +94,7 @@ impl Shared {
 
     /// Recovers updates for `config` under both instance `locks`, opens the store
     /// and confirms on a listening socket before the prepared watcher routes events.
+    /// Uses `stopping` to cancel recovery and returns shared state with its owned listener.
     ///
     /// # Errors
     ///
@@ -101,8 +102,8 @@ impl Shared {
     pub(crate) fn open_for_start(
         config: Config,
         stopping: &tokio::sync::watch::Receiver<bool>,
-        locks: (Lock, Lock),
-    ) -> Result<(Arc<Self>, tokio::net::UnixListener), StartError> {
+        locks: (DataLock, SocketLock),
+    ) -> Result<(Arc<Self>, Listening), StartError> {
         let updates = Updates::new_for_instance(
             ensemblr_update::App::Ensemblr,
             env!("CARGO_PKG_VERSION"),
@@ -120,8 +121,9 @@ impl Shared {
         if let Some(relaunch) = updates.prepare_start(|| !*stopping.borrow())? {
             return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
+        let socket = locks.1.clone();
         let state = State::open(&config, Some(locks))?;
-        let (fleet, live, listener) = Self::listen_and_confirm(&config, &state, || {
+        let (fleet, live, listener) = Self::listen_and_confirm(&config, &state, socket, || {
             updates.confirm_started(*stopping.borrow());
         })?;
         Ok((
@@ -131,7 +133,8 @@ impl Shared {
     }
 
     /// Reads the Fleet from `state`, prepares the watcher and listens on `config`'s
-    /// socket before calling `confirm`. Starts event routing once it returns.
+    /// socket under the supplied `socket` claim before calling `confirm`.
+    /// Returns Fleet state, the watcher and listener, routing events once confirmed.
     ///
     /// # Errors
     ///
@@ -139,11 +142,12 @@ impl Shared {
     pub(crate) fn listen_and_confirm(
         config: &Config,
         state: &State,
+        socket: SocketLock,
         confirm: impl FnOnce(),
-    ) -> Result<(crate::fleet::Fleet, Live, tokio::net::UnixListener), StartError> {
+    ) -> Result<(crate::fleet::Fleet, Live, Listening), StartError> {
         let fleet = Self::load_fleet(config, state)?;
         let (live, start) = Live::prepare(config)?;
-        let listener = crate::socket::listen(&config.places.socket)?;
+        let listener = socket.bind()?;
         confirm();
         let _started = start.send(());
         Ok((fleet, live, listener))
@@ -282,4 +286,30 @@ pub enum StartError {
     /// The file watcher couldn't start.
     #[error("couldn't start the file watcher")]
     Watch(#[source] Box<dyn Error + Send + Sync>),
+}
+
+impl From<SocketError> for StartError {
+    /// Maps shared socket `error` to the daemon's startup error.
+    fn from(error: SocketError) -> Self {
+        match error {
+            SocketError::InUse(socket) => Self::InUse { socket },
+            SocketError::DataInUse(path) => Self::DataInUse { path },
+            SocketError::Occupied(socket) => Self::Occupied { socket },
+            SocketError::Bind {
+                path: socket,
+                source,
+            } => Self::Listen { socket, source },
+            SocketError::Directory { path, source } | SocketError::DataLock { path, source } => {
+                Self::Directory { path, source }
+            }
+            SocketError::NoDirectory(path) => Self::Directory {
+                path,
+                source: io::ErrorKind::InvalidInput.into(),
+            },
+            SocketError::Untrusted(path) => Self::Directory {
+                path,
+                source: io::ErrorKind::PermissionDenied.into(),
+            },
+        }
+    }
 }

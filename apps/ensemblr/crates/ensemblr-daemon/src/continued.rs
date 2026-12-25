@@ -164,16 +164,12 @@ pub(crate) fn notes(
 /// The Workspace `session` works in and its Owned branch.
 pub(crate) fn owner(shared: &Shared, session: SessionId) -> Option<(WorkspaceId, String)> {
     let records = shared.state.records();
-    records
-        .workspaces
-        .values()
-        .find(|entry| entry.workspace.sessions.contains_key(&session))
-        .map(|entry| {
-            (
-                entry.workspace.id,
-                entry.workspace.branch.as_str().to_owned(),
-            )
-        })
+    records.session(session).map(|(entry, _)| {
+        (
+            entry.workspace.id,
+            entry.workspace.branch.as_str().to_owned(),
+        )
+    })
 }
 
 #[cfg(test)]

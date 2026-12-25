@@ -25,9 +25,9 @@ use crate::diagnostics::Process;
 use crate::layout::Layout;
 use crate::leftovers;
 use crate::registry::{Registry, Shared};
-use crate::socket::{self, SocketError};
 use crate::store::StoreHandle;
 use crate::task::Sandboxing;
+use ensemblr_socket::local::{DataLock, Listening, SocketError, SocketLock};
 
 /// How long the store's thread gets to finish its last writes on shutdown.
 const STORE_GRACE: Duration = Duration::from_secs(10);
@@ -69,8 +69,6 @@ pub enum StartError {
 #[derive(Debug)]
 pub struct Daemon {
     socket: PathBuf,
-    /// Where `concierge-computer-use-mcp` reaches the daemon.
-    computer_use_socket: PathBuf,
     /// Serves the Computer use socket.
     computer_use: JoinHandle<()>,
     registry: Arc<Registry>,
@@ -87,7 +85,7 @@ pub struct Daemon {
     webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
     /// The locks on both sockets, held until shutdown has removed them.
-    locks: [fs::File; 2],
+    locks: [SocketLock; 2],
 }
 
 impl Daemon {
@@ -207,7 +205,6 @@ impl Daemon {
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             socket: config.socket,
-            computer_use_socket,
             computer_use,
             registry,
             shutdown,
@@ -268,7 +265,6 @@ impl Daemon {
         tracing::info!("shutting down");
         self.registry.shared.updates.worker.stop();
         self.registry.begin_stop();
-        // Nobody receiving means the acceptor and the engine already ended.
         let _ended = self.shutdown.send(true);
         if let Some(updates) = self.updates
             && let Err(error) = updates.await
@@ -281,27 +277,19 @@ impl Daemon {
         if let Err(error) = self.computer_use.await {
             tracing::warn!(%error, "the Computer use acceptor failed");
         }
-        // Before the Tasks stop, so no Run starts after them.
         if let Err(error) = self.triggers.await {
             tracing::warn!(%error, "the trigger engine failed");
         }
-        // A round or a job in flight holds the registry, which has to be
-        // dropped before the store's thread can end.
         if let Err(error) = self.sync.await {
             tracing::warn!(%error, "the sync engine failed");
         }
-        // It holds the registry too, and its poll hangs up as it stops.
         if let Some(ensemblr) = self.ensemblr
             && let Err(error) = ensemblr.await
         {
             tracing::warn!(%error, "following Ensemblr failed");
         }
         self.registry.stop().await;
-        // A `claude auth login` would outlive the daemon, waiting for a
-        // browser nobody watches.
         self.registry.cancel_sign_in().await;
-        // The actors and connections held the last handles on the store, so
-        // its thread finishes once they're gone.
         drop(self.registry);
         let store = self.store;
         match timeout(
@@ -314,16 +302,6 @@ impl Daemon {
             Ok(_) => tracing::error!("the history store's thread failed"),
             Err(_) => tracing::error!("the history store didn't finish in time"),
         }
-        for socket in [&self.socket, &self.computer_use_socket] {
-            match fs::remove_file(socket) {
-                Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => {
-                    tracing::warn!(%error, socket = %socket.display(), "couldn't remove a socket");
-                }
-            }
-        }
-        // Only now may another daemon take the sockets: its own are safe.
         drop(self.locks);
     }
 }
@@ -368,7 +346,7 @@ fn sweep_sandbox_sessions(socket_directory: &Path) {
 /// Accepts clients until shutdown, then waits for their connections to
 /// close.
 async fn accept(
-    listening: socket::Listening,
+    listening: Listening,
     registry: Arc<Registry>,
     mut stopping: watch::Receiver<bool>,
 ) {
@@ -376,23 +354,19 @@ async fn accept(
     let mut next = 0;
     loop {
         tokio::select! {
-            accepted = listening.listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    if !socket::is_same_user(&stream) {
-                        tracing::warn!("refused a connection from another user");
-                        continue;
-                    }
+            accepted = listening.accept() => match accepted {
+                Ok((stream, pid)) => {
                     next += 1;
                     connections.spawn(connection::serve(
                         stream,
                         Arc::clone(&registry),
                         ConnectionId(next),
                         stopping.clone(),
+                        pid,
                     ));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a connection");
-                    // Out of file descriptors, say: don't spin.
                     sleep(Duration::from_millis(100)).await;
                 }
             },
@@ -400,8 +374,7 @@ async fn accept(
             _ = stopping.changed() => break,
         }
     }
-    // The lock stays until the connections close.
-    drop(listening.listener);
+    drop(listening);
     while connections.join_next().await.is_some() {}
 }
 
@@ -417,17 +390,20 @@ fn process_ledger(directory: &Path) -> Arc<leftovers::Ledger> {
 struct Startup {
     layout: Layout,
     local_updates: crate::updates::LocalUpdates,
-    listener: socket::Listening,
-    socket_lock: fs::File,
+    listener: Listening,
+    socket_lock: SocketLock,
     store: StoreHandle,
     store_thread: thread::JoinHandle<()>,
     computer_use_socket: PathBuf,
-    computer_use_listener: socket::Listening,
-    computer_use_lock: fs::File,
+    computer_use_listener: Listening,
+    computer_use_lock: SocketLock,
 }
 
 impl Startup {
-    /// Takes the socket and history locks, recovers updates and confirms before admitting work.
+    /// Opens `config` under socket and history claims, recovering updates while `stopping` permits.
+    /// Returns the confirmed instance before services admit work.
+    /// # Errors
+    /// Returns data, lock, update, listener or store startup errors.
     fn open(config: &Config, stopping: &watch::Receiver<bool>) -> Result<Self, StartError> {
         let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
             path: config.data.clone(),
@@ -436,8 +412,8 @@ impl Startup {
         let layout = Layout::new(data, config.home.clone())
             .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
             .with_trash(config.trash.clone());
-        let startup_lock = socket::lock(&config.socket)?;
-        let data_lock = socket::lock_data(layout.data())?;
+        let startup_lock = SocketLock::take(&config.socket)?;
+        let data_lock = DataLock::take(layout.data())?;
         let local_updates = crate::updates::LocalUpdates::load_for_socket(
             config
                 .sandbox_settings
@@ -450,13 +426,13 @@ impl Startup {
         if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {
             return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
-        let listener = socket::listen_locked(&config.socket, startup_lock)?;
-        let socket_lock = listener.held_lock(&config.socket)?;
+        let listener = startup_lock.clone().bind()?;
+        let socket_lock = startup_lock;
         let (store, store_thread) = open_store(&layout, data_lock)?;
         let socket_directory = socket_directory(&config.socket);
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
-        let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
-        let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
+        let computer_use_lock = SocketLock::take(&computer_use_socket)?;
+        let computer_use_listener = computer_use_lock.clone().bind()?;
         Ok(Self {
             layout,
             local_updates,
@@ -479,7 +455,7 @@ impl Startup {
 /// Returns a history store error.
 fn open_store(
     layout: &Layout,
-    data_lock: fs::File,
+    data_lock: DataLock,
 ) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
     let database = layout.database();
     let store_error = |source| StartError::Store {

@@ -556,6 +556,69 @@ async fn a_message_written_while_the_other_machine_runs_a_turn_waits_then_runs_h
     );
 }
 
+/// Both accepted large rows remain visible while their complete text waits for exact delivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_large_messages_stay_visible() {
+    let gate = Gate::new();
+    let both_messages = format!("{HANDSHAKE}<\n{INIT}<\n{ANSWER}{RESULT}");
+    let pair = Pair::start(&gated(&gate), &both_messages).await;
+    let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    pair.ac
+        .send_message(task, "waiting on A", Vec::new())
+        .await
+        .unwrap();
+    listed_with(&pair.bc, task, |info| info.status.is_elsewhere()).await;
+    let first = format!("first {}", "é".repeat(9 * 1024 * 1024 / 2));
+    let second = format!("second {}", "x".repeat(9 * 1024 * 1024));
+    let receipt = pair.b.folder("receipts").join("receipt.txt");
+    fs::write(&receipt, "total: 12").unwrap();
+    let mut waiting = pair.bc.subscribe_task(task).await.unwrap();
+    assert_eq!(
+        pair.bc
+            .send_message(task, &first, vec![receipt])
+            .await
+            .unwrap(),
+        SendOutcome::Held
+    );
+    let first_view = update_where(&mut waiting, |update| match update {
+        Update::HeldChanged { held } if held.len() == 1 => Some(held.clone()),
+        _ => None,
+    })
+    .await;
+    let copies = first_view[0].attachments.clone();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(fs::read_to_string(&copies[0]).unwrap(), "total: 12");
+    assert_eq!(
+        pair.bc
+            .send_message(task, &second, Vec::new())
+            .await
+            .unwrap(),
+        SendOutcome::Held
+    );
+    let held = update_where(&mut waiting, |update| match update {
+        Update::HeldChanged { held } if held.len() == 2 => Some(held.clone()),
+        _ => None,
+    })
+    .await;
+    assert!(held[0].text.starts_with("first ") && held[0].text.ends_with('…'));
+    assert!(held[1].text.starts_with("second ") && held[1].text.ends_with('…'));
+    assert_eq!(held[0].attachments, copies);
+    assert!(held.iter().map(|message| message.text.len()).sum::<usize>() <= 1 << 20);
+    let fresh = pair.bc.subscribe_task(task).await.unwrap();
+    assert_eq!(fresh.state().held, held);
+    gate.open();
+    update_where(&mut waiting, |update| match update {
+        Update::HeldChanged { held } if held.is_empty() => Some(()),
+        _ => None,
+    })
+    .await;
+    updates_until(&mut waiting, turn_finished).await;
+    let delivered = format!("{:?}", pair.b.stdin());
+    assert!(delivered.contains(&first));
+    assert!(delivered.contains(&second));
+    listed_with(&pair.bc, task, |info| info.status == TaskStatus::Idle).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_waits_and_is_stopped_is_dropped_with_a_notice_and_its_copies() {
     let gate = Gate::new();

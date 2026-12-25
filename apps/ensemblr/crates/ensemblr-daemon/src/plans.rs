@@ -39,7 +39,7 @@ use ensemblr_protocol::{
 };
 
 use self::approval::Approval;
-use crate::sessions::modes;
+use crate::sessions::{modes, recorded};
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::workspaces;
@@ -331,7 +331,6 @@ fn decide(
         Some(approval) => approval::keep(sql, session, Some(approval)),
         None => Ok(()),
     })?;
-    modes::changed(shared, session, after, true);
     Ok(())
 }
 
@@ -594,13 +593,6 @@ pub(crate) async fn submit(
         revision,
         state: PlanState::Pending,
     };
-    shared
-        .agent
-        .modes
-        .change(session, |facts| facts.plan_pending = true);
-    if let Some(feed) = shared.live.hub.session(session) {
-        feed.update_detail(|detail| detail.plan = Some(submitted.clone()));
-    }
     let mut inner = lock(&shared.agent.plans.inner);
     inner.submitted.insert(key, submitted.clone());
     inner.approved.remove(&session);
@@ -619,18 +611,4 @@ pub(crate) fn started(shared: &Shared) {
         approval::store(shared, session, None);
     }
     lock(&shared.agent.plans.inner).approved.extend(kept);
-}
-
-/// `session`'s Workspace and record.
-fn recorded(shared: &Shared, session: SessionId) -> Result<(WorkspaceId, SessionRecord), Failure> {
-    shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            Some((entry.workspace.id, record.clone()))
-        })
-        .ok_or(Failure::UnknownSession { session })
 }

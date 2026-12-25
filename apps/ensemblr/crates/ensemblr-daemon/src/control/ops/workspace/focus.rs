@@ -152,16 +152,9 @@ pub(super) async fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &Focu
     let found = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-        .find_map(|entry| {
-            entry
-                .workspace
-                .sessions
-                .get(&session)
-                .map(|record| (entry.workspace.id, record.closed, record.lineage))
-        });
+        .session(session)
+        .filter(|(entry, _)| entry.workspace.lifecycle == Lifecycle::Live)
+        .map(|(entry, record)| (entry.workspace.id, record.closed, record.lineage));
     let Some((workspace, closed, lineage)) = found else {
         return Err(missing());
     };
