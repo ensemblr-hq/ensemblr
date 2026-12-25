@@ -379,9 +379,9 @@ mod tests {
         );
     }
 
-    /// A remote that can't be read keeps the cached answer instead of hiding the review.
+    /// A cached target alone authorizes nothing: an unreadable remote hides the forge.
     #[tokio::test]
-    async fn an_unreadable_remote_keeps_the_cached_forge() {
+    async fn an_unreadable_remote_hides_the_forge() {
         let world = World::new().await;
         let mut facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
