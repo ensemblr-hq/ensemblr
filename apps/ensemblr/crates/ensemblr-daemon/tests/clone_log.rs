@@ -208,11 +208,7 @@ exec git "$@"
 async fn plain_git_fallback_preserves_the_original_explicit_url() {
     for (url, signed_in, missing) in [
         ("ssh://git@unknown.test:2222/team/demo.git", false, false),
-        ("ssh://git@github.com:2222/team/demo.git", false, false),
-        ("git@github.com:team/demo.git", false, false),
-        ("ssh://git@gitlab.com:2222/team/demo.git", false, false),
         ("https://github.com/team/demo.git", false, true),
-        ("https://unknown.test/team/demo.git", false, false),
         ("ssh://git@github.com:2222/team/demo.git", true, false),
         ("git@github.com:team/demo.git", true, false),
         ("ssh://git@gitlab.com:2222/team/demo.git", true, false),

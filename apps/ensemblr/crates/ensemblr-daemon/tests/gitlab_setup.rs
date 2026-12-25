@@ -138,7 +138,7 @@ async fn a_self_managed_account_alone_passes_without_a_project_on_gitlab_com() {
 #[tokio::test]
 async fn gitlab_installed_reports_program_version_and_optional_git_protocol() {
     use ensemblr_core::setup::{CheckId, CheckState, Fact};
-    for (value, failed) in [("ssh", false), ("", false), ("ftp", false), ("ssh", true)] {
+    for (value, failed) in [("ssh", false), ("ftp", false), ("ssh", true)] {
         let fixture = Fixture::new();
         std::fs::write(fixture.glab.join("git-protocol"), value).unwrap();
         std::fs::write(

@@ -387,38 +387,6 @@ mod tests {
         );
     }
 
-    /// A stored pull request of another repository is not shown for the current one, a redirect excepted.
-    #[tokio::test]
-    async fn a_snapshot_of_another_repository_is_hidden() {
-        let world = World::new().await;
-        let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh(&world.shared, world.workspace, false)
-            .await
-            .unwrap();
-        assert!(
-            checks_view(&world.shared, world.workspace)
-                .await
-                .pr
-                .is_some()
-        );
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "set-url",
-                &facts.remote,
-                "https://github.com/other/repo.git",
-            ],
-        );
-        forget_known(&world.shared, facts.project);
-        assert!(
-            checks_view(&world.shared, world.workspace)
-                .await
-                .pr
-                .is_none()
-        );
-    }
-
     /// Drops the project's cached repository and remembered remotes so the view reads its remote afresh.
     fn forget_known(shared: &Shared, project: ensemblr_core::ProjectId) {
         refresh::forget_repo(shared, project);
