@@ -329,12 +329,15 @@ impl Registry {
             .await
         {
             Ok(Some((summary, account))) => {
-                shared.publish(&record::task_info(
+                let info = record::task_info(
                     &summary,
                     shared.status(task),
                     shared.lacks_harness(summary.task.harness()),
                     account,
-                ));
+                );
+                for info in files::with_task_places(shared, vec![info]).await {
+                    shared.publish(&info);
+                }
             }
             Ok(None) => shared.publish_deleted(task),
             Err(error) => {
