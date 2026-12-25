@@ -56,7 +56,12 @@ pub(crate) fn open(
     let shown = view.clone();
     let title = words::title(&name);
     dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
-        (title.clone().into(), dialog.child(shown.clone()))
+        let enter = shown.clone();
+        let dialog = dialog.child(shown.clone()).on_ok(move |_, window, cx| {
+            enter.update(cx, |view, cx| view.confirm(window, cx));
+            false
+        });
+        (title.clone().into(), dialog)
     });
     Some(view)
 }
