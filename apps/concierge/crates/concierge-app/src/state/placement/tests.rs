@@ -14,14 +14,19 @@ use crate::state::account::AccountModel;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
-const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a2";
+pub(crate) const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
+pub(crate) const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a2";
 
-fn home() -> AccountId {
+/// Returns the fixture Home Account id.
+pub(crate) fn home() -> AccountId {
     HOME.parse().unwrap()
 }
 
-fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEntry {
+/// Returns an Account fixture for `account`, `email` and `machines`.
+///
+/// # Panics
+/// Panics if `account` is not an Account id.
+pub(crate) fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEntry {
     AccountEntry {
         account: account.parse().unwrap(),
         server: format!("https://{}", email.split('@').nth(1).unwrap_or("x")),
@@ -34,7 +39,8 @@ fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEn
     }
 }
 
-fn this_machine() -> AccountMachine {
+/// Returns the fixture entry for this Machine.
+pub(crate) fn this_machine() -> AccountMachine {
     AccountMachine {
         id: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
         name: "laptop".to_owned(),
@@ -69,8 +75,12 @@ fn daemon(refuse: Option<&'static str>) -> FakeDaemon {
     })
 }
 
-/// The app connected to `fake`, signed in to both Accounts.
-fn connected(
+/// Returns the app, its Accounts pane and I/O runtime, connected to `fake`
+/// and signed in to both fixture Accounts, using `cx`.
+///
+/// # Panics
+/// Panics if the runtime or fake client cannot start.
+pub(crate) fn connected(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
@@ -339,7 +349,38 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
 
 #[gpui::test]
 fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAppContext) {
-    let fake = daemon(None);
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = std::sync::Arc::clone(&order);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "first", "description": "First", "enabled": true, "account": HOME},
+                {"name": "second", "description": "Second", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills", "harnesses": [],
+        }}}),
+        Some("move_to_account") => {
+            let id = request["thing"]["id"].as_str().expect("skill id");
+            recorded.lock().expect("order lock").push(id.to_owned());
+            if id == "first" {
+                held.lock()
+                    .expect("reply lock")
+                    .recv()
+                    .expect("release move");
+            }
+            done()
+        }
+        Some("sign_out_account") => {
+            recorded
+                .lock()
+                .expect("order lock")
+                .push("sign out".to_owned());
+            json!({"ok": {"type": "accounts", "status": {"accounts": [], "signing_in": null}}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
     let (app, accounts, _runtime) = connected(&fake, cx);
     let last = entry(HOME, "ada@home.example", vec![this_machine()]);
     let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
@@ -347,9 +388,15 @@ fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAp
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
     let confirmed = model.update(cx, SignOutModel::confirm);
+    let completed = finished(confirmed, cx);
+    wait_until(cx, |_| fake.requests("move_to_account").len() == 1);
     drop(model);
-    let done = finished(confirmed, cx);
-    wait_until(cx, |_| done.get());
-    assert_eq!(fake.requests("move_to_account").len(), 1);
+    cx.run_until_parked();
+    release.send(()).expect("release first move");
+    wait_until(cx, |_| completed.get());
+    assert_eq!(
+        *order.lock().expect("order lock"),
+        ["first", "second", "sign out"]
+    );
     assert_eq!(fake.requests("sign_out_account").len(), 1);
 }

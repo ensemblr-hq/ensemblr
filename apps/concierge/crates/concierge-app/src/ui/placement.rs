@@ -287,3 +287,6 @@ impl Dialog for MoveDialog {
         self.model.update(cx, MoveModel::confirm)
     }
 }
+
+#[cfg(test)]
+mod tests;

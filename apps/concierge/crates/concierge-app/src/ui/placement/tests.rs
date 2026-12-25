@@ -41,36 +41,13 @@ enum RefusedOperation {
     BusyAccounts,
 }
 
-/// Runs `operation` through its real dialog, dismisses it before the refused
-/// reply, and verifies one notification without closing a newer dialog.
-fn refusal_after_leaving(operation: RefusedOperation, cx: &mut TestAppContext) {
-    let (release, held) = std::sync::mpsc::channel();
-    let held = std::sync::Mutex::new(held);
-    let gate = match operation {
-        RefusedOperation::Move | RefusedOperation::IntermediateMove => "move_to_account",
-        RefusedOperation::SignOut => "sign_out_account",
-        RefusedOperation::BusyAccounts => "set_default_account",
-    };
-    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
-        Some("list_skills") => {
-            let skills = if matches!(operation, RefusedOperation::IntermediateMove) {
-                json!([{"name":"taxes","description":"Taxes","enabled":true,"account":HOME}])
-            } else {
-                json!([])
-            };
-            json!({"ok":{"type":"skills","skills":{"concierge":skills,"directory":"/data/skills","harnesses":[]}}})
-        }
-        Some(kind) if kind == gate => {
-            held.lock()
-                .expect("gate lock")
-                .recv()
-                .expect("release refusal");
-            refused("invalid_request", "Placement refused")
-        }
-        _ => done(),
-    });
-    let (app, accounts, _runtime) = connected(&fake, cx);
-    let window = dialog_window(cx);
+/// Opens `operation` for `app` and its `accounts` in the fixture `window`.
+fn show_operation(
+    operation: RefusedOperation,
+    app: &gpui::Entity<crate::state::app::AppState>,
+    accounts: &gpui::Entity<crate::state::account::AccountModel>,
+    window: &mut VisualTestContext,
+) {
     if matches!(operation, RefusedOperation::Move) {
         window.update(|window, cx| {
             crate::ui::placement::open_move(
@@ -97,12 +74,51 @@ fn refusal_after_leaving(operation: RefusedOperation, cx: &mut TestAppContext) {
             );
         });
     }
+}
+
+/// Runs `operation` through its real dialog, dismisses it before the refused
+/// reply, and verifies one notification without closing a newer dialog.
+fn refusal_after_leaving(operation: RefusedOperation, cx: &mut TestAppContext) {
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let gate = match operation {
+        RefusedOperation::Move | RefusedOperation::IntermediateMove => "move_to_account",
+        RefusedOperation::SignOut | RefusedOperation::BusyAccounts => "sign_out_account",
+    };
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("list_skills") => {
+            let skills = if matches!(operation, RefusedOperation::IntermediateMove) {
+                json!([{"name":"taxes","description":"Taxes","enabled":true,"account":HOME}])
+            } else {
+                json!([])
+            };
+            json!({"ok":{"type":"skills","skills":{"concierge":skills,"directory":"/data/skills","harnesses":[]}}})
+        }
+        Some(kind) if kind == gate => {
+            held.lock()
+                .expect("gate lock")
+                .recv()
+                .expect("release refusal");
+            refused("invalid_request", "Placement refused")
+        }
+        _ => done(),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let window = dialog_window(cx);
+    show_operation(operation, &app, &accounts, window);
     draw_dialog(window);
     let handle = window.update(|window, _| window.window_handle());
     if matches!(operation, RefusedOperation::BusyAccounts) {
         wait_until(window, |_| fake.requests("list_skills").len() == 1);
         accounts.update(window, |accounts, cx| {
-            accounts.set_default_account(AccountChoice::ThisMachineOnly, cx)
+            assert!(
+                accounts.sign_out_this_machine(
+                    crate::state::placement::tests::WORK
+                        .parse()
+                        .expect("Work Account"),
+                    cx
+                )
+            );
         });
         wait_until(window, |_| fake.requests(gate).len() == 1);
         window.update(|window, cx| {
@@ -111,7 +127,7 @@ fn refusal_after_leaving(operation: RefusedOperation, cx: &mut TestAppContext) {
         });
     } else {
         wait_until(window, |cx| {
-            cx.update_window(handle.into(), |_, window, cx| dialog::submit(window, cx))
+            cx.update_window(handle, |_, window, cx| dialog::submit(window, cx))
                 .expect("dialog window");
             fake.requests(gate).len() == 1
         });
@@ -136,24 +152,24 @@ fn refusal_after_leaving(operation: RefusedOperation, cx: &mut TestAppContext) {
         release.send(()).expect("release refused operation");
     }
     wait_until(window, |cx| {
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.notifications(cx).len() == 1
-        })
-        .expect("notification window")
+        cx.update_window(handle, |_, window, cx| window.notifications(cx).len() == 1)
+            .expect("notification window")
     });
     draw_dialog(window);
-    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
     assert_eq!(
         window.update(|window, cx| window.notifications(cx).len()),
         1
     );
-    if matches!(
-        operation,
-        RefusedOperation::IntermediateMove | RefusedOperation::BusyAccounts
-    ) {
-        assert!(fake.requests("sign_out_account").is_empty());
+    if matches!(operation, RefusedOperation::IntermediateMove) {
+        assert_eq!(fake.requests("sign_out_account").len(), 0);
     }
     if matches!(operation, RefusedOperation::BusyAccounts) {
+        assert_eq!(fake.requests("sign_out_account").len(), 1);
+        assert_eq!(
+            fake.requests("sign_out_account")[0]["account"],
+            json!(crate::state::placement::tests::WORK)
+        );
         release.send(()).expect("release Accounts operation");
     }
 }
@@ -221,7 +237,7 @@ fn a_move_refusal_stays_visible_through_target_changes_and_a_successful_retry(
         0
     );
     model.update(window, |model, cx| {
-        model.set_target(AccountChoice::ThisMachineOnly, cx)
+        model.set_target(AccountChoice::ThisMachineOnly, cx);
     });
     draw_dialog(window);
     assert!(model.read_with(window, |model, _| model.was_refused()));
@@ -229,9 +245,63 @@ fn a_move_refusal_stays_visible_through_target_changes_and_a_successful_retry(
     window.update(dialog::submit);
     let handle = window.update(|window, _| window.window_handle());
     wait_until(window, |cx| {
-        cx.update_window(handle.into(), |_, window, cx| !window.has_active_dialog(cx))
+        cx.update_window(handle, |_, window, cx| !window.has_active_dialog(cx))
             .expect("dialog window")
     });
     assert_eq!(fake.requests("move_to_account").len(), 2);
     assert!(!model.read_with(window, |model, _| model.was_refused()));
+}
+
+#[gpui::test]
+fn a_sign_out_refusal_shows_one_reason_and_a_successful_retry_closes_it(cx: &mut TestAppContext) {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("list_skills") => {
+            json!({"ok":{"type":"skills","skills":{"concierge":[],"directory":"/data/skills","harnesses":[]}}})
+        }
+        Some("sign_out_account")
+            if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 =>
+        {
+            refused("invalid_request", "Placement refused")
+        }
+        Some("sign_out_account") => {
+            json!({"ok":{"type":"accounts","status":{"accounts":[],"signing_in":null}}})
+        }
+        _ => done(),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let window = dialog_window(cx);
+    window.update(|window, cx| {
+        super::open_sign_out(
+            app,
+            accounts.clone(),
+            &entry(HOME, "ada@home.example", vec![this_machine()]),
+            window,
+            cx,
+        );
+    });
+    draw_dialog(window);
+    let handle = window.update(|window, _| window.window_handle());
+    wait_until(window, |cx| {
+        if accounts.read_with(cx, |accounts, _| accounts.failure().is_some()) {
+            return true;
+        }
+        cx.update_window(handle, |_, window, cx| dialog::submit(window, cx))
+            .expect("dialog window");
+        false
+    });
+    draw_dialog(window);
+    assert!(window.debug_bounds("dialog-reason").is_some());
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+    assert_eq!(
+        window.update(|window, cx| window.notifications(cx).len()),
+        0
+    );
+    window.update(dialog::submit);
+    wait_until(window, |cx| {
+        cx.update_window(handle, |_, window, cx| !window.has_active_dialog(cx))
+            .expect("dialog window")
+    });
+    assert_eq!(fake.requests("sign_out_account").len(), 2);
+    assert!(accounts.read_with(window, |accounts, _| accounts.failure().is_none()));
 }
